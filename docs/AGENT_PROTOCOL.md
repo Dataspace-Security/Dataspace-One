@@ -1,0 +1,107 @@
+# Agent ↔ control-plane protocol
+
+Transport: HTTPS/1.1 + HTTP/2 with **mutual TLS**. Bodies are JSON (v1) with a documented
+path to protobuf if event volume demands it. All endpoints are under `/api/agent/v1`.
+
+## 1. Enrollment
+
+```text
+Installer (carries tenant enrollment token, short-lived, revocable)
+   │
+   ├─► POST /api/agent/v1/enroll
+   │     { enrollment_token, machine_id, hostname, os, os_version,
+   │       agent_version, csr }
+   │
+   ◄─┤ 201 { device_id, certificate, ca_chain, server_time,
+   │        policy_bundle_version, config }
+   │
+   └─► persist cert + key in OS keystore (DPAPI / Keychain / kernel keyring)
+```
+
+- The enrollment token is **not** a long-lived credential. It is per-tenant, has a use
+  cap and an expiry, and is rotated from the console.
+- `machine_id` is a stable hardware-derived identifier so that reinstalls re-bind to the
+  same device record rather than creating duplicates.
+- Device certificates are short-lived (30 days) and renewed automatically at 50% of life
+  over the same mTLS channel. A device that cannot renew for 60 days is quarantined in
+  the console, not silently dropped.
+
+## 2. Steady-state operations
+
+| Endpoint | Direction | Cadence | Purpose |
+| --- | --- | --- | --- |
+| `POST /heartbeat` | agent → server | 60 s (jittered ±20%) | Liveness, health counters, current bundle version, config hash |
+| `GET /policy?since=<version>` | agent → server | long-poll, 5 min timeout | Fetch new bundle; server holds the connection until a new version exists or timeout |
+| `POST /events` | agent → server | batched: 30 s or 100 events or 1 MB, whichever first | Event upload |
+| `POST /verdicts/{id}` | agent → server | on demand | Result of an `approve`-verdict operation |
+| `GET /commands` | agent → server | piggy-backed on heartbeat | Pending operator commands (scan now, collect diagnostics, update, uninstall) |
+| `POST /discovery/{job}` | agent → server | per job | Discovery scan results |
+
+Long-poll rather than websockets for policy: it survives every corporate proxy, needs no
+sticky sessions, and 5-minute worst-case policy latency is well inside the 15-minute
+distribution target.
+
+## 3. Event envelope
+
+```json
+{
+  "schema": 1,
+  "event_id": "01HZ...",
+  "device_id": "dev_01HZ...",
+  "occurred_at": "2026-09-09T15:32:04.117Z",
+  "sent_at": "2026-09-09T15:32:34.002Z",
+  "channel": "usb",
+  "operation": "file_copy",
+  "actor": { "user": "DOMAIN\\samiran", "sid": "S-1-5-21-...", "process": "explorer.exe" },
+  "object": {
+    "path": "C:\\Users\\samiran\\Documents\\Customer_Data.xlsx",
+    "size": 2841923,
+    "sha256": "9f2b...",
+    "fuzzy": "3:AXGba...",
+    "detected_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  },
+  "destination": { "kind": "removable", "vid": "0781", "pid": "5583",
+                   "serial": "4C530001...", "volume": "E:" },
+  "classification": { "label": "RESTRICTED", "confidence": 0.94 },
+  "matches": [ { "detector": "aadhaar", "count": 412, "confidence": 0.95 },
+               { "detector": "in_bank_account", "count": 380, "confidence": 0.71 } ],
+  "verdict": { "action": "block", "policy_id": "pol_01HZ...", "policy_version": 42 },
+  "agent": { "version": "1.4.2", "bundle_version": 42 }
+}
+```
+
+`event_id` is client-generated (ULID). The server deduplicates on it, which makes retries
+idempotent and lets the agent retry aggressively without creating duplicate incidents.
+
+**Never** in this envelope: file contents, unredacted match values, full clipboard text.
+Redacted evidence, when the tenant enables it, goes in a separate `evidence` field that is
+encrypted client-side and stripped from all logs.
+
+## 4. Offline behaviour
+
+This is a contractual requirement, not best-effort.
+
+```text
+Server unreachable
+   │
+   ├─ Enforcement continues from the cached bundle. Unchanged. Indefinitely.
+   ├─ Events append to an encrypted, size-capped, disk-backed FIFO spool
+   │    · cap: 500 MB or 7 days, whichever first
+   │    · on overflow: drop lowest-severity events first, never drop `block`
+   │      events, and emit one "spool overflow" event when connectivity returns
+   ├─ Backoff: 1s → 2s → … → 5 min, with jitter
+   └─ On reconnect: drain oldest-first, rate-limited so a fleet returning from a
+      network outage doesn't thundering-herd the ingest tier
+```
+
+A bundle older than `max_policy_age` (tenant setting, default 30 days) raises a device
+health alert but **does not** disable enforcement.
+
+## 5. Compatibility
+
+- The server supports agents **two minor versions back**, minimum. Fleets do not upgrade
+  atomically.
+- Unknown JSON fields are ignored in both directions. New event fields are additive only;
+  removing or retyping a field requires a `schema` bump.
+- The bundle format carries its own version. An agent that receives a bundle it cannot
+  parse keeps its current bundle and reports an error — it never falls back to no policy.

@@ -1,0 +1,209 @@
+# Architecture
+
+## 1. Scope
+
+Dataspace DLP protects data at the endpoint. In scope for the product as designed:
+
+- Discovering and classifying sensitive data at rest on managed endpoints and file shares
+- Observing and (later) controlling data movement over USB, file copy, clipboard, print,
+  browser upload, email client, cloud sync clients, and network shares
+- Turning violations into incidents, and incidents into compliance evidence
+
+**Explicitly not in scope**, so we stop pretending they're "later" features:
+
+- Network DLP / inline proxy / CASB. Different product, different sales motion.
+- Server-side data discovery in databases and object storage (this is DSPM; it shares the
+  detection engine but nothing else, and it is a separate milestone).
+- Email gateway integration (MTA-level). We inspect at the endpoint mail client, not in
+  transit.
+- Mobile endpoints.
+
+## 2. Deployment models
+
+One codebase, one agent, two topologies. The only thing that varies is where the control
+plane runs and who operates it.
+
+```text
+        SaaS EDITION                          PRIVATE EDITION
+        (Dataspace-operated)                  (customer data centre)
+
+  ┌───────────────────────────┐          ┌───────────────────────────┐
+  │  Dataspace DLP Cloud      │          │  Dataspace DLP Platform   │
+  │  multi-tenant control     │          │  single-tenant control    │
+  │  plane                    │          │  plane, same images       │
+  └─────────────┬─────────────┘          └─────────────┬─────────────┘
+                │ mTLS, public internet                │ mTLS, private network
+    ┌───────────┼───────────┐              ┌───────────┼───────────┐
+    ▼           ▼           ▼              ▼           ▼           ▼
+  Agent       Agent       Agent          Agent       Agent       Agent
+```
+
+The private edition is the *same containers* running with `TENANCY_MODE=single`. It is not
+a fork. Any feature that cannot work single-tenant (cross-tenant threat intel, shared
+fingerprint corpora) must degrade gracefully rather than being compiled out.
+
+**Consequence for the code:** no service may assume it can reach the public internet, and
+no service may assume more than one tenant exists. Both are enforced in tests.
+
+## 3. Component map
+
+```text
+                        ┌──────────────────────────┐
+                        │   Admin Console (React)  │
+                        └────────────┬─────────────┘
+                                     │ REST + SSE, session cookie
+                        ┌────────────▼─────────────┐
+                        │       API Gateway        │
+                        │  authn, tenant resolve,  │
+                        │  rate limit, audit tap   │
+                        └────────────┬─────────────┘
+                                     │
+   ┌──────────┬──────────┬───────────┼───────────┬──────────┬──────────┐
+   ▼          ▼          ▼           ▼           ▼          ▼          ▼
+ Identity  Device     Policy      Incident   Discovery  Compliance  Reporting
+ tenants   enroll     authoring   triage     jobs       controls    exports
+ users     inventory  compile     workflow   inventory  evidence    scheduled
+ RBAC      health     distribute  dedupe     data map   attestation
+   │          │          │           │           │          │          │
+   └──────────┴──────────┴─────┬─────┴───────────┴──────────┴──────────┘
+                               │
+                    ┌──────────▼──────────┐
+                    │   Ingest Pipeline   │   ← separate deployment, separate scaling
+                    │  auth, validate,    │
+                    │  dedupe, enrich,    │
+                    │  score, fan out     │
+                    └──────────┬──────────┘
+                               │
+        ┌──────────────────────┼──────────────────────┐
+        ▼                      ▼                      ▼
+   PostgreSQL             OpenSearch            Object Storage
+   tenants, users,        events, incident      evidence bundles,
+   devices, policies,     search, timelines,    quarantined files,
+   incidents, audit       analytics             report PDFs
+```
+
+Two independently scaled deployments: **API** (bursty, human-driven, latency-sensitive)
+and **ingest** (steady, machine-driven, throughput-sensitive). A console outage must never
+stop event ingestion, and an ingest backlog must never make the console unusable.
+
+## 4. Agent architecture
+
+```text
+┌──────────────────────────────────────────────────────────────────┐
+│                        dlp-agent (user mode)                     │
+│                                                                  │
+│  ┌────────────────────────────────────────────────────────────┐  │
+│  │ COLLECTORS (per-OS, behind one Go interface)               │  │
+│  │  file · usb · clipboard · print · process · browser · net  │  │
+│  └───────────────────────────┬────────────────────────────────┘  │
+│                              │ Event                             │
+│  ┌───────────────────────────▼────────────────────────────────┐  │
+│  │ DECISION LOOP                                              │  │
+│  │   1. cheap filters (path/ext/size/known-hash allowlist)    │  │
+│  │   2. content inspection → detection engine                 │  │
+│  │   3. classification (label resolution)                     │  │
+│  │   4. policy evaluation against cached bundle               │  │
+│  │   5. risk score                                            │  │
+│  │   6. verdict: allow | warn | justify | block | quarantine  │  │
+│  └───────────────────────────┬────────────────────────────────┘  │
+│                              │                                   │
+│  ┌───────────────┬───────────┴───────────┬──────────────────┐    │
+│  │ POLICY CACHE  │  ENFORCEMENT           │  SPOOL           │    │
+│  │ signed bundle │  (calls into OS shim)  │  disk-backed,    │    │
+│  │ on disk       │                        │  encrypted, FIFO │    │
+│  └───────────────┴────────────────────────┴────────┬─────────┘    │
+│                                                    │ async        │
+└────────────────────────────────────────────────────┼──────────────┘
+                                                     │ mTLS
+┌────────────────────────────────────────────────────┼──────────────┐
+│  OS ENFORCEMENT SHIM (privileged, minimal, slow to change)        │
+│   Windows: minifilter driver + WFP callout + WinAPI hooks         │
+│   macOS:   Endpoint Security system extension                     │
+│   Linux:   fanotify FAN_OPEN_PERM / eBPF LSM                      │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+### The split that matters
+
+The **shim is dumb and the user-mode agent is smart.** The shim knows how to intercept an
+operation, hand it to user mode, and apply a returned verdict with a hard timeout and a
+fail-open default. It contains no policy logic, no regexes, and no parsers. All of that
+lives in a user-mode process that can crash and restart without taking the machine down.
+
+This is the single most important structural decision in the product, because the failure
+mode we cannot survive commercially is bricking a bank's fleet. See
+[adr/0004-agent-safety.md](adr/0004-agent-safety.md).
+
+### Verdict latency budget
+
+Blocking interception sits in the path of user I/O. Budget, measured at the shim:
+
+| Path | Budget | Behaviour on exceed |
+| --- | --- | --- |
+| Allowlisted / cheap-filter hit | 1 ms | — |
+| Cached verdict (same file hash + channel + policy version) | 5 ms | — |
+| Full content inspection, file < 10 MB | 200 ms | — |
+| Full content inspection, file ≥ 10 MB | 2 s | fail open, flag for async review |
+| Shim → user-mode round trip, any cause | 5 s hard timeout | **fail open**, log, increment health counter |
+
+Fail-open is a deliberate commercial choice, configurable per policy for customers who
+demand fail-closed. Default is open. A DLP product that stops work when it gets confused
+gets uninstalled.
+
+## 5. Data flow, and what leaves the endpoint
+
+```text
+File content ──────► stays on endpoint. Always. No exceptions in the default config.
+       │
+       ├─► detection matches ──► type + count + confidence + offset ──┐
+       ├─► content hash (SHA-256, and fuzzy hash for fingerprinting) ─┤
+       ├─► file metadata (path, size, mtime, owner, extension) ───────┤
+       └─► classification label ──────────────────────────────────────┤
+                                                                      ▼
+                                                              Event to server
+```
+
+Redacted match *evidence* (e.g. `XXXX-XXXX-1234`, ±32 chars of context) is transmitted only
+when the tenant explicitly enables it per policy, because incident triage is nearly
+impossible without some evidence and some customers will never permit it. It is stored
+encrypted with a tenant-held key in the private edition. This is a first-class setting,
+not a hidden flag — regulators ask about it.
+
+## 6. Trust boundaries
+
+| Boundary | Threat | Control |
+| --- | --- | --- |
+| Agent ↔ control plane | Impersonation, replay | mTLS with per-device certs issued at enrollment; short-lived, auto-rotated |
+| Policy bundle | Tampering to disable protection | Ed25519-signed bundles, verified by pinned key in the agent; monotonic version counter to block rollback |
+| Local user ↔ agent | Privileged user disables protection | Tamper protection: service/driver ACLs, uninstall password, self-heal watchdog, alert on stop. A local admin can *always* win eventually; the goal is that they cannot do it silently. |
+| Tenant ↔ tenant | Data leakage across tenants | Row-level security in Postgres, tenant-scoped indices in OpenSearch, tenant ID derived from auth context only — **never** from a request parameter |
+| Console user ↔ data | Over-broad access to sensitive evidence | RBAC with a separate "may view match evidence" permission, distinct from incident triage |
+
+## 7. Scaling targets (v1)
+
+Design to these numbers; do not over-engineer past them.
+
+- 50,000 endpoints per tenant, 500 tenants
+- 20 events/endpoint/hour steady state, 200/hour burst
+- p99 ingest latency (agent send → searchable) under 30 s
+- Agent: < 2% average CPU of one core, < 250 MB RSS, < 100 MB/day uplink
+- Policy bundle: < 5 MB, distributed to a full fleet within 15 minutes
+
+The agent resource ceiling is a hard product requirement, not a goal. Endpoint agents get
+ripped out for being slow far more often than for missing features.
+
+## 8. Stack
+
+| Layer | Choice | Rationale |
+| --- | --- | --- |
+| Agent core | **Go** | Single static binary, trivial cross-compile, no runtime to deploy, good syscall access. Shares the detection and policy packages with the server verbatim. |
+| OS shims | C/C++ (Windows minifilter), Swift/ObjC (macOS ES), C or eBPF (Linux) | No choice; these are kernel/framework APIs. Kept small deliberately. |
+| Control plane | **Go** | Same language as agent ⇒ one detection engine, one policy evaluator, one set of wire types, one hiring pool. |
+| Console | **React + TypeScript** (Vite) | Unremarkable and correct. |
+| Relational store | **PostgreSQL** | Row-level security gives real tenant isolation at the database, not in application code. |
+| Event store | **OpenSearch** | Apache-2.0 licence matters for the private edition; customers already run it (many run Wazuh, which is OpenSearch-backed). |
+| Object store | S3-compatible (MinIO in private edition) | |
+| Queue | NATS JetStream | Runs as a single binary in the private edition; doesn't drag Kafka's operational weight into a customer data centre. |
+
+See [adr/0001-language-and-stack.md](adr/0001-language-and-stack.md) for the arguments we
+rejected, including Python.

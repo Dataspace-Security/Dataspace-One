@@ -1,0 +1,29 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test artifacts
+*.test
+*.out
+coverage.*
+
+# Never commit these. A detection corpus containing real customer data, or a
+# real identifier pasted into a fixture, is exactly the leak this product exists
+# to prevent. Synthetic data only — generate it with the check-digit helpers in
+# internal/detection/validate.go.
+/testdata/corpus/private/
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
