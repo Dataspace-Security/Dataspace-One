@@ -1,0 +1,488 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"testing"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Tenant isolation suite.
+//
+// A cross-tenant leak in a data protection product is an extinction-level event
+// for the company, so this file exists before the first request handler and is
+// the gate every schema change passes through. Each test runs every read and
+// write path as tenant A while tenant B's data is present, and fails on any row
+// that crosses.
+
+// tenantScopedTables must stay in step with the schema. A new table with a
+// tenant_id and no RLS policy fails TestEveryTenantScopedTableForcesRLS, which
+// is the point: the test discovers the omission, not a customer.
+var tenantScopedTables = []string{
+	"tenants", "users", "device_groups", "devices",
+	"policies", "policy_versions", "incidents", "audit_log",
+}
+
+func pgCode(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
+
+// --- The boundary is actually switched on ---------------------------------
+
+// TestEveryTenantScopedTableForcesRLS is the highest-value test here. Without
+// FORCE, the table owner is exempt from its own policies, so RLS looks correct
+// in review and does nothing in any environment where the app connects as the
+// owner. Without a policy at all, a table is simply open.
+func TestEveryTenantScopedTableForcesRLS(t *testing.T) {
+	conn := adminConn(t)
+	ctx := context.Background()
+
+	rows, err := conn.Query(ctx, `
+		select c.relname, c.relrowsecurity, c.relforcerowsecurity,
+		       (select count(*) from pg_policy p where p.polrelid = c.oid)
+		from pg_class c
+		join pg_namespace n on n.oid = c.relnamespace
+		where n.nspname = 'public'
+		  and c.relkind = 'r'
+		  and (c.relname = 'tenants'
+		       or exists (select 1 from pg_attribute a
+		                  where a.attrelid = c.oid and a.attname = 'tenant_id'
+		                    and not a.attisdropped))`)
+	if err != nil {
+		t.Fatalf("inspect pg_class: %v", err)
+	}
+	defer rows.Close()
+
+	seen := map[string]bool{}
+	for rows.Next() {
+		var (
+			name            string
+			enabled, forced bool
+			policies        int
+		)
+		if err := rows.Scan(&name, &enabled, &forced, &policies); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		seen[name] = true
+
+		if !enabled {
+			t.Errorf("table %q has a tenant_id but row-level security is disabled", name)
+		}
+		if !forced {
+			t.Errorf("table %q does not FORCE row level security: its owner is exempt from its own policies", name)
+		}
+		if policies == 0 {
+			t.Errorf("table %q has RLS enabled but no policy, so it denies everything or nothing depending on the role", name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+
+	for _, want := range tenantScopedTables {
+		if !seen[want] {
+			t.Errorf("expected tenant-scoped table %q was not found; has it been renamed or dropped?", want)
+		}
+	}
+	if len(seen) != len(tenantScopedTables) {
+		t.Errorf("found %d tenant-scoped tables, expected %d — a new table may need adding to tenantScopedTables",
+			len(seen), len(tenantScopedTables))
+	}
+}
+
+// TestAppRoleCannotBypassRLS guards the other silent failure: pointing the app
+// pool at a superuser or BYPASSRLS role removes the boundary entirely, and
+// every other test in this file would still pass.
+func TestAppRoleCannotBypassRLS(t *testing.T) {
+	conn := adminConn(t)
+
+	var super, bypass bool
+	err := conn.QueryRow(context.Background(),
+		`select rolsuper, rolbypassrls from pg_roles where rolname = 'dlp_app'`).Scan(&super, &bypass)
+	if err != nil {
+		t.Fatalf("read dlp_app role: %v", err)
+	}
+	if super {
+		t.Error("dlp_app is a superuser; RLS does not apply to it")
+	}
+	if bypass {
+		t.Error("dlp_app has BYPASSRLS; the tenant boundary is not enforced on the request path")
+	}
+}
+
+// --- Reads ----------------------------------------------------------------
+
+func TestReadsAreScopedToTenant(t *testing.T) {
+	ctx := context.Background()
+	a, b := newTenant(t, "alpha-bank"), newTenant(t, "beta-nbfc")
+
+	seedTenant(t, a, "alpha")
+	seedTenant(t, b, "beta")
+
+	users, err := testDB.ListUsers(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("list users: %v", err)
+	}
+	for _, u := range users {
+		if u.TenantID != a.ID {
+			t.Errorf("ListUsers returned a user from tenant %v", u.TenantID)
+		}
+	}
+	if len(users) != 1 {
+		t.Errorf("got %d users, want 1 — tenant B's user must not appear", len(users))
+	}
+
+	devices, err := testDB.ListDevices(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("list devices: %v", err)
+	}
+	if len(devices) != 1 || devices[0].TenantID != a.ID {
+		t.Errorf("ListDevices returned %d devices, want 1 belonging to tenant A", len(devices))
+	}
+
+	policies, err := testDB.ListPolicies(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("list policies: %v", err)
+	}
+	if len(policies) != 1 || policies[0].TenantID != a.ID {
+		t.Errorf("ListPolicies returned %d policies, want 1 belonging to tenant A", len(policies))
+	}
+}
+
+// TestQueryWithoutTenantPredicateIsStillScoped is the property the whole design
+// buys: a handler that forgets `where tenant_id = $1` returns its own tenant's
+// rows, not everyone's. This is why the boundary lives in the database.
+func TestQueryWithoutTenantPredicateIsStillScoped(t *testing.T) {
+	ctx := context.Background()
+	a, b := newTenant(t, "alpha"), newTenant(t, "beta")
+	seedTenant(t, a, "alpha")
+	seedTenant(t, b, "beta")
+
+	var count int
+	err := testDB.InTenant(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		// Deliberately no tenant predicate.
+		return tx.QueryRow(ctx, `select count(*) from users`).Scan(&count)
+	})
+	if err != nil {
+		t.Fatalf("count users: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("unfiltered count = %d, want 1 — RLS did not supply the tenant predicate", count)
+	}
+}
+
+func TestForeignTenantRowIsInvisibleByID(t *testing.T) {
+	ctx := context.Background()
+	a, b := newTenant(t, "alpha"), newTenant(t, "beta")
+	bDevice := seedTenant(t, b, "beta")
+
+	err := testDB.InTenant(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		var id uuid.UUID
+		return tx.QueryRow(ctx, `select id from devices where id = $1`, bDevice.ID).Scan(&id)
+	})
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("err = %v, want pgx.ErrNoRows — knowing another tenant's row id must not reveal the row", err)
+	}
+}
+
+// TestUnboundSessionSeesNothing checks the fail-closed default. current_setting
+// returns NULL when app.tenant_id was never set, and NULL matches no row, so a
+// query that escapes InTenant returns nothing rather than everything.
+func TestUnboundSessionSeesNothing(t *testing.T) {
+	ctx := context.Background()
+	a := newTenant(t, "alpha")
+	seedTenant(t, a, "alpha")
+
+	conn, err := testDB.AppPool().Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	defer conn.Release()
+
+	for _, table := range []string{"users", "devices", "policies", "incidents", "audit_log", "tenants"} {
+		var count int
+		if err := conn.QueryRow(ctx, `select count(*) from `+table).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Errorf("unbound session saw %d rows in %s, want 0", count, table)
+		}
+	}
+}
+
+// TestTenantBindingDoesNotLeakAcrossPooledConnections covers the failure mode
+// ADR-0003 calls out: a pooled connection that carries its session variable to
+// the next borrower silently breaks isolation. InTenant binds with
+// set_config(..., is_local => true), so the binding dies with the transaction.
+func TestTenantBindingDoesNotLeakAcrossPooledConnections(t *testing.T) {
+	ctx := context.Background()
+
+	// One connection in the pool, so the next acquire is guaranteed to be the
+	// same physical connection the transaction just used.
+	single, err := url.Parse(appURL)
+	if err != nil {
+		t.Fatalf("parse app url: %v", err)
+	}
+	q := single.Query()
+	q.Set("pool_max_conns", "1")
+	single.RawQuery = q.Encode()
+
+	db, err := store.Open(ctx, store.Config{AppURL: single.String()})
+	if err != nil {
+		t.Fatalf("open single-connection pool: %v", err)
+	}
+	defer db.Close()
+
+	a := newTenant(t, "alpha")
+	seedTenant(t, a, "alpha")
+
+	if err := db.InTenant(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		var n int
+		return tx.QueryRow(ctx, `select count(*) from users`).Scan(&n)
+	}); err != nil {
+		t.Fatalf("bound transaction: %v", err)
+	}
+
+	conn, err := db.AppPool().Acquire(ctx)
+	if err != nil {
+		t.Fatalf("re-acquire: %v", err)
+	}
+	defer conn.Release()
+
+	var bound string
+	if err := conn.QueryRow(ctx,
+		`select coalesce(current_setting('app.tenant_id', true), '')`).Scan(&bound); err != nil {
+		t.Fatalf("read session setting: %v", err)
+	}
+	if bound != "" {
+		t.Errorf("recycled connection still bound to tenant %q; the next request would inherit it", bound)
+	}
+
+	var count int
+	if err := conn.QueryRow(ctx, `select count(*) from users`).Scan(&count); err != nil {
+		t.Fatalf("count users: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("recycled connection saw %d rows, want 0", count)
+	}
+}
+
+// --- Writes ---------------------------------------------------------------
+
+// TestInsertForAnotherTenantIsRejected exercises WITH CHECK. USING alone filters
+// reads and would let a tenant write rows it then cannot see.
+func TestInsertForAnotherTenantIsRejected(t *testing.T) {
+	ctx := context.Background()
+	a, b := newTenant(t, "alpha"), newTenant(t, "beta")
+
+	err := testDB.InTenant(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into users (id, tenant_id, email, role)
+			values ($1, $2, 'planted@attacker.example', 'owner')`,
+			store.NewID(), b.ID)
+		return err
+	})
+	if err == nil {
+		t.Fatal("insert into another tenant succeeded; WITH CHECK is missing from the policy")
+	}
+	if code := pgCode(err); code != "42501" {
+		t.Errorf("error code = %q, want 42501 (row-level security violation): %v", code, err)
+	}
+}
+
+func TestUpdateCannotMoveRowToAnotherTenant(t *testing.T) {
+	ctx := context.Background()
+	a, b := newTenant(t, "alpha"), newTenant(t, "beta")
+	seedTenant(t, a, "alpha")
+
+	err := testDB.InTenant(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update users set tenant_id = $1`, b.ID)
+		return err
+	})
+	if err == nil {
+		t.Fatal("moved a row into another tenant; WITH CHECK does not cover UPDATE")
+	}
+	if code := pgCode(err); code != "42501" {
+		t.Errorf("error code = %q, want 42501: %v", code, err)
+	}
+}
+
+func TestWritesToForeignRowsAffectNothing(t *testing.T) {
+	ctx := context.Background()
+	a, b := newTenant(t, "alpha"), newTenant(t, "beta")
+	bDevice := seedTenant(t, b, "beta")
+
+	err := testDB.InTenant(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `update devices set hostname = 'owned' where id = $1`, bDevice.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 0 {
+			t.Errorf("UPDATE touched %d of another tenant's rows", tag.RowsAffected())
+		}
+
+		tag, err = tx.Exec(ctx, `delete from devices where id = $1`, bDevice.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 0 {
+			t.Errorf("DELETE removed %d of another tenant's rows", tag.RowsAffected())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("transaction: %v", err)
+	}
+
+	// And the row is still intact for its owner.
+	devices, err := testDB.ListDevices(ctx, b.ID)
+	if err != nil {
+		t.Fatalf("list tenant B devices: %v", err)
+	}
+	if len(devices) != 1 || devices[0].Hostname == "owned" {
+		t.Error("tenant B's device was modified or removed by tenant A")
+	}
+}
+
+// TestCrossTenantForeignKeyIsRejected covers a gap RLS does not close on its
+// own: referential integrity checks run with RLS bypassed, so a plain FK would
+// let tenant A point a device at tenant B's device group -- invisible to A, but
+// enough to leak group membership through a join or to break B's deletes. The
+// composite FK on (tenant_id, id) makes it structurally impossible.
+func TestCrossTenantForeignKeyIsRejected(t *testing.T) {
+	ctx := context.Background()
+	a, b := newTenant(t, "alpha"), newTenant(t, "beta")
+
+	bGroup, err := testDB.CreateDeviceGroup(ctx, b.ID, "beta-laptops")
+	if err != nil {
+		t.Fatalf("create tenant B group: %v", err)
+	}
+
+	err = testDB.InTenant(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into devices (id, tenant_id, device_group_id, machine_id, hostname, os)
+			values ($1, $2, $3, 'MACHINE-X', 'attacker', 'windows')`,
+			store.NewID(), a.ID, bGroup.ID)
+		return err
+	})
+	if err == nil {
+		t.Fatal("device in tenant A referenced a device group in tenant B")
+	}
+	if code := pgCode(err); code != "23503" {
+		t.Errorf("error code = %q, want 23503 (foreign key violation): %v", code, err)
+	}
+}
+
+// --- Append-only tables ---------------------------------------------------
+
+func TestAppendOnlyTablesRejectUpdateAndDelete(t *testing.T) {
+	ctx := context.Background()
+	a := newTenant(t, "alpha")
+
+	policy, err := testDB.CreatePolicy(ctx, store.Policy{TenantID: a.ID, Name: "block-usb"})
+	if err != nil {
+		t.Fatalf("create policy: %v", err)
+	}
+	if _, err := testDB.PublishVersion(ctx, a.ID, policy.ID, map[string]any{"verdict": "block"}, nil); err != nil {
+		t.Fatalf("publish version: %v", err)
+	}
+	if _, err := testDB.AppendAudit(ctx, store.AuditEntry{
+		TenantID: a.ID, Action: "policy.publish", TargetType: "policy", TargetID: policy.ID.String(),
+	}); err != nil {
+		t.Fatalf("append audit: %v", err)
+	}
+
+	statements := map[string]string{
+		"update policy_versions": `update policy_versions set document = '{}'::jsonb`,
+		"delete policy_versions": `delete from policy_versions`,
+		"update audit_log":       `update audit_log set action = 'nothing.happened'`,
+		"delete audit_log":       `delete from audit_log`,
+	}
+
+	for name, sql := range statements {
+		err := testDB.InTenant(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, sql)
+			return err
+		})
+		if err == nil {
+			t.Errorf("%s succeeded; the table is not append-only for dlp_app", name)
+			continue
+		}
+		if code := pgCode(err); code != "42501" {
+			t.Errorf("%s: error code = %q, want 42501 (insufficient privilege): %v", name, code, err)
+		}
+	}
+}
+
+// --- Sanity ---------------------------------------------------------------
+
+// TestSystemPoolSeesAllTenants proves the tests above are not passing simply
+// because the data is missing. If this one fails, every isolation assertion in
+// this file is vacuous.
+func TestSystemPoolSeesAllTenants(t *testing.T) {
+	ctx := context.Background()
+	a, b := newTenant(t, "alpha"), newTenant(t, "beta")
+	seedTenant(t, a, "alpha")
+	seedTenant(t, b, "beta")
+
+	var count int
+	err := testDB.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx,
+			`select count(*) from users where tenant_id in ($1, $2)`, a.ID, b.ID).Scan(&count)
+	})
+	if err != nil {
+		t.Fatalf("system query: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("system pool saw %d users across two tenants, want 2 — the isolation tests above prove nothing", count)
+	}
+}
+
+func TestInTenantRejectsEmptyTenant(t *testing.T) {
+	err := testDB.InTenant(context.Background(), uuid.Nil, func(context.Context, pgx.Tx) error {
+		t.Error("callback ran with no tenant")
+		return nil
+	})
+	if !errors.Is(err, store.ErrNoTenant) {
+		t.Errorf("err = %v, want ErrNoTenant", err)
+	}
+}
+
+// seedTenant creates one user, one device, and one policy, and returns the
+// device. Everything is created through the RLS-subject pool, so the fixtures
+// themselves exercise the write path.
+func seedTenant(t *testing.T, tenant store.Tenant, prefix string) store.Device {
+	t.Helper()
+	ctx := context.Background()
+
+	if _, err := testDB.CreateUser(ctx, store.User{
+		TenantID: tenant.ID, Email: prefix + "@bank.example", Role: "admin",
+	}); err != nil {
+		t.Fatalf("seed user for %s: %v", prefix, err)
+	}
+
+	device, err := testDB.EnrollDevice(ctx, store.Device{
+		TenantID: tenant.ID, MachineID: prefix + "-MACHINE-1",
+		Hostname: prefix + "-laptop", OS: "windows",
+	})
+	if err != nil {
+		t.Fatalf("seed device for %s: %v", prefix, err)
+	}
+
+	if _, err := testDB.CreatePolicy(ctx, store.Policy{
+		TenantID: tenant.ID, Name: prefix + "-policy",
+	}); err != nil {
+		t.Fatalf("seed policy for %s: %v", prefix, err)
+	}
+
+	return device
+}

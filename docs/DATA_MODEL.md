@@ -19,7 +19,31 @@ boundary in the database where a missing `WHERE` clause cannot leak data.
 
 **Test gate:** an integration test suite runs every read path as tenant A while tenant B's
 data exists, and fails the build on any cross-tenant row. This test is written before the
-first API handler.
+first API handler — see `internal/server/store/isolation_test.go`, which exists and passes.
+
+```bash
+make test-isolation
+```
+
+Three things in that suite matter more than the obvious read/write checks, because each
+guards a failure that is silent:
+
+| Test | Silent failure it catches |
+| --- | --- |
+| `TestEveryTenantScopedTableForcesRLS` | A table added without `FORCE ROW LEVEL SECURITY`. Without FORCE the owner is exempt from its own policies, so RLS looks correct in review and does nothing wherever the app connects as the owner. The test enumerates `pg_class` rather than a hand-maintained list, so a new table with a `tenant_id` and no policy fails the build. |
+| `TestAppRoleCannotBypassRLS` | The app pool pointed at a superuser or `BYPASSRLS` role. This removes the boundary entirely while every other isolation test still passes. |
+| `TestSystemPoolSeesAllTenants` | The isolation tests passing vacuously because the fixture data was never written. If this one fails, none of the others prove anything. |
+
+Two further properties the suite pins down, both of which RLS does not give you for free:
+
+- **Composite foreign keys.** Referential integrity checks run with RLS bypassed, so a
+  plain `references device_groups(id)` would let tenant A point a device at tenant B's
+  group. Every FK between tenant-scoped tables carries `tenant_id` and targets a
+  `UNIQUE (tenant_id, id)`.
+- **Transaction-local tenant binding.** `store.DB.InTenant` binds the tenant with
+  `set_config(..., is_local => true)`, so it reverts with the transaction. A session-level
+  `SET` would survive a panic between `SET` and `RESET` and hand the next borrower of that
+  pooled connection a live tenant binding — the boundary gone, with no error anywhere.
 
 In the private edition, RLS is still on, with exactly one tenant row. Same code path, so
 the multi-tenant path is the tested one.
@@ -55,8 +79,9 @@ tenants ──┬── users ──── user_roles ──── roles ──�
 
 Key column notes:
 
-- **IDs:** ULIDs stored as `uuid`. Sortable by creation time, no coordination, and they
-  don't leak volume the way sequential integers do.
+- **IDs:** UUIDv7, stored as `uuid`. Time-ordered like a ULID — so they index well and
+  sort by creation — without needing a second ID format or an extra dependency, and
+  without leaking row counts the way a sequential integer does. `store.NewID()`.
 - **`devices.machine_id`** unique per tenant — the reinstall-dedupe key.
 - **`policy_versions`** is immutable. Editing a policy writes a new version; incidents
   reference the exact version that produced them, forever. An auditor asking "what rule was
@@ -87,6 +112,23 @@ Each row carries a hash chained to the previous row's hash (`prev_hash`, `row_ha
 that tampering is detectable. This is cheap to build now and is directly what SOC 2 and
 DPDP auditors ask to see; retrofitting it later means the history before the retrofit is
 worthless as evidence.
+
+Three implementation details that the tests pinned down:
+
+- **Chains are per tenant**, each starting from a genesis hash of 32 zero bytes. A shared
+  chain would let one tenant infer another's activity rate from sequence numbers, and one
+  tenant's retention deletion would invalidate everyone else's evidence.
+- **Appends are serialised per tenant** with a transaction-scoped advisory lock. A hash
+  chain is inherently sequential; two concurrent appends reading the same predecessor
+  produce two rows claiming the same position.
+- **`detail` is `text`, not `jsonb`.** `jsonb` normalises key order, number formats, and
+  whitespace, so the bytes stored differ from the bytes hashed and no row ever verifies.
+  The column holds the exact canonical JSON that was hashed, which also means an auditor
+  can re-derive `row_hash` with nothing but a SHA-256 implementation. Cast to `jsonb` at
+  query time on the rare occasions the console needs to look inside.
+
+Verification is exposed as an endpoint (`GET /api/v1/audit/verify`) so auditors can run it
+themselves rather than taking our word for it.
 
 ## 5. Retention and deletion
 

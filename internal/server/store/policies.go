@@ -1,0 +1,105 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+func (db *DB) CreatePolicy(ctx context.Context, p Policy) (Policy, error) {
+	p.ID = NewID()
+	if p.Severity == "" {
+		p.Severity = "medium"
+	}
+	if p.EvalOrder == 0 {
+		p.EvalOrder = 100
+	}
+	err := db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into policies (id, tenant_id, name, enabled, severity, eval_order)
+			values ($1, $2, $3, $4, $5, $6)`,
+			p.ID, p.TenantID, p.Name, p.Enabled, p.Severity, p.EvalOrder)
+		return err
+	})
+	if err != nil {
+		return Policy{}, fmt.Errorf("store: create policy: %w", err)
+	}
+	return p, nil
+}
+
+// PublishVersion appends an immutable version of a policy document.
+//
+// The version number is allocated under a row lock on the parent policy, so two
+// concurrent editors get 3 and 4 rather than a duplicate-key error or, worse,
+// one silently overwriting the other.
+func (db *DB) PublishVersion(ctx context.Context, tenantID, policyID uuid.UUID, doc any, author *uuid.UUID) (int, error) {
+	body, err := json.Marshal(doc)
+	if err != nil {
+		return 0, fmt.Errorf("store: marshal policy document: %w", err)
+	}
+
+	var version int
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `
+			select current_version from policies where id = $1 for update`, policyID,
+		).Scan(&version); err != nil {
+			return err
+		}
+		version++
+
+		if _, err := tx.Exec(ctx, `
+			insert into policy_versions (tenant_id, policy_id, version, document, created_by)
+			values ($1, $2, $3, $4, $5)`,
+			tenantID, policyID, version, body, author); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			update policies set current_version = $2, updated_at = now() where id = $1`,
+			policyID, version)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: publish policy version: %w", err)
+	}
+	return version, nil
+}
+
+func (db *DB) ListPolicies(ctx context.Context, tenantID uuid.UUID) ([]Policy, error) {
+	var out []Policy
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, tenant_id, name, enabled, severity, eval_order, current_version
+			from policies
+			order by eval_order, id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var p Policy
+			if err := rows.Scan(&p.ID, &p.TenantID, &p.Name, &p.Enabled,
+				&p.Severity, &p.EvalOrder, &p.CurrentVersion); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// GetVersion reads one immutable policy version. Incidents cite a specific
+// version, so this is how "what rule was in force when this fired" is answered.
+func (db *DB) GetVersion(ctx context.Context, tenantID, policyID uuid.UUID, version int) (json.RawMessage, error) {
+	var doc json.RawMessage
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select document from policy_versions where policy_id = $1 and version = $2`,
+			policyID, version).Scan(&doc)
+	})
+	return doc, err
+}

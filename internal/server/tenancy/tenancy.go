@@ -1,0 +1,69 @@
+// Package tenancy carries the authenticated principal, and with it the tenant,
+// through a request.
+//
+// There is exactly one way a tenant enters this package: from an authenticated
+// principal, via WithPrincipal, which only the authentication middleware calls.
+// There is deliberately no constructor that takes a tenant id on its own, and no
+// handler can name a tenant. If a customer id ever needs to appear in a URL, it
+// is checked against the principal's tenant -- it never becomes the tenant.
+package tenancy
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+)
+
+var ErrNoPrincipal = errors.New("tenancy: request has no authenticated principal")
+
+// Principal is the authenticated caller.
+type Principal struct {
+	UserID          uuid.UUID
+	TenantID        uuid.UUID
+	Email           string
+	Role            string
+	MayViewEvidence bool
+}
+
+// Valid reports whether the principal can be used to scope a query. A principal
+// missing either identifier is a bug in authentication, not a guest user.
+func (p Principal) Valid() bool {
+	return p.UserID != uuid.Nil && p.TenantID != uuid.Nil
+}
+
+// IsAdmin reports whether the principal may change configuration.
+func (p Principal) IsAdmin() bool {
+	return p.Role == "owner" || p.Role == "admin"
+}
+
+type contextKey struct{}
+
+// WithPrincipal attaches an authenticated principal. Call this from
+// authentication middleware and nowhere else.
+func WithPrincipal(ctx context.Context, p Principal) context.Context {
+	return context.WithValue(ctx, contextKey{}, p)
+}
+
+// FromContext returns the principal, or ErrNoPrincipal.
+func FromContext(ctx context.Context) (Principal, error) {
+	p, ok := ctx.Value(contextKey{}).(Principal)
+	if !ok || !p.Valid() {
+		return Principal{}, ErrNoPrincipal
+	}
+	return p, nil
+}
+
+// TenantID returns the tenant to scope queries to.
+//
+// The error return is what keeps this honest: there is no uuid.Nil fallback, so
+// an unauthenticated path cannot quietly produce a query with no tenant. A
+// caller that ignores the error still gets uuid.Nil, which store.InTenant
+// rejects outright.
+func TenantID(ctx context.Context) (uuid.UUID, error) {
+	p, err := FromContext(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return p.TenantID, nil
+}

@@ -1,0 +1,280 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/dataspace-security/dlp/internal/server/api"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+)
+
+// stubVerifier stands in for the IdP. Tokens map to principals; anything else is
+// rejected, exactly as a real verifier would.
+type stubVerifier map[string]tenancy.Principal
+
+func (s stubVerifier) Verify(_ context.Context, token string) (tenancy.Principal, error) {
+	p, ok := s[token]
+	if !ok {
+		return tenancy.Principal{}, tenancy.ErrNoPrincipal
+	}
+	return p, nil
+}
+
+type fixture struct {
+	server  *api.Server
+	env     *storetest.Env
+	tenantA store.Tenant
+	tenantB store.Tenant
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	env := storetest.Start(t)
+	ctx := context.Background()
+
+	a := env.NewTenant(t, "alpha-bank")
+	b := env.NewTenant(t, "beta-nbfc")
+
+	userA, err := env.DB.CreateUser(ctx, store.User{
+		TenantID: a.ID, Email: "admin@alpha.example", Role: "admin",
+	})
+	if err != nil {
+		t.Fatalf("create user A: %v", err)
+	}
+	analystA, err := env.DB.CreateUser(ctx, store.User{
+		TenantID: a.ID, Email: "analyst@alpha.example", Role: "analyst",
+	})
+	if err != nil {
+		t.Fatalf("create analyst A: %v", err)
+	}
+	userB, err := env.DB.CreateUser(ctx, store.User{
+		TenantID: b.ID, Email: "admin@beta.example", Role: "admin",
+	})
+	if err != nil {
+		t.Fatalf("create user B: %v", err)
+	}
+
+	for _, seed := range []struct {
+		tenant store.Tenant
+		name   string
+	}{{a, "alpha"}, {b, "beta"}} {
+		if _, err := env.DB.EnrollDevice(ctx, store.Device{
+			TenantID: seed.tenant.ID, MachineID: seed.name + "-1",
+			Hostname: seed.name + "-laptop", OS: "windows",
+		}); err != nil {
+			t.Fatalf("enroll device for %s: %v", seed.name, err)
+		}
+	}
+
+	verifier := stubVerifier{
+		"token-a":         {UserID: userA.ID, TenantID: a.ID, Email: userA.Email, Role: "admin"},
+		"token-a-analyst": {UserID: analystA.ID, TenantID: a.ID, Email: analystA.Email, Role: "analyst"},
+		"token-b":         {UserID: userB.ID, TenantID: b.ID, Email: userB.Email, Role: "admin"},
+	}
+
+	return &fixture{
+		server:  api.New(env.DB, verifier, slog.New(slog.DiscardHandler)),
+		env:     env,
+		tenantA: a,
+		tenantB: b,
+	}
+}
+
+func (f *fixture) do(t *testing.T, method, target, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, target, nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	return rec
+}
+
+func decode(t *testing.T, r io.Reader) map[string]any {
+	t.Helper()
+	var body map[string]any
+	if err := json.NewDecoder(r).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return body
+}
+
+// --- Authentication -------------------------------------------------------
+
+func TestUnauthenticatedRequestsAreRejected(t *testing.T) {
+	f := newFixture(t)
+
+	for _, path := range []string{
+		"/api/v1/tenant", "/api/v1/users", "/api/v1/devices",
+		"/api/v1/policies", "/api/v1/audit/verify",
+	} {
+		if rec := f.do(t, http.MethodGet, path, ""); rec.Code != http.StatusUnauthorized {
+			t.Errorf("GET %s without a token = %d, want 401", path, rec.Code)
+		}
+	}
+}
+
+func TestUnknownTokenIsRejected(t *testing.T) {
+	f := newFixture(t)
+
+	if rec := f.do(t, http.MethodGet, "/api/v1/tenant", "not-a-real-token"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestMalformedAuthorizationHeaderIsRejected(t *testing.T) {
+	f := newFixture(t)
+
+	for _, header := range []string{"token-a", "Basic token-a", "Bearer", "Bearer "} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/tenant", nil)
+		req.Header.Set("Authorization", header)
+		rec := httptest.NewRecorder()
+		f.server.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("Authorization %q = %d, want 401", header, rec.Code)
+		}
+	}
+}
+
+func TestHealthEndpointsNeedNoAuth(t *testing.T) {
+	f := newFixture(t)
+
+	for _, path := range []string{"/healthz", "/readyz"} {
+		if rec := f.do(t, http.MethodGet, path, ""); rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", path, rec.Code)
+		}
+	}
+}
+
+// --- The tenant comes from the principal, and nowhere else ----------------
+
+// TestTenantCannotBeInfluencedByRequestInput is the API-level statement of the
+// isolation guarantee. Every plausible way a caller might try to name a tenant
+// is present here; none of them may change the answer.
+func TestTenantCannotBeInfluencedByRequestInput(t *testing.T) {
+	f := newFixture(t)
+	want := f.tenantA.ID.String()
+
+	attempts := []struct {
+		name   string
+		target string
+		header [2]string
+	}{
+		{"clean request", "/api/v1/tenant", [2]string{}},
+		{"tenant_id query parameter", "/api/v1/tenant?tenant_id=" + f.tenantB.ID.String(), [2]string{}},
+		{"tenant query parameter", "/api/v1/tenant?tenant=" + f.tenantB.Slug, [2]string{}},
+		{"X-Tenant-Id header", "/api/v1/tenant", [2]string{"X-Tenant-Id", f.tenantB.ID.String()}},
+		{"X-Tenant-Slug header", "/api/v1/tenant", [2]string{"X-Tenant-Slug", f.tenantB.Slug}},
+	}
+
+	for _, a := range attempts {
+		t.Run(a.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, a.target, nil)
+			req.Header.Set("Authorization", "Bearer token-a")
+			if a.header[0] != "" {
+				req.Header.Set(a.header[0], a.header[1])
+			}
+			rec := httptest.NewRecorder()
+			f.server.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if got := decode(t, rec.Body)["id"]; got != want {
+				t.Errorf("tenant = %v, want %v — request input changed the tenant", got, want)
+			}
+		})
+	}
+}
+
+func TestListsAreScopedToThePrincipalsTenant(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.do(t, http.MethodGet, "/api/v1/devices", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	devices, _ := decode(t, rec.Body)["devices"].([]any)
+	if len(devices) != 1 {
+		t.Fatalf("got %d devices, want 1 — tenant B's device must not appear", len(devices))
+	}
+	first, _ := devices[0].(map[string]any)
+	if first["TenantID"] != f.tenantA.ID.String() {
+		t.Errorf("device belongs to tenant %v, want %v", first["TenantID"], f.tenantA.ID)
+	}
+}
+
+func TestDifferentPrincipalsSeeDifferentTenants(t *testing.T) {
+	f := newFixture(t)
+
+	for token, want := range map[string]string{
+		"token-a": f.tenantA.ID.String(),
+		"token-b": f.tenantB.ID.String(),
+	} {
+		rec := f.do(t, http.MethodGet, "/api/v1/tenant", token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200", token, rec.Code)
+		}
+		if got := decode(t, rec.Body)["id"]; got != want {
+			t.Errorf("%s saw tenant %v, want %v", token, got, want)
+		}
+	}
+}
+
+// --- Authorisation --------------------------------------------------------
+
+func TestAuditVerificationRequiresPrivilege(t *testing.T) {
+	f := newFixture(t)
+
+	if rec := f.do(t, http.MethodGet, "/api/v1/audit/verify", "token-a-analyst"); rec.Code != http.StatusForbidden {
+		t.Errorf("analyst got %d, want 403", rec.Code)
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/audit/verify", "token-a"); rec.Code != http.StatusOK {
+		t.Errorf("admin got %d, want 200", rec.Code)
+	}
+}
+
+// --- Plumbing -------------------------------------------------------------
+
+func TestResponsesCarryARequestID(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.do(t, http.MethodGet, "/healthz", "")
+	if rec.Header().Get("X-Request-Id") == "" {
+		t.Error("no X-Request-Id on the response; failures will not be traceable")
+	}
+
+	// A caller-supplied id is echoed so a request can be followed across
+	// services.
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.Header.Set("X-Request-Id", "caller-supplied")
+	rec = httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+
+	if got := rec.Header().Get("X-Request-Id"); got != "caller-supplied" {
+		t.Errorf("X-Request-Id = %q, want the caller's value", got)
+	}
+}
+
+func TestErrorResponsesDoNotLeakInternals(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.do(t, http.MethodGet, "/api/v1/tenant", "wrong-token")
+	body := decode(t, rec.Body)
+
+	// "invalid credentials" for both unknown tokens and disabled users: telling
+	// the caller which one it was turns the endpoint into a probing oracle.
+	if body["error"] != "invalid credentials" {
+		t.Errorf("error = %v, want a generic message", body["error"])
+	}
+}

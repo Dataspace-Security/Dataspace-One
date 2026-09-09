@@ -1,0 +1,69 @@
+// Package api is the control plane's HTTP surface.
+//
+// The routing layer is deliberately thin. Its one security-relevant job is to
+// establish the authenticated principal before any handler runs, so that every
+// query is scoped by store.DB.InTenant to a tenant the caller actually belongs
+// to. No handler reads a tenant from the path, the query string, or a header.
+package api
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+)
+
+// TokenVerifier turns a bearer credential into a principal.
+//
+// M1 backs this with the tenant's IdP (OIDC) for console sessions and with
+// device certificates for agents. The interface exists now so that handlers are
+// written against a principal from the start.
+type TokenVerifier interface {
+	Verify(ctx context.Context, token string) (tenancy.Principal, error)
+}
+
+type Server struct {
+	db     *store.DB
+	auth   TokenVerifier
+	log    *slog.Logger
+	mux    *http.ServeMux
+	handle http.Handler
+}
+
+func New(db *store.DB, auth TokenVerifier, log *slog.Logger) *Server {
+	if log == nil {
+		log = slog.Default()
+	}
+	s := &Server{db: db, auth: auth, log: log, mux: http.NewServeMux()}
+	s.routes()
+
+	// Outermost first: a panic in authentication should still produce a 500
+	// with a request id rather than killing the connection.
+	s.handle = requestID(recoverer(s.log, s.mux))
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.handle.ServeHTTP(w, r)
+}
+
+func (s *Server) routes() {
+	// Unauthenticated: liveness and readiness only.
+	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
+
+	// Everything below is authenticated. There is no route pattern carrying a
+	// tenant id, by design -- see the package comment.
+	s.mux.Handle("GET /api/v1/tenant", s.authenticated(s.handleGetTenant))
+	s.mux.Handle("GET /api/v1/users", s.authenticated(s.handleListUsers))
+	s.mux.Handle("GET /api/v1/devices", s.authenticated(s.handleListDevices))
+	s.mux.Handle("GET /api/v1/policies", s.authenticated(s.handleListPolicies))
+	s.mux.Handle("GET /api/v1/audit/verify", s.authenticated(s.handleVerifyAudit))
+}
+
+// authenticated wraps a handler so it only runs with a valid principal.
+func (s *Server) authenticated(h http.HandlerFunc) http.Handler {
+	return authenticate(s.auth, s.log)(h)
+}

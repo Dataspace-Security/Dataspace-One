@@ -21,27 +21,41 @@ control plane, two deployment models (multi-tenant SaaS and customer-hosted priv
 
 ```text
 cmd/
-  dlp-server/        Control-plane binary (API, ingest, policy distribution)   stub
+  dlp-server/        Control plane: serves the API role                        partial
   dlp-agent/         Endpoint agent binary                                     stub
   dsctl/             Operator/developer CLI                                    working
 internal/
   detection/         Shared detection + classification engine (agent AND server)
   policy/            Policy model and evaluator
   protocol/          Wire types shared by agent and server
+  server/store/      PostgreSQL layer, migrations, RLS tenant boundary
+  server/tenancy/    Authenticated principal → tenant
+  server/api/        HTTP surface, auth middleware, read endpoints
+  server/auth/       Credential → principal (dev shim; OIDC in M1)
+  server/storetest/  Throwaway PostgreSQL for tests
   agent/             Agent core: collectors, decision loop, spool, sync        M1
-  server/            Control-plane services: tenancy, devices, policy          M1
 web/console/         Admin console (React + TypeScript)                        M1
-deploy/              Container/compose/helm manifests                          M1
+deploy/              bootstrap.sql, compose; Helm charts                       M5
 docs/                Specification
 ```
 
-`detection`, `policy`, and `protocol` are real and tested. Everything marked M1 is
-scheduled, not written; the two binaries are stubs that print what they will be.
+Everything marked M1/M5 is scheduled, not written. The agent binary is a stub; the server
+binary runs the API role with read endpoints and no identity provider yet.
 
-## Build
+## Build and test
 
 ```bash
-go build ./... && go test ./...
+make build && make test
+```
+
+The tenant isolation suite needs a real PostgreSQL — RLS is a database feature and a mock
+would prove nothing. Docker supplies one automatically (the Makefile finds the socket from
+your Docker context), or point `DLP_TEST_DATABASE_URL` at a superuser database. Without
+either, those tests **skip locally and fail in CI**: a tenant boundary that goes unverified
+must not pass as a green build.
+
+```bash
+make test-isolation
 ```
 
 Try the detection engine against a file:
@@ -49,6 +63,32 @@ Try the detection engine against a file:
 ```bash
 go run ./cmd/dsctl scan path/to/file.txt
 ```
+
+## Running the control plane locally
+
+```bash
+make db-up
+```
+
+Then bootstrap the roles, migrate, and start the API. `bootstrap.sql` needs a superuser and
+is a one-time step per database:
+
+```bash
+psql "postgres://postgres:postgres@127.0.0.1:5433/dlp" -f deploy/bootstrap.sql
+```
+
+```bash
+DLP_MIGRATE_DATABASE_URL="postgres://dlp_migrate:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dlp-server -migrate
+```
+
+```bash
+DLP_DATABASE_URL="postgres://dlp_app:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" DLP_SYSTEM_DATABASE_URL="postgres://dlp_system:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dlp-server -addr :8080
+```
+
+Started this way the server has no identity provider, so it serves `/healthz` and `/readyz`
+and returns 401 everywhere else — deliberately, rather than serving tenant data to whoever
+asks. `-dev-principal tenant-slug:email` with `DLP_DEV_TOKEN` set enables a single-token
+development shim.
 
 ## The one-paragraph version
 
