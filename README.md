@@ -34,6 +34,8 @@ internal/
   server/agentapi/   Agent mTLS surface: enroll, renew, heartbeat, policy
   server/enrollment/ Token redemption, certificate issuance, device auth
   server/bundle/     Policy compilation, signing, long-poll distribution
+  server/ingest/     Event validation, dedupe, incident correlation
+  server/risk/       Explainable additive risk scoring
   server/pki/        Per-tenant issuing CAs and signing keys, sealed at rest
   server/maintenance/ Background sweeps (device quarantine)
   server/auth/       Credential → principal (dev shim; OIDC in M1)
@@ -118,6 +120,7 @@ installer ──POST /api/agent/v1/enroll {token, csr}──┘   no client cert
 agent ──mTLS──► /api/agent/v1/heartbeat        server answers renew_certificate
       ──mTLS──► /api/agent/v1/certificate/renew   at half life, on its own clock
       ──mTLS──► /api/agent/v1/policy?since=N    held open 5 min; 204 if current
+      ──mTLS──► /api/agent/v1/events            batched; per-event acknowledgement
 ```
 
 ## Policy distribution

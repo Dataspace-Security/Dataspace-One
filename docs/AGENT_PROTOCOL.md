@@ -103,8 +103,25 @@ distribution target.
 }
 ```
 
-`event_id` is client-generated (ULID). The server deduplicates on it, which makes retries
-idempotent and lets the agent retry aggressively without creating duplicate incidents.
+`event_id` is client-generated (UUIDv7, matching `store.NewID()`). The server deduplicates
+on `(tenant_id, event_id)`, which makes retries idempotent and lets the agent retry
+aggressively without creating duplicate incidents — or, just as importantly, without
+inflating an incident's event count, which volume-based risk scoring depends on.
+
+The acknowledgement names every event as accepted, duplicate, or rejected-with-a-reason.
+An agent drops exactly what it hears about and keeps the rest spooled. A storage failure on
+our side is answered with 5xx and no acknowledgement at all, so the events stay on the
+endpoint rather than being dropped on our floor.
+
+Validation worth knowing about, because a rejected event is a silently lost event if the
+agent does not log it:
+
+| Rule | Why |
+| --- | --- |
+| `device_id`, if present, must match the client certificate | Otherwise one compromised endpoint can write history for the whole fleet |
+| `channel` and `verdict` come from a fixed vocabulary | Free-text values quietly break every dashboard and policy that groups by them |
+| `occurred_at` within 1 hour ahead / 30 days behind | Endpoint clocks drift; they do not drift by a year. The spool holds 7 days, so anything older is a broken clock or replayed traffic |
+| Batch of at most 200 events, 4 MB | The protocol's own 100-event, 1 MB batching with headroom |
 
 **Never** in this envelope: file contents, unredacted match values, full clipboard text.
 Redacted evidence, when the tenant enables it, goes in a separate `evidence` field that is

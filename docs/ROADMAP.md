@@ -29,9 +29,10 @@ where it's going" sells, and it sells without the risk of blocking anything.
 - [x] Audit log with hash chaining
 - [x] Policy compilation, signing, and long-poll distribution
 - [x] Device quarantine sweep
+- [x] Event ingest, dedupe, incident correlation, risk scoring
+      *(PostgreSQL for now; OpenSearch deferred, see ADR-0007)*
 - [ ] IdP-backed authentication (OIDC) for the console
 - [ ] Agent: collectors, spool, sync, heartbeat
-- [ ] Event ingest, dedupe, OpenSearch indexing
 - [ ] Console: dashboard, device inventory, event explorer
 
 **Exit criterion:** deployed on 100+ endpoints at a design-partner customer for four weeks,

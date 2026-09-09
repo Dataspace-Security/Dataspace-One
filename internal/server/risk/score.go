@@ -1,0 +1,175 @@
+// Package risk scores events and incidents.
+//
+// The scoring is deliberately additive and readable rather than learned. An
+// analyst has to be able to look at a score of 90 and say why, and an admin has
+// to be able to argue with it. A model that cannot be explained produces
+// alert queues that nobody trusts, which is the same as no alerts at all.
+package risk
+
+import (
+	"sort"
+	"strings"
+)
+
+// Band groups scores for triage and routing.
+type Band string
+
+const (
+	Low      Band = "low"
+	Medium   Band = "medium"
+	High     Band = "high"
+	Critical Band = "critical"
+)
+
+// BandOf maps a score to its band. Boundaries per the product spec.
+func BandOf(score int) Band {
+	switch {
+	case score <= 30:
+		return Low
+	case score <= 60:
+		return Medium
+	case score <= 80:
+		return High
+	default:
+		return Critical
+	}
+}
+
+// Input is everything scoring considers. All of it is already on the event, so
+// scoring performs no lookups and can be recomputed over stored events when the
+// weights change.
+type Input struct {
+	Label       string
+	Channel     string
+	Destination string
+	Verdict     string
+	// EventCount is how many events the enclosing incident has accumulated.
+	// One file leaving is an event; four hundred is an exfiltration.
+	EventCount int
+	// PrivilegedUser is set when the actor holds elevated rights.
+	PrivilegedUser bool
+	// OffHours is set when the event occurred outside the tenant's working
+	// hours. Weak on its own, useful in combination.
+	OffHours bool
+}
+
+// Factor is one contribution to a score, kept so the console can show the
+// arithmetic instead of a bare number.
+type Factor struct {
+	Name   string `json:"name"`
+	Points int    `json:"points"`
+	Reason string `json:"reason"`
+}
+
+// Result is a score and its derivation.
+type Result struct {
+	Score   int      `json:"score"`
+	Band    Band     `json:"band"`
+	Factors []Factor `json:"factors"`
+}
+
+// Weights are calibrated so that one ordinary policy match -- restricted data,
+// removable media, blocked -- lands at the top of HIGH rather than in CRITICAL.
+//
+// This matters more than the individual numbers. If a single match reaches the
+// top band, then on day one of a deployment the queue is entirely critical, the
+// band stops carrying information, and analysts start ignoring it. CRITICAL has
+// to mean something is actively going wrong: volume, a privileged actor, or
+// several aggravating factors at once.
+var labelPoints = map[string]int{
+	"RESTRICTED":   35,
+	"CONFIDENTIAL": 20,
+	"INTERNAL":     8,
+	"PUBLIC":       0,
+}
+
+// channelPoints reflects how hard the movement is to undo or observe after the
+// fact, not how common it is. Removable media and personal cloud leave no trace
+// the customer controls; a print job at least has a physical locus.
+var channelPoints = map[string]int{
+	"usb":            18,
+	"cloud_sync":     18,
+	"browser_upload": 18,
+	"email":          16,
+	"ai_prompt":      16,
+	"print":          12,
+	"archive":        10,
+	"network_share":  8,
+	"clipboard":      8,
+	"screenshot":     6,
+}
+
+var destinationPoints = map[string]int{
+	"removable": 15,
+	"external":  15,
+	"personal":  15,
+	"printer":   8,
+	"share":     4,
+	"internal":  0,
+}
+
+// Score computes a score in [0, 100].
+//
+// Weights are tenant-tunable in a later milestone; the defaults here are the
+// ones in the product spec, and they are chosen so that a single RESTRICTED
+// file to a USB stick lands in HIGH rather than CRITICAL. CRITICAL should mean
+// something is actively going wrong, not that one policy matched.
+func Score(in Input) Result {
+	var factors []Factor
+
+	if p, ok := labelPoints[strings.ToUpper(in.Label)]; ok && p > 0 {
+		factors = append(factors, Factor{"data_sensitivity", p,
+			"data classified " + strings.ToUpper(in.Label)})
+	}
+	if p, ok := channelPoints[strings.ToLower(in.Channel)]; ok && p > 0 {
+		factors = append(factors, Factor{"channel", p,
+			"moved over " + strings.ToLower(in.Channel)})
+	}
+	if p, ok := destinationPoints[strings.ToLower(in.Destination)]; ok && p > 0 {
+		factors = append(factors, Factor{"destination", p,
+			"destination is " + strings.ToLower(in.Destination)})
+	}
+	if in.PrivilegedUser {
+		factors = append(factors, Factor{"privileged_user", 10,
+			"actor holds elevated rights"})
+	}
+	if p, reason := volumePoints(in.EventCount); p > 0 {
+		factors = append(factors, Factor{"volume", p, reason})
+	}
+	if in.OffHours {
+		factors = append(factors, Factor{"off_hours", 5, "outside working hours"})
+	}
+	// A blocked operation scores higher than an allowed one: the policy author
+	// already judged this case worth stopping.
+	if strings.EqualFold(in.Verdict, "block") || strings.EqualFold(in.Verdict, "quarantine") {
+		factors = append(factors, Factor{"enforcement", 5, "operation was blocked"})
+	}
+
+	total := 0
+	for _, f := range factors {
+		total += f.Points
+	}
+	if total > 100 {
+		total = 100
+	}
+
+	// Stable order so the console does not reshuffle on refresh.
+	sort.SliceStable(factors, func(i, j int) bool { return factors[i].Points > factors[j].Points })
+
+	return Result{Score: total, Band: BandOf(total), Factors: factors}
+}
+
+func volumePoints(count int) (int, string) {
+	switch {
+	case count >= 500:
+		return 20, "500 or more events in this incident"
+	case count >= 100:
+		return 15, "100 or more events in this incident"
+	case count >= 25:
+		return 10, "25 or more events in this incident"
+	case count >= 5:
+		return 5, "5 or more events in this incident"
+	default:
+		return 0, ""
+	}
+}

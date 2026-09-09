@@ -22,6 +22,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/agentapi"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
@@ -58,7 +59,8 @@ func newFixture(t *testing.T) *fixture {
 	svc := enrollment.New(env.DB, sealer, time.Now)
 	bundles := bundle.New(env.DB, sealer, time.Now)
 	svc.SetSigningKeyProvider(bundles)
-	server := agentapi.New(svc, bundles, env.DB, slog.New(slog.DiscardHandler))
+	events := ingest.New(env.DB, time.Now)
+	server := agentapi.New(svc, bundles, events, env.DB, slog.New(slog.DiscardHandler))
 
 	serverCert, rootPool := selfSignedServerCert(t)
 

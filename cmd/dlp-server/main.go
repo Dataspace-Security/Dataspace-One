@@ -34,6 +34,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/auth"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/maintenance"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
@@ -121,7 +122,9 @@ func run(cfg config, log *slog.Logger) error {
 		IdleTimeout:       2 * time.Minute,
 	}}
 
-	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, log)
+	ingestSvc := ingest.New(db, time.Now)
+
+	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, log)
 	if err != nil {
 		return err
 	}
@@ -202,7 +205,7 @@ func buildEnrollment(db *store.DB, log *slog.Logger) (*enrollment.Service, *bund
 }
 
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
-	bundles *bundle.Service, log *slog.Logger) (*http.Server, error) {
+	bundles *bundle.Service, events *ingest.Service, log *slog.Logger) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -218,7 +221,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 		return nil, fmt.Errorf("load agent listener certificate: %w", err)
 	}
 
-	handler := agentapi.New(svc, bundles, db, log)
+	handler := agentapi.New(svc, bundles, events, db, log)
 	return &http.Server{
 		Addr:              cfg.agentAddr,
 		Handler:           handler,

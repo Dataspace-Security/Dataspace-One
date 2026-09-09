@@ -80,6 +80,10 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/bundles/publish", s.authenticated(s.handlePublishBundle))
 	s.mux.Handle("GET /api/v1/bundles", s.authenticated(s.handleListBundles))
 	s.mux.Handle("GET /api/v1/devices/quarantined", s.authenticated(s.handleListQuarantinedDevices))
+
+	s.mux.Handle("GET /api/v1/incidents", s.authenticated(s.handleListIncidents))
+	s.mux.Handle("POST /api/v1/incidents/{id}/resolve", s.authenticated(s.handleResolveIncident))
+	s.mux.Handle("GET /api/v1/events", s.authenticated(s.handleListEvents))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

@@ -17,7 +17,7 @@ const Schema = 1
 // tenant has enabled it for the policy that fired.
 type Event struct {
 	Schema     int       `json:"schema"`
-	EventID    string    `json:"event_id"` // client-generated ULID; the server dedupes on it
+	EventID    string    `json:"event_id"` // client-generated UUIDv7; the server dedupes on it
 	DeviceID   string    `json:"device_id"`
 	OccurredAt time.Time `json:"occurred_at"`
 	SentAt     time.Time `json:"sent_at"`

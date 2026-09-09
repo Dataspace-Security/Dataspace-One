@@ -15,6 +15,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -28,11 +29,19 @@ import (
 // per-IP limits on /enroll and this layer does not pretend otherwise.
 const maxBodyBytes = 64 << 10
 
+// maxEventBatchBytes is the cap for event uploads specifically. Agents batch at
+// 1 MB (docs/AGENT_PROTOCOL.md §2); the headroom covers long Windows paths in a
+// full batch without inviting a body that has to be buffered indefinitely.
+const maxEventBatchBytes = 4 << 20
+
+const eventsPath = "/api/agent/v1/events"
+
 type Server struct {
 	svc *enrollment.Service
-	// bundles may be nil, in which case policy distribution reports itself
-	// unconfigured rather than panicking.
+	// bundles and ingest may be nil, in which case those routes report
+	// themselves unconfigured rather than panicking.
 	bundles *bundle.Service
+	ingest  *ingest.Service
 	db      *store.DB
 	log     *slog.Logger
 	pool    *caPool
@@ -43,13 +52,16 @@ type Server struct {
 	pollTimeout time.Duration
 }
 
-func New(svc *enrollment.Service, bundles *bundle.Service, db *store.DB, log *slog.Logger) *Server {
+func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Service,
+	db *store.DB, log *slog.Logger) *Server {
+
 	if log == nil {
 		log = slog.Default()
 	}
 	s := &Server{
 		svc:     svc,
 		bundles: bundles,
+		ingest:  events,
 		db:      db,
 		log:     log,
 		pool:    newCAPool(svc),
@@ -79,6 +91,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/agent/v1/certificate/renew", s.requireDevice(s.handleRenew))
 	s.mux.Handle("POST /api/agent/v1/heartbeat", s.requireDevice(s.handleHeartbeat))
 	s.mux.Handle("GET /api/agent/v1/policy", s.requireDevice(s.handlePolicy))
+	s.mux.Handle("POST "+eventsPath, s.requireDevice(s.handleEvents))
 }
 
 // TLSConfig returns the listener configuration for the agent port.
@@ -115,7 +128,11 @@ func (s *Server) Service() *enrollment.Service { return s.svc }
 
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		limit := int64(maxBodyBytes)
+		if r.URL.Path == eventsPath {
+			limit = maxEventBatchBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }
