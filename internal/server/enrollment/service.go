@@ -49,6 +49,9 @@ type Service struct {
 	// without it, the first agent of a new tenant enrols successfully and then
 	// cannot connect until the pool's cache happens to expire.
 	onCACreated func(tenantID uuid.UUID)
+
+	// signingKeys may be nil; enrollment then omits the pinned bundle key.
+	signingKeys SigningKeyProvider
 }
 
 func New(db *store.DB, sealer pki.Sealer, now Clock) *Service {
@@ -60,6 +63,15 @@ func New(db *store.DB, sealer pki.Sealer, now Clock) *Service {
 
 // OnCACreated registers a callback invoked after a new tenant CA is stored.
 func (s *Service) OnCACreated(fn func(tenantID uuid.UUID)) { s.onCACreated = fn }
+
+// SigningKeyProvider supplies the bundle-signing public key an agent pins at
+// enrollment. Kept as a narrow interface so this package does not depend on
+// policy distribution; if it is unset, enrollment simply omits the key.
+type SigningKeyProvider interface {
+	PublicKey(ctx context.Context, tenantID uuid.UUID) ([]byte, error)
+}
+
+func (s *Service) SetSigningKeyProvider(p SigningKeyProvider) { s.signingKeys = p }
 
 // --- Enrollment -----------------------------------------------------------
 
@@ -78,9 +90,12 @@ type Result struct {
 	TenantID       uuid.UUID
 	CertificateDER []byte
 	CACertDER      []byte
-	NotAfter       time.Time
-	BundleVersion  int64
-	ServerTime     time.Time
+	// SigningPublicKey is the bundle-verification key the agent pins. Empty
+	// when no signing key provider is configured.
+	SigningPublicKey []byte
+	NotAfter         time.Time
+	BundleVersion    int64
+	ServerTime       time.Time
 }
 
 // Enroll redeems a token and issues the device its first certificate.
@@ -152,14 +167,29 @@ func (s *Service) Enroll(ctx context.Context, req Request) (*Result, error) {
 	})
 
 	return &Result{
-		DeviceID:       device.ID,
-		TenantID:       redemption.TenantID,
-		CertificateDER: issued.DER,
-		CACertDER:      ca.Certificate,
-		NotAfter:       issued.NotAfter,
-		BundleVersion:  device.BundleVersion,
-		ServerTime:     now,
+		DeviceID:         device.ID,
+		TenantID:         redemption.TenantID,
+		CertificateDER:   issued.DER,
+		CACertDER:        ca.Certificate,
+		SigningPublicKey: s.signingPublicKey(ctx, redemption.TenantID),
+		NotAfter:         issued.NotAfter,
+		BundleVersion:    device.BundleVersion,
+		ServerTime:       now,
 	}, nil
+}
+
+// signingPublicKey is best-effort. Failing to fetch it must not fail an
+// enrollment that has already consumed a token and issued a certificate; the
+// agent asks again on its next policy request.
+func (s *Service) signingPublicKey(ctx context.Context, tenantID uuid.UUID) []byte {
+	if s.signingKeys == nil {
+		return nil
+	}
+	key, err := s.signingKeys.PublicKey(ctx, tenantID)
+	if err != nil {
+		return nil
+	}
+	return key
 }
 
 // Renew issues a fresh certificate to an already-authenticated device.

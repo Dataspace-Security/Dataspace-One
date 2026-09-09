@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/api"
+	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
@@ -93,9 +94,10 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	enroll := enrollment.New(env.DB, sealer, time.Now)
+	bundles := bundle.New(env.DB, sealer, time.Now)
 
 	return &fixture{
-		server:  api.New(env.DB, verifier, enroll, slog.New(slog.DiscardHandler)),
+		server:  api.New(env.DB, verifier, enroll, bundles, slog.New(slog.DiscardHandler)),
 		env:     env,
 		tenantA: a,
 		tenantB: b,

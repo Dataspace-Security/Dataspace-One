@@ -60,11 +60,12 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, protocol.EnrollResponse{
-		DeviceID:      result.DeviceID.String(),
-		Certificate:   result.CertificateDER,
-		CAChain:       result.CACertDER,
-		ServerTime:    result.ServerTime,
-		BundleVersion: result.BundleVersion,
+		DeviceID:         result.DeviceID.String(),
+		Certificate:      result.CertificateDER,
+		CAChain:          result.CACertDER,
+		SigningPublicKey: result.SigningPublicKey,
+		ServerTime:       result.ServerTime,
+		BundleVersion:    result.BundleVersion,
 	})
 }
 

@@ -31,9 +31,11 @@ internal/
   server/store/      PostgreSQL layer, migrations, RLS tenant boundary
   server/tenancy/    Authenticated principal (user or device) → tenant
   server/api/        Console HTTP surface, auth middleware, read endpoints
-  server/agentapi/   Agent mTLS surface: enroll, renew, heartbeat
+  server/agentapi/   Agent mTLS surface: enroll, renew, heartbeat, policy
   server/enrollment/ Token redemption, certificate issuance, device auth
-  server/pki/        Per-tenant issuing CAs, CSR validation, sealed keys
+  server/bundle/     Policy compilation, signing, long-poll distribution
+  server/pki/        Per-tenant issuing CAs and signing keys, sealed at rest
+  server/maintenance/ Background sweeps (device quarantine)
   server/auth/       Credential → principal (dev shim; OIDC in M1)
   server/storetest/  Throwaway PostgreSQL for tests
   agent/             Agent core: collectors, decision loop, spool, sync        M1
@@ -111,11 +113,26 @@ The flow, all of it covered by tests in `internal/server/agentapi`:
 console admin ──POST /api/v1/enrollment-tokens──► token (shown once)
                                                     │
 installer ──POST /api/agent/v1/enroll {token, csr}──┘   no client cert
-          ◄── device certificate + tenant CA chain
+          ◄── device certificate + CA chain + bundle signing key to pin
                     │
 agent ──mTLS──► /api/agent/v1/heartbeat        server answers renew_certificate
       ──mTLS──► /api/agent/v1/certificate/renew   at half life, on its own clock
+      ──mTLS──► /api/agent/v1/policy?since=N    held open 5 min; 204 if current
 ```
+
+## Policy distribution
+
+An admin publishes; every waiting agent in the group has the new bundle within seconds.
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/bundles/publish
+```
+
+Bundles are Ed25519-signed and verified against the key the agent pinned at enrollment, so
+trust does not depend on the transport after that point. Versions are monotonic per tenant
+and agents refuse anything not strictly newer than what they hold — see
+[POLICY_MODEL.md §5](docs/POLICY_MODEL.md) for why the counter is tenant-wide rather than
+per group, which is the non-obvious part.
 
 ## The one-paragraph version
 

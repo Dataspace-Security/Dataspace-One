@@ -149,6 +149,5 @@ type Bundle struct {
 	DefaultVerdict Verdict `json:"default_verdict"`
 	// FailOpen controls shim behaviour when user mode does not answer in time.
 	// Default true, deliberately; see docs/adr/0004-agent-safety.md.
-	FailOpen  bool   `json:"fail_open"`
-	Signature []byte `json:"signature"`
+	FailOpen bool `json:"fail_open"`
 }

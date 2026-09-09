@@ -32,7 +32,9 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/agentapi"
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/auth"
+	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/maintenance"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/jackc/pgx/v5"
@@ -92,7 +94,7 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	defer db.Close()
 
-	enrollSvc, err := buildEnrollment(db, log)
+	enrollSvc, bundleSvc, err := buildEnrollment(db, log)
 	if err != nil {
 		return err
 	}
@@ -102,16 +104,24 @@ func run(cfg config, log *slog.Logger) error {
 		return err
 	}
 
+	// Background workers. Both are safe to run on every replica: the bundle
+	// poller only fans out to its own waiters, and the quarantine sweep is a
+	// single idempotent UPDATE.
+	if bundleSvc != nil {
+		go bundleSvc.Run(ctx, log)
+	}
+	go maintenance.RunQuarantineSweep(ctx, db, log)
+
 	servers := []*http.Server{{
 		Addr:              cfg.addr,
-		Handler:           api.New(db, verifier, enrollSvc, log),
+		Handler:           api.New(db, verifier, enrollSvc, bundleSvc, log),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}}
 
-	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, log)
+	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, log)
 	if err != nil {
 		return err
 	}
@@ -166,25 +176,33 @@ func run(cfg config, log *slog.Logger) error {
 // buildEnrollment returns nil when no key encryption key is configured. Without
 // one there is nowhere safe to keep a tenant's CA private key, so the honest
 // outcome is no enrollment rather than a key sealed under a default.
-func buildEnrollment(db *store.DB, log *slog.Logger) (*enrollment.Service, error) {
+func buildEnrollment(db *store.DB, log *slog.Logger) (*enrollment.Service, *bundle.Service, error) {
 	encoded := os.Getenv("DLP_CA_KEK")
 	if encoded == "" {
-		log.Warn("DLP_CA_KEK is not set; agent enrollment is disabled")
-		return nil, nil
+		log.Warn("DLP_CA_KEK is not set; agent enrollment and policy distribution are disabled")
+		return nil, nil, nil
 	}
 
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("DLP_CA_KEK must be base64: %w", err)
+		return nil, nil, fmt.Errorf("DLP_CA_KEK must be base64: %w", err)
 	}
 	sealer, err := pki.NewAESSealer(key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return enrollment.New(db, sealer, time.Now), nil
+
+	enrollSvc := enrollment.New(db, sealer, time.Now)
+	bundleSvc := bundle.New(db, sealer, time.Now)
+	// So an enrolling agent receives the key it will pin for bundle
+	// verification, over the connection the enrollment token authenticated.
+	enrollSvc.SetSigningKeyProvider(bundleSvc)
+
+	return enrollSvc, bundleSvc, nil
 }
 
-func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service, log *slog.Logger) (*http.Server, error) {
+func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
+	bundles *bundle.Service, log *slog.Logger) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -200,7 +218,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service, log *
 		return nil, fmt.Errorf("load agent listener certificate: %w", err)
 	}
 
-	handler := agentapi.New(svc, db, log)
+	handler := agentapi.New(svc, bundles, db, log)
 	return &http.Server{
 		Addr:              cfg.agentAddr,
 		Handler:           handler,

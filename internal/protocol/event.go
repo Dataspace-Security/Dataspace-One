@@ -124,11 +124,15 @@ type EnrollRequest struct {
 }
 
 type EnrollResponse struct {
-	DeviceID      string    `json:"device_id"`
-	Certificate   []byte    `json:"certificate"`
-	CAChain       []byte    `json:"ca_chain"`
-	ServerTime    time.Time `json:"server_time"`
-	BundleVersion int64     `json:"policy_bundle_version"`
+	DeviceID    string `json:"device_id"`
+	Certificate []byte `json:"certificate"`
+	CAChain     []byte `json:"ca_chain"`
+	// SigningPublicKey is the Ed25519 key the agent pins to verify policy
+	// bundles. Delivered here, over a connection authenticated by an enrollment
+	// token, so bundle trust does not depend on the transport afterwards.
+	SigningPublicKey []byte    `json:"signing_public_key,omitempty"`
+	ServerTime       time.Time `json:"server_time"`
+	BundleVersion    int64     `json:"policy_bundle_version"`
 }
 
 // EventBatch is the upload unit: 30 s, 100 events, or 1 MB, whichever comes first.

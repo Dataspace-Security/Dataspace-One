@@ -105,4 +105,39 @@ Author (console) ─► validate ─► compile ─► sign (Ed25519) ─► pub
 ```
 
 Compilation resolves group membership, prunes rules irrelevant to the device's OS and
-licensed channels, and pre-builds detector automata. Target bundle size < 5 MB.
+licensed channels, and pre-builds detector automata. Bundle size is capped at 5 MB at
+publish time — a tenant with runaway policy count should get a clear error rather than a
+fleet-wide bandwidth incident.
+
+### Details the implementation pinned down
+
+- **Signing keys are per tenant and separate from the issuing CA.** One key serving two
+  protocols means a weakness in either forges for both, and the two rotate on very
+  different schedules. The agent receives the Ed25519 public key in its enrollment
+  response — over a connection the enrollment token authenticated — and pins it.
+- **Sign what you store; store what you signed.** The signature covers a `payload` byte
+  string that is stored verbatim, never a re-serialisation of the struct. Verifying by
+  re-marshalling would mean a field reordering, a new optional field, or a different Go
+  version silently invalidating every signature in the fleet. Same reasoning as
+  `audit_log.detail` being `text` rather than `jsonb`.
+- **Versions are monotonic per tenant, not per device group.** This one is not obvious:
+  agents reject any bundle older than the one they hold, to stop a stale bundle being
+  replayed at them. With a per-group counter, moving a device from a busy group to a quiet
+  one hands it a *lower* number than it already has — and its own anti-rollback check then
+  refuses every bundle that follows, permanently. A tenant-wide counter stays meaningful
+  wherever the device is.
+- **The version is signed inside the payload and carried outside it**, and verification
+  requires the two to agree. Editing the envelope to look newer than it is gets caught.
+- **A group with no bundle falls back to the tenant-wide one.** Sending nothing to a device
+  means it enforces nothing.
+- **Nothing newer returns 204, not an empty bundle.** The agent keeps enforcing what it
+  holds; a poll timeout must never disarm an endpoint.
+
+### Long-poll cost
+
+`GET /api/agent/v1/policy?since=N` holds for five minutes (configurable, for deployments
+behind load balancers that cap idle connections). Detection runs as **one poller per
+replica** that queries for changed bundles and fans out to local waiters — a fleet of
+fifty thousand held connections costs one query every two seconds, not fifty thousand.
+Going through the database rather than an in-process signal is what makes a publish on one
+replica wake agents connected to another.

@@ -23,13 +23,16 @@ start and they are not engineering work:
 process. This is genuinely useful on its own — "show me where our sensitive data is and
 where it's going" sells, and it sells without the risk of blocking anything.
 
-- [ ] Control plane: tenancy, IdP-backed auth, RBAC, device enrollment + mTLS
-- [ ] Agent: collectors above, spool, sync, heartbeat
-- [ ] Detection engine: Indian identifier set + technical secrets, with the confidence model
-- [ ] Classification and labels
+- [x] Control plane: tenancy, RBAC, device enrollment + mTLS *(IdP auth still a dev shim)*
+- [x] Detection engine: Indian identifier set + technical secrets, with the confidence model
+- [x] Classification and labels *(detection-derived; explicit file labels pending)*
+- [x] Audit log with hash chaining
+- [x] Policy compilation, signing, and long-poll distribution
+- [x] Device quarantine sweep
+- [ ] IdP-backed authentication (OIDC) for the console
+- [ ] Agent: collectors, spool, sync, heartbeat
 - [ ] Event ingest, dedupe, OpenSearch indexing
 - [ ] Console: dashboard, device inventory, event explorer
-- [ ] Audit log with hash chaining
 
 **Exit criterion:** deployed on 100+ endpoints at a design-partner customer for four weeks,
 under 2% CPU, and a measured false-positive rate on the labelled corpus.

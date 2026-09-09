@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -28,19 +29,25 @@ type TokenVerifier interface {
 type Server struct {
 	db   *store.DB
 	auth TokenVerifier
-	// enrollment may be nil, in which case the token endpoints report that
-	// enrollment is not configured rather than panicking.
+	// enrollment and bundles may be nil, in which case the endpoints that need
+	// them report that the feature is not configured rather than panicking.
 	enrollment *enrollment.Service
+	bundles    *bundle.Service
 	log        *slog.Logger
 	mux        *http.ServeMux
 	handle     http.Handler
 }
 
-func New(db *store.DB, auth TokenVerifier, enroll *enrollment.Service, log *slog.Logger) *Server {
+func New(db *store.DB, auth TokenVerifier, enroll *enrollment.Service,
+	bundles *bundle.Service, log *slog.Logger) *Server {
+
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Server{db: db, auth: auth, enrollment: enroll, log: log, mux: http.NewServeMux()}
+	s := &Server{
+		db: db, auth: auth, enrollment: enroll, bundles: bundles,
+		log: log, mux: http.NewServeMux(),
+	}
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
@@ -69,6 +76,10 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/enrollment-tokens", s.authenticated(s.handleCreateEnrollmentToken))
 	s.mux.Handle("GET /api/v1/enrollment-tokens", s.authenticated(s.handleListEnrollmentTokens))
 	s.mux.Handle("DELETE /api/v1/enrollment-tokens/{id}", s.authenticated(s.handleRevokeEnrollmentToken))
+
+	s.mux.Handle("POST /api/v1/bundles/publish", s.authenticated(s.handlePublishBundle))
+	s.mux.Handle("GET /api/v1/bundles", s.authenticated(s.handleListBundles))
+	s.mux.Handle("GET /api/v1/devices/quarantined", s.authenticated(s.handleListQuarantinedDevices))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

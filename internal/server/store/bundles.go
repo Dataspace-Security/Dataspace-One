@@ -1,0 +1,261 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// --- Signing keys ---------------------------------------------------------
+
+type SigningKeyRecord struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	PublicKey  []byte
+	PrivateKey []byte // sealed
+	CreatedAt  time.Time
+	RetiredAt  *time.Time
+}
+
+// InsertSigningKey stores a newly generated bundle signing key. System-scoped:
+// dlp_app has no SELECT on tenant_signing_keys at all.
+func (db *DB) InsertSigningKey(ctx context.Context, k SigningKeyRecord) (SigningKeyRecord, error) {
+	if k.ID == uuid.Nil {
+		k.ID = NewID()
+	}
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			insert into tenant_signing_keys (id, tenant_id, public_key, private_key)
+			values ($1, $2, $3, $4)
+			returning created_at`,
+			k.ID, k.TenantID, k.PublicKey, k.PrivateKey,
+		).Scan(&k.CreatedAt)
+	})
+	if err != nil {
+		return SigningKeyRecord{}, fmt.Errorf("store: insert signing key: %w", err)
+	}
+	return k, nil
+}
+
+func (db *DB) ActiveSigningKey(ctx context.Context, tenantID uuid.UUID) (SigningKeyRecord, error) {
+	var k SigningKeyRecord
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select id, tenant_id, public_key, private_key, created_at, retired_at
+			from tenant_signing_keys
+			where tenant_id = $1 and retired_at is null`, tenantID,
+		).Scan(&k.ID, &k.TenantID, &k.PublicKey, &k.PrivateKey, &k.CreatedAt, &k.RetiredAt)
+	})
+	return k, err
+}
+
+// --- Bundles --------------------------------------------------------------
+
+type Bundle struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	DeviceGroupID *uuid.UUID
+	Version       int64
+	Payload       []byte
+	Signature     []byte
+	SigningKeyID  uuid.UUID
+	PolicyCount   int
+	CompiledAt    time.Time
+}
+
+// BuildPayload produces the bytes to store and the signature over them, for a
+// version the database has just allocated.
+type BuildPayload func(version int64) (payload, signature []byte, err error)
+
+// InsertBundleFunc allocates the next tenant-wide version, asks the caller to
+// build and sign a payload for exactly that version, and stores both.
+//
+// The callback runs inside the transaction that holds the version, which is the
+// whole point: the version has to be inside the signed payload, and it is only
+// known once the database has allocated it. Signing outside the transaction
+// would allow a row whose signature covers a different version than the row
+// claims.
+//
+// The counter is per tenant, not per device group, and is allocated under a
+// transaction-scoped advisory lock so two concurrent publishes cannot claim the
+// same number. See 0004_bundles.sql for why tenant-wide: a per-group counter
+// would hand a device a lower version when it moves between groups, and the
+// agent's own anti-rollback check would then refuse everything that follows.
+func (db *DB) InsertBundleFunc(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
+	signingKeyID uuid.UUID, policyCount int, build BuildPayload) (Bundle, error) {
+
+	b := Bundle{
+		ID: NewID(), TenantID: tenantID, DeviceGroupID: groupID,
+		SigningKeyID: signingKeyID, PolicyCount: policyCount,
+	}
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 1))`,
+			tenantID.String()); err != nil {
+			return fmt.Errorf("lock bundle version: %w", err)
+		}
+
+		// No tenant predicate needed; RLS supplies it.
+		if err := tx.QueryRow(ctx,
+			`select coalesce(max(version), 0) + 1 from policy_bundles`).Scan(&b.Version); err != nil {
+			return fmt.Errorf("allocate bundle version: %w", err)
+		}
+
+		payload, signature, err := build(b.Version)
+		if err != nil {
+			return err
+		}
+		b.Payload, b.Signature = payload, signature
+
+		return tx.QueryRow(ctx, `
+			insert into policy_bundles
+			    (id, tenant_id, device_group_id, version, payload, signature,
+			     signing_key_id, policy_count, compiled_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			returning compiled_at`,
+			b.ID, b.TenantID, b.DeviceGroupID, b.Version, b.Payload, b.Signature,
+			b.SigningKeyID, b.PolicyCount, author,
+		).Scan(&b.CompiledAt)
+	})
+	if err != nil {
+		return Bundle{}, fmt.Errorf("store: insert bundle: %w", err)
+	}
+	return b, nil
+}
+
+// LatestBundle returns the newest bundle for a device group.
+//
+// A device in no group gets the tenant-wide bundle, which is the row with a null
+// device_group_id. `is not distinct from` matches null to null, where `=` would
+// not.
+func (db *DB) LatestBundle(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID) (Bundle, error) {
+	var b Bundle
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select id, tenant_id, device_group_id, version, payload, signature,
+			       signing_key_id, policy_count, compiled_at
+			from policy_bundles
+			where device_group_id is not distinct from $1
+			order by version desc
+			limit 1`, groupID,
+		).Scan(&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version, &b.Payload,
+			&b.Signature, &b.SigningKeyID, &b.PolicyCount, &b.CompiledAt)
+	})
+	return b, err
+}
+
+// ListBundles returns bundle metadata without payloads, for the console.
+func (db *DB) ListBundles(ctx context.Context, tenantID uuid.UUID, limit int) ([]Bundle, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var out []Bundle
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, tenant_id, device_group_id, version, signing_key_id,
+			       policy_count, compiled_at
+			from policy_bundles
+			order by version desc
+			limit $1`, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var b Bundle
+			if err := rows.Scan(&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version,
+				&b.SigningKeyID, &b.PolicyCount, &b.CompiledAt); err != nil {
+				return err
+			}
+			out = append(out, b)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// BundleHead identifies the newest bundle for one distribution target.
+type BundleHead struct {
+	TenantID      uuid.UUID
+	DeviceGroupID *uuid.UUID
+	Version       int64
+}
+
+// BundleHeadsSince returns every target whose newest bundle was compiled after
+// a cutoff.
+//
+// System-scoped and cross-tenant on purpose: this feeds one poller per replica
+// that wakes every waiting long-poll. The alternative -- each of fifty thousand
+// held connections running its own query on a timer -- is fifty thousand
+// queries per interval to report that nothing changed.
+func (db *DB) BundleHeadsSince(ctx context.Context, since time.Time) ([]BundleHead, error) {
+	var out []BundleHead
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select distinct on (tenant_id, device_group_id)
+			       tenant_id, device_group_id, version
+			from policy_bundles
+			where compiled_at > $1
+			order by tenant_id, device_group_id, version desc`, since)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var h BundleHead
+			if err := rows.Scan(&h.TenantID, &h.DeviceGroupID, &h.Version); err != nil {
+				return err
+			}
+			out = append(out, h)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// --- Policies for compilation --------------------------------------------
+
+// CompilablePolicy is one enabled policy with its current document.
+type CompilablePolicy struct {
+	ID       uuid.UUID
+	Name     string
+	Severity string
+	Order    int
+	Version  int
+	Document []byte
+}
+
+// EnabledPolicies returns the enabled policies and the exact document version
+// each is currently on, which is what gets compiled into a bundle.
+func (db *DB) EnabledPolicies(ctx context.Context, tenantID uuid.UUID) ([]CompilablePolicy, error) {
+	var out []CompilablePolicy
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select p.id, p.name, p.severity, p.eval_order, pv.version, pv.document
+			from policies p
+			join policy_versions pv
+			  on pv.policy_id = p.id and pv.version = p.current_version
+			where p.enabled
+			order by p.eval_order, p.id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var p CompilablePolicy
+			if err := rows.Scan(&p.ID, &p.Name, &p.Severity, &p.Order,
+				&p.Version, &p.Document); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

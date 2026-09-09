@@ -11,7 +11,9 @@ import (
 	"crypto/tls"
 	"log/slog"
 	"net/http"
+	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/google/uuid"
@@ -27,24 +29,31 @@ import (
 const maxBodyBytes = 64 << 10
 
 type Server struct {
-	svc    *enrollment.Service
-	db     *store.DB
-	log    *slog.Logger
-	pool   *caPool
-	mux    *http.ServeMux
-	handle http.Handler
+	svc *enrollment.Service
+	// bundles may be nil, in which case policy distribution reports itself
+	// unconfigured rather than panicking.
+	bundles *bundle.Service
+	db      *store.DB
+	log     *slog.Logger
+	pool    *caPool
+	mux     *http.ServeMux
+	handle  http.Handler
+
+	// pollTimeout overrides longPollTimeout when set; see SetPollTimeout.
+	pollTimeout time.Duration
 }
 
-func New(svc *enrollment.Service, db *store.DB, log *slog.Logger) *Server {
+func New(svc *enrollment.Service, bundles *bundle.Service, db *store.DB, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
 	s := &Server{
-		svc:  svc,
-		db:   db,
-		log:  log,
-		pool: newCAPool(svc),
-		mux:  http.NewServeMux(),
+		svc:     svc,
+		bundles: bundles,
+		db:      db,
+		log:     log,
+		pool:    newCAPool(svc),
+		mux:     http.NewServeMux(),
 	}
 	s.routes()
 	s.handle = limitBody(s.mux)
@@ -69,6 +78,7 @@ func (s *Server) routes() {
 	// Everything else requires a verified client certificate.
 	s.mux.Handle("POST /api/agent/v1/certificate/renew", s.requireDevice(s.handleRenew))
 	s.mux.Handle("POST /api/agent/v1/heartbeat", s.requireDevice(s.handleHeartbeat))
+	s.mux.Handle("GET /api/agent/v1/policy", s.requireDevice(s.handlePolicy))
 }
 
 // TLSConfig returns the listener configuration for the agent port.
