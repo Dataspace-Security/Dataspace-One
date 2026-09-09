@@ -26,6 +26,7 @@ import (
 var tenantScopedTables = []string{
 	"tenants", "users", "device_groups", "devices",
 	"policies", "policy_versions", "incidents", "audit_log",
+	"tenant_cas", "enrollment_tokens", "device_certificates",
 }
 
 func pgCode(err error) string {

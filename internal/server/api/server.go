@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 )
@@ -25,18 +26,21 @@ type TokenVerifier interface {
 }
 
 type Server struct {
-	db     *store.DB
-	auth   TokenVerifier
-	log    *slog.Logger
-	mux    *http.ServeMux
-	handle http.Handler
+	db   *store.DB
+	auth TokenVerifier
+	// enrollment may be nil, in which case the token endpoints report that
+	// enrollment is not configured rather than panicking.
+	enrollment *enrollment.Service
+	log        *slog.Logger
+	mux        *http.ServeMux
+	handle     http.Handler
 }
 
-func New(db *store.DB, auth TokenVerifier, log *slog.Logger) *Server {
+func New(db *store.DB, auth TokenVerifier, enroll *enrollment.Service, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Server{db: db, auth: auth, log: log, mux: http.NewServeMux()}
+	s := &Server{db: db, auth: auth, enrollment: enroll, log: log, mux: http.NewServeMux()}
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
@@ -61,6 +65,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/devices", s.authenticated(s.handleListDevices))
 	s.mux.Handle("GET /api/v1/policies", s.authenticated(s.handleListPolicies))
 	s.mux.Handle("GET /api/v1/audit/verify", s.authenticated(s.handleVerifyAudit))
+
+	s.mux.Handle("POST /api/v1/enrollment-tokens", s.authenticated(s.handleCreateEnrollmentToken))
+	s.mux.Handle("GET /api/v1/enrollment-tokens", s.authenticated(s.handleListEnrollmentTokens))
+	s.mux.Handle("DELETE /api/v1/enrollment-tokens/{id}", s.authenticated(s.handleRevokeEnrollmentToken))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

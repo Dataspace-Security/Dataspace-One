@@ -1,0 +1,163 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// maxTokenLifetime caps how long an enrollment token can be valid for.
+//
+// An enrollment token is a bearer credential that ends up in imaging scripts and
+// MDM payloads, where it long outlives the rollout it was made for. Operators
+// asked for "never expires" will ask again in a year when it leaks; a hard
+// ceiling means the worst case is bounded without anyone having to remember.
+const maxTokenLifetime = 90 * 24 * time.Hour
+
+type createTokenRequest struct {
+	Label         string     `json:"label"`
+	MaxUses       int        `json:"max_uses"`
+	ExpiresInDays int        `json:"expires_in_days"`
+	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
+}
+
+type createTokenResponse struct {
+	ID uuid.UUID `json:"id"`
+	// Token is returned here and never again. The console must say so.
+	Token     string    `json:"token"`
+	Label     string    `json:"label"`
+	MaxUses   int       `json:"max_uses"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if !p.IsAdmin() {
+		// Minting an enrollment token is granting the ability to add endpoints
+		// to the tenant. That is an administrative act, not an analyst one.
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return
+	}
+	if s.enrollment == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "enrollment is not configured")
+		return
+	}
+
+	var req createTokenRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if req.MaxUses < 0 {
+		writeError(w, r, http.StatusBadRequest, "max_uses cannot be negative")
+		return
+	}
+
+	lifetime := time.Duration(req.ExpiresInDays) * 24 * time.Hour
+	if lifetime <= 0 {
+		lifetime = 7 * 24 * time.Hour
+	}
+	if lifetime > maxTokenLifetime {
+		writeError(w, r, http.StatusBadRequest, "expires_in_days exceeds the 90 day maximum")
+		return
+	}
+
+	plaintext, saved, err := s.enrollment.CreateToken(r.Context(), store.EnrollmentToken{
+		TenantID:      p.TenantID,
+		DeviceGroupID: req.DeviceGroupID,
+		Label:         req.Label,
+		MaxUses:       req.MaxUses,
+		ExpiresAt:     time.Now().Add(lifetime),
+		CreatedBy:     &p.UserID,
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	writeJSON(w, r, http.StatusCreated, createTokenResponse{
+		ID:        saved.ID,
+		Token:     plaintext,
+		Label:     saved.Label,
+		MaxUses:   saved.MaxUses,
+		ExpiresAt: saved.ExpiresAt,
+	})
+}
+
+type tokenSummary struct {
+	ID        uuid.UUID  `json:"id"`
+	Label     string     `json:"label"`
+	MaxUses   int        `json:"max_uses"`
+	Uses      int        `json:"uses"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	Usable    bool       `json:"usable"`
+}
+
+// handleListEnrollmentTokens never returns token material, only metadata. There
+// is no endpoint that can show an existing token's value, because none is
+// stored.
+func (s *Server) handleListEnrollmentTokens(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	tokens, err := s.db.ListEnrollmentTokens(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	now := time.Now()
+	out := make([]tokenSummary, 0, len(tokens))
+	for _, t := range tokens {
+		out = append(out, tokenSummary{
+			ID: t.ID, Label: t.Label, MaxUses: t.MaxUses, Uses: t.Uses,
+			ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt, Usable: t.Usable(now),
+		})
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"tokens": out})
+}
+
+func (s *Server) handleRevokeEnrollmentToken(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if !p.IsAdmin() {
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return
+	}
+
+	// The id names a row within the caller's tenant; RLS makes another tenant's
+	// id find nothing, so this is a 404 rather than a leak.
+	tokenID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed token id")
+		return
+	}
+
+	if err := s.db.RevokeEnrollmentToken(r.Context(), p.TenantID, tokenID, time.Now()); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	writeJSON(w, r, http.StatusOK, map[string]any{"revoked": true})
+}

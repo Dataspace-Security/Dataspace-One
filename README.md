@@ -29,8 +29,11 @@ internal/
   policy/            Policy model and evaluator
   protocol/          Wire types shared by agent and server
   server/store/      PostgreSQL layer, migrations, RLS tenant boundary
-  server/tenancy/    Authenticated principal → tenant
-  server/api/        HTTP surface, auth middleware, read endpoints
+  server/tenancy/    Authenticated principal (user or device) → tenant
+  server/api/        Console HTTP surface, auth middleware, read endpoints
+  server/agentapi/   Agent mTLS surface: enroll, renew, heartbeat
+  server/enrollment/ Token redemption, certificate issuance, device auth
+  server/pki/        Per-tenant issuing CAs, CSR validation, sealed keys
   server/auth/       Credential → principal (dev shim; OIDC in M1)
   server/storetest/  Throwaway PostgreSQL for tests
   agent/             Agent core: collectors, decision loop, spool, sync        M1
@@ -89,6 +92,30 @@ Started this way the server has no identity provider, so it serves `/healthz` an
 and returns 401 everywhere else — deliberately, rather than serving tenant data to whoever
 asks. `-dev-principal tenant-slug:email` with `DLP_DEV_TOKEN` set enables a single-token
 development shim.
+
+## Agent enrollment
+
+The agent listener is a second port with its own TLS configuration, enabled by
+`-agent-addr` plus a listener certificate. It needs `DLP_CA_KEK` — a base64 32-byte key
+encryption key used to seal each tenant's CA private key at rest. Without it, enrollment
+stays off: there is nowhere safe to keep a signing key, and sealing under a default would
+be worse than not offering the feature.
+
+```bash
+DLP_CA_KEK="$(openssl rand -base64 32)" DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... go run ./cmd/dlp-server -addr :8080 -agent-addr :8443 -agent-cert agent.pem -agent-key agent-key.pem
+```
+
+The flow, all of it covered by tests in `internal/server/agentapi`:
+
+```text
+console admin ──POST /api/v1/enrollment-tokens──► token (shown once)
+                                                    │
+installer ──POST /api/agent/v1/enroll {token, csr}──┘   no client cert
+          ◄── device certificate + tenant CA chain
+                    │
+agent ──mTLS──► /api/agent/v1/heartbeat        server answers renew_certificate
+      ──mTLS──► /api/agent/v1/certificate/renew   at half life, on its own clock
+```
 
 ## The one-paragraph version
 

@@ -1,15 +1,20 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/api"
+	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -79,8 +84,18 @@ func newFixture(t *testing.T) *fixture {
 		"token-b":         {UserID: userB.ID, TenantID: b.ID, Email: userB.Email, Role: "admin"},
 	}
 
+	kek := make([]byte, 32)
+	if _, err := rand.Read(kek); err != nil {
+		t.Fatal(err)
+	}
+	sealer, err := pki.NewAESSealer(kek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enroll := enrollment.New(env.DB, sealer, time.Now)
+
 	return &fixture{
-		server:  api.New(env.DB, verifier, slog.New(slog.DiscardHandler)),
+		server:  api.New(env.DB, verifier, enroll, slog.New(slog.DiscardHandler)),
 		env:     env,
 		tenantA: a,
 		tenantB: b,
@@ -114,7 +129,7 @@ func TestUnauthenticatedRequestsAreRejected(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/tenant", "/api/v1/users", "/api/v1/devices",
-		"/api/v1/policies", "/api/v1/audit/verify",
+		"/api/v1/policies", "/api/v1/audit/verify", "/api/v1/enrollment-tokens",
 	} {
 		if rec := f.do(t, http.MethodGet, path, ""); rec.Code != http.StatusUnauthorized {
 			t.Errorf("GET %s without a token = %d, want 401", path, rec.Code)
@@ -241,6 +256,110 @@ func TestAuditVerificationRequiresPrivilege(t *testing.T) {
 	}
 	if rec := f.do(t, http.MethodGet, "/api/v1/audit/verify", "token-a"); rec.Code != http.StatusOK {
 		t.Errorf("admin got %d, want 200", rec.Code)
+	}
+}
+
+// --- Enrollment tokens ----------------------------------------------------
+
+func (f *fixture) postJSON(t *testing.T, path, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	payload, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(payload))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestCreateEnrollmentTokenReturnsThePlaintextOnce(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{
+		"label": "laptop rollout", "max_uses": 50, "expires_in_days": 7,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201 (body %s)", rec.Code, rec.Body)
+	}
+
+	created := decode(t, rec.Body)
+	plaintext, _ := created["token"].(string)
+	if plaintext == "" {
+		t.Fatal("no token in the creation response")
+	}
+
+	// Listing must never expose it again — the hash is all that was stored.
+	rec = f.do(t, http.MethodGet, "/api/v1/enrollment-tokens", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status = %d, want 200", rec.Code)
+	}
+	if body := rec.Body.String(); bytes.Contains([]byte(body), []byte(plaintext)) {
+		t.Error("the token listing contains the token value")
+	}
+}
+
+func TestCreateEnrollmentTokenRequiresAdmin(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a-analyst", map[string]any{
+		"label": "sneaky", "expires_in_days": 7,
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("analyst got %d, want 403 — minting a token adds endpoints to the tenant", rec.Code)
+	}
+}
+
+func TestEnrollmentTokenLifetimeIsCapped(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{
+		"label": "forever", "expires_in_days": 3650,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400 for a ten-year token", rec.Code)
+	}
+}
+
+func TestEnrollmentTokensAreTenantScoped(t *testing.T) {
+	f := newFixture(t)
+
+	if rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{
+		"label": "tenant a", "expires_in_days": 7,
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("create for tenant A: %d", rec.Code)
+	}
+
+	rec := f.do(t, http.MethodGet, "/api/v1/enrollment-tokens", "token-b")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	tokens, _ := decode(t, rec.Body)["tokens"].([]any)
+	if len(tokens) != 0 {
+		t.Errorf("tenant B sees %d of tenant A's enrollment tokens", len(tokens))
+	}
+}
+
+func TestRevokeEnrollmentToken(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{
+		"label": "rollout", "expires_in_days": 7,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d", rec.Code)
+	}
+	id, _ := decode(t, rec.Body)["id"].(string)
+
+	if rec := f.do(t, http.MethodDelete, "/api/v1/enrollment-tokens/"+id, "token-a"); rec.Code != http.StatusOK {
+		t.Fatalf("revoke status = %d, want 200", rec.Code)
+	}
+
+	// Another tenant's admin cannot revoke it, and gets a 404 rather than a
+	// signal that the id exists somewhere.
+	if rec := f.do(t, http.MethodDelete, "/api/v1/enrollment-tokens/"+id, "token-b"); rec.Code != http.StatusNotFound {
+		t.Errorf("cross-tenant revoke = %d, want 404", rec.Code)
 	}
 }
 

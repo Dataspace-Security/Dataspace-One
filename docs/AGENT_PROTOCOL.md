@@ -19,12 +19,45 @@ Installer (carries tenant enrollment token, short-lived, revocable)
 ```
 
 - The enrollment token is **not** a long-lived credential. It is per-tenant, has a use
-  cap and an expiry, and is rotated from the console.
+  cap and an expiry, and is rotated from the console. Only its SHA-256 hash is stored —
+  the plaintext is returned once, at creation, and there is no endpoint that can show it
+  again. Lifetime is capped at 90 days at the API, because "never expires" is what
+  operators ask for and what leaks a year later. Tokens carry the `dsdlp_ent_` prefix so
+  secret scanners can catch one pasted into a repository or a chat channel.
 - `machine_id` is a stable hardware-derived identifier so that reinstalls re-bind to the
-  same device record rather than creating duplicates.
+  same device record rather than creating duplicates. Note the consequence: a token
+  holder can re-enroll an existing machine id, which supersedes that device's
+  certificates. That is a real capability and it is why tokens are short-lived,
+  use-capped, revocable, and audited.
 - Device certificates are short-lived (30 days) and renewed automatically at 50% of life
   over the same mTLS channel. A device that cannot renew for 60 days is quarantined in
   the console, not silently dropped.
+- **Everything in the CSR except the public key is discarded.** The subject is built by
+  the server from the assigned device id, so a device cannot name itself after another.
+  The CSR signature is checked, which is what proves the requester holds the private key.
+  Keys must be P-256/384/521, Ed25519, or RSA ≥ 3072.
+
+### What decides which tenant an agent belongs to
+
+Each tenant has its own issuing CA (ADR-0006). The tenant comes from **which CA verified
+the chain**, and the device comes from the recorded `device_certificates` row — never from
+a field inside the presented certificate. Three consequences worth stating plainly:
+
+- A certificate issued under tenant A's CA cannot authenticate as tenant B. There is no
+  field to misparse.
+- A certificate genuinely signed by the tenant's CA but never recorded does not
+  authenticate. That makes revocation effective and makes a crash between signing and
+  recording fail closed.
+- Revocation is enforced by the application, not by the handshake: the certificate stays
+  cryptographically valid until it expires, so the handshake succeeds and the request is
+  refused.
+
+The agent listener runs `ClientAuth: VerifyClientCertIfGiven` — enrolling agents have no
+certificate yet — and every route except `/enroll` refuses to run without one. The
+client-CA pool is rebuilt from the database on a two-minute timer and immediately when a
+new tenant's CA is minted. It is never nil: a nil `ClientCAs` makes crypto/tls fall back
+to the host's system root store, which would let any publicly trusted CA vouch for an
+agent.
 
 ## 2. Steady-state operations
 

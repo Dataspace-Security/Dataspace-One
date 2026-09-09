@@ -5,12 +5,20 @@
 // -role, so they scale independently: a console outage must not stop ingestion,
 // and an ingest backlog must not make the console unusable.
 //
-// M1 status: the API role serves health checks and the read endpoints in
-// internal/server/api. Ingest and worker roles are not implemented.
+// The api role serves two listeners. They are separate because they
+// authenticate differently: the console port authenticates humans through an
+// identity provider, and the agent port authenticates endpoints with client
+// certificates. On one listener, one of those would have to be optional on
+// every route.
+//
+// M1 status: read endpoints, enrollment token management, and agent enrollment,
+// renewal, and heartbeat. Ingest and worker roles are not implemented.
 package main
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,43 +29,58 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/agentapi"
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/auth"
+	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 
 var version = "0.0.0-dev"
 
+type config struct {
+	role         string
+	tenancy      string
+	addr         string
+	agentAddr    string
+	agentCert    string
+	agentKey     string
+	migrate      bool
+	devPrincipal string
+}
+
 func main() {
-	var (
-		role         = flag.String("role", "api", "api | ingest | worker")
-		tenancyMode  = flag.String("tenancy", "multi", "multi | single (single = private edition)")
-		addr         = flag.String("addr", ":8443", "listen address")
-		migrate      = flag.Bool("migrate", false, "apply migrations and exit")
-		devPrincipal = flag.String("dev-principal", "",
-			"DEVELOPMENT ONLY: authenticate every request as tenant-slug:email, using the token in DLP_DEV_TOKEN")
-	)
+	var cfg config
+	flag.StringVar(&cfg.role, "role", "api", "api | ingest | worker")
+	flag.StringVar(&cfg.tenancy, "tenancy", "multi", "multi | single (single = private edition)")
+	flag.StringVar(&cfg.addr, "addr", ":8443", "console API listen address")
+	flag.StringVar(&cfg.agentAddr, "agent-addr", "", "agent mTLS listen address (empty disables the agent listener)")
+	flag.StringVar(&cfg.agentCert, "agent-cert", "", "PEM certificate for the agent listener")
+	flag.StringVar(&cfg.agentKey, "agent-key", "", "PEM private key for the agent listener")
+	flag.BoolVar(&cfg.migrate, "migrate", false, "apply migrations and exit")
+	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
+		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	if err := run(*role, *tenancyMode, *addr, *migrate, *devPrincipal, log); err != nil {
+	if err := run(cfg, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(role, tenancyMode, addr string, migrate bool, devPrincipal string, log *slog.Logger) error {
+func run(cfg config, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if migrate {
+	if cfg.migrate {
 		return runMigrations(ctx, log)
 	}
-
-	if role != "api" {
-		return fmt.Errorf("role %q is not implemented yet; see docs/ROADMAP.md milestone M1", role)
+	if cfg.role != "api" {
+		return fmt.Errorf("role %q is not implemented yet; see docs/ROADMAP.md milestone M1", cfg.role)
 	}
 
 	db, err := store.Open(ctx, store.Config{
@@ -69,27 +92,55 @@ func run(role, tenancyMode, addr string, migrate bool, devPrincipal string, log 
 	}
 	defer db.Close()
 
-	verifier, err := buildVerifier(ctx, db, devPrincipal, log)
+	enrollSvc, err := buildEnrollment(db, log)
 	if err != nil {
 		return err
 	}
 
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           api.New(db, verifier, log),
+	verifier, err := buildVerifier(ctx, db, cfg.devPrincipal, log)
+	if err != nil {
+		return err
+	}
+
+	servers := []*http.Server{{
+		Addr:              cfg.addr,
+		Handler:           api.New(db, verifier, enrollSvc, log),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+	}}
+
+	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, log)
+	if err != nil {
+		return err
+	}
+	if agentSrv != nil {
+		servers = append(servers, agentSrv)
 	}
 
-	errc := make(chan error, 1)
-	go func() {
-		log.Info("listening", "addr", addr, "role", role, "tenancy", tenancyMode, "version", version)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errc <- err
-		}
-	}()
+	errc := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func(srv *http.Server) {
+			kind := "console"
+			if srv.TLSConfig != nil {
+				kind = "agent-mtls"
+			}
+			log.Info("listening", "addr", srv.Addr, "listener", kind,
+				"role", cfg.role, "tenancy", cfg.tenancy, "version", version)
+
+			var err error
+			if srv.TLSConfig != nil {
+				// Certificates come from TLSConfig, so the file arguments are empty.
+				err = srv.ListenAndServeTLS("", "")
+			} else {
+				err = srv.ListenAndServe()
+			}
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- err
+			}
+		}(srv)
+	}
 
 	select {
 	case err := <-errc:
@@ -97,11 +148,69 @@ func run(role, tenancyMode, addr string, migrate bool, devPrincipal string, log 
 	case <-ctx.Done():
 		log.Info("shutting down")
 		// Drain in-flight requests rather than cutting them off: an interrupted
-		// write leaves an incident half-created.
+		// write leaves an incident half-created, or a certificate signed and
+		// unrecorded.
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdownCtx)
+
+		var firstErr error
+		for _, srv := range servers {
+			if err := srv.Shutdown(shutdownCtx); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		return firstErr
 	}
+}
+
+// buildEnrollment returns nil when no key encryption key is configured. Without
+// one there is nowhere safe to keep a tenant's CA private key, so the honest
+// outcome is no enrollment rather than a key sealed under a default.
+func buildEnrollment(db *store.DB, log *slog.Logger) (*enrollment.Service, error) {
+	encoded := os.Getenv("DLP_CA_KEK")
+	if encoded == "" {
+		log.Warn("DLP_CA_KEK is not set; agent enrollment is disabled")
+		return nil, nil
+	}
+
+	key, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("DLP_CA_KEK must be base64: %w", err)
+	}
+	sealer, err := pki.NewAESSealer(key)
+	if err != nil {
+		return nil, err
+	}
+	return enrollment.New(db, sealer, time.Now), nil
+}
+
+func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service, log *slog.Logger) (*http.Server, error) {
+	if cfg.agentAddr == "" {
+		return nil, nil
+	}
+	if svc == nil {
+		return nil, errors.New("-agent-addr requires DLP_CA_KEK to be set")
+	}
+	if cfg.agentCert == "" || cfg.agentKey == "" {
+		return nil, errors.New("-agent-addr requires -agent-cert and -agent-key")
+	}
+
+	serverCert, err := tls.LoadX509KeyPair(cfg.agentCert, cfg.agentKey)
+	if err != nil {
+		return nil, fmt.Errorf("load agent listener certificate: %w", err)
+	}
+
+	handler := agentapi.New(svc, db, log)
+	return &http.Server{
+		Addr:              cfg.agentAddr,
+		Handler:           handler,
+		TLSConfig:         handler.TLSConfig(serverCert),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		// Agents long-poll for policy, so this must exceed the poll timeout.
+		IdleTimeout: 10 * time.Minute,
+	}, nil
 }
 
 // buildVerifier defaults to rejecting everything. A control plane that starts
@@ -109,7 +218,7 @@ func run(role, tenancyMode, addr string, migrate bool, devPrincipal string, log 
 // asks; it serves health checks and 401s until it is configured properly.
 func buildVerifier(ctx context.Context, db *store.DB, devPrincipal string, log *slog.Logger) (api.TokenVerifier, error) {
 	if devPrincipal == "" {
-		log.Warn("no identity provider configured; all authenticated endpoints will return 401")
+		log.Warn("no identity provider configured; all authenticated console endpoints will return 401")
 		return auth.Disabled{}, nil
 	}
 
