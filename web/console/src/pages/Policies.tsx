@@ -1,8 +1,17 @@
 import { useState } from "react";
-import { api, type PublishResult, type SessionInfo } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { api, policyApi, type Policy, type SessionInfo } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  PolicyEditor,
+  emptyEditorState,
+  type EditorState,
+} from "./PolicyEditor";
+
+type Editing =
+  | { mode: "closed" }
+  | { mode: "new" }
+  | { mode: "edit"; id: string; state: EditorState };
 
 export function Policies({
   session,
@@ -11,42 +20,53 @@ export function Policies({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  const bundles = useAsync(() => api.bundles(), [], { onUnauthenticated });
-  const [published, setPublished] = useState<PublishResult | undefined>();
+  const policies = useAsync(() => api.policies(), [], { onUnauthenticated });
+  const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [error, setError] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
 
   const isAdmin = session.role === "owner" || session.role === "admin";
 
-  const publish = async () => {
-    if (busy) return;
-    setBusy(true);
+  const openEdit = async (policy: Policy) => {
     setError(undefined);
     try {
-      setPublished(await api.publishBundle());
-      bundles.reload();
+      const detail = await policyApi.get(policy.ID);
+      setEditing({
+        mode: "edit",
+        id: policy.ID,
+        state: stateFromDetail(detail),
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not publish");
-    } finally {
-      setBusy(false);
+      setError(
+        err instanceof Error ? err.message : "Could not open the policy",
+      );
     }
   };
 
-  const rows = bundles.data ?? [];
+  const remove = async (policy: Policy) => {
+    setError(undefined);
+    try {
+      await policyApi.remove(policy.ID);
+      policies.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete");
+    }
+  };
+
+  const rows = policies.data ?? [];
+  const enabled = rows.filter((p) => p.Enabled).length;
 
   return (
     <>
       <PageHead
-        title="Policy bundles"
-        subtitle="Compiled from enabled policies, signed, and long-polled by every agent."
+        title="Policies"
+        subtitle={`${rows.length} defined · ${enabled} enabled and included in the next bundle`}
         actions={
-          isAdmin ? (
+          isAdmin && editing.mode === "closed" ? (
             <button
               className="button button-primary"
-              onClick={publish}
-              disabled={busy}
+              onClick={() => setEditing({ mode: "new" })}
             >
-              {busy ? "Publishing…" : "Publish bundle"}
+              New policy
             </button>
           ) : null
         }
@@ -54,58 +74,95 @@ export function Policies({
 
       {error ? <Notice>{error}</Notice> : null}
 
-      {published ? (
-        <Notice tone="success">
-          Published <strong>v{published.version}</strong> with{" "}
-          {published.policy_count}{" "}
-          {published.policy_count === 1 ? "policy" : "policies"} (
-          {Math.round(published.size_bytes / 102.4) / 10} KB). Waiting agents
-          receive it within seconds; the rest on their next poll.
-        </Notice>
-      ) : null}
-
       {!isAdmin ? (
         <Notice tone="warning">
-          Publishing requires an admin role. It changes what every endpoint in
-          the group enforces.
+          Editing policies requires an admin role. What is enabled here decides
+          what every endpoint enforces.
         </Notice>
       ) : null}
 
-      {bundles.loading && !bundles.data ? (
+      {editing.mode === "new" ? (
+        <PolicyEditor
+          initial={emptyEditorState()}
+          onSaved={() => {
+            setEditing({ mode: "closed" });
+            policies.reload();
+          }}
+          onCancel={() => setEditing({ mode: "closed" })}
+        />
+      ) : null}
+
+      {editing.mode === "edit" ? (
+        <PolicyEditor
+          initial={editing.state}
+          policyId={editing.id}
+          onSaved={() => {
+            setEditing({ mode: "closed" });
+            policies.reload();
+          }}
+          onCancel={() => setEditing({ mode: "closed" })}
+        />
+      ) : null}
+
+      {policies.loading && !policies.data ? (
         <Loading />
-      ) : bundles.error ? (
-        <Notice>{bundles.error}</Notice>
+      ) : policies.error ? (
+        <Notice>{policies.error}</Notice>
       ) : (
         <div className="table-wrap">
           {rows.length === 0 ? (
             <EmptyState>
-              Nothing published yet. Agents are reporting but no policy is being
+              No policies yet. Agents are reporting, but nothing is being
               evaluated on them.
             </EmptyState>
           ) : (
             <table>
               <thead>
                 <tr>
+                  <th className="num">Order</th>
+                  <th>Name</th>
+                  <th>Severity</th>
+                  <th>State</th>
                   <th className="num">Version</th>
-                  <th>Scope</th>
-                  <th className="num">Policies</th>
-                  <th>Compiled</th>
+                  {isAdmin ? <th /> : null}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((bundle) => (
-                  <tr key={bundle.id}>
-                    <td className="num">v{bundle.version}</td>
-                    <td className="muted">
-                      {bundle.device_group_id ? "device group" : "tenant-wide"}
+                {rows.map((policy) => (
+                  <tr key={policy.ID}>
+                    <td className="num">{policy.EvalOrder}</td>
+                    <td>{policy.Name}</td>
+                    <td className="muted">{policy.Severity}</td>
+                    <td>
+                      {policy.Enabled ? (
+                        "enabled"
+                      ) : (
+                        <span className="muted">disabled</span>
+                      )}
                     </td>
-                    <td className="num">{bundle.policy_count}</td>
-                    <td
-                      className="muted"
-                      title={absoluteTime(bundle.compiled_at)}
-                    >
-                      {relativeTime(bundle.compiled_at)}
+                    <td className="num">
+                      {policy.CurrentVersion > 0
+                        ? `v${policy.CurrentVersion}`
+                        : "—"}
                     </td>
+                    {isAdmin ? (
+                      <td>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            className="button button-small"
+                            onClick={() => openEdit(policy)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            className="button button-small"
+                            onClick={() => remove(policy)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
@@ -115,10 +172,74 @@ export function Policies({
       )}
 
       <p className="tile-note" style={{ marginTop: 16 }}>
-        Versions are monotonic per tenant. Agents refuse any bundle that is not
-        strictly newer than the one they hold, so an older bundle cannot be
-        replayed at them to restore a permissive policy set.
+        Enabling a policy does not change anything on an endpoint by itself —
+        publish a bundle to distribute it. Agents refuse any bundle older than
+        the one they hold.
       </p>
     </>
   );
+}
+
+/**
+ * Recovers the guided form from a stored rule.
+ *
+ * Only conditions the form can express are read back. A policy written through
+ * the API with a shape the form does not model still opens, but its unmodelled
+ * clauses are not shown — so the editor deliberately warns rather than silently
+ * rewriting the rule on save.
+ */
+function stateFromDetail(detail: {
+  Name: string;
+  Severity: string;
+  EvalOrder: number;
+  Enabled: boolean;
+  document: {
+    match: {
+      all?: unknown[];
+      channel?: string[];
+      data?: {
+        detector?: string;
+        label?: string;
+        min_count?: number;
+        min_confidence?: number;
+      };
+    };
+    action: { verdict: string; message?: string };
+  };
+}): EditorState {
+  const state = emptyEditorState();
+  state.name = detail.Name;
+  state.severity = detail.Severity || "medium";
+  state.evalOrder = detail.EvalOrder;
+  state.enabled = detail.Enabled;
+  state.verdict = detail.document.action?.verdict ?? "warn";
+  state.message = detail.document.action?.message ?? "";
+
+  const clauses = Array.isArray(detail.document.match?.all)
+    ? (detail.document.match.all as Array<Record<string, unknown>>)
+    : [detail.document.match as Record<string, unknown>];
+
+  for (const clause of clauses) {
+    if (Array.isArray(clause?.channel)) {
+      state.channels = clause.channel as string[];
+    }
+    const data = clause?.data as
+      | {
+          detector?: string;
+          label?: string;
+          min_count?: number;
+          min_confidence?: number;
+        }
+      | undefined;
+    if (data?.detector) {
+      state.detector = data.detector;
+      if (data.min_count) state.minCount = data.min_count;
+      if (data.min_confidence) state.minConfidence = data.min_confidence;
+    }
+    if (data?.label) {
+      state.label = data.label;
+    }
+  }
+
+  return state;
 }

@@ -13,6 +13,7 @@ import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
 import { Login } from "./pages/Login";
+import { Bundles } from "./pages/Bundles";
 import { Policies } from "./pages/Policies";
 
 type SessionState =
@@ -106,7 +107,10 @@ function Shell({
 
         <div className="nav-group">Protection</div>
         <NavLink className="nav-link" to="/policies">
-          Policy bundles
+          Policies
+        </NavLink>
+        <NavLink className="nav-link" to="/bundles">
+          Bundles
         </NavLink>
 
         <div className="sidebar-footer">
@@ -149,6 +153,12 @@ function Shell({
             path="/policies"
             element={
               <Policies session={session} onUnauthenticated={onSignedOut} />
+            }
+          />
+          <Route
+            path="/bundles"
+            element={
+              <Bundles session={session} onUnauthenticated={onSignedOut} />
             }
           />
           <Route path="*" element={<Navigate to="/" replace />} />

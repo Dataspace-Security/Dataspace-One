@@ -1,0 +1,124 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// PolicyDetail is a policy with the document of its current version.
+type PolicyDetail struct {
+	Policy
+	Document json.RawMessage `json:"document"`
+}
+
+// GetPolicy reads a policy and its current version's document.
+func (db *DB) GetPolicy(ctx context.Context, tenantID, policyID uuid.UUID) (PolicyDetail, error) {
+	var out PolicyDetail
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Left join: a policy created but never published has no version yet,
+		// and the editor still needs to be able to open it.
+		return tx.QueryRow(ctx, `
+			select p.id, p.tenant_id, p.name, p.enabled, p.severity, p.eval_order,
+			       p.current_version, coalesce(pv.document, '{}'::jsonb)
+			from policies p
+			left join policy_versions pv
+			  on pv.policy_id = p.id and pv.version = p.current_version
+			where p.id = $1`, policyID,
+		).Scan(&out.ID, &out.TenantID, &out.Name, &out.Enabled, &out.Severity,
+			&out.EvalOrder, &out.CurrentVersion, &out.Document)
+	})
+	return out, err
+}
+
+// UpdatePolicy changes a policy's metadata.
+//
+// Name, severity, order, and the enabled flag live on the policy row rather
+// than in the immutable version document, so renaming a rule or turning it off
+// does not write a new version. An auditor asking what was in force on a given
+// date is asking about the rule, not its label.
+func (db *DB) UpdatePolicy(ctx context.Context, tenantID uuid.UUID, p Policy) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update policies
+			set name = $2, severity = $3, eval_order = $4, enabled = $5, updated_at = now()
+			where id = $1`,
+			p.ID, p.Name, p.Severity, p.EvalOrder, p.Enabled)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// SetPolicyEnabled toggles a policy without touching anything else.
+func (db *DB) SetPolicyEnabled(ctx context.Context, tenantID, policyID uuid.UUID, enabled bool) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update policies set enabled = $2, updated_at = now() where id = $1`,
+			policyID, enabled)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// DeletePolicy removes a policy and its versions.
+//
+// Deliberately does not touch incidents that cite it: an incident references
+// the version that produced it, and deleting the rule must not rewrite the
+// record of what happened. The foreign key is ON DELETE SET NULL for exactly
+// that reason.
+func (db *DB) DeletePolicy(ctx context.Context, tenantID, policyID uuid.UUID) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `delete from policies where id = $1`, policyID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// ListPolicyVersions returns the version history of one policy, newest first.
+func (db *DB) ListPolicyVersions(ctx context.Context, tenantID, policyID uuid.UUID) ([]PolicyVersion, error) {
+	var out []PolicyVersion
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select version, document, created_at, created_by
+			from policy_versions
+			where policy_id = $1
+			order by version desc`, policyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var v PolicyVersion
+			if err := rows.Scan(&v.Version, &v.Document, &v.CreatedAt, &v.CreatedBy); err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list policy versions: %w", err)
+	}
+	return out, nil
+}

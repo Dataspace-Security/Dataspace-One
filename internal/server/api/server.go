@@ -15,6 +15,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/simulate"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 )
@@ -36,8 +37,9 @@ type Server struct {
 	enrollment *enrollment.Service
 	bundles    *bundle.Service
 	// oidc and sealer are nil when single sign-on is not configured.
-	oidc   *oidc.Service
-	sealer pki.Sealer
+	oidc     *oidc.Service
+	simulate *simulate.Service
+	sealer   pki.Sealer
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
 
@@ -54,6 +56,7 @@ type Options struct {
 	Enrollment *enrollment.Service
 	Bundles    *bundle.Service
 	OIDC       *oidc.Service
+	Simulate   *simulate.Service
 	Sealer     pki.Sealer
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
@@ -67,8 +70,9 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s := &Server{
 		db: db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
-		oidc: opt.OIDC, sealer: opt.Sealer, devTokenEnabled: opt.DevTokenEnabled,
-		log: log, mux: http.NewServeMux(),
+		oidc: opt.OIDC, simulate: opt.Simulate, sealer: opt.Sealer,
+		devTokenEnabled: opt.DevTokenEnabled,
+		log:             log, mux: http.NewServeMux(),
 	}
 	s.routes()
 
@@ -117,6 +121,17 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/incidents", s.authenticated(s.handleListIncidents))
 	s.mux.Handle("POST /api/v1/incidents/{id}/resolve", s.authenticated(s.handleResolveIncident))
 	s.mux.Handle("GET /api/v1/events", s.authenticated(s.handleListEvents))
+
+	s.mux.Handle("POST /api/v1/policies", s.authenticated(s.handleCreatePolicy))
+	s.mux.Handle("GET /api/v1/policies/{id}", s.authenticated(s.handleGetPolicy))
+	s.mux.Handle("PUT /api/v1/policies/{id}", s.authenticated(s.handleUpdatePolicy))
+	s.mux.Handle("DELETE /api/v1/policies/{id}", s.authenticated(s.handleDeletePolicy))
+	s.mux.Handle("GET /api/v1/policies/{id}/versions", s.authenticated(s.handleListPolicyVersions))
+
+	// Simulation is deliberately its own route rather than a flag on save: the
+	// point is to run it *before* committing to anything.
+	s.mux.Handle("POST /api/v1/policies/simulate", s.authenticated(s.handleSimulatePolicy))
+	s.mux.Handle("POST /api/v1/bundles/simulate", s.authenticated(s.handleSimulateBundle))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

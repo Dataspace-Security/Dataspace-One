@@ -38,6 +38,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/maintenance"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/simulate"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -135,11 +136,14 @@ func run(cfg config, log *slog.Logger) error {
 		log.Info("single sign-on available", "redirect_uri", cfg.baseURL+oidc.RedirectPath)
 	}
 
+	simulateSvc := simulate.New(db, time.Now)
+
 	consoleAPI := api.New(db, api.Options{
 		Auth:            verifier,
 		Enrollment:      enrollSvc,
 		Bundles:         bundleSvc,
 		OIDC:            oidcSvc,
+		Simulate:        simulateSvc,
 		Sealer:          sealer,
 		DevTokenEnabled: cfg.devPrincipal != "",
 		Log:             log,

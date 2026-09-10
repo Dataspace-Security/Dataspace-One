@@ -71,3 +71,11 @@ type AuditEntry struct {
 	PrevHash   []byte
 	RowHash    []byte
 }
+
+// PolicyVersion is one immutable revision of a policy's rule.
+type PolicyVersion struct {
+	Version   int             `json:"version"`
+	Document  json.RawMessage `json:"document"`
+	CreatedAt time.Time       `json:"created_at"`
+	CreatedBy *uuid.UUID      `json:"created_by,omitempty"`
+}

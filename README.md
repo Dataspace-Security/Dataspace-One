@@ -3,7 +3,10 @@
 Endpoint data-loss-prevention and data-security platform. One endpoint agent, one
 control plane, two deployment models (multi-tenant SaaS and customer-hosted private).
 
-**Status:** pre-alpha. Spec + scaffold only. Nothing here enforces anything yet.
+**Status:** pre-alpha, monitor only. The control plane, the agent, and the console work end
+to end — enrol a device, publish signed policy, and watch scored incidents arrive. Nothing
+is blocked yet: enforcement needs the kernel filter in M2, and the agent's Windows-native
+collectors have not yet run on Windows.
 
 ## Start here
 
@@ -47,6 +50,7 @@ internal/
   server/pki/        Per-tenant issuing CAs and signing keys, sealed at rest
   server/maintenance/ Background sweeps (device quarantine)
   server/oidc/       Per-tenant OpenID Connect sign-in
+  server/simulate/   Replay stored events through a candidate policy
   server/auth/       Bearer credential → principal (dev shim for scripts)
   server/storetest/  Throwaway PostgreSQL for tests
 web/console/         Admin console (React + TypeScript)                        working

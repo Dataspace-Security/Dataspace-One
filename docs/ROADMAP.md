@@ -27,6 +27,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
 - [x] Detection engine: Indian identifier set + technical secrets, with the confidence model
 - [x] Classification and labels *(detection-derived; explicit file labels pending)*
 - [x] Audit log with hash chaining
+- [x] Policy authoring, versioning, and simulation against replayed events
 - [x] Policy compilation, signing, and long-poll distribution
 - [x] Device quarantine sweep
 - [x] Event ingest, dedupe, incident correlation, risk scoring
@@ -49,11 +50,12 @@ Now, and only now, the kernel work. Blocking one channel well beats blocking six
       and fail-open
 - [ ] USB / removable media control (the highest-demand channel by a wide margin)
 - [ ] Clipboard and print control
-- [ ] Policy engine end to end: authoring, compile, sign, distribute, cached evaluation
-- [ ] Verdicts: warn, justify, block, quarantine
-- [ ] **Policy simulation** against replayed events (ship with the first blocking release,
-      not after)
-- [ ] Incident management: dedupe, triage workflow, evidence with RBAC gating
+- [x] Policy engine end to end: authoring, compile, sign, distribute, cached evaluation
+- [x] **Policy simulation** against replayed events — built in M1 rather than alongside the
+      first blocking release, so the evaluator never had to be reworked to be replayable
+- [ ] Verdicts applied on the endpoint: warn, justify, block, quarantine
+- [ ] Incident management: triage workflow *(dedupe and resolution done)*, evidence with
+      RBAC gating
 - [ ] Staged rollout + kill switch (see ADR-0004)
 
 **Exit criterion:** blocking enabled in production at a design partner for four weeks with

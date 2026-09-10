@@ -198,6 +198,11 @@ export const api = {
       `/api/v1/incidents${status ? `?status=${encodeURIComponent(status)}` : ""}`,
     ).then((r) => r.incidents ?? []),
 
+  policies: () =>
+    request<{ policies: Policy[] | null }>("/api/v1/policies").then(
+      (r) => r.policies ?? [],
+    ),
+
   resolveIncident: (id: string, resolution: string) =>
     request<{ status: string }>(`/api/v1/incidents/${id}/resolve`, {
       method: "POST",
@@ -262,4 +267,126 @@ export const api = {
     request<{ verified: boolean; rows_checked: number; detail?: string }>(
       "/api/v1/audit/verify",
     ),
+};
+
+/* --- Policy authoring and simulation -------------------------------------- */
+
+export interface Policy {
+  ID: string;
+  TenantID: string;
+  Name: string;
+  Enabled: boolean;
+  Severity: string;
+  EvalOrder: number;
+  CurrentVersion: number;
+}
+
+export interface DataCondition {
+  detector?: string;
+  label?: string;
+  min_count?: number;
+  min_confidence?: number;
+}
+
+export interface Condition {
+  all?: Condition[];
+  any?: Condition[];
+  not?: Condition;
+  channel?: string[];
+  data?: DataCondition;
+  destination?: { kinds?: string[]; domains?: string[] };
+}
+
+export interface PolicyAction {
+  verdict: string;
+  notify_user?: boolean;
+  message?: string;
+  create_incident?: boolean;
+  capture_evidence?: string;
+}
+
+export interface PolicyDocument {
+  match: Condition;
+  action: PolicyAction;
+}
+
+export interface PolicyDetail extends Policy {
+  document: PolicyDocument;
+}
+
+export interface PolicyVersion {
+  version: number;
+  document: PolicyDocument;
+  created_at: string;
+}
+
+export interface SimulationSample {
+  event_id: string;
+  occurred_at: string;
+  user?: string;
+  channel: string;
+  object_path?: string;
+  label?: string;
+  actual: string;
+  simulated: string;
+}
+
+export interface SimulationResult {
+  evaluated: number;
+  available: number;
+  since: string;
+  matched: number;
+  by_verdict: Record<string, number>;
+  newly_blocked: number;
+  affected_users: number;
+  affected_devices: number;
+  samples: SimulationSample[] | null;
+}
+
+export interface PolicyInput {
+  name: string;
+  severity: string;
+  eval_order: number;
+  enabled: boolean;
+  document: PolicyDocument;
+}
+
+export const policyApi = {
+  get: (id: string) => request<PolicyDetail>(`/api/v1/policies/${id}`),
+
+  create: (body: PolicyInput) =>
+    request<Policy>("/api/v1/policies", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  update: (id: string, body: PolicyInput) =>
+    request<{ version: number }>(`/api/v1/policies/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  remove: (id: string) =>
+    request<{ deleted: boolean }>(`/api/v1/policies/${id}`, {
+      method: "DELETE",
+    }),
+
+  versions: (id: string) =>
+    request<{ versions: PolicyVersion[] | null }>(
+      `/api/v1/policies/${id}/versions`,
+    ).then((r) => r.versions ?? []),
+
+  simulate: (body: {
+    name: string;
+    severity: string;
+    document: PolicyDocument;
+    window_days?: number;
+  }) =>
+    request<SimulationResult>("/api/v1/policies/simulate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  simulateBundle: () =>
+    request<SimulationResult>("/api/v1/bundles/simulate", { method: "POST" }),
 };

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { bandOf, describeMatches, relativeTime, shortPath, toneOf } from "./format";
+import {
+  bandOf,
+  describeMatches,
+  relativeTime,
+  shortPath,
+  toneOf,
+} from "./format";
 
 describe("bandOf", () => {
   it("matches the server's thresholds", () => {
@@ -26,7 +32,8 @@ describe("toneOf", () => {
 });
 
 describe("relativeTime", () => {
-  const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+  const at = (offsetMs: number) =>
+    new Date(Date.now() + offsetMs).toISOString();
 
   it("describes the past", () => {
     expect(relativeTime(at(-5 * 60_000))).toBe("5m ago");
@@ -51,7 +58,8 @@ describe("relativeTime", () => {
 
 describe("shortPath", () => {
   it("keeps the filename, which is the part an analyst recognises", () => {
-    const path = "C:\\Users\\priya\\Documents\\Archive\\2026\\Customer_KYC.xlsx";
+    const path =
+      "C:\\Users\\priya\\Documents\\Archive\\2026\\Customer_KYC.xlsx";
     const short = shortPath(path, 24);
     expect(short.endsWith("Customer_KYC.xlsx")).toBe(true);
     expect(short.length).toBeLessThanOrEqual(24);
