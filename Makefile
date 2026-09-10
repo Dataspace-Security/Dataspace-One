@@ -1,4 +1,4 @@
-.PHONY: build test test-db lint fmt clean db-up db-down
+.PHONY: build test test-ci test-isolation vet-windows agent-windows lint fmt clean db-up db-down
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -27,8 +27,27 @@ test-isolation:
 fmt:
 	gofmt -w .
 
-lint:
+lint: vet-windows
 	gofmt -l . && go vet ./...
+
+# The agent targets Windows, so it must be built and vetted for Windows on
+# every change -- a compile error in code nobody on this team can run locally is
+# found at release time otherwise.
+#
+# unsafeptr is disabled for the collectors package only. It handles memory the
+# operating system owns (clipboard blocks from GlobalLock), where converting an
+# address to a pointer is correct and the analyser has no way to know it. Every
+# other package, and every other analyser on this one, still runs.
+vet-windows:
+	GOOS=windows GOARCH=amd64 go build ./...
+	GOOS=windows GOARCH=386 go build ./...
+	GOOS=windows GOARCH=amd64 go vet $$(go list ./... | grep -v '/internal/agent/collectors$$')
+	GOOS=windows GOARCH=amd64 go vet -unsafeptr=false ./internal/agent/collectors/
+
+# Cross-compiled agent binaries.
+agent-windows:
+	GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o bin/dlp-agent-amd64.exe ./cmd/dlp-agent
+	GOOS=windows GOARCH=386 go build -ldflags "-s -w" -o bin/dlp-agent-386.exe ./cmd/dlp-agent
 
 # A long-lived local database, as an alternative to a container per test run.
 # Point tests at it with DLP_TEST_DATABASE_URL.

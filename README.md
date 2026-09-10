@@ -14,6 +14,7 @@ control plane, two deployment models (multi-tenant SaaS and customer-hosted priv
 | [docs/POLICY_MODEL.md](docs/POLICY_MODEL.md) | Policy schema, evaluation order, conflict resolution |
 | [docs/AGENT_PROTOCOL.md](docs/AGENT_PROTOCOL.md) | Agent ↔ control-plane wire contract, enrollment, offline behaviour |
 | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | Postgres schema, tenant isolation, event store |
+| [docs/AGENT.md](docs/AGENT.md) | Endpoint agent structure, Windows APIs used, and what is verified |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Build order and what ships in each milestone |
 | [docs/adr/](docs/adr/) | Decisions that are expensive to reverse, and why we made them |
 
@@ -22,8 +23,15 @@ control plane, two deployment models (multi-tenant SaaS and customer-hosted priv
 ```text
 cmd/
   dlp-server/        Control plane: serves the API role                        partial
-  dlp-agent/         Endpoint agent binary                                     stub
+  dlp-agent/         Endpoint agent: enroll, run, status                       working
   dsctl/             Operator/developer CLI                                    working
+internal/agent/
+  collector/         Observation types and the Collector interface
+  collectors/        Per-platform watchers (Windows native + portable)
+  decision/          Inspect -> classify -> evaluate -> verdict
+  policycache/       Signed bundle verification and atomic swap
+  spool/             Encrypted, bounded, disk-backed event queue
+  client/            Agent side of the control-plane protocol
 internal/
   detection/         Shared detection + classification engine (agent AND server)
   policy/            Policy model and evaluator
@@ -40,14 +48,16 @@ internal/
   server/maintenance/ Background sweeps (device quarantine)
   server/auth/       Credential → principal (dev shim; OIDC in M1)
   server/storetest/  Throwaway PostgreSQL for tests
-  agent/             Agent core: collectors, decision loop, spool, sync        M1
 web/console/         Admin console (React + TypeScript)                        M1
 deploy/              bootstrap.sql, compose; Helm charts                       M5
 docs/                Specification
 ```
 
-Everything marked M1/M5 is scheduled, not written. The agent binary is a stub; the server
-binary runs the API role with read endpoints and no identity provider yet.
+Everything marked M1/M5 is scheduled, not written. The server binary runs the API role
+with read endpoints and no identity provider yet. The agent runs end to end in monitor
+mode; its Windows-native collectors compile and vet for `windows/amd64` and `windows/386`
+on every `make lint` but have not been executed on Windows — see
+[docs/AGENT.md](docs/AGENT.md#verification-status).
 
 ## Build and test
 

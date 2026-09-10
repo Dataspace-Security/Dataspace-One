@@ -1,0 +1,185 @@
+// Package config holds the agent's configuration and its persisted identity.
+package config
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Mode decides whether verdicts are applied or only recorded.
+//
+// Monitor is the default and stays the default through M1: the decision loop
+// produces a verdict either way, so enforcement is later wired to a decision
+// that already exists rather than retrofitted. See docs/adr/0002.
+type Mode string
+
+const (
+	ModeMonitor Mode = "monitor"
+	ModeEnforce Mode = "enforce"
+)
+
+// Config is the agent's runtime configuration.
+type Config struct {
+	// ServerURL is the agent listener on the control plane.
+	ServerURL string `json:"server_url"`
+	// DataDir holds identity, policy cache, and spool.
+	DataDir string `json:"data_dir"`
+	Mode    Mode   `json:"mode"`
+
+	HeartbeatInterval time.Duration `json:"heartbeat_interval"`
+	UploadInterval    time.Duration `json:"upload_interval"`
+	UploadBatchSize   int           `json:"upload_batch_size"`
+	SpoolMaxBytes     int64         `json:"spool_max_bytes"`
+
+	// WatchPaths are the directories the file collector observes. Empty means
+	// the collector picks per-platform defaults (user profile directories).
+	WatchPaths []string `json:"watch_paths"`
+
+	// MaxInspectBytes caps content inspection. Beyond it a file is recorded
+	// with metadata only and flagged for asynchronous review, because blocking
+	// user I/O to hash a 4 GB disk image is worse than not knowing.
+	MaxInspectBytes int64 `json:"max_inspect_bytes"`
+
+	// InsecureSkipVerify disables server certificate verification. Development
+	// only; the agent refuses to start with it set outside a dev build.
+	InsecureSkipVerify bool `json:"insecure_skip_verify"`
+}
+
+func Default() Config {
+	return Config{
+		Mode:              ModeMonitor,
+		HeartbeatInterval: 60 * time.Second,
+		UploadInterval:    30 * time.Second,
+		UploadBatchSize:   100,
+		SpoolMaxBytes:     500 << 20,
+		MaxInspectBytes:   8 << 20,
+	}
+}
+
+func (c Config) Validate() error {
+	if c.ServerURL == "" {
+		return errors.New("config: server_url is required")
+	}
+	if c.DataDir == "" {
+		return errors.New("config: data_dir is required")
+	}
+	if c.Mode != ModeMonitor && c.Mode != ModeEnforce {
+		return fmt.Errorf("config: unknown mode %q", c.Mode)
+	}
+	return nil
+}
+
+func Load(path string) (Config, error) {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("config: read: %w", err)
+	}
+	cfg := Default()
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		return Config{}, fmt.Errorf("config: parse: %w", err)
+	}
+	return cfg, cfg.Validate()
+}
+
+// Identity is what enrollment produced: the device's credential and the keys it
+// pinned. Persisted under DataDir and readable only by the service account.
+type Identity struct {
+	DeviceID string `json:"device_id"`
+	// CertificatePEM and KeyPEM are the mTLS client credential.
+	CertificatePEM []byte `json:"certificate_pem"`
+	KeyPEM         []byte `json:"key_pem"`
+	// CAPEM is the tenant issuing CA, kept so the agent can verify its own
+	// chain after a renewal.
+	CAPEM []byte `json:"ca_pem"`
+	// BundleSigningKey is the Ed25519 public key pinned at enrollment. Policy
+	// that does not verify under it is not installed, whatever the transport
+	// says.
+	BundleSigningKey []byte    `json:"bundle_signing_key"`
+	EnrolledAt       time.Time `json:"enrolled_at"`
+	MachineID        string    `json:"machine_id"`
+}
+
+func (i Identity) Valid() bool {
+	return i.DeviceID != "" && len(i.CertificatePEM) > 0 && len(i.KeyPEM) > 0
+}
+
+const identityFile = "identity.json"
+
+func IdentityPath(dataDir string) string { return filepath.Join(dataDir, identityFile) }
+
+func LoadIdentity(dataDir string) (Identity, error) {
+	body, err := os.ReadFile(IdentityPath(dataDir))
+	if err != nil {
+		return Identity{}, err
+	}
+	var id Identity
+	if err := json.Unmarshal(body, &id); err != nil {
+		return Identity{}, fmt.Errorf("config: parse identity: %w", err)
+	}
+	if !id.Valid() {
+		return Identity{}, errors.New("config: stored identity is incomplete")
+	}
+	return id, nil
+}
+
+// SaveIdentity writes the identity atomically.
+//
+// A half-written identity after a power loss during renewal would leave a
+// device that cannot authenticate and cannot re-enrol without an operator
+// visiting it.
+func SaveIdentity(dataDir string, id Identity) error {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return fmt.Errorf("config: create data dir: %w", err)
+	}
+
+	body, err := json.MarshalIndent(id, "", "  ")
+	if err != nil {
+		return fmt.Errorf("config: encode identity: %w", err)
+	}
+
+	final := IdentityPath(dataDir)
+	temp := final + ".tmp"
+	if err := os.WriteFile(temp, body, 0o600); err != nil {
+		return fmt.Errorf("config: write identity: %w", err)
+	}
+	if err := os.Rename(temp, final); err != nil {
+		_ = os.Remove(temp)
+		return fmt.Errorf("config: commit identity: %w", err)
+	}
+	return nil
+}
+
+// SpoolKey returns the agent's spool encryption key, creating it on first use.
+//
+// Stored beside the spool with owner-only permissions. On Windows the file is
+// additionally protected by the service account's ACL; binding it to the
+// machine through DPAPI is the next step and is what makes copying the spool
+// directory to another machine useless.
+func SpoolKey(dataDir string) ([]byte, error) {
+	path := filepath.Join(dataDir, "spool.key")
+
+	key, err := os.ReadFile(path)
+	if err == nil && len(key) == 32 {
+		return key, nil
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("config: read spool key: %w", err)
+	}
+
+	key = make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("config: generate spool key: %w", err)
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, key, 0o600); err != nil {
+		return nil, fmt.Errorf("config: write spool key: %w", err)
+	}
+	return key, nil
+}
