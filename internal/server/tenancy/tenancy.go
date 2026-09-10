@@ -24,6 +24,10 @@ type Principal struct {
 	Email           string
 	Role            string
 	MayViewEvidence bool
+	// SessionID is set when the caller authenticated with a console session
+	// cookie, and is zero for a bearer credential. Sign-out needs it to revoke
+	// the right session rather than every session the user has.
+	SessionID uuid.UUID
 }
 
 // Valid reports whether the principal can be used to scope a query. A principal

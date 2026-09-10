@@ -52,6 +52,7 @@ type config struct {
 	agentKey     string
 	migrate      bool
 	devPrincipal string
+	consoleDir   string
 }
 
 func main() {
@@ -63,6 +64,7 @@ func main() {
 	flag.StringVar(&cfg.agentCert, "agent-cert", "", "PEM certificate for the agent listener")
 	flag.StringVar(&cfg.agentKey, "agent-key", "", "PEM private key for the agent listener")
 	flag.BoolVar(&cfg.migrate, "migrate", false, "apply migrations and exit")
+	flag.StringVar(&cfg.consoleDir, "console-dir", "", "serve the built console from this directory")
 	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
 		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
 	flag.Parse()
@@ -113,9 +115,28 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	go maintenance.RunQuarantineSweep(ctx, db, log)
 
+	consoleAPI := api.New(db, verifier, enrollSvc, bundleSvc, log)
+
+	var handler http.Handler = consoleAPI
+	if cfg.consoleDir != "" {
+		console, err := api.ConsoleHandler(cfg.consoleDir)
+		if err != nil {
+			return fmt.Errorf("serve console from %s: %w", cfg.consoleDir, err)
+		}
+		// The API owns its prefixes; everything else is the console's, because
+		// the console router needs deep links to resolve.
+		mux := http.NewServeMux()
+		mux.Handle("/api/", consoleAPI)
+		mux.Handle("/healthz", consoleAPI)
+		mux.Handle("/readyz", consoleAPI)
+		mux.Handle("/", console)
+		handler = mux
+		log.Info("serving console", "dir", cfg.consoleDir)
+	}
+
 	servers := []*http.Server{{
 		Addr:              cfg.addr,
-		Handler:           api.New(db, verifier, enrollSvc, bundleSvc, log),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

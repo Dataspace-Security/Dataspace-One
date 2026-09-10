@@ -48,7 +48,7 @@ internal/
   server/maintenance/ Background sweeps (device quarantine)
   server/auth/       Credential → principal (dev shim; OIDC in M1)
   server/storetest/  Throwaway PostgreSQL for tests
-web/console/         Admin console (React + TypeScript)                        M1
+web/console/         Admin console (React + TypeScript)                        working
 deploy/              bootstrap.sql, compose; Helm charts                       M5
 docs/                Specification
 ```
@@ -106,6 +106,31 @@ Started this way the server has no identity provider, so it serves `/healthz` an
 and returns 401 everywhere else — deliberately, rather than serving tenant data to whoever
 asks. `-dev-principal tenant-slug:email` with `DLP_DEV_TOKEN` set enables a single-token
 development shim.
+
+## Console
+
+```bash
+make console
+```
+
+Then start the server with `-console-dir web/console/dist`. It serves the built
+single-page app with a content security policy that allows no inline script and no eval —
+this origin holds a session cookie and renders file paths that come off an endpoint.
+
+Sign-in exchanges a verified credential for an **httpOnly session cookie**; the console
+never holds a token in JavaScript. Cookie-authenticated writes additionally require a
+same-origin `Sec-Fetch-Site` or a matching `Origin`, so `SameSite=Lax` can stay (deep links
+from email keep working) without leaving a CSRF hole. Bearer tokens skip that check — they
+are never sent automatically, so there is nothing to forge.
+
+Two colour decisions in the dashboard came out of running the palette validator rather than
+eyeballing:
+
+- **Risk bands use an ordinal single-hue ramp**, not the four status colours. Adjacent in
+  one bar, `warning` and `serious` measure ΔE 13.6 — below the 15 normal-vision floor, so a
+  fully sighted reader cannot reliably separate them.
+- **Status colours are for badges**, where each one is paired with its text label. Colour
+  never carries the meaning alone.
 
 ## Agent enrollment
 

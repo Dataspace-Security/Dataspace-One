@@ -1,0 +1,98 @@
+package api
+
+import (
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+)
+
+func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "not signed in")
+		return
+	}
+
+	summary, err := s.db.GetSummary(r.Context(), tenantID, time.Now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, summary)
+}
+
+// ConsoleHandler serves the built console with a single-page-app fallback.
+//
+// The security headers matter more than the file serving. This origin holds a
+// session cookie for a security console and renders attacker-influenced strings
+// (file paths, document names, usernames), so the content security policy is
+// the difference between a stored-XSS bug and a stored-XSS incident.
+func ConsoleHandler(dir string) (http.Handler, error) {
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return nil, err
+	}
+
+	fileServer := http.FileServer(http.Dir(root))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setSecurityHeaders(w)
+
+		clean := filepath.Clean("/" + strings.TrimPrefix(r.URL.Path, "/"))
+		target := filepath.Join(root, clean)
+
+		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			// Hashed asset filenames are immutable; index.html must never be
+			// cached, or a deploy leaves browsers pinned to an old bundle
+			// talking to a new API.
+			if strings.HasPrefix(clean, "/assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
+			fileServer.ServeHTTP(w, r)
+			return
+		}
+
+		// Any other path is a client-side route: serve the shell and let the
+		// console router resolve it. A deep link to an incident has to work.
+		index, err := fs.ReadFile(os.DirFS(root), "index.html")
+		if err != nil {
+			http.Error(w, "console is not built", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(index)
+	}), nil
+}
+
+func setSecurityHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	// No inline script, no eval, no plugins, and nothing may frame us. The
+	// console is a Vite build with external modules, so it needs none of them.
+	h.Set("Content-Security-Policy", strings.Join([]string{
+		"default-src 'self'",
+		"script-src 'self'",
+		"style-src 'self' 'unsafe-inline'", // styled-jsx-free, but React sets style attributes
+		"img-src 'self' data:",
+		"font-src 'self'",
+		"connect-src 'self'",
+		"object-src 'none'",
+		"base-uri 'none'",
+		"form-action 'self'",
+		"frame-ancestors 'none'",
+	}, "; "))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
+}

@@ -1,0 +1,332 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/api"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+// signIn exchanges a verifier token for a session cookie, the way the console
+// does at the login form.
+func (f *fixture) signIn(t *testing.T, token string) *http.Cookie {
+	t.Helper()
+
+	body, _ := json.Marshal(map[string]string{"token": token})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/session", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("sign in: status %d, body %s", rec.Code, rec.Body)
+	}
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == api.SessionCookie {
+			return cookie
+		}
+	}
+	t.Fatal("sign in returned no session cookie")
+	return nil
+}
+
+// withCookie issues a request authenticated by a session cookie.
+func (f *fixture) withCookie(t *testing.T, method, path string, cookie *http.Cookie, fetchSite string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(method, path, nil)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	if fetchSite != "" {
+		req.Header.Set("Sec-Fetch-Site", fetchSite)
+	}
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	return rec
+}
+
+// --- Sign in / out --------------------------------------------------------
+
+func TestSignInIssuesAnHttpOnlyCookie(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	if !cookie.HttpOnly {
+		t.Error("the session cookie is readable by script; an injected script could take it")
+	}
+	if cookie.SameSite != http.SameSiteLaxMode {
+		t.Errorf("SameSite = %v, want Lax", cookie.SameSite)
+	}
+	if cookie.Path != "/" {
+		t.Errorf("Path = %q, want /", cookie.Path)
+	}
+	if cookie.Value == "" {
+		t.Error("the cookie carries no value")
+	}
+	if cookie.Value == "token-a" {
+		t.Error("the session cookie is the credential that was presented")
+	}
+}
+
+func TestSignInRejectsABadToken(t *testing.T) {
+	f := newFixture(t)
+
+	body, _ := json.Marshal(map[string]string{"token": "not-a-real-token"})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/session", bytes.NewReader(body))
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", rec.Code)
+	}
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == api.SessionCookie && cookie.Value != "" {
+			t.Error("a failed sign-in issued a session cookie")
+		}
+	}
+}
+
+func TestSessionCookieAuthenticatesRequests(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	rec := f.withCookie(t, http.MethodGet, "/api/v1/tenant", cookie, "same-origin")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if got := decode(t, rec.Body)["id"]; got != f.tenantA.ID.String() {
+		t.Errorf("tenant = %v, want %v", got, f.tenantA.ID)
+	}
+}
+
+func TestWhoAmIReportsTheSignedInUser(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	rec := f.withCookie(t, http.MethodGet, "/api/v1/session", cookie, "same-origin")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	body := decode(t, rec.Body)
+	if body["email"] != "admin@alpha.example" {
+		t.Errorf("email = %v", body["email"])
+	}
+	if body["role"] != "admin" {
+		t.Errorf("role = %v, want admin", body["role"])
+	}
+}
+
+func TestSignOutRevokesTheSession(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	if rec := f.withCookie(t, http.MethodDelete, "/api/v1/session", cookie, "same-origin"); rec.Code != http.StatusOK {
+		t.Fatalf("sign out: status %d", rec.Code)
+	}
+
+	// The same cookie must stop working immediately, not at expiry.
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/tenant", cookie, "same-origin"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d after sign out, want 401", rec.Code)
+	}
+}
+
+func TestUnknownCookieIsRejected(t *testing.T) {
+	f := newFixture(t)
+
+	forged := &http.Cookie{Name: api.SessionCookie, Value: "nonsense"}
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/tenant", forged, "same-origin"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", rec.Code)
+	}
+}
+
+// --- CSRF -----------------------------------------------------------------
+
+// TestCrossSiteStateChangeIsRefused is why the cookie can be SameSite=Lax
+// rather than Strict: Lax keeps deep links from email working, and this check
+// covers what Lax alone does not.
+func TestCrossSiteStateChangeIsRefused(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	for _, site := range []string{"cross-site", "same-site"} {
+		rec := f.withCookie(t, http.MethodDelete, "/api/v1/session", cookie, site)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("Sec-Fetch-Site %q: status = %d, want 403", site, rec.Code)
+		}
+	}
+}
+
+// TestSafeMethodsAreNotBlockedCrossSite: a GET carrying an ambient cookie
+// changes nothing, and refusing it would break following a link into the
+// console.
+func TestSafeMethodsAreNotBlockedCrossSite(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/tenant", cookie, "cross-site"); rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 for a cross-site GET", rec.Code)
+	}
+}
+
+// TestStateChangeWithNoOriginHeadersIsRefused: a stripped header set cannot be
+// told apart from a hostile one, so a cookie-authenticated write is refused.
+func TestStateChangeWithNoOriginHeadersIsRefused(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	if rec := f.withCookie(t, http.MethodDelete, "/api/v1/session", cookie, ""); rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestOriginHeaderIsAcceptedWhenItMatches(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/session", nil)
+	req.AddCookie(cookie)
+	req.Header.Set("Origin", "http://"+req.Host)
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 for a matching Origin", rec.Code)
+	}
+}
+
+// TestBearerTokensSkipTheCSRFCheck: a bearer credential is never sent
+// automatically by a browser, so there is no cross-site request to forge.
+func TestBearerTokensSkipTheCSRFCheck(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{
+		"label": "scripted", "expires_in_days": 7,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Errorf("status = %d, want 201 (body %s)", rec.Code, rec.Body)
+	}
+}
+
+// --- Isolation and lifecycle ----------------------------------------------
+
+// TestSessionsAreTenantScoped: the cookie is what establishes which tenant the
+// caller is in, so this is the console's equivalent of resolving a device
+// certificate.
+func TestSessionsAreTenantScoped(t *testing.T) {
+	f := newFixture(t)
+
+	cookieA := f.signIn(t, "token-a")
+	cookieB := f.signIn(t, "token-b")
+
+	for _, tc := range []struct {
+		cookie *http.Cookie
+		want   string
+	}{
+		{cookieA, f.tenantA.ID.String()},
+		{cookieB, f.tenantB.ID.String()},
+	} {
+		rec := f.withCookie(t, http.MethodGet, "/api/v1/tenant", tc.cookie, "same-origin")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		if got := decode(t, rec.Body)["id"]; got != tc.want {
+			t.Errorf("tenant = %v, want %v", got, tc.want)
+		}
+	}
+}
+
+// TestDisablingAUserEndsTheirSession: the role and enabled flag are read on
+// every lookup rather than copied into the session at sign-in, so revoking
+// access takes effect on the next request instead of at expiry.
+func TestDisablingAUserEndsTheirSession(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	cookie := f.signIn(t, "token-a")
+
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/tenant", cookie, "same-origin"); rec.Code != http.StatusOK {
+		t.Fatalf("setup: status %d", rec.Code)
+	}
+
+	err := f.env.DB.InTenant(ctx, f.tenantA.ID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update users set disabled = true where email = $1`,
+			"admin@alpha.example")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/tenant", cookie, "same-origin"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d for a disabled user, want 401", rec.Code)
+	}
+}
+
+func TestExpiredSessionsAreRejectedAndSwept(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	cookie := f.signIn(t, "token-a")
+
+	err := f.env.DB.InTenant(ctx, f.tenantA.ID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update sessions set expires_at = now() - interval '1 hour'`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/tenant", cookie, "same-origin"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d for an expired session, want 401", rec.Code)
+	}
+
+	n, err := f.env.DB.DeleteExpiredSessions(ctx, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Error("the expiry sweep removed nothing")
+	}
+}
+
+// TestSessionTokenIsStoredHashed: a database dump must not yield working
+// console sessions.
+func TestSessionTokenIsStoredHashed(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	// A superuser connection, so this sees every tenant's sessions -- which is
+	// what makes the second assertion meaningful.
+	conn := f.env.AdminConn(t)
+	ctx := context.Background()
+
+	var matching int
+	if err := conn.QueryRow(ctx,
+		`select count(*) from sessions where token_hash = $1`,
+		store.HashSessionToken(cookie.Value)).Scan(&matching); err != nil {
+		t.Fatal(err)
+	}
+	if matching != 1 {
+		t.Errorf("found %d sessions for the issued cookie, want exactly 1", matching)
+	}
+
+	// No session row anywhere holds the cookie value itself.
+	var plaintext int
+	if err := conn.QueryRow(ctx,
+		`select count(*) from sessions where token_hash = $1`,
+		[]byte(cookie.Value)).Scan(&plaintext); err != nil {
+		t.Fatal(err)
+	}
+	if plaintext != 0 {
+		t.Error("a session token is stored in plaintext")
+	}
+}

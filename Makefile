@@ -1,4 +1,4 @@
-.PHONY: build test test-ci test-isolation vet-windows agent-windows lint fmt clean db-up db-down
+.PHONY: build test test-ci test-isolation vet-windows agent-windows console console-test console-dev lint fmt clean db-up db-down
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -29,6 +29,18 @@ fmt:
 
 lint: vet-windows
 	gofmt -l . && go vet ./...
+	cd web/console && npm run typecheck
+
+# The console is a separate toolchain, so it gets its own targets rather than
+# being wedged into the Go ones.
+console:
+	cd web/console && npm ci && npm run build
+
+console-test:
+	cd web/console && npm run test
+
+console-dev:
+	cd web/console && npm run dev
 
 # The agent targets Windows, so it must be built and vetted for Windows on
 # every change -- a compile error in code nobody on this team can run locally is

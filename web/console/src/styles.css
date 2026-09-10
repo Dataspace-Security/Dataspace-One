@@ -1,0 +1,578 @@
+/*
+ * Design tokens.
+ *
+ * Colours come from the project's validated palette. Two rules are load-bearing
+ * and both were decided by running the validator rather than by eye:
+ *
+ *  - Risk bands are an ORDERED TIER, so they use an ordinal single-hue ramp.
+ *    The four status colours put side by side in one bar fail the
+ *    normal-vision separation floor (warning vs serious measure dE 13.6, below
+ *    the 15 floor) -- adjacent segments a fully sighted reader cannot reliably
+ *    tell apart.
+ *  - Status colours are for individual badges, where each one carries a text
+ *    label. A status colour never conveys meaning on its own.
+ */
+
+:root {
+  color-scheme: light;
+
+  --surface-1: #fcfcfb;
+  --page: #f9f9f7;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --gridline: #e1e0d9;
+  --baseline: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.1);
+  --wash: rgba(11, 11, 11, 0.04);
+
+  --accent: #2a78d6;
+  --accent-ink: #ffffff;
+  --success-text: #006300;
+
+  /* Status: fixed, never themed. Always shipped with a label. */
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-serious: #ec835a;
+  --status-critical: #d03b3b;
+
+  /* Ordinal risk ramp (blue, monotone lightness). Validated: all checks pass. */
+  --band-low: #86b6ef;
+  --band-medium: #5598e7;
+  --band-high: #2a78d6;
+  --band-critical: #184f95;
+
+  --radius: 8px;
+  --radius-sm: 4px;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --surface-1: #1a1a19;
+    --page: #0d0d0d;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --gridline: #2c2c2a;
+    --baseline: #383835;
+    --border: rgba(255, 255, 255, 0.1);
+    --wash: rgba(255, 255, 255, 0.06);
+
+    --accent: #3987e5;
+    --success-text: #0ca30c;
+
+    /* Dark ordinal steps chosen for the dark surface, not flipped. */
+    --band-low: #184f95;
+    --band-medium: #256abf;
+    --band-high: #3987e5;
+    --band-critical: #9ec5f4;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface-1: #1a1a19;
+  --page: #0d0d0d;
+  --text-primary: #ffffff;
+  --text-secondary: #c3c2b7;
+  --text-muted: #898781;
+  --gridline: #2c2c2a;
+  --baseline: #383835;
+  --border: rgba(255, 255, 255, 0.1);
+  --wash: rgba(255, 255, 255, 0.06);
+
+  --accent: #3987e5;
+  --success-text: #0ca30c;
+
+  --band-low: #184f95;
+  --band-medium: #256abf;
+  --band-high: #3987e5;
+  --band-critical: #9ec5f4;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  background: var(--page);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+/* --- Layout ------------------------------------------------------------- */
+
+.shell {
+  display: grid;
+  grid-template-columns: 216px 1fr;
+  min-height: 100vh;
+}
+
+.sidebar {
+  background: var(--surface-1);
+  border-right: 1px solid var(--border);
+  padding: 20px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.brand {
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  padding: 0 10px 16px;
+  font-size: 15px;
+}
+.brand span {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.nav-group {
+  margin-top: 14px;
+  padding: 0 10px 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.nav-link {
+  display: block;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+.nav-link:hover {
+  background: var(--wash);
+  text-decoration: none;
+  color: var(--text-primary);
+}
+.nav-link[aria-current="page"] {
+  background: var(--wash);
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding: 12px 10px 0;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.main {
+  padding: 28px 32px 64px;
+  max-width: 1180px;
+}
+
+.page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+.page-head h1 {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.page-head p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* --- Cards & stat tiles -------------------------------------------------- */
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+}
+
+.card-title {
+  font-size: 12px;
+  font-weight: 550;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin: 0 0 12px;
+}
+
+.tile-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+/* Stat tile: value + label, no plot. The form heuristic says a handful of
+   headline numbers is a KPI row, not a grouped bar chart. */
+.tile {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+.tile-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+.tile-value {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.tile-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+.tile-note.attention {
+  color: var(--status-critical);
+  font-weight: 550;
+}
+
+/* --- Risk distribution --------------------------------------------------- */
+
+/* A single stacked bar. Segments are separated by a 2px surface gap so
+   adjacent fills never touch, and every segment is direct-labelled. */
+.band-bar {
+  display: flex;
+  gap: 2px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.band-seg {
+  min-width: 3px;
+  border-radius: 2px;
+}
+.band-seg[data-band="low"] {
+  background: var(--band-low);
+}
+.band-seg[data-band="medium"] {
+  background: var(--band-medium);
+}
+.band-seg[data-band="high"] {
+  background: var(--band-high);
+}
+.band-seg[data-band="critical"] {
+  background: var(--band-critical);
+}
+
+.band-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.band-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.band-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+.band-legend-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.empty-bar {
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+  margin-bottom: 12px;
+}
+
+/* --- Badges -------------------------------------------------------------- */
+
+/* Status colour plus a text label, always. Never colour alone. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.badge[data-tone="good"] .badge-dot {
+  background: var(--status-good);
+}
+.badge[data-tone="warning"] .badge-dot {
+  background: var(--status-warning);
+}
+.badge[data-tone="serious"] .badge-dot {
+  background: var(--status-serious);
+}
+.badge[data-tone="critical"] .badge-dot {
+  background: var(--status-critical);
+}
+.badge[data-tone="neutral"] .badge-dot {
+  background: var(--text-muted);
+}
+
+/* --- Tables -------------------------------------------------------------- */
+
+.table-wrap {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+th {
+  text-align: left;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  font-weight: 550;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--gridline);
+  vertical-align: middle;
+}
+tbody tr:last-child td {
+  border-bottom: none;
+}
+tbody tr:hover {
+  background: var(--wash);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.path {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.muted {
+  color: var(--text-muted);
+}
+
+/* --- Controls ------------------------------------------------------------ */
+
+.button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.button:hover:not(:disabled) {
+  background: var(--wash);
+}
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.button-primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+.button-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: var(--accent);
+}
+.button-small {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.input,
+.select {
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  min-width: 0;
+}
+.input:focus,
+.select:focus,
+.button:focus-visible,
+.nav-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.field {
+  display: block;
+  margin-bottom: 14px;
+}
+.field label {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+}
+.field .input {
+  width: 100%;
+}
+
+/* --- Feedback ------------------------------------------------------------ */
+
+.notice {
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+.notice-error {
+  border-left: 3px solid var(--status-critical);
+}
+.notice-success {
+  border-left: 3px solid var(--status-good);
+}
+.notice-warning {
+  border-left: 3px solid var(--status-warning);
+}
+
+.secret {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+  border: 1px solid var(--border);
+  word-break: break-all;
+  margin: 8px 0;
+  user-select: all;
+}
+
+.empty {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .main {
+    padding: 20px 16px 48px;
+  }
+}
+
+/* --- Login --------------------------------------------------------------- */
+
+.login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.login-card {
+  width: 100%;
+  max-width: 380px;
+}
+.login-card h1 {
+  font-size: 19px;
+  margin: 0 0 4px;
+}
+.login-card p.sub {
+  margin: 0 0 20px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+}
+.skip-link:focus {
+  left: 8px;
+  top: 8px;
+  z-index: 10;
+  background: var(--surface-1);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}

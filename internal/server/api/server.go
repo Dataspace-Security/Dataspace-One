@@ -61,9 +61,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) routes() {
-	// Unauthenticated: liveness and readiness only.
+	// Unauthenticated: liveness, readiness, and signing in.
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
+	s.mux.HandleFunc("POST /api/v1/session", s.handleCreateSession)
+
+	s.mux.Handle("GET /api/v1/session", s.authenticated(s.handleGetSession))
+	s.mux.Handle("DELETE /api/v1/session", s.authenticated(s.handleDeleteSession))
+	s.mux.Handle("GET /api/v1/summary", s.authenticated(s.handleSummary))
 
 	// Everything below is authenticated. There is no route pattern carrying a
 	// tenant id, by design -- see the package comment.
@@ -88,5 +93,5 @@ func (s *Server) routes() {
 
 // authenticated wraps a handler so it only runs with a valid principal.
 func (s *Server) authenticated(h http.HandlerFunc) http.Handler {
-	return authenticate(s.auth, s.log)(h)
+	return s.authenticate(h)
 }

@@ -33,9 +33,10 @@ where it's going" sells, and it sells without the risk of blocking anything.
       *(PostgreSQL for now; OpenSearch deferred, see ADR-0007)*
 - [x] Agent: collectors, decision loop, spool, sync, heartbeat, policy cache
       *(Windows collectors compile and vet; not yet run on Windows — see docs/AGENT.md)*
+- [x] Console: dashboard, incidents, events, devices, enrollment, bundles
+      *(cookie sessions; the sign-in credential is still the dev token)*
 - [ ] Run the agent on real Windows and fix what that finds
 - [ ] IdP-backed authentication (OIDC) for the console
-- [ ] Console: dashboard, device inventory, event explorer
 
 **Exit criterion:** deployed on 100+ endpoints at a design-partner customer for four weeks,
 under 2% CPU, and a measured false-positive rate on the labelled corpus.

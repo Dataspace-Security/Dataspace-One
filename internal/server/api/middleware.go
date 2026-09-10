@@ -4,7 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -44,33 +46,94 @@ func recoverer(log *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-// authenticate resolves the bearer token to a principal and attaches it.
+// authenticated wraps a handler so it only runs with a valid principal.
 //
-// This is the only place a tenant enters a request. A failure here is a 401 and
-// the handler never runs -- there is no anonymous path that reaches the store.
-func authenticate(verifier TokenVerifier, log *slog.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token, ok := bearerToken(r)
-			if !ok {
-				writeError(w, r, http.StatusUnauthorized, "missing bearer token")
+// Two credentials are accepted and they have different threat models:
+//
+//   - A session cookie, used by the console. Sent automatically by the browser,
+//     so it needs CSRF protection on anything that changes state.
+//   - A bearer token, used by scripts and integrations. Never sent
+//     automatically, so no CSRF check applies.
+//
+// This is the only place a tenant enters a console request. A failure is a 401
+// and the handler never runs; there is no anonymous path that reaches the store.
+func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if session, ok := s.sessionFromRequest(r); ok {
+			if !sameOriginRequest(r) {
+				// A state-changing request carrying an ambient cookie from
+				// somewhere else on the web. Refuse before the handler runs.
+				s.log.Warn("cross-origin request rejected",
+					"path", r.URL.Path, "origin", r.Header.Get("Origin"))
+				writeError(w, r, http.StatusForbidden, "cross-origin request refused")
 				return
 			}
 
-			principal, err := verifier.Verify(r.Context(), token)
-			if err != nil || !principal.Valid() {
-				// Deliberately uninformative to the caller: distinguishing
-				// "unknown token" from "disabled user" is a probing oracle.
-				log.Debug("authentication failed",
-					"err", err, "request_id", RequestIDFrom(r.Context()))
-				writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-				return
-			}
+			// Activity is recorded so the console can show a session list, and
+			// so an idle-timeout policy has something to act on later.
+			go s.db.TouchSession(context.WithoutCancel(r.Context()),
+				session.TenantID, session.SessionID, time.Now())
 
-			ctx := tenancy.WithPrincipal(r.Context(), principal)
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
+			ctx := tenancy.WithPrincipal(r.Context(), tenancy.Principal{
+				UserID: session.UserID, TenantID: session.TenantID,
+				Email: session.Email, Role: session.Role,
+				MayViewEvidence: session.MayViewEvidence,
+				SessionID:       session.SessionID,
+			})
+			next(w, r.WithContext(ctx))
+			return
+		}
+
+		token, ok := bearerToken(r)
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "not signed in")
+			return
+		}
+
+		principal, err := s.auth.Verify(r.Context(), token)
+		if err != nil || !principal.Valid() {
+			// Deliberately uninformative to the caller: distinguishing
+			// "unknown token" from "disabled user" is a probing oracle.
+			s.log.Debug("authentication failed",
+				"err", err, "request_id", RequestIDFrom(r.Context()))
+			writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+			return
+		}
+
+		next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), principal)))
+	})
+}
+
+// sameOriginRequest guards cookie-authenticated state changes.
+//
+// Safe methods are always allowed. For the rest, Sec-Fetch-Site is the modern
+// answer and browsers set it themselves, so it cannot be forged by page script;
+// Origin is the fallback for anything that does not send it. A request with
+// neither header is not a browser, and a non-browser has no ambient cookie to
+// abuse -- but it also cannot be distinguished from a stripped one, so it is
+// refused rather than assumed friendly.
+func sameOriginRequest(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
 	}
+
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return true
+	case "same-site", "cross-site":
+		return false
+	}
+
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(parsed.Host, r.Host)
 }
 
 func bearerToken(r *http.Request) (string, bool) {

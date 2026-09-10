@@ -27,7 +27,7 @@ var tenantScopedTables = []string{
 	"tenants", "users", "device_groups", "devices",
 	"policies", "policy_versions", "incidents", "audit_log",
 	"tenant_cas", "enrollment_tokens", "device_certificates",
-	"tenant_signing_keys", "policy_bundles", "events",
+	"tenant_signing_keys", "policy_bundles", "events", "sessions",
 }
 
 func pgCode(err error) string {

@@ -1,0 +1,216 @@
+import { useState, type FormEvent } from "react";
+import { api, type CreatedToken, type SessionInfo } from "../lib/api";
+import { absoluteTime, relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+
+export function Enrollment({
+  session,
+  onUnauthenticated,
+}: {
+  session: SessionInfo;
+  onUnauthenticated: () => void;
+}) {
+  const tokens = useAsync(() => api.enrollmentTokens(), [], {
+    onUnauthenticated,
+  });
+  const [created, setCreated] = useState<CreatedToken | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  const isAdmin = session.role === "owner" || session.role === "admin";
+
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+
+    // Hold the element, not the event. React clears currentTarget once the
+    // handler returns, so reaching for it after an await gives null -- which
+    // threw and surfaced as a failure notice on a request that had actually
+    // succeeded.
+    const element = event.currentTarget;
+    const form = new FormData(element);
+
+    setBusy(true);
+    setError(undefined);
+    try {
+      const token = await api.createEnrollmentToken({
+        label: String(form.get("label") ?? ""),
+        max_uses: Number(form.get("max_uses") ?? 0),
+        expires_in_days: Number(form.get("expires_in_days") ?? 7),
+      });
+      setCreated(token);
+      tokens.reload();
+      element.reset();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create token");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async (id: string) => {
+    setError(undefined);
+    try {
+      await api.revokeEnrollmentToken(id);
+      tokens.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not revoke token");
+    }
+  };
+
+  const rows = tokens.data ?? [];
+
+  return (
+    <>
+      <PageHead
+        title="Enrollment"
+        subtitle="Tokens an installer presents to enrol a device. Shown once, then only ever as a hash."
+      />
+
+      {error ? <Notice>{error}</Notice> : null}
+
+      {created ? (
+        <Notice tone="success">
+          <strong>Copy this now — it will not be shown again.</strong>
+          <div className="secret">{created.token}</div>
+          <div className="tile-note">
+            Install with:{" "}
+            <code>
+              dlp-agent enroll -server &lt;url&gt; -token &lt;token&gt;
+            </code>
+          </div>
+        </Notice>
+      ) : null}
+
+      {isAdmin ? (
+        <form className="card" style={{ marginBottom: 20 }} onSubmit={create}>
+          <h2 className="card-title">New token</h2>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "2fr 1fr 1fr auto",
+              gap: 12,
+              alignItems: "end",
+            }}
+          >
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="label">Label</label>
+              <input
+                id="label"
+                name="label"
+                className="input"
+                placeholder="Finance laptops"
+                required
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="max_uses">Max uses</label>
+              <input
+                id="max_uses"
+                name="max_uses"
+                className="input"
+                type="number"
+                min={0}
+                defaultValue={50}
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="expires_in_days">Expires in (days)</label>
+              <input
+                id="expires_in_days"
+                name="expires_in_days"
+                className="input"
+                type="number"
+                min={1}
+                max={90}
+                defaultValue={7}
+              />
+            </div>
+            <button
+              className="button button-primary"
+              type="submit"
+              disabled={busy}
+            >
+              {busy ? "Creating…" : "Create"}
+            </button>
+          </div>
+          <p className="tile-note">
+            Zero max uses means unlimited, for golden images. Prefer a finite
+            cap — a token is a bearer credential that ends up in imaging
+            scripts.
+          </p>
+        </form>
+      ) : (
+        <Notice tone="warning">
+          Creating enrollment tokens requires an admin role. Minting one grants
+          the ability to add endpoints to this tenant.
+        </Notice>
+      )}
+
+      {tokens.loading && !tokens.data ? (
+        <Loading />
+      ) : tokens.error ? (
+        <Notice>{tokens.error}</Notice>
+      ) : (
+        <div className="table-wrap">
+          {rows.length === 0 ? (
+            <EmptyState>No enrollment tokens.</EmptyState>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Label</th>
+                  <th>Status</th>
+                  <th className="num">Uses</th>
+                  <th>Expires</th>
+                  {isAdmin ? <th /> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((token) => (
+                  <tr key={token.id}>
+                    <td>
+                      {token.label || <span className="muted">unlabelled</span>}
+                    </td>
+                    <td>
+                      {token.revoked_at ? (
+                        <span className="muted">revoked</span>
+                      ) : token.usable ? (
+                        "usable"
+                      ) : (
+                        <span className="muted">spent or expired</span>
+                      )}
+                    </td>
+                    <td className="num">
+                      {token.uses}
+                      {token.max_uses > 0 ? ` / ${token.max_uses}` : " / ∞"}
+                    </td>
+                    <td
+                      className="muted"
+                      title={absoluteTime(token.expires_at)}
+                    >
+                      {relativeTime(token.expires_at)}
+                    </td>
+                    {isAdmin ? (
+                      <td>
+                        {token.revoked_at ? null : (
+                          <button
+                            className="button button-small"
+                            onClick={() => revoke(token.id)}
+                          >
+                            Revoke
+                          </button>
+                        )}
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
