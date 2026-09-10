@@ -576,3 +576,20 @@ tbody tr:hover {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
+
+/* Separator between the single sign-on and token forms. */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}

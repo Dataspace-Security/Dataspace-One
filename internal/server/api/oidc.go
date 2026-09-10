@@ -1,0 +1,298 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/oidc"
+	"github.com/dataspace-security/dlp/internal/server/store"
+)
+
+// oidcStateCookie holds the in-flight sign-in. Distinct from the session
+// cookie, short-lived, and cleared the moment the callback consumes it.
+const oidcStateCookie = "dlp_oidc"
+
+type authMethods struct {
+	// OIDC reports whether single sign-on is available for the named tenant.
+	OIDC bool `json:"oidc"`
+	// DevToken reports whether the development token verifier is enabled. It
+	// is surfaced so the console can stop showing a token box in a deployment
+	// that has real authentication.
+	DevToken bool   `json:"dev_token"`
+	Tenant   string `json:"tenant,omitempty"`
+}
+
+// handleAuthMethods tells the sign-in page what to offer.
+//
+// Deliberately not an oracle: it reports whether SSO is configured for a slug
+// that was asked about, which a would-be attacker learns anyway by starting the
+// flow. It does not enumerate tenants.
+func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
+	slug := strings.TrimSpace(r.URL.Query().Get("tenant"))
+
+	// In a single-tenant deployment there is nothing sensible to ask an
+	// operator to type, so resolve it for them.
+	if slug == "" {
+		if sole, err := s.db.SoleTenantSlug(r.Context()); err == nil {
+			slug = sole
+		}
+	}
+
+	methods := authMethods{DevToken: s.devTokenEnabled, Tenant: slug}
+	if slug != "" && s.oidc != nil {
+		if _, err := s.db.OIDCConfigBySlug(r.Context(), slug); err == nil {
+			methods.OIDC = true
+		}
+	}
+
+	writeJSON(w, r, http.StatusOK, methods)
+}
+
+// handleOIDCStart redirects the browser to the tenant's identity provider.
+func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
+	if s.oidc == nil {
+		s.failSignIn(w, r, "Single sign-on is not configured for this deployment.")
+		return
+	}
+
+	slug := strings.TrimSpace(r.URL.Query().Get("tenant"))
+	if slug == "" {
+		if sole, err := s.db.SoleTenantSlug(r.Context()); err == nil {
+			slug = sole
+		}
+	}
+	if slug == "" {
+		s.failSignIn(w, r, "Enter your organisation to continue.")
+		return
+	}
+
+	result, err := s.oidc.Start(r.Context(), slug, r.URL.Query().Get("redirect_to"))
+	if err != nil {
+		// Send the browser back to the console with something readable. This
+		// is a navigation, not an API call -- a JSON error body here is a dead
+		// end with no way back, which is exactly what the user does not need
+		// while trying to sign in.
+		if errors.Is(err, oidc.ErrNotConfigured) {
+			s.failSignIn(w, r, "Single sign-on is not set up for that organisation.")
+			return
+		}
+		s.log.Error("could not start sign-in", "err", err, "tenant", slug)
+		s.failSignIn(w, r, "The identity provider could not be reached. Try again, or contact your administrator.")
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcStateCookie,
+		Value:    result.SealedState,
+		Path:     RedirectPathPrefix,
+		MaxAge:   int(oidc.AuthRequestLifetime.Seconds()),
+		HttpOnly: true,
+		// Strict is wrong here: the cookie has to survive the IdP redirecting
+		// the browser back to us, which is a cross-site navigation.
+		SameSite: http.SameSiteLaxMode,
+		Secure:   r.TLS != nil,
+	})
+
+	http.Redirect(w, r, result.AuthURL, http.StatusFound)
+}
+
+// RedirectPathPrefix scopes the state cookie to the callback route, so it is
+// not attached to every request the console makes.
+const RedirectPathPrefix = "/api/v1/auth/oidc"
+
+// handleOIDCCallback completes the sign-in and issues a session.
+func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	if s.oidc == nil {
+		s.failSignIn(w, r, "Single sign-on is not configured for this deployment.")
+		return
+	}
+
+	// Clear the state cookie whatever happens next. Leaving it would let a
+	// failed attempt be retried with a code the attacker supplies.
+	defer http.SetCookie(w, &http.Cookie{
+		Name: oidcStateCookie, Value: "", Path: RedirectPathPrefix,
+		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil,
+	})
+
+	// The IdP reports its own failures here -- a user who cancelled, or a
+	// consent that was refused.
+	if idpError := r.URL.Query().Get("error"); idpError != "" {
+		s.log.Info("identity provider refused the sign-in", "error", idpError)
+		s.failSignIn(w, r, "The identity provider did not complete the sign-in.")
+		return
+	}
+
+	cookie, err := r.Cookie(oidcStateCookie)
+	if err != nil || cookie.Value == "" {
+		s.failSignIn(w, r, "This sign-in link has expired. Please try again.")
+		return
+	}
+
+	identity, err := s.oidc.Complete(r.Context(), cookie.Value,
+		r.URL.Query().Get("code"), r.URL.Query().Get("state"))
+	if err != nil {
+		s.log.Warn("sign-in failed", "err", err, "request_id", RequestIDFrom(r.Context()))
+		s.failSignIn(w, r, "Sign-in could not be completed.")
+		return
+	}
+
+	user, err := s.oidc.ResolveUser(r.Context(), identity)
+	if err != nil {
+		s.log.Warn("no console account for a verified identity",
+			"email", identity.Email, "tenant", identity.TenantID, "err", err)
+		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
+		return
+	}
+
+	now := time.Now()
+	session, token, err := s.db.CreateSession(r.Context(), user.TenantID, user.ID,
+		r.UserAgent(), clientIP(r), now)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	s.log.Info("signed in via oidc",
+		"email", user.Email, "tenant", user.TenantID, "role", user.Role)
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookie,
+		Value:    token,
+		Path:     "/",
+		Expires:  session.ExpiresAt,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   r.TLS != nil,
+	})
+
+	http.Redirect(w, r, identity.RedirectTo, http.StatusFound)
+}
+
+// failSignIn sends the browser back to the console with a message it can show.
+//
+// A redirect rather than a JSON error: the user is mid-navigation from the
+// identity provider, and rendering raw JSON at them is a dead end with no way
+// back.
+func (s *Server) failSignIn(w http.ResponseWriter, r *http.Request, message string) {
+	target := "/?" + urlValues("sso_error", message)
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+func urlValues(key, value string) string {
+	return key + "=" + queryEscape(value)
+}
+
+func queryEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			r == '-', r == '_', r == '.', r == '~':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteByte('+')
+		default:
+			for _, c := range []byte(string(r)) {
+				b.WriteByte('%')
+				const hex = "0123456789ABCDEF"
+				b.WriteByte(hex[c>>4])
+				b.WriteByte(hex[c&0x0f])
+			}
+		}
+	}
+	return b.String()
+}
+
+// --- Configuration --------------------------------------------------------
+
+type oidcConfigRequest struct {
+	Issuer         string   `json:"issuer"`
+	ClientID       string   `json:"client_id"`
+	ClientSecret   string   `json:"client_secret"`
+	AllowedDomains []string `json:"allowed_domains"`
+	ProvisionUsers bool     `json:"provision_users"`
+	DefaultRole    string   `json:"default_role"`
+}
+
+type oidcConfigResponse struct {
+	Issuer         string   `json:"issuer"`
+	ClientID       string   `json:"client_id"`
+	AllowedDomains []string `json:"allowed_domains"`
+	ProvisionUsers bool     `json:"provision_users"`
+	DefaultRole    string   `json:"default_role"`
+	// The secret is never returned. There is no endpoint that can read one
+	// back, because there is no reason for the console to ever hold it.
+	SecretSet bool `json:"secret_set"`
+}
+
+func (s *Server) handleGetOIDCConfig(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+
+	cfg, err := s.db.OIDCConfigByTenant(r.Context(), p.TenantID)
+	if err != nil {
+		if errors.Is(err, store.ErrNoOIDCConfig) {
+			writeJSON(w, r, http.StatusOK, oidcConfigResponse{})
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	writeJSON(w, r, http.StatusOK, oidcConfigResponse{
+		Issuer: cfg.Issuer, ClientID: cfg.ClientID,
+		AllowedDomains: cfg.AllowedDomains, ProvisionUsers: cfg.ProvisionUsers,
+		DefaultRole: cfg.DefaultRole, SecretSet: len(cfg.ClientSecret) > 0,
+	})
+}
+
+func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if s.sealer == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "no key encryption key is configured")
+		return
+	}
+
+	var req oidcConfigRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+
+	issuer := strings.TrimSpace(req.Issuer)
+	if !strings.HasPrefix(issuer, "https://") {
+		// http would put the discovery document, the JWKS, and the code
+		// exchange on the wire in clear.
+		writeError(w, r, http.StatusBadRequest, "issuer must be an https URL")
+		return
+	}
+	if strings.TrimSpace(req.ClientID) == "" || req.ClientSecret == "" {
+		writeError(w, r, http.StatusBadRequest, "client_id and client_secret are required")
+		return
+	}
+
+	sealed, err := oidc.SealSecret(s.sealer, req.ClientSecret)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	if err := s.db.PutOIDCConfig(r.Context(), store.OIDCConfig{
+		TenantID: p.TenantID, Issuer: issuer, ClientID: strings.TrimSpace(req.ClientID),
+		ClientSecret: sealed, AllowedDomains: req.AllowedDomains,
+		ProvisionUsers: req.ProvisionUsers, DefaultRole: req.DefaultRole,
+	}); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	s.log.Info("identity provider configured", "tenant", p.TenantID, "issuer", issuer)
+	writeJSON(w, r, http.StatusOK, map[string]any{"configured": true})
+}

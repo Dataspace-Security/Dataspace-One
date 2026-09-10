@@ -13,6 +13,8 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/oidc"
+	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 )
@@ -33,19 +35,39 @@ type Server struct {
 	// them report that the feature is not configured rather than panicking.
 	enrollment *enrollment.Service
 	bundles    *bundle.Service
-	log        *slog.Logger
-	mux        *http.ServeMux
-	handle     http.Handler
+	// oidc and sealer are nil when single sign-on is not configured.
+	oidc   *oidc.Service
+	sealer pki.Sealer
+	// devTokenEnabled tells the sign-in page whether to offer a token box.
+	devTokenEnabled bool
+
+	log    *slog.Logger
+	mux    *http.ServeMux
+	handle http.Handler
 }
 
-func New(db *store.DB, auth TokenVerifier, enroll *enrollment.Service,
-	bundles *bundle.Service, log *slog.Logger) *Server {
+// Options assemble the console API. Everything but the store is optional; a
+// missing dependency makes its endpoints report themselves unconfigured rather
+// than panicking.
+type Options struct {
+	Auth       TokenVerifier
+	Enrollment *enrollment.Service
+	Bundles    *bundle.Service
+	OIDC       *oidc.Service
+	Sealer     pki.Sealer
+	// DevTokenEnabled is true when the development token verifier is in use.
+	DevTokenEnabled bool
+	Log             *slog.Logger
+}
 
+func New(db *store.DB, opt Options) *Server {
+	log := opt.Log
 	if log == nil {
 		log = slog.Default()
 	}
 	s := &Server{
-		db: db, auth: auth, enrollment: enroll, bundles: bundles,
+		db: db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
+		oidc: opt.OIDC, sealer: opt.Sealer, devTokenEnabled: opt.DevTokenEnabled,
 		log: log, mux: http.NewServeMux(),
 	}
 	s.routes()
@@ -65,6 +87,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 	s.mux.HandleFunc("POST /api/v1/session", s.handleCreateSession)
+	s.mux.HandleFunc("GET /api/v1/auth/methods", s.handleAuthMethods)
+	s.mux.HandleFunc("GET /api/v1/auth/oidc/start", s.handleOIDCStart)
+	s.mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.handleOIDCCallback)
+
+	s.mux.Handle("GET /api/v1/auth/oidc/config", s.authenticated(s.handleGetOIDCConfig))
+	s.mux.Handle("PUT /api/v1/auth/oidc/config", s.authenticated(s.handlePutOIDCConfig))
 
 	s.mux.Handle("GET /api/v1/session", s.authenticated(s.handleGetSession))
 	s.mux.Handle("DELETE /api/v1/session", s.authenticated(s.handleDeleteSession))

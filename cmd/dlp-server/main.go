@@ -36,6 +36,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/maintenance"
+	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/jackc/pgx/v5"
@@ -53,6 +54,7 @@ type config struct {
 	migrate      bool
 	devPrincipal string
 	consoleDir   string
+	baseURL      string
 }
 
 func main() {
@@ -65,6 +67,8 @@ func main() {
 	flag.StringVar(&cfg.agentKey, "agent-key", "", "PEM private key for the agent listener")
 	flag.BoolVar(&cfg.migrate, "migrate", false, "apply migrations and exit")
 	flag.StringVar(&cfg.consoleDir, "console-dir", "", "serve the built console from this directory")
+	flag.StringVar(&cfg.baseURL, "base-url", "",
+		"this deployment's public origin, e.g. https://dlp.example.com — required for single sign-on")
 	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
 		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
 	flag.Parse()
@@ -115,7 +119,31 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	go maintenance.RunQuarantineSweep(ctx, db, log)
 
-	consoleAPI := api.New(db, verifier, enrollSvc, bundleSvc, log)
+	sealer, err := buildSealer()
+	if err != nil {
+		return err
+	}
+
+	var oidcSvc *oidc.Service
+	switch {
+	case sealer == nil:
+		log.Warn("DLP_CA_KEK is not set; single sign-on is unavailable")
+	case cfg.baseURL == "":
+		log.Warn("-base-url is not set; single sign-on is unavailable (the redirect URI cannot be built)")
+	default:
+		oidcSvc = oidc.New(db, sealer, cfg.baseURL, time.Now)
+		log.Info("single sign-on available", "redirect_uri", cfg.baseURL+oidc.RedirectPath)
+	}
+
+	consoleAPI := api.New(db, api.Options{
+		Auth:            verifier,
+		Enrollment:      enrollSvc,
+		Bundles:         bundleSvc,
+		OIDC:            oidcSvc,
+		Sealer:          sealer,
+		DevTokenEnabled: cfg.devPrincipal != "",
+		Log:             log,
+	})
 
 	var handler http.Handler = consoleAPI
 	if cfg.consoleDir != "" {
@@ -200,20 +228,32 @@ func run(cfg config, log *slog.Logger) error {
 // buildEnrollment returns nil when no key encryption key is configured. Without
 // one there is nowhere safe to keep a tenant's CA private key, so the honest
 // outcome is no enrollment rather than a key sealed under a default.
-func buildEnrollment(db *store.DB, log *slog.Logger) (*enrollment.Service, *bundle.Service, error) {
+// buildSealer opens the key encryption key, or returns nil when there is none.
+//
+// One key protects every secret the platform holds at rest: tenant CA private
+// keys, bundle signing keys, and IdP client secrets. Without it those features
+// are off rather than sealed under a default, which would be worse than not
+// offering them.
+func buildSealer() (pki.Sealer, error) {
 	encoded := os.Getenv("DLP_CA_KEK")
 	if encoded == "" {
-		log.Warn("DLP_CA_KEK is not set; agent enrollment and policy distribution are disabled")
-		return nil, nil, nil
+		return nil, nil
 	}
-
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return nil, nil, fmt.Errorf("DLP_CA_KEK must be base64: %w", err)
+		return nil, fmt.Errorf("DLP_CA_KEK must be base64: %w", err)
 	}
-	sealer, err := pki.NewAESSealer(key)
+	return pki.NewAESSealer(key)
+}
+
+func buildEnrollment(db *store.DB, log *slog.Logger) (*enrollment.Service, *bundle.Service, error) {
+	sealer, err := buildSealer()
 	if err != nil {
 		return nil, nil, err
+	}
+	if sealer == nil {
+		log.Warn("DLP_CA_KEK is not set; agent enrollment and policy distribution are disabled")
+		return nil, nil, nil
 	}
 
 	enrollSvc := enrollment.New(db, sealer, time.Now)

@@ -63,6 +63,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 /* --- Types: mirror the Go structs ---------------------------------------- */
 
+export interface AuthMethods {
+  oidc: boolean;
+  dev_token: boolean;
+  tenant?: string;
+}
+
 export interface SessionInfo {
   user_id: string;
   tenant_id: string;
@@ -173,6 +179,8 @@ export interface PublishResult {
 /* --- Endpoints ------------------------------------------------------------ */
 
 export const api = {
+  authMethods: () => request<AuthMethods>("/api/v1/auth/methods"),
+
   signIn: (token: string) =>
     request<SessionInfo>("/api/v1/session", {
       method: "POST",

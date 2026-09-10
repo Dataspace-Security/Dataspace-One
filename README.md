@@ -46,7 +46,8 @@ internal/
   server/risk/       Explainable additive risk scoring
   server/pki/        Per-tenant issuing CAs and signing keys, sealed at rest
   server/maintenance/ Background sweeps (device quarantine)
-  server/auth/       Credential → principal (dev shim; OIDC in M1)
+  server/oidc/       Per-tenant OpenID Connect sign-in
+  server/auth/       Bearer credential → principal (dev shim for scripts)
   server/storetest/  Throwaway PostgreSQL for tests
 web/console/         Admin console (React + TypeScript)                        working
 deploy/              bootstrap.sql, compose; Helm charts                       M5
@@ -122,6 +123,26 @@ never holds a token in JavaScript. Cookie-authenticated writes additionally requ
 same-origin `Sec-Fetch-Site` or a matching `Origin`, so `SameSite=Lax` can stay (deep links
 from email keep working) without leaving a CSRF hole. Bearer tokens skip that check — they
 are never sent automatically, so there is nothing to forge.
+
+### Single sign-on
+
+Each tenant configures its own identity provider. Authorization Code with PKCE, `state`,
+and `nonce`; the ID token is verified against the issuer's JWKS and must carry our client ID
+as its audience.
+
+```bash
+curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"issuer":"https://login.microsoftonline.com/<tenant>/v2.0","client_id":"...","client_secret":"...","allowed_domains":["bank.example"]}' \
+  https://dlp.example.com/api/v1/auth/oidc/config
+```
+
+Register `https://<your-host>/api/v1/auth/oidc/callback` as the redirect URI at the IdP, and
+start the server with `-base-url https://<your-host>` so it builds the same URI.
+
+The tenant is fixed **before** the redirect and carried in a sealed cookie, so nothing the
+IdP returns can move a sign-in between tenants — see
+[ADR-0008](docs/adr/0008-per-tenant-oidc.md). Roles come from our records, never from a
+claim; an unknown user is refused unless the tenant enables just-in-time provisioning.
 
 Two colour decisions in the dashboard came out of running the palette validator rather than
 eyeballing:

@@ -1,0 +1,184 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+var ErrNoOIDCConfig = errors.New("store: tenant has no identity provider configured")
+
+// OIDCConfig is a tenant's identity provider.
+type OIDCConfig struct {
+	TenantID       uuid.UUID
+	Issuer         string
+	ClientID       string
+	ClientSecret   []byte // sealed
+	AllowedDomains []string
+	ProvisionUsers bool
+	DefaultRole    string
+	UpdatedAt      time.Time
+}
+
+// DomainAllowed reports whether an email may sign in.
+//
+// An empty list means the IdP's judgement is enough. A populated list is how a
+// tenant whose directory also holds contractors keeps them out of the console.
+func (c OIDCConfig) DomainAllowed(email string) bool {
+	if len(c.AllowedDomains) == 0 {
+		return true
+	}
+	_, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")
+	if !ok {
+		return false
+	}
+	for _, allowed := range c.AllowedDomains {
+		if strings.EqualFold(strings.TrimSpace(allowed), domain) {
+			return true
+		}
+	}
+	return false
+}
+
+// PutOIDCConfig stores or replaces a tenant's identity provider.
+func (db *DB) PutOIDCConfig(ctx context.Context, cfg OIDCConfig) error {
+	if cfg.DefaultRole == "" {
+		cfg.DefaultRole = "analyst"
+	}
+	if cfg.AllowedDomains == nil {
+		cfg.AllowedDomains = []string{}
+	}
+
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into tenant_oidc (tenant_id, issuer, client_id, client_secret,
+			                         allowed_domains, provision_users, default_role)
+			values ($1, $2, $3, $4, $5, $6, $7)
+			on conflict (tenant_id) do update
+			set issuer = excluded.issuer,
+			    client_id = excluded.client_id,
+			    client_secret = excluded.client_secret,
+			    allowed_domains = excluded.allowed_domains,
+			    provision_users = excluded.provision_users,
+			    default_role = excluded.default_role,
+			    updated_at = now()`,
+			cfg.TenantID, cfg.Issuer, cfg.ClientID, cfg.ClientSecret,
+			cfg.AllowedDomains, cfg.ProvisionUsers, cfg.DefaultRole)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: put oidc config: %w", err)
+	}
+	return nil
+}
+
+// OIDCConfigBySlug resolves a tenant slug to its identity provider.
+//
+// System-scoped because this runs before anyone is authenticated -- it is what
+// decides which tenant the sign-in belongs to. The slug comes from the URL, so
+// this is the one place a tenant identifier arrives from outside; it selects a
+// configuration and nothing more, and every later step is bound to whatever it
+// returned.
+func (db *DB) OIDCConfigBySlug(ctx context.Context, slug string) (OIDCConfig, error) {
+	var cfg OIDCConfig
+
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select o.tenant_id, o.issuer, o.client_id, o.client_secret,
+			       o.allowed_domains, o.provision_users, o.default_role, o.updated_at
+			from tenant_oidc o
+			join tenants t on t.id = o.tenant_id
+			where t.slug = $1 and t.deleted_at is null`, slug,
+		).Scan(&cfg.TenantID, &cfg.Issuer, &cfg.ClientID, &cfg.ClientSecret,
+			&cfg.AllowedDomains, &cfg.ProvisionUsers, &cfg.DefaultRole, &cfg.UpdatedAt)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OIDCConfig{}, ErrNoOIDCConfig
+	}
+	if err != nil {
+		return OIDCConfig{}, fmt.Errorf("store: read oidc config: %w", err)
+	}
+	return cfg, nil
+}
+
+// OIDCConfigByTenant is the same lookup for a tenant already established.
+func (db *DB) OIDCConfigByTenant(ctx context.Context, tenantID uuid.UUID) (OIDCConfig, error) {
+	var cfg OIDCConfig
+
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select tenant_id, issuer, client_id, client_secret, allowed_domains,
+			       provision_users, default_role, updated_at
+			from tenant_oidc where tenant_id = $1`, tenantID,
+		).Scan(&cfg.TenantID, &cfg.Issuer, &cfg.ClientID, &cfg.ClientSecret,
+			&cfg.AllowedDomains, &cfg.ProvisionUsers, &cfg.DefaultRole, &cfg.UpdatedAt)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OIDCConfig{}, ErrNoOIDCConfig
+	}
+	if err != nil {
+		return OIDCConfig{}, fmt.Errorf("store: read oidc config: %w", err)
+	}
+	return cfg, nil
+}
+
+// UserByEmail finds a user within a known tenant.
+//
+// Distinct from FindUser, which takes a slug because it runs before a tenant is
+// known. Here the tenant already came from the OIDC configuration, so the
+// lookup is tenant-scoped and RLS applies.
+func (db *DB) UserByEmail(ctx context.Context, tenantID uuid.UUID, email string) (User, error) {
+	var u User
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select id, tenant_id, email, coalesce(display_name, ''), role,
+			       may_view_evidence, disabled
+			from users where lower(email) = lower($1)`, email,
+		).Scan(&u.ID, &u.TenantID, &u.Email, &u.DisplayName, &u.Role,
+			&u.MayViewEvidence, &u.Disabled)
+	})
+	if err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
+
+// SoleTenantSlug returns the only tenant's slug, for the private edition.
+//
+// In a single-tenant deployment there is nothing sensible to ask an operator to
+// type at the sign-in page, so the console skips straight to the IdP. Returns
+// empty when there is more than one tenant.
+func (db *DB) SoleTenantSlug(ctx context.Context) (string, error) {
+	var slug string
+
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select slug from tenants where deleted_at is null
+			limit 2`).Scan(&slug)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+
+	var count int
+	err = db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx,
+			`select count(*) from tenants where deleted_at is null`).Scan(&count)
+	})
+	if err != nil {
+		return "", err
+	}
+	if count != 1 {
+		return "", nil
+	}
+	return slug, nil
+}

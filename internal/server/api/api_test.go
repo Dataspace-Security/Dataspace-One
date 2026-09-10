@@ -38,6 +38,7 @@ type fixture struct {
 	env     *storetest.Env
 	tenantA store.Tenant
 	tenantB store.Tenant
+	sealer  pki.Sealer
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -97,10 +98,18 @@ func newFixture(t *testing.T) *fixture {
 	bundles := bundle.New(env.DB, sealer, time.Now)
 
 	return &fixture{
-		server:  api.New(env.DB, verifier, enroll, bundles, slog.New(slog.DiscardHandler)),
+		server: api.New(env.DB, api.Options{
+			Auth:            verifier,
+			Enrollment:      enroll,
+			Bundles:         bundles,
+			Sealer:          sealer,
+			DevTokenEnabled: true,
+			Log:             slog.New(slog.DiscardHandler),
+		}),
 		env:     env,
 		tenantA: a,
 		tenantB: b,
+		sealer:  sealer,
 	}
 }
 
