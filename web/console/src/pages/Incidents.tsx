@@ -7,7 +7,9 @@ import {
   shortPath,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { EvidencePanel, TriagePanel } from "../components/triage";
 import {
+  Destination,
   EmptyState,
   Loading,
   Notice,
@@ -111,8 +113,10 @@ export function Incidents({
                         expanded === incident.id ? undefined : incident.id,
                       )
                     }
-                    canResolve={canResolve && incident.status !== "resolved"}
+                    canResolve={canResolve}
                     onResolve={resolve}
+                    session={session}
+                    onChanged={incidents.reload}
                   />
                 ))}
               </tbody>
@@ -130,12 +134,16 @@ function IncidentRow({
   onToggle,
   canResolve,
   onResolve,
+  session,
+  onChanged,
 }: {
   incident: Incident;
   expanded: boolean;
   onToggle: () => void;
   canResolve: boolean;
   onResolve: (id: string, resolution: string) => void;
+  session: SessionInfo;
+  onChanged: () => void;
 }) {
   return (
     <>
@@ -175,7 +183,7 @@ function IncidentRow({
             {/* Resolve sits above the event list, not below it. An incident
                 with forty events would otherwise bury the only action on the
                 page under a scroll. */}
-            {canResolve ? (
+            {canResolve && incident.status !== "resolved" ? (
               <div
                 className="filters"
                 style={{ marginTop: 10, marginBottom: 6 }}
@@ -194,7 +202,13 @@ function IncidentRow({
                 ))}
               </div>
             ) : null}
-            <IncidentDetail incident={incident} />
+            <TriagePanel
+              incident={incident}
+              session={session}
+              canTriage={canResolve}
+              onChanged={onChanged}
+            />
+            <IncidentDetail incident={incident} session={session} />
           </td>
         </tr>
       ) : null}
@@ -203,11 +217,18 @@ function IncidentRow({
 }
 
 /** The events behind an incident, loaded only when the row is opened. */
-function IncidentDetail({ incident }: { incident: Incident }) {
+function IncidentDetail({
+  incident,
+  session,
+}: {
+  incident: Incident;
+  session: SessionInfo;
+}) {
   // Ten is enough to see the shape of an incident. The full set is a click away
   // on the events page, filtered to this incident.
   const events = useAsync(
-    () => api.events({ incident_id: incident.id, limit: 10 }),
+    () =>
+      api.events({ incident_id: incident.id, limit: 10 }).then((r) => r.events),
     [incident.id],
   );
 
@@ -227,6 +248,7 @@ function IncidentDetail({ incident }: { incident: Incident }) {
             <th>When</th>
             <th>Operation</th>
             <th>Object</th>
+            <th>Destination</th>
             <th>Detected</th>
             <th>Verdict</th>
           </tr>
@@ -246,10 +268,16 @@ function IncidentDetail({ incident }: { incident: Incident }) {
                   {shortPath(event.object_path)}
                 </span>
               </td>
+              <td className="muted">
+                <Destination event={event} />
+              </td>
               <td className="muted">{describeMatches(event.matches) || "—"}</td>
               <td>
                 {event.verdict}
                 {event.enforced ? "" : " (monitored)"}
+                <div style={{ marginTop: 4 }}>
+                  <EvidencePanel eventID={event.id} session={session} />
+                </div>
               </td>
             </tr>
           ))}

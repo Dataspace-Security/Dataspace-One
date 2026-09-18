@@ -33,10 +33,19 @@ type IncomingEvent struct {
 
 	DestinationKind   string
 	DestinationDetail string
+	// DestinationVID and DestinationPID identify the model of USB device, and
+	// are the only identity an event carries when the device reports no serial.
+	// Normalised by the ingest layer; the column constraint in 0025 rejects
+	// anything that is not four lowercase hex digits.
+	DestinationVID string
+	DestinationPID string
 
 	Label      string
 	Confidence float64
 	Matches    json.RawMessage
+	// Datasets is exact-match results, counts only. The strongest signal the
+	// endpoint produces, and until 0014 it never left it.
+	Datasets json.RawMessage
 
 	Verdict       string
 	PolicyID      *uuid.UUID
@@ -46,6 +55,11 @@ type IncomingEvent struct {
 	AgentVersion string
 	Evidence     []byte
 
+	// Justification is the business reason a user gave when a policy demanded
+	// one, and Declined records that they were asked and refused.
+	Justification string
+	Declined      bool
+
 	// DedupeKey groups events into one incident. Computed by the ingest layer.
 	DedupeKey string
 	Severity  string
@@ -53,10 +67,17 @@ type IncomingEvent struct {
 	CreateIncident bool
 }
 
-// ScoreFunc computes a risk score once the incident's running event count is
+// ScoreFunc computes a risk score once the incident.s running event count is
 // known. It runs inside the ingest transaction, so volume is reflected in the
 // score of the event that pushed the count over a threshold.
-type ScoreFunc func(eventCount int) int
+//
+// It returns the derivation as well as the number. That is not a convenience:
+// the scorer built an explanation from the first release and the signature here
+// could only carry the integer, so it was computed and dropped on every event
+// the product has ever ingested. A score an analyst cannot interrogate is a
+// score they learn to ignore. The factors are opaque JSON to this package,
+// which keeps the store from having to know what a factor is.
+type ScoreFunc func(eventCount int) (score int, factors json.RawMessage)
 
 // IngestResult reports what happened to one event.
 type IngestResult struct {
@@ -91,6 +112,10 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 		if len(matches) == 0 {
 			matches = json.RawMessage("{}")
 		}
+		datasets := ev.Datasets
+		if len(datasets) == 0 {
+			datasets = json.RawMessage("[]")
+		}
 
 		eventUUID := NewID()
 		err := tx.QueryRow(ctx, `
@@ -98,9 +123,11 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				id, tenant_id, event_id, device_id, occurred_at, channel, operation,
 				actor_user, actor_process, object_path, object_size, object_sha256,
 				detected_type, destination_kind, destination_detail, label, confidence,
-				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence)
+				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence,
+				datasets, justification, justification_declined,
+				destination_vid, destination_pid)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-			        $16, $17, $18, $19, $20, $21, $22, $23, $24)
+			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
 			on conflict (tenant_id, event_id) do nothing
 			returning id`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -109,6 +136,8 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			nullable(ev.DestinationKind), nullable(ev.DestinationDetail),
 			nullable(ev.Label), ev.Confidence, matches, ev.Verdict, ev.PolicyID,
 			ev.PolicyVersion, ev.Enforced, nullable(ev.AgentVersion), ev.Evidence,
+			datasets, nullable(ev.Justification), ev.Declined,
+			nullable(ev.DestinationVID), nullable(ev.DestinationPID),
 		).Scan(&res.EventUUID)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -131,13 +160,19 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 		}
 		res.IncidentID, res.Reopened = &incidentID, reopened
 
+		factors := json.RawMessage("[]")
 		if score != nil {
-			res.RiskScore = score(count)
+			var derived json.RawMessage
+			res.RiskScore, derived = score(count)
+			if len(derived) > 0 {
+				factors = derived
+			}
 		}
 
 		if _, err := tx.Exec(ctx,
-			`update events set incident_id = $2, risk_score = $3 where id = $1`,
-			res.EventUUID, incidentID, res.RiskScore); err != nil {
+			`update events set incident_id = $2, risk_score = $3, risk_factors = $4
+			 where id = $1`,
+			res.EventUUID, incidentID, res.RiskScore, factors); err != nil {
 			return fmt.Errorf("attach event to incident: %w", err)
 		}
 
@@ -215,28 +250,102 @@ func nullable(s string) any {
 // --- Reads ----------------------------------------------------------------
 
 type Event struct {
-	ID         uuid.UUID       `json:"id"`
-	EventID    string          `json:"event_id"`
-	DeviceID   uuid.UUID       `json:"device_id"`
-	IncidentID *uuid.UUID      `json:"incident_id,omitempty"`
-	OccurredAt time.Time       `json:"occurred_at"`
-	ReceivedAt time.Time       `json:"received_at"`
-	Channel    string          `json:"channel"`
-	Operation  string          `json:"operation"`
-	ActorUser  string          `json:"actor_user,omitempty"`
-	ObjectPath string          `json:"object_path,omitempty"`
-	Label      string          `json:"label,omitempty"`
-	Matches    json.RawMessage `json:"matches"`
-	Verdict    string          `json:"verdict"`
-	Enforced   bool            `json:"enforced"`
-	RiskScore  int             `json:"risk_score"`
+	ID         uuid.UUID  `json:"id"`
+	EventID    string     `json:"event_id"`
+	DeviceID   uuid.UUID  `json:"device_id"`
+	IncidentID *uuid.UUID `json:"incident_id,omitempty"`
+	OccurredAt time.Time  `json:"occurred_at"`
+	ReceivedAt time.Time  `json:"received_at"`
+	Channel    string     `json:"channel"`
+	Operation  string     `json:"operation"`
+	ActorUser  string     `json:"actor_user,omitempty"`
+	ObjectPath string     `json:"object_path,omitempty"`
+	Label      string     `json:"label,omitempty"`
+
+	// Where it went. Recorded since 0005 and, until now, read back by exactly
+	// one query -- the policy simulator's replay. The console's event list did
+	// not select these columns and the SIEM feed did not carry them, so an
+	// analyst could see that a file holding four hundred Aadhaar numbers was
+	// copied and not whether it went to a removable drive, a personal mailbox,
+	// or another folder on the same disk. That is the first question anybody
+	// asks about a copy.
+	//
+	// DestinationVID and DestinationPID are the USB vendor and product, four
+	// lowercase hex digits (0025). Present only for removable media, and
+	// present for plenty of devices whose serial is empty.
+	DestinationKind   string `json:"destination_kind,omitempty"`
+	DestinationDetail string `json:"destination_detail,omitempty"`
+	DestinationVID    string `json:"destination_vid,omitempty"`
+	DestinationPID    string `json:"destination_pid,omitempty"`
+
+	Matches json.RawMessage `json:"matches"`
+	// Datasets is exact-match results: "these are our customers", not "this
+	// looks like customer data". Counts only.
+	Datasets  json.RawMessage `json:"datasets,omitempty"`
+	Verdict   string          `json:"verdict"`
+	Enforced  bool            `json:"enforced"`
+	RiskScore int             `json:"risk_score"`
+	// RiskFactors is the arithmetic behind RiskScore. The scorer has always
+	// produced it; until 0014 nothing kept it, so the console could only show a
+	// number an analyst had no way to argue with.
+	RiskFactors json.RawMessage `json:"risk_factors,omitempty"`
+
+	// Justification is what the user wrote when a policy demanded a reason, and
+	// Declined says they were asked and refused. Not behind the evidence gate:
+	// it is a sentence about their own work, not a fragment of the data.
+	Justification string `json:"justification,omitempty"`
+	Declined      bool   `json:"justification_declined,omitempty"`
 }
 
+// EventFilter narrows the event list.
+//
+// Every field is a nullable parameter rather than a fragment of SQL, and the
+// query below names them all with `$n is null or ...`. That is deliberate: the
+// alternative -- building a WHERE clause from whichever filters are set -- is
+// how a search box becomes an injection, and it also produces a different
+// prepared statement per combination, which defeats the plan cache on the
+// busiest read in the product.
 type EventFilter struct {
 	DeviceID   *uuid.UUID
 	IncidentID *uuid.UUID
 	Since      *time.Time
-	Limit      int
+	Until      *time.Time
+	// Channel and Verdict are closed sets from the policy model, validated by
+	// the caller. Empty means no filter.
+	Channel string
+	Verdict string
+	// Actor matches the reported user exactly. Exact, not a substring: an
+	// analyst asking "what did this person do" wants that person, and a
+	// substring quietly answers a different question on a fleet with
+	// "a.sharma" and "b.a.sharma".
+	Actor string
+	// PathContains is the free-text search, matched case-insensitively against
+	// the object path. See the note on the query about what it costs.
+	PathContains string
+
+	// Where it went. The three answer different questions and an investigation
+	// walks down them in order: "what left over removable media at all", then
+	// "what went to devices from a vendor we never approved", then "what went to
+	// this exact stick".
+	//
+	// DestinationKind is the closed vocabulary in policy.DestinationKinds.
+	// DestinationVID is four lowercase hex digits and is the one with an index
+	// behind it -- 0025 created events_destination_vendor_idx for exactly this
+	// query, and until now nothing asked it anything.
+	// DestinationDetail matches the stored hostname, serial or path exactly: an
+	// analyst pasting a serial off a device wants that device, and a substring
+	// search would quietly answer a wider question.
+	DestinationKind   string
+	DestinationVID    string
+	DestinationDetail string
+
+	// MinRisk keeps events at or above a score. Zero means no floor.
+	MinRisk int
+	// Before pages backwards: only events strictly older than this. Paired with
+	// occurred_at ordering, it is a keyset cursor rather than an OFFSET, which
+	// stays correct while new events arrive at the head of the list.
+	Before *time.Time
+	Limit  int
 }
 
 // ListEvents returns recent events, newest first.
@@ -245,25 +354,61 @@ type EventFilter struct {
 // Reading match evidence is a separate, separately permissioned operation,
 // because plenty of analysts should see that Aadhaar data moved without being
 // able to see any of it.
-func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter) ([]Event, error) {
-	limit := f.Limit
-	if limit <= 0 || limit > 500 {
-		limit = 100
+// EventPageSize clamps a requested page size.
+//
+// Exported because the handler needs the same number: it decides whether to emit
+// a next-page cursor by comparing the rows returned against the page size, and a
+// handler working from the raw request while the store applied its own default
+// would never emit one on the default page.
+func EventPageSize(requested int) int {
+	if requested <= 0 || requested > 500 {
+		return 100
 	}
+	return requested
+}
+
+func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter) ([]Event, error) {
+	limit := EventPageSize(f.Limit)
 
 	var out []Event
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// One statement for every combination of filters. `position(... in ...)`
+		// rather than ILIKE with a caller-built pattern, so no input reaches the
+		// query as syntax -- a path containing % or _ searches for those
+		// characters, which is what somebody typing a Windows path expects.
+		//
+		// The path search is a sequential scan filtered by the
+		// (tenant_id, occurred_at desc) index. That is the right trade at a fleet's
+		// worth of events and the wrong one at a hundred million: the fix then is a
+		// trigram index on object_path, which is not worth its write cost today.
+		// See docs/DATA_MODEL.md §3.
 		rows, err := tx.Query(ctx, `
 			select id, event_id, device_id, incident_id, occurred_at, received_at,
 			       channel, operation, coalesce(actor_user, ''), coalesce(object_path, ''),
-			       coalesce(label, ''), matches, verdict, enforced, risk_score
+			       coalesce(label, ''), matches, datasets, verdict, enforced, risk_score,
+			       risk_factors, coalesce(justification, ''), justification_declined,
+			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
+			       coalesce(destination_vid, ''), coalesce(destination_pid, '')
 			from events
 			where ($1::uuid is null or device_id = $1)
 			  and ($2::uuid is null or incident_id = $2)
 			  and ($3::timestamptz is null or occurred_at >= $3)
+			  and ($4::timestamptz is null or occurred_at <= $4)
+			  and ($5::text = '' or channel = $5)
+			  and ($6::text = '' or verdict = $6)
+			  and ($7::text = '' or actor_user = $7)
+			  and ($8::text = '' or position(lower($8) in lower(coalesce(object_path, ''))) > 0)
+			  and ($9::int = 0 or risk_score >= $9)
+			  and ($10::timestamptz is null or occurred_at < $10)
+			  and ($11::text = '' or destination_kind = $11)
+			  and ($12::text = '' or destination_vid = $12)
+			  and ($13::text = '' or destination_detail = $13)
 			order by occurred_at desc
-			limit $4`,
-			f.DeviceID, f.IncidentID, f.Since, limit)
+			limit $14`,
+			f.DeviceID, f.IncidentID, f.Since, f.Until,
+			f.Channel, f.Verdict, f.Actor, f.PathContains, f.MinRisk, f.Before,
+			f.DestinationKind, f.DestinationVID, f.DestinationDetail,
+			limit)
 		if err != nil {
 			return err
 		}
@@ -273,8 +418,10 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			var e Event
 			if err := rows.Scan(&e.ID, &e.EventID, &e.DeviceID, &e.IncidentID,
 				&e.OccurredAt, &e.ReceivedAt, &e.Channel, &e.Operation, &e.ActorUser,
-				&e.ObjectPath, &e.Label, &e.Matches, &e.Verdict, &e.Enforced,
-				&e.RiskScore); err != nil {
+				&e.ObjectPath, &e.Label, &e.Matches, &e.Datasets, &e.Verdict, &e.Enforced,
+				&e.RiskScore, &e.RiskFactors, &e.Justification, &e.Declined,
+				&e.DestinationKind, &e.DestinationDetail,
+				&e.DestinationVID, &e.DestinationPID); err != nil {
 				return err
 			}
 			out = append(out, e)
@@ -298,6 +445,15 @@ type Incident struct {
 	FirstSeen     time.Time  `json:"first_seen"`
 	LastSeen      time.Time  `json:"last_seen"`
 	EventCount    int        `json:"event_count"`
+
+	// AssignedTo is who owns the investigation; ResolvedBy is who closed it.
+	// Separate columns, because they answer different questions and merging
+	// them lost the first the moment the second was written.
+	AssignedTo    *uuid.UUID `json:"assigned_to,omitempty"`
+	AssignedEmail string     `json:"assigned_email,omitempty"`
+	ResolvedBy    *uuid.UUID `json:"resolved_by,omitempty"`
+	ResolvedEmail string     `json:"resolved_email,omitempty"`
+	ResolvedAt    *time.Time `json:"resolved_at,omitempty"`
 }
 
 func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status string, limit int) ([]Incident, error) {
@@ -308,12 +464,16 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 	var out []Incident
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select id, status, resolution, severity, risk_score, coalesce(channel, ''),
-			       device_id, coalesce(user_ref, ''), policy_id, policy_version,
-			       first_seen, last_seen, event_count
-			from incidents
-			where ($1 = '' or status = $1)
-			order by risk_score desc, last_seen desc
+			select i.id, i.status, i.resolution, i.severity, i.risk_score, coalesce(i.channel, ''),
+			       i.device_id, coalesce(i.user_ref, ''), i.policy_id, i.policy_version,
+			       i.first_seen, i.last_seen, i.event_count,
+			       i.assigned_to, coalesce(a.email, ''),
+			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at
+			from incidents i
+			left join users a on a.id = i.assigned_to
+			left join users rb on rb.id = i.resolved_by
+			where ($1 = '' or i.status = $1)
+			order by i.risk_score desc, i.last_seen desc
 			limit $2`, status, limit)
 		if err != nil {
 			return err
@@ -324,7 +484,9 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			var i Incident
 			if err := rows.Scan(&i.ID, &i.Status, &i.Resolution, &i.Severity, &i.RiskScore,
 				&i.Channel, &i.DeviceID, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
-				&i.FirstSeen, &i.LastSeen, &i.EventCount); err != nil {
+				&i.FirstSeen, &i.LastSeen, &i.EventCount,
+				&i.AssignedTo, &i.AssignedEmail,
+				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt); err != nil {
 				return err
 			}
 			out = append(out, i)
@@ -335,11 +497,16 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 }
 
 // ResolveIncident closes an incident with an analyst's verdict.
+//
+// resolved_by, not assigned_to. Overwriting the owner with whoever clicked the
+// button meant "who is investigating this" and "who closed it" were the same
+// column, and the first fact was lost the moment the second was written.
 func (db *DB) ResolveIncident(ctx context.Context, tenantID, incidentID uuid.UUID, resolution string, by uuid.UUID) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update incidents
-			set status = 'resolved', resolution = $2, assigned_to = $3, updated_at = now()
+			set status = 'resolved', resolution = $2,
+			    resolved_by = $3, resolved_at = now(), updated_at = now()
 			where id = $1`, incidentID, resolution, by)
 		if err != nil {
 			return err
@@ -349,4 +516,25 @@ func (db *DB) ResolveIncident(ctx context.Context, tenantID, incidentID uuid.UUI
 		}
 		return nil
 	})
+}
+
+// OldestEventAge returns how far back this tenant's event history goes.
+//
+// Zero when there are no events. Used by the compliance probes to measure
+// retention against the documented ceiling rather than assert it: the sweep
+// that would enforce that ceiling is not built, so the honest thing is to
+// report the number and let the page say whether it is inside the limit.
+func (db *DB) OldestEventAge(ctx context.Context, tenantID uuid.UUID) (time.Duration, error) {
+	var age *float64
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx,
+			`select extract(epoch from now() - min(occurred_at)) from events`).Scan(&age)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: oldest event: %w", err)
+	}
+	if age == nil {
+		return 0, nil
+	}
+	return time.Duration(*age) * time.Second, nil
 }

@@ -9,13 +9,22 @@ import (
 
 // cacheKey is everything that determines a verdict.
 //
-// The bundle version is part of the key rather than a reason to flush: a policy
-// update must not be able to serve a stale verdict, and including the version
-// makes that structural instead of depending on an invalidation call happening.
+// Three parts, and each is there because leaving it out serves a wrong answer:
+//
+//   - hash is the content that was inspected.
+//   - context is policy.Input.CacheFingerprint -- the situation the content was
+//     seen in. It is derived from the same Input the evaluator receives rather
+//     than assembled here, because assembling it here is what produced the bug
+//     this field replaces: the key carried destination *kind* but not *domain*,
+//     so an upload to personal webmail inherited the verdict of an upload of the
+//     same file to the corporate tenant.
+//   - bundleVersion is part of the key rather than a reason to flush: a policy
+//     update must not be able to serve a stale verdict, and including the
+//     version makes that structural instead of depending on an invalidation
+//     call happening.
 type cacheKey struct {
 	hash          string
-	channel       string
-	destination   string
+	context       string
 	bundleVersion int64
 }
 

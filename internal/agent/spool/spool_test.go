@@ -203,7 +203,7 @@ func TestCorruptEntryIsDiscardedNotFatal(t *testing.T) {
 	if len(remaining) != 1 || remaining[0].Event.EventID != good.EventID {
 		t.Errorf("got %d readable entries, want the one good event", len(remaining))
 	}
-	if s.TakeOverflowCount() == 0 {
+	if s.OverflowCount() == 0 {
 		t.Error("a discarded entry was not counted as a loss")
 	}
 }
@@ -243,7 +243,7 @@ func TestOverflowDropsLowPriorityFirst(t *testing.T) {
 			t.Errorf("a block event was discarded to make room for telemetry")
 		}
 	}
-	if s.TakeOverflowCount() == 0 {
+	if s.OverflowCount() == 0 {
 		t.Error("overflow was not counted")
 	}
 }
@@ -277,17 +277,76 @@ func TestSpoolFullOfEvidenceRefusesRatherThanDiscards(t *testing.T) {
 	}
 }
 
-func TestOverflowCountResetsWhenRead(t *testing.T) {
+// Reading the count does not clear it; committing a reported figure does.
+//
+// The split matters because a spool overflows when the uplink is down, which is
+// exactly when the heartbeat carrying the number fails to send. Clearing on read
+// would discard the count in the one situation it exists to report.
+func TestTheOverflowCountSurvivesAnUnreportedRead(t *testing.T) {
 	s, _ := newSpool(t, 1024)
 	for i := 0; i < 50; i++ {
 		_ = s.Append(event("log"))
 	}
 
-	if first := s.TakeOverflowCount(); first == 0 {
+	first := s.OverflowCount()
+	if first == 0 {
 		t.Fatal("no overflow recorded")
 	}
-	if second := s.TakeOverflowCount(); second != 0 {
-		t.Errorf("overflow count = %d after being read, want 0", second)
+	if again := s.OverflowCount(); again != first {
+		t.Fatalf("reading the count changed it: %d then %d — a failed heartbeat "+
+			"would lose the record of what this device threw away", first, again)
+	}
+
+	s.CommitOverflow(first)
+	if after := s.OverflowCount(); after != 0 {
+		t.Errorf("overflow count = %d after committing %d, want 0", after, first)
+	}
+}
+
+// Events discarded while a report was in flight are still counted. Zeroing on
+// commit rather than subtracting would drop them with no trace, which is the
+// same silent gap this whole field exists to close.
+func TestDiscardsDuringAReportAreNotLost(t *testing.T) {
+	s, _ := newSpool(t, 1024)
+	for i := 0; i < 50; i++ {
+		_ = s.Append(event("log"))
+	}
+
+	reported := s.OverflowCount()
+	if reported == 0 {
+		t.Fatal("no overflow recorded")
+	}
+
+	// More arrive while the heartbeat carrying `reported` is on the wire.
+	for i := 0; i < 20; i++ {
+		_ = s.Append(event("log"))
+	}
+	during := s.OverflowCount() - reported
+	if during <= 0 {
+		t.Fatalf("the second burst discarded nothing; the test proves nothing")
+	}
+
+	s.CommitOverflow(reported)
+	if left := s.OverflowCount(); left != during {
+		t.Errorf("overflow count = %d after committing %d, want the %d discarded "+
+			"while the report was in flight", left, reported, during)
+	}
+}
+
+// A double commit cannot drive the counter below zero and make the next report
+// read as a credit against events that really were lost.
+func TestCommittingMoreThanWasCountedCannotGoNegative(t *testing.T) {
+	s, _ := newSpool(t, 1024)
+	for i := 0; i < 50; i++ {
+		_ = s.Append(event("log"))
+	}
+
+	n := s.OverflowCount()
+	s.CommitOverflow(n)
+	s.CommitOverflow(n)
+
+	if got := s.OverflowCount(); got != 0 {
+		t.Errorf("overflow count = %d after a double commit, want 0", got)
 	}
 }
 

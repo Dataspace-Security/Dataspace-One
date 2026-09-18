@@ -1,0 +1,282 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// SIEMDestination is where a tenant's events are forwarded.
+type SIEMDestination struct {
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+	Name     string    `json:"name"`
+	Kind     string    `json:"kind"`
+	URL      string    `json:"url"`
+	MinRisk  int       `json:"min_risk"`
+	Enabled  bool      `json:"enabled"`
+
+	// SecretSealed never leaves the server and is omitted from JSON. A console
+	// that could read back a webhook signing key would make the seal pointless.
+	SecretSealed []byte `json:"-"`
+
+	CursorAt time.Time  `json:"-"`
+	CursorID *uuid.UUID `json:"-"`
+
+	LastOKAt    *time.Time `json:"last_ok_at,omitempty"`
+	LastError   string     `json:"last_error,omitempty"`
+	LastErrorAt *time.Time `json:"last_error_at,omitempty"`
+	SentTotal   int64      `json:"sent_total"`
+
+	CreatedAt time.Time `json:"created_at"`
+}
+
+const siemColumns = `id, tenant_id, name, kind, url, secret_sealed, min_risk, enabled,
+	cursor_at, cursor_id, last_ok_at, coalesce(last_error, ''), last_error_at,
+	sent_total, created_at`
+
+func scanSIEM(row pgx.Row) (SIEMDestination, error) {
+	var d SIEMDestination
+	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Kind, &d.URL, &d.SecretSealed,
+		&d.MinRisk, &d.Enabled, &d.CursorAt, &d.CursorID, &d.LastOKAt,
+		&d.LastError, &d.LastErrorAt, &d.SentTotal, &d.CreatedAt)
+	return d, err
+}
+
+// PutSIEMDestination creates or replaces one by name.
+//
+// The cursor starts at now, not at the beginning of time. A newly configured
+// destination that replayed six months of history would flood a SOC on its
+// first minute and bury whatever they were actually watching.
+func (db *DB) PutSIEMDestination(ctx context.Context, d SIEMDestination, by *uuid.UUID) (SIEMDestination, error) {
+	err := db.InTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			insert into siem_destinations
+				(id, tenant_id, name, kind, url, secret_sealed, min_risk, enabled, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			on conflict (tenant_id, name) do update
+			set kind          = excluded.kind,
+			    url           = excluded.url,
+			    secret_sealed = coalesce(excluded.secret_sealed, siem_destinations.secret_sealed),
+			    min_risk      = excluded.min_risk,
+			    enabled       = excluded.enabled
+			returning id, created_at`,
+			NewID(), d.TenantID, d.Name, d.Kind, d.URL, d.SecretSealed,
+			d.MinRisk, d.Enabled, by,
+		).Scan(&d.ID, &d.CreatedAt)
+	})
+	if err != nil {
+		return SIEMDestination{}, fmt.Errorf("store: put siem destination: %w", err)
+	}
+	return d, nil
+}
+
+func (db *DB) ListSIEMDestinations(ctx context.Context, tenantID uuid.UUID) ([]SIEMDestination, error) {
+	var out []SIEMDestination
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select `+siemColumns+` from siem_destinations order by name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			d, err := scanSIEM(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+func (db *DB) DeleteSIEMDestination(ctx context.Context, tenantID uuid.UUID, name string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `delete from siem_destinations where name = $1`, name)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// EnabledSIEMDestinations returns every tenant's live destinations.
+//
+// System-scoped: the forwarder is a background worker across all tenants, like
+// the quarantine sweep and the rollout promoter.
+func (db *DB) EnabledSIEMDestinations(ctx context.Context) ([]SIEMDestination, error) {
+	var out []SIEMDestination
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx,
+			`select `+siemColumns+` from siem_destinations where enabled order by tenant_id, name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			d, err := scanSIEM(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// LeaseSIEMDestination claims a destination for one drain, or reports that
+// somebody else holds it.
+//
+// The conditional UPDATE is the whole mechanism: Postgres serialises the two
+// writers, the loser sees zero rows affected and skips the destination. Renewal
+// is by the same statement on the next pass, since `leased_by = $2` makes the
+// current holder able to re-take its own lease before it expires.
+//
+// ok is false when another replica holds it. That is a normal outcome, not an
+// error -- it means the work is being done.
+func (db *DB) LeaseSIEMDestination(ctx context.Context, tenantID, destID uuid.UUID,
+	holder string, ttl time.Duration) (ok bool, cursorAt time.Time, cursorID *uuid.UUID, err error) {
+
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Returning the cursor from inside the leasing statement, rather than
+		// trusting the copy the caller read a moment ago: between the list and
+		// the lease, the previous holder may have advanced it.
+		row := tx.QueryRow(ctx, `
+			update siem_destinations
+			set leased_until = now() + $3::interval, leased_by = $2
+			where id = $1
+			  and (leased_until is null or leased_until < now() or leased_by = $2)
+			returning cursor_at, cursor_id`,
+			destID, holder, ttl.String())
+
+		switch err := row.Scan(&cursorAt, &cursorID); {
+		case err == pgx.ErrNoRows:
+			return nil // held elsewhere
+		case err != nil:
+			return err
+		}
+		ok = true
+		return nil
+	})
+	return ok, cursorAt, cursorID, err
+}
+
+// ReleaseSIEMDestination drops a lease early so another replica need not wait
+// out the TTL. Best-effort: expiry is what makes the scheme correct.
+func (db *DB) ReleaseSIEMDestination(ctx context.Context, tenantID, destID uuid.UUID, holder string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update siem_destinations
+			set leased_until = null, leased_by = null
+			where id = $1 and leased_by = $2`, destID, holder)
+		return err
+	})
+}
+
+// EventsAfter returns events a destination has not forwarded yet.
+//
+// Ordered on (received_at, id), and deliberately excluding anything newer than
+// `lag`. Events carry no monotonic sequence, and `received_at` defaults to the
+// transaction's start time -- so a transaction that started before the cursor
+// and commits after it would be stepped over. The lag is the margin: an ingest
+// transaction is a single short batch insert, and anything taking longer than
+// this is already a failure somebody is looking at.
+//
+// The cost is stated rather than hidden: delivery is at-least-once for events
+// whose transaction commits within the lag window, and a SIEM deduplicates the
+// "at least" part.
+func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Time,
+	afterID *uuid.UUID, lag time.Duration, limit int) ([]Event, error) {
+
+	if limit <= 0 || limit > 1000 {
+		limit = 250
+	}
+
+	var out []Event
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, event_id, device_id, incident_id, occurred_at, received_at,
+			       channel, operation, coalesce(actor_user, ''), coalesce(object_path, ''),
+			       coalesce(label, ''), matches, datasets, verdict, enforced, risk_score,
+			       risk_factors,
+			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
+			       coalesce(destination_vid, ''), coalesce(destination_pid, '')
+			from events
+			where (received_at, id) > ($1, coalesce($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid))
+			  and received_at <= now() - $3::interval
+			order by received_at, id
+			limit $4`,
+			after, afterID, lag.String(), limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var e Event
+			if err := rows.Scan(&e.ID, &e.EventID, &e.DeviceID, &e.IncidentID,
+				&e.OccurredAt, &e.ReceivedAt, &e.Channel, &e.Operation, &e.ActorUser,
+				&e.ObjectPath, &e.Label, &e.Matches, &e.Datasets, &e.Verdict, &e.Enforced,
+				&e.RiskScore, &e.RiskFactors,
+				&e.DestinationKind, &e.DestinationDetail,
+				&e.DestinationVID, &e.DestinationPID); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// AdvanceSIEMCursor records progress and clears the failure state.
+//
+// The cursor moves to the last event actually handed to the sink -- not to
+// "now". Anything the query did not return is still ahead of the cursor and is
+// picked up on the next pass.
+func (db *DB) AdvanceSIEMCursor(ctx context.Context, tenantID, destID uuid.UUID,
+	at time.Time, id uuid.UUID, sent int) error {
+
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update siem_destinations
+			set cursor_at     = $2,
+			    cursor_id     = $3,
+			    sent_total    = sent_total + $4,
+			    last_ok_at    = now(),
+			    last_error    = null,
+			    last_error_at = null
+			where id = $1`, destID, at, id, sent)
+		return err
+	})
+}
+
+// RecordSIEMFailure stores why a delivery failed, for the console.
+//
+// The cursor is deliberately not advanced: the next pass retries the same
+// events. A SIEM feed that drops events when the far end is down is worse than
+// no feed, because the SOC believes it has coverage.
+func (db *DB) RecordSIEMFailure(ctx context.Context, tenantID, destID uuid.UUID, reason string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update siem_destinations
+			set last_error = $2, last_error_at = now()
+			where id = $1`, destID, clip(reason, 500))
+		return err
+	})
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}

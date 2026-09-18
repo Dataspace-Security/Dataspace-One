@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -40,13 +41,61 @@ type Config struct {
 	// the collector picks per-platform defaults (user profile directories).
 	WatchPaths []string `json:"watch_paths"`
 
+	// ScanPaths are the roots the discovery scanner walks. Empty means the
+	// platform default, which is the user profile tree rather than the whole
+	// disk: scanning Windows and Program Files costs the night and finds
+	// nothing.
+	ScanPaths []string `json:"scan_paths"`
+	// ScanInterval is how often a full scan starts. Zero means the default.
+	ScanInterval time.Duration `json:"scan_interval"`
+	// ScanDisabled turns discovery off. A tenant running the agent purely for
+	// enforcement, or one still measuring the endpoint impact, should be able
+	// to say no to a background disk walk.
+	ScanDisabled bool `json:"scan_disabled"`
+
+	// BrowserDisabled turns the web channel off, closing the endpoint the
+	// browser extension connects to.
+	//
+	// Present because that endpoint is reachable by the logged-in user by
+	// necessity (ADR-0005), and a customer who has decided not to deploy the
+	// extension should be able to close it rather than leave a door open onto a
+	// feature they do not use.
+	BrowserDisabled bool `json:"browser_disabled"`
+
+	// AssistantHosts overrides the built-in list of AI assistants the extension
+	// watches. Empty means the default set.
+	//
+	// Here so that a bank rolling out its own internal LLM sees prompts to it on
+	// the next browser start, rather than waiting on an extension release going
+	// through a store review.
+	AssistantHosts []string `json:"assistant_hosts,omitempty"`
+
 	// MaxInspectBytes caps content inspection. Beyond it a file is recorded
 	// with metadata only and flagged for asynchronous review, because blocking
 	// user I/O to hash a 4 GB disk image is worse than not knowing.
 	MaxInspectBytes int64 `json:"max_inspect_bytes"`
 
-	// InsecureSkipVerify disables server certificate verification. Development
-	// only; the agent refuses to start with it set outside a dev build.
+	// InsecureSkipVerify disables verification of the control plane's server
+	// certificate. Development only, and enforced as such: see
+	// cmd/dlp-agent.refuseInsecureRelease.
+	//
+	// What it does and does not expose, because "insecure" on its own invites
+	// both panic and complacency.
+	//
+	// Policy is safe. A bundle is verified against the Ed25519 key pinned at
+	// enrollment, so an on-path attacker cannot install a rule, and cannot roll
+	// one back either.
+	//
+	// Two things are not. Events go to whoever answers, which is metadata about
+	// every sensitive file on the endpoint plus any redacted evidence the policy
+	// asked for. And the heartbeat response carries the enforcement kill switch,
+	// so whoever answers it can turn this endpoint's enforcement off and the
+	// console will go on showing it as enforcing.
+	//
+	// It is persisted at enrollment so that `run` needs no arguments, which is
+	// what makes it dangerous: set once during a hurried pilot, it survives
+	// every restart and nothing ever says so again. The agent therefore logs it
+	// at every start and reports it on every heartbeat.
 	InsecureSkipVerify bool `json:"insecure_skip_verify"`
 }
 
@@ -84,6 +133,60 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("config: parse: %w", err)
 	}
 	return cfg, cfg.Validate()
+}
+
+// configFile is the settings enrollment writes beside the identity, so that
+// every later start finds them without being told again.
+const configFile = "config.json"
+
+// ConfigPath is where an enrolled agent keeps its settings.
+func ConfigPath(dataDir string) string { return filepath.Join(dataDir, configFile) }
+
+// Save writes the agent's configuration into its data directory.
+//
+// Enrollment calls this, which is the point: the agent is told the control
+// plane's address exactly once, when somebody runs the installer, and it has to
+// still know it after a reboot with no arguments. Until this existed the address
+// was a flag on `enroll` and then thrown away -- `run` demanded it again, so a
+// service definition had to carry a second copy of the URL and the two could
+// disagree with nothing to notice.
+//
+// Written atomically, and with the same reasoning as SaveIdentity: a
+// half-written config after a power loss is an endpoint that will not start.
+//
+// Note what is deliberately not written here. The token is not configuration --
+// it is spent during enrollment and must not survive on disk, where it would be
+// a credential for adding *more* devices to the tenant sitting on the machine
+// most likely to be stolen.
+func Save(dataDir string, c Config) error {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return fmt.Errorf("config: create data dir: %w", err)
+	}
+
+	body, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return fmt.Errorf("config: encode: %w", err)
+	}
+
+	final := ConfigPath(dataDir)
+	temp := final + ".tmp"
+	if err := os.WriteFile(temp, body, 0o600); err != nil {
+		return fmt.Errorf("config: write: %w", err)
+	}
+	if err := os.Rename(temp, final); err != nil {
+		_ = os.Remove(temp)
+		return fmt.Errorf("config: commit: %w", err)
+	}
+	return nil
+}
+
+// LoadFromDataDir reads the configuration enrollment wrote, if there is one.
+//
+// Returns os.ErrNotExist when the agent has never enrolled, which the caller
+// reports as "not enrolled" rather than as a missing file: those are the same
+// state and only one of them is a sentence an administrator can act on.
+func LoadFromDataDir(dataDir string) (Config, error) {
+	return Load(ConfigPath(dataDir))
 }
 
 // Identity is what enrollment produced: the device's credential and the keys it
@@ -182,4 +285,23 @@ func SpoolKey(dataDir string) ([]byte, error) {
 		return nil, fmt.Errorf("config: write spool key: %w", err)
 	}
 	return key, nil
+}
+
+// DefaultDataDir is where the agent keeps its state when nothing says otherwise.
+//
+// Lives here rather than in a command, because two binaries need the same answer
+// and must not be able to disagree: dlp-agent creates the directory and
+// dlp-browser-host looks for a socket inside it, so a second copy that drifted
+// would present as "the extension silently stopped working".
+func DefaultDataDir() string {
+	if runtime.GOOS == "windows" {
+		if base := os.Getenv("ProgramData"); base != "" {
+			return filepath.Join(base, "Dataspace", "DLP")
+		}
+		return `C:\ProgramData\Dataspace\DLP`
+	}
+	if base, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(base, "dataspace-dlp")
+	}
+	return "/var/lib/dataspace-dlp"
 }

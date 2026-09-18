@@ -1,0 +1,401 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/rollout"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// ringSummary describes one ring to the console.
+type ringSummary struct {
+	Ring    int16  `json:"ring"`
+	Name    string `json:"name"`
+	Devices int    `json:"devices"`
+	Pinned  int    `json:"pinned"`
+}
+
+type rolloutSummary struct {
+	store.Rollout
+	RingName string `json:"ring_name"`
+}
+
+type rolloutStatusResponse struct {
+	// Active is the rollout still moving through the rings, if there is one.
+	Active *rolloutSummary `json:"active,omitempty"`
+	// Assessment is why the active rollout is or is not about to widen. Absent
+	// when nothing is rolling.
+	Assessment *rollout.Assessment `json:"assessment,omitempty"`
+	Rings      []ringSummary       `json:"rings"`
+	Recent     []rolloutSummary    `json:"recent"`
+	// Enforcement is the kill switch, returned here so the console can render
+	// the rollout page as one picture of what the fleet is currently doing.
+	Enforcement store.EnforcementState `json:"enforcement"`
+}
+
+// handleRolloutStatus is the one read the rollout page needs.
+//
+// It bundles the active rollout, its promotion assessment, the ring
+// distribution, and the kill switch into a single response on purpose: these
+// are read together during an incident, and four round trips during an incident
+// is four chances to see a half-updated picture.
+func (s *Server) handleRolloutStatus(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	counts, err := s.db.RingCounts(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rings := make([]ringSummary, 0, len(counts))
+	for _, c := range counts {
+		rings = append(rings, ringSummary{
+			Ring: c.Ring, Name: rollout.RingName(c.Ring),
+			Devices: c.Devices, Pinned: c.Pinned,
+		})
+	}
+
+	recent, err := s.db.ListRollouts(r.Context(), tenantID, 20)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := rolloutStatusResponse{Rings: rings, Recent: make([]rolloutSummary, 0, len(recent))}
+	for _, rec := range recent {
+		out.Recent = append(out.Recent, rolloutSummary{Rollout: rec, RingName: rollout.RingName(rec.Ring)})
+	}
+
+	// A missing enforcement row would be a broken tenant, but the rollout page
+	// is exactly what someone opens when things are broken. Report what can be
+	// read rather than failing the whole page.
+	if state, err := s.db.Enforcement(r.Context(), tenantID); err == nil {
+		out.Enforcement = state
+	} else {
+		s.log.Warn("could not read the enforcement switch", "err", err)
+	}
+
+	active, err := s.db.ActiveRollout(r.Context(), tenantID)
+	switch {
+	case errors.Is(err, store.ErrNoRollout):
+		writeJSON(w, r, http.StatusOK, out)
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+
+	out.Active = &rolloutSummary{Rollout: active, RingName: rollout.RingName(active.Ring)}
+	if s.rollouts != nil {
+		assessment, err := s.rollouts.Assess(r.Context(), active)
+		if err != nil {
+			s.log.Warn("could not assess the active rollout", "err", err)
+		} else {
+			out.Assessment = &assessment
+		}
+	}
+
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+// handlePromoteRollout widens a rollout by hand.
+//
+// The health gate still applies. A manual promote is for the case where an
+// operator is watching and does not want to wait out the soak -- it is not a
+// way to push a bundle that the fleet's own telemetry says is breaking
+// machines. Overriding that is what the force flag is for, and it is recorded
+// as an override in the audit log.
+func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	if s.rollouts == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "staged rollout is not configured")
+		return
+	}
+
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed rollout id")
+		return
+	}
+
+	var req struct {
+		// Force skips the health gate. Deliberately not "skip_soak": waiting is
+		// cheap to override, and ignoring crash telemetry is not.
+		Force bool `json:"force"`
+	}
+	if r.ContentLength > 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed request")
+			return
+		}
+	}
+
+	active, err := s.db.ActiveRollout(r.Context(), p.TenantID)
+	if err != nil || active.ID != id {
+		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+		return
+	}
+
+	assessment, err := s.rollouts.Assess(r.Context(), active)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	if !assessment.Promote && !assessment.Soaked {
+		// Not soaked is a "not yet", so a plain promote overrides it: the
+		// operator is the evidence in that case.
+		assessment.Promote = true
+		assessment.Reason = "promoted by " + p.Email + " before the soak elapsed"
+	}
+	if !assessment.Promote && !req.Force {
+		writeError(w, r, http.StatusConflict, assessment.Reason)
+		return
+	}
+
+	ring, err := s.db.AdvanceRollout(r.Context(), p.TenantID, id, time.Now())
+	if err != nil {
+		if errors.Is(err, store.ErrNoRollout) {
+			writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "rollout.promote", "rollout", id.String(), map[string]any{
+		"bundle_version": active.BundleVersion,
+		"from_ring":      active.Ring,
+		"to_ring":        ring,
+		"forced":         req.Force,
+		"health":         assessment.Health,
+	})
+
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"ring":      ring,
+		"ring_name": rollout.RingName(ring),
+		"reason":    assessment.Reason,
+	})
+}
+
+// handleHaltRollout stops a rollout where it stands.
+//
+// Halting does not recall the bundle from the rings it already reached. Pulling
+// it back means pushing another change to machines that are, so far as anyone
+// knows, fine -- see store.HaltRollout.
+func (s *Server) handleHaltRollout(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed rollout id")
+		return
+	}
+
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength > 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed request")
+			return
+		}
+	}
+	reason := req.Reason
+	if reason == "" {
+		reason = "halted by " + p.Email
+	}
+
+	if err := s.db.HaltRollout(r.Context(), p.TenantID, id, reason); err != nil {
+		if errors.Is(err, store.ErrNoRollout) {
+			writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "rollout.halt", "rollout", id.String(), map[string]any{"reason": reason})
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": "halted", "reason": reason})
+}
+
+// handleGetEnforcement reports the kill switch. Readable by any role: an
+// auditor needs to be able to see that enforcement was off, and when.
+func (s *Server) handleGetEnforcement(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	state, err := s.db.Enforcement(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, state)
+}
+
+// handleSetEnforcement is the kill switch (ADR-0004 §4).
+//
+// Turning enforcement off is an emergency action, so it is not gated on
+// anything that could itself be broken: no policy recompilation, no bundle
+// publish, no rollout. It writes one column, and every agent picks it up on its
+// next heartbeat. Turning it back on is the same switch, which is what keeps
+// the recovery path as short as the panic path.
+func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		Disabled bool   `json:"disabled"`
+		Reason   string `json:"reason"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if req.Disabled && req.Reason == "" {
+		// Not bureaucracy: the reason is what the next person on the incident
+		// reads when they find enforcement off and have to decide whether it is
+		// safe to turn back on.
+		writeError(w, r, http.StatusBadRequest, "a reason is required when disabling enforcement")
+		return
+	}
+
+	if err := s.db.SetEnforcement(r.Context(), p.TenantID, req.Disabled, req.Reason, time.Now()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	action := "enforcement.enable"
+	if req.Disabled {
+		action = "enforcement.disable"
+	}
+	s.auditOn(r, p, action, "tenant", p.TenantID.String(), map[string]any{"reason": req.Reason})
+
+	s.log.Warn("enforcement switch changed",
+		"tenant", p.TenantID, "disabled", req.Disabled, "by", p.Email, "reason", req.Reason)
+
+	state, err := s.db.Enforcement(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, state)
+}
+
+// handlePinDeviceRing nominates a device to a ring by hand.
+//
+// This is how the internal ring gets its members: someone picks the machines
+// that can afford a bad day. Pinning also survives re-enrollment, so a pilot
+// machine stays a pilot machine after a reinstall.
+func (s *Server) handlePinDeviceRing(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	deviceID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed device id")
+		return
+	}
+
+	var req struct {
+		Ring int16 `json:"ring"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+
+	if err := s.db.PinDeviceRing(r.Context(), p.TenantID, deviceID, req.Ring); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		// PinDeviceRing rejects an out-of-range ring before it touches the
+		// database, and that is a client error, not ours.
+		if req.Ring < 0 || req.Ring > store.MaxRing {
+			writeError(w, r, http.StatusBadRequest, "ring must be between 0 and 4")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "device.pin_ring", "device", deviceID.String(), map[string]any{"ring": req.Ring})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"ring":      req.Ring,
+		"ring_name": rollout.RingName(req.Ring),
+		"pinned":    true,
+	})
+}
+
+// handleUnpinDeviceRing takes a device back out of the pilot group.
+//
+// It returns to its derived ring rather than staying where it was pinned:
+// otherwise every machine ever nominated as a pilot leaves a permanent dent in
+// the ring shares the promoter reasons about.
+func (s *Server) handleUnpinDeviceRing(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	deviceID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed device id")
+		return
+	}
+
+	ring, err := s.db.UnpinDeviceRing(r.Context(), p.TenantID, deviceID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "device.unpin_ring", "device", deviceID.String(), map[string]any{"ring": ring})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"ring":      ring,
+		"ring_name": rollout.RingName(ring),
+		"pinned":    false,
+	})
+}
+
+// adminOr403 is the guard every mutating rollout endpoint shares. These all
+// change what a fleet enforces, which is the admin's call and nobody else's.
+func (s *Server) adminOr403(w http.ResponseWriter, r *http.Request) (tenancy.Principal, bool) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return tenancy.Principal{}, false
+	}
+	if !p.IsAdmin() {
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return tenancy.Principal{}, false
+	}
+	return p, true
+}

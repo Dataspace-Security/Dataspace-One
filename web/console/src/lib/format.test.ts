@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   bandOf,
+  describeDestination,
   describeMatches,
+  deviceFilterLabel,
+  estateSummary,
+  formatBytes,
+  installCommands,
   relativeTime,
   shortPath,
   toneOf,
@@ -84,5 +89,212 @@ describe("describeMatches", () => {
   it("is empty when nothing was detected", () => {
     expect(describeMatches({})).toBe("");
     expect(describeMatches(undefined)).toBe("");
+  });
+});
+
+describe("describeDestination", () => {
+  it("names the device a copy went to", () => {
+    expect(
+      describeDestination({
+        destination_kind: "removable",
+        destination_vid: "0781",
+        destination_pid: "5583",
+        destination_detail: "4C530001120207115172",
+      }),
+    ).toEqual({
+      device: "removable · 0781:5583",
+      detail: "4C530001120207115172",
+    });
+  });
+
+  it("shows the vendor of a device that reports no serial", () => {
+    // The USB serial descriptor is optional and cheap controllers omit it. For
+    // those devices the vendor and product are the whole identity, so dropping
+    // them when the serial is missing would leave the analyst with "removable".
+    expect(
+      describeDestination({
+        destination_kind: "removable",
+        destination_vid: "0781",
+        destination_pid: "5583",
+      }),
+    ).toEqual({ device: "removable · 0781:5583", detail: "" });
+  });
+
+  it("drops a product id that has no vendor", () => {
+    // Product ids are assigned by the vendor and are only unique within one, so
+    // "5583" on its own identifies nothing. Rendering it beside the kind would
+    // read like an identifier an analyst could act on.
+    expect(
+      describeDestination({
+        destination_kind: "removable",
+        destination_pid: "5583",
+      }),
+    ).toEqual({ device: "removable · unidentified", detail: "" });
+  });
+
+  it("says so when a removable device gave no identity at all", () => {
+    expect(describeDestination({ destination_kind: "removable" })).toEqual({
+      device: "removable · unidentified",
+      detail: "",
+    });
+  });
+
+  it("reads a network destination without inventing USB fields", () => {
+    expect(
+      describeDestination({
+        destination_kind: "personal",
+        destination_detail: "mail.google.com",
+      }),
+    ).toEqual({ device: "personal", detail: "mail.google.com" });
+  });
+
+  // The detail is the widest thing the column ever holds -- a UNC path or a
+  // twenty-digit serial -- and one more wide column pushed the risk score off a
+  // laptop screen. It is kept to a width the table can carry.
+  it("truncates a long detail rather than widening the column", () => {
+    const long = "\\\\fileserver\\finance\\shared\\" + "x".repeat(80);
+    const { device, detail } = describeDestination({
+      destination_kind: "share",
+      destination_detail: long,
+    });
+    expect(device).toBe("share");
+    expect(detail.length).toBeLessThanOrEqual(28);
+    // Tail-first: the end of a path is the part that identifies it.
+    expect(long.endsWith(detail.slice(1))).toBe(true);
+  });
+
+  it("is empty when the event carries no destination", () => {
+    expect(describeDestination({})).toEqual({ device: "", detail: "" });
+  });
+});
+
+describe("deviceFilterLabel", () => {
+  it("names a vendor filter", () => {
+    expect(deviceFilterLabel({ destination_vid: "0781" })).toBe("vendor 0781");
+  });
+
+  it("names a single device by what identifies it", () => {
+    expect(deviceFilterLabel({ destination_detail: "4C530001" })).toBe(
+      "4C530001",
+    );
+  });
+
+  // The vendor wins when both are set, because that is what the click sets:
+  // clicking a device with a vendor filters by the vendor, and labelling it
+  // with the serial would describe a narrower filter than the one running.
+  it("describes the filter that is actually applied", () => {
+    expect(
+      deviceFilterLabel({
+        destination_vid: "0781",
+        destination_detail: "4C530001",
+      }),
+    ).toBe("vendor 0781");
+  });
+
+  it("is empty when no device filter is set", () => {
+    expect(deviceFilterLabel({})).toBe("");
+  });
+});
+
+describe("formatBytes", () => {
+  it("uses decimal units, matching how a spool cap is configured", () => {
+    // Binary units would render 1,000,000 as "976.6 KB" and make a spool that
+    // is at its 1 MB cap look comfortably under it.
+    expect(formatBytes(1_000_000)).toBe("1.0 MB");
+    expect(formatBytes(9_400_000)).toBe("9.4 MB");
+    expect(formatBytes(812_000)).toBe("812 KB");
+  });
+
+  it("drops the decimal once the number is big enough not to need it", () => {
+    expect(formatBytes(312_400_000)).toBe("312 MB");
+  });
+
+  it("shows small values as bytes", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(999)).toBe("999 B");
+  });
+
+  it("refuses to render a nonsense figure as a size", () => {
+    expect(formatBytes(-1)).toBe("—");
+    expect(formatBytes(Number.NaN)).toBe("—");
+  });
+});
+
+describe("installCommands", () => {
+  // The whole point: the token is in the command. The page says "copy this now
+  // — it will not be shown again" and then used to print the command with
+  // <token> in angle brackets, leaving the operator to paste one into the other.
+  it("puts the real token and address into every command", () => {
+    const commands = installCommands({
+      token: "dsdlp_ent_ABC123",
+      agent_url: "https://dlp.bank.example:8443",
+    });
+
+    expect(commands.length).toBeGreaterThan(0);
+    for (const c of commands) {
+      expect(c.command).toContain("dsdlp_ent_ABC123");
+      expect(c.command).toContain("https://dlp.bank.example:8443");
+      expect(c.command).not.toContain("<");
+      expect(c.incomplete).toBeUndefined();
+    }
+  });
+
+  // install, not enroll: enroll leaves a machine that stops reporting at the
+  // next reboot because nothing registered a service.
+  it("uses the command that survives a reboot", () => {
+    for (const c of installCommands({ token: "t", agent_url: "https://x" })) {
+      expect(c.command).toMatch(/install|msiexec/);
+      expect(c.command).not.toMatch(/\benroll\b/);
+    }
+  });
+
+  // A guessed hostname produces a command that looks right, gets pushed to a
+  // fleet, and fails everywhere.
+  it("says so rather than guessing when the deployment has no agent URL", () => {
+    const commands = installCommands({ token: "dsdlp_ent_ABC123" });
+
+    for (const c of commands) {
+      expect(c.incomplete).toBeTruthy();
+      expect(c.incomplete).toContain("-agent-url");
+      expect(c.incomplete).not.toContain("below");
+      // The token is still real; only the address is a placeholder.
+      expect(c.command).toContain("dsdlp_ent_ABC123");
+      expect(c.command).toContain("<control-plane>");
+    }
+  });
+
+  it("covers the MSI as well as the bare binary", () => {
+    const platforms = installCommands({
+      token: "t",
+      agent_url: "https://x",
+    }).map((c) => c.platform);
+    expect(platforms.some((p) => /windows/i.test(p))).toBe(true);
+    expect(platforms.some((p) => /macos|linux/i.test(p))).toBe(true);
+    expect(
+      installCommands({ token: "t", agent_url: "https://x" }).some((c) =>
+        c.command.startsWith("msiexec"),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("estateSummary", () => {
+  it("counts vendors", () => {
+    expect(estateSummary(2, false)).toBe("2 vendors");
+    expect(estateSummary(1, false)).toBe("1 vendor");
+    expect(estateSummary(0, false)).toBe("0 vendors");
+  });
+
+  // The decision this function exists for. A fleet with two known vendors and a
+  // pile of anonymous sticks must not read as "3 vendors": devices that report
+  // no vendor id are not a manufacturer, and rolling them into the count hides
+  // the line most worth opening the panel for.
+  it("does not count unidentified media as a vendor", () => {
+    expect(estateSummary(2, true)).toBe("2 vendors · unidentified media");
+  });
+
+  // An estate where nothing identifies itself at all.
+  it("reports unidentified media with no vendors at all", () => {
+    expect(estateSummary(0, true)).toBe("0 vendors · unidentified media");
   });
 });

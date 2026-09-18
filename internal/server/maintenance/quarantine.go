@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/store"
 )
 
@@ -32,7 +33,7 @@ const QuarantineReason = "no contact for 60 days"
 // a rollout that broke the agent, a site that lost egress, machines
 // decommissioned without being retired -- otherwise shows up only as devices
 // gradually missing from reports nobody reads.
-func RunQuarantineSweep(ctx context.Context, db *store.DB, log *slog.Logger) {
+func RunQuarantineSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -41,22 +42,23 @@ func RunQuarantineSweep(ctx context.Context, db *store.DB, log *slog.Logger) {
 
 	// Run once at startup rather than waiting out the first interval, so a
 	// restart does not delay the signal by an hour.
-	sweepOnce(ctx, db, log)
+	sweepOnce(ctx, db, log, reg)
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			sweepOnce(ctx, db, log)
+			sweepOnce(ctx, db, log, reg)
 		}
 	}
 }
 
-func sweepOnce(ctx context.Context, db *store.DB, log *slog.Logger) {
+func sweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
 	cutoff := time.Now().Add(-StaleAfter)
 
 	n, err := db.QuarantineStaleDevices(ctx, cutoff, QuarantineReason)
+	reg.WorkerPass("quarantine", err)
 	if err != nil {
 		log.Warn("quarantine sweep failed", "err", err)
 		return

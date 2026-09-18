@@ -103,6 +103,64 @@ export function pluralize(
   return count === 1 ? singular : (plural ?? `${singular}s`);
 }
 
+/** The destination fields an event carries. */
+export interface DestinationFields {
+  destination_kind?: string;
+  destination_detail?: string;
+  destination_vid?: string;
+  destination_pid?: string;
+}
+
+/** Where the data went, split so a table can put it on two lines. */
+export interface DestinationSummary {
+  /** Kind and device model: "removable · 0781:5583", "personal". */
+  device: string;
+  /** The hostname, serial or path that goes with it, truncated for display. */
+  detail: string;
+}
+
+/**
+ * Where the data went — the first question anybody asks about a copy, and until
+ * the server learned to return these columns the console could not answer it.
+ *
+ * Returned in two parts rather than as one string because a UNC path or a
+ * twenty-digit serial beside a kind and a model is wider than any other column
+ * in the event table, and one more wide column pushed the risk score off a
+ * laptop screen. Stacking them costs nothing and keeps the table scannable.
+ *
+ * Three rules worth knowing about:
+ *
+ * A product id is only unique within a vendor, so one without a vendor is not
+ * an identifier and is dropped rather than shown as though it were.
+ *
+ * Removable media with no identity at all says so. An analyst who sees a bare
+ * "removable" cannot tell whether the device was anonymous or whether this
+ * console is hiding something, and the first of those is itself a finding --
+ * the cheap controllers that report no serial are exactly the ones nobody
+ * bought through procurement.
+ *
+ * Nothing is invented when the event is silent: an all-empty result means the
+ * caller shows a dash.
+ */
+export function describeDestination(e: DestinationFields): DestinationSummary {
+  const kind = e.destination_kind ?? "";
+  const vid = e.destination_vid ?? "";
+  const pid = e.destination_pid ?? "";
+  const detail = e.destination_detail ?? "";
+
+  // A product id without a vendor is not an identifier; a vendor without a
+  // product still names who made the device.
+  const model = vid ? (pid ? `${vid}:${pid}` : vid) : "";
+
+  if (!model && !detail && kind === "removable") {
+    return { device: "removable · unidentified", detail: "" };
+  }
+  return {
+    device: [kind, model].filter(Boolean).join(" · "),
+    detail: detail ? shortPath(detail, 28) : "",
+  };
+}
+
 /** Detector summary as a readable list: "aadhaar ×412, pan ×3". */
 export function describeMatches(
   matches: Record<string, { count: number; confidence: number }> | undefined,
@@ -112,4 +170,123 @@ export function describeMatches(
     .sort(([, a], [, b]) => b.count - a.count)
     .map(([name, m]) => `${name} ×${m.count}`);
   return parts.join(", ");
+}
+
+/**
+ * What the device filter is currently narrowed to, or "".
+ *
+ * Its own function because it is the label for a filter that has no control:
+ * the vendor and device filters are set by clicking a row, so nothing on the
+ * form names them, and an active filter an analyst cannot see is one they
+ * cannot reason about.
+ */
+export function deviceFilterLabel(q: {
+  destination_vid?: string;
+  destination_detail?: string;
+}): string {
+  if (q.destination_vid) return `vendor ${q.destination_vid}`;
+  if (q.destination_detail) return q.destination_detail;
+  return "";
+}
+
+/**
+ * The one-line summary on the collapsed removable-media panel.
+ *
+ * The anonymous row is deliberately **not** counted as a vendor. Devices that
+ * report no vendor id are not a manufacturer, and folding them into the count
+ * would hide the one line most worth opening the panel for behind a number that
+ * looks tidy — the cheap controllers that identify as nothing are exactly the
+ * ones nobody bought through procurement.
+ *
+ * Extracted from the component and tested here because that distinction is a
+ * decision rather than a detail, and the obvious "simplification" — one total —
+ * is the bug.
+ */
+export function estateSummary(
+  vendorCount: number,
+  hasUnidentified: boolean,
+): string {
+  const parts = [`${vendorCount} ${pluralize(vendorCount, "vendor")}`];
+  if (hasUnidentified) parts.push("unidentified media");
+  return parts.join(" · ");
+}
+
+/**
+ * Bytes at human scale: "9.4 MB", "812 KB".
+ *
+ * Decimal units, not binary. The number is read beside a disk quota an
+ * administrator set in megabytes, and 1 MB meaning 1,048,576 here and 1,000,000
+ * there is how a spool that looks under its cap turns out not to be.
+ */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1000) return `${Math.round(bytes)} B`;
+
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1000;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  // One decimal below ten, none above: "9.4 MB" is worth the digit, "312.4 MB"
+  // is not.
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+
+/** One way to deploy the agent to an endpoint. */
+export interface InstallCommand {
+  platform: string;
+  command: string;
+  /** Set when the command still contains a placeholder the operator must
+   *  replace, with the reason why. */
+  incomplete?: string;
+}
+
+/**
+ * The commands that put this token on an endpoint.
+ *
+ * The page they appear on says "copy this now — it will not be shown again",
+ * and then used to print `dlp-agent enroll -server <url> -token <token>` with
+ * both of those literally in angle brackets. The one moment the token exists is
+ * the one moment it was left out of the command, so an administrator copied a
+ * secret, copied a command, and pasted one into the other by hand.
+ *
+ * `install` rather than `enroll`, because that is the command that leaves behind
+ * a machine still reporting after a reboot: it enrols, remembers the address,
+ * registers the service and starts it.
+ *
+ * When the deployment has not set an agent URL the placeholder stays and the
+ * caller is told why. A command built from a guessed hostname is one an operator
+ * copies, runs on five hundred machines, and spends a day debugging.
+ */
+export function installCommands(token: {
+  token: string;
+  agent_url?: string;
+}): InstallCommand[] {
+  const url = token.agent_url ?? "";
+  const server = url || "https://<control-plane>:8443";
+  const incomplete = url
+    ? undefined
+    : "This deployment has not set -agent-url, so the address in these commands is a placeholder.";
+
+  return [
+    {
+      platform: "Windows (fleet rollout)",
+      command:
+        `msiexec /i DataspaceDLPAgent.msi SERVER=${server} ` +
+        `TOKEN=${token.token} /quiet`,
+      incomplete,
+    },
+    {
+      platform: "Windows (one machine)",
+      command: `dlp-agent.exe install -server ${server} -token ${token.token}`,
+      incomplete,
+    },
+    {
+      platform: "macOS and Linux",
+      command: `sudo dlp-agent install -server ${server} -token ${token.token}`,
+      incomplete,
+    },
+  ];
 }

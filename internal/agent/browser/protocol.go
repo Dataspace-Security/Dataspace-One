@@ -1,0 +1,242 @@
+// Package browser is the endpoint's web channel: uploads and pastes into web
+// pages, seen from inside the browser rather than from the network.
+//
+// ADR-0005 chose an extension over TLS interception. That decision shapes this
+// package: the extension sees a file the moment the user picks it and the text
+// the moment it is pasted, with the page's own origin attached -- which is
+// exactly what a policy wants to reason about, and is information no proxy
+// downstream of the TLS handshake can recover.
+//
+// # Three processes, and why
+//
+//	[extension] --native messaging--> [dlp-browser-host] --local socket--> [dlp-agent]
+//
+// The host in the middle looks like a pointless relay and is not. The browser
+// spawns it, so it runs as the logged-in user; the agent runs as a service. The
+// decision has to happen in the agent because everything needed to make it --
+// the signed policy bundle, the tenant's exact-match indexes, the spool key --
+// lives in the service's data directory, and an ordinary user must not be able
+// to read any of it. A host that decided for itself would be a host that had to
+// be handed the customer-record index of the bank it is installed in.
+//
+// # What a hostile local process can do
+//
+// The agent's endpoint here is reachable by the logged-in user, because the
+// browser's child process is the logged-in user. That is not fixable by
+// authentication: whatever secret the host holds, the user can read. So the
+// protocol is designed to make the reachable surface worth as little as
+// possible. It is strictly additive -- a caller can cause an event to be
+// recorded and can be told "deny", but there is no message that suppresses an
+// event, lowers a verdict, retrieves policy, or reads back anything about the
+// tenant. The worst a local attacker achieves is noise in their own tenant's
+// console, which they could also achieve by copying files to a USB stick.
+package browser
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+)
+
+// Limits on one message.
+const (
+	// MaxMessageBytes bounds a single native-messaging frame.
+	//
+	// Chrome's own ceiling for extension-to-host is larger, but nothing useful
+	// needs it: the decision loop truncates its inspection well below this, so
+	// a bigger frame buys no extra detection and does buy a way to make the
+	// agent allocate. The extension sends a prefix of a large file and says so.
+	MaxMessageBytes = 1 << 20
+
+	// MaxContentBytes is how much inspectable content one request may carry.
+	// Kept under MaxMessageBytes so that the JSON envelope, a long URL, and
+	// base64's 4/3 expansion all still fit.
+	MaxContentBytes = 512 << 10
+)
+
+// Kinds of request the extension sends.
+const (
+	// KindUpload is a file on its way out through a page: a file picker, a drag
+	// into a drop zone, a form with an attachment.
+	KindUpload = "upload"
+
+	// KindPaste is text pasted into a page. The same exfiltration with no file
+	// anywhere -- a customer list pasted into a webmail compose window never
+	// touches the disk, so no file collector will ever see it.
+	KindPaste = "paste"
+
+	// KindPrompt is text on its way into an AI assistant.
+	//
+	// Separate from KindPaste because most of it is typed, not pasted: somebody
+	// describing a customer's account in their own words is the case that
+	// matters and the case a paste handler never sees.
+	KindPrompt = "prompt"
+
+	// KindHello is the extension announcing itself. It is what makes "the
+	// extension was disabled" a detectable event rather than silence; ADR-0005
+	// is explicit that detection, not prevention, is the goal there.
+	KindHello = "hello"
+)
+
+// Request is one question from the extension.
+type Request struct {
+	// ID correlates the response. The extension picks it; the agent echoes it
+	// and never interprets it.
+	ID uint64 `json:"id"`
+
+	Kind string `json:"kind"`
+
+	// PageURL is the tab the user is looking at. TargetURL is where the data is
+	// actually going, which is frequently a different origin -- an upload widget
+	// on a corporate page that posts to a third-party storage bucket is the
+	// case that matters, and treating the tab's origin as the destination would
+	// get it exactly backwards.
+	PageURL   string `json:"page_url,omitempty"`
+	TargetURL string `json:"target_url,omitempty"`
+
+	FileName string `json:"file_name,omitempty"`
+	FileSize int64  `json:"file_size,omitempty"`
+
+	// Content is base64 of the bytes to inspect, truncated to MaxContentBytes.
+	// Base64 rather than a string field because an upload is frequently not
+	// text, and JSON string escaping of arbitrary bytes is a decoder bug
+	// waiting to happen.
+	Content string `json:"content,omitempty"`
+	// Truncated says Content is a prefix. It rides through to the event so that
+	// "no match" and "no match in the part we saw" stay distinguishable.
+	Truncated bool `json:"truncated,omitempty"`
+
+	Browser          string `json:"browser,omitempty"`
+	ExtensionVersion string `json:"extension_version,omitempty"`
+
+	// Justification is the business reason the user typed when a policy asked
+	// for one. Its presence is what turns a refused request into a permitted
+	// one, on the same ID as the request that was refused.
+	//
+	// The agent does not believe the extension about *who* typed it or whether
+	// they were really asked -- it cannot, on the user's own machine. What the
+	// record is worth is the same as a signed paper form: it establishes that
+	// someone claimed a reason at a moment, which is what an investigation and
+	// an auditor both need.
+	Justification string `json:"justification,omitempty"`
+	// Declined says the user was asked for a reason and refused to give one.
+	Declined bool `json:"declined,omitempty"`
+}
+
+// Response is the agent's answer.
+type Response struct {
+	ID    uint64 `json:"id"`
+	Allow bool   `json:"allow"`
+
+	// Reason is a stable machine-readable code for the extension's logging.
+	Reason string `json:"reason,omitempty"`
+	// Message is shown to the user when a policy asked for it. Empty means show
+	// nothing: a block that silently fails is better than one that explains a
+	// rule the user was not meant to know.
+	Message string `json:"message,omitempty"`
+
+	// AssistantHosts is the authoritative list of AI assistants, sent on the
+	// hello so the extension can watch a newly sanctioned one without waiting
+	// for a store review. Empty on every other response.
+	AssistantHosts []string `json:"assistant_hosts,omitempty"`
+}
+
+// Reason codes.
+const (
+	ReasonAllowed     = "allowed"
+	ReasonPolicyDeny  = "policy_deny"
+	ReasonSuppressed  = "suppressed"   // the tenant's kill switch is thrown
+	ReasonUnavailable = "unavailable"  // the agent could not decide
+	ReasonTooLarge    = "too_large"    // the request exceeded a limit
+	ReasonMalformed   = "malformed"    // the request did not parse
+	ReasonAcknowledge = "acknowledged" // a hello
+
+	// ReasonWarn permits the operation and asks the extension to show the
+	// policy author's message. The user is told; nothing waits for them.
+	ReasonWarn = "warn"
+	// ReasonJustify refuses for now and asks for a business reason. The
+	// extension prompts, sends the answer back on the same request id, and the
+	// agent then permits and records what was written.
+	ReasonJustify = "justify"
+	// ReasonJustified is the answer to that second message.
+	ReasonJustified = "justified"
+	// ReasonDeclined is what comes back when the user was asked for a reason and
+	// chose not to give one. The operation does not proceed, and the record says
+	// they were asked -- which is the point of the control.
+	ReasonDeclined = "declined"
+)
+
+var (
+	ErrTooLarge = errors.New("browser: message exceeds the size limit")
+	ErrClosed   = errors.New("browser: stream closed")
+)
+
+// There is deliberately no ErrUnsupported. Every platform this agent builds for
+// has a browser channel -- a named pipe on Windows, a Unix socket everywhere
+// else -- so "no channel on this platform" is not a state Listen can be in. A
+// sentinel for it existed here and the agent branched on it; nothing returned
+// it, so the branch could not fire, and a channel that genuinely failed to open
+// took the path meant for a real error. Which is correct: a channel that should
+// have opened and did not is a failure, and saying "not supported here" about
+// it would hide one.
+
+// ReadMessage reads one native-messaging frame.
+//
+// Chrome's framing: a four-byte length in the host's native byte order,
+// followed by that many bytes of UTF-8 JSON. Native order is Chrome's choice,
+// not ours; both platforms this ships on are little-endian, and a big-endian
+// port would have to revisit this line deliberately rather than inherit a
+// silent misparse.
+func ReadMessage(r io.Reader, v any) error {
+	var header [4]byte
+	if _, err := io.ReadFull(r, header[:]); err != nil {
+		if errors.Is(err, io.EOF) {
+			return ErrClosed
+		}
+		return fmt.Errorf("browser: read length: %w", err)
+	}
+
+	n := binary.LittleEndian.Uint32(header[:])
+	// Checked before allocating. A frame claiming four gigabytes must cost us
+	// nothing but the four bytes already read.
+	if n == 0 || n > MaxMessageBytes {
+		return fmt.Errorf("%w: %d bytes", ErrTooLarge, n)
+	}
+
+	body := make([]byte, n)
+	if _, err := io.ReadFull(r, body); err != nil {
+		return fmt.Errorf("browser: read body: %w", err)
+	}
+	if err := json.Unmarshal(body, v); err != nil {
+		return fmt.Errorf("browser: parse message: %w", err)
+	}
+	return nil
+}
+
+// WriteMessage writes one native-messaging frame.
+func WriteMessage(w io.Writer, v any) error {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("browser: encode message: %w", err)
+	}
+	if len(body) > MaxMessageBytes {
+		return fmt.Errorf("%w: %d bytes", ErrTooLarge, len(body))
+	}
+
+	var header [4]byte
+	binary.LittleEndian.PutUint32(header[:], uint32(len(body)))
+
+	// One write, not two. A reader on the other end that sees a length and then
+	// waits on a body that is still buffered here is a deadlock at worst and a
+	// latency spike at best, and the shim taught us to write the frame whole.
+	frame := make([]byte, 0, len(header)+len(body))
+	frame = append(frame, header[:]...)
+	frame = append(frame, body...)
+
+	if _, err := w.Write(frame); err != nil {
+		return fmt.Errorf("browser: write message: %w", err)
+	}
+	return nil
+}

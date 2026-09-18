@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -178,7 +179,14 @@ func (e *Env) AdminConn(t testing.TB) *pgx.Conn {
 // order against a shared database without colliding.
 func (e *Env) NewTenant(t testing.TB, name string) store.Tenant {
 	t.Helper()
-	slug := fmt.Sprintf("%s-%d", name, time.Now().UnixNano())
+	// Random, not the clock. tenants.slug is unique across the whole database,
+	// which every test package shares, and `go test ./...` runs those packages
+	// concurrently. UnixNano looks like it carries enough entropy and does not:
+	// on macOS it is microsecond-granular in practice -- a thousand reads here
+	// produced thirty-eight distinct values -- so two tenants created in the same
+	// microsecond by different packages collided, and the loser failed with a
+	// duplicate key in whichever test happened to be running.
+	slug := fmt.Sprintf("%s-%s", name, store.NewID())
 	tenant, err := e.DB.CreateTenant(context.Background(), slug, name, "saas")
 	if err != nil {
 		t.Fatalf("create tenant %s: %v", name, err)
@@ -212,4 +220,135 @@ func repoRoot() (string, error) {
 		}
 		dir = parent
 	}
+}
+
+// Scratch is an empty, bootstrapped database with no migrations applied.
+//
+// The shared Env is fully migrated, which is right for almost every test and
+// useless for one question: does an upgrade work on a database that already has
+// rows in it? Answering that means building the schema part-way, seeding, and
+// only then applying the rest -- so it needs a database of its own.
+type Scratch struct {
+	Name       string
+	AdminURL   string
+	MigrateURL string
+	AppURL     string
+	SystemURL  string
+}
+
+// NewScratch creates a uniquely named database, bootstraps it, and drops it when
+// the test ends. Migrations are the caller's business.
+func NewScratch(t testing.TB, label string) *Scratch {
+	t.Helper()
+	base := Start(t) // shares the container or DLP_TEST_DATABASE_URL discovery
+	ctx := context.Background()
+
+	// Random for the same reason NewTenant is: the clock repeats, and two
+	// packages creating a scratch database in the same microsecond would collide
+	// on CREATE DATABASE. Hyphens are not legal unquoted, so the uuid is stripped
+	// to hex.
+	name := fmt.Sprintf("dlp_scratch_%s_%s", label,
+		strings.ReplaceAll(store.NewID().String(), "-", ""))
+
+	admin, err := pgx.Connect(ctx, base.AdminURL)
+	if err != nil {
+		t.Fatalf("connect as superuser: %v", err)
+	}
+	defer admin.Close(ctx)
+
+	// Identifier interpolation, because CREATE DATABASE takes no parameters. The
+	// name is built here from a fixed format and a timestamp, never from input.
+	if _, err := admin.Exec(ctx, `create database "`+name+`"`); err != nil {
+		t.Fatalf("create scratch database: %v", err)
+	}
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), base.AdminURL)
+		if err != nil {
+			return
+		}
+		defer c.Close(context.Background())
+		// force, because a leaked pool connection would otherwise keep the
+		// database alive and leak it into the next run.
+		_, _ = c.Exec(context.Background(), `drop database if exists "`+name+`" with (force)`)
+	})
+
+	s := &Scratch{Name: name}
+	if s.AdminURL, err = withDatabase(base.AdminURL, name, ""); err != nil {
+		t.Fatal(err)
+	}
+	if s.MigrateURL, err = withDatabase(base.AdminURL, name, "dlp_migrate"); err != nil {
+		t.Fatal(err)
+	}
+	if s.AppURL, err = withDatabase(base.AdminURL, name, "dlp_app"); err != nil {
+		t.Fatal(err)
+	}
+	if s.SystemURL, err = withDatabase(base.AdminURL, name, "dlp_system"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Roles are cluster-wide and already exist, but schema ownership and the
+	// revoke of CREATE are per database, so bootstrap has to run in this one too.
+	if err := runBootstrap(ctx, s.AdminURL); err != nil {
+		t.Fatalf("bootstrap scratch database: %v", err)
+	}
+	return s
+}
+
+// NewIsolatedEnv is a fully migrated database of this test's own, with a store
+// open on it.
+//
+// The shared Env is right for almost everything and is much faster: tests scope
+// their work to a tenant they created, and tenants cannot see each other. The
+// exception is anything whose subject is the *deployment* -- seat counts across
+// every tenant, the singleton identity row, the clock high-water mark. There is
+// no tenant to scope those to, so two such tests sharing a database read each
+// other's rows as their own. They need a database each.
+func NewIsolatedEnv(t testing.TB, label string) *Env {
+	t.Helper()
+	s := NewScratch(t, label)
+	ctx := context.Background()
+
+	if err := runMigrations(ctx, s.MigrateURL); err != nil {
+		t.Fatalf("migrate scratch database: %v", err)
+	}
+	db, err := store.Open(ctx, store.Config{AppURL: s.AppURL, SystemURL: s.SystemURL})
+	if err != nil {
+		t.Fatalf("open scratch database: %v", err)
+	}
+	t.Cleanup(db.Close)
+
+	return &Env{DB: db, AdminURL: s.AdminURL, AppURL: s.AppURL, SystemURL: s.SystemURL}
+}
+
+// Conn opens a connection to the scratch database as the named role, closed when
+// the test ends.
+func (s *Scratch) Conn(t testing.TB, role string) *pgx.Conn {
+	t.Helper()
+	url := s.AdminURL
+	switch role {
+	case "dlp_migrate":
+		url = s.MigrateURL
+	case "dlp_app":
+		url = s.AppURL
+	case "dlp_system":
+		url = s.SystemURL
+	}
+	conn, err := pgx.Connect(context.Background(), url)
+	if err != nil {
+		t.Fatalf("connect to scratch as %s: %v", role, err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
+func withDatabase(base, name, role string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil {
+		return "", fmt.Errorf("parse database url: %w", err)
+	}
+	u.Path = "/" + name
+	if role != "" {
+		u.User = url.UserPassword(role, bootstrapPassword)
+	}
+	return u.String(), nil
 }

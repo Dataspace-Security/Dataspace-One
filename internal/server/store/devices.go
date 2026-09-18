@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -23,18 +24,27 @@ func (db *DB) CreateDeviceGroup(ctx context.Context, tenantID uuid.UUID, name st
 	return g, nil
 }
 
+// ErrDeviceRetired means the machine id belongs to a device that has been
+// retired. Enrollment refuses it; reinstating is a deliberate act by an admin.
+var ErrDeviceRetired = errors.New("store: device is retired")
+
 // EnrollDevice creates or re-binds a device.
 //
 // Upsert on (tenant_id, machine_id) rather than insert: a reinstalled agent
 // presents the same hardware-derived machine id and must land on the existing
 // row. Creating a second device would double-count the licence seat and split
 // the machine's history across two records.
+//
+// A retired machine id is refused. That upsert is precisely what would otherwise
+// let a stolen laptop walk back in with a fresh certificate, so the refusal is
+// here in the write rather than in the service above it: enrollment is not the
+// only caller today and will not be the only one tomorrow.
 func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 	if d.Mode == "" {
 		d.Mode = "monitor"
 	}
 	err := db.InTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
+		err := tx.QueryRow(ctx, `
 			insert into devices (id, tenant_id, device_group_id, machine_id, hostname,
 			                     os, os_version, agent_version, mode)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -46,11 +56,37 @@ func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 			    -- A machine that re-enrolls is back; clear any quarantine.
 			    quarantined_at    = null,
 			    quarantine_reason = null
+			where devices.retired_at is null
 			returning id, enrolled_at, bundle_version`,
 			NewID(), d.TenantID, d.DeviceGroupID, d.MachineID, d.Hostname,
 			d.OS, d.OSVersion, d.AgentVersion, d.Mode,
 		).Scan(&d.ID, &d.EnrolledAt, &d.BundleVersion)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// An insert-or-update returns a row in every other case. No row means
+			// the DO UPDATE was skipped, and its only predicate is retirement.
+			return ErrDeviceRetired
+		}
+		if err != nil {
+			return err
+		}
+
+		// The ring is derived from the device id, so it has to be assigned after
+		// the upsert settles which id this machine got. A re-enrolling machine
+		// keeps its id and therefore its ring, which is what makes a canary
+		// group mean the same thing from one release to the next.
+		//
+		// `not ring_pinned` protects the hand-picked internal ring: an operator
+		// who nominated their own laptop as a pilot machine does not lose that
+		// because the agent was reinstalled.
+		d.RolloutRing = RingFor(d.ID)
+		_, err = tx.Exec(ctx, `
+			update devices set rollout_ring = $2 where id = $1 and not ring_pinned`,
+			d.ID, d.RolloutRing)
+		return err
 	})
+	if errors.Is(err, ErrDeviceRetired) {
+		return Device{}, err
+	}
 	if err != nil {
 		return Device{}, fmt.Errorf("store: enroll device: %w", err)
 	}
@@ -60,12 +96,25 @@ func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, error) {
 	var out []Device
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Retired devices are listed, last. Hiding them would make a machine that
+		// was cut off indistinguishable from one that was never enrolled, and
+		// "did we retire that laptop?" is a question somebody asks under
+		// pressure.
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, device_group_id, machine_id, hostname, os,
 			       coalesce(os_version, ''), coalesce(agent_version, ''), mode,
-			       bundle_version, enrolled_at, last_seen_at
+			       bundle_version, enrolled_at, last_seen_at, rollout_ring, ring_pinned,
+			       health_extension_ok, health_content_version, health_content_rejected,
+			       health_shim_healthy,
+			       -- The spool. Reported on every heartbeat since the protocol
+			       -- was written and, until 0026, selected by nothing: a device
+			       -- could be sitting on a full spool discarding telemetry and
+			       -- the console showed a healthy green row.
+			       health_spool_depth, health_spool_bytes, health_events_dropped,
+			       health_insecure_transport,
+			       retired_at, coalesce(retirement_reason, ''), retired_by
 			from devices
-			order by hostname`)
+			order by retired_at nulls first, hostname`)
 		if err != nil {
 			return err
 		}
@@ -75,7 +124,12 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 			var d Device
 			if err := rows.Scan(&d.ID, &d.TenantID, &d.DeviceGroupID, &d.MachineID,
 				&d.Hostname, &d.OS, &d.OSVersion, &d.AgentVersion, &d.Mode,
-				&d.BundleVersion, &d.EnrolledAt, &d.LastSeenAt); err != nil {
+				&d.BundleVersion, &d.EnrolledAt, &d.LastSeenAt,
+				&d.RolloutRing, &d.RingPinned, &d.ExtensionOK,
+				&d.ContentVersion, &d.ContentRejected, &d.ShimHealthy,
+				&d.SpoolDepth, &d.SpoolBytes, &d.EventsDropped,
+				&d.InsecureTransport,
+				&d.RetiredAt, &d.RetirementReason, &d.RetiredBy); err != nil {
 				return err
 			}
 			out = append(out, d)
@@ -85,19 +139,86 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 	return out, err
 }
 
-// Heartbeat records liveness. Returns pgx.ErrNoRows when the device does not
-// belong to the tenant, because RLS hides the row from the UPDATE.
+// DeviceHealth is what an agent reports about itself.
+//
+// These counters are the evidence a staged rollout is promoted or halted on
+// (ADR-0004 §3), which is why they are stored rather than only logged: a bad
+// bundle has to be visible as a number the promoter can compare against a
+// threshold, not as a pattern somebody notices in a log.
+type DeviceHealth struct {
+	Crashes         int64
+	VerdictTimeouts int64
+	RSSBytes        int64
+	CPUPercent      float64
+	SpoolDepth      int
+	// ExtensionOK is whether the browser extension is present and reporting.
+	// False is the honest default: a device that has not said otherwise is a
+	// device whose web channel is not being watched.
+	ExtensionOK bool
+
+	// ContentVersion is the detector content pack this endpoint is running, and
+	// ContentRejected says it refused one. Two fields rather than a nullable
+	// version: "no pack was sent" and "the pack would not verify" produce the
+	// same version and are not the same event.
+	ContentVersion  int
+	ContentRejected bool
+
+	// ShimHealthy is whether the kernel enforcement shim is attached. Paired with
+	// the device's mode by every reader: a monitor-mode agent has no driver and
+	// reports false, which is accurate rather than a fault.
+	ShimHealthy bool
+	// SpoolBytes is disk held by undelivered events; past the cap the agent starts
+	// dropping them. UptimeSeconds resetting between heartbeats is a crash loop.
+	SpoolBytes    int64
+	UptimeSeconds int64
+
+	// EventsDropped is how many events the endpoint discarded since its last
+	// acknowledged heartbeat -- a delta, not a total, because the agent's
+	// counter does not survive a restart. Added to the stored figure rather
+	// than replacing it, so the column is monotonic and `rate()` over it
+	// answers "is this device losing data now" rather than "has it ever".
+	EventsDropped int
+
+	// InsecureTransport is set when the endpoint is not verifying our
+	// certificate. A development shortcut that persists through every restart
+	// and is mentioned by nothing else; see 0027_insecure_transport.sql.
+	InsecureTransport bool
+}
+
+// Heartbeat records liveness and health. Returns pgx.ErrNoRows when the device
+// does not belong to the tenant, because RLS hides the row from the UPDATE.
 //
 // A device that checks in is, by definition, no longer missing, so this clears
 // any quarantine. Quarantine is an alert about silence, not a punishment.
-func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at time.Time, bundleVersion int64) error {
+func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at time.Time, bundleVersion int64, health DeviceHealth) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update devices
 			set last_seen_at = $2, bundle_version = $3,
-			    quarantined_at = null, quarantine_reason = null
+			    quarantined_at = null, quarantine_reason = null,
+			    health_crashes = $4,
+			    health_verdict_timeouts = $5,
+			    health_rss_bytes = $6,
+			    health_cpu_percent = $7,
+			    health_spool_depth = $8,
+			    health_extension_ok = $9,
+			    health_content_version = $10,
+			    health_content_rejected = $11,
+			    health_shim_healthy = $12,
+			    health_spool_bytes = $13,
+			    health_uptime_seconds = $14,
+			    -- Accumulated, not assigned: the agent sends a delta since its
+			    -- last acknowledged beat and its own counter resets on restart.
+			    health_events_dropped = health_events_dropped + $15,
+			    health_insecure_transport = $16,
+			    health_reported_at = $2
 			where id = $1`,
-			deviceID, at, bundleVersion)
+			deviceID, at, bundleVersion,
+			health.Crashes, health.VerdictTimeouts, health.RSSBytes,
+			health.CPUPercent, health.SpoolDepth, health.ExtensionOK,
+			health.ContentVersion, health.ContentRejected,
+			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
+			health.EventsDropped, health.InsecureTransport)
 		if err != nil {
 			return err
 		}

@@ -1,0 +1,598 @@
+package rollout_test
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/rollout"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// --- Ring assignment ------------------------------------------------------
+
+// TestRingDistributionMatchesItsCutoffs is the property the whole scheme rests
+// on. If the canary ring is really 8% of the fleet, "canary" is a word rather
+// than a blast radius.
+func TestRingDistributionMatchesItsCutoffs(t *testing.T) {
+	const fleet = 200_000
+	counts := map[int16]int{}
+	for i := 0; i < fleet; i++ {
+		counts[store.RingFor(uuid.New())]++
+	}
+
+	// Derived rings only: nothing lands in internal by hash, because the pilot
+	// group is chosen by a person.
+	if counts[store.RingInternal] != 0 {
+		t.Errorf("internal ring got %d devices by hash; it must be pinned only", counts[store.RingInternal])
+	}
+
+	want := []struct {
+		ring  int16
+		share float64
+	}{
+		{store.RingCanary, 0.01},
+		{store.RingEarly, 0.09},
+		{store.RingBroad, 0.40},
+		{store.RingGeneral, 0.50},
+	}
+	for _, w := range want {
+		got := float64(counts[w.ring]) / fleet
+		// A 10% relative tolerance is far wider than sampling error at this
+		// fleet size and far narrower than any real mistake in the cutoffs.
+		if got < w.share*0.9 || got > w.share*1.1 {
+			t.Errorf("ring %d holds %.2f%% of the fleet, want about %.2f%%",
+				w.ring, got*100, w.share*100)
+		}
+	}
+}
+
+// TestRingIsStableForTheSameDevice is why a canary means anything. A ring
+// membership that reshuffles per release turns a clean canary into a coin flip.
+func TestRingIsStableForTheSameDevice(t *testing.T) {
+	id := uuid.New()
+	first := store.RingFor(id)
+	for i := 0; i < 100; i++ {
+		if got := store.RingFor(id); got != first {
+			t.Fatalf("ring for the same device changed: %d then %d", first, got)
+		}
+	}
+}
+
+// --- Staged delivery ------------------------------------------------------
+
+type harness struct {
+	env    *storetest.Env
+	db     *store.DB
+	svc    *rollout.Service
+	bundle *bundle.Service
+	tenant store.Tenant
+	now    time.Time
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	env := storetest.Start(t)
+
+	kek := make([]byte, 32)
+	if _, err := rand.Read(kek); err != nil {
+		t.Fatal(err)
+	}
+	sealer, err := pki.NewAESSealer(kek)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := &harness{
+		env: env, db: env.DB,
+		tenant: env.NewTenant(t, "alpha-bank"),
+		now:    time.Now().UTC(),
+	}
+	h.bundle = bundle.New(env.DB, sealer, func() time.Time { return h.now })
+	h.svc = rollout.New(env.DB, func() time.Time { return h.now })
+	return h
+}
+
+// publish compiles and publishes a bundle, which also starts its rollout.
+func (h *harness) publish(t *testing.T) store.Bundle {
+	t.Helper()
+	ctx := context.Background()
+
+	p, err := h.db.CreatePolicy(ctx, store.Policy{
+		TenantID: h.tenant.ID, Name: "usb-" + uuid.NewString()[:8],
+		Enabled: true, Severity: "high", EvalOrder: 10,
+	})
+	if err != nil {
+		t.Fatalf("create policy: %v", err)
+	}
+	doc := policy.PolicyDocument{
+		Match:  policy.Condition{All: []policy.Condition{{Channel: []policy.Channel{policy.USB}}}},
+		Action: policy.Action{Verdict: policy.Block},
+	}
+	if _, err := h.db.PublishVersion(ctx, h.tenant.ID, p.ID, doc, nil); err != nil {
+		t.Fatalf("publish version: %v", err)
+	}
+
+	record, err := h.bundle.Publish(ctx, h.tenant.ID, nil, nil)
+	if err != nil {
+		t.Fatalf("publish bundle: %v", err)
+	}
+	return record
+}
+
+// device enrolls a machine and pins it to a ring, so a test can put a device
+// where it needs one rather than hunting for a uuid that hashes there.
+func (h *harness) device(t *testing.T, name string, ring int16) store.Device {
+	t.Helper()
+	ctx := context.Background()
+
+	d, err := h.db.EnrollDevice(ctx, store.Device{
+		TenantID: h.tenant.ID, MachineID: name, Hostname: name, OS: "windows",
+	})
+	if err != nil {
+		t.Fatalf("enroll %s: %v", name, err)
+	}
+	if err := h.db.PinDeviceRing(ctx, h.tenant.ID, d.ID, ring); err != nil {
+		t.Fatalf("pin %s to ring %d: %v", name, ring, err)
+	}
+	d.RolloutRing = ring
+	return d
+}
+
+// TestEnrollmentAssignsTheDerivedRing checks the assignment actually happens on
+// the enrollment path rather than only in a backfill nobody runs.
+func TestEnrollmentAssignsTheDerivedRing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	d, err := h.db.EnrollDevice(ctx, store.Device{
+		TenantID: h.tenant.ID, MachineID: "machine-1", Hostname: "laptop-1", OS: "windows",
+	})
+	if err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+
+	stored, err := h.db.DeviceRing(ctx, h.tenant.ID, d.ID)
+	if err != nil {
+		t.Fatalf("read ring: %v", err)
+	}
+	if want := store.RingFor(d.ID); stored != want {
+		t.Errorf("stored ring %d, want the derived ring %d", stored, want)
+	}
+	if d.RolloutRing != stored {
+		t.Errorf("EnrollDevice returned ring %d but stored %d", d.RolloutRing, stored)
+	}
+}
+
+// TestPinnedRingSurvivesReenrollment protects the pilot group from a reinstall.
+func TestPinnedRingSurvivesReenrollment(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	d := h.device(t, "pilot-1", store.RingInternal)
+
+	again, err := h.db.EnrollDevice(ctx, store.Device{
+		TenantID: h.tenant.ID, MachineID: "pilot-1", Hostname: "pilot-1", OS: "windows",
+	})
+	if err != nil {
+		t.Fatalf("re-enroll: %v", err)
+	}
+	if again.ID != d.ID {
+		t.Fatalf("re-enrollment created a second device record")
+	}
+
+	ring, err := h.db.DeviceRing(ctx, h.tenant.ID, d.ID)
+	if err != nil {
+		t.Fatalf("read ring: %v", err)
+	}
+	if ring != store.RingInternal {
+		t.Errorf("pinned device fell back to ring %d after re-enrolling", ring)
+	}
+}
+
+// TestBundleReachesRingsInOrder is the requirement in ADR-0004 §3: a publish
+// must not be visible to the whole fleet at once.
+func TestBundleReachesRingsInOrder(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	record := h.publish(t)
+
+	// Ring 0 has it immediately; every wider ring does not.
+	for ring := int16(store.RingInternal); ring <= store.MaxRing; ring++ {
+		got, err := h.db.LatestBundleForRing(ctx, h.tenant.ID, nil, ring)
+		switch {
+		case ring == store.RingInternal:
+			if err != nil {
+				t.Fatalf("internal ring should have the bundle: %v", err)
+			}
+			if got.Version != record.Version {
+				t.Errorf("internal ring got version %d, want %d", got.Version, record.Version)
+			}
+		default:
+			if !errors.Is(err, pgx.ErrNoRows) {
+				t.Errorf("ring %d could already see a freshly published bundle (err=%v)", ring, err)
+			}
+		}
+	}
+
+	// Walk it out one ring at a time and check the frontier moves with it.
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout: %v", err)
+	}
+	for target := int16(store.RingCanary); target <= store.MaxRing; target++ {
+		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, h.now); err != nil {
+			t.Fatalf("advance to ring %d: %v", target, err)
+		}
+		if _, err := h.db.LatestBundleForRing(ctx, h.tenant.ID, nil, target); err != nil {
+			t.Errorf("ring %d still cannot see the bundle after promotion: %v", target, err)
+		}
+		if target < store.MaxRing {
+			if _, err := h.db.LatestBundleForRing(ctx, h.tenant.ID, nil, target+1); !errors.Is(err, pgx.ErrNoRows) {
+				t.Errorf("ring %d saw a bundle that has only reached ring %d", target+1, target)
+			}
+		}
+	}
+}
+
+// TestRolloutCompletesAtTheLastRing checks the terminal state, so a finished
+// rollout does not sit in 'rolling' forever and keep the promoter busy.
+func TestRolloutCompletesAtTheLastRing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	h.publish(t)
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout: %v", err)
+	}
+	for i := 0; i <= store.MaxRing; i++ {
+		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, h.now); err != nil {
+			t.Fatalf("advance %d: %v", i, err)
+		}
+	}
+
+	if _, err := h.db.ActiveRollout(ctx, h.tenant.ID); !errors.Is(err, store.ErrNoRollout) {
+		t.Errorf("rollout is still active after passing the last ring (err=%v)", err)
+	}
+}
+
+// --- Health gating --------------------------------------------------------
+
+// heartbeat reports health for a device, as the agent would.
+func (h *harness) heartbeat(t *testing.T, d store.Device, version int64, health store.DeviceHealth) {
+	t.Helper()
+	if err := h.db.Heartbeat(context.Background(), h.tenant.ID, d.ID, h.now, version, health); err != nil {
+		t.Fatalf("heartbeat for %s: %v", d.Hostname, err)
+	}
+}
+
+func (h *harness) assess(t *testing.T) rollout.Assessment {
+	t.Helper()
+	rl, err := h.db.ActiveRollout(context.Background(), h.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout: %v", err)
+	}
+	a, err := h.svc.Assess(context.Background(), rl)
+	if err != nil {
+		t.Fatalf("assess: %v", err)
+	}
+	return a
+}
+
+// TestPromotionWaitsForTheSoak: a healthy ring still has to serve its time,
+// because health that has not been reported yet is not health.
+func TestPromotionWaitsForTheSoak(t *testing.T) {
+	h := newHarness(t)
+	record := h.publish(t)
+
+	for i := 0; i < 5; i++ {
+		d := h.device(t, fmt.Sprintf("pilot-%d", i), store.RingInternal)
+		h.heartbeat(t, d, record.Version, store.DeviceHealth{})
+	}
+
+	a := h.assess(t)
+	if a.Promote {
+		t.Errorf("promoted before the soak elapsed: %s", a.Reason)
+	}
+	if a.Soaked {
+		t.Errorf("assessment claims the ring soaked immediately")
+	}
+
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+	if a := h.assess(t); !a.Promote {
+		t.Errorf("a healthy soaked ring was not promoted: %s", a.Reason)
+	}
+}
+
+// TestCrashingRingHaltsTheRollout is the check that gives staging its value. A
+// rollout that widens regardless of what the fleet reports is a schedule, not a
+// safeguard.
+func TestCrashingRingHaltsTheRollout(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	record := h.publish(t)
+
+	// Ten devices on the new bundle, two of them crashing: 20%, well over the
+	// 5% limit.
+	for i := 0; i < 10; i++ {
+		d := h.device(t, fmt.Sprintf("pilot-%d", i), store.RingInternal)
+		health := store.DeviceHealth{}
+		if i < 2 {
+			health.Crashes = 3
+		}
+		h.heartbeat(t, d, record.Version, health)
+	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout: %v", err)
+	}
+
+	a, err := h.svc.Promote(ctx, rl)
+	if err != nil {
+		t.Fatalf("promote: %v", err)
+	}
+	if a.Promote {
+		t.Fatalf("promoted a ring where 20%% of devices crashed")
+	}
+	if a.Reason == "" {
+		t.Errorf("a halt with no reason leaves an operator guessing")
+	}
+
+	if _, err := h.db.ActiveRollout(ctx, h.tenant.ID); !errors.Is(err, store.ErrNoRollout) {
+		t.Errorf("rollout is still rolling after being halted (err=%v)", err)
+	}
+
+	// And the halted bundle stops moving: the wider rings never receive it.
+	if _, err := h.db.LatestBundleForRing(ctx, h.tenant.ID, nil, store.RingGeneral); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("a halted bundle reached the general ring (err=%v)", err)
+	}
+}
+
+// TestMemoryCeilingHaltsTheRollout covers the threshold customers notice first.
+func TestMemoryCeilingHaltsTheRollout(t *testing.T) {
+	h := newHarness(t)
+	record := h.publish(t)
+
+	for i := 0; i < 5; i++ {
+		d := h.device(t, fmt.Sprintf("pilot-%d", i), store.RingInternal)
+		health := store.DeviceHealth{RSSBytes: 100 << 20}
+		if i == 0 {
+			health.RSSBytes = 400 << 20
+		}
+		h.heartbeat(t, d, record.Version, health)
+	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	if a := h.assess(t); a.Promote {
+		t.Errorf("promoted despite an agent at 400 MB: %s", a.Reason)
+	}
+}
+
+// TestTinyRingPromotesOnTimeAlone: a tenant with two laptops must not have
+// every rollout stall for want of a statistically meaningful canary.
+func TestTinyRingPromotesOnTimeAlone(t *testing.T) {
+	h := newHarness(t)
+	record := h.publish(t)
+
+	d := h.device(t, "only-machine", store.RingInternal)
+	h.heartbeat(t, d, record.Version, store.DeviceHealth{})
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	a := h.assess(t)
+	if !a.Promote {
+		t.Errorf("a one-device ring stalled the rollout: %s", a.Reason)
+	}
+}
+
+// TestDevicesOnTheOldBundleDoNotCountAsEvidence. Their health says nothing
+// about the new bundle, and counting them dilutes a real crash rate towards
+// zero -- exactly when it matters.
+func TestDevicesOnTheOldBundleDoNotCountAsEvidence(t *testing.T) {
+	h := newHarness(t)
+	record := h.publish(t)
+
+	// Four crashing devices on the new bundle, ninety-six healthy ones still on
+	// the old one. Counting everybody would read as a 4% crash rate and pass.
+	for i := 0; i < 4; i++ {
+		d := h.device(t, fmt.Sprintf("new-%d", i), store.RingInternal)
+		h.heartbeat(t, d, record.Version, store.DeviceHealth{Crashes: 1})
+	}
+	for i := 0; i < 96; i++ {
+		d := h.device(t, fmt.Sprintf("old-%d", i), store.RingInternal)
+		h.heartbeat(t, d, record.Version-1, store.DeviceHealth{})
+	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	if a := h.assess(t); a.Promote {
+		t.Errorf("promoted a bundle that crashed every device running it: %s", a.Reason)
+	}
+}
+
+// --- The kill switch ------------------------------------------------------
+
+// TestKillSwitchIsOffByDefaultAndReversible. The recovery path has to be as
+// short as the panic path, or nobody will use the switch.
+func TestKillSwitchIsOffByDefaultAndReversible(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	state, err := h.db.Enforcement(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("read enforcement: %v", err)
+	}
+	if state.Disabled {
+		t.Fatalf("a new tenant starts with enforcement disabled")
+	}
+
+	if err := h.db.SetEnforcement(ctx, h.tenant.ID, true, "payroll run", h.now); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	state, err = h.db.Enforcement(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("read enforcement: %v", err)
+	}
+	if !state.Disabled || state.Reason != "payroll run" {
+		t.Errorf("switch reads back as %+v", state)
+	}
+	if state.DisabledAt == nil {
+		t.Errorf("no timestamp recorded; an auditor needs to know when enforcement stopped")
+	}
+
+	if err := h.db.SetEnforcement(ctx, h.tenant.ID, false, "", h.now); err != nil {
+		t.Fatalf("re-enable: %v", err)
+	}
+	if state, _ := h.db.Enforcement(ctx, h.tenant.ID); state.Disabled {
+		t.Errorf("enforcement stayed off after being re-enabled")
+	}
+}
+
+// TestKillSwitchDoesNotCrossTenants. It is a per-tenant control; one customer
+// pausing enforcement during a payroll run must not pause anyone else's.
+func TestKillSwitchDoesNotCrossTenants(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	other := h.env.NewTenant(t, "beta-nbfc")
+
+	if err := h.db.SetEnforcement(ctx, h.tenant.ID, true, "incident", h.now); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	state, err := h.db.Enforcement(ctx, other.ID)
+	if err != nil {
+		t.Fatalf("read other tenant: %v", err)
+	}
+	if state.Disabled {
+		t.Errorf("one tenant's kill switch disabled enforcement for another")
+	}
+}
+
+// --- Ring counts ----------------------------------------------------------
+
+// TestRingCountsReportEveryRing, including the empty ones: "the canary ring is
+// empty" and "the canary ring is fine" look identical otherwise.
+func TestRingCountsReportEveryRing(t *testing.T) {
+	h := newHarness(t)
+
+	h.device(t, "pilot-1", store.RingInternal)
+	h.device(t, "pilot-2", store.RingInternal)
+	h.device(t, "wide-1", store.RingGeneral)
+
+	counts, err := h.db.RingCounts(context.Background(), h.tenant.ID)
+	if err != nil {
+		t.Fatalf("ring counts: %v", err)
+	}
+	if len(counts) != store.MaxRing+1 {
+		t.Fatalf("got %d rings, want %d", len(counts), store.MaxRing+1)
+	}
+	if counts[store.RingInternal].Devices != 2 {
+		t.Errorf("internal ring holds %d devices, want 2", counts[store.RingInternal].Devices)
+	}
+	if counts[store.RingInternal].Pinned != 2 {
+		t.Errorf("internal ring reports %d pinned, want 2", counts[store.RingInternal].Pinned)
+	}
+	if counts[store.RingCanary].Devices != 0 {
+		t.Errorf("canary ring holds %d devices, want 0", counts[store.RingCanary].Devices)
+	}
+}
+
+// --- Enforcement gating ---------------------------------------------------
+
+// enforcingDevice pins a device to a ring and puts it in enforce mode, which is
+// what makes the shim gate apply to it at all.
+func (h *harness) enforcingDevice(t *testing.T, name string, ring int16) store.Device {
+	t.Helper()
+	d := h.device(t, name, ring)
+	conn := h.env.AdminConn(t)
+	if _, err := conn.Exec(context.Background(),
+		`update devices set mode = 'enforce' where id = $1`, d.ID); err != nil {
+		t.Fatalf("set enforce mode on %s: %v", name, err)
+	}
+	d.Mode = "enforce"
+	return d
+}
+
+// A ring set to enforce whose shims are not attached has soaked without testing
+// enforcement: nothing was blocked, so nothing could have gone wrong while
+// blocking, and the clean crash and timeout rates prove nothing at all.
+//
+// This is the gate verdict.Server.ShimAttached was written for. Its comment has
+// always said "it is a promotion gate"; the heartbeat handler dropped the value,
+// so until the shim health was stored it was not one.
+func TestARingThatCannotEnforceDoesNotPromote(t *testing.T) {
+	h := newHarness(t)
+	record := h.publish(t)
+
+	for i := range 5 {
+		d := h.enforcingDevice(t, fmt.Sprintf("pilot-%d", i), store.RingInternal)
+		// Healthy by every other measure: no crashes, no timeouts, modest memory.
+		// The only thing wrong is that nothing is attached to enforce with.
+		h.heartbeat(t, d, record.Version, store.DeviceHealth{ShimHealthy: false})
+	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	a := h.assess(t)
+	if a.Promote {
+		t.Fatalf("a ring that blocked nothing was promoted: %s", a.Reason)
+	}
+	if !strings.Contains(a.Reason, "shim") {
+		t.Fatalf("the reason does not name the cause: %s", a.Reason)
+	}
+	if a.Health.Enforcing != 5 || a.Health.Blocking != 0 {
+		t.Fatalf("ring health enforcing=%d blocking=%d, want 5 and 0",
+			a.Health.Enforcing, a.Health.Blocking)
+	}
+}
+
+// And it promotes once the shims are there. The gate is a floor rather than a
+// requirement of every device: a laptop that is off, or one whose driver is
+// mid-install after a reboot, is ordinary and must not stall a fleet.
+func TestARingWithMostShimsAttachedPromotes(t *testing.T) {
+	h := newHarness(t)
+	record := h.publish(t)
+
+	for i := range 5 {
+		d := h.enforcingDevice(t, fmt.Sprintf("pilot-%d", i), store.RingInternal)
+		// Four of five, which is the floor exactly.
+		h.heartbeat(t, d, record.Version, store.DeviceHealth{ShimHealthy: i < 4})
+	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	if a := h.assess(t); !a.Promote {
+		t.Fatalf("a ring at the enforcement floor was held: %s", a.Reason)
+	}
+}
+
+// A monitor-mode fleet correctly reports no shim, because it has no driver.
+// Gating on it there would stall every rollout in the milestone the product is
+// currently sold in.
+func TestAMonitorModeRingIsNotGatedOnShims(t *testing.T) {
+	h := newHarness(t)
+	record := h.publish(t)
+
+	for i := range 5 {
+		d := h.device(t, fmt.Sprintf("pilot-%d", i), store.RingInternal)
+		h.heartbeat(t, d, record.Version, store.DeviceHealth{ShimHealthy: false})
+	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	a := h.assess(t)
+	if !a.Promote {
+		t.Fatalf("a monitor-mode ring was gated on a shim it never had: %s", a.Reason)
+	}
+	if a.Health.Enforcing != 0 {
+		t.Fatalf("enforcing=%d on a monitor-mode ring", a.Health.Enforcing)
+	}
+}

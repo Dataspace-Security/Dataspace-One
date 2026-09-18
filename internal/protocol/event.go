@@ -30,10 +30,26 @@ type Event struct {
 	Destination    Destination    `json:"destination,omitempty"`
 	Classification Classification `json:"classification"`
 	Matches        []MatchSummary `json:"matches,omitempty"`
-	Verdict        VerdictSummary `json:"verdict"`
-	Agent          AgentInfo      `json:"agent"`
+	// Datasets are exact-match hits: not "this looks like customer data" but
+	// "these are our customers". Carried to the server because it is the
+	// strongest statement the endpoint can make about a file and everything
+	// downstream needs it -- risk scoring, the console, and the SIEM feed.
+	// Counts only; the matched values never leave the endpoint.
+	Datasets []DatasetHit   `json:"datasets,omitempty"`
+	Verdict  VerdictSummary `json:"verdict"`
+	Agent    AgentInfo      `json:"agent"`
 
-	// Evidence is encrypted client-side and stripped from all server logs.
+	// Evidence is redacted match evidence, present only when the policy that
+	// fired asked for it. It is a JSON array of {detector, redacted, count} --
+	// masked values like "XXXXXXXX1234", never the identifier itself and never
+	// file content.
+	//
+	// Not encrypted. Doing that properly means a tenant key the console can
+	// decrypt with and the server cannot, which is a key-distribution feature
+	// that does not exist; claiming it in a comment while shipping plaintext
+	// would be worse than saying so. What protects it instead is that it is
+	// redacted before it leaves the endpoint, that reading it requires a grant
+	// beyond tenancy (users.may_view_evidence), and that every read is audited.
 	Evidence []byte `json:"evidence,omitempty"`
 }
 
@@ -51,14 +67,55 @@ type Object struct {
 	DetectedType string `json:"detected_type,omitempty"`
 }
 
+// Destination is where the data was going. Which fields are set depends on
+// Kind: a removable drive has VID, PID, Serial and Volume, a cloud upload has
+// Domain, a copy to another folder has Path.
 type Destination struct {
-	Kind   string `json:"kind"`
-	VID    string `json:"vid,omitempty"`
-	PID    string `json:"pid,omitempty"`
+	Kind string `json:"kind"`
+	// VID and PID are the USB vendor and product ids, four lowercase hex digits
+	// with no "0x". The shape is part of the wire contract rather than a
+	// courtesy of the sender: see NormaliseUSBID.
+	VID string `json:"vid,omitempty"`
+	PID string `json:"pid,omitempty"`
+	// Serial is the device's own hardware serial. Empty is normal -- the USB
+	// specification makes the serial string descriptor optional.
 	Serial string `json:"serial,omitempty"`
 	Volume string `json:"volume,omitempty"`
 	Domain string `json:"domain,omitempty"`
 	Path   string `json:"path,omitempty"`
+}
+
+// NormaliseUSBID returns a four-digit hex id in lowercase, or empty.
+//
+// Here, with the field it describes, because both ends need the same rule and
+// for different reasons. The agent normalises because Windows writes these
+// uppercase while every datasheet and every USB id database writes them
+// lowercase, and a fleet where half the events say "0781" and half say "0781"
+// in capitals is a fleet nobody can group by vendor.
+//
+// The server normalises because ingest is a boundary and an agent is a program
+// on somebody's laptop. A well-behaved agent sends what this function would
+// return; the server calls it anyway rather than trusting that, which is also
+// what stops an oversized or non-hex value from reaching a column that readers
+// will treat as an identifier.
+//
+// Two implementations of one rule would drift, and the drift would look like
+// working code on both sides.
+func NormaliseUSBID(s string) string {
+	if len(s) != 4 {
+		return ""
+	}
+	out := []byte(s)
+	for i, c := range out {
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f':
+		case c >= 'A' && c <= 'F':
+			out[i] = c + ('a' - 'A')
+		default:
+			return ""
+		}
+	}
+	return string(out)
 }
 
 type Classification struct {
@@ -79,8 +136,19 @@ type VerdictSummary struct {
 	Action        string `json:"action"`
 	PolicyID      string `json:"policy_id,omitempty"`
 	PolicyVersion int    `json:"policy_version,omitempty"`
+	// Justification is what the user wrote when a policy demanded a business
+	// reason before letting the operation through. Declared with the protocol
+	// and filled in by nothing until the endpoint learned to ask.
+	//
+	// It is the whole product of a justify policy. Blocking outright earns a
+	// helpdesk ticket and, in time, a request to switch DLP off; asking for a
+	// reason lets legitimate work continue and leaves a record an investigator
+	// can read.
 	Justification string `json:"justification,omitempty"`
-	Enforced      bool   `json:"enforced"` // false in monitor mode
+	// Declined records that the user was asked for a reason and refused. The
+	// operation did not proceed, and that they were asked is itself the finding.
+	Declined bool `json:"declined,omitempty"`
+	Enforced bool `json:"enforced"` // false in monitor mode
 }
 
 type AgentInfo struct {
@@ -101,15 +169,49 @@ type Heartbeat struct {
 }
 
 type Health struct {
-	UptimeSeconds  int64   `json:"uptime_seconds"`
-	CPUPercent     float64 `json:"cpu_percent"`
-	RSSBytes       int64   `json:"rss_bytes"`
-	SpoolDepth     int     `json:"spool_depth"`
-	SpoolBytes     int64   `json:"spool_bytes"`
-	VerdictTimeout int64   `json:"verdict_timeouts"` // shim gave up and failed open
-	Crashes        int64   `json:"crashes"`
-	ShimHealthy    bool    `json:"shim_healthy"`
-	ExtensionOK    bool    `json:"extension_ok"` // browser extension present and reporting
+	UptimeSeconds int64   `json:"uptime_seconds"`
+	CPUPercent    float64 `json:"cpu_percent"`
+	RSSBytes      int64   `json:"rss_bytes"`
+	SpoolDepth    int     `json:"spool_depth"`
+	SpoolBytes    int64   `json:"spool_bytes"`
+	// EventsDropped is how many events this endpoint discarded because its
+	// spool was full, since the last acknowledged heartbeat. Additive: the
+	// server accumulates it rather than storing the latest figure.
+	//
+	// This is the one health field that reports data the product has already
+	// lost. Everything else here describes a risk; this describes an outcome.
+	// Critical verdicts -- block and quarantine -- are never discarded, so a
+	// non-zero value means telemetry went missing rather than enforcement
+	// records, but a bank's "who copied what" history still has a hole in it
+	// and nobody could see the hole before this.
+	EventsDropped  int   `json:"events_dropped,omitempty"`
+	VerdictTimeout int64 `json:"verdict_timeouts"` // shim gave up and failed open
+	Crashes        int64 `json:"crashes"`
+	ShimHealthy    bool  `json:"shim_healthy"`
+	ExtensionOK    bool  `json:"extension_ok"` // browser extension present and reporting
+
+	// ContentVersion is the detector content pack the endpoint is running; 0 is
+	// the built-in set. ContentRejected says it was handed one and refused it,
+	// which is a different and much more interesting fact than never having had
+	// one -- see 0023_content_health.sql.
+	ContentVersion  int  `json:"content_version"`
+	ContentRejected bool `json:"content_rejected"`
+
+	// InsecureTransport is set when this endpoint is not verifying the control
+	// plane's certificate.
+	//
+	// Reported because the setting is written at enrollment and never restated:
+	// the person who typed -insecure during a pilot is not the person reading
+	// the fleet three months later, and nothing else would have mentioned it.
+	// An endpoint that does not verify who it is talking to sends its event
+	// metadata to whoever answers, and can have its enforcement switched off by
+	// them while the console shows it enforcing.
+	//
+	// Reported over a connection that is itself unverified, so a determined
+	// attacker in that position can strip it. That is not a reason to leave it
+	// out: the case this catches is a forgotten flag, not an adversary, and a
+	// forgotten flag reports itself honestly.
+	InsecureTransport bool `json:"insecure_transport,omitempty"`
 }
 
 // EnrollRequest is sent once, carrying a short-lived tenant enrollment token.
@@ -146,4 +248,60 @@ type BatchAck struct {
 	Accepted  []string          `json:"accepted"`
 	Duplicate []string          `json:"duplicate"`
 	Rejected  map[string]string `json:"rejected,omitempty"` // event_id → reason
+}
+
+// --- Discovery ------------------------------------------------------------
+
+// Finding is sensitive data found at rest.
+//
+// Distinct from Event on purpose. An event is a fact about a moment and must
+// survive; a finding is a statement about the present and is re-derived by the
+// next scan. See the discovery package comment.
+type Finding struct {
+	// No device id. A batch comes from one device and the server takes that
+	// from the certificate; a per-finding field would be a second place to
+	// read it from and the wrong one, since retirement deletes rows and a
+	// forged id would wipe another endpoint's inventory.
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+	// ModifiedAt is the file's own timestamp, so the console can say how long
+	// a restricted file has been sitting there.
+	ModifiedAt time.Time `json:"modified_at"`
+	ScannedAt  time.Time `json:"scanned_at"`
+
+	Label   string         `json:"label"`
+	Matches []MatchSummary `json:"matches,omitempty"`
+	// Datasets are exact-match hits: not "this looks like customer data" but
+	// "these are our customers".
+	Datasets []DatasetHit `json:"datasets,omitempty"`
+	// Truncated is true when the file was larger than the inspection budget, so
+	// the counts are a floor rather than a total.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// DatasetHit is an exact-match result carried on a finding or an event.
+type DatasetHit struct {
+	Dataset string `json:"dataset"`
+	Records int    `json:"records"`
+	Fields  int    `json:"fields"`
+}
+
+// FindingBatch is one upload from a scan.
+type FindingBatch struct {
+	DeviceID string `json:"device_id"`
+	// Generation identifies the scan. The server retires findings from older
+	// generations once Final arrives, which is how a deleted file leaves the
+	// inventory without the agent remembering it was ever there.
+	Generation string    `json:"generation"`
+	Final      bool      `json:"final"`
+	SentAt     time.Time `json:"sent_at"`
+	Findings   []Finding `json:"findings"`
+}
+
+// FindingAck is the server's answer.
+type FindingAck struct {
+	Accepted int `json:"accepted"`
+	// Retired is how many previously known findings this generation's
+	// completion removed from the inventory.
+	Retired int `json:"retired,omitempty"`
 }

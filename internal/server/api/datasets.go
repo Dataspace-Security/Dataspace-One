@@ -1,0 +1,110 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/dataspace-security/dlp/internal/server/dataset"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/jackc/pgx/v5"
+)
+
+// handleUploadDataset builds an exact-match index from a CSV.
+//
+// The body is streamed into the index builder and discarded. It is never
+// written to disk, never held whole in memory, and never logged -- see the
+// dataset package comment. Nothing in this handler retains a row, and the
+// response is counts only.
+//
+// Admin-only: an index decides what the fleet treats as the tenant's own data,
+// and the upload is the tenant handing us their customer list.
+func (s *Server) handleUploadDataset(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	if s.datasets == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "exact data matching is not configured")
+		return
+	}
+
+	name := r.URL.Query().Get("name")
+	rows, _ := strconv.Atoi(r.URL.Query().Get("rows"))
+
+	summary, err := s.datasets.Build(r.Context(), p.TenantID, name, rows,
+		http.MaxBytesReader(w, r.Body, dataset.MaxUploadBytes), &p.UserID)
+	switch {
+	case errors.Is(err, dataset.ErrBadName),
+		errors.Is(err, dataset.ErrNoHeader),
+		errors.Is(err, dataset.ErrNoRows),
+		errors.Is(err, dataset.ErrTooManyRows):
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	case err != nil:
+		// Deliberately not wrapping the error into the response. An error from
+		// the CSV reader can quote the row it failed on, and that row is the
+		// tenant's customer data -- it must not reach a response body, and
+		// s.fail keeps it out of the log too.
+		s.fail(w, r, err)
+		return
+	}
+
+	// Counts, never content.
+	s.auditOn(r, p, "dataset.upload", "dataset", summary.Name, map[string]any{
+		"rows": summary.Rows, "indexed": summary.Indexed, "fields": summary.Fields,
+	})
+	writeJSON(w, r, http.StatusCreated, summary)
+}
+
+type datasetSummary struct {
+	store.Dataset
+	SizeBytes int `json:"size_bytes"`
+}
+
+func (s *Server) handleListDatasets(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	stored, err := s.db.ListDatasets(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	out := make([]datasetSummary, 0, len(stored))
+	for _, d := range stored {
+		out = append(out, datasetSummary{Dataset: d, SizeBytes: d.SizeBytes()})
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"datasets": out})
+}
+
+// handleDeleteDataset removes an index.
+//
+// Policies naming it keep working and stop matching rather than failing: the
+// data condition treats an absent dataset as "did not match". A policy that
+// began blocking everything because its dataset was deleted would be the worse
+// outcome by a wide margin.
+func (s *Server) handleDeleteDataset(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	name := r.PathValue("name")
+	if err := s.db.DeleteDataset(r.Context(), p.TenantID, name); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "dataset.delete", "dataset", name, nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": name})
+}

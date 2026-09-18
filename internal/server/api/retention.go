@@ -1,0 +1,156 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/dataspace-security/dlp/internal/server/retention"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+)
+
+// retentionRequest is the settings body. Pointers so that omitting a field
+// leaves it alone: a console form that only edits the evidence window must not
+// silently reset the other two to whatever it last read.
+type retentionRequest struct {
+	EventDays    *int `json:"event_days"`
+	EvidenceDays *int `json:"evidence_days"`
+	IncidentDays *int `json:"incident_days"`
+}
+
+// handleGetRetention returns the tenant's windows, or the defaults.
+//
+// Not admin-gated. What a DLP vendor does with your data and for how long is
+// exactly the question an auditor is here to answer, and the flag saying whether
+// the numbers were chosen or shipped is part of that answer.
+func (s *Server) handleGetRetention(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	settings, err := s.db.RetentionSettingsFor(r.Context(), tenantID)
+	if errors.Is(err, store.ErrNoRetentionSettings) {
+		settings = retention.Defaults
+		settings.TenantID = tenantID
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"retention": settings,
+		// The bounds, so the console can label the field rather than let the
+		// user discover the floor by being refused.
+		"limits": map[string]int{
+			"min_event_days":    retention.MinEventDays,
+			"min_evidence_days": retention.MinEvidenceDays,
+			"min_incident_days": retention.MinIncidentDays,
+			"max_days":          retention.MaxDays,
+		},
+		// What the sweep does not touch, stated to whoever reads this page
+		// rather than only in a doc. A settings page that lists three classes
+		// invites the reader to assume it lists all of them.
+		// Prose, not identifiers: this goes on a page an auditor reads, and
+		// "audit_log — append-only by grant" is a column name shown to somebody
+		// who does not have the schema.
+		"not_swept": []map[string]string{
+			{
+				"class": "The audit log",
+				"reason": "kept indefinitely. No application role can delete a row -- " +
+					"it is append-only by grant and hash-chained, so trimming it would " +
+					"break the verification it exists for",
+			},
+			{
+				"class":  "Quarantined files",
+				"reason": "there is no server-side quarantine store yet, so there is nothing to sweep",
+			},
+		},
+	})
+}
+
+// handleSetRetention changes the windows.
+//
+// Admin-only and audited. Shortening retention destroys evidence, and an
+// investigation that finds the events gone deserves a record of who decided
+// that and when.
+func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	var req retentionRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+
+	// Start from what is stored, so a partial body is a partial change.
+	current, err := s.db.RetentionSettingsFor(r.Context(), p.TenantID)
+	if errors.Is(err, store.ErrNoRetentionSettings) {
+		current = retention.Defaults
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	before := current
+
+	current.TenantID = p.TenantID
+	current.UpdatedBy = &p.UserID
+	if req.EventDays != nil {
+		current.EventDays = *req.EventDays
+	}
+	if req.EvidenceDays != nil {
+		current.EvidenceDays = *req.EvidenceDays
+	}
+	if req.IncidentDays != nil {
+		current.IncidentDays = *req.IncidentDays
+	}
+
+	// Shortening the event window below the evidence window is not a
+	// contradiction unless the caller asked for both. Evidence is a column on
+	// the event row, so the row's deletion takes it either way -- the stored
+	// number is the only thing that can be wrong. Clamping makes it true;
+	// refusing would mean an administrator asking to keep events for 45 days
+	// gets an error about a field they did not mention.
+	//
+	// Only when they did not name it. Asking for 45 and 90 in the same body is a
+	// genuine contradiction and is refused below, with the reason.
+	clamped := false
+	if req.EvidenceDays == nil && current.EvidenceDays > current.EventDays {
+		current.EvidenceDays = current.EventDays
+		clamped = true
+	}
+
+	if err := retention.Validate(current); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	saved, err := s.db.PutRetentionSettings(r.Context(), current)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	// Both sides of the change. "Retention is 30 days" is a fact; "retention was
+	// cut from 400 days to 30" is the sentence an auditor is looking for.
+	s.auditOn(r, p, "retention.configure", "tenant", p.TenantID.String(), map[string]any{
+		"event_days":    map[string]int{"from": before.EventDays, "to": saved.EventDays},
+		"evidence_days": map[string]int{"from": before.EvidenceDays, "to": saved.EvidenceDays},
+		"incident_days": map[string]int{"from": before.IncidentDays, "to": saved.IncidentDays},
+		"was_default":   before.Default,
+		// A window we shortened rather than the administrator is exactly the
+		// thing they should be able to find later, when they wonder why evidence
+		// stopped being kept as long as they thought.
+		"evidence_clamped_to_event_window": clamped,
+	})
+
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"retention": saved,
+		"clamped":   clamped,
+	})
+}

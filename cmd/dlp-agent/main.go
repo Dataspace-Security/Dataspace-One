@@ -26,9 +26,15 @@ import (
 	"github.com/dataspace-security/dlp/internal/agent/client"
 	"github.com/dataspace-security/dlp/internal/agent/collectors"
 	"github.com/dataspace-security/dlp/internal/agent/config"
+	"github.com/dataspace-security/dlp/internal/agent/service"
 )
 
-var version = "0.0.0-dev"
+// Stamped at link time by scripts/build-release.sh. A binary that cannot say
+// which source it came from is not much use in an incident.
+var (
+	version = "0.0.0-dev"
+	commit  = "unknown"
+)
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -46,6 +52,10 @@ func main() {
 		err = runAgent(os.Args[2:], log)
 	case "status":
 		err = runStatus(os.Args[2:])
+	case "install":
+		err = runInstall(os.Args[2:], log)
+	case "uninstall":
+		err = runUninstall(os.Args[2:], log)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -65,9 +75,15 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dlp-agent - Dataspace DLP endpoint agent
 
 Usage:
+  dlp-agent install -server <url> -token <enrollment-token> [-data-dir <path>]
+  dlp-agent uninstall [-purge]
   dlp-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dlp-agent run [-data-dir <path>] [-config <path>]
   dlp-agent status [-data-dir <path>]
+
+install is the one an installer calls: it enrols, remembers where, registers
+the agent as a system service and starts it. enroll and run are the same thing
+in two steps, for a person debugging.
 
 The agent runs in monitor mode: it evaluates policy and reports, and blocks
 nothing. Enforcement arrives with the kernel filter in M2.
@@ -79,18 +95,9 @@ nothing. Enforcement arrives with the kernel filter in M2.
 // Under ProgramData on Windows rather than a user profile: the agent runs as a
 // service, must survive a user profile being deleted, and its state must not be
 // writable by the user it is watching.
-func defaultDataDir() string {
-	if runtime.GOOS == "windows" {
-		if base := os.Getenv("ProgramData"); base != "" {
-			return filepath.Join(base, "Dataspace", "DLP")
-		}
-		return `C:\ProgramData\Dataspace\DLP`
-	}
-	if base, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(base, "dataspace-dlp")
-	}
-	return "/var/lib/dataspace-dlp"
-}
+// defaultDataDir delegates so that this binary and dlp-browser-host cannot
+// disagree about where the agent keeps its socket.
+func defaultDataDir() string { return config.DefaultDataDir() }
 
 func runEnroll(args []string, log *slog.Logger) error {
 	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
@@ -107,6 +114,9 @@ func runEnroll(args []string, log *slog.Logger) error {
 	}
 	if *server == "" || *token == "" {
 		return errors.New("enroll: -server and -token are required")
+	}
+	if err := refuseInsecureRelease(*insecure); err != nil {
+		return err
 	}
 
 	// Refuse to overwrite a working identity. Re-enrolling supersedes the
@@ -141,6 +151,18 @@ func runEnroll(args []string, log *slog.Logger) error {
 		return err
 	}
 
+	// Remember where we enrolled. Written after the identity, because a config
+	// pointing at a control plane we hold no credential for is worse than no
+	// config: `run` would start, fail to authenticate, and report a server
+	// problem for what is actually an incomplete enrollment.
+	settings := config.Default()
+	settings.DataDir = *dataDir
+	settings.ServerURL = *server
+	settings.InsecureSkipVerify = *insecure
+	if err := config.Save(*dataDir, settings); err != nil {
+		return err
+	}
+
 	log.Info("enrolled",
 		"device_id", identity.DeviceID,
 		"machine_id", machineID,
@@ -164,13 +186,27 @@ func runAgent(args []string, log *slog.Logger) error {
 		return err
 	}
 
+	// An explicit -config wins; otherwise use what enrollment wrote in the data
+	// directory. That is what lets a service definition be `dlp-agent run` with
+	// no arguments, which is what the installers register.
 	cfg := config.Default()
-	if *configPath != "" {
+	switch {
+	case *configPath != "":
 		loaded, err := config.Load(*configPath)
 		if err != nil {
 			return err
 		}
 		cfg = loaded
+	default:
+		loaded, err := config.LoadFromDataDir(*dataDir)
+		if err == nil {
+			cfg = loaded
+		} else if !errors.Is(err, os.ErrNotExist) {
+			// A corrupt config is reported rather than silently replaced by
+			// defaults: the alternative is an agent that starts talking to
+			// nowhere and looks healthy doing it.
+			return err
+		}
 	}
 	cfg.DataDir = *dataDir
 	if *server != "" {
@@ -178,6 +214,9 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 	if *insecure {
 		cfg.InsecureSkipVerify = true
+	}
+	if err := refuseInsecureRelease(cfg.InsecureSkipVerify); err != nil {
+		return err
 	}
 	if *watch != "" {
 		cfg.WatchPaths = splitList(*watch)
@@ -188,8 +227,10 @@ func runAgent(args []string, log *slog.Logger) error {
 		return fmt.Errorf("run: not enrolled (%w); run `dlp-agent enroll` first", err)
 	}
 	if cfg.ServerURL == "" {
-		return errors.New("run: -server is required, or set server_url in the config file")
+		return errors.New("run: no control plane address; re-run `dlp-agent enroll` " +
+			"or pass -server")
 	}
+	warnInsecure(log, cfg)
 
 	a, err := agent.New(agent.Options{
 		Config: cfg, Identity: identity, Version: version, Log: log,
@@ -260,4 +301,147 @@ func splitComma(s string) []string {
 		}
 	}
 	return out
+}
+
+// runInstall is the whole endpoint-side deployment in one command.
+//
+// It exists because the two-step enrol-then-run is a shape only a person at a
+// keyboard can use. An installer -- an MSI custom action, a Jamf policy, a
+// configuration-management run -- gets one chance, unattended, and has to leave
+// behind a machine that is still reporting after a reboot.
+//
+// Re-runnable on purpose. An install that failed after enrolling but before
+// registering the service must be fixable by running the same command again,
+// so an existing identity is reused rather than refused. That is the opposite
+// of what bare `enroll` does, and deliberately: re-enrolling supersedes the
+// device's certificates, which is a thing to refuse by accident and to allow
+// when an installer is retrying.
+func runInstall(args []string, log *slog.Logger) error {
+	fs := flag.NewFlagSet("install", flag.ExitOnError)
+	server := fs.String("server", "", "control plane agent listener, e.g. https://dlp.example.com:8443")
+	token := fs.String("token", "", "enrollment token (or set DLP_ENROLLMENT_TOKEN)")
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
+	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *token == "" {
+		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")
+	}
+
+	// The absolute path of this binary, resolved now. A service definition
+	// pointing at a relative path, or at a temporary directory the installer is
+	// about to delete, registers cleanly and never starts.
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("install: locate this binary: %w", err)
+	}
+	if exe, err = filepath.Abs(exe); err != nil {
+		return fmt.Errorf("install: resolve %s: %w", exe, err)
+	}
+	absData, err := filepath.Abs(*dataDir)
+	if err != nil {
+		return fmt.Errorf("install: resolve %s: %w", *dataDir, err)
+	}
+
+	switch _, err := config.LoadIdentity(absData); {
+	case err == nil:
+		// Already enrolled: an earlier attempt got this far. Keep the identity
+		// and carry on to the service, which is what makes a retry safe.
+		log.Info("already enrolled; reusing the existing identity", "data_dir", absData)
+	case *server == "" || *token == "":
+		return errors.New("install: -server and -token are required for a first install")
+	default:
+		if err := runEnroll([]string{
+			"-server", *server, "-token", *token, "-data-dir", absData,
+			fmt.Sprintf("-insecure=%t", *insecure),
+		}, log); err != nil {
+			return err
+		}
+	}
+
+	def := service.Definition{Executable: exe, DataDir: absData}
+	if err := service.Install(def); err != nil {
+		return err
+	}
+	log.Info("installed", "service", service.Name, "executable", exe, "data_dir", absData)
+	return nil
+}
+
+// runUninstall removes the service. It leaves the enrolled identity unless
+// -purge is given.
+//
+// Leaving it is the safer default: the identity is what lets a machine come
+// back as itself after a reinstall rather than as a new device, consuming a
+// second licence seat and orphaning its history. Retiring a device is a separate,
+// deliberate act in the console, and an uninstaller is not the place to do it
+// implicitly.
+func runUninstall(args []string, log *slog.Logger) error {
+	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
+	purge := fs.Bool("purge", false, "also delete the agent's state, including its enrolled identity")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	if err := service.Uninstall(); err != nil {
+		return err
+	}
+	log.Info("service removed", "service", service.Name)
+
+	if *purge {
+		if err := os.RemoveAll(*dataDir); err != nil {
+			return fmt.Errorf("uninstall: remove %s: %w", *dataDir, err)
+		}
+		log.Info("state removed", "data_dir", *dataDir,
+			"note", "this machine will enrol as a new device if the agent is reinstalled")
+	}
+	return nil
+}
+
+// devVersion is the version a binary carries when it was not built by
+// scripts/build-release.sh, which stamps a real one with -ldflags.
+const devVersion = "0.0.0-dev"
+
+// refuseInsecureRelease makes the promise in config.InsecureSkipVerify true.
+//
+// That comment said "the agent refuses to start with it set outside a dev
+// build" and nothing implemented it -- the phrase "dev build" appeared nowhere
+// else in the repository. A release binary would disable certificate
+// verification because somebody typed a flag, with no more ceremony than that.
+//
+// The build's own version is the signal, and it is the honest one available: a
+// release is stamped by the release script, so anything still carrying the
+// default was not built by it. An attacker who can set ldflags can already
+// replace the binary, so this is a guard against a mistake rather than against
+// an adversary -- which is what it needs to be, because the mistake is the
+// thing that actually happens.
+func refuseInsecureRelease(insecure bool) error {
+	if !insecure || version == devVersion {
+		return nil
+	}
+	return fmt.Errorf("refusing -insecure: this is a release build (%s), and "+
+		"skipping certificate verification would send this endpoint's event "+
+		"metadata to whatever answers, and let it disable enforcement here "+
+		"while the console still shows this device enforcing. Point -server at "+
+		"a host whose certificate this machine trusts", version)
+}
+
+// warnInsecure says so on every start, not just the one where it was chosen.
+//
+// The setting is persisted at enrollment so that the service can run with no
+// arguments. That is the right design and it is exactly why this exists: the
+// operator who typed -insecure during a pilot is not the person reading the
+// logs three months later, and nothing else on the endpoint or in the console
+// would have mentioned it.
+func warnInsecure(log *slog.Logger, cfg config.Config) {
+	if !cfg.InsecureSkipVerify {
+		return
+	}
+	log.Warn("certificate verification is DISABLED for the control plane connection",
+		"server", cfg.ServerURL,
+		"exposure", "event metadata and redacted evidence go to whoever answers; "+
+			"the heartbeat response can disable enforcement on this endpoint",
+		"safe", "policy bundles are still verified against the key pinned at enrollment",
+		"fix", "re-enrol without -insecure once the server has a certificate this machine trusts")
 }

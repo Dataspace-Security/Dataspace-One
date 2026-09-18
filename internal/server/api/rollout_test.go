@@ -1,0 +1,236 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+)
+
+// sendJSON issues a request with a body and an arbitrary method, which the
+// rollout surface needs for PUT.
+func (f *fixture) sendJSON(t *testing.T, method, path, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	payload, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(payload))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	return rec
+}
+
+// --- The kill switch ------------------------------------------------------
+
+// TestKillSwitchNeedsAdminAndAReason. It is a two-field endpoint, and both
+// guards on it matter: an analyst cannot disarm a fleet, and nobody disarms one
+// anonymously.
+func TestKillSwitchNeedsAdminAndAReason(t *testing.T) {
+	f := newFixture(t)
+
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/enforcement", "",
+		map[string]any{"disabled": true, "reason": "x"}); rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous PUT = %d, want 401", rec.Code)
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/enforcement", "token-a-analyst",
+		map[string]any{"disabled": true, "reason": "x"}); rec.Code != http.StatusForbidden {
+		t.Errorf("analyst PUT = %d, want 403", rec.Code)
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/enforcement", "token-a",
+		map[string]any{"disabled": true}); rec.Code != http.StatusBadRequest {
+		t.Errorf("disabling with no reason = %d, want 400", rec.Code)
+	}
+}
+
+// TestKillSwitchRoundTrips through the API the console actually calls.
+func TestKillSwitchRoundTrips(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/enforcement", "token-a",
+		map[string]any{"disabled": true, "reason": "quarter-end payroll"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disable = %d, body %s", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	if body["disabled"] != true {
+		t.Errorf("response says disabled=%v", body["disabled"])
+	}
+	if body["reason"] != "quarter-end payroll" {
+		t.Errorf("reason = %v, want it echoed back", body["reason"])
+	}
+
+	// An analyst may read it. Someone investigating needs to know enforcement
+	// is off even though they cannot change it.
+	rec = f.do(t, http.MethodGet, "/api/v1/enforcement", "token-a-analyst")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("analyst GET = %d", rec.Code)
+	}
+	if decode(t, rec.Body)["disabled"] != true {
+		t.Error("the switch did not read back as thrown")
+	}
+
+	// And it does not reach the other tenant.
+	rec = f.do(t, http.MethodGet, "/api/v1/enforcement", "token-b")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tenant B GET = %d", rec.Code)
+	}
+	if decode(t, rec.Body)["disabled"] != false {
+		t.Error("one tenant's kill switch disabled another tenant's enforcement")
+	}
+
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/enforcement", "token-a",
+		map[string]any{"disabled": false}); rec.Code != http.StatusOK {
+		t.Fatalf("re-enable = %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+// TestKillSwitchIsAudited. Turning enforcement off is the single most
+// consequential thing an admin can do, and it has to be answerable afterwards.
+func TestKillSwitchIsAudited(t *testing.T) {
+	f := newFixture(t)
+
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/enforcement", "token-a",
+		map[string]any{"disabled": true, "reason": "agents crashing"}); rec.Code != http.StatusOK {
+		t.Fatalf("disable = %d", rec.Code)
+	}
+
+	conn := f.env.AdminConn(t)
+	var actor, detail string
+	if err := conn.QueryRow(context.Background(), `
+		select actor_email, detail from audit_log
+		where tenant_id = $1 and action = 'enforcement.disable'`,
+		f.tenantA.ID).Scan(&actor, &detail); err != nil {
+		t.Fatalf("disabling enforcement left no audit entry: %v", err)
+	}
+	if actor != "admin@alpha.example" {
+		t.Errorf("audit records actor %q", actor)
+	}
+	if !strings.Contains(detail, "agents crashing") {
+		t.Errorf("audit detail %q does not carry the reason", detail)
+	}
+}
+
+// --- Rollout status and promotion ----------------------------------------
+
+// TestRolloutStatusReportsEveryRing so the console can distinguish "the canary
+// is healthy" from "the canary is empty".
+func TestRolloutStatusReportsEveryRing(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.do(t, http.MethodGet, "/api/v1/rollouts", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+
+	rings, ok := body["rings"].([]any)
+	if !ok || len(rings) != store.MaxRing+1 {
+		t.Fatalf("rings = %v, want %d entries", body["rings"], store.MaxRing+1)
+	}
+	first, _ := rings[0].(map[string]any)
+	if first["name"] != "internal" {
+		t.Errorf("ring 0 is named %v, want a name an operator can read", first["name"])
+	}
+	if body["active"] != nil {
+		t.Errorf("a tenant that has published nothing has an active rollout: %v", body["active"])
+	}
+	// The kill switch travels with it, so an incident needs one request.
+	if _, ok := body["enforcement"].(map[string]any); !ok {
+		t.Errorf("rollout status did not carry the enforcement state")
+	}
+}
+
+// TestPromoteAndHaltRequireAdmin. Both change what a fleet enforces.
+func TestPromoteAndHaltRequireAdmin(t *testing.T) {
+	f := newFixture(t)
+	id := store.NewID().String()
+
+	for _, path := range []string{
+		"/api/v1/rollouts/" + id + "/promote",
+		"/api/v1/rollouts/" + id + "/halt",
+	} {
+		if rec := f.postJSON(t, path, "", nil); rec.Code != http.StatusUnauthorized {
+			t.Errorf("anonymous POST %s = %d, want 401", path, rec.Code)
+		}
+		if rec := f.postJSON(t, path, "token-a-analyst", nil); rec.Code != http.StatusForbidden {
+			t.Errorf("analyst POST %s = %d, want 403", path, rec.Code)
+		}
+	}
+}
+
+// TestHaltingAnUnknownRolloutIs404, rather than a 500 or a silent success.
+func TestHaltingAnUnknownRolloutIs404(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/rollouts/"+store.NewID().String()+"/halt", "token-a",
+		map[string]any{"reason": "no such thing"})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
+	}
+}
+
+// --- Ring pinning ---------------------------------------------------------
+
+// TestPinningADeviceRing is how the pilot group gets its members.
+func TestPinningADeviceRing(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	devices, err := f.env.DB.ListDevices(ctx, f.tenantA.ID)
+	if err != nil || len(devices) == 0 {
+		t.Fatalf("list devices: %v (%d found)", err, len(devices))
+	}
+	target := devices[0]
+
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/devices/"+target.ID.String()+"/ring", "token-a",
+		map[string]any{"ring": store.RingInternal})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pin = %d, body %s", rec.Code, rec.Body)
+	}
+
+	ring, err := f.env.DB.DeviceRing(ctx, f.tenantA.ID, target.ID)
+	if err != nil {
+		t.Fatalf("read ring: %v", err)
+	}
+	if ring != store.RingInternal {
+		t.Errorf("ring = %d, want %d", ring, store.RingInternal)
+	}
+
+	// Another tenant's admin cannot reach into this fleet. RLS hides the row,
+	// so the update touches nothing and the answer is 404, not 403 -- there is
+	// no such device as far as tenant B is concerned.
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/devices/"+target.ID.String()+"/ring", "token-b",
+		map[string]any{"ring": store.RingGeneral})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("cross-tenant pin = %d, want 404", rec.Code)
+	}
+	if ring, _ := f.env.DB.DeviceRing(ctx, f.tenantA.ID, target.ID); ring != store.RingInternal {
+		t.Errorf("another tenant moved this device to ring %d", ring)
+	}
+}
+
+// TestPinningRejectsAnOutOfRangeRing rather than storing something the
+// promoter would never advance past.
+func TestPinningRejectsAnOutOfRangeRing(t *testing.T) {
+	f := newFixture(t)
+
+	devices, err := f.env.DB.ListDevices(context.Background(), f.tenantA.ID)
+	if err != nil || len(devices) == 0 {
+		t.Fatalf("list devices: %v", err)
+	}
+
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/devices/"+devices[0].ID.String()+"/ring", "token-a",
+		map[string]any{"ring": 9})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}

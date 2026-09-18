@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 	"github.com/google/uuid"
 )
@@ -65,7 +66,30 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if sent := s.tryServeBundle(w, r, device, groupID, since); sent {
+	// The ring is what stages delivery: a device only sees a bundle once its
+	// rollout has reached that ring. A device whose ring cannot be read falls
+	// back to the general ring, which is the last to receive anything -- so a
+	// lookup failure delays a bundle rather than pushing it early.
+	ring, err := s.db.DeviceRing(r.Context(), device.TenantID, device.DeviceID)
+	if err != nil {
+		s.log.Warn("resolve device ring", "err", err, "device_id", device.DeviceID)
+		ring = store.RingGeneral
+	}
+
+	// A device holding no policy at all is the one exception to staging.
+	//
+	// Rings exist to protect a fleet from a *change*: a machine already running
+	// bundle N is, by definition, working, and the risk is that N+1 is worse.
+	// A machine holding nothing has no such position to protect -- it is
+	// allowing and logging everything -- so making it wait out four soaks for
+	// its first bundle trades a real gap in coverage for protection against a
+	// regression it cannot suffer. It gets the newest bundle that has reached
+	// any ring, and it stages normally from then on.
+	if since == 0 {
+		ring = store.RingInternal
+	}
+
+	if sent := s.tryServeBundle(w, r, device, groupID, ring, since); sent {
 		return
 	}
 
@@ -73,7 +97,7 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	// poller per replica, so a fleet of held connections costs one query per
 	// interval rather than one per connection.
 	if woke := s.bundles.Notifier().Wait(r.Context(), device.TenantID, groupID, since, s.pollFor()); woke {
-		if sent := s.tryServeBundle(w, r, device, groupID, since); sent {
+		if sent := s.tryServeBundle(w, r, device, groupID, ring, since); sent {
 			return
 		}
 	}
@@ -85,9 +109,9 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 // tryServeBundle writes the bundle if one newer than `since` exists, and
 // reports whether it did.
 func (s *Server) tryServeBundle(w http.ResponseWriter, r *http.Request,
-	device tenancy.Device, groupID *uuid.UUID, since int64) bool {
+	device tenancy.Device, groupID *uuid.UUID, ring int16, since int64) bool {
 
-	signed, err := s.bundles.Latest(r.Context(), device.TenantID, groupID)
+	signed, err := s.bundles.LatestForRing(r.Context(), device.TenantID, groupID, ring)
 	if err != nil {
 		if errors.Is(err, bundle.ErrNoBundle) {
 			return false

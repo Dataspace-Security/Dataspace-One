@@ -51,6 +51,17 @@ type Input struct {
 	// OffHours is set when the event occurred outside the tenant's working
 	// hours. Weak on its own, useful in combination.
 	OffHours bool
+
+	// ExactRecords is how many of the tenant's own indexed records were found
+	// in the content.
+	//
+	// This is the strongest signal the product has and the last one to be wired
+	// in: every other factor here is an inference from shape -- this number is
+	// the difference between "eleven digits that pass a checksum" and "eleven
+	// digits belonging to a named customer of this bank". It was computed on the
+	// endpoint from the first release of exact data matching and scored nothing,
+	// because the result never travelled.
+	ExactRecords int
 }
 
 // Factor is one contribution to a score, kept so the console can show the
@@ -129,6 +140,9 @@ func Score(in Input) Result {
 		factors = append(factors, Factor{"destination", p,
 			"destination is " + strings.ToLower(in.Destination)})
 	}
+	if p, reason := exactMatchPoints(in.ExactRecords); p > 0 {
+		factors = append(factors, Factor{"exact_match", p, reason})
+	}
 	if in.PrivilegedUser {
 		factors = append(factors, Factor{"privileged_user", 10,
 			"actor holds elevated rights"})
@@ -169,6 +183,33 @@ func volumePoints(count int) (int, string) {
 		return 10, "25 or more events in this incident"
 	case count >= 5:
 		return 5, "5 or more events in this incident"
+	default:
+		return 0, ""
+	}
+}
+
+// exactMatchPoints scores confirmed hits against the tenant's own records.
+//
+// The first record is worth very little, and that is deliberate. An exact match
+// has *already* been paid for once: the decision loop promotes the label to
+// RESTRICTED when a dataset matches, so those 35 points are on the board before
+// this function is called. Scoring the same fact again at full weight put a
+// single customer record on a USB stick at 85 -- CRITICAL -- and on a bank
+// endpoint, where every second spreadsheet is a customer extract, that is the
+// whole queue. The weight table's opening comment warns about exactly this and
+// the first draft of this function did it anyway.
+//
+// What this factor contributes that the label cannot is *how many*. One record
+// leaving is an incident; four hundred is a breach, and no classification
+// carries that difference.
+func exactMatchPoints(records int) (int, string) {
+	switch {
+	case records >= 100:
+		return 20, "100 or more of the organisation's own records"
+	case records >= 10:
+		return 12, "10 or more of the organisation's own records"
+	case records >= 1:
+		return 5, "content matches the organisation's own records"
 	default:
 		return 0, ""
 	}

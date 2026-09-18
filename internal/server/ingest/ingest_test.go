@@ -2,11 +2,16 @@ package ingest_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -16,6 +21,7 @@ import (
 type harness struct {
 	env    *storetest.Env
 	svc    *ingest.Service
+	reg    *metrics.Registry
 	now    time.Time
 	tenant store.Tenant
 	device tenancy.Device
@@ -25,8 +31,8 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	env := storetest.Start(t)
 
-	h := &harness{env: env, now: time.Now().UTC().Truncate(time.Second)}
-	h.svc = ingest.New(env.DB, func() time.Time { return h.now })
+	h := &harness{env: env, now: time.Now().UTC().Truncate(time.Second), reg: metrics.New()}
+	h.svc = ingest.New(env.DB, func() time.Time { return h.now }, h.reg)
 	h.tenant = env.NewTenant(t, "alpha-bank")
 
 	device, err := env.DB.EnrollDevice(context.Background(), store.Device{
@@ -472,5 +478,642 @@ func TestEventIDsCollideAcrossTenantsWithoutInterfering(t *testing.T) {
 	}
 	if len(ack.Accepted) != 1 {
 		t.Errorf("tenant B's event was treated as a duplicate of tenant A's: %+v", ack)
+	}
+}
+
+// --- Exact-match results and the score's derivation -------------------------
+
+// storedEvent reads one event back by its client id.
+func (h *harness) storedEvent(t *testing.T, eventID string) store.Event {
+	t.Helper()
+	events, err := h.env.DB.ListEvents(context.Background(), h.tenant.ID, store.EventFilter{})
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	for _, e := range events {
+		if e.EventID == eventID {
+			return e
+		}
+	}
+	t.Fatalf("event %s was not stored", eventID)
+	return store.Event{}
+}
+
+// TestExactMatchResultsReachTheServer.
+//
+// The endpoint has always worked out whether a file contains the tenant's own
+// customer records and used it to choose a verdict. Until the event carried
+// them, that answer died on the laptop: the console could not show it, the risk
+// model could not weigh it, and the SIEM feed could not carry it. This is the
+// test that says it travels.
+func TestExactMatchResultsReachTheServer(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+
+	ev := h.event(id)
+	ev.Datasets = []protocol.DatasetHit{
+		{Dataset: "customers", Records: 412, Fields: 3},
+		{Dataset: "staff", Records: 2, Fields: 2},
+	}
+	h.ingest(t, ev)
+
+	stored := h.storedEvent(t, id)
+	var hits []map[string]any
+	if err := json.Unmarshal(stored.Datasets, &hits); err != nil {
+		t.Fatalf("stored datasets are not an array: %v (%s)", err, stored.Datasets)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("stored %d dataset hits, want 2: %s", len(hits), stored.Datasets)
+	}
+	if hits[0]["dataset"] != "customers" || hits[0]["records"] != float64(412) {
+		t.Errorf("first hit = %v, want customers/412", hits[0])
+	}
+}
+
+// A hit with no records is not a hit. Storing one would read in the console as
+// "this file contains our customers" about a file that matched nothing.
+func TestEmptyDatasetHitsAreNotStored(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+
+	ev := h.event(id)
+	ev.Datasets = []protocol.DatasetHit{
+		{Dataset: "customers", Records: 0, Fields: 0},
+		{Dataset: "", Records: 5},
+	}
+	h.ingest(t, ev)
+
+	stored := h.storedEvent(t, id)
+	if string(stored.Datasets) != "[]" {
+		t.Fatalf("datasets = %s, want an empty array", stored.Datasets)
+	}
+}
+
+// TestTheScoresDerivationIsStored is the promise the risk package opens with:
+// an analyst has to be able to look at a score and say why. The scorer built
+// that explanation from the first release and the signature it was called
+// through could only return an integer, so it was discarded every time.
+func TestTheScoresDerivationIsStored(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+	h.ingest(t, h.event(id))
+
+	stored := h.storedEvent(t, id)
+
+	var factors []struct {
+		Name   string `json:"name"`
+		Points int    `json:"points"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(stored.RiskFactors, &factors); err != nil {
+		t.Fatalf("stored risk factors are not an array: %v (%s)", err, stored.RiskFactors)
+	}
+	if len(factors) == 0 {
+		t.Fatalf("an event scored %d with no recorded derivation; the console can only "+
+			"show a number nobody can argue with", stored.RiskScore)
+	}
+
+	sum := 0
+	for _, f := range factors {
+		if f.Name == "" || f.Reason == "" {
+			t.Errorf("stored factor %+v is missing its name or reason", f)
+		}
+		sum += f.Points
+	}
+	if sum != stored.RiskScore {
+		t.Errorf("stored factors sum to %d but the stored score is %d; a derivation that "+
+			"does not reconcile is worse than none", sum, stored.RiskScore)
+	}
+}
+
+// The exact-match count has to reach the score, not merely the row beside it.
+func TestExactMatchesChangeTheStoredScore(t *testing.T) {
+	h := newHarness(t)
+
+	plain := newEventID()
+	h.ingest(t, h.event(plain))
+
+	withHits := newEventID()
+	ev := h.event(withHits)
+	// A different path, so this lands in its own incident and the volume factor
+	// does not account for the difference.
+	ev.Object.Path = `C:\Users\samiran\Documents\Other_Extract.xlsx`
+	ev.Datasets = []protocol.DatasetHit{{Dataset: "customers", Records: 400, Fields: 3}}
+	h.ingest(t, ev)
+
+	before := h.storedEvent(t, plain).RiskScore
+	after := h.storedEvent(t, withHits).RiskScore
+	if after <= before {
+		t.Fatalf("an event matching 400 of the tenant's own records scored %d, no more than "+
+			"the %d of one that matched none", after, before)
+	}
+
+	var factors []map[string]any
+	if err := json.Unmarshal(h.storedEvent(t, withHits).RiskFactors, &factors); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range factors {
+		if f["name"] == "exact_match" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the score rose but no exact_match factor explains it: %v", factors)
+	}
+}
+
+// TestOffHoursReachesTheStoredScore.
+//
+// hours_test.go proves WorkingHours.IsOutside is right; this proves anything
+// calls it. The two are not the same test, and the difference is the whole
+// defect being fixed here: risk.Input.OffHours was correct, documented, and
+// weighted for as long as it had existed, and no code path ever set it.
+func TestOffHoursReachesTheStoredScore(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Skipf("no tzdata on this machine: %v", err)
+	}
+
+	h := newHarness(t)
+
+	// Two recent instants inside the retention window: the most recent Sunday at
+	// 03:00 IST, and the most recent weekday at 11:00 IST.
+	night := recentAt(h.now, loc, time.Sunday, 3)
+	day := recentAt(h.now, loc, time.Tuesday, 11)
+
+	nightID, dayID := newEventID(), newEventID()
+
+	nightEv := h.event(nightID)
+	nightEv.OccurredAt = night
+	nightEv.Object.Path = `C:\Users\samiran\Documents\Night_Extract.xlsx`
+	h.ingest(t, nightEv)
+
+	dayEv := h.event(dayID)
+	dayEv.OccurredAt = day
+	dayEv.Object.Path = `C:\Users\samiran\Documents\Day_Extract.xlsx`
+	h.ingest(t, dayEv)
+
+	nightScore := h.storedEvent(t, nightID).RiskScore
+	dayScore := h.storedEvent(t, dayID).RiskScore
+	if nightScore <= dayScore {
+		t.Fatalf("the same copy at 03:00 on a Sunday scored %d and at 11:00 on a Tuesday "+
+			"scored %d; the off-hours signal is not reaching the score", nightScore, dayScore)
+	}
+
+	var factors []map[string]any
+	if err := json.Unmarshal(h.storedEvent(t, nightID).RiskFactors, &factors); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range factors {
+		if f["name"] == "off_hours" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the night event scored higher but no off_hours factor explains it: %v", factors)
+	}
+}
+
+// recentAt returns the most recent instant at hour on weekday, in loc, strictly
+// before now. Recent because ingest rejects anything older than its retention
+// window, and an absolute date in a test would start failing on a schedule.
+func recentAt(now time.Time, loc *time.Location, weekday time.Weekday, hour int) time.Time {
+	t := now.In(loc)
+	for i := 0; i < 14; i++ {
+		candidate := time.Date(t.Year(), t.Month(), t.Day()-i, hour, 0, 0, 0, loc)
+		if candidate.Weekday() == weekday && candidate.Before(now) {
+			return candidate
+		}
+	}
+	return now.Add(-24 * time.Hour)
+}
+
+// TestAConfiguredWorkingWeekChangesTheScore.
+//
+// The default is an Indian bank's, and the default being right for the target
+// market is exactly why this needs its own test: a scorer that ignored the
+// tenant's configuration and always used the default would pass every other
+// test in this file.
+func TestAConfiguredWorkingWeekChangesTheScore(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Skipf("no tzdata on this machine: %v", err)
+	}
+
+	h := newHarness(t)
+	night := recentAt(h.now, loc, time.Tuesday, 3) // 03:00, outside the default week
+
+	before := newEventID()
+	ev := h.event(before)
+	ev.OccurredAt = night
+	ev.Object.Path = `C:\Users\samiran\Documents\Before.xlsx`
+	h.ingest(t, ev)
+
+	// A tenant running a night shift: 00:00-08:00, every day.
+	if err := h.env.DB.SetWorkingHours(context.Background(), h.tenant.ID,
+		store.TenantWorkingHours{
+			StartMinute: 0, EndMinute: 8 * 60,
+			Days: 0b1111111, Timezone: "Asia/Kolkata",
+		}); err != nil {
+		t.Fatalf("set working hours: %v", err)
+	}
+
+	after := newEventID()
+	ev2 := h.event(after)
+	ev2.OccurredAt = night
+	ev2.Object.Path = `C:\Users\samiran\Documents\After.xlsx`
+	h.ingest(t, ev2)
+
+	beforeScore := h.storedEvent(t, before).RiskScore
+	afterScore := h.storedEvent(t, after).RiskScore
+	if afterScore >= beforeScore {
+		t.Fatalf("03:00 scored %d before the tenant declared a night shift and %d after; "+
+			"the configured week is being ignored in favour of the default",
+			beforeScore, afterScore)
+	}
+}
+
+// Configuration that would mark every hour as outside is refused, rather than
+// silently adding points to every event in the deployment.
+func TestAnInvertedWorkingDayIsRefused(t *testing.T) {
+	h := newHarness(t)
+	err := h.env.DB.SetWorkingHours(context.Background(), h.tenant.ID,
+		store.TenantWorkingHours{
+			StartMinute: 19 * 60, EndMinute: 9 * 60,
+			Days: 0b0011111, Timezone: "Asia/Kolkata",
+		})
+	if err == nil {
+		t.Fatal("a working day that ends before it starts was accepted; every event in " +
+			"the tenant would gain the off-hours factor and nothing would look wrong")
+	}
+}
+
+// --- Business justifications ------------------------------------------------
+
+// TestAJustificationIsStored. protocol.VerdictSummary has carried this field
+// since the wire format was written; nothing filled it until the endpoint
+// learned to ask, and nothing stored it until now.
+func TestAJustificationIsStored(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+
+	const reason = "Quarterly reconciliation for CHG-4417, approved by Ops."
+	ev := h.event(id)
+	ev.Verdict = protocol.VerdictSummary{Action: "justify", Justification: reason}
+	h.ingest(t, ev)
+
+	stored := h.storedEvent(t, id)
+	if stored.Justification != reason {
+		t.Fatalf("justification = %q, want %q", stored.Justification, reason)
+	}
+	if stored.Declined {
+		t.Error("an event with a reason was marked declined")
+	}
+}
+
+// Declined is a different fact from "no justification recorded": one means the
+// user was asked and refused, the other that they were never asked.
+func TestADeclinedPromptIsDistinguishable(t *testing.T) {
+	h := newHarness(t)
+
+	declined, never := newEventID(), newEventID()
+
+	ev := h.event(declined)
+	ev.Verdict = protocol.VerdictSummary{Action: "justify", Declined: true, Enforced: true}
+	ev.Object.Path = `C:\Users\samiran\Documents\Declined.xlsx`
+	h.ingest(t, ev)
+
+	h.ingest(t, h.event(never))
+
+	if got := h.storedEvent(t, declined); !got.Declined || got.Justification != "" {
+		t.Errorf("a declined prompt stored justification=%q declined=%v",
+			got.Justification, got.Declined)
+	}
+	if got := h.storedEvent(t, never); got.Declined {
+		t.Error("an event nobody was asked about is marked declined")
+	}
+}
+
+// The field is free text a user types. It is the one place a caller can push
+// arbitrary content into the event store through a path built to keep content
+// out of it, so the ceiling is enforced at ingest and not only at the endpoint.
+func TestAnOversizedJustificationIsTruncatedAtIngest(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+
+	ev := h.event(id)
+	ev.Verdict = protocol.VerdictSummary{
+		Action:        "justify",
+		Justification: strings.Repeat("A", ingest.MaxJustificationLen*4),
+	}
+	h.ingest(t, ev)
+
+	stored := h.storedEvent(t, id)
+	if len(stored.Justification) > ingest.MaxJustificationLen {
+		t.Fatalf("stored %d bytes, want at most %d",
+			len(stored.Justification), ingest.MaxJustificationLen)
+	}
+	if stored.Justification == "" {
+		t.Error("an oversized justification was dropped entirely rather than truncated")
+	}
+}
+
+// --- Destination ----------------------------------------------------------
+//
+// Where the data went. The columns have existed since 0005 and were read back
+// by exactly one query -- the policy simulator's replay -- so an analyst could
+// see that a file holding four hundred Aadhaar numbers was copied and not
+// whether it went to a stick, a personal mailbox, or another folder on the same
+// disk.
+
+func TestTheDestinationReachesTheEventList(t *testing.T) {
+	h := newHarness(t)
+	ev := h.event(newEventID())
+	ev.Destination = protocol.Destination{
+		Kind: "removable", VID: "0781", PID: "5583",
+		Serial: "4C530001120207115172", Volume: "E:",
+	}
+
+	h.ingest(t, ev)
+	got := h.only(t)
+
+	if got.DestinationKind != "removable" {
+		t.Errorf("kind = %q", got.DestinationKind)
+	}
+	if got.DestinationDetail != "4C530001120207115172" {
+		t.Errorf("detail = %q", got.DestinationDetail)
+	}
+	if got.DestinationVID != "0781" || got.DestinationPID != "5583" {
+		t.Errorf("vendor/product = %q/%q, want 0781/5583",
+			got.DestinationVID, got.DestinationPID)
+	}
+}
+
+// The agent normalises these before it sends them. The server normalises again
+// because ingest is a boundary and an agent is a program on somebody's laptop:
+// a fleet where half the rows say "0781" and half say "0781" in capitals cannot
+// be grouped by vendor, and nothing downstream would report the problem.
+func TestTheServerNormalisesTheVendorItIsSent(t *testing.T) {
+	h := newHarness(t)
+	ev := h.event(newEventID())
+	ev.Destination = protocol.Destination{Kind: "removable", VID: "0ABC", PID: "DEF0"}
+
+	h.ingest(t, ev)
+	got := h.only(t)
+
+	if got.DestinationVID != "0abc" || got.DestinationPID != "def0" {
+		t.Fatalf("vendor/product = %q/%q, want 0abc/def0",
+			got.DestinationVID, got.DestinationPID)
+	}
+}
+
+// A vendor id is four hex digits and nothing else. Anything else is discarded
+// rather than stored, because every reader downstream -- a console column, a
+// SIEM rule, a group-by -- treats this column as an identifier.
+//
+// The event itself still lands. A malformed vendor id is not a reason to lose
+// the fact that a restricted file was copied.
+func TestAMalformedVendorIDIsDiscardedAndTheEventIsKept(t *testing.T) {
+	for name, id := range map[string]string{
+		"too long":  "0781a",
+		"too short": "078",
+		"not hex":   "07g1",
+		"decorated": "0x78",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			ev := h.event(newEventID())
+			ev.Destination = protocol.Destination{Kind: "removable", VID: id, PID: "5583"}
+
+			ack := h.ingest(t, ev)
+			if len(ack.Accepted) != 1 {
+				t.Fatalf("the event was rejected over a vendor id: %v", ack.Rejected)
+			}
+			got := h.only(t)
+			if got.DestinationVID != "" {
+				t.Errorf("stored %q from %q", got.DestinationVID, id)
+			}
+			if got.DestinationPID != "5583" {
+				t.Errorf("a bad vendor id cost the product id: %q", got.DestinationPID)
+			}
+		})
+	}
+}
+
+// only returns the single stored event, failing if there is not exactly one.
+func (h *harness) only(t *testing.T) store.Event {
+	t.Helper()
+	events, err := h.env.DB.ListEvents(context.Background(), h.tenant.ID, store.EventFilter{})
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("stored %d events, want 1", len(events))
+	}
+	return events[0]
+}
+
+// --- Observability --------------------------------------------------------
+//
+// `dlp_events_total` was a declared metric name from the day the metrics package
+// was written and nothing ever incremented it. The control plane's only signal
+// that a bank's endpoints were still reporting was the HTTP request count --
+// which stays perfectly healthy while every event in every batch is thrown away.
+
+func TestAcceptedEventsAreCounted(t *testing.T) {
+	h := newHarness(t)
+	h.ingest(t, h.event(newEventID()), h.event(newEventID()))
+
+	if got := h.metric(t, `dlp_events_total{outcome="accepted"}`); got != 2 {
+		t.Fatalf("accepted counter = %v, want 2", got)
+	}
+}
+
+// Duplicates get their own outcome rather than being folded into accepted. They
+// are normal -- the agent retries hard by design -- and a fleet whose entire
+// stream has become retries is a fleet that has stopped making progress, which
+// is indistinguishable from a healthy one if the two share a series.
+//
+// There are two ways to be a duplicate and they are different code paths: the
+// same id twice inside one batch, caught in memory, and the same id in a later
+// batch, caught by the database. The first version of this test only exercised
+// the second, and a mutation removing the in-batch counter survived it.
+func TestDuplicatesAreCountedSeparatelyFromAcceptances(t *testing.T) {
+	t.Run("across batches", func(t *testing.T) {
+		h := newHarness(t)
+		id := newEventID()
+		h.ingest(t, h.event(id))
+		h.ingest(t, h.event(id))
+
+		if got := h.metric(t, `dlp_events_total{outcome="accepted"}`); got != 1 {
+			t.Errorf("accepted counter = %v, want 1", got)
+		}
+		if got := h.metric(t, `dlp_events_total{outcome="duplicate"}`); got != 1 {
+			t.Errorf("duplicate counter = %v, want 1", got)
+		}
+	})
+
+	t.Run("within one batch", func(t *testing.T) {
+		h := newHarness(t)
+		id := newEventID()
+		h.ingest(t, h.event(id), h.event(id))
+
+		if got := h.metric(t, `dlp_events_total{outcome="accepted"}`); got != 1 {
+			t.Errorf("accepted counter = %v, want 1", got)
+		}
+		if got := h.metric(t, `dlp_events_total{outcome="duplicate"}`); got != 1 {
+			t.Errorf("duplicate counter = %v, want 1 — the in-batch duplicate was "+
+				"reported in the acknowledgement and counted nowhere", got)
+		}
+	})
+}
+
+// The series that matters most. A rejected event is a permanently lost event:
+// the acknowledgement tells the agent to drop it from its spool and nothing
+// sends it again.
+func TestRejectedEventsAreCountedWithTheirReason(t *testing.T) {
+	h := newHarness(t)
+
+	bad := h.event(newEventID())
+	bad.Channel = "carrier-pigeon"
+	h.ingest(t, bad, h.event(newEventID()))
+
+	if got := h.metric(t, `dlp_events_total{outcome="rejected"}`); got != 1 {
+		t.Errorf("rejected counter = %v, want 1", got)
+	}
+	if got := h.metric(t, `dlp_events_rejected_total{reason="unknown_channel"}`); got != 1 {
+		t.Errorf("unknown_channel counter = %v, want 1", got)
+	}
+	// And the good one in the same batch still counts as accepted, because
+	// partial success is the normal case.
+	if got := h.metric(t, `dlp_events_total{outcome="accepted"}`); got != 1 {
+		t.Errorf("accepted counter = %v, want 1", got)
+	}
+}
+
+// The reason label must never be the rejection message.
+//
+// Two of the messages quote what the agent sent. A label taken from one would
+// let a single misbehaving endpoint mint a new time series per event on a scrape
+// endpoint that has no authentication -- and the registry's own guard would not
+// stop it: that guard refuses tenant-ish names and id-shaped values, which is a
+// disclosure defence, not a cardinality one.
+func TestOneMisbehavingAgentCannotInventTimeSeries(t *testing.T) {
+	h := newHarness(t)
+
+	var events []protocol.Event
+	for i := 0; i < 20; i++ {
+		ev := h.event(newEventID())
+		ev.Channel = fmt.Sprintf("made-up-channel-%d", i)
+		events = append(events, ev)
+	}
+	h.ingest(t, events...)
+
+	scrape := h.reg.Render()
+	if n := strings.Count(scrape, "dlp_events_rejected_total{"); n != 1 {
+		t.Fatalf("20 distinct bad channels produced %d series, want 1:\n%s", n, scrape)
+	}
+	if strings.Contains(scrape, "made-up-channel") {
+		t.Fatalf("agent-supplied text reached a metric label:\n%s", scrape)
+	}
+	if got := h.metric(t, `dlp_events_rejected_total{reason="unknown_channel"}`); got != 20 {
+		t.Errorf("unknown_channel counter = %v, want 20", got)
+	}
+}
+
+// Every rejection path has to carry a code from the closed set. A path added
+// without one lands in "unknown", which is legible but useless, so this is the
+// test that notices before an operator does.
+func TestEveryRejectionCarriesAKnownReason(t *testing.T) {
+	h := newHarness(t)
+
+	mutations := map[string]func(*protocol.Event){
+		"unknown channel": func(e *protocol.Event) { e.Channel = "carrier-pigeon" },
+		"unknown verdict": func(e *protocol.Event) { e.Verdict.Action = "vaporise" },
+		"missing time":    func(e *protocol.Event) { e.OccurredAt = time.Time{} },
+		"future time":     func(e *protocol.Event) { e.OccurredAt = h.now.Add(48 * time.Hour) },
+		"ancient time":    func(e *protocol.Event) { e.OccurredAt = h.now.Add(-365 * 24 * time.Hour) },
+		"negative size":   func(e *protocol.Event) { e.Object.Size = -1 },
+		"oversized path":  func(e *protocol.Event) { e.Object.Path = string(make([]byte, 8192)) },
+		"huge evidence":   func(e *protocol.Event) { e.Evidence = make([]byte, 32<<10) },
+		"wrong device":    func(e *protocol.Event) { e.DeviceID = uuid.NewString() },
+		"no event id":     func(e *protocol.Event) { e.EventID = "" },
+	}
+
+	var events []protocol.Event
+	for _, mutate := range mutations {
+		ev := h.event(newEventID())
+		mutate(&ev)
+		events = append(events, ev)
+	}
+	h.ingest(t, events...)
+
+	if got := h.metric(t, `dlp_events_rejected_total{reason="unknown"}`); got != 0 {
+		t.Errorf("%v rejections fell through to the unknown reason; a rejection path "+
+			"was added without a code in rejection.go", got)
+	}
+	if got := h.metric(t, `dlp_events_total{outcome="rejected"}`); got != float64(len(mutations)) {
+		t.Errorf("rejected counter = %v, want %d", got, len(mutations))
+	}
+}
+
+// No tenant in any label, ever. The registry enforces it, and this is the
+// assertion that the new call sites are actually subject to that enforcement
+// rather than sitting beside it.
+func TestTheEventCountersCarryNoTenant(t *testing.T) {
+	h := newHarness(t)
+	h.ingest(t, h.event(newEventID()))
+
+	scrape := h.reg.Render()
+	for _, forbidden := range []string{"tenant", "device_id", h.tenant.ID.String(), h.device.DeviceID.String()} {
+		if strings.Contains(scrape, forbidden) {
+			t.Errorf("%q appears in the scrape:\n%s", forbidden, scrape)
+		}
+	}
+}
+
+// metric reads one rendered series, returning 0 when it is absent -- which is
+// the same thing a scraper sees and the exact state this whole section exists
+// to make impossible to miss.
+func (h *harness) metric(t *testing.T, series string) float64 {
+	t.Helper()
+	for _, line := range strings.Split(h.reg.Render(), "\n") {
+		name, value, ok := strings.Cut(line, " ")
+		if !ok || name != series {
+			continue
+		}
+		f, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil {
+			t.Fatalf("unparseable value for %s: %q", series, value)
+		}
+		return f
+	}
+	return 0
+}
+
+// A series that does not exist is not a series reading zero.
+//
+// This registry publishes a series on first use, which is right for almost
+// everything here and wrong for this one: the alert an operator wants is
+// `rate(dlp_events_total{outcome="accepted"}[15m]) == 0`, and in PromQL a
+// comparison against an absent series matches nothing. Without this, the single
+// case that alert exists for -- a deployment where the fleet has never reported
+// at all -- is the one case it stays silent for.
+func TestTheEventCountersArePublishedBeforeAnyEventArrives(t *testing.T) {
+	h := newHarness(t)
+
+	scrape := h.reg.Render()
+	for _, outcome := range []string{"accepted", "duplicate", "rejected"} {
+		series := `dlp_events_total{outcome="` + outcome + `"}`
+		if !strings.Contains(scrape, series) {
+			t.Errorf("%s is absent from a fresh scrape; an alert comparing it to zero "+
+				"would never fire on a control plane no agent has ever reached:\n%s",
+				series, scrape)
+		}
+		if got := h.metric(t, series); got != 0 {
+			t.Errorf("%s starts at %v, want 0", series, got)
+		}
 	}
 }

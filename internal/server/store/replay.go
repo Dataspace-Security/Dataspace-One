@@ -54,15 +54,21 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 
 	var out []ReplayEvent
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Joined to devices for the operating system. A simulation that cannot
+		// see it disagrees with the fleet about every `device.os` rule, and the
+		// whole point of simulation is that it does not.
 		rows, err := tx.Query(ctx, `
-			select event_id, occurred_at, device_id, coalesce(object_path, ''),
-			       coalesce(actor_user, ''), channel, coalesce(label, ''),
-			       matches, coalesce(destination_kind, ''),
-			       coalesce(destination_detail, ''), verdict,
-			       coalesce(actor_process, '')
-			from events
-			where occurred_at >= $1
-			order by occurred_at desc
+			select e.event_id, e.occurred_at, e.device_id, coalesce(e.object_path, ''),
+			       coalesce(e.actor_user, ''), e.channel, coalesce(e.label, ''),
+			       e.matches, coalesce(e.destination_kind, ''),
+			       coalesce(e.destination_detail, ''), e.verdict,
+			       coalesce(e.actor_process, ''),
+			       coalesce(e.destination_vid, ''), coalesce(e.destination_pid, ''),
+			       coalesce(d.os, '')
+			from events e
+			join devices d on d.tenant_id = e.tenant_id and d.id = e.device_id
+			where e.occurred_at >= $1
+			order by e.occurred_at desc
 			limit $2`, since, limit)
 		if err != nil {
 			return err
@@ -79,10 +85,13 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 				destKind   string
 				destDetail string
 				process    string
+				destVID    string
+				destPID    string
+				deviceOS   string
 			)
 			if err := rows.Scan(&ev.EventID, &ev.OccurredAt, &ev.DeviceID, &ev.ObjectPath,
 				&user, &channel, &label, &rawMatches, &destKind, &destDetail,
-				&ev.Actual, &process); err != nil {
+				&ev.Actual, &process, &destVID, &destPID, &deviceOS); err != nil {
 				return err
 			}
 
@@ -106,12 +115,16 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 				Confidence: confidence,
 				User:       user,
 				DeviceID:   ev.DeviceID.String(),
+				OS:         deviceOS,
 				Process:    process,
-				Destination: policy.Destination{
-					Kind:   destKind,
-					Domain: destDetail,
-					Serial: destDetail,
-				},
+				// The detail column holds one string whose meaning depends on
+				// the kind beside it. This used to put that one string into
+				// *both* Domain and Serial, so a simulation of a rule naming a
+				// device serial matched browser uploads to a host of the same
+				// name, and vice versa. A simulator that invents matches is
+				// worse than none: it is the tool an administrator uses to
+				// decide whether a blocking rule is safe to turn on.
+				Destination: destinationFor(destKind, destDetail, destVID, destPID),
 			}
 			out = append(out, ev)
 		}
@@ -121,6 +134,26 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 		return nil, fmt.Errorf("store: replay events: %w", err)
 	}
 	return out, nil
+}
+
+// destinationFor reconstitutes a stored destination into evaluator input.
+//
+// The kind decides what the detail column holds. Feeding it to every field
+// "just in case" is how a simulation reports matches the fleet would never
+// produce, and an administrator reads a simulation before enabling a rule that
+// blocks people's work.
+func destinationFor(kind, detail, vid, pid string) policy.Destination {
+	d := policy.Destination{Kind: kind, USBVID: vid, USBPID: pid}
+	if policy.KindCarriesHost(kind) {
+		d.Domain = detail
+		return d
+	}
+	// Everything else identifies a device rather than a host. A path or a
+	// printer queue lands in Serial and simply matches no serial anybody has
+	// written down, which is the honest outcome: the event records no serial
+	// for those kinds in the first place.
+	d.Serial = detail
+	return d
 }
 
 // CountEventsSince reports how many events exist in a window, so a simulation

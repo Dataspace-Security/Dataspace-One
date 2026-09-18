@@ -1,6 +1,7 @@
 package pki_test
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -56,7 +57,7 @@ func TestSealRoundTrip(t *testing.T) {
 	}
 
 	secret := []byte("a private key")
-	sealed, err := sealer.Seal(secret)
+	sealed, err := sealer.Seal(context.Background(), secret)
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}
@@ -64,7 +65,7 @@ func TestSealRoundTrip(t *testing.T) {
 		t.Fatal("sealed value contains the plaintext")
 	}
 
-	opened, err := sealer.Open(sealed)
+	opened, err := sealer.Open(context.Background(), sealed)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -77,8 +78,8 @@ func TestSealIsNonDeterministic(t *testing.T) {
 	key := make([]byte, 32)
 	sealer, _ := pki.NewAESSealer(key)
 
-	a, _ := sealer.Seal([]byte("same input"))
-	b, _ := sealer.Seal([]byte("same input"))
+	a, _ := sealer.Seal(context.Background(), []byte("same input"))
+	b, _ := sealer.Seal(context.Background(), []byte("same input"))
 	if string(a) == string(b) {
 		t.Error("sealing the same plaintext twice produced identical ciphertext; the nonce is not random")
 	}
@@ -88,10 +89,10 @@ func TestOpenRejectsTamperedCiphertext(t *testing.T) {
 	key := make([]byte, 32)
 	sealer, _ := pki.NewAESSealer(key)
 
-	sealed, _ := sealer.Seal([]byte("a private key"))
+	sealed, _ := sealer.Seal(context.Background(), []byte("a private key"))
 	sealed[len(sealed)-1] ^= 0xff
 
-	if _, err := sealer.Open(sealed); err == nil {
+	if _, err := sealer.Open(context.Background(), sealed); err == nil {
 		t.Error("opened a tampered ciphertext")
 	}
 }
@@ -110,12 +111,12 @@ func TestCASealRoundTrip(t *testing.T) {
 	ca := newCA(t)
 	sealer, _ := pki.NewAESSealer(make([]byte, 32))
 
-	certDER, sealedKey, err := ca.Seal(sealer)
+	certDER, sealedKey, err := ca.Seal(context.Background(), sealer)
 	if err != nil {
 		t.Fatalf("seal ca: %v", err)
 	}
 
-	loaded, err := pki.LoadCA(certDER, sealedKey, sealer)
+	loaded, err := pki.LoadCA(context.Background(), certDER, sealedKey, sealer)
 	if err != nil {
 		t.Fatalf("load ca: %v", err)
 	}

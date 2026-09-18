@@ -1,0 +1,187 @@
+// Package service generates the operating system's definition of the agent as
+// a background service, and installs it.
+//
+// # Why the generation is separated from the installation
+//
+// Registering a service is three syscalls on Windows, a file plus launchctl on
+// macOS, and a file plus systemctl on Linux -- none of which can be executed
+// here, and two of which need root. What *can* be tested is everything that
+// decides what gets registered: the paths, the argument vector, the restart
+// policy, and the XML and unit text those turn into. That is also where the
+// mistakes are. A plist with the wrong key does not fail to install; it installs
+// and never starts, and the endpoint reports nothing while the console shows a
+// device that was enrolled and then went quiet.
+//
+// So this file is pure and exhaustively tested, and the per-platform files
+// beside it are the thin part that calls the OS. Same split as the USB device
+// identity in internal/agent/collectors, and for the same reason.
+//
+// # Why the service runs the agent with no arguments
+//
+// Every definition here is `dlp-agent run` and nothing else. The control plane
+// address, the data directory and everything else came from enrollment and live
+// in the agent's own config file. A service definition carrying a second copy of
+// the server URL is a second place for it to be wrong, and the failure is
+// invisible: the service starts, talks to the wrong host, and the only symptom
+// is a device that never checks in.
+package service
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
+// Name is the service identifier, and Label is what a person sees in Services
+// or `launchctl list`. Fixed rather than configurable: an operator's runbook and
+// every support article name them, and a customer who renamed the service would
+// be the only one who could find it.
+const (
+	Name  = "DataspaceDLPAgent"
+	Label = "com.dataspace.dlp.agent"
+	// Description is shown in the Windows services list. Written for the
+	// administrator who is deciding whether it is safe to stop.
+	Description = "Dataspace DLP endpoint agent. Watches for sensitive data " +
+		"leaving this device and reports to the control plane. Stopping it " +
+		"removes data-loss protection from this machine."
+)
+
+// Definition is everything an init system needs to run the agent.
+type Definition struct {
+	// Executable is the absolute path to the installed binary.
+	Executable string
+	// DataDir is passed so the service reads the same state the installer
+	// enrolled into. It is the one argument worth being explicit about: the
+	// default differs by platform and by whether the process is a service, and
+	// a service that picked a different directory would be permanently
+	// unenrolled.
+	DataDir string
+	// LogPath is where stdout and stderr go on the platforms whose init system
+	// does not capture them. Empty means the platform default.
+	LogPath string
+}
+
+// ErrNotAbsolute is returned for a relative executable or data directory.
+//
+// Every init system here resolves a relative path against a working directory
+// the installer does not control -- `/` for launchd, the systemd unit's
+// WorkingDirectory, `C:\Windows\system32` for the service control manager. A
+// relative path installs cleanly and then fails to start, which is the failure
+// this package exists to avoid.
+var ErrNotAbsolute = errors.New("service: paths must be absolute")
+
+func (d Definition) Validate() error {
+	if d.Executable == "" || d.DataDir == "" {
+		return errors.New("service: executable and data directory are required")
+	}
+	if !filepath.IsAbs(d.Executable) || !filepath.IsAbs(d.DataDir) {
+		return fmt.Errorf("%w: got %q and %q", ErrNotAbsolute, d.Executable, d.DataDir)
+	}
+	return nil
+}
+
+// Args is the command line the init system runs.
+func (d Definition) Args() []string {
+	return []string{d.Executable, "run", "-data-dir", d.DataDir}
+}
+
+// LaunchdPlist renders the macOS daemon definition.
+//
+// A LaunchDaemon rather than a LaunchAgent: the agent must run without anybody
+// logged in, and must not be one process per session. KeepAlive restarts it if
+// it exits for any reason, which is the behaviour a security control needs --
+// an agent that crashed once and stayed down is a machine with no protection
+// and no signal that it has none.
+func (d Definition) LaunchdPlist() (string, error) {
+	if err := d.Validate(); err != nil {
+		return "", err
+	}
+	logPath := d.LogPath
+	if logPath == "" {
+		logPath = filepath.Join(d.DataDir, "agent.log")
+	}
+
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
+	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" ` +
+		`"http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
+	b.WriteString(`<plist version="1.0">` + "\n<dict>\n")
+	b.WriteString("  <key>Label</key>\n  <string>" + escapeXML(Label) + "</string>\n")
+
+	b.WriteString("  <key>ProgramArguments</key>\n  <array>\n")
+	for _, a := range d.Args() {
+		b.WriteString("    <string>" + escapeXML(a) + "</string>\n")
+	}
+	b.WriteString("  </array>\n")
+
+	b.WriteString("  <key>RunAtLoad</key>\n  <true/>\n")
+	b.WriteString("  <key>KeepAlive</key>\n  <true/>\n")
+	b.WriteString("  <key>StandardOutPath</key>\n  <string>" + escapeXML(logPath) + "</string>\n")
+	b.WriteString("  <key>StandardErrorPath</key>\n  <string>" + escapeXML(logPath) + "</string>\n")
+	b.WriteString("</dict>\n</plist>\n")
+	return b.String(), nil
+}
+
+// SystemdUnit renders the Linux unit.
+//
+// Restart=always with a delay, for the same reason as KeepAlive above. After=network
+// rather than network-online: the agent spools locally and uploads when it can,
+// so waiting for a route would delay protection to buy nothing.
+func (d Definition) SystemdUnit() (string, error) {
+	if err := d.Validate(); err != nil {
+		return "", err
+	}
+
+	var b strings.Builder
+	b.WriteString("[Unit]\n")
+	b.WriteString("Description=" + Description + "\n")
+	b.WriteString("After=network.target\n\n")
+
+	b.WriteString("[Service]\n")
+	b.WriteString("Type=simple\n")
+	b.WriteString("ExecStart=" + quoteUnit(d.Args()) + "\n")
+	b.WriteString("Restart=always\n")
+	b.WriteString("RestartSec=10\n")
+	// The agent reads files the user it is watching can write. Running as root
+	// is what lets it see them; these confine what that root can reach.
+	b.WriteString("NoNewPrivileges=true\n")
+	b.WriteString("ProtectSystem=strict\n")
+	b.WriteString("ReadWritePaths=" + d.DataDir + "\n\n")
+
+	b.WriteString("[Install]\n")
+	b.WriteString("WantedBy=multi-user.target\n")
+	return b.String(), nil
+}
+
+// quoteUnit renders an argument vector for ExecStart.
+//
+// systemd splits ExecStart on whitespace unless arguments are quoted, and both
+// the executable path and the data directory routinely contain spaces --
+// "Program Files", "Application Support". An unquoted path installs and then
+// fails to start with an error naming a file nobody has heard of.
+func quoteUnit(args []string) string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		if strings.ContainsAny(a, " \t\"\\") {
+			a = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(a) + `"`
+		}
+		out = append(out, a)
+	}
+	return strings.Join(out, " ")
+}
+
+// escapeXML escapes the five characters that matter in a plist.
+//
+// Paths on macOS may contain & and < in a directory name. An unescaped one
+// produces a plist launchd refuses to parse, and the service silently never
+// registers.
+func escapeXML(s string) string {
+	return strings.NewReplacer(
+		"&", "&amp;",
+		"<", "&lt;",
+		">", "&gt;",
+		`"`, "&quot;",
+		"'", "&apos;",
+	).Replace(s)
+}

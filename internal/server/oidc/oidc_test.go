@@ -47,7 +47,7 @@ func newHarness(t *testing.T, configure func(*store.OIDCConfig)) *harness {
 	}
 	h.svc = oidc.New(env.DB, sealer, "https://dlp.example.com", func() time.Time { return h.now })
 
-	secret, err := oidc.SealSecret(sealer, "test-client-secret")
+	secret, err := oidc.SealSecret(context.Background(), sealer, "test-client-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestTenantComesFromTheFlowNotTheToken(t *testing.T) {
 
 	// A second tenant, with its own configuration pointing at the same IdP.
 	other := h.env.NewTenant(t, "beta-nbfc")
-	secret, err := oidc.SealSecret(h.sealer, "other-secret")
+	secret, err := oidc.SealSecret(context.Background(), h.sealer, "other-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestClientSecretIsSealedAtRest(t *testing.T) {
 		t.Fatal("the client secret is stored in the clear")
 	}
 
-	opened, err := h.sealer.Open(cfg.ClientSecret)
+	opened, err := h.sealer.Open(context.Background(), cfg.ClientSecret)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

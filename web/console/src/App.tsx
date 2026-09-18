@@ -7,6 +7,7 @@ import {
   useLocation,
 } from "react-router-dom";
 import { ApiError, api, type SessionInfo } from "./lib/api";
+import { LicenseBanner } from "./components/LicenseBanner";
 import { Dashboard } from "./pages/Dashboard";
 import { Devices } from "./pages/Devices";
 import { Enrollment } from "./pages/Enrollment";
@@ -15,6 +16,12 @@ import { Incidents } from "./pages/Incidents";
 import { Login } from "./pages/Login";
 import { Bundles } from "./pages/Bundles";
 import { Policies } from "./pages/Policies";
+import { Datasets } from "./pages/Datasets";
+import { Inventory } from "./pages/Inventory";
+import { Siem } from "./pages/Siem";
+import { Audit } from "./pages/Audit";
+import { Compliance } from "./pages/Compliance";
+import { Rollout } from "./pages/Rollout";
 
 type SessionState =
   | { status: "loading" }
@@ -96,6 +103,9 @@ function Shell({
         <NavLink className="nav-link" to="/events">
           Events
         </NavLink>
+        <NavLink className="nav-link" to="/inventory">
+          Data at rest
+        </NavLink>
 
         <div className="nav-group">Fleet</div>
         <NavLink className="nav-link" to="/devices">
@@ -112,6 +122,25 @@ function Shell({
         <NavLink className="nav-link" to="/bundles">
           Bundles
         </NavLink>
+        <NavLink className="nav-link" to="/datasets">
+          Datasets
+        </NavLink>
+        <NavLink className="nav-link" to="/rollout">
+          Rollout
+        </NavLink>
+
+        <div className="nav-group">Governance</div>
+        <NavLink className="nav-link" to="/compliance">
+          Compliance
+        </NavLink>
+        <NavLink className="nav-link" to="/audit">
+          Audit log
+        </NavLink>
+
+        <div className="nav-group">Integrations</div>
+        <NavLink className="nav-link" to="/siem">
+          SIEM
+        </NavLink>
 
         <div className="sidebar-footer">
           <div style={{ marginBottom: 8 }}>
@@ -123,46 +152,89 @@ function Shell({
         </div>
       </nav>
 
-      <main className="main" id="main" key={location.pathname}>
-        <Routes>
-          <Route
-            path="/"
-            element={<Dashboard onUnauthenticated={onSignedOut} />}
-          />
-          <Route
-            path="/incidents"
-            element={
-              <Incidents session={session} onUnauthenticated={onSignedOut} />
-            }
-          />
-          <Route
-            path="/events"
-            element={<Events onUnauthenticated={onSignedOut} />}
-          />
-          <Route
-            path="/devices"
-            element={<Devices onUnauthenticated={onSignedOut} />}
-          />
-          <Route
-            path="/enrollment"
-            element={
-              <Enrollment session={session} onUnauthenticated={onSignedOut} />
-            }
-          />
-          <Route
-            path="/policies"
-            element={
-              <Policies session={session} onUnauthenticated={onSignedOut} />
-            }
-          />
-          <Route
-            path="/bundles"
-            element={
-              <Bundles session={session} onUnauthenticated={onSignedOut} />
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+      <main className="main" id="main">
+        {/* Outside the keyed wrapper below, so navigating does not remount it
+            and re-ask the server. The licence is a deployment-wide fact and it
+            does not change between two clicks. */}
+        <LicenseBanner />
+
+        <div key={location.pathname}>
+          <Routes>
+            <Route
+              path="/"
+              element={<Dashboard onUnauthenticated={onSignedOut} />}
+            />
+            <Route
+              path="/incidents"
+              element={
+                <Incidents session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/events"
+              element={<Events onUnauthenticated={onSignedOut} />}
+            />
+            <Route
+              path="/devices"
+              element={
+                <Devices session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/enrollment"
+              element={
+                <Enrollment session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/policies"
+              element={
+                <Policies session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/bundles"
+              element={
+                <Bundles session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/rollout"
+              element={
+                <Rollout session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/datasets"
+              element={
+                <Datasets session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/inventory"
+              element={<Inventory onUnauthenticated={onSignedOut} />}
+            />
+            <Route
+              path="/compliance"
+              element={
+                <Compliance session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/audit"
+              element={
+                <Audit session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/siem"
+              element={
+                <Siem session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </div>
       </main>
     </div>
   );

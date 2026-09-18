@@ -22,7 +22,13 @@ const (
 	ChannelNetworkShare  = "network_share"
 	ChannelCloudSync     = "cloud_sync"
 	ChannelBrowserUpload = "browser_upload"
-	ChannelArchive       = "archive"
+	// ChannelAIPrompt is text on its way into an AI assistant. Distinct from
+	// browser_upload because it is a different question for a policy author and
+	// a different line in a report: "somebody uploaded a file to a website" and
+	// "somebody pasted the customer table into ChatGPT" are not the same
+	// incident, even though both leave through a browser.
+	ChannelAIPrompt = "ai_prompt"
+	ChannelArchive  = "archive"
 )
 
 // Operations an observation can describe.
@@ -36,6 +42,17 @@ const (
 	OpCopyOut = "clipboard_copy"
 	OpPrint   = "print_job"
 	OpMount   = "volume_mount"
+
+	// OpUpload is a file leaving through a web page: a file picker, a drag into
+	// a drop zone, a form submission carrying an attachment.
+	OpUpload = "upload"
+	// OpPrompt is a prompt submitted to an AI assistant -- typed as often as
+	// pasted, which is why intercepting paste alone would miss most of it.
+	OpPrompt = "prompt"
+	// OpPasteOut is text pasted *into* a web page, which is the same
+	// exfiltration with no file involved -- a customer list pasted into a
+	// webmail compose window never touches the disk.
+	OpPasteOut = "paste_out"
 )
 
 type Actor struct {
@@ -56,7 +73,16 @@ type Destination struct {
 	// personal, printer, share, internal.
 	Kind   string
 	Volume string
+	// Serial identifies one device. Prefer the hardware serial from the USB
+	// descriptor: the volume serial is set at format time, so an allow-list built
+	// on it is one right-click from being defeated.
 	Serial string
+	// USBVID and USBPID identify the device model -- "only IronKey devices" --
+	// and survive a reformat. policy.DestinationSel has matched on them since it
+	// was written; until these fields existed there was nowhere to carry them, so
+	// such a policy compiled, signed, distributed and could never fire.
+	USBVID string
+	USBPID string
 	Domain string
 	Path   string
 }
@@ -69,6 +95,13 @@ type Observation struct {
 	Actor       Actor
 	Object      Object
 	Destination Destination
+
+	// Justification is the business reason a user gave when a policy demanded
+	// one before letting the operation through, and Declined says they were
+	// asked and refused. Exactly one of them is ever set, and only on a channel
+	// that has somewhere to ask.
+	Justification string
+	Declined      bool
 
 	// Inline carries content that exists only in memory -- clipboard text, a
 	// print job's spooled body. When it is set, the decision loop inspects it

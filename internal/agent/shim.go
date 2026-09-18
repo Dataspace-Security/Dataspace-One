@@ -1,0 +1,186 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"net"
+
+	"github.com/dataspace-security/dlp/internal/agent/browser"
+	"github.com/dataspace-security/dlp/internal/agent/collector"
+	"github.com/dataspace-security/dlp/internal/agent/decision"
+	"github.com/dataspace-security/dlp/internal/agent/verdict"
+)
+
+// shimDecider answers the kernel shim from the same decision loop the
+// collectors use.
+//
+// One evaluator, not two. If enforcement had its own path, monitor mode would
+// stop predicting what enforcement will do -- and monitor mode predicting
+// enforcement is the entire premise of ADR-0002 and of the policy simulator a
+// customer uses before turning blocking on.
+type shimDecider struct{ a *Agent }
+
+func (d shimDecider) Evaluate(obs collector.Observation) (verdict.Result, error) {
+	result, err := d.a.decideAndRecord(obs, "enforced")
+	if err != nil {
+		return verdict.Result{}, err
+	}
+	return verdict.Result{
+		Verdict: result.Verdict,
+		Applied: result.Applied,
+		// The loop already forces Applied to false while the switch is thrown.
+		// This carries *why*, so an incident timeline can tell a deliberate
+		// stand-down from an agent that could not decide.
+		Suppressed: d.a.suppressed.Load(),
+	}, nil
+}
+
+// decideAndRecord evaluates one observation and spools the result.
+//
+// Shared by every synchronous caller that has someone waiting on the answer --
+// the kernel shim and the browser channel. One implementation rather than one
+// per caller, because the part that is easy to leave out is the recording: a
+// block that produced no record is a user who was stopped, an admin who cannot
+// say why, and an incident nobody can review, which is most of what a DLP
+// deployment is bought for.
+//
+// Spooling failure is logged and swallowed. Failing to record a block is bad;
+// failing to answer the thing that is holding a user's click is worse.
+func (a *Agent) decideAndRecord(obs collector.Observation, what string) (decision.Result, error) {
+	result, err := a.loop.Evaluate(obs)
+	if err != nil {
+		return decision.Result{}, err
+	}
+	a.record(result, what)
+	return result, nil
+}
+
+// record counts a decision and spools its event.
+//
+// Separate from evaluating it, because the browser channel has one case where
+// the two are not simultaneous: a justify verdict is decided now and recorded
+// only once the user has answered.
+func (a *Agent) record(result decision.Result, what string) {
+	a.verdicts.Add(1)
+	if result.Inspected {
+		a.inspects.Add(1)
+	}
+	if worthReporting(result) {
+		if err := a.spool.Append(result.Event); err != nil {
+			a.dropped.Add(1)
+			a.log.Warn("could not spool an event", "kind", what, "err", err)
+		}
+	}
+}
+
+// browserDecider is the same decision path, answering the web channel.
+type browserDecider struct{ a *Agent }
+
+// Evaluate decides, and records unless the outcome is still pending.
+//
+// A justify verdict that nobody has answered yet is the one case that is not
+// recorded here: the browser server holds it, asks the user, and comes back
+// with their answer, at which point this runs again and spools one event
+// carrying it. One operation, one event, whichever way the user goes.
+func (d browserDecider) Evaluate(obs collector.Observation) (browser.Result, error) {
+	result, err := d.a.loop.Evaluate(obs)
+	if err != nil {
+		return browser.Result{}, err
+	}
+
+	answered := obs.Justification != "" || obs.Declined
+	if !(result.Verdict.RequiresJustification() && !answered) {
+		d.a.record(result, "browser")
+	}
+	return d.wrap(result), nil
+}
+
+func (d browserDecider) wrap(result decision.Result) browser.Result {
+	return browser.Result{
+		Verdict:    result.Verdict,
+		Applied:    result.Applied,
+		Suppressed: d.a.suppressed.Load(),
+		Message:    result.Message,
+		NotifyUser: result.NotifyUser,
+	}
+}
+
+// shimLoop serves the verdict channel until ctx ends.
+//
+// Every failure here leaves the agent monitoring. That is deliberate, and the
+// squatting case is why: if a local user creates our pipe name first, Listen
+// fails, and an agent that responded by exiting would hand any unprivileged
+// user a way to switch the whole thing off. Instead enforcement is unavailable,
+// monitoring continues, and the control plane is told on the next heartbeat --
+// a device reporting an unhealthy shim is visible in the console and halts a
+// staged rollout.
+func (a *Agent) shimLoop(ctx context.Context) {
+	ln, err := verdict.Listen()
+	if err != nil {
+		if errors.Is(err, verdict.ErrNoShim) {
+			a.log.Info("no enforcement shim on this platform; monitoring only")
+			return
+		}
+		a.log.Error("could not open the verdict channel; enforcement is unavailable",
+			"err", err, "pipe", verdict.PipeName)
+		return
+	}
+	defer ln.Close()
+
+	a.log.Info("verdict channel open", "pipe", verdict.PipeName)
+	if err := a.shim.Serve(ctx, ln); err != nil && ctx.Err() == nil {
+		a.log.Error("verdict channel stopped", "err", err)
+	}
+}
+
+// ServeVerdicts answers the enforcement shim over ln until ctx ends.
+//
+// Exported because the transport is platform-specific and Run should not be the
+// only thing that can supply one. Run opens the Windows named pipe; a test
+// driver, or a future platform's channel, hands in its own listener here and
+// gets the identical decision path.
+func (a *Agent) ServeVerdicts(ctx context.Context, ln net.Listener) error {
+	return a.shim.Serve(ctx, ln)
+}
+
+// VerdictStats are the shim counters, for tests and for `dlp-agent status`.
+func (a *Agent) VerdictStats() verdict.Stats { return a.shim.Stats() }
+
+// browserLoop serves the web channel until ctx ends.
+//
+// Fails the same way shimLoop does, for the same reason: if the endpoint cannot
+// be opened -- squatted, permissions wrong, data directory unwritable -- the
+// browser channel is unavailable, monitoring continues on every other channel,
+// and the control plane hears about it on the next heartbeat. An agent that
+// exited over this would let any unprivileged user disable DLP by taking a
+// socket name.
+//
+// Every failure here is logged at Error, with no "this platform has no channel"
+// case, because every platform the agent builds for has one.
+func (a *Agent) browserLoop(ctx context.Context) {
+	ln, err := browser.Listen(a.cfg.DataDir)
+	if err != nil {
+		a.log.Error("could not open the browser channel; web uploads are not inspected",
+			"err", err)
+		return
+	}
+	defer ln.Close()
+
+	a.log.Info("browser channel open", "endpoint", browser.EndpointFor(a.cfg.DataDir))
+	if err := a.browser.Serve(ctx, ln); err != nil && ctx.Err() == nil {
+		a.log.Error("browser channel stopped", "err", err)
+	}
+}
+
+// ServeBrowser answers the browser host over ln until ctx ends.
+//
+// Exported for the same reason ServeVerdicts is: the transport is
+// platform-specific, and a test -- or a future platform -- supplies its own
+// listener and gets the identical decision path rather than a parallel one.
+func (a *Agent) ServeBrowser(ctx context.Context, ln net.Listener) error {
+	return a.browser.Serve(ctx, ln)
+}
+
+// BrowserStats are the web-channel counters, for the heartbeat and for
+// `dlp-agent status`.
+func (a *Agent) BrowserStats() browser.Stats { return a.browser.Stats() }

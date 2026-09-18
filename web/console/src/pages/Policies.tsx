@@ -4,7 +4,9 @@ import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 import {
   PolicyEditor,
+  editorCanRepresent,
   emptyEditorState,
+  stateFromDetail,
   type EditorState,
 } from "./PolicyEditor";
 
@@ -30,6 +32,20 @@ export function Policies({
     setError(undefined);
     try {
       const detail = await policyApi.get(policy.ID);
+      // Refused rather than opened. This form rebuilds the rule from its own
+      // fields, so a clause it cannot show is a clause it would delete on save
+      // — and the administrator would be told nothing. Refusing is the wrong
+      // kind of inconvenient and silent rewriting is the wrong kind of
+      // dangerous, and only one of those a bank finds out about.
+      if (!editorCanRepresent(detail)) {
+        setError(
+          `"${detail.Name}" uses conditions this editor cannot show. Saving it here ` +
+            `would drop them and publish a rule that matches different traffic — ` +
+            `usually more of it, since dropping a condition removes a restriction. ` +
+            `Edit it through the API, or use Disable if you need it to stop firing now.`,
+        );
+        return;
+      }
       setEditing({
         mode: "edit",
         id: policy.ID,
@@ -38,6 +54,23 @@ export function Policies({
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not open the policy",
+      );
+    }
+  };
+
+  // Deliberately not routed through the editor. Disabling a rule is the thing
+  // somebody does while work has stopped across a branch network, and it must
+  // not be able to change what the rule matches.
+  const setEnabled = async (policy: Policy, enabled: boolean) => {
+    setError(undefined);
+    try {
+      await policyApi.setEnabled(policy.ID, enabled);
+      policies.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Could not ${enabled ? "enable" : "disable"} the policy`,
       );
     }
   };
@@ -150,6 +183,17 @@ export function Policies({
                         <div style={{ display: "flex", gap: 6 }}>
                           <button
                             className="button button-small"
+                            onClick={() => setEnabled(policy, !policy.Enabled)}
+                            title={
+                              policy.Enabled
+                                ? "Stop this rule firing. The rule text is not changed and no new version is published."
+                                : "Include this rule in the next published bundle."
+                            }
+                          >
+                            {policy.Enabled ? "Disable" : "Enable"}
+                          </button>
+                          <button
+                            className="button button-small"
                             onClick={() => openEdit(policy)}
                           >
                             Edit
@@ -178,68 +222,4 @@ export function Policies({
       </p>
     </>
   );
-}
-
-/**
- * Recovers the guided form from a stored rule.
- *
- * Only conditions the form can express are read back. A policy written through
- * the API with a shape the form does not model still opens, but its unmodelled
- * clauses are not shown — so the editor deliberately warns rather than silently
- * rewriting the rule on save.
- */
-function stateFromDetail(detail: {
-  Name: string;
-  Severity: string;
-  EvalOrder: number;
-  Enabled: boolean;
-  document: {
-    match: {
-      all?: unknown[];
-      channel?: string[];
-      data?: {
-        detector?: string;
-        label?: string;
-        min_count?: number;
-        min_confidence?: number;
-      };
-    };
-    action: { verdict: string; message?: string };
-  };
-}): EditorState {
-  const state = emptyEditorState();
-  state.name = detail.Name;
-  state.severity = detail.Severity || "medium";
-  state.evalOrder = detail.EvalOrder;
-  state.enabled = detail.Enabled;
-  state.verdict = detail.document.action?.verdict ?? "warn";
-  state.message = detail.document.action?.message ?? "";
-
-  const clauses = Array.isArray(detail.document.match?.all)
-    ? (detail.document.match.all as Array<Record<string, unknown>>)
-    : [detail.document.match as Record<string, unknown>];
-
-  for (const clause of clauses) {
-    if (Array.isArray(clause?.channel)) {
-      state.channels = clause.channel as string[];
-    }
-    const data = clause?.data as
-      | {
-          detector?: string;
-          label?: string;
-          min_count?: number;
-          min_confidence?: number;
-        }
-      | undefined;
-    if (data?.detector) {
-      state.detector = data.detector;
-      if (data.min_count) state.minCount = data.min_count;
-      if (data.min_confidence) state.minConfidence = data.min_confidence;
-    }
-    if (data?.label) {
-      state.label = data.label;
-    }
-  }
-
-  return state;
 }

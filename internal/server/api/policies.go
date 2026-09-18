@@ -53,6 +53,22 @@ func (r policyRequest) validate() error {
 	if conditionIsEmpty(r.Document.Match) {
 		return errors.New("the match condition is empty, so this policy could never fire")
 	}
+	switch r.Document.Action.CaptureEvidence {
+	case "", policy.EvidenceNone, policy.EvidenceRedacted:
+	case policy.EvidenceFull:
+		// Full capture means regulated identifiers in plaintext in this
+		// database. That needs the client-side encryption described in
+		// protocol.Event.Evidence, which is not built. Rejecting it here is the
+		// difference between a feature we have not shipped and a setting that
+		// silently does something other than what it says.
+		return errors.New("capture_evidence: full is not available yet; " +
+			"use redacted, which sends masked values only")
+	default:
+		return errors.New("capture_evidence must be none or redacted")
+	}
+	if err := conditionIsFeedable(r.Document.Match); err != nil {
+		return err
+	}
 	if depth := conditionDepth(r.Document.Match); depth > 12 {
 		// Bounded so a pathological rule cannot make evaluation expensive on
 		// every endpoint in the fleet.
@@ -68,6 +84,65 @@ func validVerdict(v policy.Verdict) bool {
 		return true
 	}
 	return false
+}
+
+// conditionIsFeedable refuses selectors no endpoint can answer.
+//
+// The same argument as the empty-condition check above, and the same argument
+// as the EvidenceFull refusal: the difference between a feature that is not
+// built and a setting that silently does something other than what it says.
+//
+// The evaluator has compared on all of these since it was written. The decision
+// loop never filled the inputs behind them, so each one evaluated against an
+// empty value on every endpoint in the fleet -- the policy compiled, signed,
+// shipped, and could not fire. `application.signed` was worse than that: see
+// policy.Input.Signed. An author writing one of these meant something, and
+// storing a rule that cannot mean it is how a control gets believed in.
+//
+// Each message names what is missing rather than saying "unsupported", because
+// the author needs to know whether to wait for a feature or to write the rule a
+// different way.
+func conditionIsFeedable(c policy.Condition) error {
+	for _, sub := range c.All {
+		if err := conditionIsFeedable(sub); err != nil {
+			return err
+		}
+	}
+	for _, sub := range c.Any {
+		if err := conditionIsFeedable(sub); err != nil {
+			return err
+		}
+	}
+	if c.Not != nil {
+		if err := conditionIsFeedable(*c.Not); err != nil {
+			return err
+		}
+	}
+
+	if c.Subject != nil {
+		if len(c.Subject.Groups) > 0 || len(c.Subject.Departments) > 0 {
+			return errors.New("subject.groups and subject.departments need a directory " +
+				"integration, which is not built; the endpoint reports no group or " +
+				"department, so the rule could never fire. Name the users instead")
+		}
+	}
+	if c.Device != nil && len(c.Device.Tags) > 0 {
+		return errors.New("device.tags is not delivered to endpoints, so the rule " +
+			"could never fire; scope by device.ids or device.os instead")
+	}
+	if c.Application != nil {
+		if len(c.Application.Publishers) > 0 {
+			return errors.New("application.publishers needs code-signature inspection, " +
+				"which is not built; the endpoint reports no publisher, so the rule " +
+				"could never fire. Name the executables in application.processes instead")
+		}
+		if c.Application.Signed != nil {
+			return errors.New("application.signed needs code-signature inspection, which " +
+				"is not built; nothing on the endpoint can tell a signed process from " +
+				"an unsigned one. Name the executables in application.processes instead")
+		}
+	}
+	return nil
 }
 
 func conditionIsEmpty(c policy.Condition) bool {
@@ -337,14 +412,109 @@ func (s *Server) handleSimulateBundle(w http.ResponseWriter, r *http.Request) {
 // audit row must not fail the change it describes, and the hash chain surfaces
 // any gap.
 func (s *Server) audit(r *http.Request, p tenancy.Principal, action, target string, detail map[string]any) {
-	body, err := json.Marshal(detail)
-	if err != nil {
-		body = []byte("{}")
+	s.auditOn(r, p, action, "policy", target, detail)
+}
+
+// auditOn is audit for anything that is not a policy.
+func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetType, target string, detail map[string]any) {
+	// A nil map marshals to `null`, not `{}`, and that is what fourteen call
+	// sites passing nil have been storing. canonicalJSON treats an *empty*
+	// detail as `{}` -- as does the column default -- so "no detail" had two
+	// representations in the same column, and only one of them was intended.
+	//
+	// Invisible until the log could be read: a client now has to handle a
+	// `detail` that is sometimes an object and sometimes null. Existing rows
+	// keep their stored bytes and still verify, because the chain covers each
+	// row's own detail rather than a schema.
+	body := []byte("{}")
+	if detail != nil {
+		marshalled, err := json.Marshal(detail)
+		if err != nil {
+			s.log.Warn("audit detail would not marshal; recording none",
+				"action", action, "err", err)
+		} else {
+			body = marshalled
+		}
 	}
 	if _, err := s.db.AppendAudit(r.Context(), store.AuditEntry{
 		TenantID: p.TenantID, ActorID: &p.UserID, ActorEmail: p.Email,
-		Action: action, TargetType: "policy", TargetID: target, Detail: body,
+		Action: action, TargetType: targetType, TargetID: target, Detail: body,
 	}); err != nil {
 		s.log.Warn("could not write audit entry", "action", action, "err", err)
 	}
+}
+
+// handleSetPolicyEnabled turns one policy on or off without touching its rule.
+//
+// POST /api/v1/policies/{id}/enabled  {"enabled": false}
+//
+// Until this existed the only way to disable a policy was PUT, which publishes
+// a new immutable version of the document every time by design. Three things
+// followed from that, and the first is the one that matters:
+//
+// The console's editor can only represent part of the policy model -- channel
+// and the detector and label conditions -- so loading a rule with a
+// destination, subject, device or application clause into the form and saving
+// it discarded that clause. An administrator whose only intent was "switch this
+// off" could publish a rule matching different traffic and not be told -- and
+// usually *more* traffic, because the clauses sit under an `all` and dropping
+// one removes a restriction. "Block Aadhaar to removable media" saved through
+// the form becomes "block Aadhaar over USB", which stops work that was always
+// allowed. That is silent enforcement drift on the one screen where it must not
+// happen.
+//
+// Second, the version history stopped being readable: two consecutive versions
+// with byte-identical documents, because the flag that changed is not part of
+// the document, leave an investigator comparing them with nothing to see.
+//
+// Third, the audit trail said "policy.update". Switching a control off at
+// two in the morning is a different act from editing one, and the people who
+// read these logs are looking for exactly that difference.
+//
+// Deliberately not a PATCH on the policy: this endpoint takes one boolean and
+// can do nothing else, which is what makes it safe to reach for under pressure.
+func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	policyID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed policy id")
+		return
+	}
+
+	// A pointer so that a body omitting the field is refused rather than read
+	// as "disable". The defaulting bug here would silently switch a control off.
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if req.Enabled == nil {
+		writeError(w, r, http.StatusBadRequest, "enabled is required, true or false")
+		return
+	}
+
+	if err := s.db.SetPolicyEnabled(r.Context(), p.TenantID, policyID, *req.Enabled); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	// Two actions rather than one with a field, because "who turned enforcement
+	// off" is a question somebody asks of the audit log directly, and an action
+	// name is what they can filter on.
+	action := "policy.disable"
+	if *req.Enabled {
+		action = "policy.enable"
+	}
+	s.audit(r, p, action, policyID.String(), nil)
+
+	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": *req.Enabled})
 }

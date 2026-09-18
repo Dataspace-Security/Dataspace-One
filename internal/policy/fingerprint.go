@@ -1,0 +1,103 @@
+package policy
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"strconv"
+)
+
+// CacheFingerprint identifies everything about an evaluation except the bytes
+// being evaluated.
+//
+// It exists so that a decision cache can be keyed on "this content, in this
+// situation" without the caller having to enumerate what "situation" means. The
+// enumeration lives here, beside Input and beside the matchers that read it,
+// because the previous arrangement -- the agent's cache picking three fields it
+// believed were sufficient -- was wrong in a way that took a real policy to
+// expose: destination *kind* was in the key and destination *domain* was not,
+// so a file uploaded to the corporate tenant and then to personal webmail
+// differed in nothing the key could see, and the second upload was handed the
+// first one's verdict. That is an exfiltration path opened by a cache.
+//
+// Two fields are deliberately excluded:
+//
+//   - Everything content-derived (Label, LabelRank, Counts, Confidence,
+//     Datasets). A caller combines this fingerprint with a hash of the content
+//     itself; including them here would be hashing the same thing twice.
+//   - At, which the evaluator reads only to decide whether a policy exception
+//     has expired. Including it would put a timestamp in every key and make the
+//     cache useless. The cost is bounded and worth naming: an exception that
+//     expires can stay effective for as long as its entry survives the LRU.
+//
+// TestEveryInputFieldIsClassified fails if a field is added to Input and not
+// placed in one of those two groups, so this comment cannot quietly go stale.
+func (in Input) CacheFingerprint() string {
+	h := sha256.New()
+
+	// Length-prefixed, so that no two different field sequences can produce the
+	// same byte stream -- {"a", "bc"} and {"ab", "c"} must not collide.
+	write := func(s string) {
+		var n [8]byte
+		binary.LittleEndian.PutUint64(n[:], uint64(len(s)))
+		h.Write(n[:])
+		h.Write([]byte(s))
+	}
+	writeAll := func(ss []string) {
+		write(strconv.Itoa(len(ss)))
+		for _, s := range ss {
+			write(s)
+		}
+	}
+
+	write(string(in.Channel))
+
+	write(in.User)
+	writeAll(in.Groups)
+	write(in.Department)
+
+	write(in.DeviceID)
+	writeAll(in.DeviceTags)
+	write(in.OS)
+
+	write(in.Destination.Kind)
+	write(in.Destination.Domain)
+	write(in.Destination.USBVID)
+	write(in.Destination.USBPID)
+	write(in.Destination.Serial)
+
+	write(in.Process)
+	write(in.Publisher)
+	// Three states, three distinct hashes. "Nobody checked" must not fingerprint
+	// the same as "checked, and unsigned": the evaluator treats them differently,
+	// so a shared key would serve a decision made under one as the answer for
+	// the other.
+	switch {
+	case in.Signed == nil:
+		write("signature:unknown")
+	case *in.Signed:
+		write("signature:" + strconv.FormatBool(true))
+	default:
+		write("signature:" + strconv.FormatBool(false))
+	}
+
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// fingerprintedFields and contentDerivedFields name every field of Input, split
+// by whether CacheFingerprint covers it. They exist for the test that checks the
+// split is exhaustive; nothing else reads them.
+var (
+	fingerprintedFields = []string{
+		"Channel",
+		"User", "Groups", "Department",
+		"DeviceID", "DeviceTags", "OS",
+		"Destination",
+		"Process", "Publisher", "Signed",
+	}
+	contentDerivedFields = []string{
+		"Label", "LabelRank", "Counts", "Confidence", "Datasets",
+		// At is not content-derived; it is excluded for the reason given above.
+		"At",
+	}
+)

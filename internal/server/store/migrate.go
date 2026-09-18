@@ -20,6 +20,18 @@ var migrationFS embed.FS
 // Each migration runs in its own transaction, so a failure leaves the database
 // at a known version rather than half-applied.
 func Migrate(ctx context.Context, conn *pgx.Conn) error {
+	return migrateThrough(ctx, conn, "")
+}
+
+// migrateThrough applies migrations up to and including `last`, or all of them
+// when last is empty.
+//
+// The stop point exists for the upgrade test, which has to build a database at
+// an older schema, put rows in it, and only then apply the rest -- because a
+// migration that fails on existing data passes every test that starts from an
+// empty database. Unexported: staging an upgrade halfway is not an operation the
+// product offers, and an exported knob for it would imply otherwise.
+func migrateThrough(ctx context.Context, conn *pgx.Conn, last string) error {
 	if err := requireRoles(ctx, conn); err != nil {
 		return err
 	}
@@ -69,6 +81,12 @@ func Migrate(ctx context.Context, conn *pgx.Conn) error {
 		if err := tx.Commit(ctx); err != nil {
 			return fmt.Errorf("store: commit %s: %w", name, err)
 		}
+		if last != "" && name == last {
+			return nil
+		}
+	}
+	if last != "" && !applied[last] {
+		return fmt.Errorf("store: no migration named %q", last)
 	}
 	return nil
 }

@@ -278,7 +278,7 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sealed, err := oidc.SealSecret(s.sealer, req.ClientSecret)
+	sealed, err := oidc.SealSecret(r.Context(), s.sealer, req.ClientSecret)
 	if err != nil {
 		s.fail(w, r, err)
 		return

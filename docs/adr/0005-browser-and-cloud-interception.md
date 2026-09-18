@@ -1,6 +1,6 @@
 # ADR-0005: Browser extension for web/cloud channels, not TLS interception
 
-**Status:** accepted · **Date:** 2026-09-09
+**Status:** accepted · **Date:** 2026-09-09 · **Implemented:** 2026-09-11
 
 ## Context
 
@@ -52,3 +52,57 @@ user, which file, which process), and useless for remote workers off the corpora
 - If a large deal genuinely requires native-app inspection, the answer is a WFP-based
   network callout with metadata-only visibility (destination, volume, process) — not TLS
   decryption. Revisit this ADR if that becomes a repeated blocker.
+
+## Implementation status
+
+Built 2026-09-11. `internal/agent/browser` (protocol, decision path, platform listeners),
+`cmd/dlp-browser-host` (the relay), `web/extension` (MV3).
+
+| Consequence above | Where it landed |
+| --- | --- |
+| Extension sees pickers and pastes with page context | `content.js`; `Request.PageURL` / `TargetURL` |
+| A disabled extension is detectable | `KindHello` → `Health.ExtensionOK` → `devices.health_extension_ok` → the console's **Web channel** column |
+| Native-app uploads are covered only by the file collector | Unchanged; still true, still stated |
+| Design for MV3, not a ported MV2 design | No blocking `webRequest`; interception is `change`, `paste`, and the form's own submission |
+
+Three things this ADR did not anticipate, decided during the build:
+
+- **The relay process is not optional.** The browser spawns its native-messaging host as
+  the logged-in user, and the decision needs the policy bundle, the exact-match indexes,
+  and the spool key — all of which live in the service's directory precisely so that an
+  ordinary user cannot read them. So the host decides nothing and forwards everything.
+
+- **The agent's endpoint for it is reachable by that user, and cannot not be.** No secret
+  helps: whatever the host holds, the user can read. The mitigation is to make the
+  endpoint worth nothing to hold. The protocol is strictly additive — no message
+  suppresses an event, lowers a verdict, retrieves policy, or reads anything back about
+  the tenant — the caller cannot assert a user, and its self-reported browser name is
+  allowlisted rather than passed through, because that string reaches `ApplicationSel`
+  and a free-text value there would satisfy an exception scoped to a trusted application.
+
+- **The destination is the upload target, not the tab.** An upload widget on a corporate
+  page that posts to a third-party bucket is the case that matters, and reasoning about
+  the tab's origin would get it exactly backwards.
+
+**The extension has not been run in a browser.** The Go side is tested; the MV3
+interception points are written and reviewed, not executed — the same standing caveat the
+Windows collectors carry in docs/AGENT.md.
+
+_Amended 2026-09-13:_ `content.js` is now executed against a real DOM by
+`make extension-test`, which narrows this caveat but does not retire it. What remains
+unverified is Chrome itself — the manifest, the service worker, native messaging, and
+whether the browser accepts the `input.files` assignment. Running the interception logic
+for the first time found a defect the review had passed: a throw while inspecting a
+selection discarded the user's attachment silently.
+
+## Addendum, 2026-09-12: the browser is where the user is
+
+Warn and justify were built on this channel first, and not by accident. They are the two
+verdicts that need somewhere to ask a question, and the extension is the only surface the
+product has that is already in front of the person doing the thing. The Windows shim has
+no dialog yet; the browser has a page.
+
+That ordering has a consequence worth stating: a justify policy is enforceable on web
+uploads and pastes today and nowhere else. On the file and USB channels the same policy
+still resolves as though nobody could be asked. Say so in an RFP rather than letting the
+verdict list imply otherwise.

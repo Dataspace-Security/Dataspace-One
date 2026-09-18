@@ -16,46 +16,96 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/detection/content"
+	"github.com/dataspace-security/dlp/internal/license"
 	"github.com/dataspace-security/dlp/internal/server/agentapi"
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/auth"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/compliance"
+	"github.com/dataspace-security/dlp/internal/server/dataset"
+	"github.com/dataspace-security/dlp/internal/server/deploykey"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
+	"github.com/dataspace-security/dlp/internal/server/kms"
+	"github.com/dataspace-security/dlp/internal/server/licensing"
 	"github.com/dataspace-security/dlp/internal/server/maintenance"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/preflight"
+	"github.com/dataspace-security/dlp/internal/server/retention"
+	"github.com/dataspace-security/dlp/internal/server/rollout"
+	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/simulate"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 
-var version = "0.0.0-dev"
+// Stamped at link time by scripts/build-release.sh. A binary that cannot say
+// which source it came from is not much use in an incident.
+var (
+	version = "0.0.0-dev"
+	commit  = "unknown"
+)
 
 type config struct {
-	role         string
-	tenancy      string
-	addr         string
-	agentAddr    string
-	agentCert    string
-	agentKey     string
-	migrate      bool
+	role      string
+	tenancy   string
+	addr      string
+	agentAddr string
+	// agentURL is the public name endpoints are told to reach. Not derivable
+	// from agentAddr: behind NAT, a load balancer, or split-horizon DNS the
+	// bind address and the reachable address are different strings.
+	agentURL  string
+	agentCert string
+	agentKey  string
+	migrate   bool
+	// verify runs the preflight checks and exits. Separate from -migrate because
+	// the question it answers -- can this process read what is in here -- is the
+	// one an operator has after a restore, before anything reconnects.
+	verify bool
+	// rekey re-seals every secret from DLP_CA_KEK to DLP_CA_KEK_NEXT and exits.
+	// The control plane must be stopped: a running replica holds the old key and
+	// would keep sealing new rows with it.
+	rekey        bool
 	devPrincipal string
 	consoleDir   string
-	baseURL      string
+	// metricsAddr is the Prometheus listener. Empty disables it: it carries no
+	// authentication, so exposing it is a deliberate act.
+	metricsAddr string
+	baseURL     string
+	// healthCheck probes a URL and exits. The image has no shell and no curl, so
+	// a container healthcheck has nothing else to call.
+	healthCheck string
+	// licensePath is the signed entitlement file. Required by the private
+	// edition, ignored by the multi-tenant service where we are the operator.
+	licensePath string
+	// contentPath is the signed detector content pack. Optional everywhere: the
+	// built-in detector set is complete, and a pack adds to it.
+	contentPath string
+	// acceptKEKChange lets a deployment start when DLP_CA_KEK no longer opens
+	// what sealed the database. Everything sealed under the old key stays
+	// unreadable; this only stops the check from blocking a deployment whose key
+	// is genuinely lost. Named to be hard to type by accident.
+	acceptKEKChange bool
 }
 
 func main() {
@@ -64,12 +114,34 @@ func main() {
 	flag.StringVar(&cfg.tenancy, "tenancy", "multi", "multi | single (single = private edition)")
 	flag.StringVar(&cfg.addr, "addr", ":8443", "console API listen address")
 	flag.StringVar(&cfg.agentAddr, "agent-addr", "", "agent mTLS listen address (empty disables the agent listener)")
+	flag.StringVar(&cfg.agentURL, "agent-url", "",
+		"public URL of the agent listener, shown in the console's install command")
 	flag.StringVar(&cfg.agentCert, "agent-cert", "", "PEM certificate for the agent listener")
 	flag.StringVar(&cfg.agentKey, "agent-key", "", "PEM private key for the agent listener")
 	flag.BoolVar(&cfg.migrate, "migrate", false, "apply migrations and exit")
+	flag.BoolVar(&cfg.verify, "verify", false,
+		"check that this database is usable by this process and exit; run it after a restore")
+	flag.BoolVar(&cfg.rekey, "rekey", false,
+		"re-seal every secret from the current key to the next one and exit; "+
+			"set DLP_CA_KEK_NEXT or DLP_KMS_NEXT_*, and stop the control plane first")
 	flag.StringVar(&cfg.consoleDir, "console-dir", "", "serve the built console from this directory")
+	flag.StringVar(&cfg.metricsAddr, "metrics-addr", "",
+		"Prometheus listen address, e.g. 127.0.0.1:9090 (empty disables it; there is no auth on this port)")
+	flag.StringVar(&cfg.healthCheck, "health-check", "",
+		"GET this URL, print the status, and exit non-zero unless it answers 200; "+
+			"for a container healthcheck in an image with no shell")
+	flag.StringVar(&cfg.licensePath, "license", "",
+		"path to the signed licence file; required with -tenancy single "+
+			"(or set DLP_LICENSE_FILE)")
+	flag.StringVar(&cfg.contentPath, "content", "",
+		"path to a signed detector content pack; adds to the built-in detectors "+
+			"(or set DLP_CONTENT_FILE)")
 	flag.StringVar(&cfg.baseURL, "base-url", "",
 		"this deployment's public origin, e.g. https://dlp.example.com — required for single sign-on")
+	flag.BoolVar(&cfg.acceptKEKChange, "accept-kek-change", false,
+		"start even though the configured key does not match what sealed this database; "+
+			"everything sealed under the previous key becomes permanently unreadable. "+
+			"Refused when the key manager simply did not answer: that is an outage, not a lost key")
 	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
 		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
 	flag.Parse()
@@ -86,12 +158,25 @@ func run(cfg config, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if cfg.healthCheck != "" {
+		return runHealthCheck(ctx, cfg.healthCheck)
+	}
 	if cfg.migrate {
 		return runMigrations(ctx, log)
+	}
+	if cfg.verify {
+		return runPreflight(ctx)
+	}
+	if cfg.rekey {
+		return runRekey(ctx, log)
 	}
 	if cfg.role != "api" {
 		return fmt.Errorf("role %q is not implemented yet; see docs/ROADMAP.md milestone M1", cfg.role)
 	}
+
+	reg := metrics.New()
+	reg.Gauge(metrics.BuildInfo, "Always 1; the labels carry the build.",
+		map[string]string{"version": version, "commit": commit}, 1)
 
 	db, err := store.Open(ctx, store.Config{
 		AppURL:    os.Getenv("DLP_DATABASE_URL"),
@@ -100,30 +185,99 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("open database (set DLP_DATABASE_URL): %w", err)
 	}
-	defer db.Close()
+	// Cancel before closing the pool, never after.
+	//
+	// The deferred stop() above is registered first and so runs last, which left
+	// every background worker running against a pool that had just gone away.
+	// They report that as an error, so a clean shutdown -- or any failure further
+	// down this function -- printed "closed pool" from three goroutines as though
+	// something had broken. Cancelling first means they see a cancelled context,
+	// which they already know to keep quiet about.
+	defer func() {
+		stop()
+		db.Close()
+	}()
+	go pollPoolStats(ctx, db, reg)
 
-	enrollSvc, bundleSvc, err := buildEnrollment(db, log)
+	// One sealer for the whole process, built here and passed down.
+	//
+	// It used to be constructed at each of five call sites, which was harmless
+	// while it was a key in memory and is not once it can be a client with a
+	// connection pool pointed at the customer's key manager: five of those means
+	// five pools, five health checks, and five different objects to reason about
+	// when one of them starts failing.
+	sealer, err := buildSealer(reg)
 	if err != nil {
 		return err
 	}
+
+	// Can the key be reached at all, before asking whether it is the right one.
+	// A key manager that does not answer must never be diagnosed as a key that
+	// does not match; see internal/server/deploykey.
+	if err := checkKeyManager(ctx, sealer, log); err != nil {
+		return err
+	}
+
+	// Before anything reads or writes a sealed value, and before any background
+	// worker starts. Coming up with the wrong key and then discovering it at the
+	// first bundle publish is the failure this replaces; every minute spent
+	// running on the wrong key seals more data nothing can read later.
+	if err := checkDeploymentKey(ctx, db, sealer, cfg, log); err != nil {
+		return err
+	}
+
+	// The installation's own identity, and the licence that names it. Before the
+	// enrollment service, because the seat check hangs off it.
+	deployment, err := db.EstablishDeployment(ctx, time.Now())
+	if err != nil {
+		return err
+	}
+	log.Info("deployment", "id", deployment.ID, "installed_at", deployment.InstalledAt)
+
+	licenseSvc, err := loadLicense(ctx, db, cfg, deployment, log)
+	if err != nil {
+		return err
+	}
+
+	enrollSvc, bundleSvc, err := buildEnrollment(db, sealer, log, reg)
+	if err != nil {
+		return err
+	}
+	contentPack, contentInfo, err := loadContent(cfg, reg, log)
+	if err != nil {
+		return err
+	}
+	if bundleSvc != nil && contentPack != "" {
+		bundleSvc.WithContent(contentPack)
+	}
+	if enrollSvc != nil {
+		// Typed nil is fine and deliberate: every method on *licensing.Service is
+		// nil-safe, and an unlicensed deployment enrolls without limit.
+		enrollSvc.SetSeatChecker(licenseSvc)
+	}
+	go licenseSvc.Run(ctx, log, reg)
 
 	verifier, err := buildVerifier(ctx, db, cfg.devPrincipal, log)
 	if err != nil {
 		return err
 	}
 
-	// Background workers. Both are safe to run on every replica: the bundle
-	// poller only fans out to its own waiters, and the quarantine sweep is a
-	// single idempotent UPDATE.
+	// Background workers. All three are safe to run on every replica: the bundle
+	// poller only fans out to its own waiters, the quarantine sweep is a single
+	// idempotent UPDATE, and the fleet gauges only read. Every replica
+	// publishing the same deployment-wide numbers is correct rather than
+	// duplicated -- each scrape target reports what it sees, and they agree.
 	if bundleSvc != nil {
 		go bundleSvc.Run(ctx, log)
 	}
-	go maintenance.RunQuarantineSweep(ctx, db, log)
+	go maintenance.RunQuarantineSweep(ctx, db, log, reg)
+	go maintenance.RunFleetGauges(ctx, db, log, reg)
 
-	sealer, err := buildSealer()
-	if err != nil {
-		return err
-	}
+	// The promoter walks rollouts through the rings. Also safe on every
+	// replica: AdvanceRollout takes a row lock, so two promoters cannot skip a
+	// ring between them.
+	rolloutSvc := rollout.New(db, time.Now)
+	go rolloutSvc.Run(ctx, log)
 
 	var oidcSvc *oidc.Service
 	switch {
@@ -138,14 +292,71 @@ func run(cfg config, log *slog.Logger) error {
 
 	simulateSvc := simulate.New(db, time.Now)
 
+	// The Compliance Center answers "are we meeting this control" from the
+	// system's own data, so it needs nothing but the store.
+	complianceSvc := compliance.New(
+		compliance.NewRegistry(compliance.StoreProbes(db, time.Now, sealer,
+			func() int { return contentInfo.Version })...), log)
+
+	// The daily point-in-time record. Safe on every replica: the unique
+	// constraint on (tenant, date) refuses the second write, so there is no lease
+	// to hold for a job whose only risk is running twice.
+	snapshotter := compliance.NewSnapshotter(db, complianceSvc, time.Now, log, reg)
+	go snapshotter.Run(ctx, log)
+
+	// Retention. Also safe on every replica and also without a lease: deleting a
+	// row a second sweeper already deleted is not an error, and the batches are
+	// taken with `for update skip locked` so two of them do disjoint work rather
+	// than queueing behind each other. See internal/server/retention.
+	go retention.NewSweeper(db, time.Now, log, reg).Run(ctx, log)
+
+	// Exact data matching needs a sealer for the per-dataset salt, so it is only
+	// available where key management is configured.
+	var datasetSvc *dataset.Service
+	if sealer != nil {
+		datasetSvc = dataset.New(db, sealer, time.Now)
+		if bundleSvc != nil {
+			bundleSvc.WithDatasets(datasetSvc)
+		}
+	} else {
+		log.Warn("DLP_CA_KEK is not set; exact data matching is unavailable")
+	}
+
+	// SIEM forwarding. The address policy follows the deployment: in the
+	// multi-tenant service a tenant's destination URL is untrusted input to our
+	// own network, and in the customer-hosted edition the collector is
+	// legitimately on a private one. See internal/server/siem/guard.go.
+	siemReach := siem.ReachFor(cfg.tenancy)
+	siemHost := cfg.baseURL
+	if u, err := url.Parse(cfg.baseURL); err == nil && u.Host != "" {
+		siemHost = u.Hostname()
+	}
+	if siemHost == "" {
+		siemHost, _ = os.Hostname()
+	}
+	// Safe to run on every replica. Draining a destination requires taking its
+	// lease first, so two replicas cannot read from the same cursor and deliver
+	// the same batch twice.
+	go siem.NewForwarder(db, siemHost, siemReach, sealer).Run(ctx, log)
+
 	consoleAPI := api.New(db, api.Options{
 		Auth:            verifier,
 		Enrollment:      enrollSvc,
 		Bundles:         bundleSvc,
 		OIDC:            oidcSvc,
 		Simulate:        simulateSvc,
+		Rollouts:        rolloutSvc,
+		Datasets:        datasetSvc,
 		Sealer:          sealer,
+		Compliance:      complianceSvc,
+		Snapshotter:     snapshotter,
+		Licensing:       licenseSvc,
+		Content:         contentInfo,
+		SIEMReach:       siemReach,
+		SIEMHost:        siemHost,
+		AgentURL:        cfg.agentURL,
 		DevTokenEnabled: cfg.devPrincipal != "",
+		Metrics:         reg,
 		Log:             log,
 	})
 
@@ -175,14 +386,35 @@ func run(cfg config, log *slog.Logger) error {
 		IdleTimeout:       2 * time.Minute,
 	}}
 
-	ingestSvc := ingest.New(db, time.Now)
+	ingestSvc := ingest.New(db, time.Now, reg)
 
-	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, log)
+	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, log, reg)
 	if err != nil {
 		return err
 	}
 	if agentSrv != nil {
 		servers = append(servers, agentSrv)
+	}
+
+	// The metrics port is its own listener, never the console's and never the
+	// agent's.
+	//
+	// The console port is reachable by anyone who can reach the product, and the
+	// agent port is reachable by the fleet. /metrics is an operations surface: it
+	// says how much traffic there is, which routes error, how deep the database
+	// pool is. Bind it where the scraper is and nowhere else -- and because it
+	// has no authentication of its own, leaving it unset is the default.
+	if cfg.metricsAddr != "" {
+		mmux := http.NewServeMux()
+		mmux.Handle("GET /metrics", metrics.Handler(reg))
+		servers = append(servers, &http.Server{
+			Addr:              cfg.metricsAddr,
+			Handler:           mmux,
+			ReadHeaderTimeout: 10 * time.Second,
+			WriteTimeout:      30 * time.Second,
+		})
+		log.Info("serving metrics", "addr", cfg.metricsAddr,
+			"warning", "no authentication; bind this to an internal interface only")
 	}
 
 	errc := make(chan error, len(servers))
@@ -193,7 +425,7 @@ func run(cfg config, log *slog.Logger) error {
 				kind = "agent-mtls"
 			}
 			log.Info("listening", "addr", srv.Addr, "listener", kind,
-				"role", cfg.role, "tenancy", cfg.tenancy, "version", version)
+				"role", cfg.role, "tenancy", cfg.tenancy, "version", version, "commit", commit)
 
 			var err error
 			if srv.TLSConfig != nil {
@@ -229,38 +461,327 @@ func run(cfg config, log *slog.Logger) error {
 	}
 }
 
-// buildEnrollment returns nil when no key encryption key is configured. Without
-// one there is nowhere safe to keep a tenant's CA private key, so the honest
-// outcome is no enrollment rather than a key sealed under a default.
-// buildSealer opens the key encryption key, or returns nil when there is none.
+// buildSealer opens the deployment key, or returns nil when there is none.
 //
 // One key protects every secret the platform holds at rest: tenant CA private
-// keys, bundle signing keys, and IdP client secrets. Without it those features
-// are off rather than sealed under a default, which would be worse than not
-// offering them.
-func buildSealer() (pki.Sealer, error) {
-	encoded := os.Getenv("DLP_CA_KEK")
-	if encoded == "" {
-		return nil, nil
-	}
-	key, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return nil, fmt.Errorf("DLP_CA_KEK must be base64: %w", err)
-	}
-	return pki.NewAESSealer(key)
+// keys, bundle signing keys, EDM dataset salts, SIEM secrets, IdP client
+// secrets. Without it those features are off rather than sealed under a default,
+// which would be worse than not offering them.
+func buildSealer(reg *metrics.Registry) (pki.Sealer, error) {
+	return sealerFrom(currentKey, reg)
 }
 
-func buildEnrollment(db *store.DB, log *slog.Logger) (*enrollment.Service, *bundle.Service, error) {
-	sealer, err := buildSealer()
-	if err != nil {
-		return nil, nil, err
+// keySlot names the environment a sealer is configured from. Two slots exist so
+// that -rekey can hold the current key and the next one at the same time, and
+// each slot can be filled either way -- a locally held key or the customer's own
+// key manager. Rotating between the two directions is the migration path onto
+// customer-managed keys, and off it again.
+type keySlot struct {
+	kek string // a base64 32-byte key held by this process
+	kms string // prefix of the key-manager variables
+}
+
+var (
+	currentKey = keySlot{kek: "DLP_CA_KEK", kms: "DLP_KMS"}
+	nextKey    = keySlot{kek: "DLP_CA_KEK_NEXT", kms: "DLP_KMS_NEXT"}
+)
+
+// sealerFrom builds whichever sealer this slot is configured for, or nil when it
+// is not configured at all.
+// secretFrom reads a secret from a variable, or from the file named by that
+// variable with _FILE appended.
+//
+// The file form is what a container platform actually offers. Docker secrets,
+// Kubernetes secret volumes and a Vault Agent sidecar all present a secret as a
+// file; passing it through the environment instead means it is visible to
+// anything that can read /proc on the host, and `docker inspect` prints it to
+// everyone in the docker group -- which in a bank is a team, not a person.
+//
+// Both set is an error rather than a precedence rule, for the same reason two
+// keys are: the question "which value is in force" must have one answer.
+func secretFrom(variable string) (string, error) {
+	inline := os.Getenv(variable)
+	path := os.Getenv(variable + "_FILE")
+	switch {
+	case inline != "" && path != "":
+		return "", fmt.Errorf("both %s and %s_FILE are set; use one", variable, variable)
+	case path != "":
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("read %s_FILE: %w", variable, err)
+		}
+		// Trailed newlines are what every editor and every `echo` adds, and a
+		// key that fails to decode because of one is a bad first hour.
+		return strings.TrimSpace(string(raw)), nil
+	default:
+		return inline, nil
 	}
+}
+
+func sealerFrom(slot keySlot, reg *metrics.Registry) (pki.Sealer, error) {
+	encoded, err := secretFrom(slot.kek)
+	if err != nil {
+		return nil, err
+	}
+	addr := os.Getenv(slot.kms + "_ADDR")
+
+	// Both is a hard error, never a precedence rule. "Which key is this
+	// deployment actually on" has to have exactly one answer, and the failure
+	// mode of picking one silently is a database half-sealed under each -- the
+	// same unrecoverable state the deployment-key check exists to prevent.
+	if encoded != "" && addr != "" {
+		return nil, fmt.Errorf("both %s and %s_ADDR are set; a deployment has one key, "+
+			"not two — use -rekey to move between them", slot.kek, slot.kms)
+	}
+
+	switch {
+	case addr != "":
+		return kmsSealer(slot, reg)
+	case encoded != "":
+		key, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("%s must be base64: %w", slot.kek, err)
+		}
+		return pki.NewAESSealer(key)
+	default:
+		return nil, nil
+	}
+}
+
+func kmsSealer(slot keySlot, reg *metrics.Registry) (pki.Sealer, error) {
+	env := func(suffix string) string { return os.Getenv(slot.kms + suffix) }
+
+	timeout := kms.DefaultTimeout
+	if raw := env("_TIMEOUT"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s_TIMEOUT: %w", slot.kms, err)
+		}
+		timeout = d
+	}
+
+	client, err := kms.NewTransit(kms.Config{
+		Addr:       env("_ADDR"),
+		Mount:      env("_MOUNT"),
+		Key:        env("_KEY"),
+		Token:      env("_TOKEN"),
+		TokenFile:  env("_TOKEN_FILE"),
+		CACertFile: env("_CA_CERT"),
+		Timeout:    timeout,
+		Metrics:    reg,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", slot.kms, err)
+	}
+	return pki.NewEnvelopeSealer(client)
+}
+
+// checkKeyManager proves the key manager answers before anything depends on it.
+//
+// Separate from the deployment-key check that follows, and before it, because
+// the two answer different questions and an operator who has just configured a
+// key manager wants them answered in that order: can I reach it at all, and then
+// is it holding the key this database was sealed under. Without this, a bad
+// token reads as a key mismatch, which is the one conclusion that leads somewhere
+// destructive.
+func checkKeyManager(ctx context.Context, sealer pki.Sealer, log *slog.Logger) error {
+	env, ok := sealer.(*pki.EnvelopeSealer)
+	if !ok {
+		return nil // a locally held key has nothing to reach
+	}
+	checker, ok := env.Wrapper().(interface{ Check(context.Context) error })
+	if !ok {
+		return nil
+	}
+	if err := checker.Check(ctx); err != nil {
+		return fmt.Errorf("key manager %s: %w", env.KeyName(), err)
+	}
+	log.Info("key manager reachable", "key", env.KeyName())
+	return nil
+}
+
+// checkDeploymentKey refuses to start under a key that cannot open what sealed
+// this database. See internal/server/deploykey for why that is the safe
+// direction.
+func checkDeploymentKey(ctx context.Context, db *store.DB, sealer pki.Sealer, cfg config, log *slog.Logger) error {
+	if sealer == nil {
+		// No KEK is a supported configuration: the features needing one are off
+		// rather than sealed under a default. Nothing to check.
+		return nil
+	}
+
+	outcome, err := deploykey.Verify(ctx, db, sealer, deploykey.Options{
+		AcceptLoss: cfg.acceptKEKChange,
+	})
+	if err != nil {
+		return err
+	}
+
+	fp := keyIdentity(sealer)
+	switch outcome {
+	case deploykey.Established:
+		log.Info("key encryption key recorded for this database", "kek_fingerprint", fp)
+	case deploykey.Replaced:
+		// Loud, and at error level rather than warn. Somebody has just declared
+		// every previously sealed secret unrecoverable, and that should not scroll
+		// past in a deployment log looking routine.
+		log.Error("KEY ENCRYPTION KEY REPLACED: everything sealed under the previous "+
+			"key is permanently unreadable. Tenant CAs must be re-minted, datasets "+
+			"re-uploaded, and SIEM secrets re-entered.", "kek_fingerprint", fp)
+	default:
+		log.Info("key encryption key verified", "kek_fingerprint", fp)
+	}
+	return nil
+}
+
+// keyIdentity names the key in a log line, whichever kind it is.
+//
+// A locally held key is named by its truncated fingerprint; a managed key has no
+// fingerprint at all, and logging "unknown" there is worse than useless -- the
+// operator reading that line wants to know *which* managed key this process is
+// pointed at, which is exactly what the mount and key name say.
+func keyIdentity(sealer pki.Sealer) string {
+	if env, ok := sealer.(*pki.EnvelopeSealer); ok {
+		return env.KeyName()
+	}
+	return deploykey.Fingerprint(fingerprintOf(sealer))
+}
+
+func fingerprintOf(sealer pki.Sealer) []byte {
+	if f, ok := sealer.(pki.Fingerprinter); ok {
+		return f.Fingerprint()
+	}
+	return nil
+}
+
+// buildEnrollment returns nil services when no key encryption key is configured.
+// Without one there is nowhere safe to keep a tenant's CA private key, so the
+// honest outcome is no enrollment rather than a key sealed under a default.
+// loadLicense reads the entitlement, or decides the deployment does not need
+// one.
+//
+// Required by the private edition and not by the multi-tenant service, because
+// the two are licensed by entirely different means: the customer-hosted
+// installation is the thing being sold as a unit, and in the service we are the
+// operator and entitlement is the billing system's problem. Requiring one
+// everywhere would mean every development build and every test fixture needed a
+// signed file; requiring one nowhere would mean the feature is decoration.
+//
+// A licence that is present but unreadable is fatal in either mode. "Looks like
+// a configuration problem, carry on" is how an installation runs unlicensed for
+// a year, and this failure happens at start, in front of the operator who just
+// installed the file.
+//
+// A licence that is readable and *expired* is not fatal, ever. See
+// internal/server/licensing: a lapsed invoice must not stop a deployment from
+// protecting data.
+func loadLicense(ctx context.Context, db *store.DB, cfg config,
+	deployment store.Deployment, log *slog.Logger) (*licensing.Service, error) {
+
+	path := cmp.Or(cfg.licensePath, os.Getenv("DLP_LICENSE_FILE"))
+	if path == "" {
+		if cfg.tenancy == "single" {
+			return nil, fmt.Errorf(
+				"-tenancy single requires -license; ask for a licence quoting deployment id %s",
+				deployment.ID)
+		}
+		log.Info("no licence installed; seat and expiry limits are not enforced",
+			"deployment", deployment.ID)
+		return nil, nil
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read licence: %w", err)
+	}
+	key, source, err := license.VendorKey()
+	if err != nil {
+		return nil, fmt.Errorf("verify licence: %w (a development build carries no "+
+			"vendor key; set %s to verify one)", err, license.VendorKeyEnv)
+	}
+
+	svc, err := licensing.Load(db, licensing.Options{
+		Token:      string(raw),
+		PublicKey:  key,
+		Deployment: deployment,
+		Now:        time.Now,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("licence %s: %w", path, err)
+	}
+
+	st, err := svc.State(ctx)
+	if err != nil {
+		return nil, err
+	}
+	log.Info("licence",
+		"id", st.ID, "customer", st.Customer, "edition", st.Edition,
+		"status", st.Status, "seats", fmt.Sprintf("%d/%d", st.SeatsUsed, st.SeatsMax),
+		"expires_at", st.ExpiresAt.Format(time.RFC3339),
+		"bound", st.Bound, "key", license.KeyFingerprint(key), "key_source", source)
+
+	// Diagnostic only; nothing reads it back. It is here so a support engineer
+	// with a database dump and no filesystem can still say which licence was
+	// installed.
+	if err := db.RecordLicense(ctx, st.ID, time.Now()); err != nil {
+		log.Warn("licence: could not record which licence is installed", "err", err)
+	}
+	return svc, nil
+}
+
+// loadContent reads the detector content pack, or decides there is none.
+//
+// Optional everywhere, unlike the licence, and the difference is what the two
+// are. A missing licence in the private edition means an entitlement nobody can
+// check; a missing content pack means the built-in detector set, which is a
+// complete and working detector set that every deployment ran before packs
+// existed.
+//
+// A pack that is present and unreadable is fatal, for the same reason a licence
+// is: an operator who has just copied a content file in should find out now,
+// not from a detection rate that quietly never improved.
+func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token string, info api.ContentInfo, err error) {
+	path := cmp.Or(cfg.contentPath, os.Getenv("DLP_CONTENT_FILE"))
+	if path == "" {
+		return "", api.ContentInfo{}, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", api.ContentInfo{}, fmt.Errorf("read content pack: %w", err)
+	}
+	key, source, err := license.VendorKey()
+	if err != nil {
+		return "", api.ContentInfo{}, fmt.Errorf("verify content pack: %w (a development build carries no "+
+			"vendor key; set %s to verify one)", err, license.VendorKeyEnv)
+	}
+	pack, err := content.Parse(key, string(raw))
+	if err != nil {
+		return "", api.ContentInfo{}, fmt.Errorf("content pack %s: %w", path, err)
+	}
+	// Built here and thrown away: the point is to fail at startup rather than in
+	// a scan if the pack is signed but cannot produce a detector set.
+	set, err := pack.Registry()
+	if err != nil {
+		return "", api.ContentInfo{}, fmt.Errorf("content pack %s: %w", path, err)
+	}
+
+	log.Info("detector content pack loaded",
+		"version", pack.Version, "released", pack.Released.Format("2006-01-02"),
+		"detectors", len(set.IDs()), "notes", pack.Notes, "key_source", source)
+	reg.Gauge(metrics.ContentVersion,
+		"Detector content pack version in use; 0 is the built-in set.", nil, float64(pack.Version))
+	return strings.TrimSpace(string(raw)),
+		api.ContentInfo{Version: pack.Version, Released: pack.Released, Notes: pack.Notes}, nil
+}
+
+func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
+	reg *metrics.Registry) (*enrollment.Service, *bundle.Service, error) {
 	if sealer == nil {
 		log.Warn("DLP_CA_KEK is not set; agent enrollment and policy distribution are disabled")
 		return nil, nil, nil
 	}
 
-	enrollSvc := enrollment.New(db, sealer, time.Now)
+	enrollSvc := enrollment.New(db, sealer, time.Now, reg)
 	bundleSvc := bundle.New(db, sealer, time.Now)
 	// So an enrolling agent receives the key it will pin for bundle
 	// verification, over the connection the enrollment token authenticated.
@@ -270,7 +791,8 @@ func buildEnrollment(db *store.DB, log *slog.Logger) (*enrollment.Service, *bund
 }
 
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
-	bundles *bundle.Service, events *ingest.Service, log *slog.Logger) (*http.Server, error) {
+	bundles *bundle.Service, events *ingest.Service, log *slog.Logger,
+	reg *metrics.Registry) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -286,7 +808,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 		return nil, fmt.Errorf("load agent listener certificate: %w", err)
 	}
 
-	handler := agentapi.New(svc, bundles, events, db, log)
+	handler := agentapi.New(svc, bundles, events, db, log, reg)
 	return &http.Server{
 		Addr:              cfg.agentAddr,
 		Handler:           handler,
@@ -340,5 +862,159 @@ func runMigrations(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	log.Info("migrations applied")
+	return nil
+}
+
+// runPreflight checks a database and exits, without starting anything.
+//
+// The command an operator runs after a restore, before the fleet reconnects.
+// Output goes to stdout as plain lines rather than to the JSON log, because the
+// audience is a person reading a terminal during a maintenance window, not a log
+// aggregator.
+func runPreflight(ctx context.Context) error {
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("open database (set DLP_DATABASE_URL and DLP_SYSTEM_DATABASE_URL): %w", err)
+	}
+	defer db.Close()
+
+	sealer, err := buildSealer(nil)
+	if err != nil {
+		return err
+	}
+
+	report := preflight.Run(ctx, db, sealer)
+	fmt.Print(report.String())
+	if !report.OK() {
+		// A non-zero exit, so a runbook step or a CI job fails rather than
+		// printing a wall of text somebody skims.
+		return errors.New("preflight checks failed")
+	}
+	return nil
+}
+
+// runRekey rotates the deployment key and exits.
+//
+// Both keys come from the environment rather than from flags, so that neither
+// ends up in a shell history or a process listing.
+func runRekey(ctx context.Context, log *slog.Logger) error {
+	current, err := buildSealer(nil)
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		return errors.New("-rekey needs DLP_CA_KEK, the key this database is currently sealed under")
+	}
+	next, err := sealerFrom(nextKey, nil)
+	if err != nil {
+		return err
+	}
+	if next == nil {
+		return errors.New("-rekey needs DLP_CA_KEK_NEXT, the key to move to " +
+			`(generate one with: openssl rand -base64 32)`)
+	}
+
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("open database (set DLP_DATABASE_URL and DLP_SYSTEM_DATABASE_URL): %w", err)
+	}
+	defer db.Close()
+
+	fmt.Printf("rotating the deployment key: %s -> %s\n",
+		keyIdentity(current), keyIdentity(next))
+	fmt.Println("the control plane must be stopped; a running replica still holds the old key")
+
+	result, err := deploykey.Rekey(ctx, db, current, next, log)
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("re-sealed %d secret(s) across %d tenant(s)\n", result.Resealed, len(result.Tenants))
+	if result.SkippedRetired > 0 {
+		fmt.Printf("left %d retired key(s) alone: they no longer open and nothing loads them\n",
+			result.SkippedRetired)
+	}
+	fmt.Println("\nnow set DLP_CA_KEK to the new key, start the control plane, and confirm with -verify.")
+	fmt.Println("keep the old key until you have: it is the only way back if the rotation is reverted.")
+	return nil
+}
+
+// pollPoolStats exports database pool depth.
+//
+// Polled rather than hooked, because pgxpool reports a snapshot and there is no
+// callback to attach to. Fifteen seconds is well inside a Prometheus scrape
+// interval, so the scraper never sees a stale number, and the cost is one
+// struct read.
+//
+// Pool exhaustion is the failure mode that looks like everything being slow at
+// once, and it is invisible from the outside until requests start timing out.
+func pollPoolStats(ctx context.Context, db *store.DB, reg *metrics.Registry) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+
+	report := func() {
+		s := db.AppPool().Stat()
+		const help = "Connections in the request-path pool, by state."
+		reg.Gauge(metrics.DBPool, help, map[string]string{"state": "acquired"}, float64(s.AcquiredConns()))
+		reg.Gauge(metrics.DBPool, help, map[string]string{"state": "idle"}, float64(s.IdleConns()))
+		reg.Gauge(metrics.DBPool, help, map[string]string{"state": "total"}, float64(s.TotalConns()))
+		reg.Gauge(metrics.DBPool, help, map[string]string{"state": "max"}, float64(s.MaxConns()))
+		// Not a gauge of a moment: this is the count of callers that had to wait
+		// for a connection since start. A rising rate is the early warning that
+		// the pool is too small, well before anything times out.
+		reg.Gauge("dlp_db_pool_acquire_waits_total",
+			"Acquires that had to wait for a free connection, since start.",
+			nil, float64(s.EmptyAcquireCount()))
+	}
+
+	report()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			report()
+		}
+	}
+}
+
+// runHealthCheck probes a URL and exits.
+//
+// It exists because the image is built FROM scratch: there is no shell, no curl
+// and no wget, so a compose or Kubernetes healthcheck has nothing to invoke
+// except this binary. Shipping a shell purely to run a healthcheck would put a
+// package manager and its CVE feed into an image whose entire job is to exec one
+// static file.
+//
+// Deliberately minimal. It does not reuse the server's HTTP stack, it does not
+// read the database, and it does not consult any configuration -- a probe that
+// can fail for reasons of its own is a probe that restarts healthy containers.
+func runHealthCheck(ctx context.Context, url string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		return fmt.Errorf("health check %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	// Drained so the connection can be reused and, more to the point, so a
+	// server writing a long body does not see a client that hung up.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("health check %s: %d", url, resp.StatusCode)
+	}
+	fmt.Printf("ok %s\n", url)
 	return nil
 }

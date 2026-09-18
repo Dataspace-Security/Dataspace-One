@@ -111,6 +111,50 @@ func LuhnValid(digits string) bool {
 	return sum%10 == 0
 }
 
+// CardNumberValid applies Luhn and then the issuer rules: a payment card's
+// length is determined by its issuer identification number, and most things that
+// pass Luhn are not cards.
+//
+// Luhn alone is a weak filter — one in ten random digit strings satisfies it —
+// and the things that pass are not random. IMEIs are fifteen digits and
+// Luhn-valid by design, every handset inventory is full of them, and without
+// this the card detector reported every one.
+func CardNumberValid(digits string) bool {
+	if !LuhnValid(digits) {
+		return false
+	}
+	if len(digits) < 2 {
+		return false
+	}
+	iin2 := int(digits[0]-'0')*10 + int(digits[1]-'0')
+
+	switch len(digits) {
+	case 13:
+		return digits[0] == '4' // early Visa
+	case 14:
+		return iin2 == 36 || iin2 == 38 || iin2 == 39 // Diners Club
+	case 15:
+		return iin2 == 34 || iin2 == 37 // American Express
+	case 16:
+		switch {
+		case digits[0] == '4': // Visa
+			return true
+		case iin2 >= 51 && iin2 <= 55: // Mastercard
+			return true
+		case iin2 == 35: // JCB
+			return true
+		case digits[0] == '6': // Discover, RuPay, UnionPay, Maestro
+			return true
+		case iin2 >= 22 && iin2 <= 27:
+			// Mastercard's 2-series is 222100-272099, so the four-digit prefix
+			// decides. Anything else in the 2x range is not a card.
+			iin4 := iin2*100 + int(digits[2]-'0')*10 + int(digits[3]-'0')
+			return iin4 >= 2221 && iin4 <= 2720
+		}
+	}
+	return false
+}
+
 // --- GSTIN ----------------------------------------------------------------
 
 const gstinAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"

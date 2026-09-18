@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -134,13 +135,31 @@ func TestPolicyReturns204WhenNothingHasEverBeenPublished(t *testing.T) {
 	}
 }
 
+// pinRing puts an enrolled device in a known ring, so a test can say which side
+// of a staged rollout it is on instead of depending on where its id hashes.
+func (f *fixture) pinRing(t *testing.T, deviceID string, ring int16) {
+	t.Helper()
+	id, err := uuid.Parse(deviceID)
+	if err != nil {
+		t.Fatalf("parse device id: %v", err)
+	}
+	if err := f.env.DB.PinDeviceRing(t.Context(), f.tenant.ID, id, ring); err != nil {
+		t.Fatalf("pin device to ring %d: %v", ring, err)
+	}
+}
+
 // TestLongPollWakesOnPublish is the distribution latency guarantee: a policy
 // change reaches a waiting agent without it re-polling.
+//
+// The device is pinned to the internal ring, because a publish now starts there
+// (ADR-0004 §3). The guarantee this test is about is latency, not reach: for
+// the ring a bundle has reached, it must arrive on the open connection.
 func TestLongPollWakesOnPublish(t *testing.T) {
 	f := newFixture(t)
 	f.server.SetPollTimeout(10 * time.Second)
 
-	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	cert, enrolled := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	f.pinRing(t, enrolled.DeviceID, store.RingInternal)
 	first := f.addPolicyAndPublish(t, "block-usb", nil)
 
 	type result struct {
@@ -187,7 +206,7 @@ func TestAgentsReceiveTheirOwnTenantsBundle(t *testing.T) {
 	tenantB := f.env.NewTenant(t, "beta-nbfc")
 	tokenB, _, err := f.service(t).CreateToken(ctx, store.EnrollmentToken{
 		TenantID: tenantB.ID, MaxUses: 1, ExpiresAt: time.Now().Add(time.Hour),
-	})
+	}, "tests@example.invalid")
 	if err != nil {
 		t.Fatalf("create token for tenant B: %v", err)
 	}
@@ -225,5 +244,195 @@ func TestAgentsReceiveTheirOwnTenantsBundle(t *testing.T) {
 
 	if string(enrolledA.SigningPublicKey) == string(enrolledB.SigningPublicKey) {
 		t.Error("two tenants share a bundle signing key")
+	}
+}
+
+// --- Staged delivery, at the protocol boundary ----------------------------
+
+// TestAWiderRingDoesNotReceiveAFreshBundle is ADR-0004 §3 seen from where it
+// matters: the endpoint. Publishing must not put a new bundle in front of the
+// whole fleet, and the place that has to be true is the wire, not the store.
+func TestAWiderRingDoesNotReceiveAFreshBundle(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetPollTimeout(200 * time.Millisecond)
+
+	cert, enrolled := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	f.pinRing(t, enrolled.DeviceID, store.RingInternal)
+
+	// The device takes the first bundle while it is in the pilot ring, so it is
+	// no longer a device holding nothing.
+	first := f.addPolicyAndPublish(t, "block-usb", nil)
+	if resp, _ := f.getPolicy(t, cert, 0); resp.StatusCode != http.StatusOK {
+		t.Fatalf("pilot device did not get the first bundle: status %d", resp.StatusCode)
+	}
+
+	// Now move it out to the general ring and publish again.
+	f.pinRing(t, enrolled.DeviceID, store.RingGeneral)
+	second := f.addPolicyAndPublish(t, "block-email", nil)
+
+	resp, _ := f.getPolicy(t, cert, first.Version)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204 — a general-ring device received a bundle still in the pilot ring",
+			resp.StatusCode)
+	}
+
+	// Walk the rollout out to the general ring; now it may have it.
+	rl, err := f.env.DB.ActiveRollout(t.Context(), f.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout: %v", err)
+	}
+	for ring := int16(store.RingCanary); ring <= store.MaxRing; ring++ {
+		if _, err := f.env.DB.AdvanceRollout(t.Context(), f.tenant.ID, rl.ID, time.Now()); err != nil {
+			t.Fatalf("advance to ring %d: %v", ring, err)
+		}
+	}
+
+	resp, body := f.getPolicy(t, cert, first.Version)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 once the rollout reached the general ring", resp.StatusCode)
+	}
+	var signed policy.SignedBundle
+	if err := json.Unmarshal(body, &signed); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if signed.Version != second.Version {
+		t.Errorf("version = %d, want %d", signed.Version, second.Version)
+	}
+}
+
+// TestADeviceHoldingNothingIsNotMadeToWait covers the one deliberate exception.
+//
+// Rings protect a fleet from a change. A machine with no policy at all has no
+// position to protect — it is allowing and logging everything — so making it
+// sit out four soaks trades a real gap in coverage against a regression it
+// cannot suffer.
+func TestADeviceHoldingNothingIsNotMadeToWait(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetPollTimeout(200 * time.Millisecond)
+
+	cert, enrolled := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	f.pinRing(t, enrolled.DeviceID, store.RingGeneral)
+	published := f.addPolicyAndPublish(t, "block-usb", nil)
+
+	resp, body := f.getPolicy(t, cert, 0)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 — a device with no policy was left unprotected by staging",
+			resp.StatusCode)
+	}
+	var signed policy.SignedBundle
+	if err := json.Unmarshal(body, &signed); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if signed.Version != published.Version {
+		t.Errorf("version = %d, want %d", signed.Version, published.Version)
+	}
+}
+
+// TestHaltedRolloutStopsDelivering. A halt has to actually stop distribution,
+// or it is a status field rather than a control.
+func TestHaltedRolloutStopsDelivering(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetPollTimeout(200 * time.Millisecond)
+
+	cert, enrolled := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	f.pinRing(t, enrolled.DeviceID, store.RingInternal)
+	f.addPolicyAndPublish(t, "block-usb", nil)
+
+	rl, err := f.env.DB.ActiveRollout(t.Context(), f.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout: %v", err)
+	}
+	if err := f.env.DB.HaltRollout(t.Context(), f.tenant.ID, rl.ID, "agents crashing"); err != nil {
+		t.Fatalf("halt: %v", err)
+	}
+
+	if resp, _ := f.getPolicy(t, cert, 0); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("status = %d, want 204 — a halted bundle was still being handed out", resp.StatusCode)
+	}
+}
+
+// --- The kill switch on the heartbeat -------------------------------------
+
+// TestHeartbeatCarriesTheKillSwitch. It rides on the heartbeat because that is
+// the one exchange still working when policy distribution is what has gone
+// wrong (ADR-0004 §4).
+func TestHeartbeatCarriesTheKillSwitch(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	var hb struct {
+		EnforcementDisabled bool   `json:"enforcement_disabled"`
+		EnforcementReason   string `json:"enforcement_reason"`
+	}
+	resp, body := f.post(t, f.client(cert), "/api/agent/v1/heartbeat",
+		protocol.Heartbeat{BundleVersion: 0})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat status = %d, body %s", resp.StatusCode, body)
+	}
+	if err := json.Unmarshal(body, &hb); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if hb.EnforcementDisabled {
+		t.Fatal("enforcement starts disabled")
+	}
+
+	if err := f.env.DB.SetEnforcement(t.Context(), f.tenant.ID, true, "payroll run", time.Now()); err != nil {
+		t.Fatalf("throw the switch: %v", err)
+	}
+
+	resp, body = f.post(t, f.client(cert), "/api/agent/v1/heartbeat",
+		protocol.Heartbeat{BundleVersion: 0})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat status = %d, body %s", resp.StatusCode, body)
+	}
+	if err := json.Unmarshal(body, &hb); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !hb.EnforcementDisabled {
+		t.Error("the kill switch did not reach the agent")
+	}
+	if hb.EnforcementReason != "payroll run" {
+		t.Errorf("reason = %q, want it carried through so the agent can log why", hb.EnforcementReason)
+	}
+}
+
+// TestHeartbeatRecordsHealth. The promotion gate is only as good as the numbers
+// it reads, and they arrive here.
+func TestHeartbeatRecordsHealth(t *testing.T) {
+	f := newFixture(t)
+	cert, enrolled := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	hb := protocol.Heartbeat{BundleVersion: 7}
+	hb.Health.Crashes = 2
+	hb.Health.VerdictTimeout = 5
+	hb.Health.RSSBytes = 180 << 20
+	hb.Health.CPUPercent = 1.5
+	hb.Health.SpoolDepth = 42
+
+	if resp, body := f.post(t, f.client(cert), "/api/agent/v1/heartbeat", hb); resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat status = %d, body %s", resp.StatusCode, body)
+	}
+
+	id, err := uuid.Parse(enrolled.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.env.DB.PinDeviceRing(t.Context(), f.tenant.ID, id, store.RingInternal); err != nil {
+		t.Fatalf("pin: %v", err)
+	}
+
+	health, err := f.env.DB.HealthForRing(t.Context(), f.tenant.ID, store.RingInternal, 7,
+		time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatalf("ring health: %v", err)
+	}
+	if health.TotalCrashes != 2 || health.CrashedDevices != 1 {
+		t.Errorf("crashes = %d over %d devices, want 2 over 1", health.TotalCrashes, health.CrashedDevices)
+	}
+	if health.VerdictTimeouts != 5 {
+		t.Errorf("verdict timeouts = %d, want 5", health.VerdictTimeouts)
+	}
+	if health.MaxRSSBytes != 180<<20 {
+		t.Errorf("max rss = %d, want %d", health.MaxRSSBytes, 180<<20)
 	}
 }

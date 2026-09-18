@@ -1,0 +1,545 @@
+package verdict_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/agent/collector"
+	"github.com/dataspace-security/dlp/internal/agent/verdict"
+	"github.com/dataspace-security/dlp/internal/policy"
+)
+
+// deciderFunc adapts a function to the Decider interface.
+type deciderFunc func(collector.Observation) (verdict.Result, error)
+
+func (f deciderFunc) Evaluate(obs collector.Observation) (verdict.Result, error) { return f(obs) }
+
+// blockAll is the decider a policy that stops everything would produce.
+func blockAll() deciderFunc {
+	return func(collector.Observation) (verdict.Result, error) {
+		return verdict.Result{Verdict: policy.Block, Applied: true}, nil
+	}
+}
+
+type harness struct {
+	server *verdict.Server
+	conn   net.Conn
+	cancel context.CancelFunc
+}
+
+// start runs a server on a loopback listener and dials it, standing in for the
+// kernel shim. The transport is TCP rather than a named pipe because the pipe is
+// Windows-only and nothing about these guarantees depends on which transport
+// carries the bytes.
+func start(t *testing.T, d verdict.Decider, budget time.Duration) *harness {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := verdict.New(verdict.Options{
+		Decider: d,
+		Budget:  budget,
+		Log:     slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.Serve(ctx, ln)
+	}()
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		conn.Close()
+		cancel()
+		<-done
+	})
+
+	return &harness{server: srv, conn: conn, cancel: cancel}
+}
+
+// ask sends one request and waits for its answer.
+func (h *harness) ask(t *testing.T, req verdict.Request) verdict.Response {
+	t.Helper()
+	if err := verdict.EncodeRequest(h.conn, req); err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	_ = h.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	resp, err := verdict.DecodeResponse(h.conn)
+	if err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return resp
+}
+
+func usbCopy(id uint64) verdict.Request {
+	return verdict.Request{
+		ID: id, PID: 4242, SID: "S-1-5-21-1",
+		Channel: collector.ChannelUSB, Operation: collector.OpCopy,
+		User: "BANK\\priya", Process: "explorer.exe",
+		Path: `C:\Users\priya\customers.csv`, Size: 4096,
+		DestKind: "removable", DestVolume: "E:", DestSerial: "4C530001",
+	}
+}
+
+// --- The one thing that must work ------------------------------------------
+
+func TestBlockingPolicyDenies(t *testing.T) {
+	h := start(t, blockAll(), verdict.Budget)
+
+	resp := h.ask(t, usbCopy(1))
+	if resp.Decision != verdict.DecisionDeny {
+		t.Errorf("decision = %d, want deny", resp.Decision)
+	}
+	if resp.Reason != verdict.ReasonPolicyDeny {
+		t.Errorf("reason = %d, want ReasonPolicyDeny", resp.Reason)
+	}
+	if resp.ID != 1 {
+		t.Errorf("id = %d, want the request's id echoed back", resp.ID)
+	}
+}
+
+// --- Every way this can fail, it fails open --------------------------------
+
+// TestBudgetExceededPermits is the guarantee the whole package exists for.
+//
+// The agent holding a file operation open is the whole machine stalling. When
+// we cannot decide in time we permit, and we do it on our own deadline rather
+// than letting the shim's harder one expire -- so the fail-open is a recorded
+// decision with a reason rather than a number in a driver nobody can see.
+func TestBudgetExceededPermits(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+
+	slow := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+		<-release
+		return verdict.Result{Verdict: policy.Block, Applied: true}, nil
+	})
+	h := start(t, slow, 50*time.Millisecond)
+
+	start := time.Now()
+	resp := h.ask(t, usbCopy(2))
+	elapsed := time.Since(start)
+
+	if resp.Decision != verdict.DecisionAllow {
+		t.Errorf("decision = %d, want allow — a stalled decision must not stop the operation", resp.Decision)
+	}
+	if resp.Reason != verdict.ReasonTimeout {
+		t.Errorf("reason = %d, want ReasonTimeout", resp.Reason)
+	}
+	if elapsed > verdict.ShimDeadline {
+		t.Errorf("answered after %s, past the shim's own %s deadline — the point of "+
+			"our budget is to answer first", elapsed, verdict.ShimDeadline)
+	}
+	if got := h.server.Stats().Timeouts; got != 1 {
+		t.Errorf("timeouts = %d, want 1 — this counter gates staged rollout, so it has to move", got)
+	}
+}
+
+// TestPanickingDeciderPermits. The decision path parses attacker-influenced
+// content; it is where a panic is most likely and least acceptable.
+func TestPanickingDeciderPermits(t *testing.T) {
+	boom := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+		panic("malformed archive header")
+	})
+	h := start(t, boom, verdict.Budget)
+
+	resp := h.ask(t, usbCopy(3))
+	if resp.Decision != verdict.DecisionAllow {
+		t.Errorf("decision = %d, want allow after a panic", resp.Decision)
+	}
+	if resp.Reason != verdict.ReasonUnavailable {
+		t.Errorf("reason = %d, want ReasonUnavailable", resp.Reason)
+	}
+	if got := h.server.Stats().Panics; got != 1 {
+		t.Errorf("panics = %d, want 1", got)
+	}
+
+	// And the server is still serving. A panic that silently killed the
+	// connection would leave the machine unprotected until someone noticed.
+	if resp := h.ask(t, usbCopy(4)); resp.ID != 4 {
+		t.Errorf("server stopped answering after a panic (got id %d)", resp.ID)
+	}
+}
+
+func TestDeciderErrorPermits(t *testing.T) {
+	broken := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+		return verdict.Result{}, errors.New("policy cache is empty")
+	})
+	h := start(t, broken, verdict.Budget)
+
+	resp := h.ask(t, usbCopy(5))
+	if resp.Decision != verdict.DecisionAllow || resp.Reason != verdict.ReasonUnavailable {
+		t.Errorf("decision = %d reason = %d, want allow/unavailable", resp.Decision, resp.Reason)
+	}
+}
+
+// TestOverloadPermitsImmediately. Queueing past the budget converts an
+// overloaded agent into stalled file I/O across the machine, which is a hang
+// reached by a slower road.
+func TestOverloadPermitsImmediately(t *testing.T) {
+	release := make(chan struct{})
+	var inFlight sync.WaitGroup
+
+	blocked := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+		inFlight.Done()
+		<-release
+		return verdict.Result{Verdict: policy.Block, Applied: true}, nil
+	})
+	h := start(t, blocked, 10*time.Second)
+	defer close(release)
+
+	// Fill every worker slot and wait until they are all genuinely occupied,
+	// rather than assuming they are.
+	inFlight.Add(verdict.MaxInFlight)
+	for i := 0; i < verdict.MaxInFlight; i++ {
+		if err := verdict.EncodeRequest(h.conn, usbCopy(uint64(100+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inFlight.Wait()
+
+	// The next one has nowhere to go.
+	resp := h.ask(t, usbCopy(999))
+	if resp.Decision != verdict.DecisionAllow {
+		t.Errorf("decision = %d, want allow when every worker is busy", resp.Decision)
+	}
+	if resp.Reason != verdict.ReasonUnavailable {
+		t.Errorf("reason = %d, want ReasonUnavailable", resp.Reason)
+	}
+	if resp.ID != 999 {
+		t.Errorf("id = %d, want 999 — the overflow answer must be the one we asked about", resp.ID)
+	}
+	if got := h.server.Stats().Overloaded; got != 1 {
+		t.Errorf("overloaded = %d, want 1", got)
+	}
+}
+
+// TestMonitorModeNeverDenies. The verdict is computed and recorded either way;
+// what changes is whether anything applies it (ADR-0002).
+func TestMonitorModeNeverDenies(t *testing.T) {
+	monitor := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+		return verdict.Result{Verdict: policy.Block, Applied: false}, nil
+	})
+	h := start(t, monitor, verdict.Budget)
+
+	resp := h.ask(t, usbCopy(6))
+	if resp.Decision != verdict.DecisionAllow {
+		t.Errorf("decision = %d, want allow in monitor mode", resp.Decision)
+	}
+	if got := h.server.Stats().Denied; got != 0 {
+		t.Errorf("denied = %d, want 0", got)
+	}
+}
+
+// TestKillSwitchIsReportedDistinctly. "We chose not to enforce" and "we could
+// not decide" are different facts to find in an incident timeline.
+func TestKillSwitchIsReportedDistinctly(t *testing.T) {
+	suppressed := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+		return verdict.Result{Verdict: policy.Block, Applied: false, Suppressed: true}, nil
+	})
+	h := start(t, suppressed, verdict.Budget)
+
+	resp := h.ask(t, usbCopy(7))
+	if resp.Decision != verdict.DecisionAllow {
+		t.Errorf("decision = %d, want allow while the kill switch is thrown", resp.Decision)
+	}
+	if resp.Reason != verdict.ReasonSuppressed {
+		t.Errorf("reason = %d, want ReasonSuppressed, not a generic unavailable", resp.Reason)
+	}
+}
+
+// TestOnlyStoppingVerdictsDeny. The shim is told about two outcomes, and which
+// verdicts map to which is policy.Verdict.Blocks rather than a predicate here.
+//
+// Warn and justify permit: both hand the user experience to the service, which
+// shows a message or asks for a reason. Quarantine denies, and this test said
+// the opposite until 2026-09-12 -- on the reasoning that quarantine "permits the
+// copy and acts on the file afterwards".
+//
+// That reading lost an argument with the rest of the system. simulate.isBlocking
+// counts quarantine as blocking, risk.Score scores it as "operation was
+// blocked", and ingest rates it high severity -- so an admin ran the simulator
+// against a quarantine policy, was told how many operations it would stop,
+// switched it on, and it stopped none of them. It is also incoherent on the
+// channel that matters most: there is no afterwards for a file already written
+// to a USB stick somebody is about to unplug, or for an upload already posted.
+func TestOnlyStoppingVerdictsDeny(t *testing.T) {
+	for _, v := range []policy.Verdict{
+		policy.Allow, policy.Log, policy.Warn, policy.Justify,
+	} {
+		d := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+			return verdict.Result{Verdict: v, Applied: true}, nil
+		})
+		h := start(t, d, verdict.Budget)
+
+		if resp := h.ask(t, usbCopy(8)); resp.Decision != verdict.DecisionAllow {
+			t.Errorf("verdict %q produced a kernel deny; it permits and hands the "+
+				"user experience to the service", v)
+		}
+	}
+
+	for _, v := range []policy.Verdict{policy.Block, policy.Quarantine} {
+		d := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+			return verdict.Result{Verdict: v, Applied: true}, nil
+		})
+		h := start(t, d, verdict.Budget)
+
+		if resp := h.ask(t, usbCopy(9)); resp.Decision != verdict.DecisionDeny {
+			t.Errorf("verdict %q did not deny; the console, the simulator and the risk "+
+				"model all report it as stopping the operation", v)
+		}
+	}
+}
+
+// --- Framing ---------------------------------------------------------------
+
+func TestRequestRoundTrips(t *testing.T) {
+	want := usbCopy(42)
+	var buf bytes.Buffer
+	if err := verdict.EncodeRequest(&buf, want); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := verdict.DecodeRequest(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("round trip changed the request:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// TestUnknownFramesAreRejected, and rejected is the operative word: a frame we
+// cannot parse can never become a deny.
+func TestUnknownFramesAreRejected(t *testing.T) {
+	valid := func() []byte {
+		var buf bytes.Buffer
+		if err := verdict.EncodeRequest(&buf, usbCopy(1)); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+
+	t.Run("wrong magic", func(t *testing.T) {
+		frame := valid()
+		binary.LittleEndian.PutUint32(frame[0:4], 0xDEADBEEF)
+		if _, err := verdict.DecodeRequest(bytes.NewReader(frame)); !errors.Is(err, verdict.ErrBadMagic) {
+			t.Errorf("err = %v, want ErrBadMagic", err)
+		}
+	})
+
+	t.Run("future version", func(t *testing.T) {
+		frame := valid()
+		binary.LittleEndian.PutUint16(frame[4:6], verdict.Version+1)
+		if _, err := verdict.DecodeRequest(bytes.NewReader(frame)); !errors.Is(err, verdict.ErrBadVersion) {
+			t.Errorf("err = %v, want ErrBadVersion — a newer driver must fail open, not misparse", err)
+		}
+	})
+
+	t.Run("truncated", func(t *testing.T) {
+		frame := valid()
+		if _, err := verdict.DecodeRequest(bytes.NewReader(frame[:len(frame)-5])); err == nil {
+			t.Error("a truncated frame decoded without error")
+		}
+	})
+}
+
+// TestOversizedStringIsRefusedWithoutAllocating. A frame claiming a four-gigabyte
+// path must cost us nothing: an agent that can be made to allocate arbitrarily by
+// anything that can write to the pipe is a denial of service on the endpoint.
+func TestOversizedStringIsRefusedWithoutAllocating(t *testing.T) {
+	var buf bytes.Buffer
+	buf.Write(binary.LittleEndian.AppendUint32(nil, verdict.Magic))
+	buf.Write(binary.LittleEndian.AppendUint16(nil, verdict.Version))
+	buf.Write(make([]byte, 2))                                   // reserved
+	buf.Write(binary.LittleEndian.AppendUint64(nil, 1))          // id
+	buf.Write(binary.LittleEndian.AppendUint32(nil, 0))          // pid
+	buf.Write(make([]byte, 4))                                   // reserved
+	buf.Write(binary.LittleEndian.AppendUint64(nil, 0))          // size
+	buf.Write(binary.LittleEndian.AppendUint16(nil, 1))          // one string
+	buf.Write(make([]byte, 2))                                   // reserved
+	buf.Write(binary.LittleEndian.AppendUint32(nil, 0xFFFFFFF0)) // claimed length
+	// No payload follows, deliberately: if the decoder allocated first it would
+	// block here or exhaust memory instead of returning.
+
+	if _, err := verdict.DecodeRequest(bytes.NewReader(buf.Bytes())); !errors.Is(err, verdict.ErrFrameTooBig) {
+		t.Errorf("err = %v, want ErrFrameTooBig", err)
+	}
+}
+
+// TestOlderDriverWithFewerFields. The driver and the service update on
+// different days -- a customer reboots between them -- so a short field list is
+// a normal state, not an error.
+func TestOlderDriverWithFewerFields(t *testing.T) {
+	var buf bytes.Buffer
+	buf.Write(binary.LittleEndian.AppendUint32(nil, verdict.Magic))
+	buf.Write(binary.LittleEndian.AppendUint16(nil, verdict.Version))
+	buf.Write(make([]byte, 2))
+	buf.Write(binary.LittleEndian.AppendUint64(nil, 77))
+	buf.Write(binary.LittleEndian.AppendUint32(nil, 900))
+	buf.Write(make([]byte, 4))
+	buf.Write(binary.LittleEndian.AppendUint64(nil, 128))
+	buf.Write(binary.LittleEndian.AppendUint16(nil, 3)) // sid, channel, operation only
+	buf.Write(make([]byte, 2))
+	for _, v := range []string{"S-1-5-21-9", collector.ChannelFile, collector.OpCopy} {
+		buf.Write(binary.LittleEndian.AppendUint32(nil, uint32(len(v))))
+		buf.WriteString(v)
+	}
+
+	got, err := verdict.DecodeRequest(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("an older driver's frame was rejected: %v", err)
+	}
+	if got.Channel != collector.ChannelFile || got.Operation != collector.OpCopy {
+		t.Errorf("fields that were sent did not survive: %+v", got)
+	}
+	if got.Path != "" || got.DestKind != "" {
+		t.Errorf("fields that were not sent came back non-empty: %+v", got)
+	}
+}
+
+// TestMalformedFrameDropsTheConnection rather than guessing at the stream.
+// Once we have lost our place in it, the only safe move is to make the shim
+// reconnect -- and until it does, it permits everything.
+func TestMalformedFrameDropsTheConnection(t *testing.T) {
+	h := start(t, blockAll(), verdict.Budget)
+
+	if _, err := h.conn.Write([]byte("this is not a frame, not even close!!")); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = h.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := verdict.DecodeResponse(h.conn); err == nil {
+		t.Error("the server answered a frame it could not parse")
+	} else if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+		// A reset is fine too; what matters is that the connection went away.
+		t.Logf("connection ended with %v", err)
+	}
+
+	if got := h.server.Stats().Malformed; got != 1 {
+		t.Errorf("malformed = %d, want 1", got)
+	}
+}
+
+// --- Concurrency -----------------------------------------------------------
+
+// countingWriter records how many Writes a response takes.
+type countingWriter struct {
+	writes int
+	bytes  int
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	c.writes++
+	c.bytes += len(p)
+	return len(p), nil
+}
+
+// TestResponseIsASingleWrite is what keeps concurrent decisions from
+// interleaving half-frames on a shared connection.
+//
+// The server deliberately holds no write lock. net.Conn documents that
+// concurrent method calls are safe, and every implementation serialises an
+// individual write internally -- so one Write per response is the whole of the
+// guarantee. Split a response across two Writes and two goroutines can land
+// between them, which desynchronises the shim permanently; on a machine
+// enforcing file I/O that is not recoverable without a reboot.
+func TestResponseIsASingleWrite(t *testing.T) {
+	var w countingWriter
+	if err := verdict.EncodeResponse(&w, verdict.Response{ID: 1, Decision: verdict.DecisionDeny}); err != nil {
+		t.Fatal(err)
+	}
+	if w.writes != 1 {
+		t.Errorf("EncodeResponse made %d writes, want exactly 1 -- concurrent responses "+
+			"share a connection with no lock, so a split frame interleaves", w.writes)
+	}
+	if w.bytes != 16 {
+		t.Errorf("response is %d bytes, want the fixed 16", w.bytes)
+	}
+}
+
+// TestEveryRequestGetsExactlyOneAnswer, including when decisions finish out of
+// the order they arrived.
+func TestEveryRequestGetsExactlyOneAnswer(t *testing.T) {
+	staggered := deciderFunc(func(obs collector.Observation) (verdict.Result, error) {
+		// Vary the work so answers genuinely come back out of order.
+		time.Sleep(time.Duration(len(obs.Object.Path)%7) * time.Millisecond)
+		return verdict.Result{Verdict: policy.Block, Applied: true}, nil
+	})
+	h := start(t, staggered, verdict.Budget)
+
+	const n = 200
+	for i := 0; i < n; i++ {
+		req := usbCopy(uint64(i))
+		req.Path = `C:\` + string(bytes.Repeat([]byte("a"), i%13)) + ".csv"
+		if err := verdict.EncodeRequest(h.conn, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	seen := map[uint64]bool{}
+	_ = h.conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+	for i := 0; i < n; i++ {
+		resp, err := verdict.DecodeResponse(h.conn)
+		if err != nil {
+			t.Fatalf("response %d: %v — the stream is desynchronised", i, err)
+		}
+		if resp.ID >= n {
+			t.Fatalf("response carried id %d, which we never sent", resp.ID)
+		}
+		if seen[resp.ID] {
+			t.Fatalf("id %d answered twice", resp.ID)
+		}
+		seen[resp.ID] = true
+	}
+	if len(seen) != n {
+		t.Errorf("got %d distinct answers, want %d", len(seen), n)
+	}
+}
+
+// TestShimAttachedReportsReality. Monitor-mode agents have no driver at all, and
+// claiming a healthy shim when there is none makes the fleet health signal
+// worthless -- it is a promotion gate.
+func TestShimAttachedReportsReality(t *testing.T) {
+	srv := verdict.New(verdict.Options{Decider: blockAll(), Log: slog.New(slog.DiscardHandler)})
+	if srv.ShimAttached() {
+		t.Error("a server nothing has connected to reports an attached shim")
+	}
+
+	h := start(t, blockAll(), verdict.Budget)
+	h.ask(t, usbCopy(1))
+	if !h.server.ShimAttached() {
+		t.Error("a server with a live connection reports no shim")
+	}
+}
+
+// TestBudgetSitsInsideTheShimDeadline. The gap is the whole design: it is what
+// makes the fail-open ours, recorded and counted, instead of the driver's and
+// invisible.
+func TestBudgetSitsInsideTheShimDeadline(t *testing.T) {
+	if verdict.Budget >= verdict.ShimDeadline {
+		t.Fatalf("Budget %s is not inside ShimDeadline %s", verdict.Budget, verdict.ShimDeadline)
+	}
+	if margin := verdict.ShimDeadline - verdict.Budget; margin < time.Second {
+		t.Errorf("only %s of margin between our budget and the shim's deadline; "+
+			"IPC and scheduling need more room than that", margin)
+	}
+}

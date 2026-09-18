@@ -9,6 +9,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/simulate"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
@@ -31,7 +32,7 @@ func newHarness(t *testing.T) *harness {
 
 	h := &harness{env: env, now: time.Now().UTC()}
 	h.svc = simulate.New(env.DB, func() time.Time { return h.now })
-	h.ingest = ingest.New(env.DB, func() time.Time { return h.now })
+	h.ingest = ingest.New(env.DB, func() time.Time { return h.now }, metrics.New())
 	h.tenant = env.NewTenant(t, "alpha-bank")
 
 	device, err := env.DB.EnrollDevice(t.Context(), store.Device{
@@ -418,4 +419,82 @@ func TestReplayRebuildsDetectorResults(t *testing.T) {
 	if input.Destination.Kind != "removable" {
 		t.Errorf("destination = %q", input.Destination.Kind)
 	}
+}
+
+// --- What the replay tells the evaluator ----------------------------------
+//
+// A simulation is the thing an administrator reads before enabling a rule that
+// blocks people's work. It is only worth reading if it is fed the same inputs
+// the fleet gets.
+
+// The replay used to put destination_detail into both Domain and Serial,
+// because the column is one untyped text field whose meaning depends on the kind
+// beside it. So a rule naming a device serial matched browser uploads to a host
+// of the same name, and a rule naming a domain matched USB copies to a stick
+// whose serial happened to read like one.
+func TestAWebUploadIsNotReplayedAsADeviceSerial(t *testing.T) {
+	h := newHarness(t)
+	h.record(t, 1, func(ev *protocol.Event) {
+		ev.Channel = "browser_upload"
+		ev.Destination = protocol.Destination{Kind: "personal", Domain: "mail.google.com"}
+	})
+
+	in := h.onlyInput(t)
+	if in.Destination.Domain != "mail.google.com" {
+		t.Errorf("domain = %q, want the uploaded host", in.Destination.Domain)
+	}
+	if in.Destination.Serial != "" {
+		t.Errorf("serial = %q: a hostname was replayed as a device serial, so a rule "+
+			"allow-listing one approved stick would match this upload",
+			in.Destination.Serial)
+	}
+}
+
+func TestAUSBCopyIsNotReplayedAsADomain(t *testing.T) {
+	h := newHarness(t)
+	h.record(t, 1, func(ev *protocol.Event) {
+		ev.Destination = protocol.Destination{
+			Kind: "removable", VID: "0781", PID: "5583", Serial: "4C530001120207115172",
+		}
+	})
+
+	in := h.onlyInput(t)
+	if in.Destination.Serial != "4C530001120207115172" {
+		t.Errorf("serial = %q", in.Destination.Serial)
+	}
+	if in.Destination.Domain != "" {
+		t.Errorf("domain = %q: a device serial was replayed as a hostname", in.Destination.Domain)
+	}
+	// And the identity the event now stores reaches the evaluator, or a
+	// simulation of a vendor allow-list reports nothing where the fleet blocks.
+	if in.Destination.USBVID != "0781" || in.Destination.USBPID != "5583" {
+		t.Errorf("vendor/product = %q/%q, want 0781/5583",
+			in.Destination.USBVID, in.Destination.USBPID)
+	}
+}
+
+// The endpoint knows its operating system; a replay has to look it up, and the
+// only record of it is the device row. Without this a simulation of any
+// `device.os` rule reports no matches while the fleet applies it to everything.
+func TestTheReplayKnowsWhichOperatingSystemTheDeviceRuns(t *testing.T) {
+	h := newHarness(t)
+	h.record(t, 1, nil)
+
+	if got := h.onlyInput(t).OS; got != "windows" {
+		t.Fatalf("OS = %q, want the enrolled device's windows", got)
+	}
+}
+
+// onlyInput replays the single recorded event and returns its evaluator input.
+func (h *harness) onlyInput(t *testing.T) policy.Input {
+	t.Helper()
+	events, err := h.env.DB.ReplayEvents(context.Background(), h.tenant.ID,
+		h.now.Add(-store.ReplayWindow), 0)
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("replayed %d events, want 1", len(events))
+	}
+	return events[0].Input
 }

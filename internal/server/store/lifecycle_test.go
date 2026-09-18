@@ -1,0 +1,332 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+)
+
+// Retiring a device. The property that matters is not that a column gets set --
+// it is that the machine cannot get back in, by either of the two routes it has:
+// the certificate it already holds, and a fresh enrollment.
+
+func certRow(t *testing.T, tenant store.Tenant, deviceID uuid.UUID) (revoked bool, reason string) {
+	t.Helper()
+	conn := adminConn(t)
+	var r *time.Time
+	var why *string
+	if err := conn.QueryRow(context.Background(), `
+		select revoked_at, revocation_reason from device_certificates
+		where tenant_id = $1 and device_id = $2`, tenant.ID, deviceID).Scan(&r, &why); err != nil {
+		t.Fatalf("read certificate: %v", err)
+	}
+	if why != nil {
+		reason = *why
+	}
+	return r != nil, reason
+}
+
+// issueTestCert records a certificate for a device, as enrollment would.
+//
+// The fingerprints are made unique per call rather than from the caller's label.
+// tenant_cas.fingerprint and device_certificates.fingerprint are globally
+// unique, so fixed strings collide with rows left by an earlier run against the
+// same database -- which fails as a duplicate key in whichever test happens to
+// run second, and reads like the code under test.
+func issueTestCert(t *testing.T, tenant store.Tenant, deviceID uuid.UUID, serial string) {
+	t.Helper()
+	conn := adminConn(t)
+	caID := store.NewID()
+	unique := caID.String()
+	if _, err := conn.Exec(context.Background(), `
+		insert into tenant_cas (id, tenant_id, common_name, certificate, private_key,
+		                        fingerprint, not_before, not_after)
+		values ($1, $2, $3, 'cert', 'sealed-key', $4,
+		        now() - interval '1 day', now() + interval '365 days')`,
+		caID, tenant.ID, "Dataspace DLP Issuing CA "+unique, []byte("ca-fp-"+unique)); err != nil {
+		t.Fatalf("create CA: %v", err)
+	}
+	if _, err := conn.Exec(context.Background(), `
+		insert into device_certificates (id, tenant_id, device_id, ca_id, serial_number,
+		                                 fingerprint, not_before, not_after)
+		values ($1, $2, $3, $4, $5, $6, now() - interval '1 hour', now() + interval '30 days')`,
+		store.NewID(), tenant.ID, deviceID, caID, serial+"-"+unique[:8], []byte("fp-"+unique)); err != nil {
+		t.Fatalf("record certificate: %v", err)
+	}
+}
+
+func TestRetiringRevokesInTheSameBreath(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "STOLEN-1")
+	issueTestCert(t, tenant, device.ID, "serial-1")
+
+	admin := newUser(t, tenant, "admin@bank.example")
+	revoked, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "laptop stolen at Andheri branch", &admin)
+	if err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+	if revoked != 1 {
+		t.Fatalf("revoked %d certificates, want 1", revoked)
+	}
+
+	// Retiring without revoking would leave the stolen machine's certificate
+	// working for up to thirty days -- exactly the access the operator was trying
+	// to stop. The two happen together or the feature is decorative.
+	isRevoked, reason := certRow(t, tenant, device.ID)
+	if !isRevoked {
+		t.Fatal("the device was retired and its certificate still works")
+	}
+	if reason == "" {
+		t.Error("the revocation records no reason")
+	}
+
+	got, err := testDB.DeviceByID(ctx, tenant.ID, device.ID)
+	if err != nil {
+		t.Fatalf("read device: %v", err)
+	}
+	if !got.Retired() {
+		t.Fatal("the device does not report itself retired")
+	}
+	if got.RetirementReason != "laptop stolen at Andheri branch" {
+		t.Errorf("reason is %q", got.RetirementReason)
+	}
+	if got.RetiredBy == nil || *got.RetiredBy != admin {
+		t.Error("the record does not say who retired it")
+	}
+}
+
+func TestARetiredMachineCannotEnrollAgain(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "STOLEN-2")
+
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "stolen", nil); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	// The upsert on (tenant, machine_id) is what makes a reinstalled agent land
+	// on its existing row. It is also what would let a thief holding a live
+	// enrollment token walk the machine straight back in with a fresh
+	// certificate, which is the whole reason retirement exists separately from
+	// revocation.
+	_, err := testDB.EnrollDevice(ctx, store.Device{
+		TenantID: tenant.ID, MachineID: "STOLEN-2",
+		Hostname: "stolen.bank.example", OS: "windows",
+	})
+	if !errors.Is(err, store.ErrDeviceRetired) {
+		t.Fatalf("a retired machine enrolled again: err = %v", err)
+	}
+}
+
+func TestReinstatingLetsItEnrollButKeepsTheRevocation(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RECOVERED-1")
+	issueTestCert(t, tenant, device.ID, "serial-2")
+
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "believed stolen", nil); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+	if err := testDB.ReinstateDevice(ctx, tenant.ID, device.ID); err != nil {
+		t.Fatalf("reinstate: %v", err)
+	}
+
+	back, err := testDB.EnrollDevice(ctx, store.Device{
+		TenantID: tenant.ID, MachineID: "RECOVERED-1",
+		Hostname: "recovered.bank.example", OS: "windows",
+	})
+	if err != nil {
+		t.Fatalf("a reinstated machine could not enroll: %v", err)
+	}
+	if back.ID != device.ID {
+		t.Error("re-enrollment created a second device row rather than rebinding")
+	}
+
+	// The old certificate stays revoked. A credential revoked because a laptop
+	// was believed stolen does not become trustworthy because the laptop came
+	// back; the machine gets a new one.
+	if isRevoked, _ := certRow(t, tenant, device.ID); !isRevoked {
+		t.Fatal("reinstating un-revoked a certificate")
+	}
+}
+
+func TestRevokingWithoutRetiringLeavesTheMachineEnrollable(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "SUSPECT-1")
+	issueTestCert(t, tenant, device.ID, "serial-3")
+
+	n, err := testDB.RevokeDeviceCertificatesFor(ctx, tenant.ID, device.ID, "key material may have leaked")
+	if err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("revoked %d, want 1", n)
+	}
+	if isRevoked, _ := certRow(t, tenant, device.ID); !isRevoked {
+		t.Fatal("the certificate was not revoked")
+	}
+
+	// The machine is still ours. Forcing a reissue must not require blocking a
+	// device somebody is about to hand back to its user.
+	if _, err := testDB.EnrollDevice(ctx, store.Device{
+		TenantID: tenant.ID, MachineID: "SUSPECT-1",
+		Hostname: "suspect.bank.example", OS: "windows",
+	}); err != nil {
+		t.Fatalf("a revoked but not retired machine could not re-enroll: %v", err)
+	}
+
+	if got, _ := testDB.DeviceByID(ctx, tenant.ID, device.ID); got.Retired() {
+		t.Error("revoking certificates retired the device")
+	}
+}
+
+func TestRetirementIsTenantScoped(t *testing.T) {
+	ctx := context.Background()
+	alpha := newTenant(t, "alpha")
+	beta := newTenant(t, "beta")
+	betaDevice := enrollTestDevice(t, beta, "BETA-1")
+	issueTestCert(t, beta, betaDevice.ID, "serial-beta")
+
+	// Alpha naming beta's device id. RLS hides the row, so the update matches
+	// nothing -- and the caller is told "not found" rather than "not yours",
+	// which would confirm the id exists somewhere.
+	if _, err := testDB.RetireDevice(ctx, alpha.ID, betaDevice.ID, "wrong tenant", nil); !errors.Is(err, store.ErrDeviceNotFound) {
+		t.Fatalf("alpha retired beta's device: err = %v", err)
+	}
+	if _, err := testDB.RevokeDeviceCertificatesFor(ctx, alpha.ID, betaDevice.ID, "wrong tenant"); !errors.Is(err, store.ErrDeviceNotFound) {
+		t.Fatalf("alpha revoked beta's certificates: err = %v", err)
+	}
+
+	if isRevoked, _ := certRow(t, beta, betaDevice.ID); isRevoked {
+		t.Fatal("beta's certificate was revoked by alpha")
+	}
+	if got, _ := testDB.DeviceByID(ctx, beta.ID, betaDevice.ID); got.Retired() {
+		t.Fatal("beta's device was retired by alpha")
+	}
+}
+
+func TestRetiringTwiceIsRefused(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "TWICE-1")
+
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "first", nil); err != nil {
+		t.Fatalf("first retire: %v", err)
+	}
+	// Not an error to be swallowed: a second retire would overwrite the reason
+	// and the timestamp of the first, and the first is the one that matters.
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "second", nil); !errors.Is(err, store.ErrDeviceNotFound) {
+		t.Fatalf("retiring twice: err = %v", err)
+	}
+	got, _ := testDB.DeviceByID(ctx, tenant.ID, device.ID)
+	if got.RetirementReason != "first" {
+		t.Errorf("the original reason was overwritten: %q", got.RetirementReason)
+	}
+}
+
+func TestARetirementReasonIsRequired(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "NOREASON-1")
+
+	for _, reason := range []string{"", "   "} {
+		if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, reason, nil); err == nil {
+			t.Errorf("retired with reason %q", reason)
+		}
+	}
+	if got, _ := testDB.DeviceByID(ctx, tenant.ID, device.ID); got.Retired() {
+		t.Fatal("a rejected retirement still set the flag")
+	}
+}
+
+// TestRetiredDevicesLeaveTheFleetNumbers is the integration that is easy to
+// forget. A retired laptop will never check in again, so leaving it in the
+// denominator makes "devices reporting" fall further behind every time somebody
+// leaves the company -- and rollout promotion is gated on exactly that ratio, so
+// a fleet with enough retired machines stops promoting anything, permanently.
+func TestRetiredDevicesLeaveTheFleetNumbers(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+
+	active := enrollTestDevice(t, tenant, "FLEET-ACTIVE")
+	leaving := enrollTestDevice(t, tenant, "FLEET-LEAVING")
+
+	before, err := testDB.GetSummary(ctx, tenant.ID, time.Now())
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	if before.Devices != 2 {
+		t.Fatalf("summary counts %d devices, want 2", before.Devices)
+	}
+	beforeRings := ringTotal(t, tenant)
+
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, leaving.ID, "employee left", nil); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	after, err := testDB.GetSummary(ctx, tenant.ID, time.Now())
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	if after.Devices != 1 {
+		t.Errorf("summary still counts %d devices after one was retired", after.Devices)
+	}
+	if got := ringTotal(t, tenant); got != beforeRings-1 {
+		t.Errorf("rollout rings count %d devices, want %d", got, beforeRings-1)
+	}
+
+	// And the active one is still there, which is the half of this that a
+	// too-eager filter would break.
+	if got, err := testDB.DeviceByID(ctx, tenant.ID, active.ID); err != nil || got.Retired() {
+		t.Errorf("the active device was affected: %v %v", got.Retired(), err)
+	}
+}
+
+func ringTotal(t *testing.T, tenant store.Tenant) int {
+	t.Helper()
+	counts, err := testDB.RingCounts(context.Background(), tenant.ID)
+	if err != nil {
+		t.Fatalf("ring counts: %v", err)
+	}
+	total := 0
+	for _, c := range counts {
+		total += c.Devices
+	}
+	return total
+}
+
+func TestRetiredDevicesAreListedRatherThanHidden(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "LISTED-1")
+
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "decommissioned", nil); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	devices, err := testDB.ListDevices(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var found *store.Device
+	for i := range devices {
+		if devices[i].ID == device.ID {
+			found = &devices[i]
+		}
+	}
+	// Hiding it would make a machine that was cut off indistinguishable from one
+	// that was never enrolled, and "did we retire that laptop?" is a question
+	// somebody asks under pressure.
+	if found == nil {
+		t.Fatal("a retired device vanished from the console list")
+	}
+	if !found.Retired() || found.RetirementReason != "decommissioned" {
+		t.Errorf("the list does not say why: %+v", found)
+	}
+}

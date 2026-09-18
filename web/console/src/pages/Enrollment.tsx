@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, type CreatedToken, type SessionInfo } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { absoluteTime, installCommands, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 
@@ -70,18 +70,7 @@ export function Enrollment({
 
       {error ? <Notice>{error}</Notice> : null}
 
-      {created ? (
-        <Notice tone="success">
-          <strong>Copy this now — it will not be shown again.</strong>
-          <div className="secret">{created.token}</div>
-          <div className="tile-note">
-            Install with:{" "}
-            <code>
-              dlp-agent enroll -server &lt;url&gt; -token &lt;token&gt;
-            </code>
-          </div>
-        </Notice>
-      ) : null}
+      {created ? <NewToken token={created} /> : null}
 
       {isAdmin ? (
         <form className="card" style={{ marginBottom: 20 }} onSubmit={create}>
@@ -212,5 +201,50 @@ export function Enrollment({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The one moment the token exists.
+ *
+ * It is shown once and stored only as a hash, so this is also the only moment a
+ * ready-to-run install command can be assembled. The page used to print
+ * `dlp-agent enroll -server <url> -token <token>` directly beneath the secret it
+ * was about to forget, leaving the administrator to paste one into the other by
+ * hand — on the screen whose own heading says the value will not come back.
+ *
+ * `install`, not `enroll`: enrolling leaves a machine that stops reporting at the
+ * next reboot, because nothing registered a service.
+ */
+function NewToken({ token }: { token: CreatedToken }) {
+  const commands = installCommands(token);
+  const incomplete = commands[0]?.incomplete;
+
+  return (
+    <Notice tone="success">
+      <strong>Copy this now — it will not be shown again.</strong>
+      <div className="secret">{token.token}</div>
+
+      <div className="tile-note" style={{ marginTop: 10 }}>
+        Run one of these on the endpoint. It enrols the machine, registers the
+        agent as a service, and starts it.
+      </div>
+
+      {commands.map((c) => (
+        <div key={c.platform} style={{ marginTop: 8 }}>
+          <div className="tile-note" style={{ margin: 0 }}>
+            {c.platform}
+          </div>
+          <div className="secret command">{c.command}</div>
+        </div>
+      ))}
+
+      {incomplete ? (
+        <div className="tile-note attention" style={{ marginTop: 8 }}>
+          {incomplete} Start the control plane with <code>-agent-url</code> and
+          the real address appears here instead.
+        </div>
+      ) : null}
+    </Notice>
   );
 }

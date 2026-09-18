@@ -18,6 +18,36 @@ type pattern struct {
 	base float64
 	// positive terms near a match raise confidence.
 	context []string
+	// requireEvidence drops a match that has nothing going for it but its shape.
+	//
+	// For detectors whose shape is common in ordinary files: a ten-character
+	// uppercase token, or five letters and four digits, or ten digits beginning
+	// 6-9, occur in product codes, build constants, air waybills, and asset tags
+	// by the thousand. Evidence is a context term, a corroborating match from
+	// corroboratedBy, or the match's own text via evident.
+	requireEvidence bool
+	// corroboratedBy names detectors whose presence within the context window
+	// is evidence for this one.
+	//
+	// Deliberately one-directional and deliberately short. Each entry is a claim
+	// that finding B beside A makes A more likely to be what it looks like, and
+	// that claim has to be true in the direction it is written: an address
+	// beside a ten-digit number says the number is a phone, while a phone number
+	// beside an address says nothing new about the address.
+	corroboratedBy []string
+	// evident reports whether a particular match carries enough in its own text
+	// to stand without context or corroboration -- a country code on a phone
+	// number, say.
+	evident func(raw string) bool
+	// minCluster is how many matches a document needs before an unevidenced
+	// match of this detector counts, for validators weak enough to be satisfied
+	// by chance.
+	//
+	// Verhoeff accepts one in ten random twelve-digit strings, so a single
+	// isolated hit in a log file or a column of transaction references is more
+	// likely to be luck than an Aadhaar number. A cluster is not. Zero means no
+	// clustering is required.
+	minCluster int
 	// redact produces the masked form retained as evidence.
 	redact func(raw string) string
 }
@@ -71,13 +101,15 @@ func maskAll(raw string) string { return strings.Repeat("X", len(raw)) }
 
 // knownUPIHandles keeps the UPI detector from swallowing every email address.
 // Not exhaustive; extend from the NPCI PSP list.
-var knownUPIHandles = map[string]bool{
+// defaultUPIHandles is the shipped set. A content pack adds to it; see
+// TableUPIHandles in extend.go for why that has to be possible without a release.
+var defaultUPIHandles = map[string]bool{
 	"okhdfcbank": true, "okicici": true, "oksbi": true, "okaxis": true,
 	"ybl": true, "ibl": true, "axl": true, "paytm": true, "apl": true,
 	"upi": true, "airtel": true, "freecharge": true, "jupiteraxis": true,
 }
 
-func builtins() []Detector {
+func builtinsWith(t tables) []Detector {
 	return []Detector{
 		// --- Indian identifiers -------------------------------------------
 		&pattern{
@@ -86,6 +118,10 @@ func builtins() []Detector {
 			validate:  func(raw string) bool { return AadhaarValid(digitsOnly(raw)) },
 			base:      ConfChecksum,
 			context:   []string{"aadhaar", "aadhar", "uid", "uidai", "आधार"},
+			// A lone Verhoeff-valid number with nothing calling it an Aadhaar is
+			// as likely to be a transaction reference: one twelve-digit string
+			// in ten passes the checksum by chance. Two of them is a column.
+			minCluster: 2,
 			// UIDAI guidance prohibits retaining full Aadhaar numbers, so
 			// redaction here is a legal requirement, not a preference.
 			redact: maskAllButLast(4),
@@ -96,7 +132,11 @@ func builtins() []Detector {
 			validate:  PANStructureValid,
 			base:      ConfStructural,
 			context:   []string{"pan", "permanent account", "income tax", "itr"},
-			redact:    maskAllButLast(4),
+			// PAN carries no checksum at all, so AAAAA9999A is the whole of
+			// the evidence -- and it is also the shape of a product code, an
+			// asset tag, and half the serial numbers in a warehouse.
+			requireEvidence: true,
+			redact:          maskAllButLast(4),
 		},
 		&pattern{
 			id:        "gstin",
@@ -112,7 +152,10 @@ func builtins() []Detector {
 			validate:  IFSCValid,
 			base:      ConfStructural,
 			context:   []string{"ifsc", "neft", "rtgs", "branch", "bank"},
-			redact:    maskAllButLast(4),
+			// Four letters, a zero, six alphanumerics. Source repositories and
+			// build manifests are full of tokens in exactly that shape.
+			requireEvidence: true,
+			redact:          maskAllButLast(4),
 		},
 		&pattern{
 			id:        "in_bank_account",
@@ -121,16 +164,22 @@ func builtins() []Detector {
 			// No universal checksum exists for Indian account numbers. On its
 			// own this detector is close to useless; policies should require a
 			// co-occurring IFSC or an explicit keyword.
-			base:    ConfKeyword,
-			context: []string{"account", "a/c", "acct", "account no", "bank"},
-			redact:  maskAllButLast(4),
+			base:            ConfKeyword,
+			context:         []string{"account", "a/c", "acct", "account no", "bank"},
+			requireEvidence: true,
+			// An IFSC exists for one purpose: to route a payment to an account
+			// number. A long digit string beside one is that account number
+			// whether or not anything spells the word out, and remittance
+			// advices -- the documents that carry both -- routinely do not.
+			corroboratedBy: []string{"ifsc"},
+			redact:         maskAllButLast(4),
 		},
 		&pattern{
 			id:        "upi_vpa",
 			candidate: regexp.MustCompile(`\b[a-zA-Z0-9._-]{2,64}@([a-zA-Z][a-zA-Z0-9]{1,32})\b`),
 			validate: func(raw string) bool {
 				at := strings.LastIndexByte(raw, '@')
-				return at > 0 && knownUPIHandles[strings.ToLower(raw[at+1:])]
+				return at > 0 && t.upiHandles[strings.ToLower(raw[at+1:])]
 			},
 			base:    ConfStructural,
 			context: []string{"upi", "vpa", "virtual payment", "pay to"},
@@ -141,7 +190,7 @@ func builtins() []Detector {
 		&pattern{
 			id:        "payment_card",
 			candidate: regexp.MustCompile(`\b(?:\d{4}[ -]?){3}\d{1,4}\b`),
-			validate:  func(raw string) bool { return LuhnValid(digitsOnly(raw)) },
+			validate:  func(raw string) bool { return CardNumberValid(digitsOnly(raw)) },
 			base:      ConfChecksum,
 			context:   []string{"card", "credit", "debit", "visa", "mastercard", "rupay", "cvv", "expiry"},
 			redact:    maskAllButLast(4),
@@ -156,21 +205,55 @@ func builtins() []Detector {
 			redact:    maskAllButLast(0),
 		},
 		&pattern{
-			id:        "in_mobile",
-			candidate: regexp.MustCompile(`\b(?:\+?91[ -]?)?[6-9]\d{9}\b`),
+			id: "in_mobile",
+			// Two alternatives rather than an optional `\+?`, because a leading
+			// `\b` can never match in front of a `+`: both the space before it
+			// and the plus itself are non-word characters, so there is no
+			// boundary there. The old pattern silently matched "+919876543210"
+			// as the bare digits "919876543210" and threw the country code away
+			// — which is the one part of it that proves it is a phone number.
+			candidate: regexp.MustCompile(`\+91[ -]?[6-9]\d{9}\b|\b(?:91[ -]?)?[6-9]\d{9}\b`),
 			validate:  func(raw string) bool { return !allSameDigit(digitsOnly(raw)) },
 			base:      ConfStructural,
 			context:   []string{"mobile", "phone", "contact", "whatsapp", "cell"},
-			redact:    maskAllButLast(4),
+			// Ten digits beginning 6-9 is an Indian mobile number. It is also an
+			// air waybill, an order reference, and a Prometheus counter, and
+			// nothing in the digits tells them apart -- this detector was the
+			// corpus's worst at 63% precision, every false positive of it coming
+			// from machine-generated output.
+			requireEvidence: true,
+			// What does tell them apart is the company the number keeps. In a
+			// customer export every row carries an address beside the number; in
+			// a warehouse report the neighbours are SKUs and order references.
+			//
+			// Not reciprocal: an address is already unambiguous on its own, so a
+			// phone number beside one tells us nothing we did not know.
+			corroboratedBy: []string{"email"},
+			// A *written* country code is proof by itself: nobody puts +91 in
+			// front of a consignment number. Written is the operative word --
+			// twelve bare digits that happen to begin 91 is a counter, and
+			// accepting those put every metric in a Prometheus dump back in.
+			evident: func(raw string) bool {
+				if strings.HasPrefix(raw, "+") {
+					return true
+				}
+				return len(raw) > 2 && raw[0] == '9' && raw[1] == '1' &&
+					(raw[2] == ' ' || raw[2] == '-')
+			},
+			redact: maskAllButLast(4),
 		},
 
 		// --- Technical secrets --------------------------------------------
 		&pattern{
 			id:        "aws_access_key",
 			candidate: regexp.MustCompile(`\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b`),
-			base:      ConfChecksum, // the prefix is a strong signal on its own
-			context:   []string{"aws", "access key", "secret", "credentials"},
-			redact:    maskAllButLast(4),
+			// AWS's published documentation keys all end in EXAMPLE, and they
+			// are copied into runbooks and READMEs everywhere. A real key is
+			// random, so the string cannot appear in one by accident.
+			validate: func(raw string) bool { return !strings.Contains(raw, "EXAMPLE") },
+			base:     ConfChecksum, // the prefix is a strong signal on its own
+			context:  []string{"aws", "access key", "secret", "credentials"},
+			redact:   maskAllButLast(4),
 		},
 		&pattern{
 			id:        "private_key",
@@ -180,7 +263,7 @@ func builtins() []Detector {
 		},
 		&pattern{
 			id:        "jwt",
-			candidate: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`),
+			candidate: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
 			base:      ConfStructural,
 			context:   []string{"token", "bearer", "authorization", "jwt"},
 			redact:    maskAll,

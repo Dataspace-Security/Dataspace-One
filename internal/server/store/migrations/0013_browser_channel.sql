@@ -1,0 +1,12 @@
+-- Browser extension health.
+--
+-- ADR-0005 puts web coverage in an extension the user can disable, and is
+-- explicit that detecting that is the goal rather than preventing it. This
+-- column is where that detection lands: an agent reports whether its extension
+-- has said hello recently, and a device that stops saying yes is a machine whose
+-- most-used exfiltration channel is no longer being watched.
+--
+-- Defaulted false rather than true. A fleet upgrading to this version has not
+-- reported either way yet, and the honest starting position for "is the browser
+-- being watched" is no.
+alter table devices add column health_extension_ok boolean not null default false;

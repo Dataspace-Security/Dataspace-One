@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
@@ -41,6 +43,7 @@ type fixture struct {
 	httpsrv  *httptest.Server
 	rootPool *x509.CertPool
 	tenant   store.Tenant
+	reg      *metrics.Registry
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -56,11 +59,12 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
-	svc := enrollment.New(env.DB, sealer, time.Now)
+	svc := enrollment.New(env.DB, sealer, time.Now, metrics.New())
 	bundles := bundle.New(env.DB, sealer, time.Now)
 	svc.SetSigningKeyProvider(bundles)
-	events := ingest.New(env.DB, time.Now)
-	server := agentapi.New(svc, bundles, events, env.DB, slog.New(slog.DiscardHandler))
+	events := ingest.New(env.DB, time.Now, metrics.New())
+	reg := metrics.New()
+	server := agentapi.New(svc, bundles, events, env.DB, slog.New(slog.DiscardHandler), reg)
 
 	serverCert, rootPool := selfSignedServerCert(t)
 
@@ -76,6 +80,7 @@ func newFixture(t *testing.T) *fixture {
 		httpsrv:  srv,
 		rootPool: rootPool,
 		tenant:   env.NewTenant(t, "alpha-bank"),
+		reg:      reg,
 	}
 }
 
@@ -149,7 +154,7 @@ func (f *fixture) newToken(t *testing.T, maxUses int) string {
 	t.Helper()
 	plaintext, _, err := f.service(t).CreateToken(context.Background(), store.EnrollmentToken{
 		TenantID: f.tenant.ID, MaxUses: maxUses, ExpiresAt: time.Now().Add(time.Hour),
-	})
+	}, "tests@example.invalid")
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -432,7 +437,7 @@ func TestOneTenantsAgentCannotActAsAnother(t *testing.T) {
 	tenantB := f.env.NewTenant(t, "beta-nbfc")
 	tokenB, _, err := f.service(t).CreateToken(ctx, store.EnrollmentToken{
 		TenantID: tenantB.ID, MaxUses: 1, ExpiresAt: time.Now().Add(time.Hour),
-	})
+	}, "tests@example.invalid")
 	if err != nil {
 		t.Fatalf("create token for tenant B: %v", err)
 	}
@@ -486,5 +491,287 @@ func TestOversizedBodyIsRefused(t *testing.T) {
 
 	if resp.StatusCode == http.StatusCreated {
 		t.Error("an oversized enrollment body was accepted")
+	}
+}
+
+// Every health field the agent sends has to survive the handler.
+//
+// This test exists because three of them did not. `shim_healthy`, `spool_bytes`
+// and `uptime_seconds` were on the wire from the day the protocol was written,
+// and the handler built its store.DeviceHealth without them -- so the agent
+// computed them, serialised them, sent them over mTLS, and the control plane
+// dropped them at the door. Nothing failed. Nothing could fail: no test looked.
+//
+// The store has its own tests for these columns and they all passed throughout,
+// because a store test writes the struct directly and never goes through the
+// handler that forgets to fill it in. Mutation testing found that gap by
+// deleting the handler's assignment and watching the store suite stay green.
+//
+// So this asserts at the layer where the defect was: over the wire, through the
+// handler, out of ListDevices.
+func TestEveryReportedHealthFieldReachesTheDatabase(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	resp, body := f.post(t, f.client(cert), "/api/agent/v1/heartbeat", protocol.Heartbeat{
+		AgentVersion: "1.0.0", BundleVersion: 7,
+		Health: protocol.Health{
+			ShimHealthy:    true,
+			SpoolBytes:     9 << 20,
+			UptimeSeconds:  3600,
+			SpoolDepth:     12,
+			Crashes:        2,
+			VerdictTimeout: 3,
+			ExtensionOK:    true,
+			ContentVersion: 5,
+			RSSBytes:       128 << 20,
+			CPUPercent:     1.5,
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body %s", resp.StatusCode, body)
+	}
+
+	conn := f.env.AdminConn(t)
+	var (
+		shim, extension    bool
+		spoolBytes, uptime int64
+		crashes, timeouts  int64
+		depth, contentVer  int
+		rss                int64
+		cpu                float64
+	)
+	if err := conn.QueryRow(context.Background(), `
+		select health_shim_healthy, health_extension_ok,
+		       health_spool_bytes, health_uptime_seconds,
+		       health_crashes, health_verdict_timeouts,
+		       health_spool_depth, health_content_version,
+		       health_rss_bytes, health_cpu_percent
+		from devices where tenant_id = $1`, f.tenant.ID,
+	).Scan(&shim, &extension, &spoolBytes, &uptime, &crashes, &timeouts,
+		&depth, &contentVer, &rss, &cpu); err != nil {
+		t.Fatalf("read health: %v", err)
+	}
+
+	for _, c := range []struct {
+		field string
+		got   any
+		want  any
+	}{
+		{"shim_healthy", shim, true},
+		{"spool_bytes", spoolBytes, int64(9 << 20)},
+		{"uptime_seconds", uptime, int64(3600)},
+		{"crashes", crashes, int64(2)},
+		{"verdict_timeouts", timeouts, int64(3)},
+		{"spool_depth", depth, 12},
+		{"extension_ok", extension, true},
+		{"content_version", contentVer, 5},
+		{"rss_bytes", rss, int64(128 << 20)},
+		{"cpu_percent", cpu, 1.5},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s reached the database as %v, want %v; the handler is dropping it",
+				c.field, c.got, c.want)
+		}
+	}
+}
+
+// --- Events the endpoint discarded ----------------------------------------
+//
+// Spool.OverflowCount exists because a full spool throws telemetry away, and its
+// predecessor's comment said the count was "reported once when connectivity
+// returns, so the server learns that this device lost telemetry rather than
+// silently having a gap. A gap nobody knows about is the worst outcome." The
+// function had no caller outside the spool's own tests, so the outcome it
+// called the worst one was the one the product shipped.
+
+func TestDiscardedEventsReachTheDatabaseAndAccumulate(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	client := f.client(cert)
+
+	beat := func(dropped int) {
+		t.Helper()
+		resp, body := f.post(t, client, "/api/agent/v1/heartbeat", protocol.Heartbeat{
+			AgentVersion: "1.0.0",
+			Health:       protocol.Health{EventsDropped: dropped},
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, body %s", resp.StatusCode, body)
+		}
+	}
+
+	beat(7)
+	if got := f.droppedTotal(t); got != 7 {
+		t.Fatalf("stored %d, want 7", got)
+	}
+
+	// A delta, not a total: the agent's own counter resets when it restarts, so
+	// the server has to add. Storing the latest figure would make a device that
+	// lost a hundred events and then restarted read as having lost none.
+	beat(5)
+	if got := f.droppedTotal(t); got != 12 {
+		t.Fatalf("stored %d after a second report of 5, want 12 — the column is "+
+			"being assigned rather than accumulated", got)
+	}
+
+	// An ordinary heartbeat from a healthy device does not disturb the record.
+	beat(0)
+	if got := f.droppedTotal(t); got != 12 {
+		t.Fatalf("stored %d after a clean heartbeat, want 12", got)
+	}
+}
+
+// The column is a record of loss, and an endpoint is a program on somebody's
+// laptop. A negative delta would let one subtract its way back to a clean sheet.
+func TestADeviceCannotEraseItsOwnRecordOfLoss(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	client := f.client(cert)
+
+	for _, dropped := range []int{40, -100} {
+		resp, body := f.post(t, client, "/api/agent/v1/heartbeat", protocol.Heartbeat{
+			AgentVersion: "1.0.0",
+			Health:       protocol.Health{EventsDropped: dropped},
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, body %s", resp.StatusCode, body)
+		}
+	}
+
+	if got := f.droppedTotal(t); got != 40 {
+		t.Fatalf("stored %d, want 40: a negative report moved the total", got)
+	}
+}
+
+// And the fleet-wide series, which is what an operator alerts on. The console's
+// device list answers "which endpoints"; this answers "is the fleet losing
+// data", which is the question nobody is at a console to ask.
+func TestDiscardedEventsAreCountedFleetWide(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	resp, body := f.post(t, f.client(cert), "/api/agent/v1/heartbeat", protocol.Heartbeat{
+		AgentVersion: "1.0.0",
+		Health:       protocol.Health{EventsDropped: 9},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body %s", resp.StatusCode, body)
+	}
+
+	scrape := f.reg.Render()
+	if !strings.Contains(scrape, "dlp_endpoint_events_dropped_total 9") {
+		t.Fatalf("the fleet counter did not move:\n%s", scrape)
+	}
+	// No tenant or device in the labels, per the rule in the metrics package.
+	for _, forbidden := range []string{f.tenant.ID.String(), "device", "tenant"} {
+		if strings.Contains(scrape, forbidden) {
+			t.Errorf("%q appears in the scrape:\n%s", forbidden, scrape)
+		}
+	}
+}
+
+func (f *fixture) droppedTotal(t *testing.T) int64 {
+	t.Helper()
+	var n int64
+	if err := f.env.AdminConn(t).QueryRow(context.Background(),
+		`select health_events_dropped from devices where tenant_id = $1`,
+		f.tenant.ID).Scan(&n); err != nil {
+		t.Fatalf("read health_events_dropped: %v", err)
+	}
+	return n
+}
+
+// And the console can see it. The columns are written by the heartbeat handler
+// and read by ListDevices, and a mutation blanking them in the read query
+// survived every other test here: the store suite asserts what was written, the
+// handler suite asserted the database, and nothing asked what the device list
+// actually returns.
+func TestTheDeviceListReportsSpoolStateAndLoss(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	resp, body := f.post(t, f.client(cert), "/api/agent/v1/heartbeat", protocol.Heartbeat{
+		AgentVersion: "1.0.0",
+		Health: protocol.Health{
+			SpoolDepth: 41, SpoolBytes: 9 << 20, EventsDropped: 17,
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body %s", resp.StatusCode, body)
+	}
+
+	devices, err := f.env.DB.ListDevices(context.Background(), f.tenant.ID)
+	if err != nil {
+		t.Fatalf("list devices: %v", err)
+	}
+	if len(devices) != 1 {
+		t.Fatalf("got %d devices, want 1", len(devices))
+	}
+
+	got := devices[0]
+	if got.SpoolDepth != 41 {
+		t.Errorf("SpoolDepth = %d, want 41", got.SpoolDepth)
+	}
+	if got.SpoolBytes != 9<<20 {
+		t.Errorf("SpoolBytes = %d, want %d", got.SpoolBytes, 9<<20)
+	}
+	if got.EventsDropped != 17 {
+		t.Errorf("EventsDropped = %d, want 17 — the console would show this device "+
+			"as healthy while it has thrown away seventeen events", got.EventsDropped)
+	}
+}
+
+// An endpoint that is not verifying us says so, and the console can see it.
+//
+// The setting is written once at enrollment and survives every restart, so
+// without this the only way to find out is to read config.json on each machine.
+func TestAnEndpointNotVerifyingUsIsVisibleInTheFleet(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	resp, body := f.post(t, f.client(cert), "/api/agent/v1/heartbeat", protocol.Heartbeat{
+		AgentVersion: "1.0.0",
+		Health:       protocol.Health{InsecureTransport: true},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body %s", resp.StatusCode, body)
+	}
+
+	devices, err := f.env.DB.ListDevices(context.Background(), f.tenant.ID)
+	if err != nil {
+		t.Fatalf("list devices: %v", err)
+	}
+	if len(devices) != 1 || !devices[0].InsecureTransport {
+		t.Fatalf("the device list does not report the endpoint as unverifying: %+v",
+			devices)
+	}
+}
+
+// And it stops reporting it once the machine is re-enrolled properly. A latched
+// flag would leave an alarm nobody can clear, which is an alarm people learn to
+// dismiss.
+func TestTheFlagClearsWhenTheEndpointStartsVerifying(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	client := f.client(cert)
+
+	for _, insecure := range []bool{true, false} {
+		resp, body := f.post(t, client, "/api/agent/v1/heartbeat", protocol.Heartbeat{
+			AgentVersion: "1.0.0",
+			Health:       protocol.Health{InsecureTransport: insecure},
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, body %s", resp.StatusCode, body)
+		}
+	}
+
+	devices, err := f.env.DB.ListDevices(context.Background(), f.tenant.ID)
+	if err != nil {
+		t.Fatalf("list devices: %v", err)
+	}
+	if devices[0].InsecureTransport {
+		t.Fatal("the flag latched on: a device that was fixed still reports as " +
+			"unverifying, so the alarm can never be cleared")
 	}
 }

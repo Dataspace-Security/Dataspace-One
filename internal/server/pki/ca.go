@@ -1,6 +1,7 @@
 package pki
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -69,12 +70,12 @@ func NewCA(commonName string, now time.Time) (*CA, error) {
 }
 
 // Seal returns the CA certificate in DER and its private key sealed for storage.
-func (ca *CA) Seal(s Sealer) (certDER, sealedKey []byte, err error) {
+func (ca *CA) Seal(ctx context.Context, s Sealer) (certDER, sealedKey []byte, err error) {
 	pkcs8, err := x509.MarshalPKCS8PrivateKey(ca.key)
 	if err != nil {
 		return nil, nil, fmt.Errorf("pki: marshal ca key: %w", err)
 	}
-	sealedKey, err = s.Seal(pkcs8)
+	sealedKey, err = s.Seal(ctx, pkcs8)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -82,12 +83,12 @@ func (ca *CA) Seal(s Sealer) (certDER, sealedKey []byte, err error) {
 }
 
 // LoadCA reconstructs a CA from its stored form.
-func LoadCA(certDER, sealedKey []byte, s Sealer) (*CA, error) {
+func LoadCA(ctx context.Context, certDER, sealedKey []byte, s Sealer) (*CA, error) {
 	cert, err := x509.ParseCertificate(certDER)
 	if err != nil {
 		return nil, fmt.Errorf("pki: parse stored ca certificate: %w", err)
 	}
-	pkcs8, err := s.Open(sealedKey)
+	pkcs8, err := s.Open(ctx, sealedKey)
 	if err != nil {
 		return nil, err
 	}

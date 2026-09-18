@@ -1,0 +1,155 @@
+# The private edition, installed on a machine with no route to the internet.
+#
+# # What makes this an air-gap manifest rather than a compose file
+#
+# Every image is pinned by digest and is expected to be already present, loaded
+# from the bundle's tarball with `docker load`. Nothing here resolves a tag,
+# because a tag is a name that has to be looked up somewhere, and on the target
+# network there is nowhere to look. `pull_policy: never` makes that a failure at
+# start rather than a hang.
+#
+# Secrets arrive as files, not as environment variables. On a shared host the
+# environment of a process is readable by anything that can list it, and
+# `docker inspect` prints it to anyone in the docker group -- which, in a bank,
+# is a team. The key that opens every tenant CA does not belong in either.
+#
+# Migrations are their own service that runs to completion before the server
+# starts. See the comment on it.
+#
+# # What is deliberately not here
+#
+# MinIO, OpenSearch and NATS. The roadmap line for this work named all three,
+# and none of them is referenced by a single line of this codebase: events live
+# in PostgreSQL (ADR-0007), there is no object store, and there is no message
+# bus. Bundling them would be shipping a bank three more services to patch, scan
+# and get sign-off for, in aid of components that do not exist.
+#
+# A Helm chart. See docs/ROADMAP.md -- it is not built, and the reason is that
+# there is no cluster here to run it against.
+
+name: dataspace-dlp
+
+services:
+  # PostgreSQL. Not managed by us in most deployments: a bank that runs this
+  # will usually point the control plane at their own cluster, and then this
+  # service is deleted and DLP_DATABASE_URL edited. It is here so the bundle is
+  # complete on its own.
+  postgres:
+    image: postgres:16.4-alpine@sha256:d898b0b78a2627cb4ee63464a14efc9d296884f1b28c841b0ab7d7c42f1fffdf
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dlp
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      # Checksums on. They cost a few percent and they are how a bank finds out
+      # that a disk is lying to them before a restore does.
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    secrets:
+      - postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Roles and the row-level-security grants. Runs once, on an empty data
+      # directory, as the superuser -- which is what bootstrap.sql needs and
+      # what the application roles deliberately do not have.
+      - ./bootstrap.sql:/docker-entrypoint-initdb.d/10-bootstrap.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dlp"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Not published. Nothing outside this compose project has any business
+    # talking to it, and a port published on a bastion host is the one that ends
+    # up reachable from the branch network.
+    expose:
+      - "5432"
+
+  # Migrations, as a service that runs once and exits.
+  #
+  # Separate from the server for two reasons. It needs a different database role
+  # -- dlp_migrate owns the schema, and the application roles cannot alter it --
+  # so folding it into startup would mean handing the long-running process
+  # credentials it must not have. And an upgrade that changes the schema is a
+  # step an operator should be able to run, watch, and time: 0018 revalidates a
+  # foreign key on `events` under ACCESS EXCLUSIVE, and finding that out from a
+  # server that appears to hang is worse than finding it out from a job.
+  migrate:
+    image: ghcr.io/dataspace-security/dlp-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    pull_policy: never
+    command: ["-migrate"]
+    environment:
+      DLP_MIGRATE_DATABASE_URL: postgres://dlp_migrate:${DLP_MIGRATE_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  server:
+    image: ghcr.io/dataspace-security/dlp-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    pull_policy: never
+    restart: unless-stopped
+    command:
+      - "-role=api"
+      # The private edition. This is what makes the licence mandatory rather
+      # than optional, which is the point of the edition.
+      - "-tenancy=single"
+      - "-addr=0.0.0.0:8080"
+      - "-agent-addr=0.0.0.0:8443"
+      - "-agent-cert=/run/secrets/agent_cert"
+      - "-agent-key=/run/secrets/agent_key"
+      - "-license=/run/secrets/license"
+      - "-console-dir=/console"
+      # Bound to the container's own interface and published only to the host's
+      # loopback below. There is no authentication on this port.
+      - "-metrics-addr=0.0.0.0:9100"
+      - "-base-url=${DLP_BASE_URL:?set it in .env}"
+    environment:
+      DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
+      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
+      # The key encryption key, read from the mounted file rather than passed
+      # inline. A deployment using the customer's own key manager sets the
+      # DLP_KMS_* variables instead and leaves this unset; the two together are
+      # a hard error, deliberately.
+      DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      TZ: UTC
+    secrets:
+      - ca_kek
+      - license
+      - agent_cert
+      - agent_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      # The console and the agent listener are the deployment's front door.
+      - "8080:8080"
+      - "8443:8443"
+      # Metrics, loopback only. Scrape it from the host or from a sidecar; do
+      # not move this to 0.0.0.0 without putting something in front of it.
+      - "127.0.0.1:9100:9100"
+    healthcheck:
+      # /readyz, not /healthz: the first says the process is alive and the second
+      # says it can reach its database, and a container that is alive but cannot
+      # serve is one compose should be restarting.
+      test: ["CMD", "/dlp-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  ca_kek:
+    file: ./secrets/ca_kek
+  license:
+    file: ./secrets/license
+  agent_cert:
+    file: ./secrets/agent_cert.pem
+  agent_key:
+    file: ./secrets/agent_key.pem
+
+volumes:
+  pgdata:

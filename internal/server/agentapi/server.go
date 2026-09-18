@@ -16,6 +16,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -36,6 +37,12 @@ const maxEventBatchBytes = 4 << 20
 
 const eventsPath = "/api/agent/v1/events"
 
+// findingsPath carries discovery results. Its own route rather than a flag on
+// the event upload, because the two have different lifecycles: an event is
+// appended and must survive, a finding replaces the last one and is
+// re-derivable by the next scan.
+const findingsPath = "/api/agent/v1/findings"
+
 type Server struct {
 	svc *enrollment.Service
 	// bundles and ingest may be nil, in which case those routes report
@@ -47,16 +54,25 @@ type Server struct {
 	pool    *caPool
 	mux     *http.ServeMux
 	handle  http.Handler
+	reg     *metrics.Registry
 
 	// pollTimeout overrides longPollTimeout when set; see SetPollTimeout.
 	pollTimeout time.Duration
 }
 
 func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Service,
-	db *store.DB, log *slog.Logger) *Server {
+	db *store.DB, log *slog.Logger, reg *metrics.Registry) *Server {
 
 	if log == nil {
 		log = slog.Default()
+	}
+	// Required, like ingest.New and enrollment.New, and for the same reason.
+	// Registry.Counter tolerates a nil receiver so that a half-wired caller does
+	// not crash, which means a nil here would silently discard every series this
+	// listener produces -- including the count of events the fleet has lost.
+	// That is the precise shape of the bug those constructors were changed for.
+	if reg == nil {
+		panic("agentapi: a metrics registry is required; pass metrics.New() in tests")
 	}
 	s := &Server{
 		svc:     svc,
@@ -66,9 +82,13 @@ func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Servic
 		log:     log,
 		pool:    newCAPool(svc),
 		mux:     http.NewServeMux(),
+		reg:     reg,
 	}
-	s.routes()
-	s.handle = limitBody(s.mux)
+	s.register()
+	// The metrics wrapper goes inside limitBody and directly around the mux: see
+	// the note on api.Options.Metrics for why an outer wrapper reads a stale
+	// r.Pattern.
+	s.handle = limitBody(metrics.Middleware(reg, "agent", s.mux))
 
 	// A new tenant's CA must reach the client-CA pool before that tenant's first
 	// agent comes back to heartbeat -- otherwise it enrols successfully and is
@@ -82,16 +102,51 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handle.ServeHTTP(w, r)
 }
 
-func (s *Server) routes() {
-	// Enrollment is the one agent route without a client certificate: the agent
-	// does not have one yet. The enrollment token is the credential.
-	s.mux.HandleFunc("POST /api/agent/v1/enroll", s.handleEnroll)
+// route is one entry on the agent listener.
+//
+// A table rather than a sequence of mux calls, so that "every route except
+// enrollment requires a client certificate" is a property something can read.
+// It was true by convention and checked by nothing: a route added without
+// requireDevice would have passed the entire suite, and an unauthenticated route
+// on this listener is reachable by anything that can route to the control plane.
+type route struct {
+	// Pattern is the ServeMux pattern, method included.
+	Pattern string
+	Handler http.HandlerFunc
+	// Anonymous marks a route deliberately reachable without a client
+	// certificate. Exactly one is, and the test enumerates the rest rather than
+	// listing them, so a new route is covered the day it is added.
+	Anonymous bool
+}
 
-	// Everything else requires a verified client certificate.
-	s.mux.Handle("POST /api/agent/v1/certificate/renew", s.requireDevice(s.handleRenew))
-	s.mux.Handle("POST /api/agent/v1/heartbeat", s.requireDevice(s.handleHeartbeat))
-	s.mux.Handle("GET /api/agent/v1/policy", s.requireDevice(s.handlePolicy))
-	s.mux.Handle("POST "+eventsPath, s.requireDevice(s.handleEvents))
+func (s *Server) routes() []route {
+	return []route{
+		// Enrollment is the one agent route without a client certificate: the
+		// agent does not have one yet. The enrollment token is the credential.
+		{Pattern: "POST /api/agent/v1/enroll", Handler: s.handleEnroll, Anonymous: true},
+
+		{Pattern: "POST /api/agent/v1/certificate/renew", Handler: s.handleRenew},
+		{Pattern: "POST /api/agent/v1/heartbeat", Handler: s.handleHeartbeat},
+		{Pattern: "GET /api/agent/v1/policy", Handler: s.handlePolicy},
+		{Pattern: "POST " + eventsPath, Handler: s.handleEvents},
+		{Pattern: "POST " + findingsPath, Handler: s.handleFindings},
+	}
+}
+
+// register wires the table onto the mux, wrapping everything that is not
+// explicitly anonymous.
+//
+// The wrapping happens here rather than at each entry so that forgetting it is
+// not possible: an entry either sets Anonymous or it is authenticated. There is
+// no third state to leave out by accident.
+func (s *Server) register() {
+	for _, rt := range s.routes() {
+		if rt.Anonymous {
+			s.mux.HandleFunc(rt.Pattern, rt.Handler)
+			continue
+		}
+		s.mux.Handle(rt.Pattern, s.requireDevice(rt.Handler))
+	}
 }
 
 // TLSConfig returns the listener configuration for the agent port.
@@ -129,7 +184,9 @@ func (s *Server) Service() *enrollment.Service { return s.svc }
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(maxBodyBytes)
-		if r.URL.Path == eventsPath {
+		// Both batch uploads carry many long Windows paths, so both need the
+		// larger cap. The 64 KB default is sized for a heartbeat.
+		if r.URL.Path == eventsPath || r.URL.Path == findingsPath {
 			limit = maxEventBatchBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)

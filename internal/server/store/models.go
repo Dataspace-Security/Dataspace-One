@@ -42,9 +42,62 @@ type Device struct {
 	AgentVersion  string
 	Mode          string // monitor | enforce
 	BundleVersion int64
-	EnrolledAt    time.Time
-	LastSeenAt    *time.Time
+	// RolloutRing is the staged-rollout ring this device sits in, derived from
+	// the device id unless an operator pinned it there.
+	RolloutRing int16
+	RingPinned  bool
+	EnrolledAt  time.Time
+	LastSeenAt  *time.Time
+	// ExtensionOK is whether the browser extension was reporting at the last
+	// heartbeat. False on a device that has never said otherwise, which is the
+	// honest default: the web channel is the one a user can switch off.
+	ExtensionOK bool
+
+	// ContentVersion is the detector content pack this device reported running,
+	// 0 for the built-in set, and ContentRejected says it was handed one and
+	// refused it. The second is the alarming one: an endpoint refusing a pack is
+	// a corrupt file on one machine and a tampered distribution path across many.
+	ContentVersion  int
+	ContentRejected bool
+
+	// ShimHealthy is whether this device reported the kernel enforcement shim
+	// attached. Meaningless without Mode: a monitor-mode agent has no driver and
+	// correctly reports false. Mode enforce with this false is the case that
+	// matters -- a device the console shows as enforcing that blocks nothing.
+	ShimHealthy bool
+
+	// The spool: undelivered events held on disk, and events already discarded
+	// because it was full.
+	//
+	// SpoolDepth and SpoolBytes are a snapshot and describe a risk -- a device
+	// that cannot reach us is accumulating, and past the cap it starts throwing
+	// things away. EventsDropped is not a risk, it is an outcome: that many
+	// events are gone and no retry will bring them back. It is monotonic per
+	// device, so a reader wants its rate rather than its value.
+	//
+	// Critical verdicts are never discarded, so a non-zero count means telemetry
+	// went missing rather than enforcement records. The "who copied what"
+	// history still has a hole in it.
+	SpoolDepth    int
+	SpoolBytes    int64
+	EventsDropped int64
+
+	// InsecureTransport is set when this endpoint is not verifying the control
+	// plane's certificate. Its events go to whoever answers, and whoever answers
+	// can disable its enforcement while this console shows it enforcing.
+	InsecureTransport bool
+
+	// RetiredAt is set when a machine has been taken out of service: its
+	// certificates are revoked and its machine id will not enroll again. Kept as
+	// a row rather than deleted, because the events and incidents it produced
+	// are still the tenant's history and still need a device to point at.
+	RetiredAt        *time.Time
+	RetirementReason string
+	RetiredBy        *uuid.UUID
 }
+
+// Retired reports whether the device has been taken out of service.
+func (d Device) Retired() bool { return d.RetiredAt != nil }
 
 type Policy struct {
 	ID             uuid.UUID

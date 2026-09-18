@@ -87,9 +87,14 @@ export function emptyEditorState(): EditorState {
  *
  * The form covers the shape almost every real rule takes — a channel, a
  * detector, a label — and produces the same `all`/`data`/`channel` structure a
- * hand-written policy would. Conditions the form cannot express (subject
- * groups, device tags, nested `not`) are still valid over the API; this is a
- * guided path, not a reduced model.
+ * hand-written policy would. Richer conditions, such as a nested `not`, are
+ * still valid over the API; this is a guided path, not a reduced model.
+ *
+ * This comment used to offer subject groups and device tags as examples of
+ * that. They were the wrong examples: nothing on an endpoint reports a group or
+ * a tag, so those rules compiled, shipped and never fired. The API now refuses
+ * them at publish time rather than storing a rule that cannot mean what its
+ * author meant.
  */
 export function buildDocument(state: EditorState): PolicyDocument {
   const clauses: Condition[] = [];
@@ -124,6 +129,123 @@ export function buildDocument(state: EditorState): PolicyDocument {
       create_incident: state.verdict !== "log",
     },
   };
+}
+
+/** The detail shape the editor loads from. */
+export interface PolicyDetail {
+  Name: string;
+  Severity: string;
+  EvalOrder: number;
+  Enabled: boolean;
+  document: PolicyDocument;
+}
+
+/**
+ * Fills the form from a stored policy — the inverse of buildDocument, and kept
+ * beside it so the pair can be read together.
+ *
+ * Only conditions the form can express are read back. Everything else in the
+ * document is dropped here and, because buildDocument rebuilds the rule from
+ * the form alone, never written back. See editorCanRepresent: that asymmetry is
+ * the reason it exists.
+ */
+export function stateFromDetail(detail: PolicyDetail): EditorState {
+  const state = emptyEditorState();
+  state.name = detail.Name;
+  state.severity = detail.Severity || "medium";
+  state.evalOrder = detail.EvalOrder;
+  state.enabled = detail.Enabled;
+  state.verdict = detail.document.action?.verdict ?? "warn";
+  state.message = detail.document.action?.message ?? "";
+
+  const match = detail.document.match as Record<string, unknown> | undefined;
+  const clauses = Array.isArray(match?.all)
+    ? (match.all as Array<Record<string, unknown>>)
+    : [match as Record<string, unknown>];
+
+  for (const clause of clauses) {
+    if (Array.isArray(clause?.channel)) {
+      state.channels = clause.channel as string[];
+    }
+    const data = clause?.data as
+      | {
+          detector?: string;
+          label?: string;
+          min_count?: number;
+          min_confidence?: number;
+        }
+      | undefined;
+    if (data?.detector) {
+      state.detector = data.detector;
+      if (data.min_count) state.minCount = data.min_count;
+      if (data.min_confidence) state.minConfidence = data.min_confidence;
+    }
+    if (data?.label) {
+      state.label = data.label;
+    }
+  }
+
+  return state;
+}
+
+/**
+ * Whether this form can hold the whole of a stored rule.
+ *
+ * The defect this was written after. `stateFromDetail` reads four things —
+ * channel, and the detector, count and label parts of a data condition — and
+ * `buildDocument` rebuilds the rule from the form and nothing else. A
+ * `Condition` has nine fields. So a policy carrying a `destination`, `subject`,
+ * `device` or `application` clause, an `any`/`not`, or an exact-match
+ * `dataset`, loaded into this form and saved, was published as **a different
+ * rule** with no message anywhere — and usually a broader one, because the
+ * clauses sit under an `all` and dropping one removes a restriction. The
+ * editor's own placeholder name is "Block Aadhaar to removable media": a policy
+ * it cannot represent, which saved through the form becomes "block Aadhaar over
+ * USB" and stops work that was always allowed.
+ *
+ * Worse, until the enable/disable endpoint existed the only way to switch a
+ * policy off went through this form, so an administrator whose entire intent
+ * was "stop this firing" could quietly rewrite what it matched.
+ *
+ * Checked by round-tripping rather than by listing the clauses the form does
+ * not model. A list has to be remembered every time the policy model grows, and
+ * forgetting is exactly how this happened; a round-trip asks the real question
+ * — would saving change the rule? — and keeps asking it for free.
+ */
+export function editorCanRepresent(detail: PolicyDetail): boolean {
+  return (
+    canonical(detail.document) ===
+    canonical(buildDocument(stateFromDetail(detail)))
+  );
+}
+
+/**
+ * A stable string for comparing two documents by value.
+ *
+ * Object keys are sorted, so key order never reads as a difference. Arrays are
+ * *not* sorted: `all` is order-insensitive to the evaluator, but the form emits
+ * its clauses in a fixed order, so a hand-written rule listing them the other
+ * way round would be flagged. That is the safe direction to be wrong in: it
+ * refuses to edit a rule it would reorder, rather than reordering it.
+ *
+ * An absent field and an explicit `undefined` compare equal without any help
+ * here, because JSON.stringify drops undefined object values — which matters,
+ * since buildDocument writes `message: undefined` when there is no message.
+ */
+function canonical(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      out[key] = sortKeys((value as Record<string, unknown>)[key]);
+    }
+    return out;
+  }
+  return value;
 }
 
 export function toInput(state: EditorState): PolicyInput {

@@ -1,0 +1,305 @@
+package store
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// SealedValue is one row's ciphertext, with enough context to name it in a
+// report and nothing more.
+//
+// There is deliberately no field for the plaintext. The only caller opens these
+// to find out whether they open, and a struct with somewhere to put a tenant's
+// CA private key is a struct somebody will eventually log.
+type SealedValue struct {
+	// Kind is the column this came from, e.g. "tenant CA private key".
+	Kind string
+	// TenantID and Label identify the row for an operator reading a failure.
+	TenantID uuid.UUID
+	Label    string
+	Sealed   []byte
+	// Retired marks a key that has been rotated out.
+	//
+	// It matters because issuance and bundle signing only ever load the *active*
+	// key, and verification uses public keys stored in the clear -- so a retired
+	// private key is never opened again. Reporting one as a failure would leave
+	// the check permanently red on any deployment that has ever rotated a key,
+	// and a check that is always red is one people stop reading.
+	Retired bool
+	// rowID and source locate the row for a rekey. Unexported: a caller outside
+	// this package has no business addressing a sealed row directly, and the only
+	// writer is Rekey below.
+	rowID  uuid.UUID
+	source int
+}
+
+// AllSealedValues returns every value in the database that is encrypted under
+// the deployment key.
+//
+// System-scoped and cross-tenant, because the question it answers is about the
+// deployment: after a restore, can this key still open everything, or has the
+// backup come back with rows from one era and a key from another. Per-tenant
+// queries would answer it one tenant at a time and miss the tenant nobody
+// thought to check.
+//
+// events.evidence is not here. Despite what the column comment in
+// 0005_events.sql says, it is not sealed under this key -- it is masked JSON
+// written by the endpoint (see decision.captureEvidence), and the masking is the
+// protection. Including it would report a failure that is not one.
+func (db *DB) AllSealedValues(ctx context.Context) ([]SealedValue, error) {
+	return db.sealedValues(ctx, uuid.Nil)
+}
+
+// sealedColumns is every column in the schema encrypted under the deployment
+// key.
+//
+// One query per column rather than a union, so that adding a sealed column and
+// forgetting this list is a visible omission rather than a silently shorter
+// answer. Each carries a $1 tenant predicate that is a no-op when the caller
+// wants the whole deployment.
+var sealedColumns = []struct {
+	kind string
+	// list selects tenant_id, a human label, the ciphertext, whether the row is
+	// retired, and the row's own key. $1 is the tenant filter, null for all.
+	list string
+	// reseal writes a new ciphertext back to one row by that key. Only the
+	// sealed column is ever written, so a rekey cannot disturb anything else.
+	reseal string
+}{
+	{
+		kind: "tenant CA private key",
+		list: `
+			select tenant_id, common_name, private_key, retired_at is not null, id
+			from tenant_cas
+			where private_key is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update tenant_cas set private_key = $2 where id = $1`,
+	},
+	{
+		kind: "bundle signing key",
+		list: `
+			select tenant_id,
+			       'created ' || to_char(created_at, 'YYYY-MM-DD') ||
+			       case when retired_at is null then '' else ' (retired)' end,
+			       private_key, retired_at is not null, id
+			from tenant_signing_keys
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update tenant_signing_keys set private_key = $2 where id = $1`,
+	},
+	{
+		kind: "exact-match dataset salt",
+		list: `
+			select tenant_id, name, salt_sealed, false, id from edm_datasets
+			where salt_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update edm_datasets set salt_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "SIEM destination secret",
+		list: `
+			select tenant_id, name, secret_sealed, false, id from siem_destinations
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update siem_destinations set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "identity provider client secret",
+		// tenant_oidc is keyed by tenant_id: one identity provider per tenant.
+		list: `
+			select tenant_id, coalesce(issuer, 'oidc'), client_secret, false, tenant_id
+			from tenant_oidc
+			where client_secret is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update tenant_oidc set client_secret = $2 where tenant_id = $1`,
+	},
+}
+
+func (db *DB) sealedValues(ctx context.Context, only uuid.UUID) ([]SealedValue, error) {
+	// uuid.Nil means "every tenant". Passed as SQL null rather than as a zero
+	// uuid so the predicate is plainly a no-op, instead of quietly matching a
+	// tenant whose id happens to be all zeroes.
+	var arg any
+	if only != uuid.Nil {
+		arg = only
+	}
+
+	var out []SealedValue
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		for i, src := range sealedColumns {
+			rows, err := tx.Query(ctx, src.list, arg)
+			if err != nil {
+				return fmt.Errorf("%s: %w", src.kind, err)
+			}
+			for rows.Next() {
+				v := SealedValue{Kind: src.kind, source: i}
+				if err := rows.Scan(&v.TenantID, &v.Label, &v.Sealed, &v.Retired, &v.rowID); err != nil {
+					rows.Close()
+					return fmt.Errorf("%s: %w", src.kind, err)
+				}
+				out = append(out, v)
+			}
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				return fmt.Errorf("%s: %w", src.kind, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list sealed values: %w", err)
+	}
+	return out, nil
+}
+
+// SealedValuesFor returns one tenant's sealed values.
+//
+// The Compliance Center's counterpart to AllSealedValues: an auditor is asking
+// about this tenant, and running the deployment-wide sweep on every page load
+// would open every other customer's secrets to answer it.
+func (db *DB) SealedValuesFor(ctx context.Context, tenantID uuid.UUID) ([]SealedValue, error) {
+	if tenantID == uuid.Nil {
+		return nil, ErrNoTenant
+	}
+	return db.sealedValues(ctx, tenantID)
+}
+
+// PendingMigrations returns the embedded migrations this database has not
+// applied.
+//
+// A restore that predates the running binary is the case worth catching: the
+// schema is missing columns the code selects, and the first symptom is a query
+// failing on a page nobody visited yet.
+func (db *DB) PendingMigrations(ctx context.Context) ([]string, error) {
+	names, err := migrationNames()
+	if err != nil {
+		return nil, err
+	}
+
+	applied := map[string]bool{}
+	err = db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select name from schema_migrations`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				return err
+			}
+			applied[name] = true
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: read schema_migrations: %w", err)
+	}
+
+	var pending []string
+	for _, name := range names {
+		if !applied[name] {
+			pending = append(pending, name)
+		}
+	}
+	return pending, nil
+}
+
+// Rekey re-seals every value in the database under a new key.
+//
+// # One transaction, or none of it
+//
+// The failure this must never produce is the one the deployment key check exists
+// to catch: a database half readable by one key and half by another, with no row
+// recording which. So every value is re-sealed in a single transaction along
+// with the canary that names the key. If anything fails -- one value that will
+// not open, a dropped connection, the process killed -- the whole thing rolls
+// back and the database is still entirely on the old key.
+//
+// The row counts make that affordable. A deployment holds one CA and a handful
+// of signing keys per tenant, plus datasets and destinations: thousands of small
+// rows at the top end, not millions.
+//
+// # The system role, deliberately
+//
+// This is offline maintenance across every tenant, and dlp_app cannot even read
+// tenant_signing_keys. The tenant boundary is not being enforced here because
+// the operation is defined as crossing it.
+//
+// # What it will not do
+//
+// Re-seal a value it cannot open. reseal returns an error naming the row instead,
+// because a rekey that silently dropped a secret would destroy exactly what it
+// was run to protect. Retired keys are the one exception: nothing loads them
+// again (see SealedValue.Retired), so one that no longer opens is left as it is
+// and counted.
+func (db *DB) Rekey(ctx context.Context, reseal func(SealedValue) ([]byte, error), canary, fingerprint []byte) (RekeyResult, error) {
+	var res RekeyResult
+
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var values []SealedValue
+		for i, src := range sealedColumns {
+			rows, err := tx.Query(ctx, src.list, nil)
+			if err != nil {
+				return fmt.Errorf("%s: %w", src.kind, err)
+			}
+			for rows.Next() {
+				v := SealedValue{Kind: src.kind, source: i}
+				if err := rows.Scan(&v.TenantID, &v.Label, &v.Sealed, &v.Retired, &v.rowID); err != nil {
+					rows.Close()
+					return fmt.Errorf("%s: %w", src.kind, err)
+				}
+				values = append(values, v)
+			}
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				return fmt.Errorf("%s: %w", src.kind, err)
+			}
+		}
+
+		res.Tenants = map[uuid.UUID]int{}
+		for _, v := range values {
+			next, err := reseal(v)
+			if err != nil {
+				if v.Retired {
+					res.SkippedRetired++
+					continue
+				}
+				return fmt.Errorf("%s for tenant %s (%s): %w", v.Kind, v.TenantID, v.Label, err)
+			}
+			if _, err := tx.Exec(ctx, sealedColumns[v.source].reseal, v.rowID, next); err != nil {
+				return fmt.Errorf("write %s for tenant %s: %w", v.Kind, v.TenantID, err)
+			}
+			res.Resealed++
+			res.Tenants[v.TenantID]++
+		}
+
+		// The canary moves with them. Written here rather than by a second call
+		// so that a database can never be left holding values under the new key
+		// and a canary naming the old one -- which would make every subsequent
+		// start refuse, on a deployment that is actually fine.
+		_, err := tx.Exec(ctx, `
+			insert into deployment_key (id, canary, fingerprint)
+			values (1, $1, $2)
+			on conflict (id) do update
+			set canary = excluded.canary, fingerprint = excluded.fingerprint`,
+			canary, fingerprint)
+		return err
+	})
+	if err != nil {
+		return RekeyResult{}, fmt.Errorf("store: rekey: %w", err)
+	}
+	return res, nil
+}
+
+// RekeyResult is what a rotation moved.
+type RekeyResult struct {
+	Resealed int
+	// SkippedRetired counts rotated-out keys that the old key could not open
+	// either. Nothing loads them, so they are left alone rather than blocking a
+	// rotation the deployment needs.
+	SkippedRetired int
+	// Tenants maps each tenant to how many of its values moved, so the rotation
+	// can be recorded in each one's audit log.
+	Tenants map[uuid.UUID]int
+}

@@ -1,0 +1,326 @@
+package compliance
+
+// The control catalogue.
+//
+// # Why this is code and not rows
+//
+// docs/DATA_MODEL.md sketched compliance_frameworks / controls / control_mappings
+// as tables. They are not, and the reason is worth stating because the sketch
+// looked reasonable.
+//
+// Control text is the same for every tenant and changes when a regulator
+// publishes, which is a release, not a customer action. Putting it in the
+// database would mean a migration to fix a typo in a DPDP clause, and a
+// migration is the one place a typo is expensive.
+//
+// The mappings matter more. A mapping names a probe, and a probe is a function.
+// As rows those names are free text that can drift out of step with the code
+// silently -- a renamed probe leaves a control quietly evidenced by nothing,
+// which on this page is the exact failure the package exists to prevent. As Go,
+// TestEveryMappingNamesARealProbe fails the build.
+//
+// What is per-tenant is the *finding*, and that is in Postgres.
+//
+// # What is here and what is not
+//
+// Indian regulation first, because that is who buys this. The ISO 27001 and
+// PCI DSS entries are the subset a DLP product can speak to, not the standard --
+// claiming otherwise in a control catalogue would be the same lie as a green
+// checkbox, one level up.
+
+// Framework is a body of controls.
+type Framework struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Authority is who publishes it, so a reader knows whether a gap is a legal
+	// exposure or a voluntary one.
+	Authority string    `json:"authority"`
+	Controls  []Control `json:"controls"`
+}
+
+// Control is one requirement.
+type Control struct {
+	// Ref is the citation as the framework writes it, so it can be looked up in
+	// the source document rather than taken on trust.
+	Ref   string `json:"ref"`
+	Title string `json:"title"`
+	// Requirement paraphrases what must be true. Deliberately short: the
+	// authoritative text is the regulator's, and restating it at length here
+	// invites somebody to read ours instead.
+	Requirement string `json:"requirement"`
+	// Probes are the checks that evidence it. Empty means the product cannot
+	// see this control at all -- the status is StatusManual and the console
+	// says so rather than leaving a blank that reads as passing.
+	Probes []string `json:"probes"`
+	// Severity is how bad a gap here is, for ordering remediation.
+	Severity Severity `json:"severity"`
+	// Note explains a partial or manual mapping. Present exactly where a reader
+	// would otherwise wonder why a control they care about is not green.
+	Note string `json:"note,omitempty"`
+}
+
+// Frameworks is the catalogue.
+func Frameworks() []Framework { return catalogue }
+
+var catalogue = []Framework{dpdp, rbiCSF, certIn, iso27001, pciDSS}
+
+// --- India: Digital Personal Data Protection Act 2023 + Rules --------------
+
+var dpdp = Framework{
+	ID:        "dpdp",
+	Name:      "Digital Personal Data Protection Act, 2023 and Rules",
+	Authority: "Ministry of Electronics and Information Technology, India",
+	Controls: []Control{
+		{
+			Ref:         "s.8(4)",
+			Title:       "Reasonable security safeguards",
+			Requirement: "A Data Fiduciary must take reasonable security safeguards to prevent personal data breach.",
+			// transport_verified, because an endpoint that is not verifying who it
+			// reports to sends metadata describing where this tenant's personal
+			// data lives to whoever answers. Deliberately not attached to the PCI
+			// transmission control: that one is about the customer's card data
+			// leaving an endpoint, not about our own telemetry, and stretching it
+			// to cover this would be the kind of overclaim these probes exist to
+			// remove.
+			Probes: []string{"enforcement_active", "policies_enforcing", "secrets_sealed",
+				"secrets_openable", "deployment_key_intact", "transport_verified"},
+			Severity: SeverityCritical,
+			Note: "Sealed at rest is only half of it. The other half is whether the key " +
+				"that sealed them is still the one we hold -- a deployment whose key was " +
+				"lost and overridden holds ciphertext nobody can read, and reports " +
+				"perfectly healthy while enrolment and policy distribution fail.",
+		},
+		{
+			Ref:         "s.8(5)",
+			Title:       "Breach notification readiness",
+			Requirement: "A personal data breach must be notified to the Board and to each affected Data Principal.",
+			Probes:      []string{"incident_response_active", "audit_chain_intact"},
+			Severity:    SeverityCritical,
+			Note: "Evidences that breaches are detected, recorded and worked. " +
+				"Whether a notification was actually sent within the statutory period is " +
+				"outside this product.",
+		},
+		{
+			Ref:         "s.8(7)",
+			Title:       "Erasure once the purpose is served",
+			Requirement: "Personal data must be erased when the Data Principal withdraws consent or the purpose is no longer served.",
+			Probes:      []string{"retention_bounded"},
+			Severity:    SeverityHigh,
+			Note: "Covers retention of what this product itself holds. Erasure across the " +
+				"organisation's own systems is not something a DLP agent can attest to.",
+		},
+		{
+			Ref:         "Rule 6(1)(c)",
+			Title:       "Security safeguards: logging and monitoring",
+			Requirement: "Appropriate logs, monitoring and review must be maintained to detect unauthorised access.",
+			Probes:      []string{"audit_chain_intact", "fleet_reporting", "fleet_delivery", "siem_forwarding"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "s.8(1)",
+			Title:       "Accountability for personal data processed",
+			Requirement: "A Data Fiduciary is responsible for compliance in respect of any processing it undertakes, which presupposes knowing what personal data it holds and where.",
+			// discovery_running beside the inventory itself: knowing where the data
+			// is presupposes still looking. A fleet where scanning died on most
+			// endpoints keeps a current inventory of the few that kept working, and
+			// the totals never say so.
+			Probes: []string{"data_inventory_current", "discovery_running",
+				"exact_matching_configured"},
+			Severity: SeverityHigh,
+		},
+		{
+			Ref:         "s.10",
+			Title:       "Significant Data Fiduciary: DPO and audit",
+			Requirement: "A Significant Data Fiduciary must appoint a Data Protection Officer and undergo independent audit.",
+			Severity:    SeverityMedium,
+			Note:        "An organisational appointment. Nothing in an endpoint agent can evidence it.",
+		},
+	},
+}
+
+// --- India: RBI cyber-security framework -----------------------------------
+
+var rbiCSF = Framework{
+	ID:        "rbi-csf",
+	Name:      "RBI Cyber Security Framework for Banks",
+	Authority: "Reserve Bank of India",
+	Controls: []Control{
+		{
+			Ref:         "Annex I.4",
+			Title:       "Prevention of data leakage",
+			Requirement: "Controls must prevent unauthorised movement of sensitive data out of the institution.",
+			// enforcement_capable belongs on the control that says "prevent", not on
+			// one that says "monitor": a fleet whose shims are detached is a fleet
+			// that records the movement it was bought to stop.
+			Probes: []string{"policies_enforcing", "enforcement_active",
+				"enforcement_capable", "channel_coverage"},
+			Severity: SeverityCritical,
+		},
+		{
+			Ref:         "Annex I.5",
+			Title:       "Maintenance and monitoring of audit logs",
+			Requirement: "Logs must be maintained, protected from tampering, and reviewed.",
+			// fleet_delivery, because "maintained" is a claim about the record
+			// being complete. An endpoint whose spool overflowed destroyed part of
+			// it before the control plane ever saw it, and no amount of
+			// tamper-evidence downstream recovers that.
+			Probes:   []string{"audit_chain_intact", "fleet_delivery", "siem_forwarding"},
+			Severity: SeverityCritical,
+		},
+		{
+			Ref:         "Annex I.13",
+			Title:       "Advanced real-time threat defence",
+			Requirement: "Endpoint controls must detect and respond to threats as they happen.",
+			// Detection content currency belongs here rather than under a patching
+			// control: what this framework is asking is whether the endpoint
+			// control still recognises what it is meant to recognise, and a fleet
+			// split across two detector sets gives two answers to that.
+			Probes:   []string{"fleet_reporting", "agent_versions_current", "detection_content_current"},
+			Severity: SeverityHigh,
+		},
+		{
+			Ref:         "Annex I.16",
+			Title:       "Removable media control",
+			Requirement: "Use of removable media must be controlled and monitored.",
+			Probes:      []string{"removable_media_policy"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "Annex I.20",
+			Title:       "Incident response and management",
+			Requirement: "Incidents must be recorded, triaged and closed with an auditable trail.",
+			Probes:      []string{"incident_response_active", "audit_chain_intact"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "Annex II.2",
+			Title:       "Board-approved cyber-security policy",
+			Requirement: "A distinct cyber-security policy must be approved by the board.",
+			Severity:    SeverityMedium,
+			Note:        "A governance artefact, not a system state.",
+		},
+	},
+}
+
+// --- India: CERT-In directions ---------------------------------------------
+
+var certIn = Framework{
+	ID:        "cert-in",
+	Name:      "CERT-In Directions, April 2022",
+	Authority: "Indian Computer Emergency Response Team",
+	Controls: []Control{
+		{
+			Ref:         "Direction (ii)",
+			Title:       "Synchronised system clocks",
+			Requirement: "All ICT systems must synchronise clocks to NTP servers of NIC or NPL.",
+			Probes:      []string{"clock_sanity"},
+			Severity:    SeverityMedium,
+			Note: "Detects endpoints whose clocks disagree with the control plane. " +
+				"Which NTP source they use is not visible from here.",
+		},
+		{
+			Ref:         "Direction (iv)",
+			Title:       "Incident reporting within six hours",
+			Requirement: "Cyber incidents must be reported to CERT-In within six hours of noticing them.",
+			Probes:      []string{"incident_response_active"},
+			Severity:    SeverityCritical,
+			Note: "Evidences that incidents are noticed and worked promptly. " +
+				"The report to CERT-In is made outside this product.",
+		},
+		{
+			Ref:         "Direction (v)",
+			Title:       "Logs retained for 180 days within India",
+			Requirement: "ICT system logs must be maintained securely for 180 days within Indian jurisdiction.",
+			Probes:      []string{"retention_bounded", "audit_chain_intact", "fleet_delivery"},
+			Severity:    SeverityHigh,
+			Note:        "Where the database physically runs is a deployment fact, not one this query can see.",
+		},
+	},
+}
+
+// --- ISO/IEC 27001:2022 Annex A, the DLP-relevant subset -------------------
+
+var iso27001 = Framework{
+	ID:        "iso-27001",
+	Name:      "ISO/IEC 27001:2022 Annex A (data-protection subset)",
+	Authority: "International Organization for Standardization",
+	Controls: []Control{
+		{
+			Ref:         "A.8.12",
+			Title:       "Data leakage prevention",
+			Requirement: "Data leakage prevention measures must be applied to systems and networks processing sensitive information.",
+			Probes:      []string{"policies_enforcing", "channel_coverage", "fleet_reporting"},
+			Severity:    SeverityCritical,
+		},
+		{
+			Ref:         "A.5.34",
+			Title:       "Privacy and protection of PII",
+			Requirement: "Requirements for the protection of personally identifiable information must be identified and met.",
+			Probes: []string{"data_inventory_current", "discovery_running",
+				"exact_matching_configured"},
+			Severity: SeverityHigh,
+		},
+		{
+			Ref:         "A.8.15",
+			Title:       "Logging",
+			Requirement: "Logs recording activities, exceptions and faults must be produced, stored and reviewed.",
+			Probes:      []string{"audit_chain_intact", "fleet_delivery", "siem_forwarding"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "A.8.16",
+			Title:       "Monitoring activities",
+			Requirement: "Networks, systems and applications must be monitored for anomalous behaviour.",
+			Probes:      []string{"fleet_reporting", "fleet_delivery", "incident_response_active"},
+			Severity:    SeverityMedium,
+		},
+		{
+			Ref:         "A.5.15",
+			Title:       "Access control",
+			Requirement: "Rules for physical and logical access must be established and enforced.",
+			Probes:      []string{"evidence_access_gated", "admin_population_bounded"},
+			Severity:    SeverityHigh,
+			Note:        "Covers access to this product's own console and to match evidence within it.",
+		},
+	},
+}
+
+// --- PCI DSS v4.0, the cardholder-data subset ------------------------------
+
+var pciDSS = Framework{
+	ID:        "pci-dss",
+	Name:      "PCI DSS v4.0 (cardholder-data subset)",
+	Authority: "PCI Security Standards Council",
+	Controls: []Control{
+		{
+			Ref:         "3.2.1",
+			Title:       "Do not retain cardholder data beyond need",
+			Requirement: "Account data storage must be kept to a minimum and purged when no longer needed.",
+			Probes:      []string{"card_data_at_rest", "retention_bounded"},
+			Severity:    SeverityCritical,
+		},
+		{
+			Ref:         "4.2.1",
+			Title:       "Protect PAN in transmission",
+			Requirement: "PAN must be protected with strong cryptography whenever it is sent over open networks.",
+			Probes:      []string{"policies_enforcing", "channel_coverage"},
+			Severity:    SeverityHigh,
+			Note:        "Evidences that unprotected card data leaving an endpoint is detected and stopped.",
+		},
+		{
+			Ref:         "10.2.1",
+			Title:       "Audit logs for all access to cardholder data",
+			Requirement: "Audit logs must record individual user access to cardholder data.",
+			Probes:      []string{"audit_chain_intact", "evidence_access_gated"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "12.10.1",
+			Title:       "Incident response plan",
+			Requirement: "An incident response plan must exist and be exercised.",
+			Probes:      []string{"incident_response_active"},
+			Severity:    SeverityMedium,
+			Note:        "Evidences the plan is operating. Whether it is documented and rehearsed is not visible here.",
+		},
+	},
+}

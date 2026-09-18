@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/edm"
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
@@ -31,6 +32,26 @@ type Service struct {
 	sealer   pki.Sealer
 	now      Clock
 	notifier *Notifier
+	// datasets is nil when exact data matching is not configured, in which
+	// case bundles carry no indexes and any policy naming one simply never
+	// matches.
+	datasets DatasetSource
+	// content is the vendor-signed detector content pack, already verified at
+	// startup and carried into every bundle unchanged. Empty means the built-in
+	// detector set, which is what every deployment ran before packs existed.
+	content string
+}
+
+// WithContent attaches the signed detector content pack carried to endpoints.
+func (s *Service) WithContent(token string) *Service {
+	s.content = token
+	return s
+}
+
+// WithDatasets attaches the exact-match index source.
+func (s *Service) WithDatasets(d DatasetSource) *Service {
+	s.datasets = d
+	return s
 }
 
 func New(db *store.DB, sealer pki.Sealer, now Clock) *Service {
@@ -57,7 +78,7 @@ func (s *Service) EnsureSigningKey(ctx context.Context, tenantID uuid.UUID) (sto
 	if err != nil {
 		return store.SigningKeyRecord{}, err
 	}
-	public, sealed, err := key.Seal(s.sealer)
+	public, sealed, err := key.Seal(ctx, s.sealer)
 	if err != nil {
 		return store.SigningKeyRecord{}, err
 	}
@@ -123,14 +144,28 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 	if err != nil {
 		return store.Bundle{}, err
 	}
-	signer, err := pki.LoadSigningKey(key.PublicKey, key.PrivateKey, s.sealer)
+	signer, err := pki.LoadSigningKey(ctx, key.PublicKey, key.PrivateKey, s.sealer)
 	if err != nil {
 		return store.Bundle{}, fmt.Errorf("bundle: load signing key: %w", err)
 	}
 
-	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, key.ID, signer)
+	// Indexes are loaded before signing so the bundle a device verifies is the
+	// bundle it can evaluate: a policy naming a dataset whose index arrived on
+	// its own timeline would silently match nothing until it turned up.
+	indexes, err := s.datasetsFor(ctx, tenantID, compiled)
 	if err != nil {
 		return store.Bundle{}, err
+	}
+
+	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, key.ID, signer)
+	if err != nil {
+		return store.Bundle{}, err
+	}
+
+	// Every bundle enters the rings at the internal one. There is no publish
+	// path that reaches a whole fleet in a single step -- ADR-0004 §3.
+	if _, err := s.db.CreateRollout(ctx, tenantID, record.ID, true); err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: start rollout: %w", err)
 	}
 
 	s.notifier.Notify(tenantID, groupID, record.Version)
@@ -146,7 +181,7 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // same transaction -- a bundle row can never exist with a signature over a
 // different version.
 func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
-	policies []policy.Policy, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
+	policies []policy.Policy, indexes []edm.Index, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
 
 	var built []byte
 	record, err := s.db.InsertBundleFunc(ctx, tenantID, groupID, author, keyID, len(policies),
@@ -160,6 +195,8 @@ func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID,
 				// Fail open unless the tenant has explicitly chosen otherwise;
 				// see docs/adr/0004-agent-safety.md.
 				FailOpen: true,
+				Datasets: indexes,
+				Content:  s.content,
 			}
 			if groupID != nil {
 				b.DeviceGroupID = groupID.String()
@@ -218,4 +255,32 @@ func (s *Service) LatestVersion(ctx context.Context, tenantID uuid.UUID, groupID
 		return 0, err
 	}
 	return sb.Version, nil
+}
+
+// LatestForRing returns the newest bundle a device in this ring may receive.
+//
+// This is the staged-delivery boundary. A bundle only becomes visible to a ring
+// once its rollout has reached that ring, so a new bundle sitting in the canary
+// is simply not returned to a device in the general population -- which keeps
+// serving whatever last reached it.
+func (s *Service) LatestForRing(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID, ring int16) (policy.SignedBundle, error) {
+	record, err := s.db.LatestBundleForRing(ctx, tenantID, groupID, ring)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Same fallback as Latest: a group nobody has published for gets the
+		// tenant-wide bundle rather than nothing.
+		if groupID != nil {
+			return s.LatestForRing(ctx, tenantID, nil, ring)
+		}
+		return policy.SignedBundle{}, ErrNoBundle
+	}
+	if err != nil {
+		return policy.SignedBundle{}, err
+	}
+
+	return policy.SignedBundle{
+		Version:   record.Version,
+		KeyID:     record.SigningKeyID.String(),
+		Payload:   record.Payload,
+		Signature: record.Signature,
+	}, nil
 }

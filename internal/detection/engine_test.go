@@ -1,6 +1,8 @@
 package detection
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -105,5 +107,377 @@ func TestRegistryRejectsDuplicateIDs(t *testing.T) {
 	d := &pattern{id: "dup"}
 	if _, err := NewRegistry(d, d); err == nil {
 		t.Error("NewRegistry accepted duplicate detector ids")
+	}
+}
+
+// --- Context matching -----------------------------------------------------
+
+// TestInnocentWordsDoNotSuppressDetection is the regression test for the worst
+// defect the accuracy corpus turned up.
+//
+// Negative context was matched as a substring, so "test" was found inside
+// "contest", "latest", "greatest", and — on virtually every Indian KYC document
+// — "self-attested". A real card number next to any of those was silently
+// dropped: no match, no event, no alert, nothing to notice.
+func TestInnocentWordsDoNotSuppressDetection(t *testing.T) {
+	reg := Default()
+	card := luhnCheck("400000955161654")
+
+	for _, surrounding := range []string{
+		"Contest winner paid on %s.",
+		"Payment of %s cleared on the latest statement.",
+		"Copy of %s held, self-attested by the customer.",
+		"Greatest single charge this month: %s.",
+		"Protest refund issued against %s.",
+	} {
+		text := fmt.Sprintf(surrounding, card)
+		if got := reg.Scan(text, DefaultOptions()).Count("payment_card"); got != 1 {
+			t.Errorf("count = %d, want 1 for %q", got, text)
+		}
+	}
+}
+
+// TestGenuineSampleMarkersStillSuppress proves the previous test did not simply
+// disable the negative-context rule.
+func TestGenuineSampleMarkersStillSuppress(t *testing.T) {
+	reg := Default()
+	card := luhnCheck("400000955161654")
+
+	for _, surrounding := range []string{
+		"%s // sample Visa",
+		"Use %s as a test card.",
+		"card = %s  # dummy value",
+		"Specimen statement showing %s only.",
+	} {
+		text := fmt.Sprintf(surrounding, card)
+		if got := reg.Scan(text, DefaultOptions()).Count("payment_card"); got != 0 {
+			t.Errorf("count = %d, want 0 for %q", got, text)
+		}
+	}
+}
+
+// TestNegativeContextDoesNotReachAcrossLines. A documented placeholder governs
+// its own line. When it reached fifty characters in every direction, an example
+// key in a README suppressed the real credential on the line below it — a false
+// negative caused by an unrelated line.
+func TestNegativeContextDoesNotReachAcrossLines(t *testing.T) {
+	reg := Default()
+	text := "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI+K7MDENG+bPxRfiCYEXAMPLEKEY\n" +
+		"SERVICE_TOKEN=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk\n"
+
+	if got := reg.Scan(text, DefaultOptions()).Count("jwt"); got != 1 {
+		t.Errorf("jwt count = %d, want 1 — a placeholder on the previous line suppressed a real token", got)
+	}
+}
+
+// TestPublishedExampleKeysAreNotCredentials. AWS's documentation keys end in
+// EXAMPLE and are copied into runbooks everywhere; a real key is random, so the
+// string cannot occur in one by accident.
+func TestPublishedExampleKeysAreNotCredentials(t *testing.T) {
+	reg := Default()
+
+	if got := reg.Scan("aws_access_key_id = AKIAIOSFODNN7EXAMPLE", DefaultOptions()).Count("aws_access_key"); got != 0 {
+		t.Errorf("count = %d, want 0 for AWS's published example key", got)
+	}
+	if got := reg.Scan("aws_access_key_id = AKIA686MRZBFFXOIL4CS", DefaultOptions()).Count("aws_access_key"); got != 1 {
+		t.Errorf("count = %d, want 1 for a real-shaped key", got)
+	}
+}
+
+// --- Validators and volume ------------------------------------------------
+
+// TestIMEIsAreNotPaymentCards. IMEIs are fifteen digits and Luhn-valid by
+// design. Luhn alone accepts one digit string in ten, so the issuer rules are
+// what make the card detector mean anything.
+func TestIMEIsAreNotPaymentCards(t *testing.T) {
+	reg := Default()
+	// Real IMEI structure — a fourteen-digit TAC/serial with a Luhn check digit
+	// appended, exactly as a handset carries it. TAC 35 is also JCB's IIN, so
+	// only the length rule separates these from a card.
+	for _, body := range []string{"35175605152399", "35209408172635", "35329910233401"} {
+		imei := luhnCheck(body)
+		if !LuhnValid(imei) {
+			t.Fatalf("fixture %s is not Luhn-valid, so it does not test anything", imei)
+		}
+		if len(imei) != 15 {
+			t.Fatalf("fixture %s is %d digits, want 15", imei, len(imei))
+		}
+		if got := reg.Scan("Device IMEI "+imei+" issued to branch.", DefaultOptions()).Count("payment_card"); got != 0 {
+			t.Errorf("IMEI %s was reported as a payment card", imei)
+		}
+	}
+}
+
+// TestLogFileOfLongNumbersIsNotAccountData. Lifting a column of unvalidated
+// digits over the reporting floor was by a wide margin the largest single source
+// of false positives the accuracy corpus found.
+func TestLogFileOfLongNumbersIsNotAccountData(t *testing.T) {
+	var log strings.Builder
+	for i := 0; i < 20; i++ {
+		fmt.Fprintf(&log, "req id=%d upstream=%d\n", 7712345600+int64(i)*17, 1739503800000+int64(i)*250)
+	}
+
+	res := Default().Scan(log.String(), DefaultOptions())
+	if got := res.Count("in_bank_account"); got != 0 {
+		t.Errorf("in_bank_account count = %d in a log file, want 0", got)
+	}
+	if res.Label.Rank > Internal.Rank {
+		t.Errorf("a log file was classified %s", res.Label.Name)
+	}
+}
+
+// TestVolumeDoesNotPromoteUnvalidatedMatches isolates the count bump itself.
+//
+// The bump says "a list of them, not a mention". That reasoning holds for
+// checksum-validated identifiers and collapses for unvalidated ones: a hundred
+// ten-digit numbers is a warehouse report.
+//
+// Measured at a threshold above the structural base, because that is the only
+// place the rule is observable — at the default floor an unvalidated match is
+// already over the line with or without the bump, so a test run there passes
+// whether or not the rule exists.
+func TestVolumeDoesNotPromoteUnvalidatedMatches(t *testing.T) {
+	opt := DefaultOptions()
+	opt.MinConfidence = ConfStructural + 0.05 // above the base, below base+bump
+
+	var waybills strings.Builder
+	for i := 0; i < 20; i++ {
+		fmt.Fprintf(&waybills, "ORD%d,%d,dispatched\n", 880012340000+int64(i), 7712345600+int64(i)*17)
+	}
+	if got := Default().Scan(waybills.String(), opt).Count("in_mobile"); got != 0 {
+		t.Errorf("in_mobile count = %d — sheer volume promoted unvalidated matches over a "+
+			"threshold their own evidence does not reach", got)
+	}
+
+	// The same volume of checksum-validated identifiers is promoted, which is
+	// what the rule is for.
+	var batch strings.Builder
+	batch.WriteString("cif,id\n")
+	for i := 0; i < 12; i++ {
+		batch.WriteString(fmt.Sprintf("CIF%06d,%s\n", 400000+i, synthAadhaar(t, fmt.Sprintf("2%010d", 3456789012+i))))
+	}
+	if got := Default().Scan(batch.String(), opt).Count("aadhaar"); got != 12 {
+		t.Errorf("aadhaar count = %d of 12 — the bump should carry a validated column", got)
+	}
+}
+
+// TestStructuralDetectorsNeedContext. PAN has no checksum and IFSC has no
+// checksum, so their shapes are the whole of the evidence — and both shapes are
+// common in product codes and build constants.
+func TestStructuralDetectorsNeedContext(t *testing.T) {
+	reg := Default()
+
+	if got := reg.Scan("code,description\nABCPE1234F,Steel almirah\n", DefaultOptions()).Count("pan"); got != 0 {
+		t.Errorf("pan count = %d for a product code, want 0", got)
+	}
+	if got := reg.Scan("PAN: ABCPE1234F\n", DefaultOptions()).Count("pan"); got != 1 {
+		t.Errorf("pan count = %d for a labelled PAN, want 1", got)
+	}
+
+	if got := reg.Scan("SigKeyID = ARTB0KEY001\n", DefaultOptions()).Count("ifsc"); got != 0 {
+		t.Errorf("ifsc count = %d for a build constant, want 0", got)
+	}
+	if got := reg.Scan("IFSC: ARTB0KEY001\n", DefaultOptions()).Count("ifsc"); got != 1 {
+		t.Errorf("ifsc count = %d for a labelled IFSC, want 1", got)
+	}
+}
+
+// TestOverlapTieIsNotDecidedByRegistrationOrder. Two detectors reaching the
+// same confidence on the same span used to be separated by the order builtins()
+// happens to list them in, which silently reclassified whole columns when it
+// changed. The stronger validator wins.
+func TestOverlapTieIsNotDecidedByRegistrationOrder(t *testing.T) {
+	span := regexp.MustCompile(`\b\d{10}\b`)
+
+	// This is the shape of the real collision. A keyword-only detector that
+	// picks up a context term lands on exactly the same confidence as a
+	// structural one that does not — 0.30+0.20 against 0.50 — and they claim the
+	// same span. The structural detector had better evidence to begin with, so
+	// it must win whichever order the two were registered in.
+	strong := &pattern{id: "structural", candidate: span, base: ConfStructural}
+	weak := &pattern{id: "keyword", candidate: span, base: ConfKeyword, context: []string{"account"}}
+
+	const text = "account 9876543210"
+
+	for _, tc := range []struct {
+		name string
+		set  []Detector
+	}{
+		{"structural registered first", []Detector{strong, weak}},
+		{"keyword registered first", []Detector{weak, strong}},
+	} {
+		reg, err := NewRegistry(tc.set...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := reg.Scan(text, DefaultOptions())
+		if len(res.Matches) != 1 {
+			t.Fatalf("%s: overlap resolution kept %d matches, want 1", tc.name, len(res.Matches))
+		}
+		if res.Matches[0].Confidence != ConfStructural {
+			t.Fatalf("%s: confidence is %.2f, so the fixture no longer ties and proves nothing",
+				tc.name, res.Matches[0].Confidence)
+		}
+		if res.Matches[0].Detector != "structural" {
+			t.Errorf("%s: winner is %q — registration order decided it",
+				tc.name, res.Matches[0].Detector)
+		}
+	}
+}
+
+// TestLoneWeakChecksumNeedsCorroboration. Verhoeff accepts one twelve-digit
+// string in ten, so an isolated hit with nothing calling it an Aadhaar is more
+// likely to be a reference number that got lucky.
+func TestLoneWeakChecksumNeedsCorroboration(t *testing.T) {
+	reg := Default()
+	a := synthAadhaar(t, "29876543210")
+
+	if got := reg.Scan("rrn\n"+a+"\n", DefaultOptions()).Count("aadhaar"); got != 0 {
+		t.Errorf("count = %d for one unlabelled twelve-digit number, want 0", got)
+	}
+	if got := reg.Scan("Aadhaar number: "+a+"\n", DefaultOptions()).Count("aadhaar"); got != 1 {
+		t.Errorf("count = %d for a labelled Aadhaar, want 1", got)
+	}
+	// A column of them is a column, whatever the heading says.
+	b := synthAadhaar(t, "35791113151")
+	c := synthAadhaar(t, "48622459037")
+	if got := reg.Scan("id\n"+a+"\n"+b+"\n"+c+"\n", DefaultOptions()).Count("aadhaar"); got != 3 {
+		t.Errorf("count = %d for three of them together, want 3", got)
+	}
+}
+
+// luhnCheck appends the check digit, so fixtures in this file are built rather
+// than pasted.
+func luhnCheck(payload string) string {
+	sum, alt := 0, true
+	for i := len(payload) - 1; i >= 0; i-- {
+		d := int(payload[i] - '0')
+		if alt {
+			if d *= 2; d > 9 {
+				d -= 9
+			}
+		}
+		sum += d
+		alt = !alt
+	}
+	return payload + string(byte('0'+(10-sum%10)%10))
+}
+
+// --- Co-occurrence --------------------------------------------------------
+
+// TestAddressCorroboratesPhoneNumber. A ten-digit number beginning 6-9 is an
+// Indian mobile, and it is also an air waybill and a metrics counter. What
+// separates them is the company the number keeps: a customer export carries an
+// address on every row, a warehouse report carries SKUs.
+//
+// Before this rule the detector ran at 63% precision on the corpus, every false
+// positive of it coming from machine-generated output.
+func TestAddressCorroboratesPhoneNumber(t *testing.T) {
+	reg := Default()
+
+	var customers strings.Builder
+	customers.WriteString("id,name,email,number\n")
+	for i := 0; i < 6; i++ {
+		fmt.Fprintf(&customers, "C%03d,Person %c,person%c@acme-retail.in,98765432%02d\n",
+			i, 'a'+i, 'a'+i, 10+i)
+	}
+	if got := reg.Scan(customers.String(), DefaultOptions()).Count("in_mobile"); got != 6 {
+		t.Errorf("in_mobile count = %d, want 6 — an address on every row is what makes these phone numbers", got)
+	}
+
+	var waybills strings.Builder
+	waybills.WriteString("order,awb,sku,qty\n")
+	for i := 0; i < 6; i++ {
+		fmt.Fprintf(&waybills, "ORD%03d,98765432%02d,SKU-%03d,2\n", i, 10+i, i)
+	}
+	if got := reg.Scan(waybills.String(), DefaultOptions()).Count("in_mobile"); got != 0 {
+		t.Errorf("in_mobile count = %d for air waybill numbers, want 0", got)
+	}
+}
+
+// TestIFSCCorroboratesAccountNumber. An IFSC exists to route a payment to an
+// account number, so a long digit string beside one is that account number. The
+// documents that carry both -- remittance advices -- print the IFSC label and
+// routinely never write the word "account".
+func TestIFSCCorroboratesAccountNumber(t *testing.T) {
+	reg := Default()
+
+	advice := "NEFT REMITTANCE ADVICE\n\nIFSC code   : BHFC0123456\nCredited to : 50100234567890\n"
+	if got := reg.Scan(advice, DefaultOptions()).Count("in_bank_account"); got != 1 {
+		t.Errorf("in_bank_account count = %d beside a labelled IFSC, want 1", got)
+	}
+
+	// The same digits with no IFSC and no keyword are just digits.
+	bare := "Batch reference\n\nCredited to : 50100234567890\n"
+	if got := reg.Scan(bare, DefaultOptions()).Count("in_bank_account"); got != 0 {
+		t.Errorf("in_bank_account count = %d with nothing establishing it, want 0", got)
+	}
+}
+
+// TestCorroborationIsNotReciprocal. Each pairing is a claim that finding B
+// beside A makes A more likely to be what it looks like, and the claim has to
+// hold in the direction it is written. A phone number beside an address says
+// nothing new about the address, so email must not inherit in_mobile's
+// evidence requirement by the back door.
+func TestCorroborationIsNotReciprocal(t *testing.T) {
+	reg := Default()
+
+	// An address entirely on its own, with no phone number and no keyword.
+	if got := reg.Scan("Write to priya.sharma@acme-retail.in before Friday.\n", DefaultOptions()).Count("email"); got != 1 {
+		t.Errorf("email count = %d, want 1 — email stands on its own shape", got)
+	}
+}
+
+// TestOnlyEstablishedMatchesCorroborate. A match we have already decided is not
+// real must not be evidence that something else is. An IFSC-shaped build
+// constant does not turn a version number into an account number.
+func TestOnlyEstablishedMatchesCorroborate(t *testing.T) {
+	// ARTB0KEY001 is IFSC-shaped and is dropped for want of context; the long
+	// number beside it must go with it.
+	src := "const (\n\tSigKeyID = \"ARTB0KEY001\"\n\tBuildNo  = 20260214093255\n)\n"
+
+	res := Default().Scan(src, DefaultOptions())
+	if got := res.Count("ifsc"); got != 0 {
+		t.Fatalf("ifsc count = %d — the fixture no longer tests what it claims", got)
+	}
+	if got := res.Count("in_bank_account"); got != 0 {
+		t.Errorf("in_bank_account count = %d — a match that was itself rejected acted as corroboration", got)
+	}
+}
+
+// TestWrittenCountryCodeStandsAlone. Nobody puts +91 in front of a consignment
+// number, so the prefix is proof by itself — but only when it is written as one.
+// Twelve bare digits that happen to begin 91 is a counter, and accepting those
+// put every metric in a Prometheus dump back in.
+func TestWrittenCountryCodeStandsAlone(t *testing.T) {
+	reg := Default()
+
+	for _, written := range []string{"+919876543210", "+91 9876543210", "91-9876543210"} {
+		if got := reg.Scan("Reach them on "+written+" any weekday.\n", DefaultOptions()).Count("in_mobile"); got != 1 {
+			t.Errorf("in_mobile count = %d for %q, want 1", got, written)
+		}
+	}
+
+	metrics := "pg_stat_database_tup_returned{datname=\"dlp\"} 918273645000\n" +
+		"pg_stat_database_tup_fetched{datname=\"dlp\"} 918273645017\n"
+	if got := reg.Scan(metrics, DefaultOptions()).Count("in_mobile"); got != 0 {
+		t.Errorf("in_mobile count = %d for counters beginning 91, want 0", got)
+	}
+}
+
+// TestCorroborationDoesNotReachAcrossADocument. The window is the same fifty
+// characters positive context terms use, because a corroborating match is
+// positive context supplied by another detector instead of by a word. One
+// address at the top of a file must not vouch for every number below it.
+func TestCorroborationDoesNotReachAcrossADocument(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("Report owner: ops@acme-retail.in\n\n")
+	b.WriteString(strings.Repeat("filler line with nothing of interest on it\n", 4))
+	for i := 0; i < 6; i++ {
+		fmt.Fprintf(&b, "ORD%03d,98765432%02d\n", i, 10+i)
+	}
+
+	if got := Default().Scan(b.String(), DefaultOptions()).Count("in_mobile"); got != 0 {
+		t.Errorf("in_mobile count = %d — an address four lines up corroborated numbers it has nothing to do with", got)
 	}
 }

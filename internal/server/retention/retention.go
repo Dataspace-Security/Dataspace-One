@@ -1,0 +1,383 @@
+// Package retention deletes data that has outlived the tenant's retention
+// policy.
+//
+// # Why this is a feature and not housekeeping
+//
+// A DLP product accumulates a record of every sensitive thing every employee
+// touched. Held forever, that is a more attractive target than most of what it
+// was bought to protect, and DPDP's storage limitation applies to the processor
+// exactly as it applies to the customer. docs/DATA_MODEL.md §5 has said so since
+// the first draft and described a scheduled job; until this package existed the
+// job did not, and the only thing enforcing retention was a compliance probe
+// that measured how far past the ceiling we had drifted.
+//
+// # What it deletes, and what it deliberately cannot
+//
+//	Events           deleted at EventDays, oldest first, in batches
+//	Match evidence   nulled at EvidenceDays, leaving the event row intact
+//	Incidents        deleted at IncidentDays, taking their notes by cascade
+//	Sessions         deleted once expired, which had a store method and no caller
+//
+// Two things named in DATA_MODEL §5 are not swept here, and neither omission is
+// an oversight:
+//
+//   - The audit log. `revoke update, delete on audit_log from dlp_system` in
+//     0002_rls.sql means no application role can delete a row, deliberately, and
+//     no sweep is going to be the exception that proves a hash chain wrong. Its
+//     seven years are enforced by never deleting rather than by deleting on
+//     time, which is the safe direction to be wrong in and should be read as a
+//     floor rather than a ceiling. Trimming a chain is a design problem -- the
+//     surviving prefix has to be re-anchored or verification fails for every row
+//     after the cut -- and it is not solved by adding a delete here.
+//
+//   - Quarantined files. There is no server-side quarantine store to sweep. The
+//     row in DATA_MODEL §5 describes the endpoint feature that ADR-0004 defers,
+//     and building retention for a store that does not exist would leave a
+//     convincing-looking function nobody could ever have run.
+//
+// # Concurrency
+//
+// Safe on every replica with no lease. Deleting a row that another replica has
+// already deleted is not an error, and the batch selection takes its rows with
+// `for update skip locked`, so two sweepers take disjoint work and both make
+// progress. Same reasoning as event dedupe: settle it in the database rather
+// than with a lock somebody has to remember to release.
+package retention
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+)
+
+// Defaults are the shipped retention windows, in days, matching the table in
+// docs/DATA_MODEL.md §5.
+//
+// Here rather than as column defaults in the migration: a default is a product
+// decision that the console displays and the documentation states, and the
+// floors that stop a bad value are check constraints. Two homes for one number
+// is how the two stop agreeing. See the header of 0017_retention.sql.
+var Defaults = store.RetentionSettings{
+	EventDays:    400,
+	EvidenceDays: 90,
+	IncidentDays: 7 * 365,
+	Default:      true,
+}
+
+// Floors and ceilings, mirroring the check constraints in 0017_retention.sql.
+//
+// Duplicated on purpose, and the duplication is tested against the database in
+// TestFloorsMatchTheDatabase. The database is the thing that actually holds the
+// line; these exist so the API can refuse a bad value with a sentence a person
+// can act on, instead of surfacing a constraint violation.
+const (
+	MinEventDays    = 30
+	MinEvidenceDays = 1
+	MinIncidentDays = 30
+	MaxDays         = 3650
+)
+
+// SweepInterval is how often the worker runs.
+//
+// Six-hourly rather than daily. Retention is measured in months, so the interval
+// is not about precision -- it is about a control plane that gets restarted more
+// often than it runs, which is how a daily job silently never happens. Four
+// chances a day means a deployment window has to be unusually unlucky.
+const SweepInterval = 6 * time.Hour
+
+// Batch is how many rows one statement deletes. Big enough that a million-row
+// backlog does not take a thousand round trips; small enough that the
+// transaction holds locks for a few milliseconds rather than a few minutes.
+const Batch = 5_000
+
+// MaxPerTenantPerClass caps one tenant's deletions per class per pass.
+//
+// Without it, one tenant that has just shortened its window from two years to
+// thirty days would hold the sweep for as long as it takes to delete two years
+// of events, and every other tenant would wait. With it the backlog drains over
+// successive passes and nobody is starved. A tenant at the cap is logged, so
+// "retention is behind" is visible rather than inferred.
+const MaxPerTenantPerClass = 200_000
+
+// Sweeper enforces retention across every tenant.
+type Sweeper struct {
+	db  *store.DB
+	now func() time.Time
+	log *slog.Logger
+	// metrics may be nil. A worker that silently stops is the failure this
+	// codebase has already shipped twice, so each pass reports that it happened.
+	metrics *metrics.Registry
+}
+
+func NewSweeper(db *store.DB, now func() time.Time, log *slog.Logger, reg *metrics.Registry) *Sweeper {
+	if now == nil {
+		now = time.Now
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Sweeper{db: db, now: now, log: log, metrics: reg}
+}
+
+// Report is what one tenant's pass deleted.
+type Report struct {
+	TenantID uuid.UUID `json:"-"`
+
+	Events    int64 `json:"events"`
+	Evidence  int64 `json:"evidence"`
+	Incidents int64 `json:"incidents"`
+
+	// Capped names the classes that hit MaxPerTenantPerClass and so have more
+	// to delete on the next pass.
+	Capped []string `json:"capped,omitempty"`
+
+	Settings store.RetentionSettings `json:"settings"`
+}
+
+// Deleted reports whether the pass removed anything at all.
+func (r Report) Deleted() bool { return r.Events+r.Evidence+r.Incidents > 0 }
+
+// SettingsFor returns a tenant's retention, falling back to Defaults.
+//
+// A tenant that has never chosen gets the shipped windows and is told so, rather
+// than being shown zeros or a blank form. Retention that applies only once
+// somebody has visited a settings page is retention that does not apply.
+func SettingsFor(stored map[uuid.UUID]store.RetentionSettings, tenantID uuid.UUID) store.RetentionSettings {
+	if s, ok := stored[tenantID]; ok {
+		s.Default = false
+		return s
+	}
+	s := Defaults
+	s.TenantID = tenantID
+	return s
+}
+
+// Validate reports why a proposed setting cannot be stored.
+//
+// The database would refuse these too. Checking here as well is what turns "new
+// row for relation violates check constraint" into something an administrator
+// can read, and it is why the bounds are asserted against the constraints in a
+// test rather than trusted to stay in step.
+func Validate(s store.RetentionSettings) error {
+	switch {
+	case s.EventDays < MinEventDays || s.EventDays > MaxDays:
+		return fmt.Errorf("event retention must be between %d and %d days", MinEventDays, MaxDays)
+	case s.EvidenceDays < MinEvidenceDays || s.EvidenceDays > MaxDays:
+		return fmt.Errorf("evidence retention must be between %d and %d days", MinEvidenceDays, MaxDays)
+	case s.IncidentDays < MinIncidentDays || s.IncidentDays > MaxDays:
+		return fmt.Errorf("incident retention must be between %d and %d days", MinIncidentDays, MaxDays)
+	case s.EvidenceDays > s.EventDays:
+		// Not arbitrary: evidence is a column on the event row, so the row's
+		// deletion takes it regardless. Accepting the setting would store a
+		// promise the schema cannot keep.
+		return fmt.Errorf("evidence retention (%d days) cannot exceed event retention (%d days), "+
+			"because evidence is stored on the event", s.EvidenceDays, s.EventDays)
+	}
+	return nil
+}
+
+// Run sweeps on a ticker until ctx ends.
+func (s *Sweeper) Run(ctx context.Context, log *slog.Logger) {
+	if log != nil {
+		s.log = log
+	}
+	ticker := time.NewTicker(SweepInterval)
+	defer ticker.Stop()
+
+	// Once at startup. A control plane redeployed every afternoon would
+	// otherwise never reach a tick, and the first symptom would be a disk alert
+	// a year later.
+	s.Pass(ctx)
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		s.Pass(ctx)
+	}
+}
+
+// Pass sweeps every tenant once, plus the shared expired-session sweep.
+func (s *Sweeper) Pass(ctx context.Context) {
+	now := s.now()
+
+	// Recorded whatever happens below, including the early returns. The metric
+	// that matters is "did a pass complete", and a pass that gave up because it
+	// could not read settings still completed -- it just deleted nothing, which
+	// the error counter says.
+	var passErr error
+	defer func() { s.metrics.WorkerPass("retention", passErr) }()
+
+	// Expired sessions are not per-tenant and have no configurable window: an
+	// expired session is dead by definition. This had a store method describing
+	// itself as the retention sweep and no caller anywhere, so until now they
+	// accumulated for the life of the deployment.
+	if n, err := s.db.DeleteExpiredSessions(ctx, now); err != nil {
+		passErr = err
+		s.log.Warn("expired session sweep failed", "err", err)
+	} else if n > 0 {
+		s.log.Info("expired sessions deleted", "count", n)
+	}
+
+	tenants, err := s.db.AllTenantIDs(ctx)
+	if err != nil {
+		passErr = err
+		s.log.Warn("retention sweep could not list tenants", "err", err)
+		return
+	}
+	stored, err := s.db.AllRetentionSettings(ctx)
+	if err != nil {
+		// Falling back to Defaults here would delete on a schedule the tenant
+		// did not choose, and in the direction that destroys data: a tenant
+		// holding events for two years would have them cut to 400 days because
+		// one query failed. Stop instead. Retention running late is recoverable;
+		// retention running on the wrong numbers is not.
+		passErr = err
+		s.log.Warn("retention sweep could not read settings; skipping this pass", "err", err)
+		return
+	}
+
+	for _, tenantID := range tenants {
+		if ctx.Err() != nil {
+			return
+		}
+		report, err := s.Tenant(ctx, tenantID, SettingsFor(stored, tenantID))
+		if err != nil {
+			// One tenant's failure must not stop the rest, for the same reason
+			// the snapshot worker keeps going: a tenant missed is one tenant's
+			// gap, a worker that gave up is everyone's.
+			passErr = err
+			s.log.Warn("retention sweep failed", "tenant", tenantID, "err", err)
+			continue
+		}
+		if report.Deleted() {
+			args := []any{
+				"tenant", tenantID,
+				"events", report.Events,
+				"evidence", report.Evidence,
+				"incidents", report.Incidents,
+			}
+			// Only when it happened. A `capped=null` on every line trains the
+			// reader to skip the field that means "there is more to delete than
+			// one pass can take", which is the one worth noticing.
+			if len(report.Capped) > 0 {
+				args = append(args, "capped", report.Capped)
+			}
+			s.log.Info("retention sweep deleted data", args...)
+		}
+	}
+}
+
+// Tenant sweeps one tenant and records what it deleted in the audit log.
+func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store.RetentionSettings) (Report, error) {
+	now := s.now()
+	report := Report{TenantID: tenantID, Settings: settings}
+
+	// Evidence first. If the pass is interrupted -- a shutdown, a cancelled
+	// context, a cap reached -- the most sensitive class is the one that has
+	// already been dealt with rather than the one still queued.
+	n, capped, err := s.drain(ctx, "evidence", func(limit int) (int64, error) {
+		return s.db.ExpireEvidenceBefore(ctx, tenantID, days(now, settings.EvidenceDays), limit)
+	})
+	report.Evidence = n
+	if capped {
+		report.Capped = append(report.Capped, "evidence")
+	}
+	if err != nil {
+		return report, err
+	}
+
+	n, capped, err = s.drain(ctx, "events", func(limit int) (int64, error) {
+		return s.db.PurgeEventsBefore(ctx, tenantID, days(now, settings.EventDays), limit)
+	})
+	report.Events = n
+	if capped {
+		report.Capped = append(report.Capped, "events")
+	}
+	if err != nil {
+		return report, err
+	}
+
+	n, capped, err = s.drain(ctx, "incidents", func(limit int) (int64, error) {
+		return s.db.PurgeIncidentsBefore(ctx, tenantID, days(now, settings.IncidentDays), limit)
+	})
+	report.Incidents = n
+	if capped {
+		report.Capped = append(report.Capped, "incidents")
+	}
+	if err != nil {
+		return report, err
+	}
+
+	s.audit(ctx, report)
+	return report, nil
+}
+
+// drain calls one batch delete until it stops finding rows or hits the cap.
+func (s *Sweeper) drain(ctx context.Context, class string, batch func(limit int) (int64, error)) (total int64, capped bool, err error) {
+	for total < MaxPerTenantPerClass {
+		if ctx.Err() != nil {
+			// Not an error. Everything deleted so far is committed, and the
+			// next pass picks up where this one stopped -- which is the point
+			// of batching.
+			return total, false, nil
+		}
+		limit := Batch
+		if remaining := MaxPerTenantPerClass - total; int64(limit) > remaining {
+			limit = int(remaining)
+		}
+		n, err := batch(limit)
+		if err != nil {
+			return total, false, fmt.Errorf("%s: %w", class, err)
+		}
+		total += n
+		// A short batch means the predicate is exhausted. Testing this rather
+		// than n == 0 saves one empty round trip per class per pass, which over
+		// a fleet on a six-hourly timer is most of the queries this job runs.
+		if n < int64(limit) {
+			return total, false, nil
+		}
+	}
+	return total, true, nil
+}
+
+// audit records the deletion. Nothing is written when nothing was deleted: a
+// sweep that finds nothing to do runs four times a day forever, and an audit log
+// full of "deleted 0 rows" is one an analyst stops reading.
+func (s *Sweeper) audit(ctx context.Context, r Report) {
+	if !r.Deleted() {
+		return
+	}
+	detail, err := json.Marshal(r)
+	if err != nil {
+		detail = []byte(`{}`)
+	}
+	// Audit failure must not fail the deletion it describes; the rows are
+	// already gone, and the chain verification surfaces a gap anyway. Same
+	// reasoning as enrollment's audit helper.
+	if _, err := s.db.AppendAudit(ctx, store.AuditEntry{
+		TenantID:   r.TenantID,
+		OccurredAt: s.now(),
+		// No actor: this is the scheduled job, and inventing one would put a
+		// person's name against a deletion they did not perform.
+		Action:     "retention.swept",
+		TargetType: "tenant",
+		TargetID:   r.TenantID.String(),
+		Detail:     detail,
+	}); err != nil {
+		s.log.Warn("could not audit retention sweep", "tenant", r.TenantID, "err", err)
+	}
+}
+
+// days returns the cutoff for a window expressed in days.
+func days(now time.Time, n int) time.Time {
+	return now.Add(-time.Duration(n) * 24 * time.Hour)
+}

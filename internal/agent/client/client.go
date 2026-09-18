@@ -31,6 +31,7 @@ const (
 	heartbeatPath = "/api/agent/v1/heartbeat"
 	policyPath    = "/api/agent/v1/policy"
 	eventsPath    = "/api/agent/v1/events"
+	findingsPath  = "/api/agent/v1/findings"
 
 	// policyTimeout must exceed the server's long-poll hold, or every poll
 	// looks like a failure to the agent and like a client disconnect to the
@@ -176,6 +177,17 @@ func (c *Client) RenewCertificate(ctx context.Context, current config.Identity) 
 	if err != nil {
 		return config.Identity{}, err
 	}
+
+	// Check the answer before the caller can act on it. Renewal replaces the
+	// only credential the agent has and there is no second way in -- renewal is
+	// itself an mTLS call -- so a certificate that does not work is an endpoint
+	// somebody has to visit. See renewal.go.
+	ca, err := verifyRenewal(current, renewed, key)
+	if err != nil {
+		return config.Identity{}, err
+	}
+	renewed.CAPEM = ca
+
 	// Renewal does not re-deliver the pinned signing key; keep the one the
 	// enrollment established. Accepting a new one here would turn every
 	// renewal into an opportunity to re-pin policy trust.
@@ -223,6 +235,11 @@ type HeartbeatResponse struct {
 	ServerTime       time.Time `json:"server_time"`
 	RenewCertificate bool      `json:"renew_certificate"`
 	CertNotAfter     time.Time `json:"cert_not_after"`
+	// EnforcementDisabled is the kill switch. The agent stops applying
+	// verdicts and keeps reporting, so the incident that caused the switch to
+	// be thrown is still visible while it is being dealt with.
+	EnforcementDisabled bool   `json:"enforcement_disabled"`
+	EnforcementReason   string `json:"enforcement_reason,omitempty"`
 }
 
 func (c *Client) Heartbeat(ctx context.Context, hb protocol.Heartbeat) (HeartbeatResponse, error) {
@@ -326,4 +343,14 @@ func statusDetail(resp *http.Response) string {
 		return resp.Status
 	}
 	return fmt.Sprintf("%s: %s", resp.Status, bytes.TrimSpace(body))
+}
+
+// PublishFindings uploads one batch of discovery results.
+//
+// Not spooled, unlike events. A finding is a statement about the present and
+// the next scan re-derives it, so a failure here costs a rescan rather than a
+// fact nobody will ever know. See the discovery package comment.
+func (c *Client) PublishFindings(ctx context.Context, batch protocol.FindingBatch) error {
+	var ack protocol.FindingAck
+	return c.postJSON(ctx, findingsPath, batch, &ack, shortTimeout)
 }

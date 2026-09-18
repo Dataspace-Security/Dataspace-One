@@ -162,3 +162,102 @@ func TestDomainMatch(t *testing.T) {
 		}
 	}
 }
+
+// --- Code signature -------------------------------------------------------
+//
+// The most dangerous shape of this whole class of bug. Input.Signed was a plain
+// bool and nothing ever set it, so every observation arrived asserting "this
+// process is unsigned" -- and `application.signed: false` is exactly how an
+// administrator writes "block unsigned applications". The rule matched Excel.
+
+// A signature nobody checked is not a signature that failed.
+func TestAnUncheckedSignatureDoesNotSatisfyAnUnsignedRule(t *testing.T) {
+	blockUnsigned := Policy{
+		ID: "pol_unsigned", Version: 1, Name: "Block unsigned applications",
+		Enabled: true, Order: 100,
+		Match:  Condition{Application: &ApplicationSel{Signed: ptr(false)}},
+		Action: Action{Verdict: Block},
+	}
+
+	in := usbInput()
+	in.Process = "excel.exe"
+	in.Signed = nil // nothing on this endpoint can tell
+
+	if d := Evaluate(bundle(blockUnsigned), in); d.Verdict == Block {
+		t.Fatal("a rule naming unsigned applications blocked a process whose signature " +
+			"was never checked; in enforce mode on a real fleet that rule blocks every " +
+			"application there is, starting with the ones people work in")
+	}
+}
+
+// And the other direction, which was merely dead rather than dangerous.
+func TestAnUncheckedSignatureDoesNotSatisfyASignedRule(t *testing.T) {
+	in := usbInput()
+	in.Signed = nil
+
+	if (ApplicationSel{Signed: ptr(true)}).matches(in) {
+		t.Fatal("an unchecked signature satisfied a rule requiring a signed process")
+	}
+}
+
+// When something does check, both answers work. This is what keeps the fix from
+// being "the selector never matches", which would be a different silent failure.
+func TestACheckedSignatureMatchesTheRuleThatNamesIt(t *testing.T) {
+	in := usbInput()
+	in.Process = "tool.exe"
+
+	for _, tc := range []struct {
+		name   string
+		actual bool
+		rule   bool
+		want   bool
+	}{
+		{"unsigned process, unsigned rule", false, false, true},
+		{"signed process, signed rule", true, true, true},
+		{"signed process, unsigned rule", true, false, false},
+		{"unsigned process, signed rule", false, true, false},
+	} {
+		in.Signed = ptr(tc.actual)
+		if got := (ApplicationSel{Signed: ptr(tc.rule)}).matches(in); got != tc.want {
+			t.Errorf("%s: matched = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A rule that names executables and says nothing about signatures is unaffected
+// by any of this. application.processes is fed and has always worked.
+func TestNamingAProcessStillWorksWithoutASignature(t *testing.T) {
+	in := usbInput()
+	in.Process = "chrome.exe"
+	in.Signed = nil
+
+	if !(ApplicationSel{Processes: []string{"chrome.exe"}}).matches(in) {
+		t.Fatal("naming an executable stopped working")
+	}
+}
+
+// --- Operating system -----------------------------------------------------
+
+// "Apply this rule only on Windows" is the ordinary way to scope a rule in a
+// mixed fleet, and Input.OS was filled by nothing, so it matched no endpoint.
+func TestAPolicyScopedToAnOperatingSystemMatches(t *testing.T) {
+	windowsOnly := Policy{
+		ID: "pol_win", Version: 1, Name: "Windows endpoints only",
+		Enabled: true, Order: 100,
+		Match:  Condition{Device: &DeviceSel{OS: []string{"windows"}}},
+		Action: Action{Verdict: Block},
+	}
+
+	in := usbInput()
+	in.OS = "windows"
+	if d := Evaluate(bundle(windowsOnly), in); d.Verdict != Block {
+		t.Fatalf("verdict %s, want block: a rule scoped to an operating system did not "+
+			"fire on that operating system", d.Verdict)
+	}
+
+	other := usbInput()
+	other.OS = "darwin"
+	if d := Evaluate(bundle(windowsOnly), other); d.Verdict == Block {
+		t.Fatal("a rule scoped to Windows fired on a Mac")
+	}
+}

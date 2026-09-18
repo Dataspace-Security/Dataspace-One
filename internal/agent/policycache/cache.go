@@ -24,7 +24,11 @@ const (
 	previousFile = "bundle.prev.json"
 )
 
-var ErrNoBundle = errors.New("policycache: no bundle installed")
+// There is deliberately no ErrNoBundle here. "No bundle installed" is a state
+// this cache reports rather than a failure it returns: Bundle() gives nil,
+// Version() gives 0, and load() treats an absent or unusable file as a normal
+// first boot. A sentinel would suggest callers should branch on an error they
+// will never receive.
 
 // Cache stores and serves the active bundle.
 //

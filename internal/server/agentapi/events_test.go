@@ -148,7 +148,7 @@ func TestOneAgentCannotWriteAnothersHistory(t *testing.T) {
 	tenantB := f.env.NewTenant(t, "beta-nbfc")
 	tokenB, _, err := f.service(t).CreateToken(ctx, store.EnrollmentToken{
 		TenantID: tenantB.ID, MaxUses: 1, ExpiresAt: time.Now().Add(time.Hour),
-	})
+	}, "tests@example.invalid")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,11 +9,14 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
@@ -24,6 +27,7 @@ import (
 type harness struct {
 	env    *storetest.Env
 	svc    *enrollment.Service
+	reg    *metrics.Registry
 	sealer pki.Sealer
 	now    time.Time
 	tenant store.Tenant
@@ -44,8 +48,8 @@ func newHarness(t *testing.T) *harness {
 		t.Fatalf("new sealer: %v", err)
 	}
 
-	h := &harness{env: env, sealer: sealer, now: time.Now().UTC()}
-	h.svc = enrollment.New(env.DB, sealer, func() time.Time { return h.now })
+	h := &harness{env: env, sealer: sealer, now: time.Now().UTC(), reg: metrics.New()}
+	h.svc = enrollment.New(env.DB, sealer, func() time.Time { return h.now }, h.reg)
 	h.tenant = env.NewTenant(t, "alpha-bank")
 	return h
 }
@@ -58,7 +62,7 @@ func (h *harness) token(t *testing.T, maxUses int, validFor time.Duration) strin
 		Label:     "test",
 		MaxUses:   maxUses,
 		ExpiresAt: h.now.Add(validFor),
-	})
+	}, "tests@example.invalid")
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -201,7 +205,7 @@ func TestRevokedTokenIsRejected(t *testing.T) {
 
 	plaintext, saved, err := h.svc.CreateToken(ctx, store.EnrollmentToken{
 		TenantID: h.tenant.ID, MaxUses: 0, ExpiresAt: h.now.Add(time.Hour),
-	})
+	}, "tests@example.invalid")
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -387,7 +391,7 @@ func TestAuthenticateRejectsAnUnrecordedCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read ca: %v", err)
 	}
-	ca, err := pki.LoadCA(record.Certificate, record.PrivateKey, h.sealer)
+	ca, err := pki.LoadCA(context.Background(), record.Certificate, record.PrivateKey, h.sealer)
 	if err != nil {
 		t.Fatalf("load ca: %v", err)
 	}
@@ -595,7 +599,7 @@ func TestCAPrivateKeyIsEncryptedAtRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pki.LoadCA(record.Certificate, record.PrivateKey, wrongSealer); err == nil {
+	if _, err := pki.LoadCA(context.Background(), record.Certificate, record.PrivateKey, wrongSealer); err == nil {
 		t.Fatal("the CA key opened under the wrong key encryption key")
 	}
 }
@@ -652,7 +656,7 @@ func TestCreateTokenDoesNotStoreThePlaintext(t *testing.T) {
 
 	plaintext, saved, err := h.svc.CreateToken(ctx, store.EnrollmentToken{
 		TenantID: h.tenant.ID, ExpiresAt: h.now.Add(time.Hour),
-	})
+	}, "tests@example.invalid")
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -668,5 +672,147 @@ func TestCreateTokenDoesNotStoreThePlaintext(t *testing.T) {
 	}
 	if string(stored) != string(pki.HashEnrollmentToken(plaintext)) {
 		t.Error("the stored hash does not match the token that was issued")
+	}
+}
+
+// TestARetiredMachineIsRefusedEvenWithAValidToken is the stolen-laptop case end
+// to end, and the reason retirement exists as a separate operation from
+// revocation.
+//
+// Enrollment upserts on (tenant, machine_id) so a reinstalled agent lands on its
+// existing row. That is right, and it is also exactly what lets somebody holding
+// a live enrollment token walk a revoked machine back in with a fresh
+// certificate. Revoking alone buys minutes.
+func TestARetiredMachineIsRefusedEvenWithAValidToken(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	token := h.token(t, 0, time.Hour)
+
+	first, _ := h.enroll(t, token, "MACHINE-1")
+
+	if _, err := h.env.DB.RetireDevice(ctx, h.tenant.ID, first.DeviceID,
+		"laptop stolen at the Andheri branch", nil); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	// The certificate it already holds is dead.
+	if _, err := h.svc.Authenticate(ctx,
+		connState(t, first.CertificateDER, first.CACertDER)); !errors.Is(err, enrollment.ErrCertRevoked) {
+		t.Errorf("the retired machine's certificate still authenticates: %v", err)
+	}
+
+	// And the token in its config cannot get it a new one.
+	_, csr := newKeyAndCSR(t)
+	_, err := h.svc.Enroll(ctx, enrollment.Request{
+		Token: token, MachineID: "MACHINE-1", Hostname: "stolen.bank.example",
+		OS: "windows", OSVersion: "11", AgentVersion: "1.0.0", CSR: csr,
+	})
+	if !errors.Is(err, enrollment.ErrRejected) {
+		t.Fatalf("a retired machine re-enrolled: err = %v", err)
+	}
+
+	// Rejected opaquely, like every other enrollment failure: saying "that
+	// machine is retired" confirms the machine id is known and that somebody is
+	// watching. The specifics go to the audit log instead.
+	if err != nil && strings.Contains(err.Error(), "retired") {
+		t.Errorf("the rejection tells the caller why: %v", err)
+	}
+
+	// Reinstating is the deliberate way back, for a machine that turns up again.
+	if err := h.env.DB.ReinstateDevice(ctx, h.tenant.ID, first.DeviceID); err != nil {
+		t.Fatalf("reinstate: %v", err)
+	}
+	second, _ := h.enroll(t, token, "MACHINE-1")
+	if second.DeviceID != first.DeviceID {
+		t.Error("reinstated machine came back as a different device")
+	}
+	if _, err := h.svc.Authenticate(ctx,
+		connState(t, second.CertificateDER, second.CACertDER)); err != nil {
+		t.Errorf("the reinstated machine's new certificate does not work: %v", err)
+	}
+}
+
+// --- Observability --------------------------------------------------------
+//
+// `dlp_enrollments_total` was declared when the metrics package was written and
+// incremented by nothing, so a control plane turning an entire fleet away looked
+// identical to one nobody was enrolling against.
+
+func TestEnrollmentsAreCounted(t *testing.T) {
+	h := newHarness(t)
+	token := h.token(t, 5, time.Hour)
+	h.enroll(t, token, "MACHINE-1")
+	h.enroll(t, token, "MACHINE-2")
+
+	if got := h.metric(t, `dlp_enrollments_total{outcome="enrolled"}`); got != 2 {
+		t.Fatalf("enrolled counter = %v, want 2", got)
+	}
+}
+
+// A refusal is counted separately from a failure, because they want different
+// people woken up: "the fleet is being turned away" is a licence or a token
+// problem an operator fixes, and "our database is not answering" is an outage.
+// From outside, both are silence.
+func TestARefusedEnrollmentIsCountedAsRejectedNotAsAnError(t *testing.T) {
+	h := newHarness(t)
+
+	_, err := h.svc.Enroll(context.Background(), enrollment.Request{
+		Token: "dsdlp_ent_not-a-real-token", MachineID: "MACHINE-1",
+		Hostname: "laptop", OS: "windows", CSR: []byte("nonsense"),
+	})
+	if !errors.Is(err, enrollment.ErrRejected) {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+
+	if got := h.metric(t, `dlp_enrollments_total{outcome="rejected"}`); got != 1 {
+		t.Errorf("rejected counter = %v, want 1", got)
+	}
+	if got := h.metric(t, `dlp_enrollments_total{outcome="error"}`); got != 0 {
+		t.Errorf("a rejection was counted as a server error (%v)", got)
+	}
+	if got := h.metric(t, `dlp_enrollments_total{outcome="enrolled"}`); got != 0 {
+		t.Errorf("a rejection was counted as an enrollment (%v)", got)
+	}
+}
+
+func TestTheEnrollmentCounterCarriesNoTenant(t *testing.T) {
+	h := newHarness(t)
+	h.enroll(t, h.token(t, 1, time.Hour), "MACHINE-1")
+
+	scrape := h.reg.Render()
+	for _, forbidden := range []string{"tenant", "machine", h.tenant.ID.String()} {
+		if strings.Contains(scrape, forbidden) {
+			t.Errorf("%q appears in the scrape:\n%s", forbidden, scrape)
+		}
+	}
+}
+
+func (h *harness) metric(t *testing.T, series string) float64 {
+	t.Helper()
+	for _, line := range strings.Split(h.reg.Render(), "\n") {
+		name, value, ok := strings.Cut(line, " ")
+		if !ok || name != series {
+			continue
+		}
+		f, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil {
+			t.Fatalf("unparseable value for %s: %q", series, value)
+		}
+		return f
+	}
+	return 0
+}
+
+// Published at zero from process start, for the reason in the ingest test of the
+// same name: an alert cannot compare against a series that is not there.
+func TestTheEnrollmentCountersArePublishedBeforeAnyAttempt(t *testing.T) {
+	h := newHarness(t)
+
+	scrape := h.reg.Render()
+	for _, outcome := range []string{"enrolled", "rejected", "error"} {
+		series := `dlp_enrollments_total{outcome="` + outcome + `"}`
+		if !strings.Contains(scrape, series) {
+			t.Errorf("%s is absent from a fresh scrape:\n%s", series, scrape)
+		}
 	}
 }

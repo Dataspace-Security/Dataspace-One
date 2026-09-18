@@ -1,0 +1,152 @@
+# Tagged release: deterministic binaries, checksums, and signed provenance.
+#
+# What this does and does not claim is worth stating plainly, because customers
+# in this market will ask.
+#
+#   It does establish that a given binary was built by this workflow, from this
+#   repository, at a named commit, and that anyone can rebuild it and get the
+#   same bytes. That is a real supply-chain claim and it is verifiable offline
+#   against the checksums and online against the attestation.
+#
+#   It does not Authenticode-sign the Windows agent. That needs an EV
+#   code-signing certificate, which is an M0 item with a procurement lead time
+#   measured in months and is not yet in hand -- see docs/adr/0009. Until it is,
+#   the agent is an unsigned executable and SmartScreen will say so.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build, e.g. v0.2.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The gates run again on the tagged commit rather than being taken on trust
+  # from the branch build. A tag can point anywhere.
+  verify:
+    name: Gates
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Build and attest
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      - name: Build
+        id: build
+        run: |
+          version="${{ github.event.inputs.version || github.ref_name }}"
+          scripts/build-release.sh "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Proves the release we are about to publish is the one anybody can
+      # rebuild. Running it here as well as in CI is deliberate: this is the
+      # artefact that goes to customers, and the claim is made about this build.
+      - name: Confirm it reproduces
+        run: scripts/verify-reproducible.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/console/.nvmrc
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+
+      # The console ships as its own archive with its own checksum file, rather
+      # than being folded into SHA256SUMS. SHA256SUMS has to stay exactly what
+      # scripts/build-release.sh produces, or `sha256sum -c SHA256SUMS` fails
+      # for the one person we most want it to work for: someone rebuilding from
+      # source with a Go toolchain and no Node.
+      - name: Console
+        run: |
+          cd web/console
+          npm ci
+          npm run build
+          # Normalised tar: fixed mtime, owner, and sort order, so the archive
+          # hashes the same for the same input rather than carrying the runner's
+          # clock and uid.
+          tar --sort=name --owner=0 --group=0 --numeric-owner \
+              --mtime='UTC 2020-01-01' \
+              -czf "../../dist/console-${{ steps.build.outputs.version }}.tar.gz" \
+              -C dist .
+          cd ../../dist
+          sha256sum console-*.tar.gz > SHA256SUMS.console
+          cat SHA256SUMS.console
+
+      # SLSA build provenance, signed with a short-lived certificate tied to
+      # this workflow's identity. `gh attestation verify` checks a downloaded
+      # binary against it without anyone having to trust a file we also host.
+      - name: Attest provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/dlp-agent-*
+            dist/dlp-server-*
+            dist/dsctl-*
+            dist/console-*.tar.gz
+
+      # Published with the gh CLI, which is preinstalled on the runner, rather
+      # than a third-party action. A workflow whose entire purpose is provenance
+      # should not pull an unpinned action from someone else's repository into
+      # the step that touches the artefacts.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          notes="$(mktemp)"
+          cat > "$notes" <<'NOTES'
+          ## Verifying this release
+
+          Every binary is built deterministically. You do not have to trust
+          these files — rebuild them and compare.
+
+          ```
+          git clone https://github.com/dataspace-security/dlp && cd dlp
+          git checkout COMMIT_SHA
+          scripts/build-release.sh VERSION_TAG
+          cd dist && sha256sum -c SHA256SUMS
+          ```
+
+          Or check the signed provenance, which needs no rebuild:
+
+          ```
+          gh attestation verify dlp-agent-windows-amd64.exe --repo REPO_SLUG
+          ```
+
+          `SHA256SUMS` covers the binaries only, so that check works with just a
+          Go toolchain. The console bundle has its own `SHA256SUMS.console`.
+
+          **The Windows agent is not Authenticode-signed yet.** The EV
+          certificate has a procurement lead time measured in months and is not
+          in hand; until it arrives SmartScreen will warn on first run. See
+          `docs/adr/0009-build-integrity.md`.
+          NOTES
+
+          sed -i "s|COMMIT_SHA|${GITHUB_SHA}|; s|VERSION_TAG|${VERSION}|; s|REPO_SLUG|${GITHUB_REPOSITORY}|" "$notes"
+
+          # --target pins the release to the commit we actually built, which
+          # matters on a manual run where the tag does not exist yet and gh
+          # would otherwise create it against the default branch.
+          gh release create "$VERSION" \
+            --title "$VERSION" \
+            --notes-file "$notes" \
+            --target "$GITHUB_SHA" \
+            dist/*

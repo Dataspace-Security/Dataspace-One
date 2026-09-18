@@ -1,0 +1,488 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Rings, in the order a bundle travels through them.
+const (
+	RingInternal = 0 // pilot machines, assigned by hand
+	RingCanary   = 1 // ~1% of the fleet
+	RingEarly    = 2 // ~10%
+	RingBroad    = 3 // ~50%
+	RingGeneral  = 4 // everyone
+	MaxRing      = RingGeneral
+)
+
+// ringCutoffs are the cumulative shares of the fleet each derived ring covers.
+//
+// A device's position is a stable hash of its id, so ring membership does not
+// change between rollouts. That stability is the point: a canary of a hundred
+// randomly reshuffled machines tells you nothing, because a clean result may
+// just mean this time it missed the ones that break.
+var ringCutoffs = []struct {
+	ring   int16
+	cutoff float64
+}{
+	{RingCanary, 0.01},
+	{RingEarly, 0.10},
+	{RingBroad, 0.50},
+	{RingGeneral, 1.00},
+}
+
+// RingFor assigns a device to a ring from its id.
+func RingFor(deviceID uuid.UUID) int16 {
+	sum := sha256.Sum256(append([]byte("dlp-rollout-ring:"), deviceID[:]...))
+	// Top 52 bits, so the division lands cleanly in a float64.
+	n := binary.BigEndian.Uint64(sum[:8]) >> 12
+	position := float64(n) / float64(uint64(1)<<52)
+
+	for _, c := range ringCutoffs {
+		if position < c.cutoff {
+			return c.ring
+		}
+	}
+	return RingGeneral
+}
+
+var ErrNoRollout = errors.New("store: no rollout for that bundle")
+
+// Rollout is one bundle's progress through the rings.
+type Rollout struct {
+	ID            uuid.UUID  `json:"id"`
+	TenantID      uuid.UUID  `json:"tenant_id"`
+	BundleID      uuid.UUID  `json:"bundle_id"`
+	BundleVersion int64      `json:"bundle_version"`
+	Ring          int16      `json:"ring"`
+	Status        string     `json:"status"`
+	HaltReason    *string    `json:"halt_reason,omitempty"`
+	StartedAt     time.Time  `json:"started_at"`
+	RingEnteredAt time.Time  `json:"ring_entered_at"`
+	CompletedAt   *time.Time `json:"completed_at,omitempty"`
+	AutoPromote   bool       `json:"auto_promote"`
+}
+
+// CreateRollout starts a bundle at the internal ring.
+//
+// Every publish starts here. There is no path that puts a bundle in front of a
+// whole fleet in one step, which is the entire requirement in ADR-0004 §3.
+func (db *DB) CreateRollout(ctx context.Context, tenantID, bundleID uuid.UUID, autoPromote bool) (Rollout, error) {
+	r := Rollout{
+		ID: NewID(), TenantID: tenantID, BundleID: bundleID,
+		Ring: RingInternal, Status: "rolling", AutoPromote: autoPromote,
+	}
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			insert into policy_rollouts (id, tenant_id, bundle_id, ring, auto_promote)
+			values ($1, $2, $3, $4, $5)
+			returning started_at, ring_entered_at`,
+			r.ID, r.TenantID, r.BundleID, r.Ring, r.AutoPromote,
+		).Scan(&r.StartedAt, &r.RingEnteredAt)
+	})
+	if err != nil {
+		return Rollout{}, fmt.Errorf("store: create rollout: %w", err)
+	}
+	return r, nil
+}
+
+const rolloutColumns = `r.id, r.tenant_id, r.bundle_id, b.version, r.ring, r.status,
+                        r.halt_reason, r.started_at, r.ring_entered_at, r.completed_at,
+                        r.auto_promote`
+
+func scanRollout(row pgx.Row) (Rollout, error) {
+	var r Rollout
+	err := row.Scan(&r.ID, &r.TenantID, &r.BundleID, &r.BundleVersion, &r.Ring,
+		&r.Status, &r.HaltReason, &r.StartedAt, &r.RingEnteredAt, &r.CompletedAt,
+		&r.AutoPromote)
+	return r, err
+}
+
+// ActiveRollout returns the rollout still making its way through the rings.
+func (db *DB) ActiveRollout(ctx context.Context, tenantID uuid.UUID) (Rollout, error) {
+	var r Rollout
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		r, err = scanRollout(tx.QueryRow(ctx, `
+			select `+rolloutColumns+`
+			from policy_rollouts r
+			join policy_bundles b on b.id = r.bundle_id
+			where r.status = 'rolling'
+			order by b.version desc
+			limit 1`))
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Rollout{}, ErrNoRollout
+	}
+	return r, err
+}
+
+// ListRollouts returns recent rollouts, newest first.
+func (db *DB) ListRollouts(ctx context.Context, tenantID uuid.UUID, limit int) ([]Rollout, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+
+	var out []Rollout
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select `+rolloutColumns+`
+			from policy_rollouts r
+			join policy_bundles b on b.id = r.bundle_id
+			order by b.version desc
+			limit $1`, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			r, err := scanRollout(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// AdvanceRollout moves a rollout to the next ring, or completes it.
+func (db *DB) AdvanceRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, now time.Time) (int16, error) {
+	var ring int16
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Locked so two promoters -- one per replica -- cannot both advance the
+		// same rollout and skip a ring.
+		if err := tx.QueryRow(ctx,
+			`select ring from policy_rollouts where id = $1 and status = 'rolling' for update`,
+			rolloutID).Scan(&ring); err != nil {
+			return err
+		}
+
+		if ring >= MaxRing {
+			_, err := tx.Exec(ctx, `
+				update policy_rollouts
+				set status = 'complete', completed_at = $2
+				where id = $1`, rolloutID, now)
+			return err
+		}
+
+		ring++
+		_, err := tx.Exec(ctx, `
+			update policy_rollouts
+			set ring = $2, ring_entered_at = $3
+			where id = $1`, rolloutID, ring, now)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrNoRollout
+	}
+	return ring, err
+}
+
+// HaltRollout stops a rollout where it is.
+//
+// The bundle already delivered to earlier rings stays delivered -- pulling it
+// back would mean pushing another change to machines that are, as far as anyone
+// knows, fine. Rolling back is a separate, deliberate act.
+func (db *DB) HaltRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, reason string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update policy_rollouts
+			set status = 'halted', halt_reason = $2
+			where id = $1 and status = 'rolling'`, rolloutID, reason)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNoRollout
+		}
+		return nil
+	})
+}
+
+// RolloutsReadyToPromote returns rollouts whose soak has elapsed.
+//
+// System-scoped: the promoter is a background worker across every tenant, like
+// the quarantine sweep.
+func (db *DB) RolloutsReadyToPromote(ctx context.Context, soakedBefore time.Time) ([]Rollout, error) {
+	var out []Rollout
+
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select `+rolloutColumns+`
+			from policy_rollouts r
+			join policy_bundles b on b.id = r.bundle_id
+			where r.status = 'rolling'
+			  and r.auto_promote
+			  and r.ring_entered_at < $1`, soakedBefore)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			r, err := scanRollout(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// --- Bundle selection by ring ---------------------------------------------
+
+// LatestBundleForRing returns the newest bundle a device in this ring may have.
+//
+// The join to policy_rollouts is what stages delivery: a bundle is only visible
+// once its rollout has reached the requesting device's ring. A device in ring 3
+// keeps serving the last bundle that reached ring 3 while a newer one sits in
+// the canary.
+func (db *DB) LatestBundleForRing(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID, ring int16) (Bundle, error) {
+	var b Bundle
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select b.id, b.tenant_id, b.device_group_id, b.version, b.payload,
+			       b.signature, b.signing_key_id, b.policy_count, b.compiled_at
+			from policy_bundles b
+			join policy_rollouts r on r.bundle_id = b.id
+			where b.device_group_id is not distinct from $1
+			  and r.ring >= $2
+			  and r.status in ('rolling', 'complete')
+			order by b.version desc
+			limit 1`, groupID, ring,
+		).Scan(&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version, &b.Payload,
+			&b.Signature, &b.SigningKeyID, &b.PolicyCount, &b.CompiledAt)
+	})
+	return b, err
+}
+
+// --- Device rings and health ----------------------------------------------
+
+// DeviceRing returns a device's ring.
+func (db *DB) DeviceRing(ctx context.Context, tenantID, deviceID uuid.UUID) (int16, error) {
+	var ring int16
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx,
+			`select rollout_ring from devices where id = $1`, deviceID).Scan(&ring)
+	})
+	return ring, err
+}
+
+// PinDeviceRing assigns a device to a ring by hand, for the pilot group.
+func (db *DB) PinDeviceRing(ctx context.Context, tenantID, deviceID uuid.UUID, ring int16) error {
+	if ring < 0 || ring > MaxRing {
+		return fmt.Errorf("store: ring %d is out of range", ring)
+	}
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update devices set rollout_ring = $2, ring_pinned = true where id = $1`,
+			deviceID, ring)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// RingHealth is the fleet's condition within one ring, on one bundle version.
+type RingHealth struct {
+	Ring            int16   `json:"ring"`
+	Devices         int     `json:"devices"`
+	Reporting       int     `json:"reporting"`
+	OnVersion       int     `json:"on_version"`
+	TotalCrashes    int64   `json:"total_crashes"`
+	CrashedDevices  int     `json:"crashed_devices"`
+	VerdictTimeouts int64   `json:"verdict_timeouts"`
+	MaxRSSBytes     int64   `json:"max_rss_bytes"`
+	AvgCPUPercent   float64 `json:"avg_cpu_percent"`
+
+	// Enforcing is devices on this version whose mode is enforce, and Blocking
+	// is how many of those report an attached kernel shim. A ring where the two
+	// disagree has soaked without testing enforcement at all.
+	Enforcing int `json:"enforcing"`
+	Blocking  int `json:"blocking"`
+}
+
+// HealthForRing aggregates the health counters of devices in a ring.
+//
+// Restricted to devices that have actually taken the bundle, because that is
+// the population the promotion decision is about: a device still on the old
+// version tells you nothing about whether the new one is safe.
+func (db *DB) HealthForRing(ctx context.Context, tenantID uuid.UUID, ring int16, version int64, since time.Time) (RingHealth, error) {
+	h := RingHealth{Ring: ring}
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select
+			  count(*),
+			  count(*) filter (where health_reported_at > $3),
+			  count(*) filter (where bundle_version >= $2),
+			  coalesce(sum(health_crashes) filter (where bundle_version >= $2), 0),
+			  count(*) filter (where bundle_version >= $2 and health_crashes > 0),
+			  coalesce(sum(health_verdict_timeouts) filter (where bundle_version >= $2), 0),
+			  coalesce(max(health_rss_bytes) filter (where bundle_version >= $2), 0),
+			  coalesce(avg(health_cpu_percent) filter (where bundle_version >= $2), 0),
+			  count(*) filter (where bundle_version >= $2 and mode = 'enforce'),
+			  count(*) filter (where bundle_version >= $2 and mode = 'enforce'
+			                     and health_shim_healthy)
+			from devices
+			where rollout_ring = $1 and quarantined_at is null and retired_at is null`,
+			ring, version, since,
+		).Scan(&h.Devices, &h.Reporting, &h.OnVersion, &h.TotalCrashes,
+			&h.CrashedDevices, &h.VerdictTimeouts, &h.MaxRSSBytes, &h.AvgCPUPercent,
+			&h.Enforcing, &h.Blocking)
+	})
+	return h, err
+}
+
+// --- Kill switch ----------------------------------------------------------
+
+// EnforcementState is the tenant's kill-switch position.
+type EnforcementState struct {
+	Disabled   bool       `json:"disabled"`
+	DisabledAt *time.Time `json:"disabled_at,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
+}
+
+// SetEnforcement flips the kill switch for a tenant.
+func (db *DB) SetEnforcement(ctx context.Context, tenantID uuid.UUID, disabled bool, reason string, now time.Time) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var at *time.Time
+		if disabled {
+			at = &now
+		}
+		tag, err := tx.Exec(ctx, `
+			update tenants
+			set enforcement_disabled = $2,
+			    enforcement_disabled_at = $3,
+			    enforcement_disabled_reason = nullif($4, '')
+			where id = $1`, tenantID, disabled, at, reason)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// Enforcement reads the kill-switch position.
+//
+// System-scoped and deliberately its own tiny query. It is consulted on every
+// agent heartbeat, and it has to keep working when whatever else is wrong is
+// wrong -- which is the whole reason the switch exists.
+func (db *DB) Enforcement(ctx context.Context, tenantID uuid.UUID) (EnforcementState, error) {
+	var s EnforcementState
+	var reason *string
+
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select enforcement_disabled, enforcement_disabled_at, enforcement_disabled_reason
+			from tenants where id = $1`, tenantID,
+		).Scan(&s.Disabled, &s.DisabledAt, &reason)
+	})
+	if reason != nil {
+		s.Reason = *reason
+	}
+	return s, err
+}
+
+// SetDerivedRing assigns a device its hash-derived ring, leaving pinned
+// devices alone.
+func (db *DB) SetDerivedRing(ctx context.Context, tenantID, deviceID uuid.UUID, ring int16) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update devices set rollout_ring = $2
+			where id = $1 and not ring_pinned`, deviceID, ring)
+		return err
+	})
+}
+
+// RingCount is how many devices sit in one ring, and how many of them are on
+// the newest bundle that has reached it.
+type RingCount struct {
+	Ring    int16 `json:"ring"`
+	Devices int   `json:"devices"`
+	Pinned  int   `json:"pinned"`
+}
+
+// RingCounts is the fleet's distribution across the rings.
+//
+// Every ring appears, including empty ones. An operator looking at a rollout
+// needs to see that the canary ring is empty -- that is the difference between
+// "waiting for evidence" and "there will never be any".
+func (db *DB) RingCounts(ctx context.Context, tenantID uuid.UUID) ([]RingCount, error) {
+	counts := make([]RingCount, MaxRing+1)
+	for i := range counts {
+		counts[i].Ring = int16(i)
+	}
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select rollout_ring, count(*), count(*) filter (where ring_pinned)
+			from devices
+			where quarantined_at is null and retired_at is null
+			group by rollout_ring`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var ring int16
+			var devices, pinned int
+			if err := rows.Scan(&ring, &devices, &pinned); err != nil {
+				return err
+			}
+			if ring >= 0 && int(ring) < len(counts) {
+				counts[ring].Devices = devices
+				counts[ring].Pinned = pinned
+			}
+		}
+		return rows.Err()
+	})
+	return counts, err
+}
+
+// UnpinDeviceRing returns a device to its derived ring.
+//
+// Taking a machine out of the pilot group has to put it back where the hash
+// says it belongs, not leave it wherever it was pinned. Otherwise every
+// promotion out of the pilot group quietly reshapes the ring distribution, and
+// the shares the promoter reasons about stop being true.
+func (db *DB) UnpinDeviceRing(ctx context.Context, tenantID, deviceID uuid.UUID) (int16, error) {
+	ring := RingFor(deviceID)
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update devices set rollout_ring = $2, ring_pinned = false where id = $1`,
+			deviceID, ring)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+	return ring, err
+}

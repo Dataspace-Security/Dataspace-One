@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -120,4 +121,75 @@ func (db *DB) ListUsers(ctx context.Context, tenantID uuid.UUID) ([]User, error)
 		return rows.Err()
 	})
 	return out, err
+}
+
+// FindUserByID looks a user up within a tenant.
+//
+// Tenant-scoped rather than global: RLS means another tenant's user id simply
+// does not resolve here, so a caller cannot use this to confirm that an id
+// exists somewhere in the system.
+func (db *DB) FindUserByID(ctx context.Context, tenantID, userID uuid.UUID) (User, error) {
+	var u User
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select id, tenant_id, email, coalesce(display_name, ''), role,
+			       may_view_evidence, disabled
+			from users where id = $1`, userID,
+		).Scan(&u.ID, &u.TenantID, &u.Email, &u.DisplayName, &u.Role,
+			&u.MayViewEvidence, &u.Disabled)
+	})
+	return u, err
+}
+
+// TenantWorkingHours is a tenant's ordinary working week, in its own timezone.
+type TenantWorkingHours struct {
+	StartMinute int
+	EndMinute   int
+	Days        int
+	Timezone    string
+}
+
+// WorkingHours reads the tenant's working week.
+//
+// System-scoped: ingest authenticates a device, not a console user, and the
+// tenant row is not visible under the agent's principal.
+func (db *DB) WorkingHours(ctx context.Context, tenantID uuid.UUID) (TenantWorkingHours, error) {
+	var w TenantWorkingHours
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select work_start_minute, work_end_minute, work_days, work_timezone
+			from tenants where id = $1`, tenantID).
+			Scan(&w.StartMinute, &w.EndMinute, &w.Days, &w.Timezone)
+	})
+	if err != nil {
+		return TenantWorkingHours{}, fmt.Errorf("store: working hours: %w", err)
+	}
+	return w, nil
+}
+
+// SetWorkingHours records the tenant's working week.
+//
+// Validated here as well as by the column constraints: a start at or after the
+// end would make every hour of every day count as outside, which quietly adds
+// points to every event in the deployment rather than failing visibly.
+func (db *DB) SetWorkingHours(ctx context.Context, tenantID uuid.UUID, w TenantWorkingHours) error {
+	if w.StartMinute < 0 || w.EndMinute > 1440 || w.StartMinute >= w.EndMinute {
+		return fmt.Errorf("store: working hours must start before they end")
+	}
+	if w.Days < 0 || w.Days > 127 {
+		return fmt.Errorf("store: working days is a 7-bit mask")
+	}
+	if _, err := time.LoadLocation(w.Timezone); err != nil {
+		return fmt.Errorf("store: unknown timezone %q", w.Timezone)
+	}
+
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update tenants
+			set work_start_minute = $2, work_end_minute = $3,
+			    work_days = $4, work_timezone = $5
+			where id = $1`,
+			tenantID, w.StartMinute, w.EndMinute, w.Days, w.Timezone)
+		return err
+	})
 }

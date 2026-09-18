@@ -25,15 +25,83 @@ func DefaultOptions() Options {
 // negativeContext marks content that looks like sample or test data. Weighted
 // heavily: a fixtures file full of valid-looking card numbers is the single most
 // common source of false positives in every DLP deployment.
+//
+// Matched on whole words. "test" as a substring appears in "contest", "latest",
+// "greatest", and — on virtually every Indian KYC document — "self-attested",
+// any of which would otherwise silently suppress a real detection within fifty
+// characters. A false negative caused by an unrelated English word is the worst
+// kind of bug this engine can have, because nothing reports it.
 var negativeContext = []string{
 	"sample", "example", "test", "dummy", "fake", "placeholder",
 	"specimen", "lorem ipsum", "do not use", "fixture", "mock",
 }
 
 // contextual is implemented by detectors that want proximity scoring.
-type contextual interface{ contextTerms() []string }
+type contextual interface {
+	contextTerms() []string
+	// needsEvidence reports whether the detector's shape is too common to
+	// report on its own.
+	needsEvidence() bool
+	// corroborators names the detectors whose presence nearby counts as
+	// evidence for this one.
+	corroborators() []string
+	// selfEvident reports whether this particular match carries enough in its
+	// own text to stand without any.
+	selfEvident(raw string) bool
+	// volumeEligible reports whether a pile of these is evidence of a data set.
+	volumeEligible() bool
+	// strength ranks the validator, for breaking overlap ties.
+	strength() float64
+	// cluster is how many matches a document needs before an unevidenced match
+	// counts. Zero means none.
+	cluster() int
+}
 
-func (p *pattern) contextTerms() []string { return p.context }
+func (p *pattern) contextTerms() []string  { return p.context }
+func (p *pattern) needsEvidence() bool     { return p.requireEvidence }
+func (p *pattern) corroborators() []string { return p.corroboratedBy }
+func (p *pattern) strength() float64       { return p.base }
+func (p *pattern) cluster() int            { return p.minCluster }
+
+func (p *pattern) selfEvident(raw string) bool {
+	return p.evident != nil && p.evident(raw)
+}
+
+// volumeEligible is true only for checksum-validated detectors.
+//
+// The count bump exists to say "this is a list of them, not a mention". That
+// reasoning holds for a column of Verhoeff-valid Aadhaar numbers and collapses
+// for a column of unvalidated ones: a hundred 13-digit numbers is a log file, a
+// metrics dump, or an invoice, and lifting those over the reporting floor was
+// by a wide margin the largest single source of false positives in the corpus.
+func (p *pattern) volumeEligible() bool { return p.base >= ConfChecksum }
+
+// config is one detector's scoring rules, read once per scan.
+type config struct {
+	terms         []string
+	requires      bool
+	corroborators []string
+	volume        bool
+	base          float64
+	cluster       int
+	evident       func(string) bool
+}
+
+func configOf(d Detector) config {
+	c, ok := d.(contextual)
+	if !ok {
+		return config{}
+	}
+	return config{
+		terms:         c.contextTerms(),
+		requires:      c.needsEvidence(),
+		corroborators: c.corroborators(),
+		volume:        c.volumeEligible(),
+		base:          c.strength(),
+		cluster:       c.cluster(),
+		evident:       c.selfEvident,
+	}
+}
 
 // Scan runs the registry over text and returns matches, per-detector counts, and
 // a resolved classification label.
@@ -49,29 +117,78 @@ func (r *Registry) Scan(text string, opt Options) Result {
 
 	lower := strings.ToLower(text)
 
-	var all []Match
+	// Round one: every detector scored on its own evidence — the words around a
+	// match, its own text, and how many of its kind the document holds.
+	//
+	// Matches that clear that bar are `established`. Matches whose only problem
+	// is that nothing corroborates them yet go to `pending`, because round two
+	// may still rescue them, and a match dropped for any other reason is gone.
+	var established, pending []Match
+	cfgs := make(map[string]config, len(r.all))
+
 	for _, d := range r.all {
 		matches := d.Find(text)
 		if len(matches) == 0 {
 			continue
 		}
-		var terms []string
-		if c, ok := d.(contextual); ok {
-			terms = c.contextTerms()
-		}
+
+		cfg := configOf(d)
+		cfgs[d.ID()] = cfg
+
 		for i := range matches {
-			matches[i].Confidence = scoreContext(lower, matches[i], terms, opt.ContextWindow)
+			matches[i].Confidence, matches[i].hasContext =
+				scoreContext(lower, matches[i], cfg.terms, opt.ContextWindow)
+			matches[i].strength = cfg.base
 		}
+
 		// A document containing many instances of one type is a data set, not
-		// a passing mention. Nudge the whole group up.
-		if len(matches) >= 10 {
+		// a passing mention. Nudge the whole group up -- but only where the
+		// matches carry their own proof; see volumeEligible.
+		if cfg.volume && len(matches) >= 10 {
 			for i := range matches {
 				matches[i].Confidence = clamp(matches[i].Confidence + 0.10)
 			}
 		}
-		all = append(all, matches...)
+
+		// Weak checksums need either a label or company of their own kind. One
+		// isolated hit that nothing in the document calls an Aadhaar is more
+		// likely to be a reference number that got lucky.
+		clustered := cfg.cluster == 0 || len(matches) >= cfg.cluster
+
+		for _, m := range matches {
+			if !clustered && !m.hasContext {
+				continue
+			}
+			if !cfg.requires || m.hasContext || cfg.evident(text[m.Offset:m.Offset+m.Length]) {
+				established = append(established, m)
+				continue
+			}
+			pending = append(pending, m)
+		}
 	}
 
+	// Round two: corroboration. A match whose own shape is too common to stand
+	// alone is reinstated when something independently established sits beside
+	// it -- an address next to a phone number, an IFSC next to an account.
+	//
+	// Only round-one survivors corroborate. A match we have already decided is
+	// not real cannot be evidence that something else is, and resolving it this
+	// way rather than in detector order means the outcome does not depend on
+	// which order builtins() happens to list them in.
+	if len(pending) > 0 {
+		index := indexByDetector(established)
+		for _, m := range pending {
+			cfg := cfgs[m.Detector]
+			if !nearAny(m, index, cfg.corroborators, opt.ContextWindow) {
+				continue
+			}
+			m.hasCorroboration = true
+			m.Confidence = clamp(m.Confidence + 0.20)
+			established = append(established, m)
+		}
+	}
+
+	all := established
 	kept := all[:0]
 	for _, m := range all {
 		if m.Confidence >= opt.MinConfidence {
@@ -96,7 +213,11 @@ func (r *Registry) Scan(text string, opt Options) Result {
 // sixteen-digit card number are Aadhaar-shaped, for instance. Reporting both
 // would double-count and would occasionally attach the wrong label.
 //
-// Highest confidence wins; ties go to the longer match, then to the earlier one.
+// Highest confidence wins, then the stronger validator, then the longer match,
+// then the earlier one. Validator strength is in there because confidence ties
+// are common — two detectors reaching 0.60 on the same span — and without it the
+// winner was decided by the order the detectors happen to be registered in,
+// which is arbitrary and silently reclassified whole columns when it changed.
 func resolveOverlaps(in []Match) []Match {
 	if len(in) < 2 {
 		out := make([]Match, len(in))
@@ -109,6 +230,9 @@ func resolveOverlaps(in []Match) []Match {
 	sort.SliceStable(ranked, func(i, j int) bool {
 		if ranked[i].Confidence != ranked[j].Confidence {
 			return ranked[i].Confidence > ranked[j].Confidence
+		}
+		if ranked[i].strength != ranked[j].strength {
+			return ranked[i].strength > ranked[j].strength
 		}
 		if ranked[i].Length != ranked[j].Length {
 			return ranked[i].Length > ranked[j].Length
@@ -134,8 +258,16 @@ func resolveOverlaps(in []Match) []Match {
 	return out
 }
 
-// scoreContext adjusts a match's base confidence using the terms around it.
-func scoreContext(lowerText string, m Match, positive []string, window int) float64 {
+// scoreContext adjusts a match's base confidence using the terms around it, and
+// reports whether any positive term was found.
+//
+// The two windows are deliberately different sizes. A positive term may sit on a
+// preceding line — a column heading, a field label above a value — so it is
+// searched across the full window. A negative term is a marker on the thing it
+// is attached to, so it is searched only within the match's own line. Letting it
+// reach across lines meant a documented placeholder suppressed a real credential
+// two lines below it, which is a false negative produced by an unrelated line.
+func scoreContext(lowerText string, m Match, positive []string, window int) (float64, bool) {
 	if window <= 0 {
 		window = 50
 	}
@@ -144,19 +276,112 @@ func scoreContext(lowerText string, m Match, positive []string, window int) floa
 	around := lowerText[start:end]
 
 	conf := m.Confidence
+	found := false
 	for _, t := range positive {
-		if strings.Contains(around, t) {
+		if containsWord(around, t) {
 			conf += 0.20
+			found = true
 			break
 		}
 	}
+
+	line := lineAround(lowerText, m.Offset, m.Offset+m.Length)
 	for _, t := range negativeContext {
-		if strings.Contains(around, t) {
-			conf -= 0.40
-			break
+		if containsWord(line, t) {
+			// Negative wins outright rather than netting off against the
+			// positive term. A key labelled both "aws access key" and "example"
+			// is an example: the marker is the more specific statement.
+			return clamp(m.Confidence - 0.40), found
 		}
 	}
-	return clamp(conf)
+	return clamp(conf), found
+}
+
+// indexByDetector groups matches by detector, keeping each group sorted by
+// offset so nearAny can binary-search it.
+func indexByDetector(matches []Match) map[string][]Match {
+	index := map[string][]Match{}
+	for _, m := range matches {
+		index[m.Detector] = append(index[m.Detector], m)
+	}
+	for _, group := range index {
+		sort.Slice(group, func(i, j int) bool { return group[i].Offset < group[j].Offset })
+	}
+	return index
+}
+
+// nearAny reports whether a match of any named detector lies within window
+// characters of m.
+//
+// The same window as positive context terms, and for the same reason: a
+// corroborating match is positive context supplied by another detector instead
+// of by a word. Fifty characters reaches along a CSV row and onto the adjacent
+// line of a form, which is where the label or the companion identifier actually
+// sits.
+func nearAny(m Match, index map[string][]Match, names []string, window int) bool {
+	if window <= 0 {
+		window = 50
+	}
+	from, to := m.Offset-window, m.Offset+m.Length+window
+
+	for _, name := range names {
+		group := index[name]
+		// First candidate whose span ends at or after the start of the window.
+		i := sort.Search(len(group), func(i int) bool {
+			return group[i].Offset+group[i].Length >= from
+		})
+		if i < len(group) && group[i].Offset <= to {
+			return true
+		}
+	}
+	return false
+}
+
+// lineAround returns the line or lines the match sits on.
+func lineAround(text string, from, to int) string {
+	start := strings.LastIndexByte(text[:from], '\n') + 1
+	end := to
+	if i := strings.IndexByte(text[to:], '\n'); i >= 0 {
+		end = to + i
+	} else {
+		end = len(text)
+	}
+	return text[start:end]
+}
+
+// containsWord reports whether term appears in text delimited by non-word
+// characters, so "test" does not match inside "contest" or "self-attested".
+//
+// Terms may themselves contain spaces ("account no", "do not use"); only the
+// outer edges are checked, which is what makes multi-word terms work.
+func containsWord(text, term string) bool {
+	if term == "" {
+		return false
+	}
+	for i := 0; ; {
+		j := strings.Index(text[i:], term)
+		if j < 0 {
+			return false
+		}
+		at := i + j
+		beforeOK := at == 0 || !isWordByte(text[at-1])
+		afterAt := at + len(term)
+		afterOK := afterAt == len(text) || !isWordByte(text[afterAt])
+		if beforeOK && afterOK {
+			return true
+		}
+		i = at + 1
+		if i >= len(text) {
+			return false
+		}
+	}
+}
+
+func isWordByte(b byte) bool {
+	return b == '_' ||
+		(b >= 'a' && b <= 'z') ||
+		(b >= 'A' && b <= 'Z') ||
+		(b >= '0' && b <= '9')
 }
 
 // classify resolves detection results to a single label. Deterministic, and it
@@ -180,7 +405,19 @@ func classify(r Result) Label {
 	}
 	// Volume of ordinary contact data is itself sensitive: one email address is
 	// nothing, five hundred is a customer list.
-	if r.Counts["email"]+r.Counts["in_mobile"] >= 5 {
+	//
+	// At least one address is required, not only the count. A ten-digit number
+	// beginning 6-9 is an Indian mobile and is also an air waybill, an order
+	// reference, and a metrics counter — nothing in the shape separates them,
+	// and a warehouse report full of them is not a customer list. An address has
+	// a domain and a local part, so a column of them is contact data whatever
+	// the heading says.
+	//
+	// The cost is a mobile-only list — an SMS campaign export, say — which
+	// lands on INTERNAL. That is a real gap, and the remedy is a tenant policy
+	// keyed on in_mobile with a min_count, rather than a default that relabels
+	// every numeric column in the fleet.
+	if r.Counts["email"] >= 1 && r.Counts["email"]+r.Counts["in_mobile"] >= 5 {
 		return Confidential
 	}
 	return Internal

@@ -108,6 +108,30 @@ export interface Incident {
   first_seen: string;
   last_seen: string;
   event_count: number;
+
+  // Who owns the investigation, and separately who closed it. Two facts, two
+  // fields: merging them lost the first the moment the second was written.
+  assigned_to?: string;
+  assigned_email?: string;
+  resolved_by?: string;
+  resolved_email?: string;
+  resolved_at?: string;
+}
+
+export interface IncidentNote {
+  id: string;
+  incident_id: string;
+  author_id?: string;
+  author_email: string;
+  body: string;
+  created_at: string;
+}
+
+/** One masked match. Never the identifier itself. */
+export interface EvidenceItem {
+  detector: string;
+  redacted: string;
+  count: number;
 }
 
 export interface EventRow {
@@ -122,10 +146,37 @@ export interface EventRow {
   actor_user?: string;
   object_path?: string;
   label?: string;
+  /** Where it went. `destination_kind` is the risk model's vocabulary --
+   *  removable, external, personal, printer, share, internal -- and
+   *  `destination_detail` is the hostname, serial or path that goes with it.
+   *  The vendor and product ids are four lowercase hex digits and are present
+   *  only for removable media; a device that reports no serial has them and
+   *  nothing else. Use describeDestination() rather than assembling these. */
+  destination_kind?: string;
+  destination_detail?: string;
+  destination_vid?: string;
+  destination_pid?: string;
   matches: Record<string, { count: number; confidence: number }>;
+  /** Exact-match hits: "these are our customers", not "this looks like customer
+   *  data". Counts only; the matched values never leave the endpoint. */
+  datasets?: { dataset: string; records: number; fields: number }[];
   verdict: string;
   enforced: boolean;
   risk_score: number;
+  /** The arithmetic behind risk_score. A score an analyst cannot interrogate is
+   *  a score they learn to ignore. */
+  risk_factors?: RiskFactor[];
+  /** What the user wrote when a policy demanded a business reason. */
+  justification?: string;
+  /** They were asked for a reason and refused. A different fact from having
+   *  no justification, and frequently the more interesting one. */
+  justification_declined?: boolean;
+}
+
+export interface RiskFactor {
+  name: string;
+  points: number;
+  reason: string;
 }
 
 export interface Device {
@@ -138,8 +189,70 @@ export interface Device {
   AgentVersion: string;
   Mode: string;
   BundleVersion: number;
+  RolloutRing: number;
+  RingPinned: boolean;
   EnrolledAt: string;
   LastSeenAt: string | null;
+  /**
+   * Whether the browser extension was reporting at the last heartbeat.
+   *
+   * False on a device that has never said otherwise. The web channel is the one
+   * a user can switch off, so this is the difference between "we have browser
+   * coverage" as a claim and as something the console can contradict.
+   */
+  ExtensionOK: boolean;
+
+  /**
+   * Set when the machine has been taken out of service: certificates revoked,
+   * machine id blocked from enrolling. Kept in the list rather than hidden — a
+   * retired device and a device that was never enrolled look identical
+   * otherwise, and "did we retire that laptop?" is asked under pressure.
+   */
+  RetiredAt?: string | null;
+  RetirementReason?: string;
+  RetiredBy?: string | null;
+
+  /**
+   * Whether the endpoint reported its kernel enforcement shim attached.
+   *
+   * Only meaningful beside Mode. A monitor-mode agent has no driver and
+   * correctly reports false; a device in enforce mode reporting false is one the
+   * console would otherwise show as enforcing while it blocks nothing.
+   */
+  ShimHealthy: boolean;
+
+  /**
+   * The detector content pack this endpoint reported running, 0 for the
+   * built-in set, and whether it refused one it was handed. Two fields because
+   * "no pack was sent" and "the pack would not verify" give the same version
+   * and are not the same event.
+   */
+  ContentVersion: number;
+  ContentRejected: boolean;
+
+  /**
+   * The spool: undelivered events held on the endpoint's disk, and events it
+   * has already thrown away because the spool was full.
+   *
+   * `SpoolDepth` and `SpoolBytes` are a snapshot and describe a risk — an
+   * endpoint that cannot reach the control plane accumulates, and past the cap
+   * it starts discarding. `EventsDropped` is not a risk, it is an outcome: that
+   * many events are gone and no retry brings them back. It is a running total
+   * per device, so it never falls.
+   *
+   * Critical verdicts are never discarded, so a non-zero count means telemetry
+   * went missing rather than enforcement records — the "who copied what" history
+   * has a hole in it, not the record of what was blocked.
+   */
+  SpoolDepth: number;
+  SpoolBytes: number;
+  EventsDropped: number;
+
+  /** True when this endpoint is not verifying the control plane's certificate.
+   *  Its events go to whoever answers, and whoever answers can disable its
+   *  enforcement while this console goes on showing it as enforcing. Policy is
+   *  unaffected: bundles are verified against the key pinned at enrollment. */
+  InsecureTransport: boolean;
 }
 
 export interface EnrollmentToken {
@@ -158,6 +271,10 @@ export interface CreatedToken {
   label: string;
   max_uses: number;
   expires_at: string;
+  /** Where endpoints should be pointed. Absent when the deployment has not set
+   *  `-agent-url`; the console then shows a placeholder and says why, rather
+   *  than printing a command built from a guess. */
+  agent_url?: string;
 }
 
 export interface BundleSummary {
@@ -166,6 +283,141 @@ export interface BundleSummary {
   device_group_id?: string;
   policy_count: number;
   compiled_at: string;
+}
+
+/** Rings, in the order a bundle travels through them. */
+export const RING_INTERNAL = 0;
+export const RING_GENERAL = 4;
+
+export interface RingSummary {
+  ring: number;
+  name: string;
+  devices: number;
+  pinned: number;
+}
+
+export interface RingHealth {
+  ring: number;
+  devices: number;
+  reporting: number;
+  on_version: number;
+  total_crashes: number;
+  crashed_devices: number;
+  verdict_timeouts: number;
+  max_rss_bytes: number;
+  avg_cpu_percent: number;
+}
+
+export interface RolloutRow {
+  id: string;
+  bundle_id: string;
+  bundle_version: number;
+  ring: number;
+  ring_name: string;
+  status: "rolling" | "complete" | "halted" | "rolled_back";
+  halt_reason?: string;
+  started_at: string;
+  ring_entered_at: string;
+  completed_at?: string;
+  auto_promote: boolean;
+}
+
+export interface RolloutAssessment {
+  ring: number;
+  health: RingHealth;
+  promote: boolean;
+  reason: string;
+  soaked: boolean;
+}
+
+export interface EnforcementState {
+  disabled: boolean;
+  disabled_at?: string;
+  reason?: string;
+}
+
+export interface RolloutStatus {
+  active?: RolloutRow;
+  assessment?: RolloutAssessment;
+  rings: RingSummary[];
+  recent: RolloutRow[] | null;
+  enforcement: EnforcementState;
+}
+
+export interface InventoryRow {
+  label: string;
+  files: number;
+  devices: number;
+  total_bytes: number;
+  /** Files holding the tenant's own records, not merely something shaped like
+   *  them. The column a security officer reads first. */
+  exact_matches: number;
+}
+
+export interface FindingRow {
+  id: string;
+  device_id: string;
+  hostname?: string;
+  path: string;
+  size_bytes: number;
+  modified_at?: string;
+  label: string;
+  matches: Record<string, number>;
+  datasets: { dataset: string; records: number; fields: number }[];
+  truncated: boolean;
+  first_seen: string;
+  last_seen: string;
+}
+
+export interface DatasetSummary {
+  id: string;
+  name: string;
+  fields: string[];
+  records: number;
+  size_bytes: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What an upload produced. Counts, never content. */
+export type SIEMKind = "syslog_tcp" | "syslog_tls" | "webhook";
+
+/**
+ * A SIEM forwarding destination.
+ *
+ * Note what is absent: the webhook signing key. The server tags it `json:"-"`,
+ * so there is no shape of response that carries it and nothing here to render.
+ */
+export interface SIEMDestination {
+  id: string;
+  name: string;
+  kind: SIEMKind;
+  url: string;
+  min_risk: number;
+  enabled: boolean;
+  sent_total: number;
+  last_ok_at?: string;
+  last_error?: string;
+  last_error_at?: string;
+  created_at: string;
+}
+
+export interface SIEMDestinationInput {
+  name: string;
+  kind: SIEMKind;
+  url: string;
+  secret?: string;
+  min_risk?: number;
+  enabled?: boolean;
+}
+
+export interface DatasetUpload {
+  name: string;
+  fields: string[];
+  rows: number;
+  indexed: number;
+  size_bytes: number;
+  skipped: number;
 }
 
 export interface PublishResult {
@@ -193,6 +445,13 @@ export const api = {
 
   summary: () => request<Summary>("/api/v1/summary"),
 
+  license: () => request<LicenseState>("/api/v1/license"),
+
+  content: () => request<ContentState>("/api/v1/content"),
+
+  enforcementCapability: () =>
+    request<EnforcementCapability>("/api/v1/enforcement/capability"),
+
   incidents: (status?: string) =>
     request<{ incidents: Incident[] | null }>(
       `/api/v1/incidents${status ? `?status=${encodeURIComponent(status)}` : ""}`,
@@ -203,24 +462,84 @@ export const api = {
       (r) => r.policies ?? [],
     ),
 
+  assignIncident: (id: string, assignedTo: string | null) =>
+    request<{ assigned_to: string | null }>(`/api/v1/incidents/${id}/assign`, {
+      method: "POST",
+      body: JSON.stringify({ assigned_to: assignedTo }),
+    }),
+
+  setIncidentStatus: (id: string, status: "new" | "investigating") =>
+    request<{ status: string }>(`/api/v1/incidents/${id}/status`, {
+      method: "POST",
+      body: JSON.stringify({ status }),
+    }),
+
+  incidentNotes: (id: string) =>
+    request<{ notes: IncidentNote[] | null }>(
+      `/api/v1/incidents/${id}/notes`,
+    ).then((r) => r.notes ?? []),
+
+  addIncidentNote: (id: string, body: string) =>
+    request<IncidentNote>(`/api/v1/incidents/${id}/notes`, {
+      method: "POST",
+      body: JSON.stringify({ body }),
+    }),
+
+  /**
+   * Masked match evidence for one event.
+   *
+   * Gated on a grant beyond the role, and every call — including the refusals —
+   * is recorded in the tenant's audit log. The console does not pre-fetch it:
+   * an analyst who never opens the panel leaves no entry, which is what makes
+   * the entries that do exist worth reading.
+   */
+  eventEvidence: (eventID: string) =>
+    request<EvidenceItem[]>(`/api/v1/events/${eventID}/evidence`),
+
   resolveIncident: (id: string, resolution: string) =>
     request<{ status: string }>(`/api/v1/incidents/${id}/resolve`, {
       method: "POST",
       body: JSON.stringify({ resolution }),
     }),
 
-  events: (
-    params: { incident_id?: string; device_id?: string; limit?: number } = {},
-  ) => {
+  /**
+   * Lists events.
+   *
+   * Returns the cursor as well as the rows. Paging is keyset — the caller sends
+   * back `next_before`, not an offset — so a page stays correct while agents
+   * keep reporting into the top of the list. An absent cursor means this is the
+   * last page, which the caller cannot otherwise tell without asking again.
+   */
+  events: (params: EventQuery = {}) => {
     const query = new URLSearchParams();
-    if (params.incident_id) query.set("incident_id", params.incident_id);
-    if (params.device_id) query.set("device_id", params.device_id);
-    if (params.limit) query.set("limit", String(params.limit));
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== "" && v !== 0) query.set(k, String(v));
+    }
     const suffix = query.toString() ? `?${query}` : "";
-    return request<{ events: EventRow[] | null }>(
+    return request<{ events: EventRow[] | null; next_before?: string }>(
       `/api/v1/events${suffix}`,
-    ).then((r) => r.events ?? []);
+    ).then((r) => ({ events: r.events ?? [], nextBefore: r.next_before }));
   },
+
+  /**
+   * The removable-media estate: which USB vendors are in this tenant's fleet.
+   *
+   * The event list can already be filtered to a vendor, which answers "show me
+   * everything that went to devices from this vendor" — a question you can only
+   * ask once you know the vendor is there. This is the one that comes first,
+   * and the one somebody about to write a USB rule actually has.
+   *
+   * No `since`: the default is the whole estate, deliberately. A vendor last
+   * seen four months ago is still a vendor this tenant has, and a window would
+   * make the list describe recent activity while claiming to describe a fleet.
+   */
+  removableEstate: () =>
+    request<{ vendors: VendorUsage[] | null; unidentified?: AnonymousMedia }>(
+      "/api/v1/events/removable",
+    ).then((r) => ({
+      vendors: r.vendors ?? [],
+      unidentified: r.unidentified,
+    })),
 
   devices: () =>
     request<{ devices: Device[] | null }>("/api/v1/devices").then(
@@ -263,9 +582,232 @@ export const api = {
       body: JSON.stringify({}),
     }),
 
+  rolloutStatus: () => request<RolloutStatus>("/api/v1/rollouts"),
+
+  promoteRollout: (id: string, force = false) =>
+    request<{ ring: number; ring_name: string; reason: string }>(
+      `/api/v1/rollouts/${id}/promote`,
+      { method: "POST", body: JSON.stringify({ force }) },
+    ),
+
+  haltRollout: (id: string, reason: string) =>
+    request<{ status: string; reason: string }>(`/api/v1/rollouts/${id}/halt`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  enforcement: () => request<EnforcementState>("/api/v1/enforcement"),
+
+  setEnforcement: (disabled: boolean, reason: string) =>
+    request<EnforcementState>("/api/v1/enforcement", {
+      method: "PUT",
+      body: JSON.stringify({ disabled, reason }),
+    }),
+
+  pinDeviceRing: (deviceID: string, ring: number) =>
+    request<{ ring: number; ring_name: string; pinned: boolean }>(
+      `/api/v1/devices/${deviceID}/ring`,
+      { method: "PUT", body: JSON.stringify({ ring }) },
+    ),
+
+  unpinDeviceRing: (deviceID: string) =>
+    request<{ ring: number; ring_name: string; pinned: boolean }>(
+      `/api/v1/devices/${deviceID}/ring`,
+      { method: "DELETE" },
+    ),
+
+  /**
+   * Retires a device: revokes its certificates and blocks its machine id from
+   * enrolling again. The stolen-laptop control.
+   */
+  retireDevice: (deviceID: string, reason: string) =>
+    request<{ retired: string; certificates_revoked: number }>(
+      `/api/v1/devices/${deviceID}/retire`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  /**
+   * Lets a retired machine enroll again. Does not un-revoke anything — the
+   * device gets a new certificate by enrolling, and the note says so.
+   */
+  reinstateDevice: (deviceID: string) =>
+    request<{ reinstated: string; note: string }>(
+      `/api/v1/devices/${deviceID}/reinstate`,
+      { method: "POST" },
+    ),
+
+  /**
+   * Cuts off the current credential without retiring the machine: the
+   * suspected-key-compromise case, where IT will re-enroll it.
+   */
+  revokeDeviceCertificates: (deviceID: string, reason: string) =>
+    request<{ certificates_revoked: number; note: string }>(
+      `/api/v1/devices/${deviceID}/revoke-certificates`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  inventory: () =>
+    request<{ inventory: InventoryRow[] | null }>("/api/v1/inventory").then(
+      (r) => r.inventory ?? [],
+    ),
+
+  findings: (
+    params: { label?: string; device_id?: string; limit?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.label) query.set("label", params.label);
+    if (params.device_id) query.set("device_id", params.device_id);
+    if (params.limit) query.set("limit", String(params.limit));
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    return request<{ findings: FindingRow[] | null }>(
+      "/api/v1/findings" + suffix,
+    ).then((r) => r.findings ?? []);
+  },
+
+  datasets: () =>
+    request<{ datasets: DatasetSummary[] | null }>("/api/v1/datasets").then(
+      (r) => r.datasets ?? [],
+    ),
+
+  /**
+   * Streams a CSV to the indexer.
+   *
+   * The File is passed straight through as the request body rather than read
+   * into a string first: the browser should not hold the customer list in
+   * memory any longer than the server does, and fetch streams a File without
+   * buffering it.
+   *
+   * `rows=0` lets the server pick a default filter size. A caller who knows the
+   * row count can pass it for a tighter index; getting it wrong costs accuracy,
+   * not correctness.
+   */
+  uploadDataset: (name: string, file: File) =>
+    request<DatasetUpload>(
+      "/api/v1/datasets?name=" + encodeURIComponent(name) + "&rows=0",
+      { method: "POST", body: file, headers: { "Content-Type": "text/csv" } },
+    ),
+
+  deleteDataset: (name: string) =>
+    request<{ deleted: string }>(
+      "/api/v1/datasets/" + encodeURIComponent(name),
+      { method: "DELETE" },
+    ),
+
+  siem: () =>
+    request<{ destinations: SIEMDestination[] | null; lag_seconds: number }>(
+      "/api/v1/siem",
+    ).then((r) => ({
+      destinations: r.destinations ?? [],
+      lagSeconds: r.lag_seconds,
+    })),
+
+  putSIEMDestination: (input: SIEMDestinationInput) =>
+    request<SIEMDestination>("/api/v1/siem", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+
+  deleteSIEMDestination: (name: string) =>
+    request<{ deleted: string }>("/api/v1/siem/" + encodeURIComponent(name), {
+      method: "DELETE",
+    }),
+
+  /**
+   * Sends one synthetic event.
+   *
+   * Resolves with `ok: false` rather than throwing when the collector refuses:
+   * the failure text is the point of the button, and an exception would show a
+   * generic message instead of the reason.
+   */
+  testSIEMDestination: (name: string) =>
+    request<{ ok: boolean; error?: string }>(
+      "/api/v1/siem/" + encodeURIComponent(name) + "/test",
+      { method: "POST" },
+    ),
+
+  compliance: () =>
+    request<{
+      frameworks: ComplianceFramework[] | null;
+      totals: ComplianceSummary;
+    }>("/api/v1/compliance").then((r) => ({
+      frameworks: r.frameworks ?? [],
+      totals: r.totals,
+    })),
+
+  complianceGaps: () =>
+    request<{ gaps: ComplianceGap[] | null }>("/api/v1/compliance/gaps").then(
+      (r) => r.gaps ?? [],
+    ),
+
+  complianceHistory: () =>
+    request<{ snapshots: ComplianceSnapshotRow[] | null }>(
+      "/api/v1/compliance/history?limit=90",
+    ).then((r) => r.snapshots ?? []),
+
+  /**
+   * Records today's status. A no-op when today already has one: the archive is
+   * append-only, so the response says which happened rather than pretending.
+   */
+  takeComplianceSnapshot: () =>
+    request<{ taken: boolean; note: string }>("/api/v1/compliance/snapshots", {
+      method: "POST",
+    }),
+
   verifyAudit: () =>
     request<{ verified: boolean; rows_checked: number; detail?: string }>(
       "/api/v1/audit/verify",
+    ),
+
+  /**
+   * The audit log itself.
+   *
+   * The table has been written since the first migration and read by nothing:
+   * entries went in from twenty-seven distinct actions and the only thing that
+   * could be asked of them was whether the hash chain was intact. So the
+   * product could prove the trail had not been tampered with and could not show
+   * it to the person asking — who is, by definition, someone without database
+   * credentials.
+   *
+   * Paged on `seq`, the position in that chain, because two entries can share a
+   * millisecond and a timestamp cursor would skip one or repeat it.
+   */
+  auditLog: (params: AuditQuery = {}) => {
+    const query = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== "") query.set(k, String(v));
+    }
+    const suffix = query.toString() ? `?${query}` : "";
+    return request<{ entries: AuditEntry[] | null; next_before?: number }>(
+      `/api/v1/audit${suffix}`,
+    ).then((r) => ({
+      entries: r.entries ?? [],
+      nextBefore: r.next_before,
+    }));
+  },
+
+  /**
+   * The action names this tenant's log actually contains.
+   *
+   * Read from the data rather than a list in the source. An action missing from
+   * a hardcoded list is one an auditor cannot search for and will conclude
+   * never happened.
+   */
+  auditActions: () =>
+    request<{ actions: string[] | null }>("/api/v1/audit/actions").then(
+      (r) => r.actions ?? [],
+    ),
+
+  retention: () => request<RetentionResponse>("/api/v1/retention"),
+
+  /**
+   * Sends only the fields being changed. The server treats an absent field as
+   * "leave it alone", so a form that posts all three would overwrite a window
+   * somebody else changed between the read and the save.
+   */
+  setRetention: (change: Partial<RetentionWindows>) =>
+    request<{ retention: RetentionSettings; clamped: boolean }>(
+      "/api/v1/retention",
+      { method: "PUT", body: JSON.stringify(change) },
     ),
 };
 
@@ -366,6 +908,25 @@ export const policyApi = {
       body: JSON.stringify(body),
     }),
 
+  /**
+   * Turns one policy on or off without touching its rule.
+   *
+   * Distinct from `update`, which publishes a new immutable version of the
+   * document every time by design. Three reasons this is its own call and not
+   * an `update` with the flag flipped:
+   *
+   * The editor can only represent part of the policy model, so routing a
+   * disable through it could publish a rule matching different traffic than the
+   * one in force — silently, and usually more of it. The version history becomes unreadable when consecutive versions
+   * hold byte-identical documents. And the audit record should say somebody
+   * switched a control off, not that they edited one.
+   */
+  setEnabled: (id: string, enabled: boolean) =>
+    request<{ enabled: boolean }>(`/api/v1/policies/${id}/enabled`, {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+
   remove: (id: string) =>
     request<{ deleted: boolean }>(`/api/v1/policies/${id}`, {
       method: "DELETE",
@@ -390,3 +951,298 @@ export const policyApi = {
   simulateBundle: () =>
     request<SimulationResult>("/api/v1/bundles/simulate", { method: "POST" }),
 };
+
+/* --- Compliance ----------------------------------------------------------- */
+
+export type ControlStatus = "satisfied" | "gap" | "manual" | "unknown";
+
+export interface ComplianceFinding {
+  probe_id: string;
+  status: ControlStatus;
+  summary: string;
+  detail?: Record<string, unknown>;
+  measured_at: string;
+}
+
+export interface ComplianceControl {
+  ref: string;
+  title: string;
+  requirement: string;
+  severity: "critical" | "high" | "medium" | "low";
+  note?: string;
+  status: ControlStatus;
+  /** The evidence, returned for passing controls too: "why do you believe
+   *  this" is the question the page exists to answer. */
+  findings: ComplianceFinding[];
+}
+
+export interface ComplianceSummary {
+  total: number;
+  satisfied: number;
+  gaps: number;
+  manual: number;
+  unknown: number;
+}
+
+export interface ComplianceFramework {
+  id: string;
+  name: string;
+  authority: string;
+  controls: ComplianceControl[];
+  summary: ComplianceSummary;
+}
+
+export interface ComplianceGap {
+  probe_id: string;
+  summary: string;
+  severity: "critical" | "high" | "medium" | "low";
+  controls: { framework: string; ref: string; title: string }[];
+}
+
+export interface ComplianceSnapshotRow {
+  id: string;
+  taken_on: string;
+  taken_at: string;
+  created_by?: string;
+  controls_total: number;
+  controls_satisfied: number;
+  controls_gaps: number;
+  controls_manual: number;
+  controls_unknown: number;
+}
+
+/* --- Retention ------------------------------------------------------------ */
+
+export interface RetentionWindows {
+  event_days: number;
+  evidence_days: number;
+  incident_days: number;
+}
+
+export interface RetentionSettings extends RetentionWindows {
+  updated_at?: string;
+  updated_by?: string;
+  /** True when nothing has been configured and these are the shipped windows.
+   *  Shown as such rather than as numbers somebody appears to have chosen. */
+  is_default: boolean;
+}
+
+export interface RetentionResponse {
+  retention: RetentionSettings;
+  limits: {
+    min_event_days: number;
+    min_evidence_days: number;
+    min_incident_days: number;
+    max_days: number;
+  };
+  /** Classes the sweep does not touch, with the reason. Sent by the server so
+   *  that a page listing three windows cannot be read as listing all the data
+   *  this product holds. */
+  not_swept: { class: string; reason: string }[];
+}
+
+/* --- Event search --------------------------------------------------------- */
+
+/**
+ * Query parameters for the event list.
+ *
+ * Mirrors store.EventFilter. Everything is optional and an empty value is
+ * omitted from the query string entirely, so "no filter" and "filter on the
+ * empty string" cannot be confused.
+ */
+/**
+ * One USB vendor's footprint in the fleet, or — with an empty `vid` — the
+ * removable-media activity that reported no vendor at all.
+ *
+ * There is no vendor *name*. Mapping 0781 to a manufacturer needs a sourced
+ * table, and a guessed one is worse than a hex id: a plausible, wrong
+ * manufacturer sitting in the evidence for an incident.
+ */
+export interface VendorUsage {
+  vid: string;
+  events: number;
+  /** How many of this tenant's machines it was plugged into. The number that
+   *  separates one person's work stick from something on every desk in the
+   *  branch, which the event count alone cannot. */
+  endpoints: number;
+  /** Distinct product ids under this vendor — roughly, how many models. Can be
+   *  zero: a vendor whose devices all reported an id and no product. */
+  products: number;
+  last_seen: string;
+}
+
+/**
+ * Removable-media activity that reported no vendor at all.
+ *
+ * A separate shape from VendorUsage, because it genuinely has different fields:
+ * no vendor id to filter on and no meaningful model count.
+ */
+export interface AnonymousMedia {
+  events: number;
+  endpoints: number;
+  last_seen: string;
+}
+
+/** One entry in the tenant's hash-chained audit log. */
+export interface AuditEntry {
+  /** Position in the chain. What makes an entry citable, and the paging cursor. */
+  seq: number;
+  occurred_at: string;
+  /** Absent on entries written by a scheduled job rather than a person — the
+   *  retention sweep is the one that exists today. Inventing an actor there
+   *  would put somebody's name against a deletion they did not perform. */
+  actor?: string;
+  action: string;
+  target_type?: string;
+  target_id?: string;
+  /** Operational detail: names, reasons, counts. Never the data an event was
+   *  about. */
+  detail?: Record<string, unknown>;
+  /** Hex SHA-256. Lets a reader re-derive the chain with nothing but a hash
+   *  implementation, which is why the column it covers is stored as text. */
+  row_hash: string;
+}
+
+export interface AuditQuery {
+  action?: string;
+  actor?: string;
+  target_type?: string;
+  target_id?: string;
+  since?: string;
+  until?: string;
+  before?: number;
+  limit?: number;
+}
+
+export interface EventQuery {
+  incident_id?: string;
+  device_id?: string;
+  channel?: string;
+  verdict?: string;
+  /** Exact match on the reported user, not a substring. */
+  actor?: string;
+  /** Case-insensitive substring of the object path. */
+  path?: string;
+  /** Where it went. `destination_kind` is from DESTINATION_KINDS;
+   *  `destination_vid` is four hex digits, matched case-insensitively;
+   *  `destination_detail` is the exact hostname, serial or path. */
+  destination_kind?: string;
+  destination_vid?: string;
+  destination_detail?: string;
+  min_risk?: number;
+  /** RFC3339. since/until bound the window; before is the paging cursor. */
+  since?: string;
+  until?: string;
+  before?: string;
+  limit?: number;
+}
+
+/**
+ * The channels and verdicts the filter offers.
+ *
+ * Hard-coded here and asserted against the server's own allowlist by
+ * TestTheConsoleFilterOffersOnlyRealChannels, rather than fetched: a dropdown
+ * that needs a round trip before it can render is a dropdown that flickers, and
+ * a list that silently drifts from what the server accepts is a search that
+ * returns nothing and looks like an answer.
+ */
+export const EVENT_CHANNELS = [
+  "ai_prompt",
+  "archive",
+  "browser_upload",
+  "clipboard",
+  "cloud_sync",
+  "email",
+  "file",
+  "network_share",
+  "print",
+  "removable",
+  "screenshot",
+  "usb",
+] as const;
+
+/**
+ * Where an event went. The risk model's vocabulary, hard-coded for the same
+ * reason as the channels above and checked against policy.DestinationKinds by
+ * TestTheConsoleFilterOffersOnlyRealDestinationKinds.
+ */
+export const DESTINATION_KINDS = [
+  "external",
+  "internal",
+  "personal",
+  "printer",
+  "removable",
+  "share",
+] as const;
+
+export const EVENT_VERDICTS = [
+  "allow",
+  "approve",
+  "block",
+  "encrypt",
+  "justify",
+  "log",
+  "quarantine",
+  "warn",
+] as const;
+
+/**
+ * The deployment's entitlement, from GET /api/v1/license.
+ *
+ * `licensed: false` is the multi-tenant service and every development build --
+ * not an error, and not a reason to hide the rest of the console.
+ */
+export interface LicenseState {
+  licensed: boolean;
+  id?: string;
+  customer?: string;
+  edition?: string;
+  deployment: string;
+  bound: boolean;
+  note?: string;
+  not_before?: string;
+  expires_at?: string;
+  status?: "valid" | "not_yet_valid" | "expired";
+  in_grace: boolean;
+  grace_ends_at?: string;
+  seats_used: number;
+  seats_max: number;
+  over_seats: boolean;
+  clock_behind: boolean;
+  effective_at?: string;
+}
+
+/**
+ * Detection content, from GET /api/v1/content.
+ *
+ * `distributing` is what the control plane is handing out; `fleet` is what the
+ * endpoints report running. They are different facts and the second is the one
+ * worth acting on.
+ */
+export interface ContentState {
+  distributing: { version: number; released?: string; notes?: string };
+  fleet: {
+    reporting: number;
+    on_version: number;
+    behind: number;
+    rejected: number;
+  };
+  /** Hostnames that refused a pack, capped. Present only when rejected > 0. */
+  rejecting?: string[];
+}
+
+/**
+ * Whether the fleet can block, from GET /api/v1/enforcement/capability.
+ *
+ * Distinct from the kill switch, which says whether the deployment is *willing*
+ * to enforce. `silent` is devices set to enforce that report no kernel shim:
+ * the console shows them enforcing and they block nothing.
+ */
+export interface EnforcementCapability {
+  in_enforce: number;
+  blocking: number;
+  silent: number;
+  monitoring: number;
+  /** Hostnames that cannot block, capped. Present only when silent > 0. */
+  not_blocking?: string[];
+}

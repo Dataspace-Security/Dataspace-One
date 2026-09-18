@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
 )
 
 // Quarantine marks devices that have gone silent. It is an alert, not an
@@ -45,10 +46,10 @@ func TestQuarantineFlagsSilentDevices(t *testing.T) {
 	active := enrollTestDevice(t, tenant, "ACTIVE-1")
 
 	now := time.Now()
-	if err := testDB.Heartbeat(ctx, tenant.ID, silent.ID, now.Add(-90*24*time.Hour), 1); err != nil {
+	if err := testDB.Heartbeat(ctx, tenant.ID, silent.ID, now.Add(-90*24*time.Hour), 1, store.DeviceHealth{}); err != nil {
 		t.Fatalf("backdate heartbeat: %v", err)
 	}
-	if err := testDB.Heartbeat(ctx, tenant.ID, active.ID, now, 1); err != nil {
+	if err := testDB.Heartbeat(ctx, tenant.ID, active.ID, now, 1, store.DeviceHealth{}); err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
 
@@ -81,9 +82,10 @@ func TestQuarantineCountsFromEnrollmentWhenNeverSeen(t *testing.T) {
 		t.Fatal("a freshly enrolled device was quarantined")
 	}
 
-	// A cutoff in the future stands in for the device having been enrolled long
-	// ago without ever checking in.
-	if _, err := testDB.QuarantineStaleDevices(ctx, time.Now().Add(time.Hour), "no contact"); err != nil {
+	// Age this one device rather than sweeping the future: the sweep is
+	// system-scoped and a future cutoff would catch every tenant's devices.
+	backdateDevice(t, device.ID, 90*24*time.Hour)
+	if _, err := testDB.QuarantineStaleDevices(ctx, staleCutoff(), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if !quarantinedIDs(t, tenant)[device.ID.String()] {
@@ -95,15 +97,16 @@ func TestHeartbeatClearsQuarantine(t *testing.T) {
 	ctx := context.Background()
 	tenant := newTenant(t, "alpha")
 	device := enrollTestDevice(t, tenant, "RETURNED-1")
+	backdateDevice(t, device.ID, 90*24*time.Hour)
 
-	if _, err := testDB.QuarantineStaleDevices(ctx, time.Now().Add(time.Hour), "no contact"); err != nil {
+	if _, err := testDB.QuarantineStaleDevices(ctx, staleCutoff(), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if !quarantinedIDs(t, tenant)[device.ID.String()] {
 		t.Fatal("setup: device was not quarantined")
 	}
 
-	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 2); err != nil {
+	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 2, store.DeviceHealth{}); err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
 	if quarantinedIDs(t, tenant)[device.ID.String()] {
@@ -115,8 +118,9 @@ func TestReenrollmentClearsQuarantine(t *testing.T) {
 	ctx := context.Background()
 	tenant := newTenant(t, "alpha")
 	device := enrollTestDevice(t, tenant, "REIMAGED-1")
+	backdateDevice(t, device.ID, 90*24*time.Hour)
 
-	if _, err := testDB.QuarantineStaleDevices(ctx, time.Now().Add(time.Hour), "no contact"); err != nil {
+	if _, err := testDB.QuarantineStaleDevices(ctx, staleCutoff(), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 
@@ -136,9 +140,10 @@ func TestReenrollmentClearsQuarantine(t *testing.T) {
 func TestQuarantineIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	tenant := newTenant(t, "alpha")
-	enrollTestDevice(t, tenant, "SILENT-1")
+	device := enrollTestDevice(t, tenant, "SILENT-1")
+	backdateDevice(t, device.ID, 90*24*time.Hour)
 
-	cutoff := time.Now().Add(time.Hour)
+	cutoff := staleCutoff()
 	first, err := testDB.QuarantineStaleDevices(ctx, cutoff, "no contact")
 	if err != nil {
 		t.Fatalf("first sweep: %v", err)
@@ -163,10 +168,12 @@ func TestQuarantineIsIdempotent(t *testing.T) {
 func TestQuarantineListIsTenantScoped(t *testing.T) {
 	ctx := context.Background()
 	a, b := newTenant(t, "alpha"), newTenant(t, "beta")
-	enrollTestDevice(t, a, "ALPHA-1")
+	deviceA := enrollTestDevice(t, a, "ALPHA-1")
 	deviceB := enrollTestDevice(t, b, "BETA-1")
+	backdateDevice(t, deviceA.ID, 90*24*time.Hour)
+	backdateDevice(t, deviceB.ID, 90*24*time.Hour)
 
-	if _, err := testDB.QuarantineStaleDevices(ctx, time.Now().Add(time.Hour), "no contact"); err != nil {
+	if _, err := testDB.QuarantineStaleDevices(ctx, staleCutoff(), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 
@@ -217,3 +224,28 @@ func TestDeviceGroupOf(t *testing.T) {
 		t.Errorf("group = %v, want %v", got, group.ID)
 	}
 }
+
+// backdateDevice ages a device so that a sweep with a *past* cutoff catches it.
+//
+// The tests here used to reach for a cutoff an hour in the future instead,
+// which is a neat shortcut and is wrong on a shared database: the sweep is
+// deliberately system-scoped -- it is a fleet-wide production job -- so a future
+// cutoff matches every device of every tenant, including ones another test
+// package created a moment ago and is about to count. That is what made the
+// rollout suite fail intermittently under `go test ./...` with
+// DLP_TEST_DATABASE_URL, where every package shares one database. With
+// testcontainers each package gets its own, which is why CI never saw it.
+func backdateDevice(t *testing.T, deviceID uuid.UUID, age time.Duration) {
+	t.Helper()
+	if _, err := adminConn(t).Exec(context.Background(),
+		`update devices set enrolled_at = now() - $2::interval,
+		        last_seen_at = case when last_seen_at is null then null
+		                            else now() - $2::interval end
+		 where id = $1`, deviceID, age.String()); err != nil {
+		t.Fatalf("backdate device: %v", err)
+	}
+}
+
+// staleCutoff is the past cutoff those tests now sweep with. Far enough back
+// that only a deliberately backdated device matches it.
+func staleCutoff() time.Time { return time.Now().Add(-60 * 24 * time.Hour) }

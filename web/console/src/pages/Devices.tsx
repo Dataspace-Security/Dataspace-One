@@ -1,11 +1,22 @@
-import { api } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { useState } from "react";
+import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
+import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 
+const RING_NAMES = [
+  "internal",
+  "canary (1%)",
+  "early (10%)",
+  "broad (50%)",
+  "general (100%)",
+];
+
 export function Devices({
+  session,
   onUnauthenticated,
 }: {
+  session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
   const devices = useAsync(() => api.devices(), [], {
@@ -15,18 +26,169 @@ export function Devices({
   const quarantined = useAsync(() => api.quarantinedDevices(), [], {
     onUnauthenticated,
   });
+  // What this deployment distributes, so the table can say "behind" rather than
+  // just printing a number nobody can compare against anything.
+  const content = useAsync(() => api.content(), [], { onUnauthenticated });
+  // Whether the devices set to enforce can actually block. The Mode column shows
+  // it per device; this is the count, which is the thing worth interrupting for.
+  const enforcement = useAsync(() => api.enforcementCapability(), [], {
+    onUnauthenticated,
+  });
+  const [error, setError] = useState<string | undefined>();
+  const [note, setNote] = useState<string | undefined>();
+  const [pinning, setPinning] = useState<string | undefined>();
+  const [busy, setBusy] = useState<string | undefined>();
+
+  const isAdmin = session.role === "owner" || session.role === "admin";
+
+  /**
+   * Retiring a device.
+   *
+   * Confirmed, and the confirmation asks for the reason rather than offering to
+   * proceed without one: the reason is stored on the row and in the audit log,
+   * and the case this exists for — a theft — is the one where somebody later
+   * needs to know what was believed at the time.
+   */
+  const retire = async (deviceID: string, hostname: string) => {
+    const reason = window.prompt(
+      `Retire ${hostname}?\n\n` +
+        "Its certificates are revoked immediately and its machine id cannot " +
+        "enroll again until you reinstate it.\n\n" +
+        "Why is it being retired?",
+    );
+    if (reason === null || reason.trim() === "") return;
+
+    setBusy(deviceID);
+    setError(undefined);
+    setNote(undefined);
+    try {
+      const result = await api.retireDevice(deviceID, reason.trim());
+      setNote(
+        `${hostname} retired. ${result.certificates_revoked} certificate` +
+          `${result.certificates_revoked === 1 ? "" : "s"} revoked.`,
+      );
+      devices.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not retire it");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  /**
+   * Revoking a device's certificates without retiring it.
+   *
+   * The suspected-key-compromise case: the machine is still ours and IT will
+   * re-enrol it. The server has implemented this since device lifecycle was
+   * built, `docs/AGENT_PROTOCOL.md` documents it as one of three distinct
+   * operations, and the console had no button for it — so the only thing an
+   * administrator could reach was retirement, which blocks the machine id from
+   * enrolling and writes "retired" into the audit log.
+   *
+   * That mislabelling is the part that matters. Retirement's own confirmation
+   * demands a reason because the case it exists for is one where somebody later
+   * has to know what was believed at the time; recording "retired: suspected
+   * key compromise" for a laptop that was never out of the company's hands
+   * makes that record wrong.
+   *
+   * Same reason prompt, for the same reason, and the wording says what does not
+   * happen: the machine keeps its identity and its history.
+   */
+  const revokeCertificates = async (deviceID: string, hostname: string) => {
+    const reason = window.prompt(
+      `Revoke ${hostname}'s certificates?\n\n` +
+        "The agent loses its current credential immediately and re-enrols with " +
+        "the same machine id, keeping this device's history. The machine is " +
+        "not retired and can enroll again without being reinstated.\n\n" +
+        "Why are they being revoked?",
+    );
+    if (reason === null || reason.trim() === "") return;
+
+    setBusy(deviceID);
+    setError(undefined);
+    setNote(undefined);
+    try {
+      const result = await api.revokeDeviceCertificates(
+        deviceID,
+        reason.trim(),
+      );
+      setNote(
+        `${hostname}: ${result.certificates_revoked} certificate` +
+          `${result.certificates_revoked === 1 ? "" : "s"} revoked. ` +
+          "It re-enrols on its next attempt; until then it cannot report.",
+      );
+      devices.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not revoke its certificates",
+      );
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const reinstate = async (deviceID: string, hostname: string) => {
+    setBusy(deviceID);
+    setError(undefined);
+    setNote(undefined);
+    try {
+      const result = await api.reinstateDevice(deviceID);
+      // The server's own note, not a cheerful one of ours: the admin needs to
+      // know the agent will not simply reconnect.
+      setNote(`${hostname} reinstated. ${result.note}`);
+      devices.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reinstate it");
+    } finally {
+      setBusy(undefined);
+    }
+  };
 
   if (devices.loading && !devices.data) return <Loading />;
   if (devices.error) return <Notice>{devices.error}</Notice>;
 
   const rows = devices.data ?? [];
   const quarantinedIds = new Set((quarantined.data ?? []).map((d) => d.ID));
+  const retiredCount = rows.filter((d) => d.RetiredAt).length;
+  // Retired machines are excluded: one that was insecure when it was taken out
+  // of service would otherwise hold this alarm open for ever with no action
+  // available to close it.
+  const insecureDevices = rows.filter(
+    (d) => d.InsecureTransport && !d.RetiredAt,
+  );
+  const active = rows.length - retiredCount;
+
+  // Nominating a machine for the pilot ring is the one place a human overrides
+  // the hash. Everything else about a ring is derived, so this is deliberately
+  // the only control here.
+  const setRing = async (deviceID: string, pilot: boolean) => {
+    setPinning(deviceID);
+    setError(undefined);
+    try {
+      // Removing a machine from the pilot group returns it to its derived ring
+      // rather than parking it anywhere, so the ring shares stay true.
+      if (pilot) await api.pinDeviceRing(deviceID, RING_INTERNAL);
+      else await api.unpinDeviceRing(deviceID);
+      devices.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not change the ring",
+      );
+    } finally {
+      setPinning(undefined);
+    }
+  };
 
   return (
     <>
       <PageHead
         title="Devices"
-        subtitle={`${rows.length} enrolled${quarantinedIds.size > 0 ? ` · ${quarantinedIds.size} quarantined` : ""}`}
+        // Retired machines are counted separately, not folded into "enrolled".
+        // A fleet size that includes laptops nobody has any more is the number
+        // that makes coverage look worse every year for no reason.
+        subtitle={`${active} enrolled${quarantinedIds.size > 0 ? ` · ${quarantinedIds.size} quarantined` : ""}${retiredCount > 0 ? ` · ${retiredCount} retired` : ""}`}
         actions={
           <button className="button button-small" onClick={devices.reload}>
             Refresh
@@ -34,12 +196,86 @@ export function Devices({
         }
       />
 
+      {error ? <Notice>{error}</Notice> : null}
+      {note ? <Notice tone="success">{note}</Notice> : null}
+
       {quarantinedIds.size > 0 ? (
         <Notice tone="warning">
           {quarantinedIds.size} device
           {quarantinedIds.size === 1 ? " has" : "s have"} not checked in for 60
           days. They keep enforcing the policy they last received — quarantine
           is an alert, not an enforcement action.
+        </Notice>
+      ) : null}
+
+      {(enforcement.data?.silent ?? 0) > 0 ? (
+        <Notice tone="error">
+          <strong>
+            {enforcement.data!.silent} of {enforcement.data!.in_enforce} devices
+            set to enforce cannot block.
+          </strong>{" "}
+          {"They report no kernel shim attached, so the agent fails open: the "}
+          {
+            "operation proceeds and the event is recorded. The console shows them "
+          }
+          {"enforcing. Check the driver installed on these machines."}
+          {enforcement.data!.not_blocking?.length ? (
+            <div className="tile-note" style={{ marginTop: 6 }}>
+              {enforcement.data!.not_blocking.join(", ")}
+            </div>
+          ) : null}
+        </Notice>
+      ) : null}
+
+      {insecureDevices.length > 0 ? (
+        <Notice tone="error">
+          <strong>
+            {insecureDevices.length} device
+            {insecureDevices.length === 1 ? " is" : "s are"} not verifying this
+            control plane's certificate.
+          </strong>{" "}
+          {
+            "Their event metadata goes to whatever answers, and whatever answers "
+          }
+          {
+            "can disable enforcement on them while this page shows them enforcing. "
+          }
+          {
+            "Policy is unaffected: bundles are checked against the key each device "
+          }
+          {
+            "pinned at enrollment. Re-enrol without -insecure once the server has a "
+          }
+          {"certificate these machines trust."}
+          <div className="tile-note" style={{ marginTop: 6 }}>
+            {insecureDevices.map((d) => d.Hostname).join(", ")}
+          </div>
+        </Notice>
+      ) : null}
+
+      {(content.data?.fleet.rejected ?? 0) > 0 ? (
+        <Notice tone="error">
+          <strong>
+            {content.data!.fleet.rejected} device
+            {content.data!.fleet.rejected === 1 ? "" : "s"} refused the
+            detection content{" "}
+            {content.data!.fleet.rejected === 1 ? "it was" : "they were"} sent.
+          </strong>{" "}
+          {content.data!.fleet.rejected === 1
+            ? "It is running the detectors built into its agent, so it is still protected"
+            : "They are running the detectors built into their agents, so they are still protected"}
+          {
+            " — but a pack that fails to verify is a corrupt file on one machine "
+          }
+          {
+            "and a tampered distribution path across several. Check the pack on "
+          }
+          {"the server before assuming a bad copy."}
+          {content.data!.rejecting?.length ? (
+            <div className="tile-note" style={{ marginTop: 6 }}>
+              {content.data!.rejecting.join(", ")}
+            </div>
+          ) : null}
         </Notice>
       ) : null}
 
@@ -56,17 +292,29 @@ export function Devices({
                 <th>OS</th>
                 <th>Agent</th>
                 <th>Mode</th>
+                <th>Web channel</th>
+                <th>Detection</th>
+                <th>Delivery</th>
                 <th className="num">Bundle</th>
+                <th>Rollout ring</th>
                 <th>Last seen</th>
                 <th>Enrolled</th>
+                {isAdmin ? <th>Service</th> : null}
               </tr>
             </thead>
             <tbody>
               {rows.map((device) => (
-                <tr key={device.ID}>
+                <tr key={device.ID} data-retired={!!device.RetiredAt}>
                   <td>
                     {device.Hostname}
-                    {quarantinedIds.has(device.ID) ? (
+                    {device.RetiredAt ? (
+                      <div className="tile-note attention">
+                        retired {relativeTime(device.RetiredAt)}
+                        {device.RetirementReason
+                          ? ` — ${device.RetirementReason}`
+                          : ""}
+                      </div>
+                    ) : quarantinedIds.has(device.ID) ? (
                       <div className="tile-note attention">quarantined</div>
                     ) : null}
                   </td>
@@ -75,11 +323,68 @@ export function Devices({
                     {device.OSVersion ? ` ${device.OSVersion}` : ""}
                   </td>
                   <td className="muted">{device.AgentVersion || "—"}</td>
-                  <td>{device.Mode}</td>
+                  <td>
+                    <ModeCell device={device} />
+                  </td>
+                  <td>
+                    {device.ExtensionOK ? (
+                      <span className="badge" data-tone="good">
+                        <span className="badge-dot" aria-hidden="true" />
+                        watched
+                      </span>
+                    ) : (
+                      <>
+                        <span className="badge" data-tone="warning">
+                          <span className="badge-dot" aria-hidden="true" />
+                          no extension
+                        </span>
+                        <div className="tile-note" style={{ margin: 0 }}>
+                          uploads and pastes are not inspected
+                        </div>
+                      </>
+                    )}
+                  </td>
+                  <td>
+                    <ContentCell
+                      device={device}
+                      distributing={content.data?.distributing.version ?? 0}
+                    />
+                  </td>
+                  <td>
+                    <DeliveryCell device={device} />
+                  </td>
                   <td className="num">
                     {device.BundleVersion > 0
                       ? `v${device.BundleVersion}`
                       : "—"}
+                  </td>
+                  <td>
+                    {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
+                    {device.RingPinned ? (
+                      <span className="muted"> · pinned</span>
+                    ) : null}
+                    {/* No ring control on a retired machine: it is out of the
+                        rollout counts and will never receive another bundle, so
+                        offering to nominate it as a pilot is an action with no
+                        effect. */}
+                    {isAdmin && !device.RetiredAt ? (
+                      <div style={{ marginTop: 4 }}>
+                        <button
+                          className="button button-small"
+                          disabled={pinning === device.ID}
+                          onClick={() =>
+                            setRing(
+                              device.ID,
+                              device.RolloutRing !== RING_INTERNAL,
+                            )
+                          }
+                        >
+                          {device.RolloutRing === RING_INTERNAL
+                            ? "Remove from pilot"
+                            : "Make a pilot machine"}
+                        </button>
+                      </div>
+                    ) : null}
                   </td>
                   <td className="muted" title={absoluteTime(device.LastSeenAt)}>
                     {relativeTime(device.LastSeenAt)}
@@ -87,12 +392,212 @@ export function Devices({
                   <td className="muted" title={absoluteTime(device.EnrolledAt)}>
                     {relativeTime(device.EnrolledAt)}
                   </td>
+                  {isAdmin ? (
+                    <td>
+                      {device.RetiredAt ? (
+                        <button
+                          className="button button-small"
+                          disabled={busy === device.ID}
+                          onClick={() => reinstate(device.ID, device.Hostname)}
+                        >
+                          Reinstate
+                        </button>
+                      ) : (
+                        <>
+                          {/* Two operations, not one. The protocol documents
+                            three ways to take a device out of service and the
+                            console offered two, so an administrator who
+                            suspected a stolen key on a laptop they still owned
+                            had only the permanent option — and the audit log
+                            would then say the machine was retired, which is a
+                            different thing from what they believed. */}
+                          <button
+                            className="button button-small"
+                            disabled={busy === device.ID}
+                            onClick={() =>
+                              revokeCertificates(device.ID, device.Hostname)
+                            }
+                            title="Revoke this device's certificates without retiring it. The agent re-enrols with the same machine id and keeps its history."
+                          >
+                            Revoke certs
+                          </button>{" "}
+                          <button
+                            className="button button-small"
+                            disabled={busy === device.ID}
+                            onClick={() => retire(device.ID, device.Hostname)}
+                          >
+                            Retire
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+
+      <p className="tile-note" style={{ marginTop: 16 }}>
+        A device's ring decides when it receives a new policy bundle. Rings
+        other than the pilot are derived from the device id and stay put between
+        releases, so the same machines carry the canary every time. Pinning a
+        machine to the pilot ring survives a reinstall.
+      </p>
     </>
+  );
+}
+
+/**
+ * What detection content one endpoint is running.
+ *
+ * Three states, and the middle one is why this column exists at all. A device
+ * that *rejected* a pack is not merely out of date: it was handed detection
+ * content and refused it, which on one machine is a badly copied file and across
+ * several is a distribution path somebody has interfered with. Before this was
+ * reported it lived only in that endpoint's own log.
+ */
+function ContentCell({
+  device,
+  distributing,
+}: {
+  device: Device;
+  distributing: number;
+}) {
+  if (device.ContentRejected) {
+    return (
+      <>
+        <span className="badge" data-tone="critical">
+          <span className="badge-dot" aria-hidden="true" />
+          refused
+        </span>
+        <div className="tile-note" style={{ margin: 0 }}>
+          running built-in detectors
+        </div>
+      </>
+    );
+  }
+
+  // No pack anywhere: the built-in detector set, which is complete. Not a
+  // warning, because nothing is wrong.
+  if (distributing === 0) {
+    return <span className="muted">built-in</span>;
+  }
+
+  if (device.ContentVersion === distributing) {
+    return (
+      <span className="badge" data-tone="good">
+        <span className="badge-dot" aria-hidden="true" />v{distributing}
+      </span>
+    );
+  }
+
+  return (
+    <>
+      <span className="badge" data-tone="warning">
+        <span className="badge-dot" aria-hidden="true" />
+        {device.ContentVersion > 0 ? `v${device.ContentVersion}` : "built-in"}
+      </span>
+      <div className="tile-note" style={{ margin: 0 }}>
+        behind v{distributing}
+      </div>
+    </>
+  );
+}
+
+/**
+ * What a device's mode actually means on that device.
+ *
+ * "enforce" is a setting, not a capability. Enforcement runs through a kernel
+ * shim, and the agent fails open when nothing is attached — which is the right
+ * choice, and which means a device set to enforce with no shim looks exactly
+ * like one that is enforcing. This column is the only place the two come apart.
+ */
+function ModeCell({ device }: { device: Device }) {
+  if (device.Mode !== "enforce") {
+    return <span className="muted">{device.Mode}</span>;
+  }
+  if (device.ShimHealthy) {
+    return (
+      <span className="badge" data-tone="good">
+        <span className="badge-dot" aria-hidden="true" />
+        enforce
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className="badge" data-tone="critical">
+        <span className="badge-dot" aria-hidden="true" />
+        not blocking
+      </span>
+      <div className="tile-note" style={{ margin: 0 }}>
+        set to enforce, no kernel shim
+      </div>
+    </>
+  );
+}
+
+/**
+ * Whether this endpoint's events are actually reaching us.
+ *
+ * Three states, and the distinction between the last two is the point.
+ *
+ * A spool holding events is normal: a laptop on a plane accumulates and drains
+ * when it lands. A spool that has *overflowed* is not — those events are gone,
+ * and no retry brings them back. The endpoint has counted them since the spool
+ * was written; until the heartbeat learned to carry the count, the console
+ * showed a healthy green row for a device that had quietly lost a week of
+ * history.
+ *
+ * Loss is shown as critical rather than a warning, and shown permanently. It is
+ * the only thing on this page that reports something already destroyed, and an
+ * operator who fixes the cause should see the total stop growing rather than see
+ * the row go quiet as though it had never happened.
+ */
+function DeliveryCell({ device }: { device: Device }) {
+  if (device.EventsDropped > 0) {
+    return (
+      <>
+        <span className="badge" data-tone="critical">
+          <span className="badge-dot" aria-hidden="true" />
+          {device.EventsDropped.toLocaleString()} lost
+        </span>
+        {/* The long form goes in the title. This table already carries twelve
+          columns, and a four-line note here pushed the admin controls off a
+          laptop screen. */}
+        <div
+          className="tile-note attention"
+          style={{ margin: 0 }}
+          title="Discarded when the endpoint's spool filled. Block and quarantine records are never discarded, so what is missing is telemetry."
+        >
+          spool overflowed
+        </div>
+      </>
+    );
+  }
+  if (device.SpoolDepth > 0) {
+    return (
+      <>
+        <span className="badge" data-tone="warning">
+          <span className="badge-dot" aria-hidden="true" />
+          {device.SpoolDepth.toLocaleString()} queued
+        </span>
+        <div
+          className="tile-note"
+          style={{ margin: 0 }}
+          title="Undelivered events held on the endpoint's disk. Normal for a machine that is offline; past the cap it starts discarding."
+        >
+          {formatBytes(device.SpoolBytes)} held
+        </div>
+      </>
+    );
+  }
+  return (
+    <span className="badge" data-tone="good">
+      <span className="badge-dot" aria-hidden="true" />
+      delivered
+    </span>
   );
 }

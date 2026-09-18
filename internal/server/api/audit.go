@@ -1,0 +1,138 @@
+package api
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+)
+
+// Reading the audit log.
+//
+// The table has been written since 0001 and read by nothing. AppendAudit puts
+// rows in from twenty-seven distinct actions -- who viewed match evidence and
+// who was refused it, who retired a device, who turned a policy off, who
+// changed how long a tenant's data is kept -- and VerifyAuditChain confirms the
+// chain is intact. Neither of those shows anybody what the rows say.
+//
+// So the product could prove its audit trail had not been tampered with and
+// could not show it to the person asking. Under the RBI's cyber-security
+// direction and the DPDP Act the trail is the thing an auditor asks to see, and
+// "our DBA can run a query" is not an answer: the people who need it are
+// exactly the people who do not have database credentials, which is the reason
+// the table exists.
+
+// auditRow is one entry as the console reads it.
+type auditRow struct {
+	// Seq is the position in the tenant's hash chain. Exposed because it is
+	// what makes an entry citable -- "entry 4,812" -- and because it is the
+	// cursor for the next page.
+	Seq        int64           `json:"seq"`
+	OccurredAt string          `json:"occurred_at"`
+	Actor      string          `json:"actor,omitempty"`
+	Action     string          `json:"action"`
+	TargetType string          `json:"target_type,omitempty"`
+	TargetID   string          `json:"target_id,omitempty"`
+	Detail     json.RawMessage `json:"detail,omitempty"`
+	// RowHash lets a reader re-derive the chain themselves with nothing but a
+	// SHA-256 implementation, which is the property the text `detail` column
+	// was chosen to preserve. Not a secret: it is a hash of fields already in
+	// this response.
+	RowHash string `json:"row_hash"`
+}
+
+// handleListAudit returns the tenant's audit log, newest first.
+//
+// GET /api/v1/audit?action=&actor=&target_type=&target_id=&since=&until=&before=&limit=
+func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
+		return
+	}
+
+	q := r.URL.Query()
+	filter := store.AuditFilter{
+		Action:     q.Get("action"),
+		ActorEmail: q.Get("actor"),
+		TargetType: q.Get("target_type"),
+		TargetID:   q.Get("target_id"),
+		Limit:      store.AuditPageSize(queryLimit(r)),
+	}
+
+	for _, tf := range []struct {
+		name string
+		dst  **time.Time
+	}{
+		{"since", &filter.Since},
+		{"until", &filter.Until},
+	} {
+		raw := q.Get(tf.name)
+		if raw == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, tf.name+" must be RFC3339")
+			return
+		}
+		*tf.dst = &t
+	}
+
+	if raw := q.Get("before"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, "before must be a sequence number")
+			return
+		}
+		filter.Before = &n
+	}
+
+	entries, err := s.db.ListAuditEntries(r.Context(), p.TenantID, filter)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	rows := make([]auditRow, 0, len(entries))
+	for _, e := range entries {
+		rows = append(rows, auditRow{
+			Seq: e.Seq, OccurredAt: e.OccurredAt.Format(time.RFC3339Nano),
+			Actor: e.ActorEmail, Action: e.Action,
+			TargetType: e.TargetType, TargetID: e.TargetID,
+			Detail: e.Detail, RowHash: hex.EncodeToString(e.RowHash),
+		})
+	}
+
+	body := map[string]any{"entries": rows}
+	// The cursor, present only when this page was full. Absent means the reader
+	// has reached the beginning of the log, which they cannot otherwise work
+	// out without asking for one more page.
+	if len(rows) == filter.Limit {
+		body["next_before"] = rows[len(rows)-1].Seq
+	}
+	writeJSON(w, r, http.StatusOK, body)
+}
+
+// handleAuditActions lists the action names this tenant's log contains.
+//
+// Read from the data rather than from a list in the source. The two drift, and
+// the direction matters: an action missing from a hardcoded list is one an
+// auditor cannot search for and will conclude never happened.
+func (s *Server) handleAuditActions(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
+		return
+	}
+	actions, err := s.db.AuditActions(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if actions == nil {
+		actions = []string{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"actions": actions})
+}

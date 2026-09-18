@@ -1,0 +1,270 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/dataspace-security/dlp/internal/server/retention"
+)
+
+// countAudit and lastAuditDetail read the table rather than an endpoint: the
+// question is what was persisted, not what a handler chose to render. auditRows
+// in siem_test.go answers "does this string appear anywhere in the trail"; these
+// two answer "how many, and what exactly did the last one say".
+func (f *fixture) countAudit(t *testing.T, action string) int {
+	t.Helper()
+	var n int
+	if err := f.env.AdminConn(t).QueryRow(t.Context(),
+		`select count(*) from audit_log where tenant_id = $1 and action = $2`,
+		f.tenantA.ID, action).Scan(&n); err != nil {
+		t.Fatalf("count audit rows: %v", err)
+	}
+	return n
+}
+
+func (f *fixture) lastAuditDetail(t *testing.T, action string) map[string]any {
+	t.Helper()
+	var raw string
+	if err := f.env.AdminConn(t).QueryRow(t.Context(), `
+		select detail from audit_log
+		where tenant_id = $1 and action = $2
+		order by seq desc limit 1`, f.tenantA.ID, action).Scan(&raw); err != nil {
+		t.Fatalf("read the last audit entry: %v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		t.Fatalf("decode audit detail %q: %v", raw, err)
+	}
+	return out
+}
+
+func containsFold(haystack, needle string) bool {
+	return strings.Contains(strings.ToLower(haystack), strings.ToLower(needle))
+}
+
+// The retention settings endpoint. Two things matter here beyond the usual
+// plumbing: that changing a window is admin-only and leaves a record, because
+// shortening it destroys evidence; and that a partial body is a partial change,
+// because a console form that edits one field must not silently reset the other
+// two to whatever it last read.
+
+func retentionOf(t *testing.T, body map[string]any) map[string]any {
+	t.Helper()
+	settings, ok := body["retention"].(map[string]any)
+	if !ok {
+		t.Fatalf("no retention object in the response: %v", body)
+	}
+	return settings
+}
+
+func TestRetentionDefaultsAreServedBeforeAnythingIsSet(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.do(t, http.MethodGet, "/api/v1/retention", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	settings := retentionOf(t, body)
+
+	if got := settings["event_days"].(float64); int(got) != retention.Defaults.EventDays {
+		t.Errorf("event_days is %v, want the shipped default %d", got, retention.Defaults.EventDays)
+	}
+	// The flag is the honest part: a tenant that has never chosen is told the
+	// numbers are ours, not shown values that look deliberate.
+	if is, _ := settings["is_default"].(bool); !is {
+		t.Error("a tenant with no settings row is not told these are the defaults")
+	}
+
+	// The floors, so the console can label the field instead of letting the
+	// administrator discover them by being refused.
+	limits, ok := body["limits"].(map[string]any)
+	if !ok {
+		t.Fatalf("no limits in the response: %v", body)
+	}
+	if got := limits["min_event_days"].(float64); int(got) != retention.MinEventDays {
+		t.Errorf("min_event_days is %v, want %d", got, retention.MinEventDays)
+	}
+
+	// What is not swept. A page listing three classes invites the reader to
+	// assume it lists all of them, and the audit log is the one somebody will
+	// assume is covered.
+	notSwept, ok := body["not_swept"].([]any)
+	if !ok || len(notSwept) == 0 {
+		t.Fatal("the response does not say what retention does not cover")
+	}
+}
+
+func TestChangingRetentionRequiresAdmin(t *testing.T) {
+	f := newFixture(t)
+	change := map[string]any{"event_days": 60}
+
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{
+		{"", http.StatusUnauthorized},
+		{"token-a-analyst", http.StatusForbidden},
+		{"token-a-auditor", http.StatusForbidden},
+		{"token-a", http.StatusOK},
+	} {
+		rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", tc.token, change)
+		if rec.Code != tc.want {
+			t.Errorf("token %q got %d, want %d: %s", tc.token, rec.Code, tc.want, rec.Body)
+		}
+	}
+
+	// The auditor can read it even though they cannot change it. Reading how
+	// long a vendor keeps your data is that role's whole purpose.
+	if rec := f.do(t, http.MethodGet, "/api/v1/retention", "token-a-auditor"); rec.Code != http.StatusOK {
+		t.Errorf("the auditor cannot read retention settings: %d", rec.Code)
+	}
+}
+
+func TestAPartialBodyIsAPartialChange(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"event_days": 200, "evidence_days": 30, "incident_days": 900})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("initial set: %d %s", rec.Code, rec.Body)
+	}
+
+	// One field only. The other two must survive untouched.
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"evidence_days": 14})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("partial set: %d %s", rec.Code, rec.Body)
+	}
+
+	settings := retentionOf(t, decode(t, rec.Body))
+	if got := int(settings["evidence_days"].(float64)); got != 14 {
+		t.Errorf("evidence_days is %d, want 14", got)
+	}
+	if got := int(settings["event_days"].(float64)); got != 200 {
+		t.Errorf("event_days was reset to %d by a body that did not mention it", got)
+	}
+	if got := int(settings["incident_days"].(float64)); got != 900 {
+		t.Errorf("incident_days was reset to %d by a body that did not mention it", got)
+	}
+}
+
+func TestRetentionBelowTheFloorIsRefusedWithAReason(t *testing.T) {
+	f := newFixture(t)
+
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		says string
+	}{
+		{"events below the floor", map[string]any{"event_days": 5}, "event retention"},
+		// Both named in one body, and they contradict each other. Naming only
+		// the event window is a different case: see the clamp test below.
+		{"evidence outliving the event", map[string]any{"event_days": 60, "evidence_days": 90}, "evidence"},
+		{"beyond ten years", map[string]any{"incident_days": 4000}, "incident retention"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", tc.body)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status %d, want 400: %s", rec.Code, rec.Body)
+			}
+			// A constraint violation surfaced raw tells an administrator nothing
+			// they can act on. The message has to name the field.
+			if msg := decode(t, rec.Body)["error"]; msg == nil ||
+				!containsFold(msg.(string), tc.says) {
+				t.Errorf("error %q does not say which field is wrong", msg)
+			}
+		})
+	}
+}
+
+// TestShorteningEventsPullsEvidenceDownWithIt is the case an administrator
+// actually hits: "keep events for 45 days" while evidence sits at the 90-day
+// default. Refusing would be an error about a field they never mentioned, and
+// the number they were defending is not real anyway -- evidence lives on the
+// event row, so the row's deletion takes it at 45 days whatever the setting
+// says. Clamping stores the truth. The audit entry records that we did it.
+func TestShorteningEventsPullsEvidenceDownWithIt(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"event_days": 45})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+
+	body := decode(t, rec.Body)
+	settings := retentionOf(t, body)
+	if got := int(settings["evidence_days"].(float64)); got != 45 {
+		t.Errorf("evidence_days is %d, want 45 -- clamped to the new event window", got)
+	}
+	if clamped, _ := body["clamped"].(bool); !clamped {
+		t.Error("the response does not say a window was shortened for the caller")
+	}
+
+	detail := f.lastAuditDetail(t, "retention.configure")
+	if c, _ := detail["evidence_clamped_to_event_window"].(bool); !c {
+		t.Error("the audit entry does not record that we shortened a window ourselves")
+	}
+
+	// And it is not clamped when it does not need to be.
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"event_days": 400})
+	if clamped, _ := decode(t, rec.Body)["clamped"].(bool); clamped {
+		t.Error("a widening change reported clamping")
+	}
+}
+
+func TestChangingRetentionIsAudited(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	before := f.countAudit(t, "retention.configure")
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"event_days": 45}); rec.Code != http.StatusOK {
+		t.Fatalf("set: %d %s", rec.Code, rec.Body)
+	}
+	if got := f.countAudit(t, "retention.configure") - before; got != 1 {
+		t.Fatalf("wrote %d audit entries, want 1", got)
+	}
+
+	// Both sides of the change. "Retention is 45 days" is a fact; "retention was
+	// cut from 400 to 45 by this person on this date" is the sentence an
+	// investigation with no events left needs to find.
+	detail := f.lastAuditDetail(t, "retention.configure")
+	from, ok := detail["event_days"].(map[string]any)
+	if !ok {
+		t.Fatalf("the audit entry does not record the change: %v", detail)
+	}
+	if int(from["from"].(float64)) != retention.Defaults.EventDays || int(from["to"].(float64)) != 45 {
+		t.Errorf("audit recorded %v, want a move from %d to 45", from, retention.Defaults.EventDays)
+	}
+
+	if _, err := f.env.DB.VerifyAuditChain(ctx, f.tenantA.ID); err != nil {
+		t.Errorf("the audit chain no longer verifies: %v", err)
+	}
+}
+
+func TestRetentionSettingsAreTenantScoped(t *testing.T) {
+	f := newFixture(t)
+
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"event_days": 45}); rec.Code != http.StatusOK {
+		t.Fatalf("set for A: %d %s", rec.Code, rec.Body)
+	}
+
+	rec := f.do(t, http.MethodGet, "/api/v1/retention", "token-b")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("read for B: %d", rec.Code)
+	}
+	settings := retentionOf(t, decode(t, rec.Body))
+	if got := int(settings["event_days"].(float64)); got != retention.Defaults.EventDays {
+		t.Errorf("tenant B sees %d event days, which is tenant A's setting", got)
+	}
+	if is, _ := settings["is_default"].(bool); !is {
+		t.Error("tenant B was told it had chosen settings it never set")
+	}
+}

@@ -147,3 +147,115 @@ func TestCaseIsNotSignificant(t *testing.T) {
 		t.Errorf("case changed the score: %d vs %d", lower.Score, upper.Score)
 	}
 }
+
+// --- The signals that could not fire ---------------------------------------
+
+// TestExactMatchesRaiseTheScore. Every other factor is an inference from shape;
+// this one is a fact about identity. A file that provably contains the bank's
+// own customer records must outrank an identical-looking file that merely
+// pattern-matches.
+func TestExactMatchesRaiseTheScore(t *testing.T) {
+	base := risk.Input{Label: "RESTRICTED", Channel: "usb", Destination: "removable"}
+
+	without := risk.Score(base)
+	base.ExactRecords = 1
+	withOne := risk.Score(base)
+	base.ExactRecords = 400
+	withMany := risk.Score(base)
+
+	if withOne.Score <= without.Score {
+		t.Fatalf("an exact match against the tenant's own records did not raise the score "+
+			"(%d -> %d); the strongest signal in the product counts for nothing",
+			without.Score, withOne.Score)
+	}
+	if withMany.Score <= withOne.Score {
+		t.Errorf("400 records scored no higher than 1 (%d vs %d); one record leaving is an "+
+			"incident and four hundred is a breach", withOne.Score, withMany.Score)
+	}
+}
+
+// The calibration rule the whole weight table rests on: one ordinary match must
+// not reach CRITICAL, or the band stops carrying information on day one.
+func TestOneExactMatchDoesNotReachCritical(t *testing.T) {
+	got := risk.Score(risk.Input{
+		Label: "RESTRICTED", Channel: "usb", Destination: "removable",
+		Verdict: "block", ExactRecords: 1,
+	})
+	if got.Band == risk.Critical {
+		t.Fatalf("a single restricted file with one exact match scored %d (%s); CRITICAL has "+
+			"to mean something is actively going wrong, not that one policy matched",
+			got.Score, got.Band)
+	}
+}
+
+func TestOffHoursRaisesTheScore(t *testing.T) {
+	base := risk.Input{Label: "CONFIDENTIAL", Channel: "email", Destination: "external"}
+	during := risk.Score(base)
+	base.OffHours = true
+	outside := risk.Score(base)
+
+	if outside.Score <= during.Score {
+		t.Fatalf("off-hours did not raise the score (%d -> %d)", during.Score, outside.Score)
+	}
+}
+
+// Every factor that fires has to explain itself. A factor with no reason is a
+// number in the console with nothing beside it, which is the thing this package
+// exists to avoid.
+func TestEveryFactorCarriesAReason(t *testing.T) {
+	got := risk.Score(risk.Input{
+		Label: "RESTRICTED", Channel: "usb", Destination: "removable",
+		Verdict: "block", EventCount: 600, ExactRecords: 250,
+		PrivilegedUser: true, OffHours: true,
+	})
+
+	if len(got.Factors) < 7 {
+		t.Fatalf("only %d factors fired with every input set; some weight is unreachable",
+			len(got.Factors))
+	}
+	for _, f := range got.Factors {
+		if f.Name == "" || f.Reason == "" {
+			t.Errorf("factor %+v has no name or no reason", f)
+		}
+		if f.Points <= 0 {
+			t.Errorf("factor %s contributed %d points but was still listed", f.Name, f.Points)
+		}
+	}
+}
+
+// The factors must add up to the score. A derivation that does not reconcile is
+// worse than none: an analyst who checks it once and finds it wrong stops
+// trusting the number too.
+func TestTheFactorsAddUpToTheScore(t *testing.T) {
+	for _, in := range []risk.Input{
+		{Label: "INTERNAL", Channel: "clipboard"},
+		{Label: "CONFIDENTIAL", Channel: "email", Destination: "external", ExactRecords: 3},
+		{Label: "RESTRICTED", Channel: "usb", Destination: "removable", Verdict: "block",
+			EventCount: 30, OffHours: true},
+	} {
+		got := risk.Score(in)
+		sum := 0
+		for _, f := range got.Factors {
+			sum += f.Points
+		}
+		if sum > 100 {
+			sum = 100 // the same cap the score applies
+		}
+		if sum != got.Score {
+			t.Errorf("factors sum to %d but the score is %d for %+v", sum, got.Score, in)
+		}
+	}
+}
+
+// The counterpart to TestOneExactMatchDoesNotReachCritical: bulk must still
+// reach the top band, or the factor is decorative.
+func TestBulkExactMatchesReachCritical(t *testing.T) {
+	got := risk.Score(risk.Input{
+		Label: "RESTRICTED", Channel: "usb", Destination: "removable",
+		Verdict: "block", ExactRecords: 400,
+	})
+	if got.Band != risk.Critical {
+		t.Fatalf("400 of the organisation's own records to a USB stick scored %d (%s), "+
+			"want critical", got.Score, got.Band)
+	}
+}

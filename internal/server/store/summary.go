@@ -44,9 +44,14 @@ func (db *DB) GetSummary(ctx context.Context, tenantID uuid.UUID, now time.Time)
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
 			select
-			  (select count(*) from devices),
-			  (select count(*) from devices where quarantined_at is not null),
-			  (select count(*) from devices where last_seen_at > $1),
+			  -- Retired machines are excluded everywhere here. A laptop taken out
+			  -- of service will never check in again, so counting it would make
+			  -- "devices seen today" fall further behind the fleet size every time
+			  -- somebody leaves the company -- a coverage alarm that only ever
+			  -- gets worse and never means anything.
+			  (select count(*) from devices where retired_at is null),
+			  (select count(*) from devices where quarantined_at is not null and retired_at is null),
+			  (select count(*) from devices where last_seen_at > $1 and retired_at is null),
 			  (select count(*) from incidents where status = 'new'),
 			  (select count(*) from incidents where status = 'investigating'),
 			  (select count(*) from incidents where status = 'resolved' and updated_at > $2),

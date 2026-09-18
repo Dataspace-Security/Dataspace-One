@@ -14,7 +14,9 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
@@ -61,6 +63,22 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatalf("create analyst A: %v", err)
 	}
+	// The evidence grant is deliberately separate from the role: triaging an
+	// incident and reading masked fragments of the data that caused it are
+	// different permissions, and a privacy reviewer asks who holds the second.
+	evidenceA, err := env.DB.CreateUser(ctx, store.User{
+		TenantID: a.ID, Email: "evidence@alpha.example", Role: "analyst",
+		MayViewEvidence: true,
+	})
+	if err != nil {
+		t.Fatalf("create evidence-grant user A: %v", err)
+	}
+	auditorA, err := env.DB.CreateUser(ctx, store.User{
+		TenantID: a.ID, Email: "auditor@alpha.example", Role: "auditor",
+	})
+	if err != nil {
+		t.Fatalf("create auditor A: %v", err)
+	}
 	userB, err := env.DB.CreateUser(ctx, store.User{
 		TenantID: b.ID, Email: "admin@beta.example", Role: "admin",
 	})
@@ -83,6 +101,9 @@ func newFixture(t *testing.T) *fixture {
 	verifier := stubVerifier{
 		"token-a":         {UserID: userA.ID, TenantID: a.ID, Email: userA.Email, Role: "admin"},
 		"token-a-analyst": {UserID: analystA.ID, TenantID: a.ID, Email: analystA.Email, Role: "analyst"},
+		"token-a-evidence": {UserID: evidenceA.ID, TenantID: a.ID, Email: evidenceA.Email,
+			Role: "analyst", MayViewEvidence: true},
+		"token-a-auditor": {UserID: auditorA.ID, TenantID: a.ID, Email: auditorA.Email, Role: "auditor"},
 		"token-b":         {UserID: userB.ID, TenantID: b.ID, Email: userB.Email, Role: "admin"},
 	}
 
@@ -94,16 +115,19 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enroll := enrollment.New(env.DB, sealer, time.Now)
-	bundles := bundle.New(env.DB, sealer, time.Now)
+	enroll := enrollment.New(env.DB, sealer, time.Now, metrics.New())
+	datasets := dataset.New(env.DB, sealer, time.Now)
+	bundles := bundle.New(env.DB, sealer, time.Now).WithDatasets(datasets)
 
 	return &fixture{
 		server: api.New(env.DB, api.Options{
 			Auth:            verifier,
 			Enrollment:      enroll,
 			Bundles:         bundles,
+			Datasets:        datasets,
 			Sealer:          sealer,
 			DevTokenEnabled: true,
+			AgentURL:        testAgentURL,
 			Log:             slog.New(slog.DiscardHandler),
 		}),
 		env:     env,

@@ -13,21 +13,21 @@ order: 100                 # lower runs first; ties broken by id
 
 match:
   all:
-    - channel: [usb, optical, mtp]
+    - channel: [usb]
     - data:
         detector: aadhaar
         min_count: 1
         min_confidence: 0.8
     - not:
         subject:
-          groups: ["kyc-operations"]
+          users: ["kyc-lead@bank.example"]
 
 action:
   verdict: block
   notify_user: true
   message: "Aadhaar data cannot be copied to removable media (POL-USB-003)."
   create_incident: true
-  capture_evidence: redacted      # none | redacted | full  (tenant-gated)
+  capture_evidence: redacted      # none | redacted  (see §Evidence)
 
 exceptions:
   - subject: {users: ["compliance-officer@bank.example"]}
@@ -39,13 +39,46 @@ exceptions:
 
 | Dimension | Examples |
 | --- | --- |
-| `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot |
-| `data` | detector id, label, min count, min confidence, exact-match set, fingerprint id |
+| `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt |
+| `data` | detector id, label, min count, min confidence, exact-match set |
 | `subject` | user, group (from AD/IdP), department, risk tier |
 | `device` | device id, tag, OS, posture (encrypted, compliant), on/off corporate network |
 | `application` | process name, publisher, signature, browser + tab origin |
 | `destination` | USB VID/PID, printer, domain, mail recipient domain, share UNC path |
 | `context` | time of day, volume in window ("> 50 files in 5 min"), user tenure |
+
+That table is the model. What an endpoint can actually answer today is smaller, and
+the gap used to be silent.
+
+**Refused at publish time, because nothing fills them.** `subject.groups`,
+`subject.departments`, `device.tags`, `application.publishers` and
+`application.signed` are compared on by the evaluator and were filled by nothing
+on any endpoint. A rule naming one of them validated, compiled, was signed into a
+bundle, reached the fleet, and evaluated against an empty value forever. The API
+now returns 400 with a message naming what is missing — the same stance it takes
+on `capture_evidence: full`, and for the same reason: a setting that silently
+does something other than what it says is worse than a feature that is absent.
+
+`application.signed` was worse than dead. `policy.Input.Signed` was a plain bool,
+so every observation arrived asserting "this process is unsigned" — and
+`application.signed: false` is exactly how an administrator writes *block
+unsigned applications*. The rule matched Excel. It is now a tri-state, and an
+unverified signature satisfies neither `true` nor `false`; a claim nobody checked
+stops a rule rather than widening it.
+
+**What does work:** `channel`; `data` on detector, label, min count, min
+confidence and exact-match dataset; `subject.users`; `device.ids`; `device.os`;
+`application.processes`; and all of `destination` — kinds, domains, `usb_vids`,
+`usb_pids` and `serials`. `device.os` and the USB vendor and product only began
+working recently; before that they were part of the same silent set.
+
+The table's "fingerprint id" under `data`, and the browser tab origin under
+`application`, are aspirational: neither is a field of `policy.Condition`, so no
+rule can name them.
+
+Not yet modelled at all, as distinct from refused: device posture, on/off
+corporate network, subject risk tier, and the whole `context` row. They are not
+in `policy.Condition`, so no rule can name them and nothing pretends otherwise.
 
 ## 3. Evaluation
 
@@ -109,6 +142,38 @@ licensed channels, and pre-builds detector automata. Bundle size is capped at 5 
 publish time — a tenant with runaway policy count should get a clear error rather than a
 fleet-wide bandwidth incident.
 
+### Turning a policy off is not an edit
+
+`PUT /api/v1/policies/{id}` publishes a new immutable version of the document every time,
+including when the document is unchanged, because an incident cites the exact version that
+produced it and "which rule text was in force" must have one answer per version number.
+
+Enabling and disabling therefore has its own endpoint —
+`POST /api/v1/policies/{id}/enabled` with `{"enabled": false}` — which touches the flag and
+nothing else. Three reasons, and the first is the one that matters:
+
+- **The console's editor can only represent part of this model.** It covers `channel` and
+  the detector, count and label parts of `data`; a `Condition` has nine fields. Loading a
+  rule with a `destination`, `subject`, `device` or `application` clause, an `any`/`not`,
+  or an exact-match `dataset` into that form and saving it dropped what the form could not
+  show. Routing "switch this off" through the editor could therefore publish a rule
+  matching **different traffic** — usually *more* of it, since the clauses sit under an
+  `all` and dropping one removes a restriction. "Block Aadhaar to removable media" saved
+  through the form becomes "block Aadhaar over USB", which stops work that was always
+  allowed. The console now round-trips a policy through the form before offering to edit
+  it and refuses when the result would differ; the round-trip is used instead of a list of
+  unsupported clauses precisely so it keeps working as this model grows.
+- **Version history stays readable.** Two consecutive versions with byte-identical
+  documents, differing only in a flag that is not part of the document, leave an
+  investigator comparing them with nothing to see.
+- **The audit log says what happened.** `policy.disable` and `policy.enable` are their own
+  actions, not `policy.update` with a field, because "who turned enforcement off" is a
+  question asked of the audit log directly and an action name is what it can be filtered
+  on.
+
+Both are admin-only. An analyst who could disable a policy could turn the product off and
+leave the console looking normal.
+
 ### Details the implementation pinned down
 
 - **Signing keys are per tenant and separate from the issuing CA.** One key serving two
@@ -141,3 +206,40 @@ replica** that queries for changed bundles and fans out to local waiters — a f
 fifty thousand held connections costs one query every two seconds, not fifty thousand.
 Going through the database rather than an in-process signal is what makes a publish on one
 replica wake agents connected to another.
+
+## 6. Evidence
+
+`capture_evidence` decides how much of a match leaves the endpoint. It is the first thing a
+privacy reviewer asks about, so it is a policy field surfaced in the console rather than a
+setting buried in a config file.
+
+| Mode | What is sent |
+| --- | --- |
+| `none` *(default)* | Nothing. Detector names and counts still travel on the event; they always do. |
+| `redacted` | Masked values with a count: `{"detector":"aadhaar","redacted":"XXXXXXXX4417","count":412}`. |
+| `full` | **Rejected at publish time.** |
+
+The mask comes from the detector, which produced it precisely so the raw value has no path
+off the endpoint at all — `captureEvidence` reads `detection.Match.Redacted` and never the
+matched text. UIDAI guidance prohibits retaining full Aadhaar numbers, so for that detector
+this is a legal requirement rather than a preference. The trailing four digits are kept
+because they are what lets an analyst correlate an alert with a record they already hold,
+and are not enough to be a copy of the identifier.
+
+Capture is grouped by detector and capped at twenty entries. A file with four hundred
+Aadhaar numbers does not need four hundred masks to be investigable — the count already
+says how bad it is — and an uncapped list would let one bulk export consume the agent's
+whole daily upload budget.
+
+**`full` is rejected**, with an error naming `redacted`, rather than quietly downgraded.
+It would mean regulated identifiers in plaintext in the control plane's database, which
+needs the client-side encryption described in `protocol.Event.Evidence` and does not exist.
+A setting that silently does something other than what it says is worse than a feature that
+has not shipped.
+
+Reading evidence back requires `users.may_view_evidence`, a grant an administrator makes
+per person and separately from the role: triaging an incident and reading fragments of the
+data that caused it are different permissions, and an analyst can do the first all day
+without needing the second. Every read is written to the tenant's audit log **including the
+refusals** — a record that keeps only the successful attempts answers a different and less
+useful question than "who tried".

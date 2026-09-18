@@ -2,8 +2,11 @@ package decision_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -420,3 +423,593 @@ func indexOf(haystack []byte, needle string) int {
 }
 
 func marshal(v any) ([]byte, error) { return json.Marshal(v) }
+
+// TestKillSwitchStopsApplyingButKeepsReporting is ADR-0004 §4. Turning
+// enforcement off has to leave the telemetry on: the incident that made someone
+// throw the switch is the one still being investigated, and an agent that went
+// quiet at the same moment would take the evidence with it.
+func TestKillSwitchStopsApplyingButKeepsReporting(t *testing.T) {
+	loop := decision.New(fixedBundle{blockRestrictedToUSB()}, decision.Options{
+		Enforce: true, AgentVersion: "test", DeviceID: "dev-1",
+	})
+	path, size := writeFile(t, "customers.csv", "aadhaar: "+synthAadhaar(t))
+
+	loop.SetSuppressed(true)
+	got, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Applied || got.Event.Verdict.Enforced {
+		t.Error("the kill switch did not stop the verdict being applied")
+	}
+	if got.Verdict != policy.Block {
+		t.Errorf("verdict = %q, want block still computed while suppressed", got.Verdict)
+	}
+	if !got.Inspected {
+		t.Error("suppression stopped content inspection; visibility must survive it")
+	}
+	if got.Event.Classification.Label == "" {
+		t.Error("the event lost its classification while enforcement was off")
+	}
+
+	// And it is a switch, not a latch: flipping it back restores enforcement
+	// without a restart or a policy redistribution.
+	loop.SetSuppressed(false)
+	after, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.Applied {
+		t.Error("enforcement did not resume after the kill switch was released")
+	}
+}
+
+// --- Evidence capture -----------------------------------------------------
+
+// captureBundle returns a bundle whose policy asks for redacted evidence.
+func captureBundle(mode policy.EvidenceMode) *policy.Bundle {
+	b := blockRestrictedToUSB()
+	b.Policies[0].Action.CaptureEvidence = mode
+	return b
+}
+
+// TestEvidenceIsOffUnlessAPolicyAsksForIt. Capture is a tenant decision a
+// privacy reviewer signs off on, not a default.
+func TestEvidenceIsOffUnlessAPolicyAsksForIt(t *testing.T) {
+	loop := newLoop(blockRestrictedToUSB())
+	path, size := writeFile(t, "customers.csv", "aadhaar: "+synthAadhaar(t))
+
+	got, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Event.Evidence) != 0 {
+		t.Errorf("evidence was captured without a policy asking: %s", got.Event.Evidence)
+	}
+}
+
+// TestCapturedEvidenceIsMaskedNotTheIdentifier is the rule the whole feature
+// rests on. UIDAI guidance makes retaining a full Aadhaar number a legal
+// problem, not a preference, and the mask is what the detector produced so the
+// raw value has no path off the endpoint at all.
+func TestCapturedEvidenceIsMaskedNotTheIdentifier(t *testing.T) {
+	aadhaar := synthAadhaar(t)
+	loop := newLoop(captureBundle(policy.EvidenceRedacted))
+	path, size := writeFile(t, "customers.csv", "aadhaar: "+aadhaar)
+
+	got, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Event.Evidence) == 0 {
+		t.Fatal("a policy asked for evidence and none was captured")
+	}
+
+	blob := string(got.Event.Evidence)
+	if strings.Contains(blob, aadhaar) {
+		t.Fatalf("the identifier itself left the endpoint: %s", blob)
+	}
+	// Not even a long fragment of it.
+	if strings.Contains(blob, aadhaar[:8]) {
+		t.Fatalf("evidence carries an eight-digit prefix of the identifier: %s", blob)
+	}
+
+	var items []struct {
+		Detector string `json:"detector"`
+		Redacted string `json:"redacted"`
+		Count    int    `json:"count"`
+	}
+	if err := json.Unmarshal(got.Event.Evidence, &items); err != nil {
+		t.Fatalf("evidence is not the documented shape: %v (%s)", err, blob)
+	}
+	if len(items) == 0 || items[0].Detector != "aadhaar" {
+		t.Fatalf("evidence = %+v, want an aadhaar entry", items)
+	}
+	if !strings.HasPrefix(items[0].Redacted, "XXXX") {
+		t.Errorf("redacted = %q, want a masked value", items[0].Redacted)
+	}
+	if !strings.HasSuffix(items[0].Redacted, aadhaar[len(aadhaar)-4:]) {
+		t.Errorf("redacted = %q, want the last four digits kept so an analyst can "+
+			"correlate with a record they already hold", items[0].Redacted)
+	}
+}
+
+// TestEvidenceIsBoundedAndStable. A bulk export must not put four hundred masks
+// on the uplink, and the same file must produce the same bytes twice or the
+// server's deduplication stops working across a retry.
+func TestEvidenceIsBoundedAndStable(t *testing.T) {
+	var body strings.Builder
+	body.WriteString("aadhaar,pan\n")
+	for i := 0; i < 60; i++ {
+		fmt.Fprintf(&body, "%s,ABCPE%04dF\n", synthAadhaar(t), 1000+i)
+	}
+
+	loop := newLoop(captureBundle(policy.EvidenceRedacted))
+	path, size := writeFile(t, "bulk.csv", body.String())
+
+	first, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var items []map[string]any
+	if err := json.Unmarshal(first.Event.Evidence, &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) > decision.MaxEvidenceItems {
+		t.Errorf("evidence carries %d entries, want at most %d", len(items), decision.MaxEvidenceItems)
+	}
+
+	// One entry per detector with a count, not one per match.
+	if len(items) > 4 {
+		t.Errorf("evidence has %d entries for a file with two detector types; it should "+
+			"group by detector rather than list every match", len(items))
+	}
+
+	second, err := newLoop(captureBundle(policy.EvidenceRedacted)).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first.Event.Evidence) != string(second.Event.Evidence) {
+		t.Errorf("the same file produced different evidence bytes:\n %s\n %s",
+			first.Event.Evidence, second.Event.Evidence)
+	}
+}
+
+// --- The verdict cache ------------------------------------------------------
+
+// blockRestrictedToPersonalDomains is the browser-upload shape of the canonical
+// policy: the same file may go to the corporate tenant and must not go anywhere
+// else.
+func blockRestrictedToPersonalDomains() *policy.Bundle {
+	return &policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-web", Version: 1, Name: "block-personal-upload", Enabled: true, Order: 100,
+			Match: policy.Condition{All: []policy.Condition{
+				{Data: &policy.DataCondition{Detector: "aadhaar", MinCount: 1, MinConfidence: 0.8}},
+				{Not: &policy.Condition{
+					Destination: &policy.DestinationSel{Domains: []string{"*.alpha-bank.example"}},
+				}},
+			}},
+			Action: policy.Action{Verdict: policy.Block, CreateIncident: true},
+		}},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+	}
+}
+
+func uploadTo(path string, size int64, domain string) collector.Observation {
+	return collector.Observation{
+		Channel:    collector.ChannelBrowserUpload,
+		Operation:  collector.OpUpload,
+		OccurredAt: time.Now().UTC(),
+		Actor:      collector.Actor{User: "samiran@bank.example", Process: "chrome.exe"},
+		Object:     collector.Object{Path: path, Size: size},
+		Destination: collector.Destination{
+			Kind: "personal", Domain: domain,
+		},
+	}
+}
+
+// TestTheCacheDoesNotServeOneDestinationsVerdictToAnother.
+//
+// The verdict cache is keyed on what determines a verdict. Destination *kind*
+// is not enough: a policy that permits an upload to the corporate tenant and
+// blocks the same bytes to a personal account differs only by domain, and a key
+// that ignores the domain hands the second upload the first one's "allow".
+//
+// This is the exact shape of a real exfiltration: upload to the corporate
+// SharePoint, then upload the identical file to personal webmail.
+func TestTheCacheDoesNotServeOneDestinationsVerdictToAnother(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "customers.csv")
+	body := "name,aadhaar\nA Sharma," + synthAadhaar(t) + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	size := int64(len(body))
+
+	loop := newLoop(blockRestrictedToPersonalDomains())
+
+	allowed, err := loop.Evaluate(uploadTo(path, size, "files.alpha-bank.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed.Verdict == policy.Block {
+		t.Fatalf("upload to the corporate domain was blocked (%s); this test needs it allowed",
+			allowed.Verdict)
+	}
+
+	// Same bytes, same channel, same destination kind. Only the domain differs,
+	// and the policy turns on exactly that.
+	blocked, err := loop.Evaluate(uploadTo(path, size, "mail.personal.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blocked.Verdict != policy.Block {
+		t.Fatalf("upload of the same file to a personal domain was %q, want block — "+
+			"the cached verdict for the corporate domain was served to it",
+			blocked.Verdict)
+	}
+}
+
+// --- What "enforced" means --------------------------------------------------
+
+// bundleWith builds a one-rule bundle whose action is the given verdict.
+func bundleWith(verdict policy.Verdict, message string) *policy.Bundle {
+	return &policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-1", Version: 1, Name: "customer-data", Enabled: true, Order: 100,
+			Match: policy.Condition{Data: &policy.DataCondition{
+				Detector: "aadhaar", MinCount: 1, MinConfidence: 0.8,
+			}},
+			Action: policy.Action{
+				Verdict: verdict, CreateIncident: true,
+				Message: message, NotifyUser: message != "",
+			},
+		}},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+	}
+}
+
+func enforcingLoop(bundle *policy.Bundle) *decision.Loop {
+	return decision.New(fixedBundle{bundle}, decision.Options{
+		AgentVersion: "test", DeviceID: "dev-1",
+		DefaultUser: "samiran@bank.example", Enforce: true,
+		Now: func() time.Time { return time.Now().UTC() },
+	})
+}
+
+func sensitiveFile(t *testing.T) (string, int64) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "customers.csv")
+	body := "name,aadhaar\nA Sharma," + synthAadhaar(t) + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path, int64(len(body))
+}
+
+// TestTheAuthorsMessageReachesTheResult. Written in the console, validated,
+// compiled into the signed bundle, distributed, read by the evaluator -- and it
+// used to stop here, because Result had nowhere to put it. A warn policy was a
+// log policy with a different word in the console.
+func TestTheAuthorsMessageReachesTheResult(t *testing.T) {
+	const authored = "Use the secure portal for customer extracts."
+	path, size := sensitiveFile(t)
+
+	got, err := enforcingLoop(bundleWith(policy.Warn, authored)).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != policy.Warn {
+		t.Fatalf("verdict = %q, want warn", got.Verdict)
+	}
+	if got.Message != authored {
+		t.Errorf("message = %q, want the author's own words %q", got.Message, authored)
+	}
+	if !got.NotifyUser {
+		t.Error("the policy asked for the user to be notified and the result says otherwise")
+	}
+}
+
+// TestWarnIsNeverReportedAsEnforced. Enforced means the operation was stopped.
+// Warn does not stop anything -- it says something and the file goes anyway --
+// so reporting it as enforced tells a reviewer the opposite of what happened.
+func TestWarnIsNeverReportedAsEnforced(t *testing.T) {
+	path, size := sensitiveFile(t)
+
+	got, err := enforcingLoop(bundleWith(policy.Warn, "careful")).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Applied {
+		t.Fatal("a warn was reported as enforced; the file was not stopped")
+	}
+	if got.Event.Verdict.Enforced {
+		t.Error("the event says enforced for a warn")
+	}
+}
+
+// Justify is enforced only when the user declined. If they gave a reason, the
+// control ran, the data moved, and "enforced" would be false in every sense
+// that matters to somebody reading the record afterwards.
+func TestJustifyIsEnforcedOnlyWhenDeclined(t *testing.T) {
+	path, size := sensitiveFile(t)
+	loop := enforcingLoop(bundleWith(policy.Justify, "why do you need this?"))
+
+	justified := usbCopy(path, size)
+	justified.Justification = "CHG-4417, reconciliation"
+	got, err := loop.Evaluate(justified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Applied {
+		t.Error("an upload that was justified and permitted is reported as enforced")
+	}
+	if got.Event.Verdict.Justification != justified.Justification {
+		t.Errorf("the event lost the justification: %q", got.Event.Verdict.Justification)
+	}
+
+	declined := usbCopy(path, size)
+	declined.Declined = true
+	got, err = loop.Evaluate(declined)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Applied {
+		t.Error("the user refused to give a reason, the operation was stopped, and the " +
+			"event does not say it was enforced")
+	}
+	if !got.Event.Verdict.Declined {
+		t.Error("the event does not record that they were asked and refused")
+	}
+}
+
+// Block is unchanged, so the three tests above are about warn and justify
+// rather than about enforcement having quietly stopped working.
+func TestBlockIsStillEnforced(t *testing.T) {
+	path, size := sensitiveFile(t)
+	got, err := enforcingLoop(bundleWith(policy.Block, "")).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Applied {
+		t.Fatal("a block in enforce mode was not applied")
+	}
+}
+
+// --- USB device identity --------------------------------------------------
+
+// A policy naming approved USB vendors has to actually match.
+//
+// policy.DestinationSel has carried usb_vids, usb_pids and serials since the
+// policy model was written, and the evaluator has always compared against them.
+// The agent had nowhere to carry a vendor or product id — collector.Destination
+// had only Kind, Volume, Serial, Domain and Path — so the decision loop built a
+// policy.Destination with USBVID and USBPID left empty and every such policy
+// compared against "".
+//
+// An administrator could therefore write "block copies to any USB device that is
+// not from our approved vendor", save it, watch it compile, sign, and distribute
+// to the fleet, and it would never fire. Nothing anywhere said so. It is the
+// highest-demand channel in the product.
+func usbBundle(vids, pids, serials []string) *policy.Bundle {
+	return &policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-usb-vendor", Version: 1, Name: "approved-devices-only",
+			Enabled: true, Order: 100,
+			Match: policy.Condition{
+				Destination: &policy.DestinationSel{
+					USBVIDs: vids, USBPIDs: pids, Serials: serials,
+				},
+			},
+			Action: policy.Action{Verdict: policy.Block, CreateIncident: true},
+		}},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+	}
+}
+
+// A file copied to a stick, which is the case enforcement exists for.
+//
+// Not the mount event, deliberately. A bare mount carries no content, and the
+// loop's cheap filters drop a zero-byte observation before policy runs — so a
+// policy about attaching an unapproved device fires on the first file written to
+// it rather than on the attachment. Worth knowing; see the note in the roadmap.
+func usbObservation(vid, pid, serial string) collector.Observation {
+	return collector.Observation{
+		Channel:    collector.ChannelUSB,
+		Operation:  collector.OpCopy,
+		OccurredAt: time.Now().UTC(),
+		Object:     collector.Object{Path: `E:\customers.csv`, Size: 64},
+		Inline:     []byte("some ordinary spreadsheet content"),
+		Destination: collector.Destination{
+			Kind: "removable", Volume: "E:",
+			Serial: serial, USBVID: vid, USBPID: pid,
+		},
+	}
+}
+
+func TestAPolicyNamingAUSBVendorMatches(t *testing.T) {
+	loop := newLoop(usbBundle([]string{"0781"}, nil, nil))
+
+	got, err := loop.Evaluate(usbObservation("0781", "5583", "4C530001"))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got.Verdict != policy.Block {
+		t.Fatalf("verdict %s, want block: a policy naming a USB vendor did not fire, "+
+			"which is what it did silently from the day the selector was added",
+			got.Verdict)
+	}
+}
+
+func TestAPolicyNamingAUSBProductMatches(t *testing.T) {
+	loop := newLoop(usbBundle(nil, []string{"5583"}, nil))
+
+	got, err := loop.Evaluate(usbObservation("0781", "5583", "4C530001"))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got.Verdict != policy.Block {
+		t.Fatalf("verdict %s, want block", got.Verdict)
+	}
+}
+
+// And a device from another vendor is not caught by it, or the selector would
+// be an expensive way to write "block all USB".
+func TestADeviceFromAnotherVendorIsNotMatched(t *testing.T) {
+	loop := newLoop(usbBundle([]string{"0781"}, nil, nil))
+
+	got, err := loop.Evaluate(usbObservation("090c", "1000", "AA11"))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got.Verdict == policy.Block {
+		t.Fatal("a policy for one vendor blocked a device from another")
+	}
+}
+
+// Vendor ids are compared without regard to case. Windows writes them
+// uppercase, every datasheet writes them lowercase, and an administrator will
+// type whichever they were looking at.
+func TestVendorMatchingIsCaseInsensitive(t *testing.T) {
+	loop := newLoop(usbBundle([]string{"0ABC"}, nil, nil))
+
+	got, err := loop.Evaluate(usbObservation("0abc", "1234", "S1"))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got.Verdict != policy.Block {
+		t.Fatalf("verdict %s: a vendor id typed in the other case did not match",
+			got.Verdict)
+	}
+}
+
+// A device that reports no identity at all must not match a selector that names
+// specific devices. Matching empty against empty would turn "only these
+// approved devices" into "everything", on exactly the devices least likely to
+// be approved — the cheap ones that omit the serial descriptor.
+func TestADeviceWithNoIdentityDoesNotMatchASelector(t *testing.T) {
+	loop := newLoop(usbBundle([]string{"0781"}, []string{"5583"}, []string{"4C530001"}))
+
+	got, err := loop.Evaluate(usbObservation("", "", ""))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got.Verdict == policy.Block {
+		t.Fatal("an unidentified device matched a selector naming specific devices")
+	}
+}
+
+// The identity is reported, not only matched on.
+//
+// The endpoint used the vendor and product to reach a verdict and then built an
+// outgoing event that left both empty, even though protocol.Destination has
+// carried the fields since the protocol was written. The console and the SIEM
+// therefore saw "a removable device" for every copy in the fleet, and an
+// investigator asking whether it was the issued IronKey or something somebody
+// brought in had no way to tell.
+func TestTheReportedEventCarriesTheDeviceIdentity(t *testing.T) {
+	loop := newLoop(usbBundle([]string{"0781"}, nil, nil))
+
+	got, err := loop.Evaluate(usbObservation("0781", "5583", "4C530001"))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+
+	dest := got.Event.Destination
+	if dest.VID != "0781" || dest.PID != "5583" {
+		t.Errorf("reported vendor/product = %q/%q, want 0781/5583 — the endpoint "+
+			"matched on an identity it then declined to report", dest.VID, dest.PID)
+	}
+	if dest.Serial != "4C530001" {
+		t.Errorf("reported serial = %q", dest.Serial)
+	}
+	if dest.Kind != "removable" {
+		t.Errorf("reported kind = %q", dest.Kind)
+	}
+}
+
+// A device that reported no serial still reports a vendor. This is the common
+// case, not an edge one: the USB serial string descriptor is optional and the
+// controllers that omit it are exactly the ones nobody bought through
+// procurement.
+func TestADeviceWithNoSerialStillReportsItsVendor(t *testing.T) {
+	loop := newLoop(usbBundle([]string{"0781"}, nil, nil))
+
+	got, err := loop.Evaluate(usbObservation("0781", "5583", ""))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got.Event.Destination.VID != "0781" {
+		t.Fatalf("the vendor was dropped along with the absent serial: %+v",
+			got.Event.Destination)
+	}
+}
+
+// The endpoint reports its own operating system.
+//
+// `device.os` has been in the policy model and compared on by the evaluator
+// since it was written, and the decision loop built an Input with OS empty --
+// so "apply this rule only on Windows", the ordinary way to scope a rule in a
+// mixed fleet, matched no endpoint anywhere.
+func TestAPolicyScopedToThisOperatingSystemFires(t *testing.T) {
+	osOnly := &policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-os", Version: 1, Name: "this-os-only",
+			Enabled: true, Order: 100,
+			Match:  policy.Condition{Device: &policy.DeviceSel{OS: []string{runtime.GOOS}}},
+			Action: policy.Action{Verdict: policy.Block, CreateIncident: true},
+		}},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+	}
+
+	loop := newLoop(osOnly)
+	got, err := loop.Evaluate(usbObservation("0781", "5583", "4C530001"))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got.Verdict != policy.Block {
+		t.Fatalf("verdict %s, want block: the loop reported no operating system, so a "+
+			"rule naming this one could not fire", got.Verdict)
+	}
+}
+
+// And it reports the real one, not a plausible constant. A loop hard-coding
+// "windows" would pass the test above on this machine and mis-scope every rule
+// on every other platform.
+func TestTheReportedOperatingSystemIsThisMachines(t *testing.T) {
+	other := "linux"
+	if runtime.GOOS == "linux" {
+		other = "windows"
+	}
+	wrongOS := &policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-os", Version: 1, Name: "other-os-only",
+			Enabled: true, Order: 100,
+			Match:  policy.Condition{Device: &policy.DeviceSel{OS: []string{other}}},
+			Action: policy.Action{Verdict: policy.Block, CreateIncident: true},
+		}},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+	}
+
+	loop := newLoop(wrongOS)
+	got, err := loop.Evaluate(usbObservation("0781", "5583", "4C530001"))
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if got.Verdict == policy.Block {
+		t.Fatalf("a rule scoped to %s fired on %s", other, runtime.GOOS)
+	}
+}

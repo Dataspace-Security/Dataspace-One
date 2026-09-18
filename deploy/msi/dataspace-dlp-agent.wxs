@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Windows installer for the Dataspace DLP agent.
+
+  # Verification status
+
+  Built, never run. scripts/build-msi.sh produces a package with msitools
+  (wixl); no Windows machine exists here, so it has never been installed. Read
+  the next section before trusting the fact that it builds.
+
+  See docs/AGENT.md#verification-status.
+
+  # What "it builds" is and is not evidence of
+
+  wixl implements a subset of WiX, and it is quiet about the parts it does not
+  implement. The first version of this file used WixQuietExec from the WiX
+  extension library, and wixl built it happily into a package whose Binary table
+  was empty: the custom actions referenced a DLL that was not there, so every
+  install would have failed at the point of running them. msiinfo found that;
+  the successful build did not.
+
+  So the build proves the XML parses and the tables populate. It does not prove
+  the package installs, and a green exit code from wixl should not be read as
+  though it does.
+
+  Everything below is therefore plain MSI with no extension library, so the
+  package is self-contained and there is nothing to be missing.
+
+  # What it does, and why it is this thin
+
+  It lays down two files and calls `dlp-agent.exe install`, which is the same
+  command a Jamf policy or an Ansible play would run. Everything real (enrol,
+  persist the control plane address, register the service, start it, and wait
+  for it to actually reach Running) lives in the agent binary, where it is one
+  implementation for all three platforms and can be tested.
+
+  The alternative is a ServiceInstall element, which is what most installers
+  use. It would duplicate the service definition in a second language, and the
+  copy that drifts is the one nobody looks at until a fleet stops reporting.
+
+  # Properties the administrator sets
+
+    SERVER   required   https://dlp.bank.example:8443
+    TOKEN    required   dsdlp_ent_...
+
+      msiexec /i DataspaceDLPAgent.msi ^
+        SERVER=https://dlp.bank.example:8443 ^
+        TOKEN=dsdlp_ent_... /quiet
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="Dataspace DLP Agent"
+           Language="1033"
+           Version="0.0.0.0"
+           Manufacturer="Dataspace"
+           UpgradeCode="9D7C3B21-5E4A-4C77-9C2E-1B8F6A0D4E52">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="Dataspace DLP endpoint agent" />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Block a downgrade rather than allowing one silently: an older agent may
+         not understand the policy bundle the fleet is on, and would fail closed
+         into monitoring while the console shows it enrolled. -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of the Dataspace DLP agent is already installed." />
+
+    <Property Id="SERVER" Secure="yes" />
+    <Property Id="TOKEN" Secure="yes" />
+
+    <!-- Keep the token out of the installer log.
+         %WINDIR%\Installer logs are world-readable by default, and an enrollment
+         token sitting in one is a credential any user on the machine can lift
+         and use to enrol a device of their own.
+
+         Written as MsiHiddenProperties rather than WiX's Hidden="yes"
+         attribute, which compiles to exactly this. The attribute is the nicer
+         spelling and is what WiX documents; the table is what MSI reads, and
+         every toolchain understands it rather than one. -->
+    <Property Id="MsiHiddenProperties" Value="TOKEN" />
+
+    <!-- No launch conditions on SERVER and TOKEN.
+         The agent already refuses an install without them, with a message
+         naming what is missing, and that refusal is tested. Restating it here
+         would put one rule in two languages, and only one copy gets updated. -->
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Dataspace DLP" />
+      </Directory>
+    </Directory>
+
+    <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
+      <Component Id="AgentExe" Guid="*">
+        <File Id="dlp_agent.exe" Source="dlp-agent.exe" KeyPath="yes" />
+      </Component>
+      <!-- The browser extension's native host. Shipped alongside because the
+           browser spawns it, and an agent without it is blind to uploads and
+           pastes, which is the channel most people actually exfiltrate
+           through. -->
+      <Component Id="BrowserHostExe" Guid="*">
+        <File Id="dlp_browser_host.exe" Source="dlp-browser-host.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Agent" Title="Dataspace DLP Agent" Level="1">
+      <ComponentGroupRef Id="AgentFiles" />
+    </Feature>
+
+    <!-- Run the agent's own installer.
+
+         FileKey rather than a Binary entry: the action executes the very file
+         this package just laid down, so there is no extension DLL to ship and
+         nothing that can be absent from the Binary table. That is what went
+         wrong with the WixQuietExec version described at the top.
+
+         Deferred and Impersonate="no", because registering a service and
+         writing under ProgramData need the elevated system context. An
+         immediate action runs as the invoking user and would fail on a
+         locked-down machine with a permissions error that reads like a bug in
+         the agent.
+
+         UNVERIFIED, and this is the first thing to check on a real machine:
+         whether [SERVER] and [TOKEN] are substituted into ExeCommand when the
+         deferred action is written into the execution script. If they are not,
+         the agent is invoked with empty flags and refuses with its own clear
+         message rather than doing something wrong quietly, which is the right
+         way round for an untested assumption. -->
+    <CustomAction Id="RunAgentInstall"
+                  FileKey="dlp_agent.exe"
+                  ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="check" />
+
+    <CustomAction Id="RunAgentUninstall"
+                  FileKey="dlp_agent.exe"
+                  ExeCommand="uninstall"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <!-- After InstallFiles, because the binary the action runs has to exist. -->
+      <Custom Action="RunAgentInstall" After="InstallFiles">NOT Installed</Custom>
+
+      <!-- Before RemoveFiles, because the uninstaller is the binary being
+           removed. Return="ignore": a machine whose service was already gone
+           must still uninstall, or the package cannot be removed at all.
+           Skipped during a major upgrade, where the new package installs over
+           the top and removing the service in between would leave a window
+           with no protection. -->
+      <Custom Action="RunAgentUninstall" Before="RemoveFiles">Installed AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

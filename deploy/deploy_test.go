@@ -1,0 +1,404 @@
+// Package deploy holds no code. This test reads the deployment manifests beside
+// it and checks them against the binary they are supposed to run.
+//
+// # Why this exists
+//
+// A compose file that sets DLP_DB_URL when the binary reads DLP_DATABASE_URL is
+// wrong in a way nothing catches. It parses, it starts, and the server comes up
+// with no database configuration and a message about a variable the operator did
+// set -- in an air-gapped bank, three time zones away, during a change window.
+// The same is true of a flag: `-metrics-address` is refused by Go's flag package
+// with a usage dump and an exit code, which in compose is a container that
+// restarts for ever.
+//
+// Neither mistake is catchable by running the manifest here, because there is no
+// container runtime in this environment and there is certainly not a bank's. So
+// the check is textual and structural: every DLP_ variable and every flag the
+// manifests use has to exist in cmd/dlp-server, and the test fails the build if
+// one drifts.
+//
+// It is the same technique as TestTheConsoleFilterOffersOnlyRealChannels, and for
+// the same reason: two files that must agree, with nothing but discipline
+// otherwise holding them together.
+package deploy_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// manifests are every deployment file that configures the server.
+var manifests = []string{
+	"airgap/compose.yml",
+	"docker-compose.yml",
+}
+
+// readManifests returns the manifests' contents, keyed by path.
+func readManifests(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, name := range manifests {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		out[name] = string(raw)
+	}
+	return out
+}
+
+// serverSource is cmd/dlp-server, which is where both the flags and the
+// environment variables are read.
+func serverSource(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	entries, err := os.ReadDir(filepath.Join("..", "cmd", "dlp-server"))
+	if err != nil {
+		t.Fatalf("read cmd/dlp-server: %v", err)
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join("..", "cmd", "dlp-server", e.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", e.Name(), err)
+		}
+		b.Write(raw)
+	}
+	return b.String()
+}
+
+var (
+	// Flags as they appear in a compose command list: "-name" or "-name=value".
+	manifestFlag = regexp.MustCompile(`"(-[a-z][a-z0-9-]*)(?:=[^"]*)?"`)
+	// Flag declarations: flag.StringVar(&cfg.x, "name", ...
+	declaredFlag = regexp.MustCompile(`flag\.\w+Var\([^,]+,\s*"([a-z][a-z0-9-]*)"`)
+
+	// Variables the container is given: a YAML key under `environment:`.
+	containerEnv = regexp.MustCompile(`(?m)^\s+(DLP_[A-Z0-9_]+):`)
+	// Variables compose substitutes from .env before the container ever sees
+	// them. These are not the binary's and must not be checked against it.
+	composeVar = regexp.MustCompile(`\{(DLP_[A-Z0-9_]+)`)
+	// os.Getenv("DLP_..."), and the prefixes the key-manager config builds from.
+	sourceEnv = regexp.MustCompile(`"(DLP_[A-Z0-9_]*)"`)
+)
+
+// Every flag a manifest passes must be one the binary declares.
+//
+// An unknown flag is not a warning: Go's flag package prints usage and exits
+// non-zero, so the container never starts and compose restarts it for ever.
+func TestEveryFlagInAManifestExists(t *testing.T) {
+	source := serverSource(t)
+
+	declared := map[string]bool{}
+	for _, m := range declaredFlag.FindAllStringSubmatch(source, -1) {
+		declared[m[1]] = true
+	}
+	if len(declared) < 5 {
+		t.Fatalf("only found %d declared flags; the pattern has stopped matching", len(declared))
+	}
+
+	for name, body := range readManifests(t) {
+		for _, m := range manifestFlag.FindAllStringSubmatch(body, -1) {
+			flag := strings.TrimPrefix(m[1], "-")
+			if !declared[flag] {
+				t.Errorf("%s passes -%s, which cmd/dlp-server does not declare; "+
+					"the container would exit with a usage dump and restart for ever",
+					name, flag)
+			}
+		}
+	}
+}
+
+// Every DLP_ variable a manifest sets must be one the binary reads.
+//
+// The failure this prevents is quieter than a bad flag and therefore worse: the
+// server starts, the variable is ignored, and the operator is looking at a
+// configuration they can see in their own file and the product cannot.
+func TestEveryEnvironmentVariableInAManifestIsRead(t *testing.T) {
+	source := serverSource(t)
+
+	read := map[string]bool{}
+	for _, m := range sourceEnv.FindAllStringSubmatch(source, -1) {
+		read[m[1]] = true
+	}
+	// The key-manager variables are built from a prefix and a suffix rather than
+	// written out, so they are named here explicitly. Listing them is the point:
+	// if the prefix scheme changes, this list is what fails.
+	for _, v := range []string{
+		"DLP_KMS_ADDR", "DLP_KMS_MOUNT", "DLP_KMS_KEY", "DLP_KMS_TOKEN",
+		"DLP_KMS_TOKEN_FILE", "DLP_KMS_CA_CERT", "DLP_KMS_TIMEOUT",
+		"DLP_KMS_NEXT_ADDR", "DLP_KMS_NEXT_KEY", "DLP_KMS_NEXT_TOKEN",
+	} {
+		read[v] = true
+	}
+	// secretFrom accepts a _FILE variant of anything it is given.
+	for v := range read {
+		read[v+"_FILE"] = true
+	}
+
+	if len(read) < 5 {
+		t.Fatalf("only found %d variables; the pattern has stopped matching", len(read))
+	}
+
+	found := 0
+	for name, body := range readManifests(t) {
+		for _, m := range containerEnv.FindAllStringSubmatch(withoutComments(body), -1) {
+			found++
+			v := m[1]
+			if !read[v] {
+				t.Errorf("%s sets %s, which cmd/dlp-server never reads; the server would "+
+					"start with that configuration silently ignored", name, v)
+			}
+		}
+	}
+	// A pattern that matches nothing makes this test pass for every manifest,
+	// including a wrong one. Mutation testing caught exactly that: the expression
+	// was anchored with ^ and no multiline flag, so it found none of them.
+	if found < 3 {
+		t.Fatalf("only matched %d variables across the manifests; the pattern has "+
+			"stopped matching and this test proves nothing", found)
+	}
+}
+
+// The air-gap manifest must not resolve a tag. A tag is a name that has to be
+// looked up, and on the target network there is nowhere to look it up.
+func TestTheAirgapManifestPinsEveryImageByDigest(t *testing.T) {
+	body := readManifests(t)["airgap/compose.yml"]
+
+	images := regexp.MustCompile(`(?m)^\s+image:\s*(\S+)`).FindAllStringSubmatch(body, -1)
+	if len(images) == 0 {
+		t.Fatal("no images found; the pattern has stopped matching")
+	}
+	for _, m := range images {
+		if !strings.Contains(m[1], "@sha256:") {
+			t.Errorf("image %q is not pinned by digest; an air-gapped host cannot "+
+				"resolve a tag", m[1])
+		}
+	}
+}
+
+// And it must never try to pull. `pull_policy: never` turns a missing image into
+// an error at start, which an operator sees, rather than a registry timeout,
+// which looks like a hang.
+func TestTheAirgapManifestNeverPulls(t *testing.T) {
+	body := readManifests(t)["airgap/compose.yml"]
+
+	clean := withoutComments(body)
+	services := strings.Count(clean, "\n    image:")
+	policies := strings.Count(clean, "pull_policy: never")
+	if policies != services {
+		t.Errorf("%d services have an image but only %d say pull_policy: never; "+
+			"the others would reach for a registry that is not there", services, policies)
+	}
+}
+
+// Secrets reach the container as files, not as environment variables.
+//
+// `docker inspect` prints a container's environment to anyone in the docker
+// group, which in a bank is a team rather than a person. The key that opens
+// every tenant CA does not belong there.
+func TestSecretsAreMountedRatherThanPutInTheEnvironment(t *testing.T) {
+	body := readManifests(t)["airgap/compose.yml"]
+
+	// The KEK specifically: the variable that carries it inline must not appear.
+	for _, forbidden := range []string{"DLP_CA_KEK:", "DLP_DEV_TOKEN"} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("the air-gap manifest sets %s in the environment", forbidden)
+		}
+	}
+	if !strings.Contains(body, "DLP_CA_KEK_FILE") {
+		t.Error("the air-gap manifest does not mount the key encryption key as a file")
+	}
+}
+
+// Metrics carry no authentication, so the manifest must not publish that port on
+// every interface. This is the one mistake in a deployment file that hands an
+// attacker the shape of the whole deployment for free.
+func TestTheMetricsPortIsNotPublishedToEveryInterface(t *testing.T) {
+	body := readManifests(t)["airgap/compose.yml"]
+
+	for _, mapping := range portMappings(body) {
+		if !strings.Contains(mapping, "9100") {
+			continue
+		}
+		if !strings.HasPrefix(mapping, "127.0.0.1:") {
+			t.Errorf("the metrics port is published as %q; it has no authentication "+
+				"and must be bound to loopback", mapping)
+		}
+	}
+}
+
+// Migrations run as their own service, to completion, before the server starts.
+//
+// Two separate properties. The schema is owned by dlp_migrate, a role the
+// long-running server deliberately does not have, so folding migration into
+// startup would mean handing the server credentials it must not hold. And a
+// server that starts against a half-migrated database fails in ways that look
+// like anything but a missing migration.
+func TestMigrationsRunToCompletionBeforeTheServer(t *testing.T) {
+	body := readManifests(t)["airgap/compose.yml"]
+
+	if !strings.Contains(body, "service_completed_successfully") {
+		t.Error("the server does not wait for migrations to finish")
+	}
+	if !strings.Contains(body, "DLP_MIGRATE_DATABASE_URL") {
+		t.Error("the migrate service does not use the migrate role")
+	}
+	// And the server must not be handed the migrate role.
+	server := body[strings.Index(body, "  server:"):]
+	if strings.Contains(server, "DLP_MIGRATE_DATABASE_URL") {
+		t.Error("the server is given the schema-owning role; it must not be able to " +
+			"alter the schema it is serving")
+	}
+}
+
+// Compose itself has to accept the file. This catches the ordinary YAML and
+// schema mistakes that no amount of regular expressions will.
+//
+// Skipped when the docker CLI is not installed, because this is a check on the
+// manifest rather than on the machine -- but it is not skipped in CI, where a
+// manifest that does not parse must fail the build.
+func TestComposeAcceptsTheManifests(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("docker is not installed: %v", err)
+		}
+		t.Skip("skipping: docker CLI not installed")
+	}
+
+	for _, name := range manifests {
+		t.Run(name, func(t *testing.T) {
+			// `config` renders and validates without contacting a daemon, which
+			// is the only reason this can run at all in an environment with no
+			// container runtime.
+			cmd := exec.Command("docker", "compose", "-f", name, "config", "--quiet")
+			// The air-gap manifest requires these; supplying placeholders keeps
+			// the test about structure rather than about a local .env file.
+			cmd.Env = append(os.Environ(),
+				"DLP_MIGRATE_PASSWORD=x", "DLP_APP_PASSWORD=x",
+				"DLP_SYSTEM_PASSWORD=x", "DLP_BASE_URL=https://dlp.example")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("compose rejected %s: %v\n%s", name, err, out)
+			}
+		})
+	}
+}
+
+// The manifests must not name a service this codebase does not have.
+//
+// The roadmap line for this work asked for bundled MinIO, OpenSearch and NATS.
+// None of them is referenced by any Go file: events are in PostgreSQL, there is
+// no object store and there is no message bus. Shipping them would give a bank
+// three more services to patch, scan and get change-board approval for, in aid
+// of components that do not exist -- and this test is what stops one being added
+// back because a diagram said so.
+func TestNoManifestBundlesAServiceNothingUses(t *testing.T) {
+	unused := []string{"minio", "opensearch", "elasticsearch", "nats", "redis", "kafka"}
+
+	for name, body := range readManifests(t) {
+		lower := strings.ToLower(body)
+		for _, svc := range unused {
+			// In a comment explaining its absence is fine; as an image is not.
+			for _, line := range strings.Split(lower, "\n") {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "image:") && strings.Contains(trimmed, svc) {
+					t.Errorf("%s bundles %s, which no Go file in this repository "+
+						"references", name, svc)
+				}
+			}
+		}
+	}
+	// And the claim above stays true.
+	if slices.Contains(unused, "postgres") {
+		t.Fatal("postgres is not unused")
+	}
+}
+
+// withoutComments drops whole-line comments.
+//
+// Necessary because the manifests explain themselves at length, and prose that
+// mentions DLP_KMS_* or pull_policy is not configuration. An early version of
+// this file matched inside comments and reported four `pull_policy: never` lines
+// for three services.
+func withoutComments(body string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		b.WriteString(line)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// portMappings returns the published mappings, which are the `- "..."` entries
+// under a `ports:` key. Distinguished from a command's flags, which are `- "-x"`
+// entries and look similar enough to have fooled the first version of this test
+// into reading `-metrics-addr=0.0.0.0:9100` as a published port.
+func portMappings(body string) []string {
+	var out []string
+	inPorts := false
+	for _, line := range strings.Split(withoutComments(body), "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case trimmed == "ports:":
+			inPorts = true
+		case inPorts && strings.HasPrefix(trimmed, `- "`):
+			out = append(out, strings.Trim(trimmed[2:], `"`))
+		case trimmed != "" && !strings.HasPrefix(trimmed, "-"):
+			inPorts = false
+		}
+	}
+	return out
+}
+
+// Every variable compose substitutes must be documented in .env.example.
+//
+// These are the ones an operator has to supply, and compose's `:?` guard turns a
+// missing one into a refusal to start -- which is the right behaviour and a
+// miserable way to discover that a variable exists. The example file is the list,
+// and a variable added to the manifest without being added there is a variable
+// nobody knows to set.
+func TestEveryComposeVariableIsDocumented(t *testing.T) {
+	body := withoutComments(readManifests(t)["airgap/compose.yml"])
+
+	example, err := os.ReadFile("airgap/.env.example")
+	if err != nil {
+		t.Fatalf("read .env.example: %v", err)
+	}
+
+	seen := map[string]bool{}
+	for _, m := range composeVar.FindAllStringSubmatch(body, -1) {
+		if seen[m[1]] {
+			continue
+		}
+		seen[m[1]] = true
+		if !strings.Contains(string(example), m[1]+"=") {
+			t.Errorf("compose.yml substitutes %s but .env.example does not list it; "+
+				"an operator finds out when the stack refuses to start", m[1])
+		}
+	}
+	if len(seen) == 0 {
+		t.Fatal("no substituted variables found; the pattern has stopped matching")
+	}
+
+	// And the reverse: a documented variable nothing uses is a line an operator
+	// fills in for no reason and then wonders about.
+	for _, line := range strings.Split(string(example), "\n") {
+		name, _, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.HasPrefix(name, "#") || name == "" {
+			continue
+		}
+		if !seen[name] {
+			t.Errorf(".env.example documents %s, which compose.yml does not use", name)
+		}
+	}
+}

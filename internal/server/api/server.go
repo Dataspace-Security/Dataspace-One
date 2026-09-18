@@ -7,14 +7,21 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
 
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/compliance"
+	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/licensing"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/rollout"
+	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/simulate"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -39,7 +46,27 @@ type Server struct {
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc     *oidc.Service
 	simulate *simulate.Service
+	// rollouts is nil when staged rollout is not configured; the status endpoint
+	// then reports rings and history without a promotion assessment.
+	rollouts *rollout.Service
+	// datasets is nil when exact data matching is not configured.
+	datasets *dataset.Service
 	sealer   pki.Sealer
+	// compliance evaluates control frameworks against this tenant's live data.
+	compliance *compliance.Service
+	// snapshots files the daily point-in-time record and answers on-demand ones.
+	snapshots *compliance.Snapshotter
+	// licensing may be nil, which is the unlicensed deployment; its methods are
+	// nil-safe and report exactly that.
+	licensing *licensing.Service
+	// content describes the detector pack being distributed; zero means none.
+	content ContentInfo
+	// siemReach is the address policy applied to tenant-supplied destination
+	// URLs; siemHost is what appears in the CEF header. See internal/server/siem.
+	siemReach siem.Reach
+	siemHost  string
+	// agentURL is what an install command tells an endpoint to connect to.
+	agentURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
 
@@ -52,15 +79,41 @@ type Server struct {
 // missing dependency makes its endpoints report themselves unconfigured rather
 // than panicking.
 type Options struct {
-	Auth       TokenVerifier
-	Enrollment *enrollment.Service
-	Bundles    *bundle.Service
-	OIDC       *oidc.Service
-	Simulate   *simulate.Service
-	Sealer     pki.Sealer
+	Auth        TokenVerifier
+	Enrollment  *enrollment.Service
+	Bundles     *bundle.Service
+	OIDC        *oidc.Service
+	Simulate    *simulate.Service
+	Rollouts    *rollout.Service
+	Datasets    *dataset.Service
+	Sealer      pki.Sealer
+	Compliance  *compliance.Service
+	Snapshotter *compliance.Snapshotter
+	// Licensing is nil on a deployment that is not licensed.
+	Licensing *licensing.Service
+	// Content describes the detector content pack this deployment distributes.
+	Content ContentInfo
+	// SIEMReach defaults to ReachPublic, the safe choice: a zero value that
+	// allowed private addresses would turn a forgotten wire-up into an SSRF.
+	SIEMReach siem.Reach
+	SIEMHost  string
+	// AgentURL is the address endpoints are told to reach -- the public name of
+	// the agent mTLS listener, which is not derivable from its bind address
+	// behind NAT, a load balancer, or a split-horizon DNS.
+	//
+	// Empty when the deployment has not set it. The console then shows the
+	// placeholder and says so, rather than printing a command built from a
+	// guess: an install command with the wrong host in it is one an operator
+	// copies, runs on five hundred machines, and debugs for a day.
+	AgentURL string
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
-	Log             *slog.Logger
+	// Metrics may be nil. It wraps the mux directly rather than being applied by
+	// the caller, because requestID clones the request and http.ServeMux writes
+	// r.Pattern onto whatever it was handed -- so an outer wrapper reads a stale
+	// pattern and every route collapses into one series.
+	Metrics *metrics.Registry
+	Log     *slog.Logger
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -70,7 +123,16 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s := &Server{
 		db: db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
-		oidc: opt.OIDC, simulate: opt.Simulate, sealer: opt.Sealer,
+		oidc: opt.OIDC, simulate: opt.Simulate, rollouts: opt.Rollouts,
+		datasets:        opt.Datasets,
+		sealer:          opt.Sealer,
+		compliance:      opt.Compliance,
+		snapshots:       opt.Snapshotter,
+		licensing:       opt.Licensing,
+		content:         opt.Content,
+		siemReach:       opt.SIEMReach,
+		siemHost:        cmp.Or(opt.SIEMHost, "dlp"),
+		agentURL:        opt.AgentURL,
 		devTokenEnabled: opt.DevTokenEnabled,
 		log:             log, mux: http.NewServeMux(),
 	}
@@ -78,7 +140,7 @@ func New(db *store.DB, opt Options) *Server {
 
 	// Outermost first: a panic in authentication should still produce a 500
 	// with a request id rather than killing the connection.
-	s.handle = requestID(recoverer(s.log, s.mux))
+	s.handle = requestID(recoverer(s.log, metrics.Middleware(opt.Metrics, "console", s.mux)))
 	return s
 }
 
@@ -102,12 +164,27 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/session", s.authenticated(s.handleDeleteSession))
 	s.mux.Handle("GET /api/v1/summary", s.authenticated(s.handleSummary))
 
+	// Readable by every role, auditors included: seats and expiry are facts
+	// about the installation, and the person who notices the fleet is two
+	// devices from its cap should not need to be an administrator.
+	s.mux.Handle("GET /api/v1/license", s.authenticated(s.handleGetLicense))
+
+	// What detection content this deployment distributes, and what the fleet is
+	// actually running. Two different facts; see the handler.
+	s.mux.Handle("GET /api/v1/content", s.authenticated(s.handleGetContent))
+
 	// Everything below is authenticated. There is no route pattern carrying a
 	// tenant id, by design -- see the package comment.
 	s.mux.Handle("GET /api/v1/tenant", s.authenticated(s.handleGetTenant))
 	s.mux.Handle("GET /api/v1/users", s.authenticated(s.handleListUsers))
 	s.mux.Handle("GET /api/v1/devices", s.authenticated(s.handleListDevices))
 	s.mux.Handle("GET /api/v1/policies", s.authenticated(s.handleListPolicies))
+	// The audit log. Open to the auditor role for the same reason the Compliance
+	// Center is: reading it is that role's entire purpose. Not open to an
+	// analyst -- the log records who viewed match evidence and who was refused
+	// it, and reading that is a governance function rather than part of triage.
+	s.mux.Handle("GET /api/v1/audit", s.authenticated(s.handleListAudit))
+	s.mux.Handle("GET /api/v1/audit/actions", s.authenticated(s.handleAuditActions))
 	s.mux.Handle("GET /api/v1/audit/verify", s.authenticated(s.handleVerifyAudit))
 
 	s.mux.Handle("POST /api/v1/enrollment-tokens", s.authenticated(s.handleCreateEnrollmentToken))
@@ -118,20 +195,86 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/bundles", s.authenticated(s.handleListBundles))
 	s.mux.Handle("GET /api/v1/devices/quarantined", s.authenticated(s.handleListQuarantinedDevices))
 
+	// Taking a device out of service. Admin-only and audited: retiring cuts a
+	// machine off the fleet and blocks its machine id from enrolling again, which
+	// is the answer to "a laptop was stolen". Revoking without retiring is the
+	// suspected-key-compromise case, where the machine is still ours.
+	s.mux.Handle("GET /api/v1/devices/{id}", s.authenticated(s.handleGetDevice))
+	s.mux.Handle("POST /api/v1/devices/{id}/retire", s.authenticated(s.handleRetireDevice))
+	s.mux.Handle("POST /api/v1/devices/{id}/reinstate", s.authenticated(s.handleReinstateDevice))
+	s.mux.Handle("POST /api/v1/devices/{id}/revoke-certificates", s.authenticated(s.handleRevokeDeviceCertificates))
+
 	s.mux.Handle("GET /api/v1/incidents", s.authenticated(s.handleListIncidents))
 	s.mux.Handle("POST /api/v1/incidents/{id}/resolve", s.authenticated(s.handleResolveIncident))
+	s.mux.Handle("POST /api/v1/incidents/{id}/assign", s.authenticated(s.handleAssignIncident))
+	s.mux.Handle("POST /api/v1/incidents/{id}/status", s.authenticated(s.handleSetIncidentStatus))
+	s.mux.Handle("GET /api/v1/incidents/{id}/notes", s.authenticated(s.handleListIncidentNotes))
+	s.mux.Handle("POST /api/v1/incidents/{id}/notes", s.authenticated(s.handleAddIncidentNote))
+
+	// The one endpoint gated on a grant beyond tenancy, and audited on every
+	// read including the refusals.
+	s.mux.Handle("GET /api/v1/events/{id}/evidence", s.authenticated(s.handleEventEvidence))
+	s.mux.Handle("GET /api/v1/events/removable", s.authenticated(s.handleRemovableEstate))
 	s.mux.Handle("GET /api/v1/events", s.authenticated(s.handleListEvents))
 
 	s.mux.Handle("POST /api/v1/policies", s.authenticated(s.handleCreatePolicy))
 	s.mux.Handle("GET /api/v1/policies/{id}", s.authenticated(s.handleGetPolicy))
 	s.mux.Handle("PUT /api/v1/policies/{id}", s.authenticated(s.handleUpdatePolicy))
 	s.mux.Handle("DELETE /api/v1/policies/{id}", s.authenticated(s.handleDeletePolicy))
+	s.mux.Handle("POST /api/v1/policies/{id}/enabled", s.authenticated(s.handleSetPolicyEnabled))
 	s.mux.Handle("GET /api/v1/policies/{id}/versions", s.authenticated(s.handleListPolicyVersions))
 
 	// Simulation is deliberately its own route rather than a flag on save: the
 	// point is to run it *before* committing to anything.
 	s.mux.Handle("POST /api/v1/policies/simulate", s.authenticated(s.handleSimulatePolicy))
 	s.mux.Handle("POST /api/v1/bundles/simulate", s.authenticated(s.handleSimulateBundle))
+
+	// Staged rollout and the kill switch (ADR-0004 §3, §4).
+	s.mux.Handle("GET /api/v1/rollouts", s.authenticated(s.handleRolloutStatus))
+	s.mux.Handle("POST /api/v1/rollouts/{id}/promote", s.authenticated(s.handlePromoteRollout))
+	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
+	s.mux.Handle("GET /api/v1/enforcement", s.authenticated(s.handleGetEnforcement))
+	s.mux.Handle("PUT /api/v1/enforcement", s.authenticated(s.handleSetEnforcement))
+
+	// Whether the fleet *can* block, as distinct from whether it is *willing* to.
+	// The kill switch above answers the second; only this one answers the first,
+	// and the two read as a single fact until the shim health was stored.
+	s.mux.Handle("GET /api/v1/enforcement/capability",
+		s.authenticated(s.handleEnforcementCapability))
+	s.mux.Handle("PUT /api/v1/devices/{id}/ring", s.authenticated(s.handlePinDeviceRing))
+	s.mux.Handle("DELETE /api/v1/devices/{id}/ring", s.authenticated(s.handleUnpinDeviceRing))
+
+	// Exact data matching. The upload carries the tenant's customer list, so it
+	// is admin-only and the body is streamed rather than buffered.
+	s.mux.Handle("GET /api/v1/inventory", s.authenticated(s.handleInventory))
+	s.mux.Handle("GET /api/v1/findings", s.authenticated(s.handleListFindings))
+
+	s.mux.Handle("GET /api/v1/datasets", s.authenticated(s.handleListDatasets))
+	s.mux.Handle("POST /api/v1/datasets", s.authenticated(s.handleUploadDataset))
+	s.mux.Handle("DELETE /api/v1/datasets/{name}", s.authenticated(s.handleDeleteDataset))
+
+	// SIEM forwarding. Admin-only except for the read: this is the one setting
+	// that makes the control plane connect outward to a tenant-supplied URL.
+	// Compliance Center. Read-only, and open to the auditor role: reading this
+	// page is that role's entire purpose.
+	s.mux.Handle("GET /api/v1/compliance", s.authenticated(s.handleComplianceStatus))
+	s.mux.Handle("GET /api/v1/compliance/gaps", s.authenticated(s.handleComplianceGaps))
+	s.mux.Handle("GET /api/v1/compliance/export.csv", s.authenticated(s.handleComplianceExport))
+	s.mux.Handle("GET /api/v1/compliance/gaps/export.csv", s.authenticated(s.handleComplianceGapsExport))
+	s.mux.Handle("GET /api/v1/compliance/history", s.authenticated(s.handleComplianceHistory))
+	s.mux.Handle("GET /api/v1/compliance/snapshots/{date}", s.authenticated(s.handleComplianceSnapshot))
+	s.mux.Handle("POST /api/v1/compliance/snapshots", s.authenticated(s.handleTakeComplianceSnapshot))
+
+	// Retention. The read is open for the same reason the Compliance Center is:
+	// how long this product keeps a tenant's data is the auditor's question.
+	// Changing it destroys evidence, so the write is admin-only and audited.
+	s.mux.Handle("GET /api/v1/retention", s.authenticated(s.handleGetRetention))
+	s.mux.Handle("PUT /api/v1/retention", s.authenticated(s.handleSetRetention))
+
+	s.mux.Handle("GET /api/v1/siem", s.authenticated(s.handleListSIEMDestinations))
+	s.mux.Handle("PUT /api/v1/siem", s.authenticated(s.handlePutSIEMDestination))
+	s.mux.Handle("POST /api/v1/siem/{name}/test", s.authenticated(s.handleTestSIEMDestination))
+	s.mux.Handle("DELETE /api/v1/siem/{name}", s.authenticated(s.handleDeleteSIEMDestination))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

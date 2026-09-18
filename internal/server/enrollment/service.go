@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/licensing"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -28,11 +30,19 @@ var (
 	// enrollment is reachable by anyone who can route to the control plane.
 	ErrRejected = errors.New("enrollment: rejected")
 
-	ErrNoClientCert     = errors.New("enrollment: no client certificate presented")
-	ErrUnknownCA        = errors.New("enrollment: certificate was not issued by a known authority")
-	ErrCertNotRecorded  = errors.New("enrollment: certificate is not recognised")
-	ErrCertRevoked      = errors.New("enrollment: certificate has been revoked")
-	ErrDeviceQuarantine = errors.New("enrollment: device is quarantined")
+	// The four ways an agent's certificate fails to authenticate it. This list
+	// is the whole set: anything not here is accepted.
+	//
+	// Quarantine is deliberately absent. A quarantined device authenticates
+	// normally and keeps enforcing the policy it last received -- quarantine is
+	// an alert that a machine has gone silent, not an enforcement action, and
+	// the reasoning is with the sweep that applies it in
+	// internal/server/maintenance/quarantine.go. A sentinel here would read as
+	// a control this product does not have.
+	ErrNoClientCert    = errors.New("enrollment: no client certificate presented")
+	ErrUnknownCA       = errors.New("enrollment: certificate was not issued by a known authority")
+	ErrCertNotRecorded = errors.New("enrollment: certificate is not recognised")
+	ErrCertRevoked     = errors.New("enrollment: certificate has been revoked")
 )
 
 // Clock is injectable so that expiry, renewal, and quarantine windows can be
@@ -52,13 +62,31 @@ type Service struct {
 
 	// signingKeys may be nil; enrollment then omits the pinned bundle key.
 	signingKeys SigningKeyProvider
+
+	// seats may be nil, which enrolls without limit. See SeatChecker.
+	seats SeatChecker
+
+	reg *metrics.Registry
 }
 
-func New(db *store.DB, sealer pki.Sealer, now Clock) *Service {
+// New builds the enrollment service. The registry is required for the reason
+// given on ingest.New: `dlp_enrollments_total` was a declared metric name that
+// nothing incremented, and an optional setter is how that happens again.
+func New(db *store.DB, sealer pki.Sealer, now Clock, reg *metrics.Registry) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{db: db, sealer: sealer, now: now}
+	if reg == nil {
+		panic("enrollment: a metrics registry is required; pass metrics.New() in tests")
+	}
+	s := &Service{db: db, sealer: sealer, now: now, reg: reg}
+	// At zero from process start, for the reason given in ingest.New: a PromQL
+	// comparison against an absent series matches nothing, so an alert on a
+	// deployment where nothing has ever enrolled would never fire.
+	for _, outcome := range []string{"enrolled", "rejected", "error"} {
+		s.countBy(outcome, 0)
+	}
+	return s
 }
 
 // OnCACreated registers a callback invoked after a new tenant CA is stored.
@@ -72,6 +100,18 @@ type SigningKeyProvider interface {
 }
 
 func (s *Service) SetSigningKeyProvider(p SigningKeyProvider) { s.signingKeys = p }
+
+// SeatChecker decides whether a machine may take a licence seat. Narrow, and
+// held as an interface, so this package knows nothing about licence documents:
+// enrollment's job is to ask, not to interpret the answer.
+//
+// Nil means unlicensed, which is the multi-tenant service and every development
+// build, and enrolls without limit.
+type SeatChecker interface {
+	CheckEnrollment(ctx context.Context, tenantID uuid.UUID, machineID string) error
+}
+
+func (s *Service) SetSeatChecker(c SeatChecker) { s.seats = c }
 
 // --- Enrollment -----------------------------------------------------------
 
@@ -111,7 +151,34 @@ type Result struct {
 //     recorded row, so a crash between signing and recording leaves a
 //     certificate that does not work, rather than one that works and is
 //     invisible to revocation.
+//
+// The counter is taken here rather than at each return, so a path added later
+// is instrumented by construction. Three outcomes, not two: "the fleet is being
+// turned away" and "our database is not answering" are the same silence from
+// outside and want different people woken up.
 func (s *Service) Enroll(ctx context.Context, req Request) (*Result, error) {
+	res, err := s.enroll(ctx, req)
+	switch {
+	case err == nil:
+		s.count("enrolled")
+	case errors.Is(err, ErrRejected):
+		s.count("rejected")
+	default:
+		s.count("error")
+	}
+	return res, err
+}
+
+// count records one enrollment outcome. No tenant label, per the rule in the
+// metrics package.
+func (s *Service) count(outcome string) { s.countBy(outcome, 1) }
+
+func (s *Service) countBy(outcome string, delta float64) {
+	s.reg.Counter(metrics.EnrollTotal, "Device enrollment attempts, by outcome.",
+		map[string]string{"outcome": outcome}, delta)
+}
+
+func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 	now := s.now()
 
 	redemption, err := s.db.RedeemEnrollmentToken(ctx, pki.HashEnrollmentToken(req.Token), now)
@@ -132,6 +199,33 @@ func (s *Service) Enroll(ctx context.Context, req Request) (*Result, error) {
 		return nil, ErrRejected
 	}
 
+	// The licence. Checked here, after the request is known to be well formed
+	// and before a device row exists, because the seat is consumed by the row.
+	//
+	// The token use has already been spent by then -- redeeming first is the
+	// ordering rule at the top of this function and it is not worth weakening to
+	// save a token use. A refusal here is an operator-visible condition they fix
+	// once, not something an attacker can provoke: an unusable token is rejected
+	// before this point.
+	//
+	// A machine id already enrolled here is admitted regardless; see
+	// internal/server/licensing for why.
+	if s.seats != nil {
+		switch err := s.seats.CheckEnrollment(ctx, redemption.TenantID, req.MachineID); {
+		case errors.Is(err, licensing.ErrRefused):
+			// Audited with the cause, answered with the same opaque rejection as
+			// everything else. An agent that could distinguish "no seats" from
+			// "bad token" is an agent that can count the fleet.
+			s.auditRejection(ctx, redemption.TenantID, req, err)
+			return nil, ErrRejected
+		case err != nil:
+			// Not a refusal -- the seat check could not be made. That is a 500
+			// and a retry, never a rejection: a database blip must not read as
+			// an unlicensed fleet and start turning endpoints away.
+			return nil, fmt.Errorf("enrollment: seat check: %w", err)
+		}
+	}
+
 	// Upsert on (tenant, machine_id): a reinstalled agent lands on its existing
 	// device row rather than consuming a second licence seat.
 	//
@@ -149,6 +243,14 @@ func (s *Service) Enroll(ctx context.Context, req Request) (*Result, error) {
 		OSVersion:     req.OSVersion,
 		AgentVersion:  req.AgentVersion,
 	})
+	if errors.Is(err, store.ErrDeviceRetired) {
+		// The stolen-laptop case, arriving with a valid token. Audited loudly and
+		// answered with the same opaque rejection as everything else: telling the
+		// caller "that machine is retired" confirms the machine id is known and
+		// that somebody is watching, which is information for the wrong person.
+		s.auditRejection(ctx, redemption.TenantID, req, err)
+		return nil, ErrRejected
+	}
 	if err != nil {
 		return nil, fmt.Errorf("enrollment: register device: %w", err)
 	}
@@ -232,7 +334,7 @@ func (s *Service) issue(ctx context.Context, tenantID, deviceID uuid.UUID,
 	if err != nil {
 		return nil, store.TenantCA{}, err
 	}
-	ca, err := pki.LoadCA(record.Certificate, record.PrivateKey, s.sealer)
+	ca, err := pki.LoadCA(ctx, record.Certificate, record.PrivateKey, s.sealer)
 	if err != nil {
 		return nil, store.TenantCA{}, fmt.Errorf("enrollment: load tenant ca: %w", err)
 	}
@@ -275,7 +377,7 @@ func (s *Service) EnsureCA(ctx context.Context, tenantID uuid.UUID) (store.Tenan
 	if err != nil {
 		return store.TenantCA{}, err
 	}
-	certDER, sealedKey, err := ca.Seal(s.sealer)
+	certDER, sealedKey, err := ca.Seal(ctx, s.sealer)
 	if err != nil {
 		return store.TenantCA{}, err
 	}
@@ -385,7 +487,14 @@ func (s *Service) TrustedCAPool(ctx context.Context) (*x509.CertPool, error) {
 // CreateToken generates an enrollment token and stores only its hash.
 //
 // The plaintext is returned here and never again.
-func (s *Service) CreateToken(ctx context.Context, t store.EnrollmentToken) (string, store.EnrollmentToken, error) {
+// CreateToken mints an enrollment token.
+//
+// actorEmail names the administrator doing it. The token row has carried
+// CreatedBy since 0003; the audit entry carried neither, so the log recorded
+// that a token was minted and not by whom -- and that token is the credential
+// that lets a new machine join the fleet. Found by building the page that reads
+// the log, which showed the entry attributed to "system".
+func (s *Service) CreateToken(ctx context.Context, t store.EnrollmentToken, actorEmail string) (string, store.EnrollmentToken, error) {
 	plaintext, hash, err := pki.NewEnrollmentToken()
 	if err != nil {
 		return "", store.EnrollmentToken{}, err
@@ -396,12 +505,13 @@ func (s *Service) CreateToken(ctx context.Context, t store.EnrollmentToken) (str
 		return "", store.EnrollmentToken{}, err
 	}
 
-	s.audit(ctx, t.TenantID, "enrollment_token.create", saved.ID.String(), map[string]any{
-		"label":      saved.Label,
-		"max_uses":   saved.MaxUses,
-		"expires_at": saved.ExpiresAt.Format(time.RFC3339),
-		"token":      pki.RedactToken(plaintext),
-	})
+	s.auditBy(ctx, t.TenantID, saved.CreatedBy, actorEmail,
+		"enrollment_token.create", saved.ID.String(), map[string]any{
+			"label":      saved.Label,
+			"max_uses":   saved.MaxUses,
+			"expires_at": saved.ExpiresAt.Format(time.RFC3339),
+			"token":      pki.RedactToken(plaintext),
+		})
 
 	return plaintext, saved, nil
 }
@@ -409,6 +519,24 @@ func (s *Service) CreateToken(ctx context.Context, t store.EnrollmentToken) (str
 // --- Audit ----------------------------------------------------------------
 
 func (s *Service) audit(ctx context.Context, tenantID uuid.UUID, action, targetID string, detail map[string]any) {
+	s.auditBy(ctx, tenantID, nil, "", action, targetID, detail)
+}
+
+// auditBy is audit for the actions a person performs.
+//
+// The distinction matters and reading the log is what made it visible. Most of
+// what this service records genuinely has no actor -- an agent enrols itself,
+// and inventing a name there would put somebody against an act they did not
+// perform. Minting an enrolment token is not one of those: it is an
+// administrator handing out the credential that lets a new machine join the
+// fleet, and "who issued the token this unknown laptop used" is exactly the
+// question the log exists to answer. It recorded that a token was created and
+// not by whom.
+//
+// The email is stored rather than joined at read time on purpose: it is a
+// snapshot of who this was when it happened, and a later rename must not
+// rewrite history.
+func (s *Service) auditBy(ctx context.Context, tenantID uuid.UUID, actorID *uuid.UUID, actorEmail, action, targetID string, detail map[string]any) {
 	body, err := json.Marshal(detail)
 	if err != nil {
 		body = []byte("{}")
@@ -419,6 +547,8 @@ func (s *Service) audit(ctx context.Context, tenantID uuid.UUID, action, targetI
 	if _, err := s.db.AppendAudit(ctx, store.AuditEntry{
 		TenantID:   tenantID,
 		OccurredAt: s.now(),
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
 		Action:     action,
 		TargetType: "device",
 		TargetID:   targetID,

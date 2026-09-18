@@ -83,12 +83,52 @@ assignment to a secret-looking identifier, database connection strings.
 Weighted term lists with proximity rules. Cheap, and how customers express domain
 knowledge ("any document containing both `salary` and an employee ID").
 
-### c. Exact data matching (v2)
+### c. Exact data matching — built
 
-Customer uploads the crown-jewel table (customer list, employee roster). We index salted
-hashes of individual cell values — never the plaintext — and match against them. This is
-what turns "might be PII" into "this is *our* PII", and it is the single biggest precision
-win available. Prioritise it over ML.
+`internal/edm`. The tenant uploads a crown-jewel table (customer list, employee roster) and
+we index salted hashes of each cell value, never the plaintext. This is what turns "might
+be PII" into "this is *our* PII", and it is the one thing that answers the two residual
+false-positive sources above at the root rather than by tuning.
+
+**We never hold the dataset.** Not on the server, not on the endpoint. The upload is
+streamed into a Bloom filter and discarded: it is never written to disk, never buffered
+whole, never logged, and there is no column in the schema it could go to. What is stored is
+a filter, a row count, and the column names.
+
+**Matching is at record level, not value level.** A single token match is what a Bloom
+filter gets wrong and what a shared value looks like — "mumbai" is in the dataset's city
+column and in every other document in the building. Two indexed values from the same record
+**on the same line** is a customer. Line-oriented because that is the shape the data takes:
+in an export, a dump, or a statement, one record is one line. Scanning a document as a bag
+of tokens would count a name on page one and an account number on page forty as a match,
+which is how exact matching gets a reputation for firing on nothing.
+
+Values are probed as runs of up to four consecutive words, because a field is one value in
+the dataset and several words on the page — Indian records carry three- and four-part names
+routinely, and probing single words would never match any of them.
+
+Measured at **24 MB/s** on the scan path (`go test -bench . ./internal/edm`), and skipped
+entirely when a bundle carries no index, so a tenant who does not use the feature pays
+nothing for it.
+
+#### What the salt does and does not protect
+
+Worth stating plainly, because it is easy to paper over. The salt is per tenant and travels
+to endpoints inside the signed bundle — matching happens on the endpoint, so the endpoint
+must be able to compute the same hashes.
+
+An attacker holding a stolen laptop therefore has both the filter and the salt. They can
+test whether a value they have already guessed is a member. For a low-entropy field — a
+twelve-digit Aadhaar number is about forty bits — they can enumerate the space offline and
+learn which numbers are in the dataset. **No hashing scheme fixes that.** Key stretching
+would, at the cost of making matching far too slow to run in the path of user I/O.
+
+What the design does buy: the index cannot be *dumped*. Nothing is learned about which
+names, addresses, or account numbers exist without guessing each one, and an attacker who
+could do that could have learned the same facts by running the agent. The dataset never
+exists in one readable place, on a server or on a device. Against the threat that actually
+keeps a bank's CISO awake — a leaked database backup, a stolen replica — the filter is
+inert.
 
 ### d. Fingerprinting (v2)
 
@@ -115,14 +155,109 @@ Adjustments:
   positive context term within 50 chars ... +0.20
   detector's own label in the field name .. +0.15
   negative context term ("sample","test",
-    "example","dummy", "0000") ............ −0.40
+    "example","dummy", "0000") ............ −0.40, and cancels the positive term
   file in a known test/fixture path ....... −0.30
-  count ≥ 10 of the same type in one file . +0.10  (a list of them, not a mention)
+  count ≥ 10 of the same type in one file . +0.10  (validated detectors only)
+
+Gates applied before the threshold, not through it:
+  requireEvidence .. a match with nothing going for it but its shape is dropped
+                     outright, for detectors whose shape is common in ordinary
+                     files (pan, ifsc, in_bank_account, in_mobile). Evidence is
+                     a context term, a corroborating match, or the match's own
+                     text.
+  corroboratedBy ... a match from a named detector within the context window
+                     counts as evidence, +0.20 (email → in_mobile,
+                     ifsc → in_bank_account)
+  minCluster ....... an unevidenced match needs N of its kind in the document,
+                     for validators weak enough to be satisfied by chance
+                     (aadhaar: Verhoeff accepts 1 in 10 random 12-digit strings)
 ```
+
+Scoring runs in two rounds, because corroboration cannot be known while a single
+detector is being scored. Round one judges every detector on its own evidence. Round two
+reinstates matches that only lacked corroboration, using **round-one survivors** as the
+corroborators — a match already judged not real cannot be evidence that something else is,
+and resolving it this way means the outcome does not depend on the order `builtins()`
+happens to list detectors in.
+
+Pairings are one-directional and each is a claim that has to hold in the direction it is
+written. An address beside a ten-digit number says the number is a phone; a phone number
+beside an address says nothing new about the address, so `email` does not inherit
+`in_mobile`'s requirement by the back door.
+
+Most of those rules exist because the corpus measured what happens without them; each is
+covered by a regression test in `internal/detection/engine_test.go`.
+
+- **Context terms match whole words.** `strings.Contains` found "test" inside "contest",
+  "latest", "greatest", and "self-attested" — which appears on virtually every Indian KYC
+  document — and silently dropped real matches within fifty characters. A false negative
+  caused by an unrelated English word is the worst defect this engine can have, because
+  nothing reports it.
+- **Negative context is scoped to the match's own line**, while positive context still
+  reaches across the full window (a column heading or a field label sits on the line
+  above). When the negative window reached across lines too, a documented placeholder in a
+  README suppressed the real credential two lines below it.
+- **A negative term cancels the positive one** rather than netting off against it. A key
+  labelled both "aws access key" and "example" is an example; the marker is the more
+  specific statement.
+- **The count bump applies only to validated detectors.** "A list of them, not a mention"
+  holds for a column of Verhoeff-valid Aadhaar numbers and collapses for a column of
+  unvalidated ones — a hundred thirteen-digit numbers is a log file. This was the single
+  largest source of false positives in the corpus.
+- **A shape that is common in ordinary files is not evidence on its own.** Ten digits
+  beginning 6-9 is an Indian mobile number, an air waybill, an order reference, and a
+  Prometheus counter. What separates them is the company the number keeps — an address on
+  the same CSV row, an IFSC on the line above an account number — which is what
+  `corroboratedBy` measures. This took `in_mobile` from 63% precision to 100%.
+- **A country code counts only when it is written as one.** `+91 98765 43210` is
+  unambiguous; twelve bare digits that happen to begin 91 is a metrics counter. The
+  distinction was not available at first because a leading `\b` in the pattern could never
+  match in front of a `+`, so the country code was matched and then thrown away — the one
+  part of the number that proves what it is.
 
 **Target: fewer than 1 false positive per endpoint per week in blocking mode.** This is a
 release gate, not an aspiration. Above that rate, admins turn off enforcement and the
-product becomes shelfware. Measure it against a labelled corpus before every release.
+product becomes shelfware.
+
+### Measured
+
+`make accuracy`, against the labelled corpus in `internal/detection/corpus`. Twenty-six
+documents: eleven sensitive, ten ordinary files that look sensitive to a naive matcher,
+five sitting on a threshold the engine defines.
+
+```text
+Classification accuracy   100%   (26/26 documents)
+Ordinary files that alert   0%   (0/10 negative documents)
+Sensitive files missed      0    of 11
+Match precision            98%   ·  recall 100%
+```
+
+The unit that matters is **documents, not matches**: policies key on labels, so a file
+that stays INTERNAL costs nobody anything however many spurious matches the engine noticed
+inside it. Match precision is reported because it is the leading indicator — it degrades
+before the label does.
+
+Three false positives remain in the whole corpus, and neither is a bug to be fixed:
+
+| Detector | Precision | Why |
+| --- | --- | --- |
+| `aadhaar` | 89% | Verhoeff accepts one twelve-digit string in ten. `minCluster` kills isolated lucky hits; a file with a dozen transaction references will still yield one or two. Policies that matter should pair Aadhaar with a `min_count` or a co-occurring identifier. |
+| `email` | 98% | A password in a connection URL (`user:pass@host.internal`) is shaped exactly like an address. |
+
+Every other detector measures 100% precision and 100% recall on this corpus, which is a
+statement about the corpus as much as about the engine — twenty-six documents is enough to
+catch a regression and nowhere near enough to establish a rate. The number that matters for
+the release gate is the one measured on a real fleet.
+
+**Known gap.** A mobile-only list — an SMS campaign export with no addresses, no column
+heading near the rows, and no country codes — now produces no `in_mobile` matches at all,
+where before it produced matches that no policy acted on anyway. Nothing in the digits
+distinguishes that file from a warehouse report; the remedy is a tenant rule keyed on the
+path or a custom detector, not a default that relabels every numeric column in the fleet.
+
+The corpus contains no real identifiers. Every one is generated from a fixed seed and built
+to satisfy the validator it exercises; see the package comment for why that is both
+necessary and acceptable.
 
 ## 4. Classification
 
@@ -137,3 +272,51 @@ Label resolution is deterministic and takes the **highest** applicable label:
 
 Labels are tenant-defined; the four above are seeded defaults. The evaluator only cares
 about a label's **rank**, so custom hierarchies work without code changes.
+
+## 5. Updating detection without a release
+
+The detector set in a running deployment is whatever was compiled into the binary. For the
+private edition that is a problem: an air-gapped bank keeps a version for a year, while the
+data behind detection keeps moving. A **content pack** (`internal/detection/content`) carries
+the data-only half as a vendor-signed file.
+
+The split between data and code is the substance of this section, and it is not a matter of
+convenience:
+
+| Data — may arrive in a pack | Code — needs a release |
+| --- | --- |
+| Context terms added to a detector | Validators: Verhoeff, Luhn, GSTIN, IFSC |
+| Lookup-table entries (`upi_handles`) | Tokenisers and entropy analysis |
+| New **structural** detectors: regex, terms, knobs | `evident` and `redact` functions |
+| `base`, `require_evidence`, `min_cluster` | Anything needing a new check digit |
+
+A validator is an algorithm. Shipping an algorithm as data is a plugin system — a much
+larger decision, with a much larger blast radius, than adding a term to a list.
+
+Three constraints on what a pack may express, each for a reason this document has already
+argued elsewhere:
+
+- **A pattern cannot claim more than `ConfStructural` (0.50).** §3 sets base confidence by
+  how strong the validator is; a detector with no validator has nothing to justify a
+  checksum-grade score. Without this rule a content update could promote guesses into
+  blocked transfers on a fleet running in enforce mode.
+- **A pattern must name a redaction strategy**, from a fixed set. This product retains
+  masked evidence of what it found; a detector that did not say how to mask would retain
+  the match in full.
+- **A pattern may not match the empty string**, which would produce matches without bound
+  on every file on every endpoint.
+
+A regex arriving as data would be reckless on a backtracking engine. Go's `regexp` is RE2 —
+linear in the input, no backtracking — so `(a+)+$` is harmless here, and there is a test
+recording that the engine is the reason rather than an oversight.
+
+Packs are additive by construction: an `Extension` can add terms, table entries and
+detectors, and has no way to remove or weaken one. The most damaging pack imaginable is
+therefore one that adds a noisy detector, which `dsctl accuracy -content` will show against
+the labelled corpus before anybody ships it.
+
+The pack travels to endpoints inside the signed policy bundle and the **agent verifies the
+vendor signature itself**, against a key compiled into the agent. A content pack is an
+instruction about what to look for, so a forged one is an instruction to stop looking, and a
+missing detector is far less visible than a permissive policy. A pack that fails any check
+leaves the endpoint on its built-in detectors, which are complete on their own.

@@ -86,13 +86,8 @@ func (s *Server) handleListPolicies(w http.ResponseWriter, r *http.Request) {
 // exposing it as an endpoint means they can run it themselves rather than
 // taking our word for it.
 func (s *Server) handleVerifyAudit(w http.ResponseWriter, r *http.Request) {
-	p, err := tenancy.FromContext(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-	if !p.IsAdmin() && p.Role != "auditor" {
-		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
 		return
 	}
 

@@ -23,13 +23,16 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/agent/browser"
 	"github.com/dataspace-security/dlp/internal/agent/client"
 	"github.com/dataspace-security/dlp/internal/agent/collector"
 	"github.com/dataspace-security/dlp/internal/agent/collectors"
 	"github.com/dataspace-security/dlp/internal/agent/config"
 	"github.com/dataspace-security/dlp/internal/agent/decision"
+	"github.com/dataspace-security/dlp/internal/agent/discovery"
 	"github.com/dataspace-security/dlp/internal/agent/policycache"
 	"github.com/dataspace-security/dlp/internal/agent/spool"
+	"github.com/dataspace-security/dlp/internal/agent/verdict"
 	"github.com/dataspace-security/dlp/internal/protocol"
 )
 
@@ -51,6 +54,15 @@ type Agent struct {
 	spool *spool.Spool
 	cache *policycache.Cache
 	loop  *decision.Loop
+	// shim answers the kernel enforcement driver. Present on every platform;
+	// only Windows has a driver to talk to it.
+	shim *verdict.Server
+	// scanner finds sensitive data at rest. The collectors see data in motion;
+	// this is the other half of "where is our data".
+	scanner *discovery.Scanner
+	// browser answers the web channel: uploads and pastes into pages, which no
+	// file collector can see and no proxy can decrypt (ADR-0005).
+	browser *browser.Server
 
 	// client is replaced on certificate renewal, so it is guarded.
 	clientMu sync.RWMutex
@@ -58,11 +70,12 @@ type Agent struct {
 
 	collectors []collector.Collector
 
-	started  time.Time
-	crashes  atomic.Int64
-	dropped  atomic.Int64
-	inspects atomic.Int64
-	verdicts atomic.Int64
+	started    time.Time
+	crashes    atomic.Int64
+	suppressed atomic.Bool
+	dropped    atomic.Int64
+	inspects   atomic.Int64
+	verdicts   atomic.Int64
 }
 
 // Options assemble an agent.
@@ -75,9 +88,14 @@ type Options struct {
 	// Collectors overrides the default set. Empty means every channel this
 	// platform supports.
 	//
-	// A real product requirement, not only a test seam: licence tiers gate
-	// which channels a device may watch, and an admin investigating agent load
-	// needs to be able to turn one off without uninstalling.
+	// A real product requirement, not only a test seam: an admin investigating
+	// agent load needs to be able to turn a channel off without uninstalling.
+	//
+	// This used to say that licence tiers gate which channels a device may
+	// watch. They do not, and nothing has ever made them: licensing counts seats
+	// and a term and deliberately carries no feature field, because a field in
+	// every licence that gates nothing is worse than no field. See
+	// internal/license.
 	Collectors []collector.Collector
 }
 
@@ -156,6 +174,20 @@ func New(opt Options) (*Agent, error) {
 		client:     api,
 		collectors: enabled,
 	}
+	a.shim = verdict.New(verdict.Options{Decider: shimDecider{a}, Log: opt.Log})
+	a.browser = browser.New(browser.Options{
+		Decider: browserDecider{a}, Log: opt.Log,
+		AssistantHosts: opt.Config.AssistantHosts,
+	})
+	a.scanner = discovery.New(discovery.Options{
+		Roots:     opt.Config.ScanPaths,
+		DataDir:   opt.Config.DataDir,
+		DeviceID:  opt.Identity.DeviceID,
+		Bundles:   cache,
+		Publisher: findingPublisher{a},
+		Log:       opt.Log,
+		Interval:  opt.Config.ScanInterval,
+	})
 	return a, nil
 }
 
@@ -200,6 +232,13 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("upload", func() { a.uploadLoop(ctx) })
 	start("heartbeat", func() { a.heartbeatLoop(ctx) })
 	start("policy", func() { a.policyLoop(ctx) })
+	start("shim", func() { a.shimLoop(ctx) })
+	if !a.cfg.ScanDisabled {
+		start("discovery", func() { a.scanner.Run(ctx) })
+	}
+	if !a.cfg.BrowserDisabled {
+		start("browser", func() { a.browserLoop(ctx) })
+	}
 
 	<-ctx.Done()
 	a.log.Info("agent stopping")
@@ -402,7 +441,8 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		case <-timer.C:
 		}
 
-		resp, err := a.api().Heartbeat(ctx, a.heartbeat())
+		beat := a.heartbeat()
+		resp, err := a.api().Heartbeat(ctx, beat)
 		switch {
 		case errors.Is(err, client.ErrUnauthorized):
 			a.log.Error("control plane rejected our certificate; re-enrollment required")
@@ -414,18 +454,51 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		}
 		backoff.reset()
 
+		// Only now is the discard count safe to clear. A spool overflows
+		// because the uplink is down, which is exactly when a heartbeat fails
+		// -- so clearing the counter when it is read rather than when it is
+		// acknowledged would lose the number in the one situation it exists to
+		// report. Committed rather than zeroed, so events discarded while this
+		// beat was in flight are still counted.
+		a.spool.CommitOverflow(beat.Health.EventsDropped)
+
 		if resp.RenewCertificate {
 			if err := a.renew(ctx); err != nil {
 				a.log.Warn("certificate renewal failed", "err", err)
 			}
 		}
 
+		a.setEnforcementSuppressed(resp.EnforcementDisabled, resp.EnforcementReason)
+
 		timer.Reset(jitter(a.cfg.HeartbeatInterval))
 	}
 }
 
+// BundleVersion is the policy version the agent currently holds.
+//
+// Zero means it has never received one, in which case it allows and logs
+// everything -- so this is the difference between "nothing matched" and
+// "nothing was evaluated", which is worth being able to ask from outside.
+func (a *Agent) BundleVersion() int64 { return a.cache.Version() }
+
+// ExtensionStaleAfter is how long the browser extension may go without saying
+// hello before the device is reported as not having one.
+//
+// The extension says hello on every browser start and on a timer, so a gap
+// longer than this means it was disabled, removed, or the browser has not been
+// opened. All three are worth seeing in the console and none is distinguishable
+// from the agent's side -- which is exactly why ADR-0005 says detection rather
+// than prevention is the goal here.
+const ExtensionStaleAfter = 4 * time.Hour
+
 func (a *Agent) heartbeat() protocol.Heartbeat {
+	// Resolved here rather than read from the last evaluation: a laptop that has
+	// received a content pack and not yet inspected a file is still running that
+	// pack, and reporting the built-in set would be a lie the console acts on.
+	contentVersion, contentRejected := a.loop.ContentState()
 	depth, bytes := a.spool.Stats()
+	shim := a.shim.Stats()
+	web := a.browser.Stats()
 
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
@@ -441,10 +514,36 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			RSSBytes:      int64(mem.Sys),
 			SpoolDepth:    depth,
 			SpoolBytes:    bytes,
+			// Events this endpoint has already thrown away. The spool has
+			// counted them since it was written and the count reached nothing:
+			// the function that read it had no caller outside its own tests, so
+			// a device silently lost telemetry and the console showed a healthy
+			// green row.
+			EventsDropped: a.spool.OverflowCount(),
 			Crashes:       a.crashes.Load(),
-			// No shim in monitor mode; there is nothing in the kernel to be
-			// unhealthy yet.
-			ShimHealthy: true,
+			// Both of these gate staged-rollout promotion (ADR-0004 §3). A
+			// build whose shim stops getting answers is failing open, which
+			// means protection is off on every endpoint that took it while
+			// everything outwardly looks healthy.
+			VerdictTimeout: shim.Timeouts,
+			ShimHealthy:    a.shim.ShimAttached(),
+			// A disabled extension is a blind spot on the channel most people
+			// actually exfiltrate through, and it is a blind spot the user
+			// chooses. Reporting it turns "we have browser coverage" from a
+			// claim into something the console can contradict.
+			ExtensionOK: !web.LastHello.IsZero() &&
+				time.Since(web.LastHello) < ExtensionStaleAfter,
+
+			// What detection content this endpoint is actually running, as opposed
+			// to what the control plane sent. The two come apart for ordinary
+			// reasons and for one alarming one; see 0023_content_health.sql.
+			// Reported every beat rather than once at enrollment: a device whose
+			// config was edited on disk, or which was re-enrolled by hand, tells
+			// the truth on its next heartbeat rather than for ever carrying what
+			// it said the first time.
+			InsecureTransport: a.cfg.InsecureSkipVerify,
+			ContentVersion:    contentVersion,
+			ContentRejected:   contentRejected,
 		},
 	}
 }
@@ -500,16 +599,37 @@ func (a *Agent) renew(ctx context.Context) error {
 		return err
 	}
 
-	// Persist before switching. If the process dies between the two, the agent
-	// restarts holding the new certificate -- which works, because the server
-	// recorded it. The reverse order would leave a running agent using a
-	// certificate that no longer exists on disk.
-	if err := config.SaveIdentity(a.cfg.DataDir, renewed); err != nil {
-		return err
+	if client.CARotated(a.id, renewed) {
+		// A tenant CA does rotate, and there is no root above it, so this cannot
+		// be settled by cryptography. What it can be is visible: a re-pin nobody
+		// expected should be in a log rather than something nobody ever learns.
+		a.log.Warn("the issuing certificate authority changed during renewal",
+			"device_id", a.id.DeviceID)
 	}
 
+	// Build the client before writing anything.
+	//
+	// This ordering is the safety property, and the reverse of it was a real
+	// defect. Persisting first meant a response carrying an unusable certificate
+	// -- one for a different key, say -- overwrote the working credential and
+	// only then failed here. The running process survived on its old in-memory
+	// client and the machine was disconnected at the next reboot, long enough
+	// after the fact that nobody would connect the two events. Renewal is an
+	// mTLS call, so a disconnected agent cannot renew its way out: recovery is
+	// a person at the keyboard.
+	//
+	// RenewCertificate already checks the certificate (see client/renewal.go).
+	// This is the belt to that braces: whatever the checks did not anticipate,
+	// a credential that cannot even construct a client never reaches the disk.
 	api, err := client.New(a.cfg.ServerURL, renewed, a.cfg.InsecureSkipVerify)
 	if err != nil {
+		return fmt.Errorf("agent: renewed certificate is unusable, keeping the current one: %w", err)
+	}
+
+	// Now it is safe to replace what is on disk. If the process dies between
+	// this and the swap below, the agent restarts holding the new certificate,
+	// which works -- the server recorded it.
+	if err := config.SaveIdentity(a.cfg.DataDir, renewed); err != nil {
 		return err
 	}
 
@@ -566,4 +686,26 @@ func jitter(d time.Duration) time.Duration {
 	// ±20%.
 	delta := float64(d) * 0.2
 	return time.Duration(float64(d) - delta + rand.Float64()*2*delta)
+}
+
+// setEnforcementSuppressed applies the control plane's kill switch.
+//
+// The switch stops verdicts being applied; it does not stop the agent. The
+// decision loop keeps inspecting, classifying, and reporting, so the incident
+// that made someone throw the switch stays visible while it is dealt with --
+// and turning it back off does not require redistributing policy.
+//
+// ADR-0004 §4 also calls for a path that works when the user-mode service is
+// unhealthy. That belongs with the kernel shim in M2; this is the half that can
+// exist while the agent is the only thing applying anything.
+func (a *Agent) setEnforcementSuppressed(disabled bool, reason string) {
+	if a.suppressed.Swap(disabled) == disabled {
+		return
+	}
+	if disabled {
+		a.log.Warn("enforcement disabled by the control plane", "reason", reason)
+	} else {
+		a.log.Info("enforcement re-enabled by the control plane")
+	}
+	a.loop.SetSuppressed(disabled)
 }

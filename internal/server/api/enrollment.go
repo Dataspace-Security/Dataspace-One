@@ -34,6 +34,15 @@ type createTokenResponse struct {
 	Label     string    `json:"label"`
 	MaxUses   int       `json:"max_uses"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// AgentURL is what an endpoint should be pointed at, so the console can
+	// render a command that is ready to run rather than one with placeholders
+	// in it. Empty when the deployment has not configured it; the console then
+	// shows the placeholder and says why.
+	//
+	// Returned beside the token rather than from a settings endpoint because
+	// this is the one moment both halves exist at once: the token is shown here
+	// and never again, so a command assembled later cannot include it.
+	AgentURL string `json:"agent_url,omitempty"`
 }
 
 func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +88,7 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 		MaxUses:       req.MaxUses,
 		ExpiresAt:     time.Now().Add(lifetime),
 		CreatedBy:     &p.UserID,
-	})
+	}, p.Email)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -91,6 +100,7 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 		Label:     saved.Label,
 		MaxUses:   saved.MaxUses,
 		ExpiresAt: saved.ExpiresAt,
+		AgentURL:  s.agentURL,
 	})
 }
 

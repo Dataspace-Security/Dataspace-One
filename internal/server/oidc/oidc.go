@@ -111,7 +111,7 @@ func (s *Service) Start(ctx context.Context, tenantSlug, redirectTo string) (Sta
 		return StartResult{}, fmt.Errorf("oidc: discover %s: %w", cfg.Issuer, err)
 	}
 
-	secret, err := s.sealer.Open(cfg.ClientSecret)
+	secret, err := s.sealer.Open(ctx, cfg.ClientSecret)
 	if err != nil {
 		return StartResult{}, fmt.Errorf("oidc: open client secret: %w", err)
 	}
@@ -129,7 +129,7 @@ func (s *Service) Start(ctx context.Context, tenantSlug, redirectTo string) (Sta
 	// browser extension, a misconfigured proxy, or a logged Referer.
 	verifier := oauth2.GenerateVerifier()
 
-	sealed, err := s.sealState(authState{
+	sealed, err := s.sealState(ctx, authState{
 		TenantID:   cfg.TenantID,
 		State:      state,
 		Nonce:      nonce,
@@ -179,7 +179,7 @@ type Identity struct {
 // deployment generated -- which is what stops a token minted for another
 // session being replayed into this one.
 func (s *Service) Complete(ctx context.Context, sealedState, code, returnedState string) (Identity, error) {
-	state, err := s.openState(sealedState)
+	state, err := s.openState(ctx, sealedState)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -203,7 +203,7 @@ func (s *Service) Complete(ctx context.Context, sealedState, code, returnedState
 	if err != nil {
 		return Identity{}, fmt.Errorf("oidc: discover %s: %w", cfg.Issuer, err)
 	}
-	secret, err := s.sealer.Open(cfg.ClientSecret)
+	secret, err := s.sealer.Open(ctx, cfg.ClientSecret)
 	if err != nil {
 		return Identity{}, fmt.Errorf("oidc: open client secret: %w", err)
 	}
@@ -348,24 +348,24 @@ type authState struct {
 // unauthenticated, and a row per attempt is a write amplifier anyone on the
 // internet can pull. Sealed with AES-GCM, so the client can read nothing and
 // change nothing.
-func (s *Service) sealState(state authState) (string, error) {
+func (s *Service) sealState(ctx context.Context, state authState) (string, error) {
 	body, err := json.Marshal(state)
 	if err != nil {
 		return "", fmt.Errorf("oidc: encode state: %w", err)
 	}
-	sealed, err := s.sealer.Seal(body)
+	sealed, err := s.sealer.Seal(ctx, body)
 	if err != nil {
 		return "", fmt.Errorf("oidc: seal state: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(sealed), nil
 }
 
-func (s *Service) openState(encoded string) (authState, error) {
+func (s *Service) openState(ctx context.Context, encoded string) (authState, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		return authState{}, fmt.Errorf("%w: malformed state", ErrRejected)
 	}
-	body, err := s.sealer.Open(raw)
+	body, err := s.sealer.Open(ctx, raw)
 	if err != nil {
 		return authState{}, fmt.Errorf("%w: state did not open", ErrRejected)
 	}
@@ -426,8 +426,8 @@ func firstNonEmpty(values ...string) string {
 
 // SealSecret is a helper for provisioning: it seals a client secret for
 // storage with the same key the rest of the platform uses.
-func SealSecret(sealer pki.Sealer, secret string) ([]byte, error) {
-	return sealer.Seal([]byte(secret))
+func SealSecret(ctx context.Context, sealer pki.Sealer, secret string) ([]byte, error) {
+	return sealer.Seal(ctx, []byte(secret))
 }
 
 // fingerprintIssuer is used in logs so a misconfigured issuer is identifiable

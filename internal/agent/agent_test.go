@@ -3,31 +3,39 @@ package agent_test
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"log/slog"
 	"math/big"
 	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/agent"
+	"github.com/dataspace-security/dlp/internal/agent/browser"
 	"github.com/dataspace-security/dlp/internal/agent/client"
 	"github.com/dataspace-security/dlp/internal/agent/collector"
 	"github.com/dataspace-security/dlp/internal/agent/collectors"
 	"github.com/dataspace-security/dlp/internal/agent/config"
+	"github.com/dataspace-security/dlp/internal/agent/verdict"
 	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dlp/internal/detection/content"
+	"github.com/dataspace-security/dlp/internal/license"
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/server/agentapi"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
@@ -63,12 +71,12 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 
-	enroll := enrollment.New(env.DB, sealer, time.Now)
+	enroll := enrollment.New(env.DB, sealer, time.Now, metrics.New())
 	bundles := bundle.New(env.DB, sealer, time.Now)
 	enroll.SetSigningKeyProvider(bundles)
-	events := ingest.New(env.DB, time.Now)
+	events := ingest.New(env.DB, time.Now, metrics.New())
 
-	server := agentapi.New(enroll, bundles, events, env.DB, slog.New(slog.DiscardHandler))
+	server := agentapi.New(enroll, bundles, events, env.DB, slog.New(slog.DiscardHandler), metrics.New())
 
 	srv := httptest.NewUnstartedServer(server)
 	srv.TLS = server.TLSConfig(listenerCert(t))
@@ -84,7 +92,7 @@ func newHarness(t *testing.T) *harness {
 
 	token, _, err := enroll.CreateToken(ctx, store.EnrollmentToken{
 		TenantID: h.tenant.ID, MaxUses: 1, ExpiresAt: time.Now().Add(time.Hour),
-	})
+	}, "tests@example.invalid")
 	if err != nil {
 		t.Fatalf("create enrollment token: %v", err)
 	}
@@ -184,7 +192,19 @@ func (h *harness) agentConfig() config.Config {
 	return cfg
 }
 
-// start runs an agent until the test ends.
+// start runs an agent until the test ends, and does not return from cleanup
+// until that agent has fully stopped.
+//
+// The join is not a formality. Agent.Run only returns once every loop has
+// exited, in-flight observations have drained, and the spool is closed -- and
+// the last thing the discovery scanner does on its way out is write its
+// checkpoint into DataDir, so that an interrupted scan resumes instead of
+// starting over. DataDir here is a t.TempDir, whose RemoveAll runs in a later
+// cleanup. Cancelling without waiting leaves those two racing: the checkpoint
+// lands about 150ms after cancel, RemoveAll empties the directory before then,
+// and the test fails in cleanup with "directory not empty" while its own
+// assertions passed. That reads as a flake in whatever test drew the short
+// straw rather than as what it is.
 func (h *harness) start(t *testing.T, cfg config.Config) *agent.Agent {
 	t.Helper()
 
@@ -206,10 +226,32 @@ func (h *harness) start(t *testing.T, cfg config.Config) *agent.Agent {
 		t.Fatalf("new agent: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
+	// Deliberately not t.Context(): that is cancelled by the testing package
+	// during its own teardown, which would start the agent stopping outside the
+	// cleanup we register below and put the race back.
+	ctx, cancel := context.WithCancel(context.Background())
 
-	go func() { _ = a.Run(ctx) }()
+	stopped := make(chan error, 1)
+	go func() { stopped <- a.Run(ctx) }()
+
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-stopped:
+			// Checked rather than discarded. Run's error is the spool's Close,
+			// and a spool that fails to close is worth hearing about from the
+			// test that was using it.
+			if err != nil {
+				t.Errorf("agent shutdown: %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			// Failing loudly beats blocking forever: a goroutine that ignores
+			// cancellation is a real bug, and the agent has a hard requirement
+			// to stop when the service manager says stop.
+			t.Error("agent did not stop within 30s of cancellation")
+		}
+	})
+
 	return a
 }
 
@@ -503,4 +545,615 @@ func TestHeartbeatMarksTheDeviceSeen(t *testing.T) {
 	if devices[0].Mode != "monitor" {
 		t.Errorf("mode = %q, want monitor", devices[0].Mode)
 	}
+}
+
+// --- Enforcement: the verdict channel -------------------------------------
+
+// shimClient stands in for the kernel driver: it dials the agent's verdict
+// channel and asks about one operation.
+type shimClient struct {
+	conn net.Conn
+	next uint64
+}
+
+func dialShim(t *testing.T, a *agent.Agent) *shimClient {
+	t.Helper()
+
+	// A real driver connects over a Windows named pipe, which is unavailable
+	// here and on every machine this team owns. The agent takes a listener so
+	// the decision path can be exercised over any transport -- what is under
+	// test is the verdict, not the pipe.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Joined on the way out for the same reason h.start joins the agent: a
+	// verdict handler spools the event it just decided on, which is a write into
+	// DataDir, and Serve only guarantees its handlers are finished once it has
+	// returned. Registered after h.start's cleanup so it runs before it --
+	// shim first, then the agent, then the directory they both write into.
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- a.ServeVerdicts(ctx, ln) }()
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		conn.Close()
+		cancel()
+		select {
+		case err := <-served:
+			if err != nil {
+				t.Errorf("verdict channel shutdown: %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Error("the verdict channel did not stop within 30s of cancellation")
+		}
+	})
+
+	return &shimClient{conn: conn}
+}
+
+func (c *shimClient) ask(t *testing.T, path string) verdict.Response {
+	t.Helper()
+	c.next++
+
+	req := verdict.Request{
+		ID: c.next, PID: 1234, SID: "S-1-5-21-77",
+		Channel: collector.ChannelUSB, Operation: collector.OpCopy,
+		User: "samiran@bank.example", Process: "explorer.exe",
+		Path: path, Size: 2048,
+		DestKind: "removable", DestVolume: "E:", DestSerial: "4C530001",
+	}
+	if err := verdict.EncodeRequest(c.conn, req); err != nil {
+		t.Fatalf("ask the agent: %v", err)
+	}
+	_ = c.conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+	resp, err := verdict.DecodeResponse(c.conn)
+	if err != nil {
+		t.Fatalf("read the agent's answer: %v", err)
+	}
+	return resp
+}
+
+// writeSensitive puts a file with a restricted identifier in it on disk and
+// returns the path. The shim asks about a path, so the file has to exist.
+//
+// Deliberately outside the watched directory. Inside it the file collector sees
+// the same file and spools its own event, which would satisfy every assertion
+// about an event reaching the control plane without the shim path having
+// contributed anything -- these tests passed with the shim's spooling deleted
+// until this moved.
+func (h *harness) writeSensitive(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	body := "name,aadhaar\nA Sharma," + synthAadhaar(t) + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestShimDeniesABlockedCopyAndStillReportsIt.
+//
+// Two assertions, and the second is the one people forget. A block that
+// produced no record is a user who was stopped, an admin who cannot say why,
+// and an incident nobody can review -- which is most of what the product is
+// bought for.
+func TestShimDeniesABlockedCopyAndStillReportsIt(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+
+	cfg := h.agentConfig()
+	cfg.Mode = config.ModeEnforce
+	a := h.start(t, cfg)
+
+	// Let the policy poll land; an agent holding no bundle allows everything,
+	// which would make this test pass for the wrong reason.
+	waitFor(t, "policy to reach the agent", 20*time.Second, func() bool {
+		return a.BundleVersion() > 0
+	})
+
+	shim := dialShim(t, a)
+	path := h.writeSensitive(t, "enforced.csv")
+
+	resp := shim.ask(t, path)
+	if resp.Decision != verdict.DecisionDeny {
+		t.Fatalf("decision = %d, want deny for restricted data going to a USB stick", resp.Decision)
+	}
+	if resp.Reason != verdict.ReasonPolicyDeny {
+		t.Errorf("reason = %d, want ReasonPolicyDeny", resp.Reason)
+	}
+
+	waitFor(t, "the enforced event to reach the control plane", 20*time.Second, func() bool {
+		for _, e := range h.events(t) {
+			if filepath.Base(e.ObjectPath) == "enforced.csv" && e.Enforced {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// TestShimAllowsInMonitorMode. The verdict is still computed and still
+// recorded; what changes is whether anything applies it (ADR-0002). This is the
+// property that makes a monitor-mode pilot predict what enforcement will do.
+func TestShimAllowsInMonitorMode(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+	a := h.start(t, h.agentConfig()) // default mode is monitor
+
+	waitFor(t, "policy to reach the agent", 20*time.Second, func() bool {
+		return a.BundleVersion() > 0
+	})
+
+	shim := dialShim(t, a)
+	resp := shim.ask(t, h.writeSensitive(t, "observed.csv"))
+
+	if resp.Decision != verdict.DecisionAllow {
+		t.Fatalf("decision = %d, want allow in monitor mode", resp.Decision)
+	}
+
+	// And the identical operation is still reported as a block that was not
+	// enforced, which is what a customer reads before turning enforcement on.
+	waitFor(t, "the monitored event to reach the control plane", 20*time.Second, func() bool {
+		for _, e := range h.events(t) {
+			if filepath.Base(e.ObjectPath) == "observed.csv" {
+				return e.Verdict == "block" && !e.Enforced
+			}
+		}
+		return false
+	})
+}
+
+// TestKillSwitchStopsTheShimEnforcing is the whole path: an admin throws the
+// switch in the console, it rides the next heartbeat, and the driver starts
+// being told to permit -- without a policy redistribution and without a
+// restart.
+func TestKillSwitchStopsTheShimEnforcing(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+
+	cfg := h.agentConfig()
+	cfg.Mode = config.ModeEnforce
+	a := h.start(t, cfg)
+
+	waitFor(t, "policy to reach the agent", 20*time.Second, func() bool {
+		return a.BundleVersion() > 0
+	})
+
+	shim := dialShim(t, a)
+	path := h.writeSensitive(t, "switched.csv")
+
+	if resp := shim.ask(t, path); resp.Decision != verdict.DecisionDeny {
+		t.Fatalf("decision = %d before the switch, want deny — otherwise this test "+
+			"proves nothing about the switch", resp.Decision)
+	}
+
+	if err := h.env.DB.SetEnforcement(t.Context(), h.tenant.ID, true,
+		"payroll run", time.Now()); err != nil {
+		t.Fatalf("throw the kill switch: %v", err)
+	}
+
+	// The heartbeat is 500ms in these tests; give it several.
+	var last verdict.Response
+	waitFor(t, "the kill switch to reach the shim", 20*time.Second, func() bool {
+		last = shim.ask(t, path)
+		return last.Decision == verdict.DecisionAllow
+	})
+
+	if last.Reason != verdict.ReasonSuppressed {
+		t.Errorf("reason = %d, want ReasonSuppressed — an incident timeline has to "+
+			"tell a deliberate stand-down from an agent that could not decide", last.Reason)
+	}
+}
+
+// --- The browser channel ----------------------------------------------------
+
+// browserClient stands in for the extension's native-messaging host: it dials
+// the agent's web channel and asks about one upload.
+type browserClient struct {
+	conn net.Conn
+	next uint64
+}
+
+func dialBrowser(t *testing.T, a *agent.Agent) *browserClient {
+	t.Helper()
+
+	// The shipping transport is a named pipe on Windows and a Unix socket
+	// elsewhere; the agent takes a listener so the decision path can be
+	// exercised over any of them. What is under test is the verdict and the
+	// event it produces, not the transport.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- a.ServeBrowser(ctx, ln) }()
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		conn.Close()
+		cancel()
+		select {
+		case <-served:
+		case <-time.After(30 * time.Second):
+			t.Error("the browser channel did not stop within 30s of cancellation")
+		}
+	})
+
+	return &browserClient{conn: conn}
+}
+
+func (c *browserClient) upload(t *testing.T, name, body, target string) browser.Response {
+	t.Helper()
+	c.next++
+
+	req := browser.Request{
+		ID: c.next, Kind: browser.KindUpload,
+		PageURL: "https://mail.personal.example/compose", TargetURL: target,
+		FileName: name, FileSize: int64(len(body)),
+		Content: base64.StdEncoding.EncodeToString([]byte(body)),
+		Browser: "chrome", ExtensionVersion: "1.0.0",
+	}
+	if err := browser.WriteMessage(c.conn, req); err != nil {
+		t.Fatalf("ask the agent: %v", err)
+	}
+	_ = c.conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+
+	var resp browser.Response
+	if err := browser.ReadMessage(c.conn, &resp); err != nil {
+		t.Fatalf("read the agent's answer: %v", err)
+	}
+	return resp
+}
+
+// TestABrowserUploadIsBlockedAndReported is the web channel's whole path: an
+// extension asks, the same decision loop every other channel uses answers, and
+// the event reaches the control plane through ingest -- which has its own
+// channel allowlist, so this is also what proves "browser_upload" and "upload"
+// survive the trip rather than being rejected at the door.
+func TestABrowserUploadIsBlockedAndReported(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+
+	cfg := h.agentConfig()
+	cfg.Mode = config.ModeEnforce
+	// The listener is supplied by the test, so the agent's own must stay shut:
+	// two servers on one decision path would make it ambiguous which answered.
+	cfg.BrowserDisabled = true
+	a := h.start(t, cfg)
+
+	waitFor(t, "policy to reach the agent", 20*time.Second, func() bool {
+		return a.BundleVersion() > 0
+	})
+
+	web := dialBrowser(t, a)
+	body := "name,aadhaar\nA Sharma," + synthAadhaar(t) + "\n"
+
+	resp := web.upload(t, "customers.csv", body, "https://mail.personal.example/send")
+	if resp.Allow {
+		t.Fatalf("an upload of restricted data was allowed (reason %q)", resp.Reason)
+	}
+	if resp.Reason != browser.ReasonPolicyDeny {
+		t.Errorf("reason = %q, want policy_deny", resp.Reason)
+	}
+
+	waitFor(t, "the browser event to reach the control plane", 25*time.Second, func() bool {
+		for _, e := range h.events(t) {
+			if e.Channel == "browser_upload" && e.ObjectPath == "customers.csv" {
+				return e.Enforced
+			}
+		}
+		return false
+	})
+}
+
+// The extension announcing itself is what makes a disabled extension visible.
+// The flag has to survive the agent, the heartbeat, and the store to be worth
+// anything, so it is checked where the console reads it.
+func TestTheExtensionIsReportedInDeviceHealth(t *testing.T) {
+	h := newHarness(t)
+
+	cfg := h.agentConfig()
+	cfg.BrowserDisabled = true
+	a := h.start(t, cfg)
+
+	extensionOK := func() bool {
+		devices, err := h.env.DB.ListDevices(context.Background(), h.tenant.ID)
+		if err != nil || len(devices) == 0 {
+			return false
+		}
+		return devices[0].ExtensionOK
+	}
+
+	waitFor(t, "a heartbeat", 20*time.Second, func() bool {
+		devices, err := h.env.DB.ListDevices(context.Background(), h.tenant.ID)
+		return err == nil && len(devices) > 0 && devices[0].LastSeenAt != nil
+	})
+
+	if extensionOK() {
+		t.Fatal("a device whose extension has never called in is reported as covered; " +
+			"the console would show browser coverage that does not exist")
+	}
+
+	web := dialBrowser(t, a)
+	if err := browser.WriteMessage(web.conn, browser.Request{
+		ID: 99, Kind: browser.KindHello, Browser: "chrome", ExtensionVersion: "1.0.0",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var resp browser.Response
+	_ = web.conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+	if err := browser.ReadMessage(web.conn, &resp); err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, "the extension to be reported as present", 20*time.Second, extensionOK)
+}
+
+// TestAnAIPromptIsBlockedAndReported.
+//
+// The channel constant, the ingest allowlist entry and the risk weight for
+// ai_prompt all predate anything that produced one. This is the test that says
+// a prompt now travels the whole way: extension frame, agent decision, spool,
+// ingest -- which has its own channel allowlist -- and into the events table
+// under its own channel rather than folded into browser_upload.
+func TestAnAIPromptIsBlockedAndReported(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+
+	cfg := h.agentConfig()
+	cfg.Mode = config.ModeEnforce
+	cfg.BrowserDisabled = true
+	a := h.start(t, cfg)
+
+	waitFor(t, "policy to reach the agent", 20*time.Second, func() bool {
+		return a.BundleVersion() > 0
+	})
+
+	web := dialBrowser(t, a)
+	prompt := "Summarise this customer: A Sharma, aadhaar " + synthAadhaar(t)
+
+	req := browser.Request{
+		ID: 1, Kind: browser.KindPrompt,
+		PageURL: "https://chatgpt.com/c/abc",
+		Content: base64.StdEncoding.EncodeToString([]byte(prompt)),
+		Browser: "chrome", ExtensionVersion: "1.0.0",
+	}
+	if err := browser.WriteMessage(web.conn, req); err != nil {
+		t.Fatal(err)
+	}
+	_ = web.conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+
+	var resp browser.Response
+	if err := browser.ReadMessage(web.conn, &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Allow {
+		t.Fatalf("a prompt carrying an Aadhaar number reached the assistant (reason %q)",
+			resp.Reason)
+	}
+
+	waitFor(t, "the prompt event to reach the control plane", 25*time.Second, func() bool {
+		for _, e := range h.events(t) {
+			if e.Channel == "ai_prompt" {
+				return e.Enforced
+			}
+		}
+		return false
+	})
+}
+
+// Detection content has to survive the same journey the extension flag does --
+// the decision loop, the heartbeat, the wire, the handler and the store -- or the
+// console shows a fleet state that nothing produced.
+//
+// The case worth carrying end to end is the rejection. An endpoint that refuses
+// a content pack is running the built-in detectors and is still protected, but
+// on several machines at once it means the distribution path has been
+// interfered with, and until it reaches the database it exists only in one
+// laptop's local log.
+func TestDetectionContentIsReportedInDeviceHealth(t *testing.T) {
+	h := newHarness(t)
+
+	// A pack signed by somebody who is not the vendor, distributed in a bundle
+	// the agent will happily verify. The agent checks the vendor signature
+	// itself, so it must refuse this and say so.
+	_, notTheVendor, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vendorPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(license.VendorKeyEnv, base64.StdEncoding.EncodeToString(vendorPub))
+
+	forged, err := content.Sign(notTheVendor, content.Pack{
+		Version: 4, Released: time.Now().UTC(), MinEngine: 1,
+		Extension: detection.Extension{
+			Tables: map[string][]string{detection.TableUPIHandles: {"newpsp"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.bundles.WithContent(forged)
+
+	h.publishPolicy(t)
+	cfg := h.agentConfig()
+	cfg.BrowserDisabled = true
+	h.start(t, cfg)
+
+	device := func() (store.Device, bool) {
+		devices, err := h.env.DB.ListDevices(context.Background(), h.tenant.ID)
+		if err != nil || len(devices) == 0 {
+			return store.Device{}, false
+		}
+		return devices[0], devices[0].LastSeenAt != nil
+	}
+
+	waitFor(t, "a heartbeat", 20*time.Second, func() bool {
+		_, ok := device()
+		return ok
+	})
+
+	waitFor(t, "the rejection to reach the console", 20*time.Second, func() bool {
+		d, ok := device()
+		return ok && d.ContentRejected
+	})
+
+	d, _ := device()
+	if d.ContentVersion != 0 {
+		t.Fatalf("a refused pack was recorded as in use: version %d", d.ContentVersion)
+	}
+}
+
+// --- Renewal safety -------------------------------------------------------
+
+// The working credential must not be replaced until the new one is known to
+// work.
+//
+// The ordering in Agent.renew is the property, and the reverse of it was a real
+// defect: the identity was persisted first and a client built from it second, so
+// a response carrying a certificate for a different key overwrote the credential
+// that worked and only then failed. The running process survived on its
+// in-memory client; the machine was disconnected at the next reboot, long enough
+// afterwards that nobody would connect the two events. Renewal is itself an mTLS
+// call, so a disconnected agent cannot renew its way out — recovery is a person
+// at each affected keyboard.
+//
+// Asserted by reading the source, which is unusual and deliberate. The
+// behavioural half — that a bad certificate is refused at all — is covered
+// thoroughly in internal/agent/client. What is left is an ordering between two
+// statements, and the only ways to exercise it are to make SaveIdentity fail on
+// demand or to drive a real renewal through a server that lies. Both would test
+// the harness as much as the code. This is the same technique as
+// TestMiddlewareMustWrapTheMuxDirectly, and for the same reason: the thing that
+// can regress is a line moving, so watch the lines.
+func TestRenewalBuildsTheClientBeforeItWritesToDisk(t *testing.T) {
+	source, err := os.ReadFile("agent.go")
+	if err != nil {
+		t.Fatalf("read agent.go: %v", err)
+	}
+
+	body := string(source)
+	start := strings.Index(body, "func (a *Agent) renew(")
+	if start < 0 {
+		t.Fatal("Agent.renew has been renamed; this test needs updating")
+	}
+	end := strings.Index(body[start:], "\nfunc ")
+	if end < 0 {
+		t.Fatal("could not find the end of Agent.renew")
+	}
+	renew := body[start : start+end]
+
+	build := strings.Index(renew, "client.New(")
+	save := strings.Index(renew, "config.SaveIdentity(")
+	switch {
+	case build < 0:
+		t.Fatal("Agent.renew no longer builds a client; this test needs updating")
+	case save < 0:
+		t.Fatal("Agent.renew no longer persists the identity; this test needs updating")
+	case save < build:
+		t.Fatal("Agent.renew writes the renewed identity to disk before proving it can " +
+			"build a client from it. A response carrying an unusable certificate would " +
+			"destroy the working credential, and renewal needs mTLS — the endpoint " +
+			"cannot recover on its own.")
+	}
+}
+
+// The discard count is cleared only once the server has acknowledged it.
+//
+// A spool overflows because the uplink is down, which is exactly when a
+// heartbeat fails to send. Reading and clearing in one step -- which is what
+// Spool.TakeOverflowCount did before it had any caller at all -- would discard
+// the count in the one situation it exists to report, and the device would be
+// left with a silent gap and no record of one.
+//
+// Asserted by reading the source for the same reason as the renewal ordering
+// above: what can regress is a line moving. The behavioural half, that
+// CommitOverflow subtracts rather than zeroes, is covered in the spool package.
+func TestTheDiscardCountIsCommittedOnlyAfterASuccessfulHeartbeat(t *testing.T) {
+	source, err := os.ReadFile("agent.go")
+	if err != nil {
+		t.Fatalf("read agent.go: %v", err)
+	}
+
+	body := string(source)
+	start := strings.Index(body, "func (a *Agent) heartbeatLoop(")
+	if start < 0 {
+		t.Fatal("Agent.heartbeatLoop has been renamed; this test needs updating")
+	}
+	end := strings.Index(body[start:], "\nfunc ")
+	if end < 0 {
+		t.Fatal("could not find the end of Agent.heartbeatLoop")
+	}
+	loop := body[start : start+end]
+
+	// The heartbeat has to carry the count in the first place. Committing one
+	// that was never reported clears the spool's record of the loss and tells
+	// the server nothing -- worse than not committing at all, and a mutation
+	// deleting the report alone survived the first version of this test.
+	beat := body[strings.Index(body, "func (a *Agent) heartbeat()"):]
+	if end := strings.Index(beat, "\nfunc "); end > 0 {
+		beat = beat[:end]
+	}
+	if !strings.Contains(beat, "OverflowCount()") {
+		t.Fatal("the heartbeat does not report the spool's discard count, so the " +
+			"server never learns this device lost events")
+	}
+
+	commit := strings.Index(loop, "CommitOverflow(")
+	if commit < 0 {
+		t.Fatal("the heartbeat loop never commits the discard count, so the spool's " +
+			"counter grows without bound and the same events are reported forever")
+	}
+	// It has to sit after the error handling that `continue`s on a failed send.
+	failure := strings.Index(loop, "heartbeat failed")
+	if failure < 0 {
+		t.Fatal("the heartbeat loop no longer handles a failed send; this test needs updating")
+	}
+	if commit < failure {
+		t.Fatal("the discard count is committed before the heartbeat is known to have " +
+			"succeeded. A spool overflows precisely when the uplink is down, so this " +
+			"loses the count in the one case it exists to report.")
+	}
+}
+
+// An agent that is not verifying the control plane reports that, end to end.
+//
+// This harness runs with InsecureSkipVerify set, because it talks to an
+// httptest server with a self-signed certificate -- so the condition under test
+// is the harness's own normal state, and the assertion is simply that the fleet
+// can see it.
+//
+// It is here rather than in the handler tests because the gap was on this side:
+// the handler stored the field and the store returned it, and a mutation
+// deleting the agent's *reporting* of it broke nothing. The endpoint would have
+// gone on running unverified while the console showed a clean fleet.
+func TestAnAgentNotVerifyingTheServerReportsIt(t *testing.T) {
+	h := newHarness(t)
+	cfg := h.agentConfig()
+	if !cfg.InsecureSkipVerify {
+		t.Fatal("this harness is expected to run insecurely against its httptest " +
+			"server; the test needs rewriting if that changed")
+	}
+	h.start(t, cfg)
+
+	waitFor(t, "a heartbeat reporting the transport", 20*time.Second, func() bool {
+		devices, err := h.env.DB.ListDevices(context.Background(), h.tenant.ID)
+		return err == nil && len(devices) > 0 && devices[0].InsecureTransport
+	})
 }

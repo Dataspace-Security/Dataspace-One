@@ -11,22 +11,55 @@ import (
 // it is cheap, deterministic, and replayable against stored events — which is
 // what makes policy simulation possible.
 type Input struct {
-	At          time.Time
-	Channel     Channel
-	Label       string
-	LabelRank   int
-	Counts      map[string]int
-	Confidence  map[string]float64
-	User        string
-	Groups      []string
-	Department  string
-	DeviceID    string
-	DeviceTags  []string
-	OS          string
+	At         time.Time
+	Channel    Channel
+	Label      string
+	LabelRank  int
+	Counts     map[string]int
+	Confidence map[string]float64
+	User       string
+	// Groups and Department are the author's directory attributes. Nothing
+	// fills them: there is no directory integration, so a policy naming a group
+	// evaluates against an empty list on every endpoint in the fleet. The API
+	// refuses those selectors at publish time rather than storing a rule that
+	// can never fire -- see server/api/policies.go.
+	Groups     []string
+	Department string
+
+	DeviceID string
+	// DeviceTags has the same problem as Groups: tags never reach the endpoint.
+	DeviceTags []string
+	// OS is the endpoint's operating system, lowercase, as runtime.GOOS spells
+	// it. Filled by the decision loop, and by the simulator from the enrolled
+	// device's record so that a replay agrees with the fleet.
+	OS string
+
 	Destination Destination
 	Process     string
-	Publisher   string
-	Signed      bool
+	// Publisher is the code-signing subject of the process. Nothing fills it --
+	// reading it means Authenticode, which is not built -- and the API refuses
+	// the selector.
+	Publisher string
+	// Signed is whether the process image carries a valid signature, and nil
+	// means nobody checked.
+	//
+	// It was a plain bool, which made "nobody checked" indistinguishable from
+	// "definitely unsigned" -- and since nothing ever set it, a policy written
+	// as `application.signed: false` matched every operation on the endpoint,
+	// including those by signed, trusted software. In enforce mode that rule
+	// blocks Excel. A pointer is what makes the third state sayable; see
+	// ApplicationSel.matches for what the evaluator does with it.
+	Signed *bool
+
+	// Datasets holds exact-data-matching results, keyed by dataset name. The
+	// decision loop fills it from the indexes the bundle carries.
+	Datasets map[string]DatasetHit
+}
+
+// DatasetHit is what an exact-match scan found for one dataset.
+type DatasetHit struct {
+	Records int
+	Fields  int
 }
 
 type Destination struct {
@@ -189,7 +222,21 @@ func (d DataCondition) matches(in Input) bool {
 			return false
 		}
 	}
-	return d.Label != "" || d.Detector != ""
+	if d.Dataset != "" {
+		// Absent from the map means the bundle carries no index by that name --
+		// a policy naming a dataset that was deleted, or one that has not
+		// reached this device yet. It does not match, which is the same
+		// fail-open stance the rest of the evaluator takes.
+		hit := in.Datasets[d.Dataset]
+		min := d.MinRecords
+		if min == 0 {
+			min = 1
+		}
+		if hit.Records < min {
+			return false
+		}
+	}
+	return d.Label != "" || d.Detector != "" || d.Dataset != ""
 }
 
 func (s *Subject) empty() bool {
@@ -238,9 +285,25 @@ func (d DestinationSel) matches(in Input) bool {
 		containsFold(d.Serials, in.Destination.Serial)
 }
 
+// matches reports whether the process behind an operation is one this selector
+// names.
+//
+// The signature test refuses to decide when nobody checked. Before, Input.Signed
+// was a plain bool that nothing ever set, so every observation arrived claiming
+// to be unsigned: `signed: false` matched Excel, Outlook and Explorer alike, and
+// `signed: true` matched nothing. The first of those is the dangerous one --
+// a rule an administrator would reasonably write as "block unsigned
+// applications" was a fleet-wide block wearing a narrow name.
+//
+// Unknown now fails the test rather than passing it. That is the same direction
+// the rest of the evaluator leans (a dataset the bundle does not carry does not
+// match) and the safe one for a selector that mostly appears in blocking rules:
+// an unverifiable claim stops the rule, it does not widen it.
 func (a ApplicationSel) matches(in Input) bool {
-	if a.Signed != nil && *a.Signed != in.Signed {
-		return false
+	if a.Signed != nil {
+		if in.Signed == nil || *a.Signed != *in.Signed {
+			return false
+		}
 	}
 	if len(a.Processes) == 0 && len(a.Publishers) == 0 {
 		return a.Signed != nil

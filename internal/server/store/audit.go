@@ -212,3 +212,139 @@ func (db *DB) VerifyAuditChain(ctx context.Context, tenantID uuid.UUID) (int64, 
 
 	return checked, err
 }
+
+// AuditFilter narrows the audit log. Every field is optional.
+type AuditFilter struct {
+	// Action is an exact match on the action name: "evidence.view".
+	Action string
+	// ActorEmail is an exact match. "Everything this person did" is the
+	// question an investigation opens with, and a substring search would
+	// quietly answer a wider one.
+	ActorEmail string
+	// TargetType and TargetID narrow to one object: every entry about one
+	// device, one policy, one incident.
+	TargetType string
+	TargetID   string
+
+	Since *time.Time
+	Until *time.Time
+
+	// Before pages backwards: only entries strictly below this sequence
+	// number. A keyset cursor rather than an OFFSET, so a page stays correct
+	// while new entries keep arriving at the head.
+	//
+	// Sequence rather than a timestamp, because seq is unique per tenant and
+	// occurred_at is not: two actions in the same millisecond would make an
+	// offset-free cursor skip one or repeat it.
+	Before *int64
+
+	Limit int
+}
+
+// AuditPageSize clamps a requested page size.
+func AuditPageSize(n int) int {
+	switch {
+	case n <= 0:
+		return 100
+	case n > 500:
+		return 500
+	}
+	return n
+}
+
+// ListAuditEntries reads the tenant's audit log, newest first.
+//
+// Until this existed the log was write-only from inside the product: AppendAudit
+// put rows in, VerifyAuditChain confirmed the chain was intact, and nothing
+// could show anybody what the rows said. Twenty-seven distinct actions are
+// recorded -- who viewed match evidence and who was refused it, who retired a
+// device, who turned a policy off, who changed how long a tenant's data is kept
+// -- and reading any of them meant a DBA with a psql prompt.
+//
+// That is the gap between having an audit trail and having one an auditor can
+// use, and it is the whole point of the table. A control that can only be
+// demonstrated by someone with database credentials is not a control the people
+// who need it can exercise.
+//
+// Ordered and paged on seq rather than occurred_at. It is unique per tenant,
+// it is the chain position, and the `unique (tenant_id, seq)` constraint from
+// 0001 already provides the index -- scanned backwards. No new index: the
+// filters below narrow a tenant-scoped range scan, and an index added for a
+// query nobody has measured is the pattern this codebase has recorded twice.
+func (db *DB) ListAuditEntries(ctx context.Context, tenantID uuid.UUID, f AuditFilter) ([]AuditEntry, error) {
+	f.Limit = AuditPageSize(f.Limit)
+
+	var out []AuditEntry
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, tenant_id, seq, occurred_at, actor_id,
+			       coalesce(actor_email, ''), action,
+			       coalesce(target_type, ''), coalesce(target_id, ''),
+			       detail, prev_hash, row_hash
+			from audit_log
+			where ($1::text = '' or action = $1)
+			  and ($2::text = '' or actor_email = $2)
+			  and ($3::text = '' or target_type = $3)
+			  and ($4::text = '' or target_id = $4)
+			  and ($5::timestamptz is null or occurred_at >= $5)
+			  and ($6::timestamptz is null or occurred_at < $6)
+			  and ($7::bigint is null or seq < $7)
+			order by seq desc
+			limit $8`,
+			f.Action, f.ActorEmail, f.TargetType, f.TargetID,
+			f.Since, f.Until, f.Before, f.Limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e AuditEntry
+			var detail string
+			if err := rows.Scan(&e.ID, &e.TenantID, &e.Seq, &e.OccurredAt,
+				&e.ActorID, &e.ActorEmail, &e.Action, &e.TargetType, &e.TargetID,
+				&detail, &e.PrevHash, &e.RowHash); err != nil {
+				return err
+			}
+			// Stored as text so the exact bytes that were hashed survive; handed
+			// back as raw JSON so a client receives an object rather than a
+			// string holding one. See the column comment in 0001.
+			e.Detail = json.RawMessage(detail)
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list audit entries: %w", err)
+	}
+	return out, nil
+}
+
+// AuditActions lists the action names this tenant's log actually contains.
+//
+// So the console can offer a filter of what happened here rather than a
+// hardcoded list of what the product can write. The two drift, and the
+// direction they drift in matters: an action missing from a hardcoded list is
+// an action an auditor cannot search for and will conclude never happened.
+func (db *DB) AuditActions(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	var out []string
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx,
+			`select distinct action from audit_log order by action`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a string
+			if err := rows.Scan(&a); err != nil {
+				return err
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: audit actions: %w", err)
+	}
+	return out, nil
+}

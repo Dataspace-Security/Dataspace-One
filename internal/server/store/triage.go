@@ -1,0 +1,152 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// IncidentNote is one entry in an incident's written record.
+type IncidentNote struct {
+	ID          uuid.UUID  `json:"id"`
+	IncidentID  uuid.UUID  `json:"incident_id"`
+	AuthorID    *uuid.UUID `json:"author_id,omitempty"`
+	AuthorEmail string     `json:"author_email"`
+	Body        string     `json:"body"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// AddIncidentNote appends to an incident's record.
+//
+// Append only. The table grants insert and select and nothing else, so a note
+// cannot be edited or deleted even by the account that wrote it -- an
+// investigation note that can be rewritten after the fact is worth nothing in
+// the review it exists for.
+func (db *DB) AddIncidentNote(ctx context.Context, tenantID, incidentID, authorID uuid.UUID, authorEmail, body string) (IncidentNote, error) {
+	note := IncidentNote{
+		ID: NewID(), IncidentID: incidentID, AuthorID: &authorID,
+		AuthorEmail: authorEmail, Body: body,
+	}
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			insert into incident_notes (id, tenant_id, incident_id, author_id, author_email, body)
+			values ($1, $2, $3, $4, $5, $6)
+			returning created_at`,
+			note.ID, tenantID, incidentID, authorID, authorEmail, body,
+		).Scan(&note.CreatedAt)
+	})
+	if err != nil {
+		return IncidentNote{}, fmt.Errorf("store: add incident note: %w", err)
+	}
+	return note, nil
+}
+
+func (db *DB) ListIncidentNotes(ctx context.Context, tenantID, incidentID uuid.UUID) ([]IncidentNote, error) {
+	var out []IncidentNote
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, incident_id, author_id, author_email, body, created_at
+			from incident_notes
+			where incident_id = $1
+			order by created_at`, incidentID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var n IncidentNote
+			if err := rows.Scan(&n.ID, &n.IncidentID, &n.AuthorID,
+				&n.AuthorEmail, &n.Body, &n.CreatedAt); err != nil {
+				return err
+			}
+			out = append(out, n)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// AssignIncident gives an incident an owner, or clears it when to is nil.
+//
+// Assigning also moves a new incident to investigating. An incident with an
+// owner that still reads "new" is a queue that lies to the next analyst who
+// looks at it.
+func (db *DB) AssignIncident(ctx context.Context, tenantID, incidentID uuid.UUID, to *uuid.UUID) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update incidents
+			set assigned_to = $2::uuid,
+			    status = case
+			        when $2::uuid is not null and status = 'new' then 'investigating'
+			        else status
+			    end,
+			    updated_at = now()
+			where id = $1`, incidentID, to)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// SetIncidentStatus moves an incident between new and investigating.
+//
+// Resolution is deliberately not reachable here: closing a case requires a
+// resolution, and ResolveIncident is the only way to set one. A status field
+// that can reach 'resolved' with resolution left null would make every
+// false-positive-rate number in the compliance reporting wrong.
+func (db *DB) SetIncidentStatus(ctx context.Context, tenantID, incidentID uuid.UUID, status string) error {
+	if status != "new" && status != "investigating" {
+		return fmt.Errorf("store: %q is not a status this call may set", status)
+	}
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update incidents
+			set status = $2, resolution = null, resolved_by = null, resolved_at = null,
+			    updated_at = now()
+			where id = $1`, incidentID, status)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// --- Evidence -------------------------------------------------------------
+
+// ErrNoEvidence means the event exists and carries no evidence, which is the
+// ordinary case: capture is off unless a policy asked for it.
+var ErrNoEvidence = fmt.Errorf("store: no evidence was captured for that event")
+
+// EventEvidence returns the redacted match evidence for one event.
+//
+// Its own query rather than a column on the event list, because this is the
+// only data in the product that is gated on a grant beyond tenancy, and every
+// read of it is audited. Loading it alongside ordinary event fields would mean
+// it travelled to callers who never asked for it and were never checked.
+func (db *DB) EventEvidence(ctx context.Context, tenantID, eventID uuid.UUID) ([]byte, error) {
+	var evidence []byte
+
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx,
+			`select evidence from events where id = $1`, eventID).Scan(&evidence)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(evidence) == 0 {
+		return nil, ErrNoEvidence
+	}
+	return evidence, nil
+}

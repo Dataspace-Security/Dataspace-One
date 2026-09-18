@@ -1,0 +1,142 @@
+# Installing Dataspace DLP on a disconnected host
+
+Everything needed is in this bundle. Nothing here reaches the internet, and the
+stack is configured so that an attempt to would be an error rather than a hang.
+
+## Before you start
+
+- A Linux host with Docker and the compose plugin.
+- The licence file for **this** deployment. If it is bound to a deployment id you
+  will not have one yet — see *Binding a licence* below.
+- Somewhere to keep the key encryption key that is **not** where the database
+  backups go.
+
+## 1. Verify the bundle
+
+```bash
+shasum -a 256 -c dataspace-dlp-<version>-airgap.tar.gz.sha256
+tar -xzf dataspace-dlp-<version>-airgap.tar.gz
+cd dataspace-dlp-<version>
+shasum -a 256 -c SHA256SUMS
+```
+
+The second check covers every file inside, so a bundle that was repacked in
+transit fails here rather than at start.
+
+## 2. Load the images
+
+```bash
+docker load < images.tar.gz
+docker image inspect --format '{{.Id}}' ghcr.io/dataspace-security/dlp-server:<version>
+```
+
+Compare that digest against `IMAGES.txt` and against the one pinned in
+`compose.yml`. They are pinned rather than tagged because this host has no
+registry to resolve a tag against.
+
+## 3. Create the secrets
+
+```bash
+openssl rand -base64 32 > secrets/ca_kek
+cp /path/to/your.lic          secrets/license
+cp /path/to/agent-cert.pem    secrets/agent_cert.pem
+cp /path/to/agent-key.pem     secrets/agent_key.pem
+openssl rand -base64 24       > secrets/postgres_password
+chmod 600 secrets/*
+```
+
+> **`secrets/ca_kek` is the deployment.** Every tenant certificate authority,
+> every bundle signing key, every dataset salt and every SIEM secret is encrypted
+> with it. Lose it and none of them can be recovered — tenant CAs have to be
+> re-minted, which means **every endpoint re-enrols**. Back it up somewhere that
+> is not where the database dumps live: a dump beside the key that opens it is one
+> artefact, not two.
+
+If your organisation keeps keys in HashiCorp Vault, set `DLP_KMS_*` in
+`compose.yml` instead and do not create this file. Setting both is refused.
+
+## 4. Fill in .env
+
+```bash
+cp .env.example .env
+$EDITOR .env
+```
+
+## 5. Start
+
+```bash
+docker compose up -d
+```
+
+Migrations run first as their own container and must exit `0` before the server
+starts. Watch them:
+
+```bash
+docker compose logs migrate
+docker compose ps
+```
+
+## 6. Confirm
+
+```bash
+docker compose exec server /dlp-server -verify
+```
+
+This is the check worth running before anyone connects. `pg_restore` and
+`docker compose ps` can both tell you the rows and the containers are there;
+neither can tell you the encrypted values are **openable**. `-verify` opens every
+one of them, checks the schema is current, and re-verifies each tenant's audit
+chain.
+
+The console is on `:8080` and the agent listener on `:8443`. Metrics are on
+`127.0.0.1:9100` and are deliberately not published anywhere else — that port has
+no authentication.
+
+## Binding a licence
+
+A licence may be bound to one installation, which is what stops one agreement
+covering two. The deployment prints its id on every start:
+
+```bash
+docker compose logs server | grep '"msg":"deployment"'
+```
+
+Quote that id to your vendor contact. Until the licence arrives, `-tenancy single`
+refuses to start and says so with the id in the message.
+
+## Updating detection without updating the product
+
+New payment providers, new document terms and new token formats arrive as a
+signed content pack rather than a release:
+
+```bash
+cp pack.dscon secrets/content
+# add  -content=/run/secrets/content  to the server command, and the secret
+docker compose up -d server
+```
+
+The pack is verified by the server and again by every agent, against a key
+compiled into the agent binary. See the README's *Detector content updates*.
+
+## Upgrading
+
+1. Load the new images.
+2. Update the pinned digests in `compose.yml`.
+3. `docker compose run --rm migrate`
+4. `docker compose up -d server`
+
+Migrations are forward-only and each runs in its own transaction, so a failure
+leaves the database at a known version. **Size the window by your `events`
+table**: one migration revalidates a foreign key under `ACCESS EXCLUSIVE`, at
+roughly 200 ms per 2 million rows. Agents spool and retry, so nothing is lost
+while ingest pauses.
+
+## Running more than one
+
+The control plane is stateless and every background worker is safe on every
+replica — there is no leader election and no special node. Scale `server` and
+point them all at the same database. The README's *Running more than one* lists
+what makes each concurrent operation safe and what is tested.
+
+The exception is `-rekey`, which requires the stack stopped: a replica left
+running holds the old key and keeps sealing new rows with it.

@@ -6,7 +6,11 @@
 // simulator; see docs/POLICY_MODEL.md §3.
 package policy
 
-import "time"
+import (
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/edm"
+)
 
 // Verdict is what the agent does with an intercepted operation.
 type Verdict string
@@ -110,6 +114,19 @@ type DataCondition struct {
 	Label         string  `json:"label,omitempty"`
 	MinCount      int     `json:"min_count,omitempty"`
 	MinConfidence float64 `json:"min_confidence,omitempty"`
+
+	// Dataset names one of the tenant's indexed record sets (exact data
+	// matching). Where Detector asks "does this look like an Aadhaar number",
+	// Dataset asks "is this one of ours" -- a certainty rather than a
+	// probability, and the only way to match the fields no pattern describes:
+	// customer names, internal account numbers, policy numbers.
+	Dataset string `json:"dataset,omitempty"`
+	// MinRecords is how many of the tenant's records must appear. Default 1.
+	MinRecords int `json:"min_records,omitempty"`
+	// MinFields is how many indexed values must sit together on one line before
+	// that line counts as a record. Default 2; see edm.DefaultMinFields for why
+	// one is not enough.
+	MinFields int `json:"min_fields,omitempty"`
 }
 
 type Subject struct {
@@ -125,11 +142,40 @@ type DeviceSel struct {
 }
 
 type DestinationSel struct {
-	Kinds   []string `json:"kinds,omitempty"`   // removable, printer, domain, share
+	// Kinds is the vocabulary in DestinationKinds. The comment here used to say
+	// "removable, printer, domain, share", which named a kind that does not
+	// exist and omitted three that do.
+	Kinds   []string `json:"kinds,omitempty"`
 	Domains []string `json:"domains,omitempty"` // supports "*.example.com"
 	USBVIDs []string `json:"usb_vids,omitempty"`
 	USBPIDs []string `json:"usb_pids,omitempty"`
 	Serials []string `json:"serials,omitempty"`
+}
+
+// DestinationKinds is the closed vocabulary a destination's Kind is drawn from.
+// The risk model weights every one of them (server/risk/score.go); a kind
+// outside this set scores zero and matches no selector.
+var DestinationKinds = []string{
+	"removable", "external", "personal", "printer", "share", "internal",
+}
+
+// KindCarriesHost reports whether a destination of this kind is identified by a
+// hostname, as opposed to by a device, a queue or a path.
+//
+// "external" is a sanctioned cloud service and "personal" is somebody's own
+// mailbox or drive. The rest are not network peers: "share" is an SMB path,
+// "removable" is a stick, "printer" is a queue, "internal" is another folder.
+//
+// It exists because two readers need the same answer and were about to each
+// guess at it -- the SIEM feed, deciding whether a value belongs in CEF's dhost,
+// and the simulator, deciding whether a stored destination detail is a domain or
+// a serial. Both were, until this, working from a single untyped text column,
+// and a serial can look like a hostname.
+//
+// An unknown kind is not host-bearing. A vocabulary added later must not start
+// silently populating a network field.
+func KindCarriesHost(kind string) bool {
+	return kind == "external" || kind == "personal"
 }
 
 type ApplicationSel struct {
@@ -150,4 +196,65 @@ type Bundle struct {
 	// FailOpen controls shim behaviour when user mode does not answer in time.
 	// Default true, deliberately; see docs/adr/0004-agent-safety.md.
 	FailOpen bool `json:"fail_open"`
+
+	// Datasets are the exact-match indexes the policies reference. Carried in
+	// the bundle rather than fetched separately so that a device holding a
+	// signed bundle holds everything needed to evaluate it -- an index that
+	// arrives on its own timeline would mean a policy that silently matches
+	// nothing until it turns up.
+	//
+	// Only datasets some policy names are included; compilation prunes the
+	// rest, because the bundle is capped at 5 MB and an unused index is the
+	// most expensive thing in it.
+	Datasets []edm.Index `json:"datasets,omitempty"`
+
+	// Content is the vendor-signed detector content pack, carried verbatim as
+	// its signed token rather than as parsed data.
+	//
+	// Verbatim on purpose. The control plane has already verified it, and could
+	// simply hand over the contents -- but then the endpoint's detector set
+	// would be whatever the control plane said it was. Carrying the signature
+	// lets the agent check the vendor's key itself, so a control plane that has
+	// been taken over can withhold a content update but cannot forge one, and
+	// in particular cannot ship a pack that quietly stops a fleet looking for
+	// Aadhaar numbers.
+	//
+	// Empty means the built-in detector set, which is a complete and working
+	// detector set; content packs add to it rather than constituting it.
+	Content string `json:"content,omitempty"`
 }
+
+// Blocks reports whether a verdict stops the operation.
+//
+// Lives beside the verdict list rather than in each consumer. It was a
+// one-line predicate in the enforcement shim that read `v == Block`, which
+// quietly meant a policy set to Quarantine permitted the operation: the file
+// was not blocked, was not moved, and the console reported it as enforced. An
+// admin reading the policy editor had every reason to think otherwise.
+func (v Verdict) Blocks() bool {
+	switch v {
+	case Block, Quarantine:
+		return true
+	default:
+		return false
+	}
+}
+
+// NeedsUser reports whether a verdict cannot be resolved without asking the
+// person at the keyboard.
+//
+// Warn tells them something and proceeds. Justify will not proceed until they
+// have written down why. Both are the difference between a control people work
+// around and one they work with, and both are useless if the endpoint treats
+// them as synonyms for Log -- which is what it did until this existed.
+func (v Verdict) NeedsUser() bool {
+	switch v {
+	case Warn, Justify:
+		return true
+	default:
+		return false
+	}
+}
+
+// RequiresJustification is the subset of NeedsUser that blocks until answered.
+func (v Verdict) RequiresJustification() bool { return v == Justify }

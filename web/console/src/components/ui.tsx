@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
-import type { RiskBand } from "../lib/api";
-import { BANDS, bandLabel, bandOf, toneOf } from "../lib/format";
+import type { EventRow, RiskBand } from "../lib/api";
+import {
+  BANDS,
+  bandLabel,
+  bandOf,
+  describeDestination,
+  toneOf,
+} from "../lib/format";
 
 /** A headline number. No plot: the form heuristic says a handful of numbers is
  *  a KPI row, not a chart. */
@@ -159,4 +165,74 @@ export function EmptyState({ children }: { children: ReactNode }) {
 
 export function Loading() {
   return <div className="empty">Loading…</div>;
+}
+
+/**
+ * Where the data went, on two lines: the kind and the device model, then the
+ * hostname, serial or path beneath it.
+ *
+ * Shared rather than written twice, because the event list and the incident
+ * detail show the same events. Two views of one event disagreeing about which
+ * device it was is how an analyst stops trusting either.
+ */
+export function Destination({
+  event,
+  onSelectDevice,
+}: {
+  event: EventRow;
+  /**
+   * Narrow the list to this exact device. Optional, and supplied only by the
+   * event list: the incident view has no filter state to drive.
+   *
+   * It exists because a raw four-hex-digit box is the wrong control for this.
+   * Nobody knows vendor ids from memory — they see `0781:5583` on a row that
+   * looks wrong and want the rest of it, which is a click, not a form field.
+   */
+  onSelectDevice?: (q: { vid?: string; detail?: string }) => void;
+}) {
+  const { device, detail } = describeDestination(event);
+  if (!device && !detail) return <>—</>;
+
+  if (onSelectDevice && (event.destination_vid || event.destination_detail)) {
+    return (
+      <>
+        <button
+          type="button"
+          className="linklike"
+          title={
+            event.destination_vid
+              ? `Show everything sent to devices from vendor ${event.destination_vid}`
+              : "Show everything sent here"
+          }
+          onClick={() =>
+            onSelectDevice(
+              event.destination_vid
+                ? { vid: event.destination_vid }
+                : { detail: event.destination_detail },
+            )
+          }
+        >
+          {device}
+        </button>
+        {detail ? (
+          <div className="path" title={event.destination_detail}>
+            {detail}
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {device}
+      {detail ? (
+        // The detail comes off an endpoint: a hostname, a serial, or a path
+        // somebody chose. React escapes it; the title carries the full value.
+        <div className="path" title={event.destination_detail}>
+          {detail}
+        </div>
+      ) : null}
+    </>
+  );
 }

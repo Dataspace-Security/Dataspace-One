@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -99,7 +102,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filter := store.EventFilter{Limit: queryLimit(r)}
+	filter := store.EventFilter{Limit: store.EventPageSize(queryLimit(r))}
 	if raw := r.URL.Query().Get("device_id"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
@@ -118,13 +121,106 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		filter.IncidentID = &id
 	}
-	if raw := r.URL.Query().Get("since"); raw != "" {
-		t, err := time.Parse(time.RFC3339, raw)
+	for _, tf := range []struct {
+		name string
+		dst  **time.Time
+	}{
+		{"since", &filter.Since},
+		{"until", &filter.Until},
+		// The keyset cursor. The client echoes back the occurred_at of the last
+		// row it has, rather than an offset, so a page stays correct while new
+		// events keep arriving at the head of the list.
+		{"before", &filter.Before},
+	} {
+		raw := r.URL.Query().Get(tf.name)
+		if raw == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil {
-			writeError(w, r, http.StatusBadRequest, "since must be RFC3339")
+			writeError(w, r, http.StatusBadRequest, tf.name+" must be RFC3339")
 			return
 		}
-		filter.Since = &t
+		*tf.dst = &t
+	}
+
+	// Closed sets, checked against the ingest allowlists -- the same list that
+	// decides what may be stored, so the filter cannot offer a channel ingest
+	// rejects or miss one it accepts.
+	// Not because an unknown value is dangerous -- it is a bound parameter and
+	// would simply match nothing -- but because silently returning an empty list
+	// for a typo is how an analyst concludes there was no USB activity.
+	if raw := r.URL.Query().Get("channel"); raw != "" {
+		if !ingest.KnownChannel(raw) {
+			writeError(w, r, http.StatusBadRequest, "unknown channel "+raw)
+			return
+		}
+		filter.Channel = raw
+	}
+	if raw := r.URL.Query().Get("verdict"); raw != "" {
+		if !ingest.KnownVerdict(raw) {
+			writeError(w, r, http.StatusBadRequest, "unknown verdict "+raw)
+			return
+		}
+		filter.Verdict = raw
+	}
+
+	if raw := r.URL.Query().Get("actor"); raw != "" {
+		if len(raw) > maxFilterText {
+			writeError(w, r, http.StatusBadRequest, "actor is too long")
+			return
+		}
+		filter.Actor = raw
+	}
+	if raw := r.URL.Query().Get("path"); raw != "" {
+		// Bounded because it reaches a per-row string search. A megabyte of
+		// needle against a million rows is a way to make one request expensive
+		// for everybody on the same database.
+		if len(raw) > maxFilterText {
+			writeError(w, r, http.StatusBadRequest, "path search is too long")
+			return
+		}
+		filter.PathContains = raw
+	}
+	// Where it went. Same reasoning as channel and verdict: an unknown value is
+	// harmless as a bound parameter and would simply match nothing, and silently
+	// returning an empty list for a typo is how an analyst concludes there was
+	// no activity on a channel that was busy.
+	if raw := r.URL.Query().Get("destination_kind"); raw != "" {
+		if !knownDestinationKind(raw) {
+			writeError(w, r, http.StatusBadRequest, "unknown destination kind "+raw)
+			return
+		}
+		filter.DestinationKind = raw
+	}
+	if raw := r.URL.Query().Get("destination_vid"); raw != "" {
+		// Normalised through the same function the wire format and ingest use,
+		// so an administrator who types the vendor id the way Windows shows it
+		// -- uppercase -- finds the rows ingest stored in lowercase. Rejected
+		// rather than silently emptied, because a malformed vendor id matching
+		// nothing looks exactly like a vendor with no activity.
+		vid := protocol.NormaliseUSBID(raw)
+		if vid == "" {
+			writeError(w, r, http.StatusBadRequest,
+				"destination_vid must be four hexadecimal digits, for example 0781")
+			return
+		}
+		filter.DestinationVID = vid
+	}
+	if raw := r.URL.Query().Get("destination_detail"); raw != "" {
+		if len(raw) > maxFilterText {
+			writeError(w, r, http.StatusBadRequest, "destination_detail is too long")
+			return
+		}
+		filter.DestinationDetail = raw
+	}
+	if raw := r.URL.Query().Get("min_risk"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > 100 {
+			writeError(w, r, http.StatusBadRequest, "min_risk must be between 0 and 100")
+			return
+		}
+		filter.MinRisk = n
 	}
 
 	events, err := s.db.ListEvents(r.Context(), tenantID, filter)
@@ -132,7 +228,29 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"events": events})
+	if events == nil {
+		events = []store.Event{}
+	}
+
+	// next_before is the cursor for the following page, present only when this
+	// page was full. Absent means the client has reached the end, which is a
+	// fact the client cannot otherwise work out without asking for one more.
+	body := map[string]any{"events": events}
+	if len(events) == filter.Limit {
+		body["next_before"] = events[len(events)-1].OccurredAt.Format(time.RFC3339Nano)
+	}
+	writeJSON(w, r, http.StatusOK, body)
+}
+
+// knownDestinationKind checks against the vocabulary the policy model owns, so
+// the filter cannot offer a kind a policy cannot name or miss one it can.
+func knownDestinationKind(kind string) bool {
+	for _, known := range policy.DestinationKinds {
+		if kind == known {
+			return true
+		}
+	}
+	return false
 }
 
 func queryLimit(r *http.Request) int {
@@ -142,3 +260,8 @@ func queryLimit(r *http.Request) int {
 	}
 	return n
 }
+
+// maxFilterText bounds the free-text filters. They reach a per-row string
+// search, and a megabyte of needle against a fleet's worth of events is a way to
+// make one request expensive for every tenant sharing the database.
+const maxFilterText = 200

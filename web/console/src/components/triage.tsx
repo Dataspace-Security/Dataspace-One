@@ -1,0 +1,233 @@
+import { useState } from "react";
+import {
+  api,
+  type EvidenceItem,
+  type Incident,
+  type SessionInfo,
+} from "../lib/api";
+import { absoluteTime, relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+import { Notice } from "./ui";
+
+/**
+ * Ownership, status, and the written record for one incident.
+ *
+ * Sits above the event list rather than below it: an incident with forty events
+ * would otherwise bury every action on the page under a scroll.
+ */
+export function TriagePanel({
+  incident,
+  session,
+  canTriage,
+  onChanged,
+}: {
+  incident: Incident;
+  session: SessionInfo;
+  canTriage: boolean;
+  onChanged: () => void;
+}) {
+  const notes = useAsync(() => api.incidentNotes(incident.id), [incident.id]);
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await fn();
+      onChanged();
+      notes.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const takeIt = () =>
+    act(() => api.assignIncident(incident.id, session.user_id));
+  const release = () => act(() => api.assignIncident(incident.id, null));
+  const reopen = () =>
+    act(() => api.setIncidentStatus(incident.id, "investigating"));
+
+  const addNote = (event: React.FormEvent) => {
+    event.preventDefault();
+    const body = draft.trim();
+    if (!body) return;
+    void act(async () => {
+      await api.addIncidentNote(incident.id, body);
+      setDraft("");
+    });
+  };
+
+  const mine = incident.assigned_to === session.user_id;
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      {error ? <Notice>{error}</Notice> : null}
+
+      <div className="filters" style={{ marginBottom: 8 }}>
+        <span className="muted" style={{ fontSize: 12.5 }}>
+          {incident.assigned_email
+            ? `Assigned to ${incident.assigned_email}`
+            : "Unassigned"}
+        </span>
+
+        {canTriage && !mine ? (
+          <button
+            className="button button-small"
+            onClick={takeIt}
+            disabled={busy}
+          >
+            {incident.assigned_email ? "Take over" : "Assign to me"}
+          </button>
+        ) : null}
+        {canTriage && mine ? (
+          <button
+            className="button button-small"
+            onClick={release}
+            disabled={busy}
+          >
+            Release
+          </button>
+        ) : null}
+
+        {canTriage && incident.status === "resolved" ? (
+          <button
+            className="button button-small"
+            onClick={reopen}
+            disabled={busy}
+          >
+            Reopen
+          </button>
+        ) : null}
+      </div>
+
+      {incident.resolved_email ? (
+        <p className="tile-note" style={{ marginTop: -2 }}>
+          Closed as {incident.resolution?.replace("_", " ")} by{" "}
+          {incident.resolved_email}
+          {incident.resolved_at ? (
+            <span title={absoluteTime(incident.resolved_at)}>
+              , {relativeTime(incident.resolved_at)}
+            </span>
+          ) : null}
+          .
+        </p>
+      ) : null}
+
+      {/* The written record. Append-only in the database, so the list only ever
+          grows and nothing here offers to edit an entry. */}
+      <div style={{ marginTop: 8 }}>
+        {(notes.data ?? []).map((note) => (
+          <div key={note.id} className="note">
+            <div className="note-meta">
+              <strong>{note.author_email}</strong>
+              <span title={absoluteTime(note.created_at)}>
+                {relativeTime(note.created_at)}
+              </span>
+            </div>
+            <div className="note-body">{note.body}</div>
+          </div>
+        ))}
+        {(notes.data ?? []).length === 0 ? (
+          <p className="tile-note">No notes yet.</p>
+        ) : null}
+      </div>
+
+      {canTriage ? (
+        <form className="inline-form" onSubmit={addNote}>
+          <div className="field" style={{ margin: 0, flex: 1 }}>
+            <label htmlFor={`note-${incident.id}`}>Add a note</label>
+            <input
+              id={`note-${incident.id}`}
+              className="input"
+              type="text"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="What did you find?"
+              maxLength={8000}
+            />
+          </div>
+          <button
+            className="button button-small"
+            type="submit"
+            disabled={busy || !draft.trim()}
+          >
+            Add
+          </button>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Masked match evidence for one event.
+ *
+ * Two deliberate choices. It is never fetched until someone asks — every call
+ * is written to the tenant's audit log, and a panel that loaded on render would
+ * fill that log with entries nobody made, which is exactly how an access record
+ * stops being worth reading. And a viewer without the grant is told the grant
+ * exists rather than shown nothing, because a missing panel reads as a bug and
+ * sends them to support instead of to their administrator.
+ */
+export function EvidencePanel({
+  eventID,
+  session,
+}: {
+  eventID: string;
+  session: SessionInfo;
+}) {
+  const [items, setItems] = useState<EvidenceItem[] | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  if (!session.may_view_evidence) {
+    return (
+      <span className="muted" style={{ fontSize: 12.5 }}>
+        Evidence requires a separate grant
+      </span>
+    );
+  }
+
+  if (items) {
+    return (
+      <span className="evidence">
+        {items.map((item) => (
+          <span key={item.detector} className="badge" data-tone="neutral">
+            <span className="badge-dot" aria-hidden="true" />
+            {item.detector} {item.redacted}
+            {item.count > 1 ? ` ×${item.count}` : ""}
+          </span>
+        ))}
+      </span>
+    );
+  }
+
+  const load = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      setItems(await api.eventEvidence(eventID));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load evidence");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button className="button button-small" onClick={load} disabled={busy}>
+        {busy ? "Loading…" : "Show evidence"}
+      </button>
+      {error ? (
+        <span className="muted" style={{ fontSize: 12.5, marginLeft: 8 }}>
+          {error}
+        </span>
+      ) : null}
+    </>
+  );
+}

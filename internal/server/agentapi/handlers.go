@@ -8,7 +8,9 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 )
 
@@ -115,6 +117,11 @@ type heartbeatResponse struct {
 	// clocks still renews on schedule.
 	RenewCertificate bool      `json:"renew_certificate"`
 	CertNotAfter     time.Time `json:"cert_not_after"`
+	// EnforcementDisabled is the kill switch. When set, the agent stops
+	// applying verdicts and keeps reporting, so visibility survives whatever
+	// incident caused the switch to be thrown.
+	EnforcementDisabled bool   `json:"enforcement_disabled"`
+	EnforcementReason   string `json:"enforcement_reason,omitempty"`
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -133,17 +140,58 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	// The device id comes from the certificate, never from the body: an agent
 	// does not get to report health on another device's behalf.
-	if err := s.db.Heartbeat(r.Context(), device.TenantID, device.DeviceID, now, hb.BundleVersion); err != nil {
+	if err := s.db.Heartbeat(r.Context(), device.TenantID, device.DeviceID, now,
+		hb.BundleVersion, store.DeviceHealth{
+			Crashes:         hb.Health.Crashes,
+			VerdictTimeouts: hb.Health.VerdictTimeout,
+			ExtensionOK:     hb.Health.ExtensionOK,
+			ContentVersion:  hb.Health.ContentVersion,
+			ContentRejected: hb.Health.ContentRejected,
+			ShimHealthy:     hb.Health.ShimHealthy,
+			SpoolBytes:      hb.Health.SpoolBytes,
+			UptimeSeconds:   hb.Health.UptimeSeconds,
+			RSSBytes:        hb.Health.RSSBytes,
+			CPUPercent:      hb.Health.CPUPercent,
+			SpoolDepth:      hb.Health.SpoolDepth,
+			// Clamped: this one is added to a stored total rather than
+			// overwriting it, so a negative would let an endpoint erase its own
+			// record of having lost data.
+			EventsDropped:     max(0, hb.Health.EventsDropped),
+			InsecureTransport: hb.Health.InsecureTransport,
+		}); err != nil {
 		s.log.Error("heartbeat failed", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, heartbeatResponse{
+	// Counted after the row is written, so the series and the column cannot
+	// disagree about how much was lost. No device label -- see the metrics
+	// package -- so this answers "is the fleet losing data", and the console's
+	// device list answers "which endpoints".
+	if dropped := max(0, hb.Health.EventsDropped); dropped > 0 {
+		s.reg.Counter(metrics.EventsDropped,
+			"Events discarded by endpoints because their spool was full.",
+			nil, float64(dropped))
+	}
+
+	// The kill switch rides on the heartbeat because that is the one exchange
+	// that still happens when policy distribution is the thing that has gone
+	// wrong (ADR-0004 §4). A failure to read it is deliberately not fatal: the
+	// agent keeps its current stance rather than having enforcement flap on a
+	// database blip.
+	response := heartbeatResponse{
 		ServerTime:       now,
 		RenewCertificate: shouldRenew(device, now),
 		CertNotAfter:     device.CertNotAfter,
-	})
+	}
+	if state, err := s.db.Enforcement(r.Context(), device.TenantID); err == nil {
+		response.EnforcementDisabled = state.Disabled
+		response.EnforcementReason = state.Reason
+	} else {
+		s.log.Warn("could not read the enforcement switch", "err", err)
+	}
+
+	writeJSON(w, http.StatusOK, response)
 }
 
 // shouldRenew mirrors pki.ShouldRenew using only what the authenticated context

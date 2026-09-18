@@ -101,12 +101,34 @@ Honest accounting, because "it compiles" and "it works" are different claims.
 | Spool, policy cache, decision loop, client, run loops | **Tested.** Unit and integration tests, plus an end-to-end test in `internal/agent/agent_test.go` that enrols a real agent against a real control plane over a real TLS handshake, publishes signed policy, drops a file with a synthetic Aadhaar number into a watched directory, and asserts a scored incident arrives in PostgreSQL. |
 | Portable collectors (polling) | **Tested** — they are what the end-to-end test exercises. |
 | Windows collectors (`*_windows.go`) | **Compiled and vetted for `windows/amd64` and `windows/386` on every `make lint`. Not executed.** They have never run on Windows. |
+| Verdict channel semantics (`internal/agent/verdict`) | **Tested.** Framing, the decision budget, and every fail-open path — panic, evaluation error, overload, malformed frame, unknown version — over a loopback transport. Plus three end-to-end tests through a real control plane: a blocked copy is denied *and* reported, monitor mode never denies, and the console kill switch reaches the driver on the next heartbeat. |
+| Verdict channel transport (`listener_windows.go`) | **Compiled and vetted. Not executed.** The named pipe, its DACL, and the anti-squatting create disposition have never run. |
+| USB identity parsing (`usbid.go`) | **Tested.** A pure function over a device instance id, covered exhaustively -- including the port-derived ids that must *not* be treated as serials. |
+| USB device-stack walk (`usbid_windows.go`) | **Compiled and vetted. Not executed, and the least-verified code in the repository.** `CM_Get_Parent` and `CM_Get_Device_IDW` are declared by hand because the pinned `x/sys` does not wrap them. Failure is bounded: every path returns an empty identity, and the volume serial the collector already read is unaffected. |
+| Service definitions (`internal/agent/service/service.go`) | **Tested**, including against macOS's own parser: `plutil -lint` accepts the generated plist and round-trips paths containing `&`, `<` and spaces. That matters because launchd does not *report* a malformed plist — it ignores the file, and the service silently never registers. |
+| Service registration (`install_windows.go`, `install_darwin.go`, `install_linux.go`) | **Compiled and vetted for all three. Not executed on any.** Windows is the consequential one: it is the path the MSI's custom action takes, and an installer that reports success while registering nothing leaves a fleet nobody is protecting. macOS and Linux both need root, which a development machine should not be handing out to prove thirty lines. |
+| Certificate-verification guard (`refuseInsecureRelease`) | **Tested**, and exercised by hand both ways: a development build warns loudly every start, a build stamped with a release version refuses to run. The claim it implements had been written in a comment since `InsecureSkipVerify` was added and implemented by nothing. |
+| Windows installer (`deploy/msi/`) | **Builds, never installed.** `make msi` produces a 4.8 MB x64 package with msitools. Read that carefully: wixl implements a subset of WiX and is silent about the rest, and the first version built cleanly into a package whose custom actions pointed at an extension DLL that was not in it -- every install would have failed. `msiinfo` found it; the successful build did not. The script now asserts the package is self-contained, that the token is in `MsiHiddenProperties`, and that the template is x64. What is still unproven is everything that happens on a real machine. |
 
 The Windows collectors are the largest remaining risk in M1 and the reason the milestone
 still needs a real machine before anything ships. Specifically unproven: the
 `ReadDirectoryChangesW` overlapped loop under load and on volume removal, clipboard
 contention with a real desktop session, `EnumJobsW` buffer sizing against a real spooler,
 and service lifecycle under the SCM.
+
+The USB walk deserves the same precision. The part that reads a `USB\VID_0781&PID_5583\...`
+string apart is pure and is tested against every shape worth caring about; the part that
+obtains that string -- a volume handle, a storage IOCTL, a SetupAPI enumeration and a
+cfgmgr32 parent walk -- has never run. Hand-declared syscall bindings are the one place in
+this repository where compiling proves the least, because the compiler checks the Go and
+nothing checks that the arguments match what the DLL expects.
+
+For the verdict channel the split is worth being precise about, because "tested" would be
+a misleading word for the whole of it. Everything that decides an outcome is tested; the
+thirty lines that carry bytes are not. What is unproven there: whether the DACL admits the
+driver's kernel-mode client at all, whether a 16-byte write over a byte-mode pipe is
+delivered atomically under concurrency the way every `net.Conn` we can test is, and what
+`Listen` actually returns when the pipe name is already taken.
 
 `make vet-windows` builds and vets both Windows architectures. It runs as part of
 `make lint`, so a compile error in code nobody on the team can run locally is caught on
@@ -118,12 +140,51 @@ every change rather than at release time.
 make agent-windows
 ```
 
+One command deploys an endpoint. It enrols, remembers where it enrolled, registers the
+agent as a system service and starts it — and it is re-runnable, because an installer that
+failed halfway has to be fixable by running the same thing again:
+
+```bash
+dlp-agent.exe install -server https://dlp.example.com:8443 -token dsdlp_ent_...
+```
+
+```bash
+dlp-agent.exe uninstall
+```
+
+`uninstall` deliberately keeps the enrolled identity. That is what lets a machine come back
+as *itself* after a reinstall rather than as a new device consuming a second licence seat
+and orphaning its history; `-purge` removes it when that is genuinely what you want.
+Retiring a device is a separate, deliberate act in the console.
+
+The two halves are still available for anyone debugging:
+
 ```bash
 dlp-agent.exe enroll -server https://dlp.example.com:8443 -token dsdlp_ent_...
 ```
 
 ```bash
 dlp-agent.exe run
+```
+
+**`-insecure` is refused by release builds.** It is a development flag, and because enrolment now persists it, one hurried pilot would otherwise leave an endpoint skipping certificate verification for ever with nothing ever saying so. A development build warns on every start and reports it on every heartbeat, so the Devices page names any machine in that state.
+
+`run` takes no arguments after enrolment. The control plane's address is written into the
+agent's own config beside the identity, so the service definition does not carry a second
+copy of it — a second copy is a second thing to be wrong, and the symptom of it being wrong
+is an endpoint that starts, talks to nowhere, and looks healthy doing it.
+
+The console builds these for you. Create a token on the Enrollment page and it prints the
+command for each platform with the real token and address already in it — that page is the
+only moment the token exists, so it is the only moment a ready-to-run command can be
+assembled. Start the control plane with `-agent-url` so it knows the address to put in
+them; without it the page shows a placeholder and says why.
+
+For fleet rollout on Windows there is an MSI source in `deploy/msi/`, which takes the same
+two values as properties. It has never been built or run — see the table above.
+
+```bash
+msiexec /i DataspaceDLPAgent.msi SERVER=https://dlp.example.com:8443 TOKEN=dsdlp_ent_... /quiet
 ```
 
 State lives under `%ProgramData%\Dataspace\DLP` — not a user profile, because the agent

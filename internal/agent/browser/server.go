@@ -1,0 +1,509 @@
+package browser
+
+import (
+	"context"
+	"encoding/base64"
+	"log/slog"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/agent/collector"
+	"github.com/dataspace-security/dlp/internal/policy"
+)
+
+// Budget is how long the agent may take to answer one request.
+//
+// The user is waiting on a click while this runs, so it is short. It is also
+// the reason the extension's own timeout must be longer: whichever side gives
+// up first decides the outcome, and the agent giving up first means the answer
+// is ours -- a logged allow -- rather than the extension's guess.
+const Budget = 3 * time.Second
+
+// MaxInFlight bounds concurrent evaluations. A page that fires fifty paste
+// events must not be able to start fifty content inspections on a laptop.
+const MaxInFlight = 16
+
+// Result is what the decision loop concluded.
+type Result struct {
+	// Verdict is the policy verdict: allow, log, warn, justify, block.
+	Verdict policy.Verdict
+	// Applied is whether the endpoint should actually enforce it. Monitor mode
+	// and the kill switch both produce a block that is not applied.
+	Applied bool
+	// Suppressed distinguishes a deliberate stand-down from an agent that could
+	// not decide, so an incident timeline can tell them apart.
+	Suppressed bool
+	// Message is what the policy author wrote for the user, and NotifyUser is
+	// whether they asked for it to be shown. Warn is nothing but these two.
+	Message    string
+	NotifyUser bool
+}
+
+// Decider evaluates an observation and records the event it produced -- with
+// one exception, which is why this is a single method rather than two.
+//
+// A justify verdict with no answer yet is decided but not recorded: the outcome
+// depends on the person at the keyboard, and spooling before they answer either
+// records something that has not happened or, once they do, records the same
+// operation twice. That rule lives in the implementation, where the verdict is
+// known, rather than in a caller that would have to evaluate the content once
+// to find out and a second time to record it.
+type Decider interface {
+	Evaluate(collector.Observation) (Result, error)
+}
+
+// Options configure a Server.
+type Options struct {
+	Decider Decider
+	Log     *slog.Logger
+	Now     func() time.Time
+	// AssistantHosts overrides DefaultAssistantHosts. Empty means the default,
+	// so a deployment that never configures it still watches the well-known
+	// assistants rather than none.
+	AssistantHosts []string
+}
+
+// Server answers the browser host.
+type Server struct {
+	opt Options
+	sem chan struct{}
+
+	requests  atomic.Int64
+	denied    atomic.Int64
+	failures  atomic.Int64
+	lastHello atomic.Int64 // unix seconds; 0 means the extension has never called
+
+	mu      sync.RWMutex
+	browser string
+	version string
+
+	// pending holds operations waiting on a justification. See pending.go.
+	pendingMu sync.Mutex
+	pending   map[uint64]pendingPrompt
+}
+
+func New(opt Options) *Server {
+	if opt.Log == nil {
+		opt.Log = slog.Default()
+	}
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	return &Server{
+		opt:     opt,
+		sem:     make(chan struct{}, MaxInFlight),
+		pending: make(map[uint64]pendingPrompt, MaxPendingPrompts),
+	}
+}
+
+// Stats are the counters the heartbeat reports.
+type Stats struct {
+	Requests int64
+	Denied   int64
+	Failures int64
+	// LastHello is when the extension last announced itself. Zero means never,
+	// which is how "the extension is not installed" and "the extension was
+	// disabled an hour ago" become different facts in the console.
+	LastHello time.Time
+	Browser   string
+	Version   string
+}
+
+func (s *Server) Stats() Stats {
+	s.mu.RLock()
+	browser, version := s.browser, s.version
+	s.mu.RUnlock()
+
+	var hello time.Time
+	if unix := s.lastHello.Load(); unix != 0 {
+		hello = time.Unix(unix, 0).UTC()
+	}
+	return Stats{
+		Requests: s.requests.Load(), Denied: s.denied.Load(),
+		Failures: s.failures.Load(), LastHello: hello,
+		Browser: browser, Version: version,
+	}
+}
+
+// Serve accepts host connections until ctx ends.
+//
+// Shaped like verdict.Serve deliberately, including the deferred wg.Wait: a
+// handler that is still spooling an event when the listener closes has to
+// finish, or the record of a block goes missing at exactly the moment the
+// machine is shutting down.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.serveConn(ctx, conn)
+		}()
+	}
+}
+
+func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
+	defer conn.Close()
+
+	// A panic here must not take the agent down. This is code that parses input
+	// from a process the user controls, which makes it the most likely place
+	// for one and the least acceptable place to let it propagate.
+	defer func() {
+		if v := recover(); v != nil {
+			s.failures.Add(1)
+			s.opt.Log.Error("browser connection panicked", "panic", v)
+		}
+	}()
+
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+
+		var req Request
+		if err := ReadMessage(conn, &req); err != nil {
+			if !isBenign(err) {
+				s.failures.Add(1)
+				s.opt.Log.Debug("browser request unreadable", "err", err)
+				// Answered rather than dropped. The extension is holding a
+				// click; silence makes it wait out its own timeout, and a
+				// user's browser freezing for three seconds is how an agent
+				// gets uninstalled.
+				_ = WriteMessage(conn, Response{Allow: true, Reason: ReasonMalformed})
+			}
+			return
+		}
+
+		if err := WriteMessage(conn, s.Handle(ctx, req)); err != nil {
+			s.opt.Log.Debug("browser response unwritable", "err", err)
+			return
+		}
+	}
+}
+
+func isBenign(err error) bool {
+	return err == ErrClosed || strings.Contains(err.Error(), "use of closed network connection")
+}
+
+// Handle answers one request.
+//
+// Every path that is not a clean policy decision allows. That is the same rule
+// the enforcement shim follows and it is here for the same reason: this code
+// sits between a user and their browser, and a bug in it that denies is a bank
+// whose staff cannot attach a document to anything.
+func (s *Server) Handle(ctx context.Context, req Request) Response {
+	resp := Response{ID: req.ID, Allow: true, Reason: ReasonAllowed}
+
+	if req.Kind == KindHello {
+		s.lastHello.Store(s.opt.Now().Unix())
+		s.mu.Lock()
+		s.browser, s.version = req.Browser, req.ExtensionVersion
+		s.mu.Unlock()
+		resp.Reason = ReasonAcknowledge
+		// The authoritative assistant list rides the hello, so a newly
+		// sanctioned LLM is watched on the next browser start rather than
+		// after a store review.
+		resp.AssistantHosts = s.assistantHosts()
+		return resp
+	}
+
+	// An answer to a question this server already asked. It carries no content,
+	// only the user's decision, so it is resolved against the observation held
+	// from the first message rather than re-evaluated from scratch.
+	if req.Justification != "" || req.Declined {
+		return s.resolveJustification(ctx, req)
+	}
+
+	s.requests.Add(1)
+
+	obs, ok := s.observe(req)
+	if !ok {
+		resp.Reason = ReasonMalformed
+		return resp
+	}
+
+	// Admission control before the work, not a queue in front of it. Waiting
+	// for a slot would turn a burst into the exact browser freeze this budget
+	// exists to prevent; allowing is the honest outcome and it is counted.
+	select {
+	case s.sem <- struct{}{}:
+		defer func() { <-s.sem }()
+	default:
+		s.failures.Add(1)
+		s.opt.Log.Warn("browser channel saturated; allowing", "in_flight", MaxInFlight)
+		resp.Reason = ReasonUnavailable
+		return resp
+	}
+
+	result, err := s.decide(ctx, obs)
+	if err != nil {
+		s.failures.Add(1)
+		s.opt.Log.Warn("browser evaluation failed; allowing", "err", err)
+		resp.Reason = ReasonUnavailable
+		return resp
+	}
+
+	// A justify verdict is not finished. The decider has deliberately not
+	// recorded it; the operation is refused for now and the user is asked why
+	// they need it, and the answer comes back on this same id.
+	if !result.Suppressed && result.Verdict.RequiresJustification() {
+		if !s.hold(req.ID, obs, result) {
+			// Too many unanswered prompts. Allowing is the honest outcome: the
+			// alternative is refusing an upload over bookkeeping.
+			s.failures.Add(1)
+			s.opt.Log.Warn("too many unanswered justification prompts; allowing")
+			resp.Reason = ReasonUnavailable
+			return resp
+		}
+		resp.Allow = false
+		resp.Reason = ReasonJustify
+		resp.Message = messageOr(result.Message,
+			"Your organisation requires a business reason before this leaves the network.")
+		return resp
+	}
+
+	switch {
+	case result.Suppressed:
+		// The kill switch is thrown. Reported as suppressed rather than as an
+		// ordinary allow so the timeline shows a decision, not an absence.
+		resp.Reason = ReasonSuppressed
+	case result.Verdict.Blocks() && result.Applied:
+		s.denied.Add(1)
+		resp.Allow = false
+		resp.Reason = ReasonPolicyDeny
+		resp.Message = messageOr(result.Message,
+			"This upload contains data your organisation does not permit here.")
+	case result.Verdict == policy.Warn && result.NotifyUser:
+		// Warn is nothing but the message. Delivering it is the entire feature,
+		// and until this line existed a warn policy was a log policy with a
+		// different word in the console.
+		resp.Reason = ReasonWarn
+		resp.Message = messageOr(result.Message,
+			"This upload contains sensitive data. Your organisation permits it and has recorded it.")
+	}
+	return resp
+}
+
+// resolveJustification records the outcome of a prompt this server raised.
+//
+// The held observation is what gets recorded, not anything in this message: the
+// second message carries a decision, not content, and re-deriving the event
+// from what the caller sends now would let it describe a different upload from
+// the one that was refused.
+func (s *Server) resolveJustification(ctx context.Context, req Request) Response {
+	resp := Response{ID: req.ID, Allow: true, Reason: ReasonJustified}
+
+	held, ok := s.take(req.ID)
+	if !ok {
+		// Nothing was asked, or the prompt expired while the user thought about
+		// it. Allowing is wrong here -- an unmatched justification would be a
+		// way to talk the agent into permitting an upload it never evaluated --
+		// so this refuses without recording anything.
+		s.opt.Log.Debug("justification for an unknown request", "id", req.ID)
+		return Response{ID: req.ID, Allow: false, Reason: ReasonMalformed}
+	}
+
+	obs := held.obs
+	if req.Declined {
+		obs.Declined = true
+		resp.Allow = false
+		resp.Reason = ReasonDeclined
+		s.denied.Add(1)
+	} else {
+		obs.Justification = clip(req.Justification, MaxJustificationBytes)
+	}
+
+	// Recorded now, and exactly once, whichever way the user went. That they
+	// were asked and refused is as much a finding as the reason they gave.
+	if _, err := s.opt.Decider.Evaluate(obs); err != nil {
+		s.failures.Add(1)
+		s.opt.Log.Warn("could not record a justification", "err", err)
+	}
+	_ = ctx
+	return resp
+}
+
+func messageOr(authored, fallback string) string {
+	if strings.TrimSpace(authored) != "" {
+		return authored
+	}
+	return fallback
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
+
+// decide runs the evaluation under the budget.
+//
+// The timeout is enforced here rather than trusted to the decision loop: the
+// loop reads files and scans content, and the one guarantee this channel owes
+// the user is an answer within a few seconds whatever it finds.
+func (s *Server) decide(ctx context.Context, obs collector.Observation) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, Budget)
+	defer cancel()
+
+	type outcome struct {
+		result Result
+		err    error
+	}
+	// Buffered, so that a late evaluation does not leak its goroutine on the
+	// send when nobody is left to receive.
+	done := make(chan outcome, 1)
+	go func() {
+		r, err := s.opt.Decider.Evaluate(obs)
+		done <- outcome{r, err}
+	}()
+
+	select {
+	case o := <-done:
+		return o.result, o.err
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+}
+
+// observe turns a request into the same shape a collector produces.
+func (s *Server) observe(req Request) (collector.Observation, bool) {
+	var content []byte
+	if req.Content != "" {
+		decoded, err := base64.StdEncoding.DecodeString(req.Content)
+		if err != nil {
+			return collector.Observation{}, false
+		}
+		if len(decoded) > MaxContentBytes {
+			decoded = decoded[:MaxContentBytes]
+			req.Truncated = true
+		}
+		content = decoded
+	}
+
+	// Channel and operation both come from the kind. A prompt is its own
+	// channel rather than a browser upload with a different operation: "somebody
+	// uploaded a file to a website" and "somebody pasted the customer table into
+	// ChatGPT" are different questions for a policy author, different rows in a
+	// report, and -- since ai_prompt and browser_upload carry different risk
+	// weights -- different scores.
+	channel, op := collector.ChannelBrowserUpload, collector.OpUpload
+	switch req.Kind {
+	case KindUpload:
+	case KindPaste:
+		op = collector.OpPasteOut
+	case KindPrompt:
+		channel, op = collector.ChannelAIPrompt, collector.OpPrompt
+	default:
+		return collector.Observation{}, false
+	}
+
+	// Nothing to inspect and no name to reason about is not an observation.
+	if len(content) == 0 && req.FileName == "" {
+		return collector.Observation{}, false
+	}
+
+	// The destination is where the bytes go, falling back to the tab. An upload
+	// widget that posts to a third-party bucket is the case this ordering
+	// exists for.
+	host := hostOf(req.TargetURL)
+	if host == "" {
+		host = hostOf(req.PageURL)
+	}
+
+	size := req.FileSize
+	if size == 0 {
+		size = int64(len(content))
+	}
+
+	return collector.Observation{
+		Channel:    channel,
+		Operation:  op,
+		OccurredAt: s.opt.Now().UTC(),
+		Actor: collector.Actor{
+			// The user is filled in by the agent's default; the extension is in
+			// no position to assert one and must not be believed if it tries.
+			Process: processOf(req.Browser),
+		},
+		Object: collector.Object{
+			Path: req.FileName,
+			Size: size,
+		},
+		Destination: collector.Destination{
+			// "external", not "web". Destination.Kind is a closed vocabulary --
+			// removable, external, personal, printer, share, internal -- and it
+			// is what the risk model scores on. A value outside it is not an
+			// error anywhere; it simply matches nothing, so browser uploads
+			// silently scored zero for their destination while every other
+			// channel scored fifteen.
+			Kind:   "external",
+			Domain: host,
+			Path:   req.TargetURL,
+		},
+		Inline: content,
+	}, true
+}
+
+// hostOf extracts a hostname for policy to match on.
+//
+// Returns empty for anything that is not an absolute http(s) URL. A policy
+// matching "*.example.com" must never be satisfied by a string the extension
+// made up, and the alternative -- passing through whatever arrived -- would let
+// a crafted "javascript:..." or a relative path decide a destination.
+func hostOf(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+// processOf maps the browser's self-report onto a process name for the
+// ApplicationSel condition.
+//
+// Allowlisted rather than passed through: this string reaches policy
+// evaluation, and a caller that could put any value here could satisfy an
+// exception scoped to a trusted application.
+func processOf(browser string) string {
+	switch strings.ToLower(strings.TrimSpace(browser)) {
+	case "chrome":
+		return "chrome.exe"
+	case "edge":
+		return "msedge.exe"
+	case "firefox":
+		return "firefox.exe"
+	default:
+		return "browser"
+	}
+}
+
+func (s *Server) assistantHosts() []string {
+	if len(s.opt.AssistantHosts) > 0 {
+		return s.opt.AssistantHosts
+	}
+	return DefaultAssistantHosts
+}

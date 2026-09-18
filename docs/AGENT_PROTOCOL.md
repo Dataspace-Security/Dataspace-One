@@ -52,6 +52,41 @@ a field inside the presented certificate. Three consequences worth stating plain
   cryptographically valid until it expires, so the handshake succeeds and the request is
   refused.
 
+### Taking a device out of service
+
+Two operations, and the difference matters:
+
+| | Certificates | Can the machine id enroll again? | For |
+| --- | --- | --- | --- |
+| `POST /api/v1/devices/{id}/revoke-certificates` | revoked | yes | Suspected key compromise on a machine we still own. IT re-enrolls it. |
+| `POST /api/v1/devices/{id}/retire` | revoked | **no** | The machine is gone. |
+| `POST /api/v1/devices/{id}/reinstate` | stay revoked | yes | It came back. It enrolls afresh. |
+
+Revoking alone is not a durable cut-off, and the reason is two bullets above: enrollment
+upserts on `(tenant_id, machine_id)`, so anyone holding a live enrollment token — including
+whoever has the laptop — can walk a revoked machine straight back in with a fresh
+certificate. Retirement blocks that at the upsert, in the store rather than in the service,
+so a future caller cannot route around it. The refusal is reported to the agent as the same
+opaque rejection as every other enrollment failure: telling the caller "that machine is
+retired" confirms the machine id is known and that somebody is watching.
+
+Retiring revokes in the same transaction. A device marked retired whose certificate still
+works is up to thirty days of exactly the access the operator was trying to stop.
+
+Reinstating does not un-revoke. A credential revoked because a laptop was believed stolen
+does not become trustworthy because the laptop came back; the machine enrolls again and is
+issued a new certificate, and the old serial stays revoked in the record.
+
+All three are admin-only and audited, and retirement requires a written reason — stored on
+the device row and in the audit entry, because the case this exists for is the one where
+somebody later has to know what was believed at the time.
+
+Retired devices leave the fleet numbers: the dashboard's device counts and the staged-rollout
+ring counts both exclude them. A machine that will never check in again would otherwise drag
+"devices reporting" down for ever, and rollout promotion is gated on that ratio. They stay
+in the console's device list, last and greyed, because a retired device and a device that
+was never enrolled would otherwise look identical.
+
 The agent listener runs `ClientAuth: VerifyClientCertIfGiven` — enrolling agents have no
 certificate yet — and every route except `/enroll` refuses to run without one. The
 client-CA pool is rebuilt from the database on a two-minute timer and immediately when a
@@ -68,11 +103,110 @@ agent.
 | `POST /events` | agent → server | batched: 30 s or 100 events or 1 MB, whichever first | Event upload |
 | `POST /verdicts/{id}` | agent → server | on demand | Result of an `approve`-verdict operation |
 | `GET /commands` | agent → server | piggy-backed on heartbeat | Pending operator commands (scan now, collect diagnostics, update, uninstall) |
-| `POST /discovery/{job}` | agent → server | per job | Discovery scan results |
+| `POST /findings` | agent → server | per scan batch | Data at rest, from the discovery scan |
 
 Long-poll rather than websockets for policy: it survives every corporate proxy, needs no
 sticky sessions, and 5-minute worst-case policy latency is well inside the 15-minute
 distribution target.
+
+### The heartbeat response
+
+```json
+{
+  "server_time": "2026-09-10T09:14:02Z",
+  "renew_certificate": false,
+  "cert_not_after": "2027-03-08T11:02:41Z",
+  "enforcement_disabled": true,
+  "enforcement_reason": "agents blocking the payroll run"
+}
+```
+
+`renew_certificate` is decided by the server rather than by each agent's own clock, so a
+fleet with skewed clocks still renews on schedule.
+
+**The agent checks what comes back before it keeps it.** A renewal replaces the only
+credential it has, and renewal is itself an mTLS call -- so an agent holding a certificate
+that does not work cannot ask for one that does. Recovery is a person at the machine. The
+agent therefore parses the certificate, confirms it is for the key it just generated,
+confirms it is inside its validity window, and confirms it chains to the authority pinned at
+enrollment; only then does it build a client from it, and only then does it write anything
+to disk. A response that fails any of that leaves the working credential exactly where it
+was.
+
+A renewal may legitimately arrive under a **new** tenant certificate authority -- they carry
+an expiry like anything else. That is accepted and logged, because there is no root above a
+tenant CA and the agent cannot tell a rotation from a hostile re-pin by cryptography alone.
+The bundle signing key is a different matter and is never re-pinned by a renewal: accepting
+a new one there would make every renewal an opportunity to replace policy trust.
+
+`enforcement_disabled` is the kill switch (ADR-0004 §4). It rides on the heartbeat because
+the heartbeat is the one exchange that still works when policy distribution is the thing
+that has gone wrong. An agent that receives it stops **applying** verdicts and keeps
+evaluating and reporting them, so the incident that made someone throw the switch stays
+visible while it is being dealt with. Failure to read the switch is not fatal on either
+side: the server omits it and the agent keeps its current stance, rather than having a
+fleet's enforcement flap on a database blip.
+
+### Which bundle a device is offered
+
+`/policy` does not serve the newest bundle; it serves the newest bundle whose rollout has
+reached the calling device's ring (ADR-0004 §3). The ring comes from the device record —
+never from the request — and a device whose ring cannot be read is treated as being in the
+last ring, so a lookup failure delays a bundle rather than pushing it early.
+
+One exception, and it is deliberate: a device reporting `since=0` holds no policy at all
+and is offered the newest bundle that has reached any ring. Rings protect a fleet from a
+change, and a machine with nothing has no position to protect.
+
+## 2a. The verdict channel (kernel shim ↔ user mode)
+
+Not a control-plane protocol — this one is local, between the enforcement driver and the
+agent service on the same machine. It is documented here because it is a wire contract
+between two components that ship and update separately, which is the same problem the rest
+of this file is about.
+
+Transport is a Windows named pipe, `\\.\pipe\dataspace-dlp-verdict`, with a DACL granting
+SYSTEM and Administrators only. The pipe's first instance is created with a disposition
+that fails if the name already exists: without that, a local user who wins the race at boot
+owns the name, the driver connects to them, and they answer "allow" to everything.
+
+```text
+request   magic "DSVR" | version | id | pid | size | n | [len]string × n
+response  magic "DSVR" | version | decision | reason | id       (16 bytes, fixed)
+```
+
+Length-prefixed binary rather than JSON, because the other end is kernel-mode code: a
+parser it can implement with no allocation and no recursion is worth more than a format
+that reads nicely in a log. Strings are positional and append-only, so a driver that stops
+after `path` still works against a newer service — the fields it did not send come back
+empty, which the policy evaluator already handles.
+
+The driver is told about exactly two outcomes, `allow` and `deny`. It does not need the
+difference between warn and justify — both permit the operation and hand the user
+experience to the service — and every distinction the driver does not encode is one it
+cannot get wrong. Only `block` produces a deny; `quarantine` permits the copy and acts on
+the file afterwards.
+
+### Two deadlines, and why
+
+| | Who enforces it | What happens on expiry |
+| --- | --- | --- |
+| 5 s | the driver | permits the operation; the only trace is a counter inside the driver |
+| 2 s | the service | permits the operation, **records an event**, increments `verdict_timeouts` |
+
+The gap is the design. Letting the driver's deadline expire produces a fail-open that is
+invisible to the control plane; answering first produces one with a reason attached that
+reaches the console and halts a staged rollout. A failure that can be seen is worth more
+than three extra seconds of trying.
+
+Every other path out is also an allow: a panic in the decision loop, an evaluation error,
+more than 64 decisions already in flight, a frame that cannot be parsed, a version we do
+not understand. The agent wrongly permitting a copy loses a file; the agent wrongly denying
+one, or hanging, takes out every endpoint in the bank at the same moment.
+
+`verdict_timeouts` and `shim_healthy` on the heartbeat come from here, and both gate
+staged-rollout promotion (ADR-0004 §3). `shim_healthy` is a live connection count, not a
+latch: the case worth catching is a driver that attached at boot and died an hour ago.
 
 ## 3. Event envelope
 
@@ -122,10 +256,31 @@ agent does not log it:
 | `channel` and `verdict` come from a fixed vocabulary | Free-text values quietly break every dashboard and policy that groups by them |
 | `occurred_at` within 1 hour ahead / 30 days behind | Endpoint clocks drift; they do not drift by a year. The spool holds 7 days, so anything older is a broken clock or replayed traffic |
 | Batch of at most 200 events, 4 MB | The protocol's own 100-event, 1 MB batching with headroom |
+| `health.events_dropped` is a delta, clamped at zero | It is added to a running total. A negative would let an endpoint erase its own record of having lost events |
+| `destination.vid` / `.pid` are four lowercase hex digits | They reach a column every reader treats as an identifier. Normalised rather than rejected: a malformed vendor id is dropped and the event is kept, because it is not a reason to lose the fact that a restricted file was copied |
+
+`destination.vid` and `.pid` are the USB vendor and product. Windows writes them uppercase
+and every datasheet writes them lowercase, so `protocol.NormaliseUSBID` settles it — and
+both ends call the same function, the agent so a fleet can be grouped by vendor and the
+server because ingest is a boundary and an agent is a program on somebody's laptop. They
+are sent even when `serial` is empty, which is the common case rather than an edge one: the
+USB serial string descriptor is optional and for a device that omits one the model is the
+whole identity the event carries.
 
 **Never** in this envelope: file contents, unredacted match values, full clipboard text.
-Redacted evidence, when the tenant enables it, goes in a separate `evidence` field that is
-encrypted client-side and stripped from all logs.
+Redacted evidence, when the tenant enables it, goes in a separate `evidence` field, stripped
+from all logs.
+
+**That field is not encrypted, and earlier drafts of this document said it was.** What
+`decision.captureEvidence` produces is JSON holding the detector name, the count, and the
+mask the detector generated — `XXXXXXXX1234`, never the value. The masking is the
+protection, and it is done before the bytes leave the endpoint, which is the property that
+matters: there is no path by which a full Aadhaar number reaches the control plane.
+Client-side encryption is what `EvidenceFull` would need, and `EvidenceFull` is deliberately
+not implemented — policy validation rejects it at publish time so that nobody can configure
+something that silently behaves as redacted. The column comment in `0005_events.sql` still
+carries the old claim; it is an applied migration and its content is fixed, so the
+correction lives here.
 
 ## 4. Offline behaviour
 
@@ -155,3 +310,47 @@ health alert but **does not** disable enforcement.
   removing or retyping a field requires a `schema` bump.
 - The bundle format carries its own version. An agent that receives a bundle it cannot
   parse keeps its current bundle and reports an error — it never falls back to no policy.
+
+## 5. Findings: data at rest
+
+`POST /findings` carries what a discovery scan found. It is a separate endpoint from
+`/events` because the two things are different in kind, and conflating them costs more than
+the endpoint saves.
+
+An **event** is a fact about a moment. If the agent loses one, the copy to the USB stick
+happened and nothing recorded it — so events are spooled to an encrypted disk queue that
+survives a week offline, and appended on arrival.
+
+A **finding** is a statement about the present: "this file contains 412 Aadhaar numbers",
+true until the file changes. So findings are not spooled — a lost batch is re-derived by the
+next scan — and they are upserted on `(device, path)` rather than appended. Putting them in
+`events` would make that table grow with the size of the fleet's filesystems rather than
+with activity, and would fire incident correlation on every file sitting quietly on a disk.
+
+```json
+{
+  "generation": "20260911T041233.114820000",
+  "final": false,
+  "findings": [
+    { "path": "C:\\Users\\priya\\Documents\\customers.csv",
+      "size": 2841923,
+      "modified_at": "2026-03-14T09:12:00Z",
+      "label": "RESTRICTED",
+      "matches": [{ "detector": "aadhaar", "count": 412, "confidence": 0.95 }],
+      "datasets": [{ "dataset": "customers", "records": 380, "fields": 4 }] }
+  ]
+}
+```
+
+**Generations are how a deleted file leaves the inventory.** The agent never sends "this is
+gone" — it could not, without remembering everything it has ever found. Instead every batch
+in a scan carries the same generation, and the batch marked `final` causes the server to
+delete that device's findings from any earlier generation. Retiring per batch instead would
+delete the rows the scan has not reached yet and then put them back, so a console refreshed
+during the hours a scan takes would show a fraction of the truth.
+
+The device is taken from the client certificate and the body's `device_id` is ignored.
+Retirement deletes rows, so a forged device id would be a way to wipe another endpoint's
+inventory rather than merely to pollute it.
+
+Findings carry detector names and counts, never values — the same rule as events.

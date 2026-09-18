@@ -1,4 +1,4 @@
-.PHONY: build test test-ci test-isolation vet-windows agent-windows console console-test console-dev lint fmt clean db-up db-down
+.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -20,6 +20,12 @@ test:
 test-ci:
 	CI=1 go test -race -count=1 ./...
 
+# Detection accuracy against the labelled corpus. Run this after any change to a
+# detector, a validator, or the confidence model -- docs/DETECTION.md §3 makes it
+# a release gate, and the same numbers are asserted by the corpus test suite.
+accuracy:
+	go run ./cmd/dsctl accuracy -v
+
 # Just the tenant boundary, verbosely. Run this after any schema change.
 test-isolation:
 	go test -count=1 -v -run 'TestEvery|TestApp|TestReads|TestQuery|TestForeign|TestUnbound|TestTenant|TestInsert|TestUpdate|TestWrites|TestCross|TestAppendOnly|TestSystem|TestInTenant' ./internal/server/store/
@@ -39,6 +45,12 @@ console:
 console-test:
 	cd web/console && npm run test
 
+# The extension is a separate artefact with its own manifest and lifecycle, so
+# it has its own suite. It runs the real content script against a real DOM --
+# for three releases it was reviewed and never executed.
+extension-test:
+	cd web/extension && npm run test
+
 console-dev:
 	cd web/console && npm run dev
 
@@ -56,7 +68,32 @@ vet-windows:
 	GOOS=windows GOARCH=amd64 go vet $$(go list ./... | grep -v '/internal/agent/collectors$$')
 	GOOS=windows GOARCH=amd64 go vet -unsafeptr=false ./internal/agent/collectors/
 
-# Cross-compiled agent binaries.
+# Deterministic release build for every target, with checksums. The same script
+# CI runs -- a pipeline nobody can run on their own machine is a black box, and
+# the first time you need to reproduce a release is the day the pipeline breaks.
+# The offline install bundle for the private edition: images, manifests, schema
+# bootstrap and checksums in one tarball. Needs a running Docker daemon to save
+# the images; everything it assembles is checked by `go test ./deploy`.
+airgap-bundle:
+	scripts/airgap-bundle.sh
+
+release:
+	scripts/build-release.sh
+
+# The Windows installer. Needs WiX or msitools, which this environment does not
+# have -- the script says so and exits rather than producing a half-package. The
+# source is deploy/msi/dataspace-dlp-agent.wxs and has never been built.
+msi:
+	scripts/build-msi.sh
+
+# Builds the release twice, from two different directories, and checks the
+# binaries are byte-identical. The second directory is the part that matters:
+# CI and a laptop never share a path, and that is what -trimpath exists for.
+verify-reproducible:
+	scripts/verify-reproducible.sh
+
+# Cross-compiled agent binaries, unstamped, for a quick local check. Use
+# `make release` for anything anyone else will run.
 agent-windows:
 	GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o bin/dlp-agent-amd64.exe ./cmd/dlp-agent
 	GOOS=windows GOARCH=386 go build -ldflags "-s -w" -o bin/dlp-agent-386.exe ./cmd/dlp-agent

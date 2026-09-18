@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Dataspace DLP",
+  "version": "1.0.0",
+  "description": "Checks files and text leaving this browser against your organisation's data-protection policy.",
+  "minimum_chrome_version": "116",
+
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": false
+    }
+  ],
+
+  "permissions": ["nativeMessaging", "storage", "alarms", "tabs"],
+
+  "host_permissions": [],
+
+  "icons": {
+    "128": "icon128.png"
+  }
+}

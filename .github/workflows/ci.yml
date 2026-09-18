@@ -1,0 +1,154 @@
+# Every gate this repository already has, run on every change.
+#
+# The gates existed before this workflow did; what was missing was anything that
+# ran them without someone remembering to. Each job below maps to a make target
+# that works identically on a laptop, so a red build can be reproduced locally
+# rather than debugged by pushing commits at a runner.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Called by the release workflow, so a tag re-runs every gate on the exact
+  # commit being shipped rather than trusting the branch build.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Tenant isolation, the detection corpus, the rollout gates -- everything.
+  # CI=1 is load-bearing: it turns the database-backed suites' "skip when Docker
+  # is missing" into a failure. An unverified tenant boundary must not pass as a
+  # green build, which is the whole reason that switch exists.
+  test:
+    name: Go tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # No version here. go.mod pins the toolchain, and naming a second
+          # version in a second place is how the two drift apart.
+          go-version-file: go.mod
+          check-latest: false
+
+      - name: Formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt would change these files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      # testcontainers starts a real PostgreSQL. ubuntu-latest has a Docker
+      # daemon at the default socket, so the Makefile's context lookup resolves
+      # without any extra setup.
+      - name: Test
+        run: make test-ci
+
+  # The agent ships to Windows and nobody on this team runs Windows daily. A
+  # compile error in code that only builds under GOOS=windows is otherwise found
+  # at release time.
+  windows:
+    name: Windows cross-build and vet
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - run: make vet-windows
+
+  # Detection accuracy against the labelled corpus. The numbers are asserted by
+  # the test suite above; this job prints the table into the build log so a
+  # change in precision is visible in the diff rather than only in a failure.
+  accuracy:
+    name: Detection accuracy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Measure
+        run: |
+          make accuracy | tee "$GITHUB_STEP_SUMMARY"
+
+  console:
+    name: Console
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # One place, like go.mod for the toolchain. A version named in the
+          # workflow and again on a laptop is a version that will drift.
+          node-version-file: web/console/.nvmrc
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: npm ci
+        working-directory: web/console
+      - run: npx prettier --check src/
+        working-directory: web/console
+      - run: npm run typecheck
+        working-directory: web/console
+      - run: npm run test
+        working-directory: web/console
+      - run: npm run build
+        working-directory: web/console
+
+  # The extension is its own artefact -- own manifest, own review queue, own
+  # release cadence -- so it gets its own job rather than riding along with the
+  # console. It runs the real content script against a real DOM: for three
+  # releases the interception logic was reviewed and never once executed.
+  extension:
+    name: Extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/extension/.nvmrc
+          cache: npm
+          cache-dependency-path: web/extension/package-lock.json
+      - run: npm ci
+        working-directory: web/extension
+      - run: npx prettier --check *.js test/
+        working-directory: web/extension
+      - run: npm run test
+        working-directory: web/extension
+
+  # A release we cannot reproduce is a release nobody can verify, and that is
+  # only discoverable by trying. Checked on every change rather than at tag time,
+  # because the commit that breaks it and the tag that reveals it are usually
+  # weeks apart.
+  reproducible:
+    name: Reproducible build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - run: scripts/verify-reproducible.sh

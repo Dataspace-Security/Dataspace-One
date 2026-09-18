@@ -132,6 +132,15 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  /* Stays put while the page scrolls. Without this the grid row stretches to
+     the content and the navigation — and the sign-out button — scroll off the
+     top of any page longer than the viewport. `align-self: start` is what makes
+     sticky work at all here: a stretched grid item has nowhere to stick. */
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
 }
 
 .brand {
@@ -392,6 +401,12 @@ tbody tr:last-child td {
 tbody tr:hover {
   background: var(--wash);
 }
+/* A retired device is still listed — hiding it makes "cut off" and "never
+   enrolled" look the same — but it is not part of the fleet any more, so it
+   recedes rather than competing with the machines that are. */
+tbody tr[data-retired="true"] {
+  opacity: 0.55;
+}
 .num {
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -405,6 +420,25 @@ tbody tr:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   display: block;
+}
+/* A button that reads as text: used where a value in a table is also a way to
+   narrow the table to it. Kept as a <button> rather than styled as an anchor
+   because it navigates nowhere — it changes a filter — and a link that is not a
+   link is the wrong thing for a keyboard or a screen reader. */
+.linklike {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  border-bottom: 1px dotted var(--text-muted);
+}
+.linklike:hover,
+.linklike:focus-visible {
+  color: var(--accent);
+  border-bottom-color: currentColor;
 }
 .muted {
   color: var(--text-muted);
@@ -514,6 +548,15 @@ tbody tr:hover {
   word-break: break-all;
   margin: 8px 0;
   user-select: all;
+}
+
+/* A command, not a bare secret. Breaks at spaces rather than mid-token, so
+   "/quiet" does not end up split across two lines and copied wrong. The token
+   inside one is long enough to need break-word as a fallback. */
+.secret.command {
+  word-break: normal;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
 }
 
 .empty {
@@ -671,4 +714,226 @@ tbody tr:hover {
 .simulation {
   border-top: 1px solid var(--border);
   margin-top: 20px;
+}
+
+/* --- Staged rollout ------------------------------------------------------ */
+
+/* The kill-switch card when the switch is thrown. A left rule rather than a
+   coloured panel: the state is written in the heading, and the rule is the
+   thing that catches an eye scanning the page, not the thing that carries the
+   meaning. */
+.card-alarm {
+  border-left: 3px solid var(--status-critical);
+}
+
+/* A reason field and its button on one line. Wraps rather than squeezing the
+   input, because an unreadable reason box is how you get a reason nobody
+   bothered to write. */
+.inline-form {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.ring-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ring-table th,
+.ring-table td {
+  padding: 8px 10px 8px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--gridline);
+  font-size: 13px;
+}
+.ring-table th {
+  font-size: 11.5px;
+  font-weight: 550;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.ring-table tr:last-child td {
+  border-bottom: none;
+}
+
+/* Share of the fleet: a thin bar anchored to a recessive track, rounded at the
+   data end only. One measure, one hue -- this is magnitude, so it takes the
+   sequential ramp's mid step rather than a status colour. */
+.ring-track {
+  display: inline-block;
+  width: 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--wash);
+  vertical-align: middle;
+  overflow: hidden;
+}
+.ring-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--band-high);
+}
+
+/* Destructive actions read as destructive without relying on colour: the label
+   says what happens. The tint is the secondary cue. */
+.button-danger {
+  border-color: var(--status-critical);
+  color: var(--status-critical);
+}
+.button-danger:hover:not(:disabled) {
+  background: var(--status-critical);
+  border-color: var(--status-critical);
+  color: var(--surface-1);
+}
+
+/* --- Incident triage ----------------------------------------------------- */
+
+/* One entry in an incident's written record. Append-only in the database, so
+   nothing here offers to edit one. */
+.note {
+  border-left: 2px solid var(--gridline);
+  padding: 2px 0 2px 10px;
+  margin-bottom: 8px;
+}
+.note-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+.note-body {
+  font-size: 13px;
+  color: var(--text-primary);
+  /* Notes are written by people and quote paths off an endpoint. Wrap rather
+     than overflow, and preserve the line breaks the author typed. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Masked match values. Monospace so the mask and the trailing digits line up
+   between rows -- the four digits are there to be compared against a record the
+   analyst already holds. */
+.evidence {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/* --- Event filters -------------------------------------------------------- */
+
+/* Filters sit in one row above the table rather than in a drawer: an analyst
+   narrowing a list needs to see what is currently applied without opening
+   anything, and a hidden filter is how somebody concludes nothing happened. */
+.filter-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 10px;
+}
+.filter-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.filter-row .tile-note {
+  margin: 0;
+}
+
+/* A button that reads as a link, for an action inline in a sentence. Still a
+   button: it does something rather than going somewhere, and a screen reader
+   should say so. */
+.link-button {
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* The removable-media estate on the Events page.
+ *
+ * A disclosure panel rather than a card: it is context for the event list, not
+ * the reason anybody opened the page, and a block that pushes the events below
+ * the fold on every visit is one people learn to scroll past. */
+.estate {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  margin-bottom: 14px;
+}
+
+.estate-toggle {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-secondary);
+  background: none;
+  border: 0;
+  padding: 10px 14px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.estate-toggle:hover {
+  color: var(--text-primary);
+}
+
+/* Sized to its content, not to the page. The event table below is wide enough
+ * to scroll the page horizontally, and a width:100% summary inherited that --
+ * spreading five short numbers across a viewport and a half, so no value sat
+ * anywhere near its own heading. */
+.estate-table {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.estate-table th,
+.estate-table td {
+  padding: 7px 14px;
+  border-top: 1px solid var(--gridline);
+  text-align: left;
+}
+
+.estate-table th {
+  font-weight: 550;
+  color: var(--text-muted);
+}
+
+.estate-table th.num,
+.estate-table td.num {
+  text-align: right;
+}
+
+/* The row for sticks that reported no vendor at all. Muted rather than alarmed:
+ * it is a finding to look into, not an incident, and colouring it like one
+ * teaches people to ignore the colour. */
+.estate-anon td {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.row-active {
+  background: var(--wash);
+}
+
+.estate-table th:first-child,
+.estate-table td:first-child {
+  min-width: 110px;
+}
+
+.estate-table th.num,
+.estate-table td.num {
+  min-width: 80px;
 }

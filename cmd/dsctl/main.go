@@ -11,8 +11,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dlp/internal/detection/corpus"
+)
+
+// Stamped at link time by scripts/build-release.sh, so an operator can tell
+// which build they are holding and check it against the published checksums.
+var (
+	version = "0.0.0-dev"
+	commit  = "unknown"
 )
 
 func main() {
@@ -24,6 +33,23 @@ func main() {
 	switch os.Args[1] {
 	case "scan":
 		if err := runScan(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			os.Exit(1)
+		}
+	case "accuracy":
+		if err := runAccuracy(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			os.Exit(1)
+		}
+	case "version":
+		fmt.Printf("dsctl %s\ncommit  %s\nbuilt with %s\n", version, commit, runtime.Version())
+	case "content":
+		if err := runContent(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			os.Exit(1)
+		}
+	case "license":
+		if err := runLicense(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "dsctl:", err)
 			os.Exit(1)
 		}
@@ -45,7 +71,11 @@ func usage() {
 
 Usage:
   dsctl scan [-min-confidence f] [-json] <file>...
+  dsctl accuracy [-min-confidence f] [-v]
+  dsctl license keygen | issue | show
+  dsctl content sign | show
   dsctl detectors
+  dsctl version
 `)
 }
 
@@ -53,6 +83,7 @@ func runScan(args []string) error {
 	fs := flag.NewFlagSet("scan", flag.ExitOnError)
 	minConf := fs.Float64("min-confidence", 0.4, "drop matches below this confidence")
 	asJSON := fs.Bool("json", false, "emit JSON")
+	packPath := fs.String("content", "", "apply a signed detector content pack")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -60,7 +91,10 @@ func runScan(args []string) error {
 		return fmt.Errorf("scan: no files given")
 	}
 
-	reg := detection.Default()
+	reg, err := registryFor(*packPath)
+	if err != nil {
+		return err
+	}
 	opt := detection.DefaultOptions()
 	opt.MinConfidence = *minConf
 
@@ -100,6 +134,48 @@ func runScan(args []string) error {
 				fmt.Printf("  %-16s %4d  confidence %.2f\n", id, n, res.Confidence[id])
 			}
 		}
+	}
+	return nil
+}
+
+// runAccuracy measures the engine against the labelled corpus.
+//
+// docs/DETECTION.md §3 asks for this before every release. It is a command as
+// well as a test because the loop the detection work runs in is "change a
+// detector, see what moved", and a number you have to run `go test -v` to read
+// is a number nobody reads.
+func runAccuracy(args []string) error {
+	fs := flag.NewFlagSet("accuracy", flag.ExitOnError)
+	minConf := fs.Float64("min-confidence", 0.4, "drop matches below this confidence")
+	verbose := fs.Bool("v", false, "list every document that differs from ground truth")
+	packPath := fs.String("content", "", "measure with a signed detector content pack applied")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	opt := detection.DefaultOptions()
+	opt.MinConfidence = *minConf
+
+	reg, err := registryFor(*packPath)
+	if err != nil {
+		return err
+	}
+	report := corpus.Build().Score(reg, opt)
+	fmt.Print(report.String())
+
+	failures := report.Failures()
+	if len(failures) == 0 {
+		return nil
+	}
+
+	fmt.Printf("\n%d document(s) differ from ground truth", len(failures))
+	if !*verbose {
+		fmt.Println("; re-run with -v to list them")
+		return nil
+	}
+	fmt.Println(":")
+	for _, f := range failures {
+		fmt.Printf("  %s\n", f)
 	}
 	return nil
 }

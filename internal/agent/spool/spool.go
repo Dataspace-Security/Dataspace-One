@@ -436,18 +436,42 @@ func (s *Spool) Stats() (count int, bytes int64) {
 	return len(candidates), s.bytes
 }
 
-// TakeOverflowCount returns and clears the number of events discarded.
+// OverflowCount is how many events this spool has discarded since the last
+// acknowledged report.
 //
-// Reported once when connectivity returns, so the server learns that this
-// device lost telemetry rather than silently having a gap. A gap nobody knows
-// about is the worst outcome.
-func (s *Spool) TakeOverflowCount() int {
+// Reported on the heartbeat, so the server learns that this device lost
+// telemetry rather than silently having a gap. A gap nobody knows about is the
+// worst outcome -- which is what this was for two releases: the counter was
+// maintained, a TakeOverflowCount existed to read it, and nothing outside the
+// tests ever called it. The endpoint counted exactly what it threw away and
+// told no one.
+//
+// Split from the clear on purpose. The obvious shape -- read and reset in one
+// call -- loses the count whenever the report that carries it fails to send,
+// which is precisely when a spool is overflowing: the uplink is down. Peek here,
+// send, and commit only what was acknowledged.
+func (s *Spool) OverflowCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.overflow
+}
+
+// CommitOverflow subtracts a reported count once it has been acknowledged.
+//
+// Subtracts rather than zeroes, because events can be discarded while the
+// report that carried the earlier figure was in flight, and zeroing would drop
+// them from the tally with no trace. Clamped at zero so a double-commit cannot
+// drive the counter negative and make a later report look like a credit.
+func (s *Spool) CommitOverflow(reported int) {
+	if reported <= 0 {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	n := s.overflow
-	s.overflow = 0
-	return n
+	if s.overflow -= reported; s.overflow < 0 {
+		s.overflow = 0
+	}
 }
 
 func (s *Spool) Close() error {

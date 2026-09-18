@@ -12,9 +12,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/agent/collector"
@@ -58,6 +62,8 @@ type Options struct {
 	// the certificate. It is not what the server trusts.
 	DeviceID string
 	Now      func() time.Time
+	// Log receives the content-pack decisions. Optional; slog.Default otherwise.
+	Log *slog.Logger
 }
 
 // BundleSource supplies the current policy without the loop holding a lock.
@@ -72,6 +78,12 @@ type Loop struct {
 	bundles  BundleSource
 	cache    *verdictCache
 	skipDirs []string
+	// suppressed is the kill switch. Read on every decision, so it takes
+	// effect on the next file rather than the next restart.
+	suppressed atomic.Bool
+	// content caches the detector set built from the bundle's content pack, so
+	// that a regex is compiled when content changes rather than per file.
+	content contentHolder
 }
 
 func New(bundles BundleSource, opt Options) *Loop {
@@ -106,6 +118,18 @@ type Result struct {
 	Applied bool
 	// Inspected is false when cheap filters skipped content inspection.
 	Inspected bool
+
+	// Message is what the policy author wrote for the user, and NotifyUser is
+	// whether they asked for it to be shown.
+	//
+	// These were authored in the console, validated by the API, compiled into
+	// the bundle, signed, distributed, and read by the evaluator -- and then
+	// stopped here, because this struct had nowhere to put them. A warn policy
+	// therefore behaved exactly like a log policy: the operation proceeded and
+	// the user was told nothing, which is the whole of what "warn" is supposed
+	// to be.
+	Message    string
+	NotifyUser bool
 }
 
 // Evaluate runs the full pipeline for one observation.
@@ -115,7 +139,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// 1. Cheap filters, before anything is read from disk.
 	if l.shouldSkip(obs) {
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			policy.Decision{Verdict: policy.Allow}, "", false), nil
+			policy.Decision{Verdict: policy.Allow}, "", false, nil), nil
 	}
 
 	// 2. Content, either inline or from the file.
@@ -126,30 +150,59 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 		// restricted-looking path went to a USB stick is worth something even
 		// when the bytes could not be read.
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}), "", false), nil
+			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil), "", false, nil), nil
 	}
 
 	// 3. Detection and classification.
 	opts := detection.DefaultOptions()
 	opts.MaxBytes = int(l.opt.MaxInspectBytes)
-	found := l.detect.Scan(content, opts)
+	// The detector set comes from the bundle, not from the process: a content
+	// pack reaches an endpoint the same way a policy does, so a fleet picks up
+	// new detection on the next bundle rather than on the next upgrade.
+	found := l.detectorsFor(bundleOr(bundle)).Scan(content, opts)
 	found.Truncated = found.Truncated || truncated
 
-	// 4. Policy, with a cache keyed on what actually determines the verdict.
-	key := cacheKey{hash: hash, channel: obs.Channel, destination: obs.Destination.Kind}
-	if hash != "" && bundle != nil {
-		key.bundleVersion = bundle.Version
-		if cached, ok := l.cache.get(key); ok {
-			return l.result(obs, found, cached, hash, true), nil
+	// 4. Exact data matching, if the bundle carries any indexes.
+	//
+	// After detection and before policy, because it answers a different
+	// question about the same bytes: not "is this shaped like an identifier"
+	// but "is this one of ours". Skipped entirely when no dataset is indexed,
+	// so a tenant that does not use the feature pays nothing for it.
+	datasets := l.matchDatasets(bundle, content)
+	if len(datasets) > 0 {
+		// A file containing the tenant's own customer records is restricted by
+		// definition, whatever the pattern detectors made of it -- and the
+		// fields that make it restricted are frequently ones no detector
+		// describes. Raising the label here rather than in the detection engine
+		// keeps that package free of any knowledge of tenant data.
+		if found.Label.Rank < detection.Restricted.Rank {
+			found.Label = detection.Restricted
 		}
 	}
 
-	verdict := l.evaluate(bundle, obs, found)
+	// 5. Policy, with a cache keyed on what actually determines the verdict:
+	// the content hash, the bundle, and a fingerprint of everything else the
+	// evaluator is about to look at. The fingerprint is taken from the very
+	// Input that is evaluated, so the key cannot drift out of step with the
+	// matchers the way a hand-picked field list did.
+	in := l.input(obs, found, datasets)
+	key := cacheKey{hash: hash, context: in.CacheFingerprint()}
+	if hash != "" && bundle != nil {
+		key.bundleVersion = bundle.Version
+		if cached, ok := l.cache.get(key); ok {
+			return l.result(obs, found, cached, hash, true, datasets), nil
+		}
+	}
+
+	verdict := policy.Decision{Verdict: policy.Log}
+	if bundle != nil {
+		verdict = policy.Evaluate(bundle, in)
+	}
 	if hash != "" && bundle != nil {
 		l.cache.put(key, verdict)
 	}
 
-	return l.result(obs, found, verdict, hash, true), nil
+	return l.result(obs, found, verdict, hash, true, datasets), nil
 }
 
 // shouldSkip applies the filters that cost nothing.
@@ -215,17 +268,29 @@ func (l *Loop) read(obs collector.Observation) (content, hash string, truncated 
 // With no bundle the agent allows and logs. A device that has never received
 // policy must not invent one, and it must not block: an agent that fails closed
 // on first boot bricks the machine it was installed to protect.
-func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found detection.Result) policy.Decision {
+func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found detection.Result,
+	datasets map[string]policy.DatasetHit) policy.Decision {
 	if bundle == nil {
 		return policy.Decision{Verdict: policy.Log}
 	}
+	return policy.Evaluate(bundle, l.input(obs, found, datasets))
+}
+
+// input assembles what the evaluator sees.
+//
+// Separated from evaluate so that the verdict cache can key on this exact value
+// rather than on a hand-picked subset of it. A key assembled independently is a
+// second, silent definition of "what determines a verdict", and it was wrong:
+// see policy.Input.CacheFingerprint.
+func (l *Loop) input(obs collector.Observation, found detection.Result,
+	datasets map[string]policy.DatasetHit) policy.Input {
 
 	user := obs.Actor.User
 	if user == "" {
 		user = l.opt.DefaultUser
 	}
 
-	return policy.Evaluate(bundle, policy.Input{
+	return policy.Input{
 		At:         l.opt.Now(),
 		Channel:    policy.Channel(obs.Channel),
 		Label:      found.Label.Name,
@@ -234,21 +299,37 @@ func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found 
 		Confidence: found.Confidence,
 		User:       user,
 		DeviceID:   l.opt.DeviceID,
-		Process:    obs.Actor.Process,
+		// The endpoint is the one place that knows this for certain. Without it
+		// `device.os` compared against an empty string, so "apply this rule only
+		// on Windows" -- the ordinary way to scope a rule in a mixed fleet --
+		// matched nothing at all.
+		OS:      runtime.GOOS,
+		Process: obs.Actor.Process,
 		Destination: policy.Destination{
 			Kind:   obs.Destination.Kind,
 			Domain: obs.Destination.Domain,
 			Serial: obs.Destination.Serial,
+			// Without these two, a policy naming approved USB vendors or products
+			// evaluates against empty strings and never matches -- which is what
+			// it did, silently, from the day the selector was added.
+			USBVID: obs.Destination.USBVID,
+			USBPID: obs.Destination.USBPID,
 		},
-	})
+		Datasets: datasets,
+	}
 }
 
 // result assembles the event that goes to the spool.
 //
-// Note what does not go in: no file content, no unredacted match values. Match
-// offsets stay on this machine. See docs/ARCHITECTURE.md §5.
+// Note what does not go in: no file content, no unredacted match values, no
+// match offsets -- those stay on this machine. See docs/ARCHITECTURE.md §5.
+//
+// Evidence, when a policy asked for it, is masked values only and is subject to
+// the same rule: captureEvidence reads detection.Match.Redacted and never the
+// matched text.
 func (l *Loop) result(obs collector.Observation, found detection.Result,
-	verdict policy.Decision, hash string, inspected bool) Result {
+	verdict policy.Decision, hash string, inspected bool,
+	datasets map[string]policy.DatasetHit) Result {
 
 	matches := make([]protocol.MatchSummary, 0, len(found.Counts))
 	for detector, count := range found.Counts {
@@ -259,7 +340,23 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		})
 	}
 
-	applied := l.opt.Enforce && verdict.Verdict != policy.Allow && verdict.Verdict != policy.Log
+	applied := l.opt.Enforce && !l.suppressed.Load() &&
+		verdict.Verdict != policy.Allow && verdict.Verdict != policy.Log
+
+	// Enforced means the operation was actually stopped, and the two
+	// user-facing verdicts do not stop things the way a block does. Warn never
+	// does: it says something and the file goes anyway. Justify stops only when
+	// the person at the keyboard declined to give a reason -- if they gave one,
+	// the control ran, the data moved, and reporting that as enforced would tell
+	// a reviewer the opposite of what happened.
+	switch verdict.Verdict {
+	case policy.Warn:
+		applied = false
+	case policy.Justify:
+		applied = applied && obs.Declined
+	}
+
+	evidence := captureEvidence(verdict.Evidence, found)
 
 	confidence := 0.0
 	for _, c := range found.Confidence {
@@ -269,9 +366,11 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	}
 
 	return Result{
-		Verdict:   verdict.Verdict,
-		Applied:   applied,
-		Inspected: inspected,
+		Verdict:    verdict.Verdict,
+		Applied:    applied,
+		Inspected:  inspected,
+		Message:    verdict.Message,
+		NotifyUser: verdict.NotifyUser,
 		Event: protocol.Event{
 			Schema:     protocol.Schema,
 			EventID:    newEventID(),
@@ -290,7 +389,14 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				SHA256: hash,
 			},
 			Destination: protocol.Destination{
-				Kind:   obs.Destination.Kind,
+				Kind: obs.Destination.Kind,
+				// Reported as well as matched on. The endpoint uses the vendor
+				// and product to decide; the console and the SIEM need them to
+				// say *which* device, and an investigator asking "was it the
+				// issued IronKey or something somebody brought in" cannot
+				// answer that from a drive letter.
+				VID:    obs.Destination.USBVID,
+				PID:    obs.Destination.USBPID,
 				Serial: obs.Destination.Serial,
 				Volume: obs.Destination.Volume,
 				Domain: obs.Destination.Domain,
@@ -305,12 +411,15 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Action:        string(verdict.Verdict),
 				PolicyID:      verdict.PolicyID,
 				PolicyVersion: verdict.PolicyVersion,
+				Justification: obs.Justification,
+				Declined:      obs.Declined,
 				Enforced:      applied,
 			},
 			Agent: protocol.AgentInfo{
 				Version: l.opt.AgentVersion,
 				Mode:    modeOf(l.opt.Enforce),
 			},
+			Evidence: evidence,
 		},
 	}
 }
@@ -337,4 +446,40 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// SetSuppressed turns verdict application on or off without restarting.
+//
+// The verdict is still computed and still recorded; only Applied changes. That
+// is the same separation monitor mode relies on, which is why the kill switch
+// needed no new path through the decision loop.
+func (l *Loop) SetSuppressed(suppressed bool) { l.suppressed.Store(suppressed) }
+
+// datasetHits renders exact-match results for the wire.
+//
+// Sorted by name so that the same file produces the same event bytes every
+// time: a map's iteration order would make two identical observations differ,
+// which breaks deduplication at the server and makes any byte-level comparison
+// in a test flake.
+//
+// Counts only. What matched is the tenant's own customer data and it stays on
+// this machine, exactly as the evidence rules require.
+func datasetHits(datasets map[string]policy.DatasetHit) []protocol.DatasetHit {
+	if len(datasets) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(datasets))
+	for name := range datasets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	out := make([]protocol.DatasetHit, 0, len(names))
+	for _, name := range names {
+		hit := datasets[name]
+		out = append(out, protocol.DatasetHit{
+			Dataset: name, Records: hit.Records, Fields: hit.Fields,
+		})
+	}
+	return out
 }

@@ -36,7 +36,12 @@ type Volume struct {
 	Letter string // "E:"
 	Root   string // "E:\"
 	Kind   string // removable | share | internal
+	// Serial is the hardware serial from the USB descriptor when the device
+	// reports one, and the volume serial otherwise. The two are not equivalent:
+	// see volumeIdentity.
 	Serial string
+	USBVID string
+	USBPID string
 	Label  string
 }
 
@@ -78,13 +83,33 @@ func enumerateVolumes() ([]Volume, error) {
 
 		v := Volume{Letter: letter, Root: root, Kind: kind}
 		v.Serial, v.Label = volumeIdentity(root)
+
+		// The device behind the volume, which is what a policy allow-list is
+		// actually written against. Only meaningful for removable media, and
+		// best effort: a device that reports no identity is still watched.
+		if kind == "removable" {
+			if id := usbIdentity(letter); id.VID != "" {
+				v.USBVID, v.USBPID = id.VID, id.PID
+				if id.Serial != "" {
+					// Prefer the hardware serial. It survives a reformat and
+					// the volume serial does not.
+					v.Serial = id.Serial
+				}
+			}
+		}
 		out = append(out, v)
 	}
 	return out, nil
 }
 
-// volumeIdentity reads the serial number and label, which are what let an
-// admin write a policy about one specific approved USB stick.
+// volumeIdentity reads the filesystem serial number and label.
+//
+// This used to claim it was "what let an admin write a policy about one specific
+// approved USB stick". It is weaker than that and the difference matters: the
+// volume serial is assigned at format time, so anybody who can right-click a
+// stick can change it, and an allow-list built on it alone is one reformat from
+// being defeated. The hardware serial in the USB descriptor is the durable one;
+// enumerateVolumes prefers it and falls back to this.
 func volumeIdentity(root string) (serial, label string) {
 	rootPtr, err := windows.UTF16PtrFromString(root)
 	if err != nil {
@@ -161,6 +186,8 @@ func (c *RemovableCollector) Run(ctx context.Context, out chan<- collector.Obser
 					Kind:   "removable",
 					Volume: v.Letter,
 					Serial: v.Serial,
+					USBVID: v.USBVID,
+					USBPID: v.USBPID,
 					Path:   v.Root,
 				}
 

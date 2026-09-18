@@ -1,0 +1,421 @@
+package store_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+)
+
+// Retention deletes data that has outlived the tenant's policy. These tests are
+// about the two things that make that safe rather than reckless: that it deletes
+// what it should and nothing else, and that the floors stopping a catastrophic
+// setting are enforced by the database rather than by the handler above it.
+
+func ageEvent(t *testing.T, tenant store.Tenant, device store.Device, id string, age time.Duration, evidence []byte) {
+	t.Helper()
+	ageEventInto(t, tenant, device, id, age, evidence, false)
+}
+
+// ageEventInto ingests one event at a chosen age. correlate asks for the
+// incident, which most of these tests do not want -- an incident per event would
+// make the event assertions depend on correlation behaviour that is tested
+// elsewhere.
+func ageEventInto(t *testing.T, tenant store.Tenant, device store.Device, id string, age time.Duration, evidence []byte, correlate bool) {
+	t.Helper()
+	_, err := testDB.IngestEvent(context.Background(), tenant.ID, store.IncomingEvent{
+		EventID:        id,
+		DeviceID:       device.ID,
+		OccurredAt:     time.Now().Add(-age),
+		Channel:        "usb",
+		Operation:      "write",
+		ActorUser:      "samiran@bank.example",
+		ObjectPath:     `E:\` + id + ".csv",
+		Label:          "restricted",
+		Matches:        json.RawMessage(`{"aadhaar":{"count":3}}`),
+		Verdict:        "block",
+		Evidence:       evidence,
+		CreateIncident: correlate,
+	}, nil)
+	if err != nil {
+		t.Fatalf("ingest %s: %v", id, err)
+	}
+}
+
+func eventIDs(t *testing.T, tenant store.Tenant) map[string]bool {
+	t.Helper()
+	rows, err := testDB.ListEvents(context.Background(), tenant.ID, store.EventFilter{Limit: 500})
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	out := map[string]bool{}
+	for _, e := range rows {
+		out[e.EventID] = true
+	}
+	return out
+}
+
+func TestPurgeDeletesOnlyEventsPastTheCutoff(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RET-1")
+
+	ageEvent(t, tenant, device, "ancient", 500*24*time.Hour, nil)
+	ageEvent(t, tenant, device, "old", 401*24*time.Hour, nil)
+	// One hour on the young side of the line. The boundary is where an
+	// off-by-one in the predicate would take a month of somebody's history.
+	ageEvent(t, tenant, device, "justyoung", 399*24*time.Hour-time.Hour, nil)
+	ageEvent(t, tenant, device, "recent", time.Hour, nil)
+
+	cutoff := time.Now().Add(-400 * 24 * time.Hour)
+	n, err := testDB.PurgeEventsBefore(ctx, tenant.ID, cutoff, 1000)
+	if err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("deleted %d events, want 2", n)
+	}
+
+	left := eventIDs(t, tenant)
+	for _, id := range []string{"justyoung", "recent"} {
+		if !left[id] {
+			t.Errorf("%s was deleted and should not have been", id)
+		}
+	}
+	for _, id := range []string{"ancient", "old"} {
+		if left[id] {
+			t.Errorf("%s survived the purge", id)
+		}
+	}
+}
+
+func TestPurgeLeavesOtherTenantsAlone(t *testing.T) {
+	ctx := context.Background()
+	alpha := newTenant(t, "alpha")
+	beta := newTenant(t, "beta")
+	alphaDev := enrollTestDevice(t, alpha, "RET-A")
+	betaDev := enrollTestDevice(t, beta, "RET-B")
+
+	ageEvent(t, alpha, alphaDev, "alpha-old", 500*24*time.Hour, nil)
+	ageEvent(t, beta, betaDev, "beta-old", 500*24*time.Hour, nil)
+
+	// The purge runs through the system role with RLS bypassed, which is what
+	// makes a missing tenant predicate a fleet-wide deletion rather than a
+	// query that returns nothing. That is the whole risk of this function.
+	if _, err := testDB.PurgeEventsBefore(ctx, alpha.ID, time.Now().Add(-400*24*time.Hour), 1000); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+
+	if eventIDs(t, alpha)["alpha-old"] {
+		t.Error("alpha's old event survived its own purge")
+	}
+	if !eventIDs(t, beta)["beta-old"] {
+		t.Fatal("beta's event was deleted by alpha's retention sweep")
+	}
+}
+
+func TestPurgeHonoursTheBatchLimit(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RET-2")
+
+	for i := range 5 {
+		ageEvent(t, tenant, device, "batch-"+string(rune('a'+i)), time.Duration(500+i)*24*time.Hour, nil)
+	}
+
+	cutoff := time.Now().Add(-400 * 24 * time.Hour)
+	n, err := testDB.PurgeEventsBefore(ctx, tenant.ID, cutoff, 2)
+	if err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("first batch deleted %d, want 2", n)
+	}
+	if got := len(eventIDs(t, tenant)); got != 3 {
+		t.Fatalf("%d events left after one batch, want 3", got)
+	}
+}
+
+func TestPurgeTakesTheOldestFirst(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RET-3")
+
+	// Ingested newest-first so that insertion order cannot be what makes the
+	// assertion pass. A batch that took an arbitrary subset would leave the
+	// oldest rows on disk indefinitely while appearing to make progress.
+	ageEvent(t, tenant, device, "newer", 410*24*time.Hour, nil)
+	ageEvent(t, tenant, device, "older", 900*24*time.Hour, nil)
+
+	if _, err := testDB.PurgeEventsBefore(ctx, tenant.ID, time.Now().Add(-400*24*time.Hour), 1); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+
+	left := eventIDs(t, tenant)
+	if left["older"] {
+		t.Error("the oldest event was not the one deleted")
+	}
+	if !left["newer"] {
+		t.Error("the newer event was deleted before the older one")
+	}
+}
+
+func TestExpiringEvidenceKeepsTheEvent(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RET-4")
+
+	ageEvent(t, tenant, device, "stale-evidence", 120*24*time.Hour, []byte("sealed-match-bytes"))
+	ageEvent(t, tenant, device, "fresh-evidence", 10*24*time.Hour, []byte("sealed-match-bytes"))
+
+	n, err := testDB.ExpireEvidenceBefore(ctx, tenant.ID, time.Now().Add(-90*24*time.Hour), 1000)
+	if err != nil {
+		t.Fatalf("expire evidence: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("expired %d, want 1", n)
+	}
+
+	// The row survives. That is the entire reason evidence has its own shorter
+	// window rather than being deleted with the event: the record that a match
+	// happened is what the reports and the risk history are built from, and only
+	// the sensitive bytes need to go early.
+	left := eventIDs(t, tenant)
+	if !left["stale-evidence"] {
+		t.Fatal("expiring evidence deleted the event row")
+	}
+
+	if hasEvidence(t, tenant, "stale-evidence") {
+		t.Error("evidence past its window is still stored")
+	}
+	if !hasEvidence(t, tenant, "fresh-evidence") {
+		t.Error("evidence inside its window was destroyed")
+	}
+}
+
+func hasEvidence(t *testing.T, tenant store.Tenant, eventID string) bool {
+	t.Helper()
+	conn := adminConn(t)
+	var present bool
+	err := conn.QueryRow(context.Background(),
+		`select evidence is not null from events where tenant_id = $1 and event_id = $2`,
+		tenant.ID, eventID).Scan(&present)
+	if err != nil {
+		t.Fatalf("read evidence flag for %s: %v", eventID, err)
+	}
+	return present
+}
+
+func TestPurgingAnIncidentTakesItsNotes(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RET-5")
+
+	// Ingest produces the incident; correlation gives it a last_seen from the
+	// event, which is what the purge matches on.
+	ageEventInto(t, tenant, device, "incident-source", 500*24*time.Hour, nil, true)
+
+	incidents, err := testDB.ListIncidents(ctx, tenant.ID, "", 10)
+	if err != nil {
+		t.Fatalf("list incidents: %v", err)
+	}
+	if len(incidents) != 1 {
+		t.Fatalf("got %d incidents, want 1", len(incidents))
+	}
+
+	user := newUser(t, tenant, "analyst@bank.example")
+	if _, err := testDB.AddIncidentNote(ctx, tenant.ID, incidents[0].ID, user, "analyst@bank.example",
+		"Confirmed with the branch; genuine transfer."); err != nil {
+		t.Fatalf("add note: %v", err)
+	}
+
+	n, err := testDB.PurgeIncidentsBefore(ctx, tenant.ID, time.Now().Add(-7*365*24*time.Hour), 100)
+	if err != nil {
+		t.Fatalf("purge incidents: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("a 500-day-old incident was deleted against a 7-year window (deleted %d)", n)
+	}
+
+	// Now with a window it actually exceeds.
+	n, err = testDB.PurgeIncidentsBefore(ctx, tenant.ID, time.Now().Add(-400*24*time.Hour), 100)
+	if err != nil {
+		t.Fatalf("purge incidents: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("deleted %d incidents, want 1", n)
+	}
+
+	// The notes go with it, by cascade. incident_notes is append-only by grant
+	// -- no handler can delete one -- and this is the single path that removes
+	// any, so it is asserted rather than assumed. The grant exists to stop a
+	// note being rewritten, not to make an expired investigation immortal.
+	if got := countNotes(t, tenant); got != 0 {
+		t.Errorf("%d notes survived their incident", got)
+	}
+}
+
+func countNotes(t *testing.T, tenant store.Tenant) int {
+	t.Helper()
+	conn := adminConn(t)
+	var n int
+	if err := conn.QueryRow(context.Background(),
+		`select count(*) from incident_notes where tenant_id = $1`, tenant.ID).Scan(&n); err != nil {
+		t.Fatalf("count notes: %v", err)
+	}
+	return n
+}
+
+func newUser(t *testing.T, tenant store.Tenant, email string) uuid.UUID {
+	t.Helper()
+	conn := adminConn(t)
+	id := store.NewID()
+	if _, err := conn.Exec(context.Background(),
+		`insert into users (id, tenant_id, email, role) values ($1, $2, $3, 'analyst')`,
+		id, tenant.ID, email); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	return id
+}
+
+func TestRetentionSettingsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+
+	if _, err := testDB.RetentionSettingsFor(ctx, tenant.ID); !errors.Is(err, store.ErrNoRetentionSettings) {
+		t.Fatalf("a tenant with no row gave %v, want ErrNoRetentionSettings", err)
+	}
+
+	user := newUser(t, tenant, "admin@bank.example")
+	saved, err := testDB.PutRetentionSettings(ctx, store.RetentionSettings{
+		TenantID: tenant.ID, EventDays: 90, EvidenceDays: 30, IncidentDays: 365,
+		UpdatedBy: &user,
+	})
+	if err != nil {
+		t.Fatalf("put: %v", err)
+	}
+	if saved.EventDays != 90 || saved.EvidenceDays != 30 || saved.IncidentDays != 365 {
+		t.Fatalf("saved %+v", saved)
+	}
+
+	read, err := testDB.RetentionSettingsFor(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if read.EventDays != 90 || read.UpdatedBy == nil || *read.UpdatedBy != user {
+		t.Fatalf("read back %+v", read)
+	}
+
+	// Upsert, not a second row.
+	if _, err := testDB.PutRetentionSettings(ctx, store.RetentionSettings{
+		TenantID: tenant.ID, EventDays: 120, EvidenceDays: 30, IncidentDays: 365,
+	}); err != nil {
+		t.Fatalf("second put: %v", err)
+	}
+	read, err = testDB.RetentionSettingsFor(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if read.EventDays != 120 {
+		t.Fatalf("upsert did not replace: %+v", read)
+	}
+	// updated_by is part of the upsert, so a change made by nobody must not keep
+	// the last person's name against it.
+	if read.UpdatedBy != nil {
+		t.Errorf("updated_by survived an update that did not set it: %v", *read.UpdatedBy)
+	}
+}
+
+// The floors are check constraints, not handler validation, because the handler
+// is not the only thing that writes here: a migration, a support script, or an
+// operator with psql all hit the constraint. Each case below is a value the API
+// would reject, submitted straight to the database.
+func TestTheDatabaseRefusesRetentionBelowTheFloor(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+
+	for _, tc := range []struct {
+		name                      string
+		event, evidence, incident int
+	}{
+		{"event retention below 30 days", 29, 10, 365},
+		{"event retention beyond ten years", 3651, 90, 365},
+		{"evidence retention of zero days", 400, 0, 365},
+		{"incident retention below 30 days", 400, 90, 29},
+		{"evidence outliving the event it sits on", 90, 120, 365},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := testDB.PutRetentionSettings(ctx, store.RetentionSettings{
+				TenantID: tenant.ID, EventDays: tc.event,
+				EvidenceDays: tc.evidence, IncidentDays: tc.incident,
+			})
+			if err == nil {
+				t.Fatal("the database accepted it")
+			}
+		})
+	}
+}
+
+func TestRetentionSettingsCannotBeDeleted(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	if _, err := testDB.PutRetentionSettings(ctx, store.RetentionSettings{
+		TenantID: tenant.ID, EventDays: 60, EvidenceDays: 30, IncidentDays: 365,
+	}); err != nil {
+		t.Fatalf("put: %v", err)
+	}
+
+	// Deleting the row is not "reset to defaults"; it silently lengthens
+	// retention back to whatever the shipped default is, past a ceiling the
+	// tenant chose, with nothing in the audit log that reads like a change.
+	// Revoked from both application roles, so this is the app role trying.
+	for _, role := range []string{"dlp_app", "dlp_system"} {
+		conn := adminConn(t)
+		if _, err := conn.Exec(ctx, `set role `+role); err != nil {
+			t.Fatalf("set role %s: %v", role, err)
+		}
+		_, err := conn.Exec(ctx, `delete from retention_settings where tenant_id = $1`, tenant.ID)
+		if err == nil {
+			t.Errorf("%s was allowed to delete retention settings", role)
+		}
+		if _, err := conn.Exec(ctx, `reset role`); err != nil {
+			t.Fatalf("reset role: %v", err)
+		}
+	}
+}
+
+func TestOldestAgesReportWhatIsHeld(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RET-6")
+
+	for _, probe := range []func() (time.Duration, error){
+		func() (time.Duration, error) { return testDB.OldestEvidenceAge(ctx, tenant.ID) },
+		func() (time.Duration, error) { return testDB.OldestIncidentAge(ctx, tenant.ID) },
+	} {
+		age, err := probe()
+		if err != nil {
+			t.Fatalf("probe on an empty tenant: %v", err)
+		}
+		if age != 0 {
+			t.Fatalf("an empty tenant reported %v, want 0", age)
+		}
+	}
+
+	ageEvent(t, tenant, device, "with-evidence", 200*24*time.Hour, []byte("sealed"))
+	ageEvent(t, tenant, device, "without-evidence", 300*24*time.Hour, nil)
+
+	// 300 days old but carries no evidence, so the evidence age is the 200-day
+	// row. Conflating the two would report evidence we do not hold.
+	age, err := testDB.OldestEvidenceAge(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("oldest evidence: %v", err)
+	}
+	if days := int(age.Hours() / 24); days != 200 {
+		t.Errorf("oldest evidence is %d days, want 200", days)
+	}
+}

@@ -1,0 +1,230 @@
+package siem
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+)
+
+// Tuning for the forwarder loop.
+const (
+	// Interval is how often every destination is checked. A SOC wants events in
+	// something close to real time; a minute of latency would be noticed.
+	Interval = 10 * time.Second
+
+	// Lag is how far behind "now" the cursor is allowed to read.
+	//
+	// This is the correctness knob, not a performance one. Events are ordered by
+	// received_at, which is the ingest transaction's start time -- so a
+	// transaction that started at T and commits at T+2s becomes visible *behind*
+	// a cursor that has already passed T. Reading only up to now()-Lag leaves
+	// room for those commits to land first.
+	//
+	// Thirty seconds is far beyond a batch insert's duration. The cost of the
+	// margin is thirty seconds of delivery latency; the cost of not having it is
+	// events that are silently never forwarded, which is the one failure a SIEM
+	// feed must not have.
+	Lag = 30 * time.Second
+
+	// BatchSize bounds one delivery. Large enough to drain a burst in a few
+	// passes, small enough that a failed send retries cheaply.
+	BatchSize = 250
+
+	// MaxBatchesPerPass stops one busy tenant from starving the others: after
+	// this many full batches the forwarder moves on and comes back next tick.
+	MaxBatchesPerPass = 8
+
+	// DrainDeadline bounds one destination's whole pass, and LeaseTTL is how
+	// long the claim on it survives without renewal.
+	//
+	// The relationship between them is the point, not the numbers. A pass that
+	// could outlive its own lease would let a second forwarder claim a
+	// destination the first is still draining -- both reading the same cursor,
+	// which is the exact double-delivery the lease exists to prevent. Bounding
+	// the drain makes that impossible rather than unlikely: the pass is over
+	// well before the lease can expire.
+	DrainDeadline = 90 * time.Second
+	LeaseTTL      = 5 * time.Minute
+)
+
+// Forwarder delivers events to every enabled destination.
+//
+// One pass, sequentially, over all destinations. Not a goroutine per
+// destination: the work is IO-bound on someone else's collector, the volume is
+// a few hundred events a second across a deployment, and a sequential loop that
+// is obviously correct beats a concurrent one that occasionally double-sends.
+type Forwarder struct {
+	db     *store.DB
+	host   string
+	holder string
+	reach  Reach
+	sealer pki.Sealer
+
+	// newSink is swappable so tests can deliver without a network.
+	newSink func(Destination) (Sink, error)
+}
+
+// NewForwarder builds the worker. host is what appears in the CEF header and
+// syslog hostname -- the control plane's identity, since that is what the SOC
+// needs in order to know which deployment a message came from.
+func NewForwarder(db *store.DB, host string, reach Reach, sealer pki.Sealer) *Forwarder {
+	if host == "" {
+		host = "dlp"
+	}
+	// The lease holder is per-process, not per-host: two replicas on one machine
+	// must not be able to take each other's lease by having the same name.
+	holder := fmt.Sprintf("%s/%d/%s", host, os.Getpid(), uuid.NewString()[:8])
+	return &Forwarder{
+		db: db, host: host, holder: holder,
+		reach: reach, sealer: sealer, newSink: NewSink,
+	}
+}
+
+func (f *Forwarder) Run(ctx context.Context, log *slog.Logger) {
+	if log == nil {
+		log = slog.Default()
+	}
+	ticker := time.NewTicker(Interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if err := f.Pass(ctx, log); err != nil && ctx.Err() == nil {
+			log.Warn("siem forwarder pass failed", "err", err)
+		}
+	}
+}
+
+// Pass runs one round over every enabled destination.
+func (f *Forwarder) Pass(ctx context.Context, log *slog.Logger) error {
+	if log == nil {
+		log = slog.Default()
+	}
+	dests, err := f.db.EnabledSIEMDestinations(ctx)
+	if err != nil {
+		return fmt.Errorf("siem: list destinations: %w", err)
+	}
+	for _, d := range dests {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := f.drain(ctx, d); err != nil {
+			// Recorded on the destination so the console can show the tenant
+			// why their feed is quiet. A SIEM feed failing invisibly is how a
+			// SOC ends up believing it has coverage it does not have.
+			if rerr := f.db.RecordSIEMFailure(ctx, d.TenantID, d.ID, err.Error()); rerr != nil {
+				log.Warn("could not record siem failure", "destination", d.Name, "err", rerr)
+			}
+			log.Warn("siem delivery failed",
+				"tenant", d.TenantID, "destination", d.Name, "kind", d.Kind, "err", err)
+		}
+	}
+	return nil
+}
+
+// drain sends everything currently due for one destination.
+func (f *Forwarder) drain(ctx context.Context, d store.SIEMDestination) error {
+	dest, err := f.destination(ctx, d)
+	if err != nil {
+		return err
+	}
+
+	// Claim it. Another replica holding the lease is the normal case in a
+	// multi-replica deployment and is not a failure -- the events are being
+	// delivered, just not by us.
+	held, cursorAt, cursorID, err := f.db.LeaseSIEMDestination(ctx, d.TenantID, d.ID, f.holder, LeaseTTL)
+	if err != nil {
+		return fmt.Errorf("siem: lease: %w", err)
+	}
+	if !held {
+		return nil
+	}
+	defer func() {
+		// Detached from ctx: on shutdown the lease should still be released, and
+		// a cancelled context would skip exactly that.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = f.db.ReleaseSIEMDestination(rctx, d.TenantID, d.ID, f.holder)
+	}()
+	d.CursorAt, d.CursorID = cursorAt, cursorID
+
+	ctx, cancel := context.WithTimeout(ctx, DrainDeadline)
+	defer cancel()
+
+	sink, err := f.newSink(dest)
+	if err != nil {
+		return err
+	}
+	defer sink.Close()
+
+	for i := 0; i < MaxBatchesPerPass; i++ {
+		events, err := f.db.EventsAfter(ctx, d.TenantID, d.CursorAt, d.CursorID, Lag, BatchSize)
+		if err != nil {
+			return fmt.Errorf("siem: read events: %w", err)
+		}
+		if len(events) == 0 {
+			return nil
+		}
+
+		// Filtered after reading, not in SQL. The cursor must advance past
+		// events the destination did not want, or a destination with a high
+		// MinRisk would re-read the same low-risk events on every pass forever.
+		wanted := dest.Filter(events)
+		if len(wanted) > 0 {
+			if err := sink.Send(ctx, f.host, wanted); err != nil {
+				return err
+			}
+		}
+
+		last := events[len(events)-1]
+		if err := f.db.AdvanceSIEMCursor(ctx, d.TenantID, d.ID,
+			last.ReceivedAt, last.ID, len(wanted)); err != nil {
+			// The send succeeded and the cursor did not move, so the next pass
+			// re-sends this batch. At-least-once, in the direction that keeps
+			// events rather than loses them.
+			return fmt.Errorf("siem: advance cursor: %w", err)
+		}
+
+		d.CursorAt, d.CursorID = last.ReceivedAt, ptr(last.ID)
+
+		if len(events) < BatchSize {
+			return nil
+		}
+	}
+	return nil
+}
+
+// destination converts a stored row into the sink's view of it, unsealing the
+// webhook secret at the last possible moment.
+func (f *Forwarder) destination(ctx context.Context, d store.SIEMDestination) (Destination, error) {
+	dest := Destination{
+		Name:    d.Name,
+		Kind:    d.Kind,
+		URL:     d.URL,
+		MinRisk: d.MinRisk,
+		Reach:   f.reach,
+	}
+	if len(d.SecretSealed) > 0 {
+		if f.sealer == nil {
+			return Destination{}, fmt.Errorf("siem: no sealer configured")
+		}
+		secret, err := f.sealer.Open(ctx, d.SecretSealed)
+		if err != nil {
+			return Destination{}, fmt.Errorf("siem: unseal webhook secret: %w", err)
+		}
+		dest.Secret = secret
+	}
+	return dest, nil
+}
+
+func ptr(id uuid.UUID) *uuid.UUID { return &id }

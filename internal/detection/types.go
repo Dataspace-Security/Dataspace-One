@@ -32,6 +32,14 @@ type Match struct {
 	Length     int     `json:"length"`
 	Confidence float64 `json:"confidence"`
 	Redacted   string  `json:"redacted,omitempty"`
+
+	// Scratch fields the engine uses between scoring and overlap resolution.
+	// Unexported so they cannot leak into an event: what the engine thought
+	// while deciding is not evidence, and the wire format is a compatibility
+	// surface we should not widen for bookkeeping.
+	hasContext       bool
+	hasCorroboration bool
+	strength         float64
 }
 
 // Result is the outcome of scanning one piece of content.
@@ -85,7 +93,7 @@ func NewRegistry(detectors ...Detector) (*Registry, error) {
 
 // Default returns the built-in detector set.
 func Default() *Registry {
-	r, err := NewRegistry(builtins()...)
+	r, err := NewRegistry(builtinsWith(defaultTables())...)
 	if err != nil {
 		// Built-ins are compile-time constants; a duplicate is a programming error.
 		panic(err)

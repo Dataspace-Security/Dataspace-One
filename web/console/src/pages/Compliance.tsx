@@ -1,0 +1,596 @@
+import { useEffect, useState } from "react";
+import {
+  api,
+  type ComplianceControl,
+  type ComplianceGap,
+  type ComplianceSnapshotRow,
+  type ComplianceSummary,
+  type ControlStatus,
+  type RetentionResponse,
+  type SessionInfo,
+} from "../lib/api";
+import { relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+import {
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+  StatTile,
+} from "../components/ui";
+
+/**
+ * The Compliance Center.
+ *
+ * The design constraint that shapes every decision on this page: it will be
+ * shown to an auditor. So it never states more than it can evidence. A control
+ * the product cannot see reads "not verifiable here" and says why, rather than
+ * leaving a blank that a reader fills in generously.
+ *
+ * There is no percentage anywhere. A single number invites a slide, and the
+ * only honest headline is a fraction with its denominator in view.
+ */
+export function Compliance({
+  session,
+  onUnauthenticated,
+}: {
+  session: SessionInfo;
+  onUnauthenticated: () => void;
+}) {
+  const status = useAsync(() => api.compliance(), [], { onUnauthenticated });
+  const gaps = useAsync(() => api.complianceGaps(), [], { onUnauthenticated });
+  const history = useAsync(() => api.complianceHistory(), [], {
+    onUnauthenticated,
+  });
+  const retention = useAsync(() => api.retention(), [], { onUnauthenticated });
+  const [open, setOpen] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+
+  const record = async () => {
+    setRecording(true);
+    setNote(undefined);
+    try {
+      const result = await api.takeComplianceSnapshot();
+      setNote(result.note);
+      history.reload();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not record today");
+    } finally {
+      setRecording(false);
+    }
+  };
+
+  if (status.loading && !status.data) return <Loading />;
+  if (status.error) return <Notice>{status.error}</Notice>;
+
+  const frameworks = status.data?.frameworks ?? [];
+  const totals = status.data?.totals;
+
+  return (
+    <>
+      <PageHead
+        title="Compliance"
+        subtitle="Every status here is a query against this deployment's own data, run just now — not a setting anyone ticked."
+        actions={
+          <>
+            <a
+              className="button button-small"
+              href="/api/v1/compliance/export.csv"
+            >
+              Export CSV
+            </a>{" "}
+            <button
+              className="button button-small"
+              onClick={record}
+              disabled={recording}
+            >
+              {recording ? "Recording…" : "Record today"}
+            </button>{" "}
+            <button
+              className="button button-small"
+              onClick={() => {
+                status.reload();
+                gaps.reload();
+                history.reload();
+              }}
+            >
+              Re-evaluate
+            </button>
+          </>
+        }
+      />
+
+      {note ? <Notice tone="success">{note}</Notice> : null}
+
+      {totals ? <Totals totals={totals} /> : null}
+
+      <History rows={history.data ?? []} />
+
+      <Retention
+        data={retention.data}
+        canEdit={session.role === "admin"}
+        onSaved={() => {
+          retention.reload();
+          // The retention probe reads these windows, so the control status is
+          // stale the moment they change.
+          status.reload();
+          gaps.reload();
+        }}
+      />
+
+      <Remediation gaps={gaps.data ?? []} loading={gaps.loading} />
+
+      {frameworks.map((fw) => (
+        <div className="card" key={fw.id} style={{ marginBottom: 20 }}>
+          <h2 className="card-title">{fw.name}</h2>
+          <p className="tile-note" style={{ marginTop: -6 }}>
+            {fw.authority} · {fw.summary.satisfied} of {fw.summary.total}{" "}
+            controls evidenced
+            {fw.summary.manual > 0
+              ? ` · ${fw.summary.manual} not verifiable here`
+              : ""}
+            {fw.summary.gaps > 0 ? ` · ${fw.summary.gaps} gaps` : ""}
+          </p>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Control</th>
+                <th>Status</th>
+                <th>Evidence</th>
+              </tr>
+            </thead>
+            <tbody>
+              {fw.controls.map((c) => {
+                const key = `${fw.id}:${c.ref}`;
+                return (
+                  <tr key={key}>
+                    <td className="path">{c.ref}</td>
+                    <td>
+                      {c.title}
+                      <div className="tile-note" style={{ margin: 0 }}>
+                        {c.requirement}
+                      </div>
+                    </td>
+                    <td>
+                      <StatusBadge status={c.status} />
+                    </td>
+                    <td>
+                      <Evidence
+                        control={c}
+                        expanded={open === key}
+                        onToggle={() => setOpen(open === key ? null : key)}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The headline, as a fraction rather than a score.
+ *
+ * "Evidenced" and "not verifiable here" are kept apart on purpose. Adding them
+ * together would produce a bigger, friendlier number that means nothing: the
+ * second group is precisely the set of controls this product has no opinion on.
+ */
+function Totals({ totals }: { totals: ComplianceSummary }) {
+  return (
+    <div className="tile-row">
+      <StatTile
+        label="Evidenced"
+        value={`${totals.satisfied} / ${totals.total}`}
+        note="checked against live data"
+      />
+      <StatTile
+        label="Gaps"
+        value={totals.gaps}
+        note={
+          totals.gaps === 0 ? "nothing failing" : "listed below, worst first"
+        }
+        attention={totals.gaps > 0}
+      />
+      <StatTile
+        label="Not verifiable here"
+        value={totals.manual}
+        note="needs evidence from outside this product"
+      />
+      <StatTile
+        label="Could not check"
+        value={totals.unknown}
+        note={
+          totals.unknown === 0 ? "every check ran" : "a probe failed to run"
+        }
+        attention={totals.unknown > 0}
+      />
+    </div>
+  );
+}
+
+/**
+ * How long this product keeps the tenant's data, and the controls for changing
+ * it.
+ *
+ * On the compliance page rather than a settings page, because "what does your
+ * vendor hold and for how long" is a question an auditor asks in the same
+ * sitting as the rest of this. It is also the one page where a reader is
+ * primed to notice what is missing, which is why the classes the sweep does
+ * *not* touch are listed beside the ones it does rather than left to a doc.
+ */
+function Retention({
+  data,
+  canEdit,
+  onSaved,
+}: {
+  data: RetentionResponse | undefined;
+  canEdit: boolean;
+  onSaved: () => void;
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+
+  // Reset the form whenever the server's answer changes, so a save that the
+  // server adjusted -- the evidence window clamped to a shortened event window
+  // -- shows what was actually stored rather than what was typed.
+  useEffect(() => {
+    if (!data) return;
+    setDraft({
+      event_days: String(data.retention.event_days),
+      evidence_days: String(data.retention.evidence_days),
+      incident_days: String(data.retention.incident_days),
+    });
+  }, [data]);
+
+  if (!data) return null;
+
+  const fields = [
+    {
+      key: "event_days" as const,
+      label: "Raw events",
+      min: data.limits.min_event_days,
+      note: "every observation the agents report",
+    },
+    {
+      key: "evidence_days" as const,
+      label: "Match evidence",
+      min: data.limits.min_evidence_days,
+      note: "the redacted matched text — the most sensitive thing held, and deleted first",
+    },
+    {
+      key: "incident_days" as const,
+      label: "Incidents",
+      min: data.limits.min_incident_days,
+      note: "the investigation record and its notes",
+    },
+  ];
+
+  const changed = fields.filter(
+    (f) => draft[f.key] !== String(data.retention[f.key]),
+  );
+
+  const save = async () => {
+    setSaving(true);
+    setNote(undefined);
+    try {
+      // Only what changed. Sending all three would overwrite a window somebody
+      // else altered between this page loading and this click.
+      const body: Record<string, number> = {};
+      for (const f of changed) body[f.key] = Number(draft[f.key]);
+      const result = await api.setRetention(body);
+      setNote(
+        result.clamped
+          ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event row, so it cannot outlive it.`
+          : "Saved. The next sweep applies it.",
+      );
+      onSaved();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">Retention</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        {data.retention.is_default
+          ? "These are the shipped defaults; nothing has been configured for this tenant."
+          : `Configured ${data.retention.updated_at ? relativeTime(data.retention.updated_at) : "for this tenant"}.`}{" "}
+        Deletion runs every six hours, in batches, and each pass that deletes
+        anything is written to the audit log.
+      </p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Class</th>
+            <th>Kept for</th>
+            <th>What it covers</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fields.map((f) => (
+            <tr key={f.key}>
+              <td>{f.label}</td>
+              <td>
+                {canEdit ? (
+                  <>
+                    <input
+                      type="number"
+                      min={f.min}
+                      max={data.limits.max_days}
+                      value={draft[f.key] ?? ""}
+                      onChange={(e) =>
+                        setDraft({ ...draft, [f.key]: e.target.value })
+                      }
+                      style={{ width: 90 }}
+                      aria-label={`${f.label} retention in days`}
+                    />{" "}
+                    days
+                    <div className="tile-note" style={{ margin: 0 }}>
+                      no less than {f.min}
+                    </div>
+                  </>
+                ) : (
+                  `${data.retention[f.key]} days`
+                )}
+              </td>
+              <td className="tile-note">{f.note}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {canEdit ? (
+        <p>
+          <button
+            className="button button-small"
+            onClick={save}
+            disabled={saving || changed.length === 0}
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>{" "}
+          <span className="tile-note">
+            Shortening a window deletes data on the next sweep and cannot be
+            undone.
+          </span>
+        </p>
+      ) : null}
+
+      {note ? <Notice>{note}</Notice> : null}
+
+      <p className="tile-note">
+        <strong>Not covered by this sweep.</strong>{" "}
+        {data.not_swept.map((n) => `${n.class} — ${n.reason}`).join("; ")}.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The remediation list, grouped by the thing that needs fixing.
+ *
+ * One weakness fails controls under several frameworks at once. Listing it per
+ * control would read as several problems and hide that one afternoon's work
+ * clears all of them — so the row is the fix, and the controls are what it buys.
+ */
+function Remediation({
+  gaps,
+  loading,
+}: {
+  gaps: ComplianceGap[];
+  loading: boolean;
+}) {
+  if (loading && gaps.length === 0) return null;
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">What to fix</h2>
+      {gaps.length === 0 ? (
+        <EmptyState>
+          Nothing is failing. Controls marked "not verifiable here" still need
+          evidence from outside this product.
+        </EmptyState>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Finding</th>
+              <th>Unblocks</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gaps.map((g) => (
+              <tr key={g.probe_id}>
+                <td>
+                  <span className="badge" data-tone={toneOf(g.severity)}>
+                    <span className="badge-dot" aria-hidden="true" />
+                    {g.severity}
+                  </span>
+                </td>
+                <td>
+                  {g.summary}
+                  <div className="tile-note" style={{ margin: 0 }}>
+                    check: {g.probe_id}
+                  </div>
+                </td>
+                <td>
+                  {g.controls.length} control
+                  {g.controls.length === 1 ? "" : "s"}
+                  <div className="tile-note" style={{ margin: 0 }}>
+                    {g.controls
+                      .map((c) => `${c.framework} ${c.ref}`)
+                      .join(" · ")}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Evidence for one control.
+ *
+ * Shown for passing controls as well as failing ones. Answering "why do you
+ * believe this" only for the failures would make the green rows the ones nobody
+ * could check, which is the wrong way round for a page an auditor reads.
+ */
+function Evidence({
+  control,
+  expanded,
+  onToggle,
+}: {
+  control: ComplianceControl;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  if (control.findings.length === 0) {
+    return (
+      <div className="tile-note" style={{ margin: 0 }}>
+        {control.note || "This product cannot evidence this control."}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <button className="button button-small" onClick={onToggle}>
+        {expanded
+          ? "Hide"
+          : `${control.findings.length} check${control.findings.length === 1 ? "" : "s"}`}
+      </button>
+      {control.note ? (
+        <div className="tile-note" style={{ margin: 0 }}>
+          {control.note}
+        </div>
+      ) : null}
+      {expanded
+        ? control.findings.map((f) => (
+            <div
+              className="tile-note"
+              style={{ marginTop: 6, marginBottom: 0 }}
+              key={f.probe_id}
+            >
+              <strong>{f.probe_id}</strong> — {f.summary}
+              <br />
+              <span className="muted">
+                measured {relativeTime(f.measured_at)}
+              </span>
+            </div>
+          ))
+        : null}
+    </>
+  );
+}
+
+function StatusBadge({ status }: { status: ControlStatus }) {
+  const label: Record<ControlStatus, string> = {
+    satisfied: "evidenced",
+    gap: "gap",
+    manual: "not verifiable here",
+    unknown: "could not check",
+  };
+  const tone: Record<ControlStatus, string> = {
+    satisfied: "good",
+    gap: "critical",
+    manual: "neutral",
+    unknown: "warning",
+  };
+  return (
+    <span className="badge" data-tone={tone[status]}>
+      <span className="badge-dot" aria-hidden="true" />
+      {label[status]}
+    </span>
+  );
+}
+
+function toneOf(severity: string): string {
+  switch (severity) {
+    case "critical":
+      return "critical";
+    case "high":
+      return "serious";
+    case "medium":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
+
+/**
+ * The point-in-time archive.
+ *
+ * The page above answers "how are we doing now". The question a regulator
+ * actually asks is "how were you doing on 12 March", and that cannot be
+ * recomputed: by April the events have rolled off and the devices have been
+ * rebuilt. Each row is a stored evaluation, filed once a day and never edited.
+ *
+ * Shown as a list rather than a chart on purpose. A line going up is a picture
+ * somebody puts on a slide; a dated row with a count beside it is a record
+ * somebody can be asked to produce.
+ */
+function History({ rows }: { rows: ComplianceSnapshotRow[] }) {
+  if (rows.length === 0) {
+    return (
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h2 className="card-title">Recorded history</h2>
+        <EmptyState>
+          Nothing recorded yet. One snapshot is filed automatically each day;
+          "Record today" files one now.
+        </EmptyState>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">Recorded history</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        One evaluation stored per day, append-only. This is what answers "how
+        were you doing on the 12th" — a question the live page cannot, because
+        the evidence behind it has its own retention.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th className="num">Evidenced</th>
+            <th className="num">Gaps</th>
+            <th className="num">Not verifiable</th>
+            <th>Recorded</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => (
+            <tr key={s.id}>
+              <td className="path">{s.taken_on.slice(0, 10)}</td>
+              <td className="num">
+                {s.controls_satisfied} / {s.controls_total}
+              </td>
+              <td className="num">{s.controls_gaps}</td>
+              <td className="num">{s.controls_manual}</td>
+              <td className="muted">
+                {s.created_by ? "by hand" : "scheduled"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

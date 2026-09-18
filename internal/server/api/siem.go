@@ -1,0 +1,289 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/siem"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+var siemNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,62}$`)
+
+type siemRequest struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	URL     string `json:"url"`
+	Secret  string `json:"secret,omitempty"`
+	MinRisk *int   `json:"min_risk,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
+}
+
+func (s *Server) handleListSIEMDestinations(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	// The secret is not in the struct's JSON at all (store.SIEMDestination
+	// tags it `-`), so there is no path by which a console read returns a
+	// signing key -- not even to the admin who set it.
+	dests, err := s.db.ListSIEMDestinations(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if dests == nil {
+		dests = []store.SIEMDestination{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"destinations": dests,
+		"lag_seconds":  int(siem.Lag / time.Second),
+	})
+}
+
+// handlePutSIEMDestination creates or updates a forwarding destination.
+//
+// Admin-only, and audited. This is the one setting in the product that causes
+// our servers to connect outward to an address a tenant typed, and it decides
+// where a copy of their event stream goes -- both of which are exactly the kind
+// of change an auditor asks to see a trail for.
+func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	var req siemRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+
+	dest, err := s.validateSIEM(req)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	dest.TenantID = p.TenantID
+
+	if req.Secret != "" {
+		if s.sealer == nil {
+			writeError(w, r, http.StatusServiceUnavailable, "no key encryption key is configured")
+			return
+		}
+		sealed, err := s.sealer.Seal(r.Context(), []byte(req.Secret))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		dest.SecretSealed = sealed
+	}
+
+	saved, err := s.db.PutSIEMDestination(r.Context(), dest, &p.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	// The URL is in the audit entry; the secret never is.
+	s.auditOn(r, p, "siem.configure", "siem_destination", saved.Name, map[string]any{
+		"kind": saved.Kind, "url": saved.URL,
+		"min_risk": saved.MinRisk, "enabled": saved.Enabled,
+		"signed": len(dest.SecretSealed) > 0,
+	})
+	writeJSON(w, r, http.StatusOK, saved)
+}
+
+func (s *Server) handleDeleteSIEMDestination(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	name := r.PathValue("name")
+	if err := s.db.DeleteSIEMDestination(r.Context(), p.TenantID, name); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "siem.delete", "siem_destination", name, nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": name})
+}
+
+// handleTestSIEMDestination sends one synthetic event.
+//
+// Configuring a feed and finding out it was wrong when an incident is missing
+// from the SIEM three weeks later is the outcome this exists to prevent. The
+// test event is clearly marked as one so nobody pages an analyst over it.
+func (s *Server) handleTestSIEMDestination(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+
+	stored, err := s.siemByName(r, p.TenantID, r.PathValue("name"))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	dest := siem.Destination{
+		Name: stored.Name, Kind: stored.Kind, URL: stored.URL,
+		// MinRisk is deliberately not applied: a test that silently delivered
+		// nothing because the threshold filtered it would read as a pass.
+		Reach: s.siemReach,
+	}
+	if len(stored.SecretSealed) > 0 && s.sealer != nil {
+		secret, err := s.sealer.Open(r.Context(), stored.SecretSealed)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		dest.Secret = secret
+	}
+
+	sink, err := siem.NewSink(dest)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	defer sink.Close()
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	sendErr := sink.Send(ctx, s.siemHost, []store.Event{testEvent()})
+
+	s.auditOn(r, p, "siem.test", "siem_destination", stored.Name, map[string]any{
+		"ok": sendErr == nil,
+	})
+
+	if sendErr != nil {
+		// Reported to the admin rather than swallowed: the whole point of the
+		// button is to see the failure now.
+		_ = s.db.RecordSIEMFailure(r.Context(), p.TenantID, stored.ID, sendErr.Error())
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "error": sendErr.Error()})
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) siemByName(r *http.Request, tenantID uuid.UUID, name string) (store.SIEMDestination, error) {
+	dests, err := s.db.ListSIEMDestinations(r.Context(), tenantID)
+	if err != nil {
+		return store.SIEMDestination{}, err
+	}
+	for _, d := range dests {
+		if d.Name == name {
+			return d, nil
+		}
+	}
+	return store.SIEMDestination{}, pgx.ErrNoRows
+}
+
+// testEvent is a synthetic event with no real data in it. The detector counts
+// are zero and the path is obviously fake, so an analyst who sees it in their
+// console knows immediately what it is.
+func testEvent() store.Event {
+	now := time.Now().UTC()
+	return store.Event{
+		ID:         store.NewID(),
+		EventID:    "test-" + store.NewID().String(),
+		DeviceID:   uuid.Nil,
+		OccurredAt: now,
+		ReceivedAt: now,
+		Channel:    "test",
+		Operation:  "connectivity-test",
+		ActorUser:  "dataspace-dlp",
+		ObjectPath: "(connectivity test - no data)",
+		Matches:    json.RawMessage(`{}`),
+		Verdict:    "allow",
+		RiskScore:  0,
+	}
+}
+
+// validateSIEM checks a destination before it is stored.
+//
+// Validated here as well as in the dialer's control hook. The hook is the one
+// that cannot be raced and is what actually protects the deployment; this is so
+// an administrator typing an address we will never connect to finds out while
+// they are looking at the form, rather than from a "last error" field ten
+// minutes later.
+func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
+	name := strings.ToLower(strings.TrimSpace(req.Name))
+	if !siemNameRe.MatchString(name) {
+		return store.SIEMDestination{}, fmt.Errorf("name must be 2-63 characters of a-z, 0-9, _ or -")
+	}
+
+	d := store.SIEMDestination{
+		Name: name, Kind: req.Kind, URL: strings.TrimSpace(req.URL),
+		MinRisk: 40, Enabled: true,
+	}
+	if req.MinRisk != nil {
+		if *req.MinRisk < 0 || *req.MinRisk > 100 {
+			return store.SIEMDestination{}, fmt.Errorf("min_risk must be between 0 and 100")
+		}
+		d.MinRisk = *req.MinRisk
+	}
+	if req.Enabled != nil {
+		d.Enabled = *req.Enabled
+	}
+
+	switch req.Kind {
+	case siem.KindSyslogTCP, siem.KindSyslogTLS:
+		host, port, err := net.SplitHostPort(d.URL)
+		if err != nil || host == "" || port == "" {
+			return store.SIEMDestination{}, fmt.Errorf("syslog destination must be host:port")
+		}
+		if err := s.siemAddrOK(host); err != nil {
+			return store.SIEMDestination{}, err
+		}
+	case siem.KindWebhook:
+		u, err := url.Parse(d.URL)
+		if err != nil || u.Host == "" {
+			return store.SIEMDestination{}, fmt.Errorf("webhook url is not a URL")
+		}
+		if u.Scheme != "https" && !(u.Scheme == "http" && s.siemReach == siem.ReachPrivate) {
+			return store.SIEMDestination{}, fmt.Errorf("webhook url must be https")
+		}
+		if err := s.siemAddrOK(u.Hostname()); err != nil {
+			return store.SIEMDestination{}, err
+		}
+	default:
+		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook")
+	}
+	return d, nil
+}
+
+// siemAddrOK rejects a literal IP the guard would refuse anyway. A hostname is
+// not resolved here -- resolving at validation time would prove nothing about
+// what the dialer later connects to, and the control hook covers that case.
+func (s *Server) siemAddrOK(host string) error {
+	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	if err != nil {
+		return nil
+	}
+	return s.siemReach.Blocked(ip)
+}

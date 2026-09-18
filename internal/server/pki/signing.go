@@ -1,6 +1,7 @@
 package pki
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -33,20 +34,20 @@ func NewSigningKey() (*SigningKey, error) {
 }
 
 // Seal returns the public key and the sealed private key for storage.
-func (k *SigningKey) Seal(s Sealer) (public, sealedPrivate []byte, err error) {
-	sealedPrivate, err = s.Seal(k.private)
+func (k *SigningKey) Seal(ctx context.Context, s Sealer) (public, sealedPrivate []byte, err error) {
+	sealedPrivate, err = s.Seal(ctx, k.private)
 	if err != nil {
 		return nil, nil, err
 	}
 	return k.Public, sealedPrivate, nil
 }
 
-func LoadSigningKey(public, sealedPrivate []byte, s Sealer) (*SigningKey, error) {
+func LoadSigningKey(ctx context.Context, public, sealedPrivate []byte, s Sealer) (*SigningKey, error) {
 	if len(public) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("pki: stored public key is %d bytes, want %d",
 			len(public), ed25519.PublicKeySize)
 	}
-	priv, err := s.Open(sealedPrivate)
+	priv, err := s.Open(ctx, sealedPrivate)
 	if err != nil {
 		return nil, err
 	}

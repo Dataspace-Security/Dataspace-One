@@ -1,0 +1,240 @@
+package metrics
+
+import (
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Metric names. Gathered here rather than typed at each call site, because a
+// typo produces a second silent time series rather than an error.
+const (
+	HTTPRequests = "dlp_http_requests_total"
+	HTTPDuration = "dlp_http_request_duration_seconds"
+	BuildInfo    = "dlp_build_info"
+	DBPool       = "dlp_db_pool_connections"
+	WorkerRuns   = "dlp_worker_runs_total"
+	WorkerErrors = "dlp_worker_errors_total"
+
+	// The fleet. These two were declared when this package was written and
+	// incremented by nothing, so the control plane's only signal that a bank's
+	// endpoints were still reporting was the HTTP request count -- which stays
+	// healthy while every event in every batch is being thrown away.
+	//
+	// EventsTotal carries an outcome: accepted, duplicate or rejected. The split
+	// matters because the three failure modes look identical from outside.
+	// Duplicates are normal and expected; the agent retries hard by design.
+	EventsTotal = "dlp_events_total"
+	// EventsRejected breaks the rejected outcome down by reason. A rejected
+	// event is a permanently lost event -- the agent is told to drop it from its
+	// spool -- so this is the series that catches a fleet and a control plane
+	// that have stopped agreeing about the protocol.
+	//
+	// The reason label comes from a closed set of codes, never from the
+	// rejection message. Two of those messages quote what the agent sent, and a
+	// label taken from one would let a single misbehaving endpoint mint
+	// unbounded series. The registry's own guard does not catch that: it
+	// defends against disclosure and id-shaped values, not against cardinality.
+	EventsRejected = "dlp_events_rejected_total"
+	EnrollTotal    = "dlp_enrollments_total"
+	// EventsDropped is events the *endpoints* threw away because their spools
+	// were full -- data the product has already lost, as distinct from
+	// EventsRejected, which is data the control plane refused.
+	//
+	// Worth its own series rather than a column somebody has to go and look at.
+	// A fleet that cannot reach the control plane is exactly a fleet whose
+	// console nobody is watching, and by the time anyone looks the events are
+	// gone.
+	EventsDropped = "dlp_endpoint_events_dropped_total"
+
+	// What the fleet is still holding, as distinct from what it has already
+	// lost. EventsDropped above is the loss; these are the warning that comes
+	// before it, and until now they existed only per device in the console --
+	// which is to say, only where somebody had to already suspect a problem and
+	// go looking.
+	//
+	// FleetDevices is live endpoints across the whole deployment. It is here
+	// because it is the denominator for everything else on this list and,
+	// in the multi-tenant service, nothing else publishes it: LicenseSeatsUsed
+	// would, but the service runs without a licence by design, so exactly the
+	// deployment where these numbers matter most is the one with no fleet size
+	// to read them against. Zero queued events across zero devices and zero
+	// queued across a healthy fleet are the same reading without it.
+	FleetDevices = "dlp_fleet_devices"
+	// SpoolEvents is events sitting undelivered on endpoint disks, summed. A
+	// risk rather than a loss -- they drain when the uplink returns -- but it is
+	// the number that rises before EventsDropped starts moving, and the only one
+	// that can be acted on while the data still exists.
+	SpoolEvents = "dlp_endpoint_spool_events"
+	// SpoolEventsMax is the deepest single endpoint. Published alongside the sum
+	// because the sum cannot tell one laptop that spent a fortnight offline from
+	// a site that lost egress this morning, and those want different people.
+	SpoolEventsMax = "dlp_endpoint_spool_events_max"
+
+	// SIEM forwarding. SIEMBacklogSeconds is the age of the oldest un-forwarded
+	// event across every enabled destination in the deployment: the quiet
+	// failure, a feed delivering successfully every pass and more slowly than
+	// events arrive, with nothing erroring anywhere.
+	//
+	// The threshold lives in the alerting rule, not here. What is published is
+	// the measurement.
+	SIEMBacklogSeconds = "dlp_siem_backlog_seconds"
+	// SIEMDestinations is how many enabled destinations exist, and it is what
+	// stops a zero backlog from lying. No feeds configured and every feed
+	// current both read as zero seconds; only this tells them apart.
+	SIEMDestinations = "dlp_siem_destinations"
+
+	// Licence. Seats used against seats bought is the number an operator wants
+	// an alert on well before it is reached, because the alternative is finding
+	// out when a rollout stops halfway through a branch.
+	LicenseValid     = "dlp_license_valid"
+	LicenseExpiry    = "dlp_license_expiry_timestamp_seconds"
+	LicenseSeatsUsed = "dlp_license_seats_used"
+	LicenseSeatsMax  = "dlp_license_seats_max"
+
+	// ContentVersion is the detector content pack in use. 0 means the built-in
+	// set. Worth a series because detection quietly not improving is invisible.
+	ContentVersion = "dlp_content_pack_version"
+
+	// The customer's key manager. Worth its own series because when it is down,
+	// every symptom elsewhere -- enrollments failing, bundles not publishing --
+	// points somewhere else entirely.
+	KMSRequests = "dlp_kms_requests_total"
+	KMSDuration = "dlp_kms_request_duration_seconds"
+)
+
+// statusRecorder captures the status code, which http.ResponseWriter does not
+// otherwise expose.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusRecorder) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusRecorder) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Middleware records a count and a duration for every request.
+//
+// listener names which port this is -- console or agent -- because the two have
+// entirely different traffic shapes and mixing them into one series makes both
+// unreadable.
+//
+// The route label is the ServeMux *pattern*, not the path. `/api/v1/devices/{id}`
+// is one series; the path would be one per device, which is how a metrics
+// endpoint becomes the thing that falls over.
+func Middleware(reg *Registry, listener string, next http.Handler) http.Handler {
+	if reg == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w}
+
+		next.ServeHTTP(rec, r)
+
+		status := rec.status
+		if status == 0 {
+			// A handler that returned without writing anything: net/http will
+			// send 200, so that is what was served.
+			status = http.StatusOK
+		}
+
+		labels := map[string]string{
+			"listener": listener,
+			"method":   r.Method,
+			"route":    routeOf(r),
+			"status":   statusClass(status),
+		}
+		reg.Counter(HTTPRequests, "Requests served, by route and status class.", labels, 1)
+
+		// Duration is labelled without the status: a 500 and a 200 on the same
+		// route belong in the same latency distribution, and splitting them
+		// quadruples the series for no question anybody asks.
+		reg.Observe(HTTPDuration, "Request duration in seconds, by route.",
+			map[string]string{"listener": listener, "route": labels["route"]},
+			time.Since(start).Seconds())
+	})
+}
+
+// routeOf returns the matched pattern, or "unmatched".
+//
+// A request that matched nothing has an attacker-controlled path, so it must not
+// become a label. One bucket for all of them is the whole signal anyway: a spike
+// in unmatched requests is a scanner, and which paths it tried belongs in the
+// log.
+func routeOf(r *http.Request) string {
+	if r.Pattern == "" {
+		return "unmatched"
+	}
+	// The pattern includes the method ("GET /api/v1/devices/{id}"); the method is
+	// already its own label, so strip it rather than crossing the two.
+	if i := strings.IndexByte(r.Pattern, ' '); i >= 0 {
+		return r.Pattern[i+1:]
+	}
+	return r.Pattern
+}
+
+// statusClass buckets the code as 2xx/4xx/5xx.
+//
+// The exact code is in the log with the request id. Here it would multiply every
+// route by however many codes it can return, to answer a question -- "are we
+// serving errors" -- that the class answers exactly as well.
+func statusClass(code int) string {
+	switch {
+	case code >= 500:
+		return "5xx"
+	case code >= 400:
+		return "4xx"
+	case code >= 300:
+		return "3xx"
+	default:
+		return "2xx"
+	}
+}
+
+// Handler serves the exposition format.
+//
+// Deliberately not mounted on the console or the agent listener. See
+// cmd/dlp-server's -metrics-addr.
+func Handler(reg *Registry) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		// No caching: a cached scrape is a flat line that looks like a healthy
+		// system with nothing happening.
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(reg.Render()))
+	})
+}
+
+// WorkerLastRun is when a background worker last completed a pass.
+const WorkerLastRun = "dlp_worker_last_run_timestamp_seconds"
+
+// WorkerPass records that a background worker finished a pass.
+//
+// One call per worker per pass, and the timestamp is the point of it. A counter
+// that stops increasing is only visible if somebody is watching the rate; a
+// timestamp that stops moving is an alert anyone can write in one line
+// (`time() - dlp_worker_last_run_timestamp_seconds > 3600`). This codebase has
+// already shipped two background jobs that never ran at all, and neither was
+// noticed by anything.
+func (r *Registry) WorkerPass(name string, err error) {
+	if r == nil {
+		return
+	}
+	labels := map[string]string{"worker": name}
+	r.Counter(WorkerRuns, "Background worker passes completed.", labels, 1)
+	if err != nil {
+		r.Counter(WorkerErrors, "Background worker passes that failed.", labels, 1)
+	}
+	r.Gauge(WorkerLastRun, "Unix time of the last completed pass, per worker.",
+		labels, float64(time.Now().Unix()))
+}

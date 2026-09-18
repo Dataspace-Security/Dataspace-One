@@ -13,10 +13,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/risk"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -32,6 +34,9 @@ const (
 	MaxEvidenceLen = 16 << 10
 	MaxDetectors   = 64
 	MaxStringLen   = 512
+	// MaxJustificationLen matches the column constraint. A user typing a reason
+	// needs a sentence and a ticket number, not a payload.
+	MaxJustificationLen = 2000
 	// MaxClockSkew is how far ahead of the server an event may claim to be.
 	// Endpoint clocks drift; they do not drift by an hour.
 	MaxClockSkew = time.Hour
@@ -73,13 +78,71 @@ type Clock func() time.Time
 type Service struct {
 	db  *store.DB
 	now Clock
+	reg *metrics.Registry
 }
 
-func New(db *store.DB, now Clock) *Service {
+// New builds the ingest service.
+//
+// The registry is a required argument rather than an optional setter, and that
+// is the whole point: `dlp_events_total` existed as a declared metric name for
+// as long as this package has existed and nothing ever incremented it. A
+// `WithMetrics` that main.go could forget to call would reproduce exactly that,
+// and reproduce it silently. A parameter cannot be forgotten.
+//
+// Nil panics here, at construction, rather than at the first event. This
+// package's instrumentation follows the same rule the metrics package sets out
+// for its label guard: a mistake in wiring up observability must fail on the
+// developer's machine, not degrade into no observability in production.
+func New(db *store.DB, now Clock, reg *metrics.Registry) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{db: db, now: now}
+	if reg == nil {
+		panic("ingest: a metrics registry is required; pass metrics.New() in tests")
+	}
+	s := &Service{db: db, now: now, reg: reg}
+
+	// Publish the outcome series at zero before any event arrives.
+	//
+	// This registry creates a series on first use, which is the right default
+	// and is wrong for exactly this metric. The alert an operator wants is
+	// `rate(dlp_events_total{outcome="accepted"}[15m]) == 0`, and in PromQL a
+	// comparison against a series that does not exist matches nothing -- so the
+	// case it most needs to catch, a deployment where the fleet has never
+	// reported at all, would be the one case it stayed silent for. Found by
+	// starting the server and scraping it.
+	//
+	// The rejection reasons are deliberately not pre-published. Their alert is
+	// `> 0`, for which an absent series is already the correct answer, and
+	// thirteen permanently-zero series would be noise in every dashboard.
+	for _, outcome := range []string{"accepted", "duplicate", "rejected"} {
+		s.countEventBy(outcome, 0)
+	}
+	return s
+}
+
+// countEvent records one event's outcome.
+//
+// Deployment-wide and unlabelled by tenant, per the rule in the metrics package:
+// a scrape is an infrastructure surface and per-tenant numbers live in the
+// product behind authentication.
+func (s *Service) countEvent(outcome string) { s.countEventBy(outcome, 1) }
+
+func (s *Service) countEventBy(outcome string, delta float64) {
+	s.reg.Counter(metrics.EventsTotal,
+		"Events offered by agents, by what happened to them.",
+		map[string]string{"outcome": outcome}, delta)
+}
+
+// countRejected records why an event was thrown away.
+//
+// reasonOf, never err.Error(): see rejection.go for what a free-text label would
+// let one endpoint do to a scrape.
+func (s *Service) countRejected(err error) {
+	s.countEvent("rejected")
+	s.reg.Counter(metrics.EventsRejected,
+		"Events refused at ingest and therefore lost, by reason.",
+		map[string]string{"reason": reasonOf(err)}, 1)
 }
 
 // Ingest stores a batch and returns per-event outcomes.
@@ -103,15 +166,26 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	// same acknowledgement would be incoherent.
 	seen := make(map[string]bool, len(batch.Events))
 
+	// Read once per batch, not per event: it is one row and it does not change
+	// between two events that arrived together. A tenant whose row cannot be
+	// read falls back to the default rather than failing the batch -- an event
+	// scored without the off-hours factor is worth far more than no event.
+	hours := DefaultWorkingHours()
+	if stored, err := s.db.WorkingHours(ctx, device.TenantID); err == nil {
+		hours = workingHoursFrom(stored)
+	}
+
 	for _, raw := range batch.Events {
 		id := strings.TrimSpace(raw.EventID)
 		if id == "" || len(id) > MaxEventIDLen {
 			// Nothing to key the rejection on, so use a positional label.
 			ack.Rejected[fmt.Sprintf("<malformed:%d>", len(ack.Rejected))] = "missing or oversized event_id"
+			s.countRejected(reject(ReasonBadEventID, "missing or oversized event_id"))
 			continue
 		}
 		if seen[id] {
 			ack.Duplicate = append(ack.Duplicate, id)
+			s.countEvent("duplicate")
 			continue
 		}
 		seen[id] = true
@@ -119,10 +193,11 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		incoming, err := s.validate(device, raw, now)
 		if err != nil {
 			ack.Rejected[id] = err.Error()
+			s.countRejected(err)
 			continue
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -132,8 +207,10 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		switch {
 		case res.Duplicate:
 			ack.Duplicate = append(ack.Duplicate, id)
+			s.countEvent("duplicate")
 		default:
 			ack.Accepted = append(ack.Accepted, id)
+			s.countEvent("accepted")
 		}
 	}
 
@@ -149,22 +226,27 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 	// it disagrees, that is either a bug or an endpoint reporting on another
 	// machine's behalf, and neither should be quietly accepted.
 	if ev.DeviceID != "" && !strings.EqualFold(ev.DeviceID, device.DeviceID.String()) {
-		return store.IncomingEvent{}, errors.New("device_id does not match the client certificate")
+		return store.IncomingEvent{}, reject(ReasonDeviceMismatch,
+			"device_id does not match the client certificate")
 	}
 
 	if ev.OccurredAt.IsZero() {
-		return store.IncomingEvent{}, errors.New("occurred_at is missing")
+		return store.IncomingEvent{}, reject(ReasonNoTimestamp, "occurred_at is missing")
 	}
 	if ev.OccurredAt.After(now.Add(MaxClockSkew)) {
-		return store.IncomingEvent{}, errors.New("occurred_at is in the future")
+		return store.IncomingEvent{}, reject(ReasonFutureTimestamp, "occurred_at is in the future")
 	}
 	if ev.OccurredAt.Before(now.Add(-MaxEventAge)) {
-		return store.IncomingEvent{}, errors.New("occurred_at is older than the retention window")
+		return store.IncomingEvent{}, reject(ReasonStaleTimestamp,
+			"occurred_at is older than the retention window")
 	}
 
 	channel := strings.ToLower(strings.TrimSpace(ev.Channel))
 	if !validChannels[channel] {
-		return store.IncomingEvent{}, fmt.Errorf("unknown channel %q", truncate(ev.Channel, 32))
+		// The message quotes what the agent sent; the code does not. Only the
+		// code reaches the metric.
+		return store.IncomingEvent{}, reject(ReasonUnknownChannel,
+			fmt.Sprintf("unknown channel %q", truncate(ev.Channel, 32)))
 	}
 
 	verdict := strings.ToLower(strings.TrimSpace(ev.Verdict.Action))
@@ -172,25 +254,30 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		verdict = "log"
 	}
 	if !validVerdicts[verdict] {
-		return store.IncomingEvent{}, fmt.Errorf("unknown verdict %q", truncate(ev.Verdict.Action, 32))
+		return store.IncomingEvent{}, reject(ReasonUnknownVerdict,
+			fmt.Sprintf("unknown verdict %q", truncate(ev.Verdict.Action, 32)))
 	}
 
 	if len(ev.Object.Path) > MaxPathLen {
-		return store.IncomingEvent{}, errors.New("object path is implausibly long")
+		return store.IncomingEvent{}, reject(ReasonPathTooLong, "object path is implausibly long")
 	}
 	if len(ev.Evidence) > MaxEvidenceLen {
-		return store.IncomingEvent{}, errors.New("evidence exceeds the size limit")
+		return store.IncomingEvent{}, reject(ReasonEvidenceTooBig, "evidence exceeds the size limit")
 	}
 	if len(ev.Matches) > MaxDetectors {
-		return store.IncomingEvent{}, errors.New("too many detector results")
+		return store.IncomingEvent{}, reject(ReasonTooManyMatches, "too many detector results")
 	}
 	if ev.Object.Size < 0 {
-		return store.IncomingEvent{}, errors.New("object size is negative")
+		return store.IncomingEvent{}, reject(ReasonNegativeSize, "object size is negative")
 	}
 
 	matches, err := encodeMatches(ev.Matches)
 	if err != nil {
-		return store.IncomingEvent{}, err
+		return store.IncomingEvent{}, reject(ReasonEncodeFailed, err.Error())
+	}
+	datasets, err := encodeDatasets(ev.Datasets)
+	if err != nil {
+		return store.IncomingEvent{}, reject(ReasonEncodeFailed, err.Error())
 	}
 
 	incoming := store.IncomingEvent{
@@ -207,13 +294,18 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		DetectedType:      truncate(ev.Object.DetectedType, MaxStringLen),
 		DestinationKind:   truncate(strings.ToLower(ev.Destination.Kind), MaxStringLen),
 		DestinationDetail: destinationDetail(ev.Destination),
+		DestinationVID:    protocol.NormaliseUSBID(ev.Destination.VID),
+		DestinationPID:    protocol.NormaliseUSBID(ev.Destination.PID),
 		Label:             truncate(strings.ToUpper(ev.Classification.Label), 64),
 		Confidence:        clamp01(ev.Classification.Confidence),
 		Matches:           matches,
+		Datasets:          datasets,
 		Verdict:           verdict,
 		Enforced:          ev.Verdict.Enforced,
 		AgentVersion:      truncate(ev.Agent.Version, 64),
 		Evidence:          ev.Evidence,
+		Justification:     truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
+		Declined:          ev.Verdict.Declined,
 		Severity:          severityFor(verdict, ev.Classification.Label),
 		CreateIncident:    incidentWorthy[verdict],
 	}
@@ -262,15 +354,30 @@ func dedupeKey(ev store.IncomingEvent) string {
 
 // scorerFor returns the risk function for an event. It runs inside the ingest
 // transaction with the incident's running count, so volume is reflected.
-func scorerFor(ev store.IncomingEvent) store.ScoreFunc {
-	return func(eventCount int) int {
-		return risk.Score(risk.Input{
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours) store.ScoreFunc {
+	return func(eventCount int) (int, json.RawMessage) {
+		result := risk.Score(risk.Input{
 			Label:       ev.Label,
 			Channel:     ev.Channel,
 			Destination: ev.DestinationKind,
 			Verdict:     ev.Verdict,
 			EventCount:  eventCount,
-		}).Score
+			// Two inputs that the scorer has declared since it was written and
+			// that nothing ever set, so two of its factors could not fire at
+			// all. Weights that cannot contribute are worse than absent ones:
+			// reading the model suggests they are being considered.
+			ExactRecords: datasetRecords(raw.Datasets),
+			OffHours:     hours.IsOutside(ev.OccurredAt),
+		})
+
+		// Marshalling cannot fail for this shape, and a scoring error must not
+		// reject an event that is otherwise good. The score still stands; only
+		// its explanation is lost, which is the right thing to lose.
+		body, err := json.Marshal(result.Factors)
+		if err != nil {
+			return result.Score, nil
+		}
+		return result.Score, body
 	}
 }
 
@@ -315,6 +422,15 @@ func encodeMatches(in []protocol.MatchSummary) (json.RawMessage, error) {
 	return body, nil
 }
 
+// destinationDetail is the one human-readable string that names the
+// destination: a hostname for an upload, a serial for a stick, a path for a
+// copy. Which one it holds is implied by destination_kind beside it and not
+// recorded separately, which is a limitation worth stating -- a reader has to
+// know the kind to know what it is looking at.
+//
+// The vendor and product ids deliberately do not come through here. They are
+// their own columns (0025), because a device with no serial has no detail at
+// all and its vendor is then the only identity the event carries.
 func destinationDetail(d protocol.Destination) string {
 	for _, candidate := range []string{d.Domain, d.Serial, d.Path, d.Volume} {
 		if candidate != "" {
@@ -341,4 +457,86 @@ func clamp01(f float64) float64 {
 	default:
 		return f
 	}
+}
+
+// MaxDatasetHits bounds how many exact-match results one event may carry.
+//
+// A tenant has a handful of indexed datasets, not hundreds, and the agent is
+// the one place a value could be inflated -- so the ceiling is here rather than
+// trusted to the sender.
+const MaxDatasetHits = 32
+
+// encodeDatasets normalises exact-match results for storage.
+//
+// Kept as an array rather than flattened into an object like matches, because
+// the console and the risk model both want them ordered and a dataset name is
+// tenant-chosen free text: as an object key it would collide with whatever else
+// a future schema puts there.
+func encodeDatasets(in []protocol.DatasetHit) (json.RawMessage, error) {
+	if len(in) == 0 {
+		return json.RawMessage("[]"), nil
+	}
+	if len(in) > MaxDatasetHits {
+		in = in[:MaxDatasetHits]
+	}
+
+	out := make([]map[string]any, 0, len(in))
+	for _, d := range in {
+		name := truncate(strings.ToLower(strings.TrimSpace(d.Dataset)), 64)
+		// A hit with no records is not a hit. Storing it would put a dataset
+		// name on an event that did not match it, which reads in the console as
+		// "this file contains our customers" and is false.
+		if name == "" || d.Records <= 0 {
+			continue
+		}
+		out = append(out, map[string]any{
+			"dataset": name,
+			"records": d.Records,
+			"fields":  d.Fields,
+		})
+	}
+
+	body, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("encode dataset results: %w", err)
+	}
+	return body, nil
+}
+
+// datasetRecords totals the exact-match records on an event, for scoring.
+func datasetRecords(in []protocol.DatasetHit) int {
+	total := 0
+	for _, d := range in {
+		if d.Records > 0 {
+			total += d.Records
+		}
+	}
+	return total
+}
+
+// KnownChannel and KnownVerdict expose the ingest allowlists.
+//
+// The console's event filter asks the same question this package answers on the
+// way in -- what can legitimately appear in that column -- so it reads the same
+// list rather than keeping a second one that would drift. A filter offering a
+// channel ingest rejects, or missing one it accepts, is a search that lies.
+func KnownChannel(s string) bool { return validChannels[s] }
+
+// KnownVerdict reports whether a verdict can appear on a stored event.
+func KnownVerdict(s string) bool { return validVerdicts[s] }
+
+// Channels and Verdicts list the allowlists, sorted, for a client that wants to
+// populate a filter without hard-coding them.
+func Channels() []string { return sortedKeys(validChannels) }
+
+// Verdicts lists every verdict a stored event may carry.
+func Verdicts() []string { return sortedKeys(validVerdicts) }
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

@@ -6,6 +6,13 @@
 *.so
 *.dylib
 
+# `go build ./cmd/dlp-server` with no -o drops the binary here. Eighteen
+# megabytes, and git keeps it forever once it is in a commit.
+/dlp-server
+/dlp-agent
+/dsctl
+/dlp-browser-host
+
 # Test artifacts
 *.test
 *.out
