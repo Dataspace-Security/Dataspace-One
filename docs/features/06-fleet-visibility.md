@@ -1,16 +1,18 @@
 # Fleet visibility & endpoint security (the osquery/Fleet shape)
 
 The collector framework (`internal/agent/collectors`, one Go interface, per-OS
-implementations) is the right foundation for this pillar, and its first slice — scheduled
-software inventory — now uses it for something beyond the decision loop for the first time:
-answering what a device currently has on it, not just what moved through it.
+implementations) is the right foundation for this pillar. Scheduled software inventory used
+it for something beyond the decision loop for the first time — answering what a device
+currently has on it, not just what moved through it — and file-integrity monitoring is a
+second slice built the same way, back inside the existing collector and event pipeline
+rather than a new one.
 
 ## Status
 
 | Status | Items |
 | --- | --- |
-| Shipped | 1 |
-| Not started | 4 |
+| Shipped | 2 |
+| Not started | 3 |
 
 ## Shipped
 
@@ -56,14 +58,45 @@ the sketch that preceded it:
   report retiring everything, and device identity coming from the certificate rather than
   the request body, plus the theme store's state-transition logic.
 
-## Not started
-
 ### File-integrity monitoring
-A new collector watching a configured set of paths for unauthorised change — distinct
-from the existing file-activity collector, which reports every write for policy
-evaluation; FIM is specifically about a small, security-critical path set (system binaries,
-configuration files) where *any* unexpected change is itself the signal, independent of
-content.
+`internal/agent/collectors/fim.go`, wired into the existing decision loop and event
+pipeline rather than a new protocol and store table the way software inventory needed —
+FIM's observations are event-shaped ("this specific file changed at this moment"), which
+the agent already has a channel for.
+
+- **A tripwire, not a content feed**, and portable rather than platform-specific: hashing a
+  file needs nothing an operating system does not already give every Go program, unlike a
+  live filesystem-event stream, and an interval poll (default one hour) is the right trade
+  for paths chosen to change rarely by design. `internal/agent/collectors/fim.go`
+  implements the plain `collector.Collector` interface every other channel already does,
+  so it needed no new wire protocol, no new store table, and no new endpoint — it reuses
+  `protocol.Event`, `POST /events`, and the existing `events` table end to end.
+- **Reported once per actual change**, not once per interval: a persisted baseline
+  (`fim-baseline.json` in the agent's data directory) is what makes "unchanged" silent and
+  "changed" or "deleted" fire exactly once. A path deleted and then replaced with different
+  content is still caught — the last known-good hash is kept, marked deleted, rather than
+  discarded, specifically so a reappearance is compared against it rather than silently
+  re-baselined as if nothing had happened.
+- **A new decision-loop path, not a cheap-filter skip.** `shouldSkip`'s existing skip
+  branch hard-codes `Allow` and never reaches `policy.Evaluate` at all — correct for an
+  empty file or a delete op, and wrong for FIM, where a tenant's `warn` +
+  `create_incident` policy has to be reachable. `Evaluate` gives this channel its own
+  branch: content is never read (the signal is that the file changed, not what it now
+  contains), but policy is still evaluated on the channel alone. Documented in
+  [docs/POLICY_MODEL.md](../POLICY_MODEL.md), section 8, including why `block` and
+  `quarantine` are recorded but not enforced on this channel — there is no interception
+  point in its path, since the observation arrives after the change already happened.
+- **Weighted in risk scoring on its own terms** (`internal/server/risk/score.go`): the
+  existing `channelPoints` table scores "how hard is this to undo or observe," which
+  presumes something moved. Nothing moves here, so `fim` is scored instead on what a
+  tenant chose to tripwire being, by construction, named as security-critical.
+- Tested end to end: eleven collector-level cases covering first sight, no-op on
+  unchanged, report-once on change and on deletion, the deleted-then-replaced case, an
+  identical restore staying silent, a path dropped from configuration keeping its
+  baseline, and baseline persistence across a restart; plus a decision-loop test proving a
+  `fim` policy is actually reachable and that content is never inspected.
+
+## Not started
 
 ### Live ad-hoc query
 osquery's actual headline feature: ask a specific device a specific question right now.

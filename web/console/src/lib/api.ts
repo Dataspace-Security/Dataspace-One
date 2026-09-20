@@ -1178,6 +1178,7 @@ export const EVENT_CHANNELS = [
   "cloud_sync",
   "email",
   "file",
+  "fim",
   "network_share",
   "print",
   "removable",

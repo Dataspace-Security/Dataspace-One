@@ -293,6 +293,44 @@ func TestInlineContentIsInspected(t *testing.T) {
 	}
 }
 
+// TestAFIMChangeReachesPolicy is the property the whole FIM branch in
+// Evaluate exists for: shouldSkip's cheap-filter path hard-codes Allow and
+// never calls policy.Evaluate at all, which would make a tenant's warn/
+// create_incident policy on this channel unreachable. A FIM observation must
+// take a different path than an ordinary skip.
+func TestAFIMChangeReachesPolicy(t *testing.T) {
+	loop := newLoop(&policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-fim", Version: 1, Enabled: true, Order: 10,
+			Match:  policy.Condition{All: []policy.Condition{{Channel: []policy.Channel{policy.FIM}}}},
+			Action: policy.Action{Verdict: policy.Warn, CreateIncident: true, NotifyUser: false},
+		}},
+		DefaultVerdict: policy.Log,
+	})
+
+	// A path whose content, if it were ever read, would trigger the aadhaar
+	// detector -- proving the assertion below that Inspected is false is
+	// actually testing something, not passing by coincidence on an empty file.
+	path, size := writeFile(t, "hosts", "aadhaar "+synthAadhaar(t))
+
+	got, err := loop.Evaluate(collector.Observation{
+		Channel:   collector.ChannelFIM,
+		Operation: collector.OpIntegrityChanged,
+		Object:    collector.Object{Path: path, Size: size},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Verdict != policy.Warn {
+		t.Fatalf("verdict = %q, want warn -- the fim policy above was never evaluated", got.Verdict)
+	}
+	if got.Inspected {
+		t.Error("a FIM observation had its content inspected; the signal is that the file changed, not what it now contains")
+	}
+}
+
 // TestRedactContentMasksAnAIPrompt is the AI-DLP redaction path end to end:
 // a policy that asks to mask sensitive spans, rather than only block the
 // operation, produces masked content the browser channel can send back.

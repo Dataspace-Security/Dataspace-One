@@ -108,6 +108,14 @@ var channelPoints = map[string]int{
 	"network_share":  8,
 	"clipboard":      8,
 	"screenshot":     6,
+	// fim does not fit the "how hard to undo or observe" framing above --
+	// nothing moved, so there is no destination to weigh it against. It is
+	// weighted on its own terms instead: an unexpected change to a file this
+	// deployment chose to tripwire is, by construction, a change to something
+	// named as security-critical, which is a different and generally higher
+	// severity claim than an ordinary copy to a channel most files pass
+	// through harmlessly every day.
+	"fim": 25,
 }
 
 var destinationPoints = map[string]int{

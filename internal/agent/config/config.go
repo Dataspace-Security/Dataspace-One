@@ -60,6 +60,16 @@ type Config struct {
 	// same opt-out ScanDisabled gives a tenant for the disk-at-rest scan.
 	SoftwareInventoryDisabled bool `json:"software_inventory_disabled"`
 
+	// FIMPaths are the security-critical files the agent tripwires: a system
+	// binary, a hosts file, a driver. Empty means nothing is watched -- unlike
+	// WatchPaths and ScanPaths, there is no platform default here, because a
+	// wrong guess at what counts as security-critical on a machine this team
+	// does not operate is worse than watching nothing until a tenant says.
+	FIMPaths []string `json:"fim_paths,omitempty"`
+	// FIMInterval is how often watched paths are re-checked. Zero means
+	// collectors.DefaultFIMInterval.
+	FIMInterval time.Duration `json:"fim_interval"`
+
 	// BrowserDisabled turns the web channel off, closing the endpoint the
 	// browser extension connects to.
 	//

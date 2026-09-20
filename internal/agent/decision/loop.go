@@ -151,6 +151,17 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 			policy.Decision{Verdict: policy.Allow}, "", false, nil), nil
 	}
 
+	// FIM reports that a watched file changed, never what it now contains --
+	// the signal is the change itself, on a small set of security-critical
+	// files where content inspection answers a question nobody asked. Unlike
+	// the cheap filters above, this still reaches policy.Evaluate: a tenant
+	// configures a real verdict (typically warn, create_incident) on this
+	// channel, and the hard-coded Allow above would make that unreachable.
+	if obs.Channel == collector.ChannelFIM {
+		found := detection.Result{Label: detection.Internal}
+		return l.result(obs, found, l.evaluate(bundle, obs, found, nil), "", false, nil), nil
+	}
+
 	// 2. Content, either inline or from the file.
 	content, hash, truncated, err := l.read(obs)
 	if err != nil {

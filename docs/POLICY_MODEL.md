@@ -40,7 +40,7 @@ exceptions:
 
 | Dimension | Examples |
 | --- | --- |
-| `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt |
+| `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt, fim |
 | `data` | detector id, label, min count, min confidence, exact-match set |
 | `subject` | user, group (from AD/IdP), department, risk tier |
 | `device` | device id, tag, OS, posture (encrypted, compliant), on/off corporate network |
@@ -288,3 +288,32 @@ Content is only ever masked from what the browser sent inline. A file already on
 never rewritten — there is no synchronous consumer to hand a modified copy to, and rewriting
 a file in place on masked content that has not been requested is a different feature
 (closer to `quarantine`) that this is deliberately not.
+
+## 8. The `fim` channel
+
+`fim` is a change to one of a small, explicitly configured set of security-critical files —
+a system binary, a hosts file, a driver — reported by the agent's tripwire collector, not by
+anything a user did. It differs from every other channel in shape, not only in name:
+
+- **No destination.** Nothing left the machine; the file changed in place. A `destination`
+  clause in a `fim` policy's `match` matches nothing, because no `fim` observation ever
+  carries one.
+- **No content inspection.** The signal is that the file changed, never what it now
+  contains — the decision loop never opens the file for a `fim` observation, so `data`
+  conditions (`detector`, `label`, `dataset`) also never match. A `fim` policy's `match`
+  is effectively `channel: [fim]` alone, or that combined with `subject`/`device` to scope
+  which fleet a rule applies to.
+- **`block` and `quarantine` are recorded, not enforced.** There is no interception point
+  in this channel's path the way the kernel shim or the browser channel has one — the
+  observation arrives after the change has already happened. `warn` with `create_incident`
+  is the verdict this channel is for.
+
+```yaml
+match:
+  all:
+    - channel: [fim]
+action:
+  verdict: warn
+  create_incident: true
+  message: "A security-critical file changed unexpectedly."
+```

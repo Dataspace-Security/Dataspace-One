@@ -1597,6 +1597,49 @@ market. Could be pulled forward if a deal demands it.
         handling, a real-Postgres suite covering replacement, version upgrades, an empty
         report retiring everything, and device identity coming from the certificate, plus
         the theme store's state-transition logic.
+- [x] **Fleet visibility: file-integrity monitoring** -- `internal/agent/collectors/fim.go`,
+      `internal/agent/decision/loop.go`, `internal/policy` (`Channel.FIM`),
+      `internal/server/risk/score.go`. The pillar's second slice, and a smaller unit than
+      software inventory because its shape turned out to need almost none of that unit's
+      new infrastructure: a FIM observation is event-shaped -- "this file changed at this
+      moment" -- so it rides the existing collector interface, `protocol.Event`,
+      `POST /events`, and the `events` table end to end, rather than a new protocol type,
+      store table, and endpoint.
+      - **A tripwire, not a content feed.** Watches a small, explicitly configured set of
+        security-critical files (a system binary, a hosts file, a driver) rather than the
+        broad tree FileCollector already reports every write on for content inspection.
+        Portable, not platform-specific: hashing a file needs nothing an OS does not
+        already give every Go program, and a one-hour poll is the right trade for paths
+        that change rarely by design -- unlike FileCollector, which needs a live event
+        stream because ordinary work happens continuously on the trees it watches.
+      - **Reported once per actual change**, via a baseline persisted alongside the
+        spool. The deletion case is the one that needed care: the last known-good hash is
+        kept, marked deleted, rather than discarded, specifically so a file deleted and
+        then replaced with different content is still caught on reappearance -- discarding
+        it on deletion would have made that exact tampering pattern invisible, treated as
+        a fresh, unquestioned first sight.
+      - **`shouldSkip`'s existing cheap-filter path hard-codes Allow and never reaches
+        `policy.Evaluate`.** Correct for an empty file or a delete op; wrong for FIM, where
+        a tenant's `warn` + `create_incident` policy has to be reachable. Found by asking
+        what the existing skip path actually does rather than assuming a new channel could
+        reuse it, the same audit habit that found `browser.ErrUnsupported` and
+        `policycache.ErrNoBundle` as dead sentinels earlier in this document -- here the
+        mistake would have been the opposite one, a channel silently unable to ever
+        produce a warning. `Evaluate` gives FIM its own branch: content is never read, but
+        policy is still evaluated on the channel alone.
+      - **Risk-scored on its own terms.** `channelPoints` scores "how hard is this to undo
+        or observe," which presumes something moved; nothing moves here, so `fim` is
+        weighted instead on what a tenant chose to tripwire being, by construction, named
+        security-critical -- documented inline in `score.go` rather than left to look like
+        an oversight next to a table about data movement.
+      - **`block` and `quarantine` are recorded, not enforced**, and POLICY_MODEL.md says
+        so plainly: there is no interception point in this channel's path, since the
+        observation arrives after the change already happened. The channel is `warn` +
+        `create_incident`'s, the same way `redact_content` is the browser channel's.
+      - Tested end to end: eleven collector-level cases (first sight, unchanged, change,
+        deletion, deleted-then-replaced, an identical restore, a path dropped from
+        configuration, baseline persistence across a restart) and a decision-loop test
+        proving a `fim` policy is actually reachable and that content is never inspected.
 - [ ] Insider-risk analytics / UEBA (needs a year of event history to be credible — the
       data collection starts in M1, the feature ships here)
 - [ ] OCR, screenshot control, fingerprinting, ML classification

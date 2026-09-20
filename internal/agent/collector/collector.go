@@ -29,6 +29,13 @@ const (
 	// incident, even though both leave through a browser.
 	ChannelAIPrompt = "ai_prompt"
 	ChannelArchive  = "archive"
+	// ChannelFIM is a change to one of a small, explicitly configured set of
+	// security-critical files -- a system binary, a hosts file, a driver.
+	// Distinct from ChannelFile, which reports every write on a much broader
+	// tree for content inspection: this channel carries no content and no
+	// destination, because nothing left the machine. The signal is that the
+	// file changed at all, not what it now contains.
+	ChannelFIM = "fim"
 )
 
 // Operations an observation can describe.
@@ -53,6 +60,14 @@ const (
 	// exfiltration with no file involved -- a customer list pasted into a
 	// webmail compose window never touches the disk.
 	OpPasteOut = "paste_out"
+
+	// OpIntegrityChanged is a watched file's content changing since it was
+	// last checked -- the baseline hash no longer matches.
+	OpIntegrityChanged = "integrity_changed"
+	// OpIntegrityDeleted is a watched file no longer being there. Reported
+	// once, not on every check that follows, the same way OpIntegrityChanged
+	// is reported once per actual change rather than once per interval.
+	OpIntegrityDeleted = "integrity_deleted"
 )
 
 type Actor struct {

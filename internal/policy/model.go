@@ -40,6 +40,10 @@ const (
 	Archive       Channel = "archive"
 	Screenshot    Channel = "screenshot"
 	AIPrompt      Channel = "ai_prompt"
+	// FIM is a change to a security-critical file the agent tripwires. Carries
+	// no destination -- nothing left the machine -- so a policy matching this
+	// channel is asking about file integrity, not data movement.
+	FIM Channel = "fim"
 )
 
 // EvidenceMode controls how much of a match leaves the endpoint. Tenant-gated,

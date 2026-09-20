@@ -161,6 +161,8 @@ func New(opt Options) (*Agent, error) {
 			collectors.NewNetworkShareCollector(actor),
 			collectors.NewClipboardCollector(actor),
 			collectors.NewPrintCollector(actor),
+			collectors.NewFIMCollector(opt.Config.FIMPaths, opt.Config.DataDir,
+				opt.Config.FIMInterval, actor),
 		}
 	}
 
