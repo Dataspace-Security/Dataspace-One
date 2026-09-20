@@ -30,10 +30,11 @@ type createTokenRequest struct {
 type createTokenResponse struct {
 	ID uuid.UUID `json:"id"`
 	// Token is returned here and never again. The console must say so.
-	Token     string    `json:"token"`
-	Label     string    `json:"label"`
-	MaxUses   int       `json:"max_uses"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Token         string     `json:"token"`
+	Label         string     `json:"label"`
+	MaxUses       int        `json:"max_uses"`
+	ExpiresAt     time.Time  `json:"expires_at"`
+	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
 	// AgentURL is what an endpoint should be pointed at, so the console can
 	// render a command that is ready to run rather than one with placeholders
 	// in it. Empty when the deployment has not configured it; the console then
@@ -95,23 +96,25 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 	}
 
 	writeJSON(w, r, http.StatusCreated, createTokenResponse{
-		ID:        saved.ID,
-		Token:     plaintext,
-		Label:     saved.Label,
-		MaxUses:   saved.MaxUses,
-		ExpiresAt: saved.ExpiresAt,
-		AgentURL:  s.agentURL,
+		ID:            saved.ID,
+		Token:         plaintext,
+		Label:         saved.Label,
+		MaxUses:       saved.MaxUses,
+		ExpiresAt:     saved.ExpiresAt,
+		DeviceGroupID: saved.DeviceGroupID,
+		AgentURL:      s.agentURL,
 	})
 }
 
 type tokenSummary struct {
-	ID        uuid.UUID  `json:"id"`
-	Label     string     `json:"label"`
-	MaxUses   int        `json:"max_uses"`
-	Uses      int        `json:"uses"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	RevokedAt *time.Time `json:"revoked_at,omitempty"`
-	Usable    bool       `json:"usable"`
+	ID            uuid.UUID  `json:"id"`
+	Label         string     `json:"label"`
+	MaxUses       int        `json:"max_uses"`
+	Uses          int        `json:"uses"`
+	ExpiresAt     time.Time  `json:"expires_at"`
+	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
+	Usable        bool       `json:"usable"`
+	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
 }
 
 // handleListEnrollmentTokens never returns token material, only metadata. There
@@ -136,6 +139,7 @@ func (s *Server) handleListEnrollmentTokens(w http.ResponseWriter, r *http.Reque
 		out = append(out, tokenSummary{
 			ID: t.ID, Label: t.Label, MaxUses: t.MaxUses, Uses: t.Uses,
 			ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt, Usable: t.Usable(now),
+			DeviceGroupID: t.DeviceGroupID,
 		})
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"tokens": out})

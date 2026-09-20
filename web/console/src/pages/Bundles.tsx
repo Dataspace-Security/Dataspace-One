@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   api,
   policyApi,
+  type DeviceGroup,
   type PublishResult,
   type SessionInfo,
   type SimulationResult,
@@ -18,12 +19,16 @@ export function Bundles({
   onUnauthenticated: () => void;
 }) {
   const bundles = useAsync(() => api.bundles(), [], { onUnauthenticated });
+  const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
   const [published, setPublished] = useState<PublishResult | undefined>();
   const [preview, setPreview] = useState<SimulationResult | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState<"publish" | "preview" | undefined>();
+  const [groupID, setGroupID] = useState("");
 
   const isAdmin = session.role === "owner" || session.role === "admin";
+  const groupName = (id?: string) =>
+    (groups.data ?? []).find((g) => g.ID === id)?.Name;
 
   const previewEffect = async () => {
     setBusy("preview");
@@ -42,7 +47,7 @@ export function Bundles({
     setBusy("publish");
     setError(undefined);
     try {
-      setPublished(await api.publishBundle());
+      setPublished(await api.publishBundle(groupID || undefined));
       setPreview(undefined);
       bundles.reload();
     } catch (err) {
@@ -61,7 +66,23 @@ export function Bundles({
         subtitle="Compiled from enabled policies, signed, and long-polled by every agent."
         actions={
           isAdmin ? (
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              {(groups.data ?? []).length > 0 ? (
+                <select
+                  className="input"
+                  aria-label="Publish scope"
+                  value={groupID}
+                  onChange={(e) => setGroupID(e.target.value)}
+                  style={{ width: 180 }}
+                >
+                  <option value="">Tenant-wide</option>
+                  {(groups.data ?? []).map((g: DeviceGroup) => (
+                    <option key={g.ID} value={g.ID}>
+                      {g.Name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
               <button
                 className="button"
                 onClick={previewEffect}
@@ -88,8 +109,9 @@ export function Bundles({
           Published <strong>v{published.version}</strong> with{" "}
           {published.policy_count}{" "}
           {published.policy_count === 1 ? "policy" : "policies"} (
-          {Math.round(published.size_bytes / 102.4) / 10} KB). Waiting agents
-          receive it within seconds; the rest on their next poll.
+          {Math.round(published.size_bytes / 102.4) / 10} KB) to{" "}
+          <strong>{groupName(groupID) ?? "the whole tenant"}</strong>. Waiting
+          agents receive it within seconds; the rest on their next poll.
         </Notice>
       ) : null}
 
@@ -172,7 +194,9 @@ export function Bundles({
                   <tr key={bundle.id}>
                     <td className="num">v{bundle.version}</td>
                     <td className="muted">
-                      {bundle.device_group_id ? "device group" : "tenant-wide"}
+                      {bundle.device_group_id
+                        ? (groupName(bundle.device_group_id) ?? "device group")
+                        : "tenant-wide"}
                     </td>
                     <td className="num">{bundle.policy_count}</td>
                     <td

@@ -13,15 +13,45 @@ import (
 func (db *DB) CreateDeviceGroup(ctx context.Context, tenantID uuid.UUID, name string) (DeviceGroup, error) {
 	g := DeviceGroup{ID: NewID(), TenantID: tenantID, Name: name}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			insert into device_groups (id, tenant_id, name) values ($1, $2, $3)`,
-			g.ID, g.TenantID, g.Name)
-		return err
+		return tx.QueryRow(ctx, `
+			insert into device_groups (id, tenant_id, name) values ($1, $2, $3)
+			returning created_at`,
+			g.ID, g.TenantID, g.Name).Scan(&g.CreatedAt)
 	})
 	if err != nil {
 		return DeviceGroup{}, fmt.Errorf("store: create device group: %w", err)
 	}
 	return g, nil
+}
+
+// ListDeviceGroups returns a tenant's device groups, newest first -- what an
+// admin picks from when scoping an enrollment token or a bundle publish to
+// less than the whole fleet.
+func (db *DB) ListDeviceGroups(ctx context.Context, tenantID uuid.UUID) ([]DeviceGroup, error) {
+	var out []DeviceGroup
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, tenant_id, name, created_at
+			from device_groups where tenant_id = $1
+			order by created_at desc`, tenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var g DeviceGroup
+			if err := rows.Scan(&g.ID, &g.TenantID, &g.Name, &g.CreatedAt); err != nil {
+				return err
+			}
+			out = append(out, g)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list device groups: %w", err)
+	}
+	return out, nil
 }
 
 // ErrDeviceRetired means the machine id belongs to a device that has been

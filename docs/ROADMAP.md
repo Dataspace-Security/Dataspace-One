@@ -142,10 +142,30 @@ where it's going" sells, and it sells without the risk of blocking anything.
       - Tested end to end: role gating, a partial body leaving the other fields alone,
         every rejected shape, the audit entry recording both the old and new value, and
         tenant scoping.
-- [ ] **Device groups cannot be created.** `CreateDeviceGroup` has no caller either.
-      Groups thread through enrollment tokens, per-group policy bundles and the agent's
-      policy fetch, so "publish this bundle to the branch laptops only" is built end to end
-      and unreachable: there is no way to make a group to publish it to.
+- [x] **Device groups can now be created** -- `GET`/`POST /api/v1/device-groups`,
+      the Enrollment and Bundles pages. `CreateDeviceGroup` had no caller either.
+      Groups already threaded through enrollment tokens, per-group policy bundles and the
+      agent's policy fetch -- `POST /api/v1/enrollment-tokens` and
+      `POST /api/v1/bundles/publish` had both accepted a `device_group_id` since they were
+      written -- so "publish this bundle to the branch laptops only" was built end to end
+      and unreachable: there was no way to make a group to publish it to.
+      - Listing is readable by every role; creating is admin-only and audited, the same
+        class of action as minting an enrollment token.
+      - **The other end of the same gap, closed alongside it:** the token creation
+        response and the token list did not carry `device_group_id` either, so a token
+        made with one had no way to show it back. Fixed in the same change rather than
+        left as a second finding, since a feature that can scope a token to a group but
+        never displays which group is the same "declared and fed by nothing" shape as the
+        gap this entry is about.
+      - Membership is decided once, at enrollment, by which token a device used -- there
+        is no endpoint that moves an already-enrolled device between groups, and none was
+        added here.
+      - Console: an inline "make a new group" control next to the enrollment-token form,
+        a group picker on both that form and the Bundles publish action, and group names
+        shown in place of the bare "device group" the Bundles page used to print.
+      - Tested end to end: role gating on both endpoints, tenant scoping, the audit
+        entry, and that a group made through this endpoint is one an enrollment token and
+        a bundle publish actually accept and report back.
 - [x] **Control-plane metrics** -- `internal/server/metrics`, `dlp-server -metrics-addr`.
       The exit criterion for this milestone is a hundred endpoints running for four weeks
       at a design partner, and the only observability the control plane had was `/healthz`

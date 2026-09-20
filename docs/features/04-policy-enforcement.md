@@ -10,8 +10,8 @@ time.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
-| Partial | 3 |
+| Shipped | 7 |
+| Partial | 2 |
 | Not started | 2 |
 
 ## Shipped
@@ -74,6 +74,35 @@ default (09:00–19:00, Monday–Friday, India time) with no way to change it.
   unknown timezone), the audit entry recording both the old and new value, and tenant
   scoping.
 
+### Device groups for scoped policy rollout
+`internal/server/store/devices.go` (`ListDeviceGroups`), `internal/server/api/devicegroups.go`,
+the Enrollment and Bundles pages. Moved from partial to shipped: groups already threaded
+through enrollment tokens, per-group policy bundles, and the agent's own policy fetch --
+`POST /api/v1/enrollment-tokens` and `POST /api/v1/bundles/publish` had both accepted a
+`device_group_id` since they were written. `CreateDeviceGroup` existed and had no caller
+anywhere, so there was no way to make a group to point either of them at: "publish this
+policy to the branch laptops only" was built end to end and unreachable.
+
+- **`GET`/`POST /api/v1/device-groups`.** Listing is readable by every role -- neither of
+  the two forms it feeds (a new enrollment token, a bundle publish) is itself reachable by
+  anything but an admin, so nothing is exposed here that those do not already gate.
+  Creating is admin-only and audited, the same class of action as minting an enrollment
+  token: a group is provisioning infrastructure, not analyst work.
+- **Membership is decided once, at enrollment**, and only there. There is no endpoint that
+  moves an already-enrolled device between groups -- consistent with what was already true
+  of the schema before this shipped, not a new restriction introduced here.
+- **The other end of the same gap, closed alongside it:** `tokenSummary` and
+  `createTokenResponse` did not carry `device_group_id` either, so even a token created
+  with one had no way to show it back. An admin revisiting the Enrollment page a week later
+  would have seen an unlabelled token and no way to tell which group it enrolls into.
+- **Console:** an inline "make a new group" control on the Enrollment page next to the
+  token form (no separate settings page for what is, today, just a name), a group picker on
+  both that form and the Bundles publish action, and group names shown in place of the
+  bare "device group" the Bundles page's Scope column used to print.
+- Tested end to end: role gating on both endpoints, tenant scoping, the audit entry, and --
+  the point of the feature -- that a group made through this endpoint is one an enrollment
+  token and a bundle publish actually accept and report back.
+
 ## Partial
 
 ### `approve` verdict
@@ -95,13 +124,6 @@ no kernel shim attached cannot be promoted on the strength of nothing having gon
 (nothing was blocked, so nothing could go wrong blocking). What is not yet proven the same
 way: the rollout promoter's own row lock and the quarantine sweep have no concurrency test,
 unlike the audit log, bundle publish, and enrollment-token redemption, which do.
-
-### Device groups for scoped policy rollout
-Threads through enrollment tokens, per-group policy bundles, and the agent's own policy
-fetch — genuinely built end to end on the data-model side. `[~]` because
-`CreateDeviceGroup` has no caller anywhere: there is no way to make a group to publish a
-bundle to, so "publish this policy to the branch laptops only" is unreachable despite being
-fully wired underneath.
 
 ## Not started
 

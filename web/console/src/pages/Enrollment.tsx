@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { api, type CreatedToken, type SessionInfo } from "../lib/api";
+import {
+  api,
+  type CreatedToken,
+  type DeviceGroup,
+  type SessionInfo,
+} from "../lib/api";
 import { absoluteTime, installCommands, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
@@ -14,11 +19,34 @@ export function Enrollment({
   const tokens = useAsync(() => api.enrollmentTokens(), [], {
     onUnauthenticated,
   });
+  const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
   const [created, setCreated] = useState<CreatedToken | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [groupID, setGroupID] = useState("");
+  const [creatingGroup, setCreatingGroup] = useState(false);
 
   const isAdmin = session.role === "owner" || session.role === "admin";
+  const groupName = (id?: string) =>
+    (groups.data ?? []).find((g) => g.ID === id)?.Name;
+
+  const addGroup = async () => {
+    const name = newGroupName.trim();
+    if (!name) return;
+    setCreatingGroup(true);
+    setError(undefined);
+    try {
+      const group = await api.createDeviceGroup(name);
+      setNewGroupName("");
+      setGroupID(group.ID);
+      groups.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create group");
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
 
   const create = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -38,10 +66,12 @@ export function Enrollment({
         label: String(form.get("label") ?? ""),
         max_uses: Number(form.get("max_uses") ?? 0),
         expires_in_days: Number(form.get("expires_in_days") ?? 7),
+        device_group_id: groupID || undefined,
       });
       setCreated(token);
       tokens.reload();
       element.reset();
+      setGroupID("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create token");
     } finally {
@@ -70,7 +100,12 @@ export function Enrollment({
 
       {error ? <Notice>{error}</Notice> : null}
 
-      {created ? <NewToken token={created} /> : null}
+      {created ? (
+        <NewToken
+          token={created}
+          groupName={groupName(created.device_group_id)}
+        />
+      ) : null}
 
       {isAdmin ? (
         <form className="card" style={{ marginBottom: 20 }} onSubmit={create}>
@@ -129,6 +164,57 @@ export function Enrollment({
             cap — a token is a bearer credential that ends up in imaging
             scripts.
           </p>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "2fr 2fr auto",
+              gap: 12,
+              alignItems: "end",
+              marginTop: 4,
+            }}
+          >
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="device-group">Device group (optional)</label>
+              <select
+                id="device-group"
+                className="input"
+                value={groupID}
+                onChange={(e) => setGroupID(e.target.value)}
+              >
+                <option value="">Tenant-wide (no group)</option>
+                {(groups.data ?? []).map((g: DeviceGroup) => (
+                  <option key={g.ID} value={g.ID}>
+                    {g.Name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="new-group">Or make a new group</label>
+              <input
+                id="new-group"
+                className="input"
+                placeholder="branch-laptops"
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              className="button button-small"
+              onClick={addGroup}
+              disabled={creatingGroup || !newGroupName.trim()}
+            >
+              {creatingGroup ? "Adding…" : "Add group"}
+            </button>
+          </div>
+          <p className="tile-note">
+            A device's group is decided once, at enrollment, by which token it
+            used — there is no way to move an already-enrolled device into a
+            different one. A grouped token also lets a bundle be published to
+            just that group, from the Bundles page.
+          </p>
         </form>
       ) : (
         <Notice tone="warning">
@@ -150,6 +236,7 @@ export function Enrollment({
               <thead>
                 <tr>
                   <th>Label</th>
+                  <th>Group</th>
                   <th>Status</th>
                   <th className="num">Uses</th>
                   <th>Expires</th>
@@ -161,6 +248,9 @@ export function Enrollment({
                   <tr key={token.id}>
                     <td>
                       {token.label || <span className="muted">unlabelled</span>}
+                    </td>
+                    <td className="muted">
+                      {groupName(token.device_group_id) ?? "tenant-wide"}
                     </td>
                     <td>
                       {token.revoked_at ? (
@@ -216,7 +306,13 @@ export function Enrollment({
  * `install`, not `enroll`: enrolling leaves a machine that stops reporting at the
  * next reboot, because nothing registered a service.
  */
-function NewToken({ token }: { token: CreatedToken }) {
+function NewToken({
+  token,
+  groupName,
+}: {
+  token: CreatedToken;
+  groupName?: string;
+}) {
   const commands = installCommands(token);
   const incomplete = commands[0]?.incomplete;
 
@@ -227,7 +323,15 @@ function NewToken({ token }: { token: CreatedToken }) {
 
       <div className="tile-note" style={{ marginTop: 10 }}>
         Run one of these on the endpoint. It enrols the machine, registers the
-        agent as a service, and starts it.
+        agent as a service, and starts it
+        {groupName ? (
+          <>
+            , into the <strong>{groupName}</strong> device group
+          </>
+        ) : (
+          ""
+        )}
+        .
       </div>
 
       {commands.map((c) => (

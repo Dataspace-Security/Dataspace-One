@@ -225,6 +225,46 @@ func TestDeviceGroupOf(t *testing.T) {
 	}
 }
 
+func TestListDeviceGroups(t *testing.T) {
+	ctx := context.Background()
+	a := newTenant(t, "alpha")
+	b := newTenant(t, "beta")
+
+	if got, err := testDB.ListDeviceGroups(ctx, a.ID); err != nil {
+		t.Fatalf("list before any exist: %v", err)
+	} else if len(got) != 0 {
+		t.Errorf("got %d groups before any were created, want 0", len(got))
+	}
+
+	first, err := testDB.CreateDeviceGroup(ctx, a.ID, "branch-laptops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := testDB.CreateDeviceGroup(ctx, a.ID, "hq-desktops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.CreateDeviceGroup(ctx, b.ID, "beta-laptops"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := testDB.ListDeviceGroups(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d groups, want 2 -- tenant B's group must not appear", len(got))
+	}
+	// Newest first.
+	if got[0].ID != second.ID || got[1].ID != first.ID {
+		t.Errorf("order = [%s, %s], want newest first [%s, %s]",
+			got[0].Name, got[1].Name, second.Name, first.Name)
+	}
+	if got[0].CreatedAt.IsZero() {
+		t.Error("CreatedAt was not populated")
+	}
+}
+
 // backdateDevice ages a device so that a sweep with a *past* cutoff catches it.
 //
 // The tests here used to reach for a cutoff an hour in the future instead,

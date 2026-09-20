@@ -263,6 +263,7 @@ export interface EnrollmentToken {
   expires_at: string;
   revoked_at?: string;
   usable: boolean;
+  device_group_id?: string;
 }
 
 export interface CreatedToken {
@@ -271,6 +272,7 @@ export interface CreatedToken {
   label: string;
   max_uses: number;
   expires_at: string;
+  device_group_id?: string;
   /** Where endpoints should be pointed. Absent when the deployment has not set
    *  `-agent-url`; the console then shows a placeholder and says why, rather
    *  than printing a command built from a guess. */
@@ -283,6 +285,16 @@ export interface BundleSummary {
   device_group_id?: string;
   policy_count: number;
   compiled_at: string;
+}
+
+/** Scopes an enrollment token, and a bundle publish, to less than the whole
+ *  fleet. Membership is decided once, at enrollment: whichever token a
+ *  device enrolls with names the group it lands in. */
+export interface DeviceGroup {
+  ID: string;
+  TenantID: string;
+  Name: string;
+  CreatedAt: string;
 }
 
 /** Rings, in the order a bundle travels through them. */
@@ -571,6 +583,7 @@ export const api = {
     label: string;
     max_uses: number;
     expires_in_days: number;
+    device_group_id?: string;
   }) =>
     request<CreatedToken>("/api/v1/enrollment-tokens", {
       method: "POST",
@@ -587,10 +600,28 @@ export const api = {
       (r) => r.bundles ?? [],
     ),
 
-  publishBundle: () =>
+  publishBundle: (deviceGroupId?: string) =>
     request<PublishResult>("/api/v1/bundles/publish", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify(
+        deviceGroupId ? { device_group_id: deviceGroupId } : {},
+      ),
+    }),
+
+  /**
+   * What an enrollment token or a bundle publish can be scoped to.
+   * Membership is decided once, at enrollment -- there is no endpoint that
+   * moves an already-enrolled device between groups.
+   */
+  deviceGroups: () =>
+    request<{ groups: DeviceGroup[] | null }>("/api/v1/device-groups").then(
+      (r) => r.groups ?? [],
+    ),
+
+  createDeviceGroup: (name: string) =>
+    request<DeviceGroup>("/api/v1/device-groups", {
+      method: "POST",
+      body: JSON.stringify({ name }),
     }),
 
   rolloutStatus: () => request<RolloutStatus>("/api/v1/rollouts"),

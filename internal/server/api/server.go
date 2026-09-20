@@ -202,6 +202,11 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/enrollment-tokens", s.authenticated(s.handleListEnrollmentTokens))
 	s.mux.Handle("DELETE /api/v1/enrollment-tokens/{id}", s.authenticated(s.handleRevokeEnrollmentToken))
 
+	// What an enrollment token or a bundle publish scopes to. Both already
+	// accept a device_group_id; this is where one gets made to point at.
+	s.mux.Handle("GET /api/v1/device-groups", s.authenticated(s.handleListDeviceGroups))
+	s.mux.Handle("POST /api/v1/device-groups", s.authenticated(s.handleCreateDeviceGroup))
+
 	s.mux.Handle("POST /api/v1/bundles/publish", s.authenticated(s.handlePublishBundle))
 	s.mux.Handle("GET /api/v1/bundles", s.authenticated(s.handleListBundles))
 	s.mux.Handle("GET /api/v1/devices/quarantined", s.authenticated(s.handleListQuarantinedDevices))

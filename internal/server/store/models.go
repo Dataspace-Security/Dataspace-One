@@ -26,9 +26,10 @@ type User struct {
 }
 
 type DeviceGroup struct {
-	ID       uuid.UUID
-	TenantID uuid.UUID
-	Name     string
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Name      string
+	CreatedAt time.Time
 }
 
 type Device struct {
