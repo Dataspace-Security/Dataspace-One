@@ -43,6 +43,12 @@ const eventsPath = "/api/agent/v1/events"
 // re-derivable by the next scan.
 const findingsPath = "/api/agent/v1/findings"
 
+// softwarePath carries a device's complete software inventory. Its own route,
+// like findings: a report replaces the last one rather than appending, and
+// re-deriving it costs one registry read, not a file already inspected and
+// gone.
+const softwarePath = "/api/agent/v1/software"
+
 type Server struct {
 	svc *enrollment.Service
 	// bundles and ingest may be nil, in which case those routes report
@@ -130,6 +136,7 @@ func (s *Server) routes() []route {
 		{Pattern: "GET /api/agent/v1/policy", Handler: s.handlePolicy},
 		{Pattern: "POST " + eventsPath, Handler: s.handleEvents},
 		{Pattern: "POST " + findingsPath, Handler: s.handleFindings},
+		{Pattern: "POST " + softwarePath, Handler: s.handleSoftware},
 	}
 }
 

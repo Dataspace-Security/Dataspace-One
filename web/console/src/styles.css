@@ -191,6 +191,13 @@ a:hover {
   color: var(--text-muted);
 }
 
+.sidebar-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .main {
   padding: 28px 32px 64px;
   max-width: 1180px;
@@ -410,6 +417,11 @@ tbody tr[data-retired="true"] {
 .num {
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 .path {
   font-family: var(--mono);

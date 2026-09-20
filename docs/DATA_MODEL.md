@@ -71,6 +71,8 @@ tenants ──┬── users ──── user_roles ──── roles ──�
           │
           ├── discovery_findings  (data at rest; upserted per device+path)
           │
+          ├── device_software     (installed software; replaced whole on each report)
+          │
           ├── siem_destinations   (outbound event forwarding; cursor + lease per row)
           │
           ├── compliance_snapshots (one stored evaluation per day; append-only)

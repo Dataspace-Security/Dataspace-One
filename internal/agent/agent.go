@@ -31,6 +31,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/agent/decision"
 	"github.com/dataspace-security/dlp/internal/agent/discovery"
 	"github.com/dataspace-security/dlp/internal/agent/policycache"
+	"github.com/dataspace-security/dlp/internal/agent/software"
 	"github.com/dataspace-security/dlp/internal/agent/spool"
 	"github.com/dataspace-security/dlp/internal/agent/verdict"
 	"github.com/dataspace-security/dlp/internal/protocol"
@@ -63,6 +64,11 @@ type Agent struct {
 	// browser answers the web channel: uploads and pastes into pages, which no
 	// file collector can see and no proxy can decrypt (ADR-0005).
 	browser *browser.Server
+	// software reports installed applications on a schedule -- fleet
+	// visibility's first slice, a different question from anything the
+	// decision loop answers: not "did sensitive data move" but "what is on
+	// this device".
+	software *software.Reporter
 
 	// client is replaced on certificate renewal, so it is guarded.
 	clientMu sync.RWMutex
@@ -188,6 +194,12 @@ func New(opt Options) (*Agent, error) {
 		Log:       opt.Log,
 		Interval:  opt.Config.ScanInterval,
 	})
+	a.software = software.New(software.Options{
+		Lister:    software.DefaultLister(),
+		Publisher: softwarePublisher{a},
+		Log:       opt.Log,
+		Interval:  opt.Config.SoftwareInventoryInterval,
+	})
 	return a, nil
 }
 
@@ -235,6 +247,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("shim", func() { a.shimLoop(ctx) })
 	if !a.cfg.ScanDisabled {
 		start("discovery", func() { a.scanner.Run(ctx) })
+	}
+	if !a.cfg.SoftwareInventoryDisabled {
+		start("software", func() { a.software.Run(ctx) })
 	}
 	if !a.cfg.BrowserDisabled {
 		start("browser", func() { a.browserLoop(ctx) })

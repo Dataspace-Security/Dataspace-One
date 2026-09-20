@@ -1556,6 +1556,47 @@ market. Could be pulled forward if a deal demands it.
       policy tier than the consumer product) and shadow-AI discovery (what is actually in
       use before it can be governed) both want the egress-proxy work above before they can
       be more than the assistant-host list this channel already has.
+- [x] **Fleet visibility: scheduled software inventory** --
+      `internal/agent/software`, `internal/server/store/software.go`,
+      `internal/server/agentapi/software.go`, the Software page. The first slice of the
+      osquery/Fleet shape (docs/features/06-fleet-visibility.md), chosen deliberately ahead
+      of live ad-hoc query: scheduled inventory is the capability Fleet's own usage shows
+      is used day to day, and it needed nothing this agent did not already have --
+      collectors already run one per OS behind a shared interface, and the wire discipline
+      (device from the certificate, never the body; a report that replaces what it held) is
+      the discovery scan's own pattern with the one thing a scan needs that this does not:
+      a generation, because listing installed software is a single, fast, in-memory
+      operation, not a filesystem walk that can run for hours.
+      - **Every report is a complete snapshot**, deliberately unlike `/findings`. No
+        generation, no `final` flag: the server replaces what it held for a device with
+        exactly what one request says, upsert-and-delete-the-rest in one transaction. An
+        empty report is not a special case skipped as "nothing to send" -- it retires
+        everything, because a device with nothing installed is reporting the truth.
+      - **Unique on (device, name, version), not (device, name).** A version upgrade is
+        visibly a new row with its own `first_seen`, the same reasoning
+        `discovery_findings` already applies to a rescan not losing when a file first
+        appeared.
+      - **The Windows lister reads the registry's own three Uninstall locations** --
+        64-bit, WOW6432Node for 32-bit apps on a 64-bit machine, and per-user under HKCU --
+        de-duplicated, `SystemComponent` entries filtered the way Windows itself excludes
+        them from Add/Remove Programs. Compiled and vetted for `windows/amd64` and
+        `windows/386` on every `make lint`; not executed on real hardware, the same
+        verification status as every other Windows-native collector in this agent (see
+        docs/AGENT.md#verification-status). Every other platform reports nothing, honestly,
+        rather than erroring -- the same position the browser channel's missing-platform
+        case was in before that sentinel was found to be dead code.
+      - **`TestEveryTenantScopedTableForcesRLS` did exactly its job**: the new
+        `device_software` table failed the isolation suite until it was added to the
+        maintained table list, which is the test discovering the omission before a
+        customer would have.
+      - Console: a Software page under Fleet, a name search, and a reusable `ThemeToggle`
+        (Zustand-backed, cycling system/light/dark) added to the sidebar -- the CSS
+        variable theming this console already had (`styles.css`'s light/dark tokens,
+        validated against contrast) had no control to switch it manually until now.
+      - Tested end to end: span-free unit tests for the reporter's interval loop and error
+        handling, a real-Postgres suite covering replacement, version upgrades, an empty
+        report retiring everything, and device identity coming from the certificate, plus
+        the theme store's state-transition logic.
 - [ ] Insider-risk analytics / UEBA (needs a year of event history to be credible — the
       data collection starts in M1, the feature ships here)
 - [ ] OCR, screenshot control, fingerprinting, ML classification

@@ -7,6 +7,7 @@ import {
   describeDestination,
   toneOf,
 } from "../lib/format";
+import { useThemeStore, type Theme } from "../store/theme";
 
 /** A headline number. No plot: the form heuristic says a handful of numbers is
  *  a KPI row, not a chart. */
@@ -165,6 +166,42 @@ export function EmptyState({ children }: { children: ReactNode }) {
 
 export function Loading() {
   return <div className="empty">Loading…</div>;
+}
+
+const THEME_ICON: Record<Theme, string> = {
+  system: "🖥️",
+  light: "☀️",
+  dark: "🌙",
+};
+
+const THEME_LABEL: Record<Theme, string> = {
+  system: "Matching your device",
+  light: "Light",
+  dark: "Dark",
+};
+
+/**
+ * Cycles system -> light -> dark -> system on each click.
+ *
+ * A single button rather than a three-way switch, because the sidebar
+ * footer is already the narrowest part of the page -- see the note on the
+ * Devices table being over its width budget elsewhere in this console. One
+ * control, one visible state, is the minimal shape this preference needs.
+ */
+export function ThemeToggle() {
+  const theme = useThemeStore((s) => s.theme);
+  const cycle = useThemeStore((s) => s.cycle);
+  return (
+    <button
+      type="button"
+      className="button button-small theme-toggle"
+      onClick={cycle}
+      title={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
+      aria-label={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
+    >
+      <span aria-hidden="true">{THEME_ICON[theme]}</span> {THEME_LABEL[theme]}
+    </button>
+  );
 }
 
 /**

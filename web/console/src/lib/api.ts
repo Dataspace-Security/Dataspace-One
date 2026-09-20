@@ -369,6 +369,17 @@ export interface FindingRow {
   last_seen: string;
 }
 
+export interface SoftwareRow {
+  id: string;
+  device_id: string;
+  hostname?: string;
+  name: string;
+  version?: string;
+  publisher?: string;
+  first_seen: string;
+  last_seen: string;
+}
+
 export interface DatasetSummary {
   id: string;
   name: string;
@@ -668,6 +679,19 @@ export const api = {
     request<{ datasets: DatasetSummary[] | null }>("/api/v1/datasets").then(
       (r) => r.datasets ?? [],
     ),
+
+  software: (
+    params: { device_id?: string; name?: string; limit?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.device_id) query.set("device_id", params.device_id);
+    if (params.name) query.set("name", params.name);
+    if (params.limit) query.set("limit", String(params.limit));
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    return request<{ software: SoftwareRow[] | null }>(
+      "/api/v1/software" + suffix,
+    ).then((r) => r.software ?? []);
+  },
 
   /**
    * Streams a CSV to the indexer.

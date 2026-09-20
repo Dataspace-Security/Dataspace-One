@@ -32,6 +32,7 @@ const (
 	policyPath    = "/api/agent/v1/policy"
 	eventsPath    = "/api/agent/v1/events"
 	findingsPath  = "/api/agent/v1/findings"
+	softwarePath  = "/api/agent/v1/software"
 
 	// policyTimeout must exceed the server's long-poll hold, or every poll
 	// looks like a failure to the agent and like a client disconnect to the
@@ -353,4 +354,14 @@ func statusDetail(resp *http.Response) string {
 func (c *Client) PublishFindings(ctx context.Context, batch protocol.FindingBatch) error {
 	var ack protocol.FindingAck
 	return c.postJSON(ctx, findingsPath, batch, &ack, shortTimeout)
+}
+
+// PublishSoftware uploads one device's complete software inventory.
+//
+// Not spooled, unlike events, and for the same reason PublishFindings is not:
+// the next report re-derives the whole picture, so a failure here costs a
+// retry at the next interval rather than a fact nobody will ever know.
+func (c *Client) PublishSoftware(ctx context.Context, report protocol.SoftwareReport) error {
+	var ack protocol.SoftwareReportAck
+	return c.postJSON(ctx, softwarePath, report, &ack, shortTimeout)
 }

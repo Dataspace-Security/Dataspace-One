@@ -22,6 +22,8 @@ import { Siem } from "./pages/Siem";
 import { Audit } from "./pages/Audit";
 import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
+import { Software } from "./pages/Software";
+import { ThemeToggle } from "./components/ui";
 
 type SessionState =
   | { status: "loading" }
@@ -114,6 +116,9 @@ function Shell({
         <NavLink className="nav-link" to="/enrollment">
           Enrollment
         </NavLink>
+        <NavLink className="nav-link" to="/software">
+          Software
+        </NavLink>
 
         <div className="nav-group">Protection</div>
         <NavLink className="nav-link" to="/policies">
@@ -146,9 +151,12 @@ function Shell({
           <div style={{ marginBottom: 8 }}>
             Signed in as <strong>{session.role}</strong>
           </div>
-          <button className="button button-small" onClick={signOut}>
-            Sign out
-          </button>
+          <div className="sidebar-footer-row">
+            <ThemeToggle />
+            <button className="button button-small" onClick={signOut}>
+              Sign out
+            </button>
+          </div>
         </div>
       </nav>
 
@@ -213,6 +221,10 @@ function Shell({
             <Route
               path="/inventory"
               element={<Inventory onUnauthenticated={onSignedOut} />}
+            />
+            <Route
+              path="/software"
+              element={<Software onUnauthenticated={onSignedOut} />}
             />
             <Route
               path="/compliance"

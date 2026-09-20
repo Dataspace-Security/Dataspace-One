@@ -53,6 +53,13 @@ type Config struct {
 	// to say no to a background disk walk.
 	ScanDisabled bool `json:"scan_disabled"`
 
+	// SoftwareInventoryInterval is how often the agent reports installed
+	// software. Zero means software.DefaultInterval.
+	SoftwareInventoryInterval time.Duration `json:"software_inventory_interval"`
+	// SoftwareInventoryDisabled turns the software-inventory report off, the
+	// same opt-out ScanDisabled gives a tenant for the disk-at-rest scan.
+	SoftwareInventoryDisabled bool `json:"software_inventory_disabled"`
+
 	// BrowserDisabled turns the web channel off, closing the endpoint the
 	// browser extension connects to.
 	//

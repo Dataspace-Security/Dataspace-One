@@ -1,46 +1,62 @@
 # Fleet visibility & endpoint security (the osquery/Fleet shape)
 
-**Chosen as the next pillar to build.** Nothing in this file exists in code today. The
-collector framework (`internal/agent/collectors`, one Go interface, per-OS implementations)
-is the right foundation to extend, but everything it produces currently feeds the decision
-loop and nothing else — no part of this agent answers an ad-hoc question about a device's
-current state the way Fleet or osquery does.
+The collector framework (`internal/agent/collectors`, one Go interface, per-OS
+implementations) is the right foundation for this pillar, and its first slice — scheduled
+software inventory — now uses it for something beyond the decision loop for the first time:
+answering what a device currently has on it, not just what moved through it.
 
 ## Status
 
 | Status | Items |
 | --- | --- |
-| Shipped | 0 |
-| Not started | 5 |
+| Shipped | 1 |
+| Not started | 4 |
+
+## Shipped
+
+### Scheduled software inventory
+`internal/agent/software`, `internal/server/store/software.go`,
+`internal/server/agentapi/software.go`, the console's Software page. The Fleet/osquery-class
+feature Fleet's own usage data shows is used day to day, sequenced ahead of live ad-hoc
+query (below) for exactly that reason.
+
+Shipped shape, for what "scheduled inventory" turned out to need in practice rather than
+the sketch that preceded it:
+
+- **Agent side:** `internal/agent/software` is a plain interval loop, not a checkpointed
+  scanner like `internal/agent/discovery` — listing installed software is a single, fast,
+  in-memory operation (a registry read), not a filesystem walk that can run for hours, so
+  there is no partial state to resume. `Lister` is the platform seam: a Windows
+  implementation reads the registry's three Uninstall locations (64-bit, WOW6432Node for
+  32-bit apps, and per-user under HKCU), de-duplicated and filtered the way Windows itself
+  excludes `SystemComponent` entries from Add/Remove Programs. Compiled and vetted for
+  `windows/amd64` and `windows/386`, not executed on real hardware — the same verification
+  status as the rest of this agent's Windows-native code (see
+  [docs/AGENT.md](../AGENT.md#verification-status)). Every other platform reports nothing,
+  honestly, rather than erroring.
+- **Wire protocol:** `protocol.SoftwareReport`, documented in full in
+  [docs/AGENT_PROTOCOL.md](../AGENT_PROTOCOL.md), section 6. No generation and no `final`
+  flag, unlike `/findings` — every report is already a complete snapshot, so the server
+  upserts what is present and deletes what is not, in one transaction. An empty report is
+  not a special case: it retires everything, because a device with nothing installed is
+  reporting the truth.
+- **Storage:** `device_software`, unique on `(tenant_id, device_id, name, version)` rather
+  than `(device_id, name)` — a version upgrade is visibly a new row with its own
+  `first_seen`, the same reasoning `discovery_findings` already applies to a rescan not
+  losing when a file first appeared. Added to `tenantScopedTables` in
+  `isolation_test.go`, which failed until it was — the structural test finding the
+  omission before a customer would have, exactly as its own comment says it exists to do.
+- **Console:** a Software page (search by name, one table, a device and entry count), and —
+  since it needed a real light/dark toggle to ship a genuinely modern page — a
+  `ThemeToggle` in the sidebar, Zustand-backed, cycling system/light/dark. The console's
+  `styles.css` already had validated light and dark tokens with no control to switch them
+  manually; this is the first thing that reaches for it.
+- Tested end to end: the reporter's interval loop and error handling with fake listers and
+  publishers, a real-Postgres suite covering replacement, version upgrades, an empty
+  report retiring everything, and device identity coming from the certificate rather than
+  the request body, plus the theme store's state-transition logic.
 
 ## Not started
-
-### Scheduled inventory
-**Recommended first slice.** OS version, installed software, hardware facts, reported on a
-cadence and stored per device, searchable in the console. This is the Fleet/osquery-class
-feature that is actually used day to day, versus live query, which is the
-incident-response minority case — Fleet's own usage data backs this ordering, not just a
-guess here.
-
-Sketch of what it needs:
-
-- **Agent side:** a new package alongside `internal/agent/discovery` (the closest existing
-  analog — a periodic, checkpointed background job), gathering a bounded set of facts.
-  Cross-platform enumeration is inherently OS-specific (Windows registry `Uninstall` keys,
-  macOS `/Applications` + `pkgutil`, Linux `dpkg`/`rpm`), so this follows the repo's
-  existing convention of a portable interface with per-OS `_windows.go`/`_darwin.go`/
-  `_linux.go` implementations, tested the same way the USB identity parser is: the pure
-  parsing/formatting logic exhaustively, the OS-native gathering compiled and vetted, not
-  executed here.
-- **Wire protocol:** a new `protocol.Inventory` type (mirroring `protocol.Finding`'s
-  shape — no device ID on the payload itself, taken from the certificate) and a new agent
-  API endpoint, not reused from the heartbeat (which is deliberately small and
-  liveness-shaped) or from the discovery-finding upload (which is about content on disk,
-  not the device itself).
-- **Storage:** a new store table, `device_inventory` or similar, one row per device per
-  fact category, upserted on each report — not an append-only event log, since this is
-  current state, not history.
-- **Console:** a new tab on the device detail page, plus a fleet-wide search page.
 
 ### File-integrity monitoring
 A new collector watching a configured set of paths for unauthorised change — distinct
@@ -76,6 +92,6 @@ since an unmanaged device by definition runs no agent to self-report.
   for a different purpose
 - [08-vulnerability-patch-management.md](08-vulnerability-patch-management.md) — consumes
   the same scheduled-inventory data (installed software + version) for CVE matching, a
-  different consumer of the same underlying fact
+  different consumer of the same underlying fact, now shipped and ready to read from
 - [07-device-management-mdm-uem.md](07-device-management-mdm-uem.md) — a device's
   inventory is also exactly what an MDM integration would want to read posture from

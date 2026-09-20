@@ -104,6 +104,7 @@ agent.
 | `POST /verdicts/{id}` | agent → server | on demand | Result of an `approve`-verdict operation |
 | `GET /commands` | agent → server | piggy-backed on heartbeat | Pending operator commands (scan now, collect diagnostics, update, uninstall) |
 | `POST /findings` | agent → server | per scan batch | Data at rest, from the discovery scan |
+| `POST /software` | agent → server | once per interval (default 24h) | Installed software, a full snapshot each time |
 
 Long-poll rather than websockets for policy: it survives every corporate proxy, needs no
 sticky sessions, and 5-minute worst-case policy latency is well inside the 15-minute
@@ -354,3 +355,33 @@ Retirement deletes rows, so a forged device id would be a way to wipe another en
 inventory rather than merely to pollute it.
 
 Findings carry detector names and counts, never values — the same rule as events.
+
+## 6. Software: what is installed
+
+`POST /software` carries a device's complete software inventory — fleet visibility's first
+slice, a different question from anything else this protocol answers: not "did sensitive
+data move" but "what does this device have on it".
+
+Unlike findings, there is no generation and no `final` flag. Listing installed software is a
+single, fast, in-memory operation — a registry read, not a filesystem walk that can run for
+hours — so every report is already complete. The server replaces what it held for the device
+with exactly what one request says, in the same transaction: upsert what is present, delete
+what is not.
+
+```json
+{
+  "sent_at": "2026-09-20T09:00:00Z",
+  "items": [
+    { "name": "Git", "version": "2.46.0", "publisher": "The Git Development Community" },
+    { "name": "Notepad++", "version": "8.6.9", "publisher": "Notepad++ Team" }
+  ]
+}
+```
+
+The device is taken from the client certificate, the same rule `/findings` follows and for
+the same reason: replacement deletes rows, so a forged device id would wipe another
+endpoint's inventory rather than merely pollute it.
+
+An empty `items` list is not a special case — it is reported the same way and retires
+everything the server previously held for that device. A device that legitimately has
+nothing installed, or whose lister found nothing, is reporting the truth.
