@@ -8,6 +8,7 @@ import {
   type ControlStatus,
   type RetentionResponse,
   type SessionInfo,
+  type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -43,6 +44,9 @@ export function Compliance({
     onUnauthenticated,
   });
   const retention = useAsync(() => api.retention(), [], { onUnauthenticated });
+  const workingHours = useAsync(() => api.workingHours(), [], {
+    onUnauthenticated,
+  });
   const [open, setOpen] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [note, setNote] = useState<string | undefined>();
@@ -117,6 +121,12 @@ export function Compliance({
           status.reload();
           gaps.reload();
         }}
+      />
+
+      <WorkingHoursCard
+        data={workingHours.data}
+        canEdit={session.role === "admin"}
+        onSaved={workingHours.reload}
       />
 
       <Remediation gaps={gaps.data ?? []} loading={gaps.loading} />
@@ -373,6 +383,182 @@ function Retention({
         <strong>Not covered by this sweep.</strong>{" "}
         {data.not_swept.map((n) => `${n.class} — ${n.reason}`).join("; ")}.
       </p>
+    </div>
+  );
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const minutesToClock = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+const clockToMinutes = (clock: string) => {
+  const parts = clock.split(":").map(Number);
+  return (parts[0] ?? 0) * 60 + (parts[1] ?? 0);
+};
+
+/**
+ * What the risk scorer's off-hours factor is evaluated against
+ * (`internal/server/risk/score.go`'s `Input.OffHours`, computed from this in
+ * `internal/server/ingest/hours.go`). A restricted file going to a USB stick
+ * at 03:00 on a Sunday is not the same event as the identical copy at 11:00
+ * on a Tuesday, and this is the one place a tenant tells the scorer which is
+ * which.
+ */
+function WorkingHoursCard({
+  data,
+  canEdit,
+  onSaved,
+}: {
+  data: WorkingHoursSettings | undefined;
+  canEdit: boolean;
+  onSaved: () => void;
+}) {
+  const [draft, setDraft] = useState<{
+    start: string;
+    end: string;
+    days: number;
+    timezone: string;
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+
+  // Reset the form whenever the server's answer changes, the same reason
+  // Retention's form does: show what is actually stored, not what was typed.
+  useEffect(() => {
+    if (!data) return;
+    setDraft({
+      start: minutesToClock(data.start_minute),
+      end: minutesToClock(data.end_minute),
+      days: data.days,
+      timezone: data.timezone,
+    });
+  }, [data]);
+
+  if (!data || !draft) return null;
+
+  const changed =
+    draft.start !== minutesToClock(data.start_minute) ||
+    draft.end !== minutesToClock(data.end_minute) ||
+    draft.days !== data.days ||
+    draft.timezone !== data.timezone;
+
+  const toggleDay = (bit: number) => {
+    setDraft({ ...draft, days: draft.days ^ (1 << bit) });
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setNote(undefined);
+    try {
+      await api.setWorkingHours({
+        start_minute: clockToMinutes(draft.start),
+        end_minute: clockToMinutes(draft.end),
+        days: draft.days,
+        timezone: draft.timezone,
+      });
+      setNote("Saved. Every event scored from now on uses this working week.");
+      onSaved();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">Working hours</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        Risk scoring weighs a restricted action outside this window more heavily
+        than the same action during it — a copy to a USB stick at 03:00 on a
+        Sunday is not the same event as the identical one at 11:00 on a Tuesday.
+        Every tenant starts on the shipped default (09:00–19:00, Monday–Friday,
+        India time) until this is changed.
+      </p>
+
+      {canEdit ? (
+        <>
+          <div className="inline-form">
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="wh-start">Start</label>
+              <input
+                id="wh-start"
+                type="time"
+                className="input"
+                value={draft.start}
+                onChange={(e) => setDraft({ ...draft, start: e.target.value })}
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="wh-end">End</label>
+              <input
+                id="wh-end"
+                type="time"
+                className="input"
+                value={draft.end}
+                onChange={(e) => setDraft({ ...draft, end: e.target.value })}
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="wh-tz">Timezone</label>
+              <input
+                id="wh-tz"
+                className="input"
+                placeholder="Asia/Kolkata"
+                value={draft.timezone}
+                onChange={(e) =>
+                  setDraft({ ...draft, timezone: e.target.value })
+                }
+                style={{ width: 160 }}
+              />
+            </div>
+          </div>
+
+          <div style={{ marginTop: 10 }}>
+            {WEEKDAYS.map((label, bit) => {
+              const on = (draft.days & (1 << bit)) !== 0;
+              return (
+                <label
+                  key={label}
+                  style={{
+                    marginRight: 14,
+                    fontSize: "0.9em",
+                    userSelect: "none",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() => toggleDay(bit)}
+                    style={{ marginRight: 4 }}
+                  />
+                  {label}
+                </label>
+              );
+            })}
+          </div>
+
+          <p style={{ marginBottom: 0 }}>
+            <button
+              className="button button-small"
+              onClick={save}
+              disabled={saving || !changed}
+              style={{ marginTop: 12 }}
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </p>
+        </>
+      ) : (
+        <p className="tile-note">
+          {minutesToClock(data.start_minute)}–{minutesToClock(data.end_minute)},{" "}
+          {WEEKDAYS.filter((_, bit) => data.days & (1 << bit)).join("/")},{" "}
+          {data.timezone}. Changing this requires an admin role.
+        </p>
+      )}
+
+      {note ? <Notice>{note}</Notice> : null}
     </div>
   );
 }

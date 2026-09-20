@@ -117,13 +117,31 @@ where it's going" sells, and it sells without the risk of blocking anything.
 - [x] Console: dashboard, incidents, events, devices, enrollment, bundles
       *(cookie sessions; the sign-in credential is still the dev token)*
 - [x] IdP-backed authentication (OIDC) for the console
-- [ ] **Working hours are not configurable.** `SetWorkingHours` exists, validates, and has
-      no caller, so every tenant is permanently on the shipped default of 09:00-19:00
-      Monday to Friday, India time. Ingest reads the stored value, so the plumbing is
-      complete -- but a bank working alternate Saturdays gets "outside working hours" risk
-      points on every event of a normal working day, and one in a different timezone gets
-      them all day. Found by auditing store methods with no production caller, the same way
-      the retention sweep and device revocation were.
+- [x] **Working hours are now configurable** -- `internal/server/api/workinghours.go`,
+      `GET`/`PUT /api/v1/working-hours`, a Working hours card on the Compliance page.
+      `SetWorkingHours` existed, validated, and had no caller, so every tenant was
+      permanently on the shipped default of 09:00-19:00 Monday to Friday, India time --
+      ingest already read the stored value correctly, so a bank working alternate
+      Saturdays was getting "outside working hours" risk points on every event of a
+      normal working day, and one in a different timezone was getting them all day.
+      Found by auditing store methods with no production caller, the same way the
+      retention sweep and device revocation were.
+      - Readable by every role, admin-only to change -- the same split `/api/v1/retention`
+        already draws, and for the same reason: this explains a number an analyst or
+        auditor already reads, but it reweighs every future event for the whole tenant,
+        not a per-analyst preference.
+      - **Validated twice, deliberately.** `SetWorkingHours`'s own checks (a start at or
+        after the end would make every hour of every day count as outside, quietly adding
+        points to every event) are the invariant the row must never violate however it is
+        written; the handler repeats the same three checks first so a malformed request
+        gets 400 rather than 500, and anything `SetWorkingHours` still rejects past that
+        point can only be the database refusing a well-formed write.
+      - Lives on the Compliance page next to Retention, not a new settings page -- a
+        tenant-wide setting an auditor and an admin both have reason to read belongs where
+        "what does this deployment do and why" already lives.
+      - Tested end to end: role gating, a partial body leaving the other fields alone,
+        every rejected shape, the audit entry recording both the old and new value, and
+        tenant scoping.
 - [ ] **Device groups cannot be created.** `CreateDeviceGroup` has no caller either.
       Groups thread through enrollment tokens, per-group policy bundles and the agent's
       policy fetch, so "publish this bundle to the branch laptops only" is built end to end

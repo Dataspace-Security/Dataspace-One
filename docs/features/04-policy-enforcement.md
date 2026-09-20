@@ -10,8 +10,8 @@ time.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
-| Partial | 4 |
+| Shipped | 6 |
+| Partial | 3 |
 | Not started | 2 |
 
 ## Shipped
@@ -46,6 +46,34 @@ intercept an operation and apply a returned verdict with a hard timeout, and con
 policy logic itself. Compiled and vetted for Windows, not yet executed — see
 [docs/AGENT.md](../AGENT.md#verification-status).
 
+### Working-hours-aware risk scoring
+`internal/server/store/tenants.go` (`WorkingHours`/`SetWorkingHours`), `internal/server/api/workinghours.go`,
+the Compliance page. Moved from partial to shipped: the schema, the evaluator
+(`internal/server/ingest/hours.go`), and `risk.Input.OffHours` already existed and were
+already correct — reading them was tested and worked. The gap was narrower than it looked:
+`SetWorkingHours` had no caller anywhere, so every tenant was permanently on the shipped
+default (09:00–19:00, Monday–Friday, India time) with no way to change it.
+
+- **`GET`/`PUT /api/v1/working-hours`**, readable by every role — the same reason retention
+  is: it explains a number on a page an analyst or auditor already reads — and admin-only to
+  change, since it is a tenant-wide setting that reweighs every future event, not a
+  per-analyst preference. A partial body changes only the fields it names, the same
+  discipline `/api/v1/retention` already follows.
+- **Shape validation duplicated deliberately, once, at the API boundary.** `SetWorkingHours`
+  already refuses a start at or after the end (which would make every hour of every day
+  count as outside, quietly adding points to every event in the deployment) and an invalid
+  timezone — the handler checks the same three things before calling it, so a caller who
+  gets the shape wrong sees 400, and anything `SetWorkingHours` still returns past that
+  point can only be the database rejecting a well-formed write, so it goes to the ordinary
+  500 path rather than being guessed at.
+- **Console:** a Working hours card on the Compliance page, beside Retention — a tenant-wide
+  setting an auditor and an admin both have reason to read, not a fleet control, so it lives
+  where "what does this deployment do and why" already lives rather than a new page.
+- Tested end to end: role gating, a partial body leaving the other fields alone, every
+  rejected shape (end before start, end equal to start, an out-of-range days mask, an
+  unknown timezone), the audit entry recording both the old and new value, and tenant
+  scoping.
+
 ## Partial
 
 ### `approve` verdict
@@ -67,12 +95,6 @@ no kernel shim attached cannot be promoted on the strength of nothing having gon
 (nothing was blocked, so nothing could go wrong blocking). What is not yet proven the same
 way: the rollout promoter's own row lock and the quarantine sweep have no concurrency test,
 unlike the audit log, bundle publish, and enrollment-token redemption, which do.
-
-### Working-hours-aware risk scoring
-The schema and evaluator both exist and ingest reads the stored value correctly. `[~]`
-because `SetWorkingHours` has no caller from the console — every tenant is permanently on
-the shipped default (09:00–19:00, Monday to Friday, India time) regardless of the bank's
-actual hours or timezone.
 
 ### Device groups for scoped policy rollout
 Threads through enrollment tokens, per-group policy bundles, and the agent's own policy

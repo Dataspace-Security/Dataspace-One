@@ -852,6 +852,19 @@ export const api = {
       "/api/v1/retention",
       { method: "PUT", body: JSON.stringify(change) },
     ),
+
+  /**
+   * What the risk scorer's off-hours factor is evaluated against. Readable
+   * by every role, the same as retention: it explains a number on a page
+   * an analyst or auditor already reads.
+   */
+  workingHours: () => request<WorkingHours>("/api/v1/working-hours"),
+
+  setWorkingHours: (change: Partial<WorkingHours>) =>
+    request<WorkingHours>("/api/v1/working-hours", {
+      method: "PUT",
+      body: JSON.stringify(change),
+    }),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -1082,6 +1095,15 @@ export interface RetentionResponse {
    *  that a page listing three windows cannot be read as listing all the data
    *  this product holds. */
   not_swept: { class: string; reason: string }[];
+}
+
+export interface WorkingHours {
+  /** Minutes from midnight, in `timezone`. */
+  start_minute: number;
+  end_minute: number;
+  /** A 7-bit mask, bit 0 Monday through bit 6 Sunday. */
+  days: number;
+  timezone: string;
 }
 
 /* --- Event search --------------------------------------------------------- */

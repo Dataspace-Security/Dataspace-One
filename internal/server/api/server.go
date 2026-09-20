@@ -288,6 +288,12 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/retention", s.authenticated(s.handleGetRetention))
 	s.mux.Handle("PUT /api/v1/retention", s.authenticated(s.handleSetRetention))
 
+	// What the risk scorer's off-hours factor is evaluated against. Readable
+	// by every role for the same reason retention is: it explains a number
+	// on a page an analyst or auditor already reads.
+	s.mux.Handle("GET /api/v1/working-hours", s.authenticated(s.handleGetWorkingHours))
+	s.mux.Handle("PUT /api/v1/working-hours", s.authenticated(s.handleSetWorkingHours))
+
 	s.mux.Handle("GET /api/v1/siem", s.authenticated(s.handleListSIEMDestinations))
 	s.mux.Handle("PUT /api/v1/siem", s.authenticated(s.handlePutSIEMDestination))
 	s.mux.Handle("POST /api/v1/siem/{name}/test", s.authenticated(s.handleTestSIEMDestination))
