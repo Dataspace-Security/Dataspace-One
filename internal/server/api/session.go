@@ -37,6 +37,10 @@ type sessionResponse struct {
 
 // handleCreateSession exchanges a verified credential for a session cookie.
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+	if !s.checkLoginRateLimit(w, r) {
+		return
+	}
+
 	var req createSessionRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")

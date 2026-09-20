@@ -52,6 +52,11 @@ type Server struct {
 	// device to answer; zero means the package's default. See
 	// SetQueryWaitTimeout.
 	queryWaitTimeout time.Duration
+	// loginRateLimitWindow and loginRateLimitMax override the throttle on
+	// POST /api/v1/session; zero means the package's defaults. See
+	// SetLoginRateLimit.
+	loginRateLimitWindow time.Duration
+	loginRateLimitMax    int
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc     *oidc.Service
 	simulate *simulate.Service

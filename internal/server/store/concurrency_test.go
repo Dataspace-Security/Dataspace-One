@@ -813,6 +813,50 @@ func TestConcurrentQuarantineSweepsQuarantineEachDeviceOnce(t *testing.T) {
 	}
 }
 
+// --- Login rate limiting ----------------------------------------------------
+
+// A security property, the same shape as the enrollment-token cap above: the
+// limit is what makes the throttle real rather than decorative, so a burst of
+// concurrent guesses against one key must not slip past it by racing the same
+// window. The upsert's own row serialises them the same way a use-capped
+// token's UPDATE does; there is no separate lock to get wrong.
+func TestConcurrentLoginAttemptsAgainstOneKeyAreCountedExactlyOnce(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+
+	key := "login-race:" + uuid.NewString()
+	now := time.Now()
+
+	const attempts = 24
+	counts, errs := racers(t, attempts, func(int) (int, error) {
+		return env.DB.RecordLoginAttempt(ctx, key, time.Minute, now)
+	})
+	if len(errs) > 0 {
+		t.Fatalf("%d attempts failed, first: %v", len(errs), errs[0])
+	}
+
+	// Every returned count is distinct -- if the row lock ever let two racers
+	// read the same prior count, two attempts would both report the same
+	// number and one increment would be lost, letting a caller past a limit
+	// set at that number.
+	seen := map[int]bool{}
+	for _, c := range counts {
+		if seen[c] {
+			t.Fatalf("count %d was returned more than once across %d concurrent attempts on one "+
+				"key; a lost update here is a rate limit a burst of guesses can slip past", c, attempts)
+		}
+		seen[c] = true
+	}
+	if len(seen) != attempts {
+		t.Fatalf("%d distinct counts across %d concurrent attempts, want %d", len(seen), attempts, attempts)
+	}
+	for c := 1; c <= attempts; c++ {
+		if !seen[c] {
+			t.Fatalf("count %d was never returned; the sequence 1..%d has a gap", c, attempts)
+		}
+	}
+}
+
 // --- SIEM delivery ---------------------------------------------------------
 
 // Exactly one replica drains a destination at a time.

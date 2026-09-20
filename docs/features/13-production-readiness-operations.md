@@ -22,11 +22,41 @@ Verified absent where the architecture diagram and an ADR both claim it exists.
 a noisy tenant sharing a database. Neither exists in code.
 `internal/server/agentapi/server.go`'s own comment says the agent listener "is not a
 substitute for rate limiting at the edge" — meaning there is none in-process, by design,
-deferred to infrastructure outside this repository. The console API
-(`internal/server/api`) has no rate limiting at all: `POST /api/v1/session` and `/enroll`
-have no brute-force protection. `[~]` rather than `[ ]` because the agent side at least
-documents the gap and names where it expects the mitigation to live; the console side does
-not even do that.
+deferred to infrastructure outside this repository, and unchanged by what follows: agent
+enrollment is still exactly that.
+
+Still `[~]`, not `[x]`: the ADR's per-tenant ingest limit and API-Gateway-wide protection
+are not built, and this only ever covered one endpoint. What moved is the sharper half of
+the console gap -- `POST /api/v1/session` previously had no brute-force protection at all,
+which the earlier text on this line called out by name.
+
+- **`internal/server/store/ratelimit.go` + `internal/server/api/ratelimit.go`.** A fixed
+  window per key, one atomic upsert (`insert ... on conflict do update`, the same
+  atomicity `EstablishDeployment`'s insert-if-absent and `PutComplianceSnapshot`'s unique
+  constraint already lean on), keyed on `clientIP` and applied to `handleCreateSession`
+  before the body is even decoded. 20 attempts per 5 minutes by default, generous on
+  purpose -- this throttles brute force, not ordinary use, and a limit an analyst can trip
+  by mistyping a token twice is a limit that gets disabled at the first support ticket.
+  Refused past the limit with 429 and a `Retry-After` header.
+- **Fails open on a store error.** A rate limiter that fails closed on a database hiccup
+  turns a transient outage into a lockout for every legitimate sign-in, which is a worse
+  outcome than a few unthrottled requests during that same outage.
+- **The honest limit, stated rather than hidden: `clientIP` is `X-Forwarded-For` when
+  present**, and that header is client-controlled unless a trusted proxy rewrites it. Run
+  behind nothing, a caller can spoof a fresh key on every request and this throttle does
+  not see them; run behind the edge layer `docs/ARCHITECTURE.md` already draws rate
+  limiting as belonging to, it is a real per-source bound. Either way it is one more
+  layer, not a claim that credential guessing against this endpoint is solved.
+- **Not covered:** the enrollment-token exchange (`/enroll`, agent-side, deferred to
+  infrastructure by design as above), every other console endpoint, and the ADR's
+  per-tenant ingest limit -- this is one endpoint's brute-force protection, not the
+  gateway-level control the architecture diagram draws.
+- Tested end to end: role- and store-level tests for the fixed-window counter including
+  the window-boundary edge and independence between keys, a dedicated concurrency test
+  (`internal/server/store/concurrency_test.go`) proving concurrent attempts against one
+  key are counted without a lost update, and API-level tests proving the throttle actually
+  refuses past the limit, sets `Retry-After`, and does not let one throttled source block
+  a different one.
 
 ## Not started
 

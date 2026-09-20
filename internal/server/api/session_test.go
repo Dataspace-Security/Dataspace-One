@@ -11,11 +11,22 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
 // signIn exchanges a verifier token for a session cookie, the way the console
 // does at the login form.
+//
+// X-Forwarded-For is a fresh random value on every call: POST /api/v1/session
+// is rate-limited per client IP, login_rate_limits is not tenant-scoped, and
+// every test in this package's binary shares one database that outlives any
+// one `go test` invocation (including a repeat under -count=N, which reruns
+// the same test name in the same process). A key built from anything less
+// than a fresh value per call -- a test's name, a process-lifetime salt --
+// eventually collides with a bucket an earlier call or an earlier run already
+// spent, and trips the limit on whichever caller happened to go second rather
+// than on anything either one did wrong.
 func (f *fixture) signIn(t *testing.T, token string) *http.Cookie {
 	t.Helper()
 
@@ -23,6 +34,7 @@ func (f *fixture) signIn(t *testing.T, token string) *http.Cookie {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/session", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
 	rec := httptest.NewRecorder()
 	f.server.ServeHTTP(rec, req)
 
@@ -83,6 +95,7 @@ func TestSignInRejectsABadToken(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"token": "not-a-real-token"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/session", bytes.NewReader(body))
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
 	rec := httptest.NewRecorder()
 	f.server.ServeHTTP(rec, req)
 
@@ -295,6 +308,81 @@ func TestExpiredSessionsAreRejectedAndSwept(t *testing.T) {
 	}
 	if n == 0 {
 		t.Error("the expiry sweep removed nothing")
+	}
+}
+
+// --- Rate limiting ----------------------------------------------------------
+
+// postSessionFrom posts a raw sign-in attempt from a given (fake) client IP,
+// bypassing f.signIn's own per-test isolation so these tests can put several
+// attempts deliberately in the same bucket.
+func (f *fixture) postSessionFrom(t *testing.T, ip, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"token": token})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/session", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("X-Forwarded-For", ip)
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	return rec
+}
+
+// TestLoginAttemptsAreThrottledPastTheLimit: the point of the feature. A
+// caller who keeps guessing from one source is refused before they can keep
+// guessing forever, whatever the credential itself checks out as -- the
+// throttle counts requests to the endpoint, not failures, so it also bounds a
+// caller flooding it with well-formed nonsense.
+func TestLoginAttemptsAreThrottledPastTheLimit(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetLoginRateLimit(time.Minute, 3)
+	ip := "test-" + uuid.NewString()
+
+	for i := 1; i <= 3; i++ {
+		rec := f.postSessionFrom(t, ip, "not-a-real-token")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status %d, want 401 (still under the limit)", i, rec.Code)
+		}
+	}
+
+	rec := f.postSessionFrom(t, ip, "not-a-real-token")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("4th attempt: status %d, want 429", rec.Code)
+	}
+	if retry := rec.Header().Get("Retry-After"); retry == "" {
+		t.Error("a 429 with no Retry-After gives the caller nothing to back off by")
+	}
+
+	// And a *correct* credential from the same source is refused too -- the
+	// limit is on the endpoint, not on wrong answers, so it cannot be routed
+	// around by an attacker who eventually guesses right.
+	rec = f.postSessionFrom(t, ip, "token-a")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("a valid token from a throttled source got %d, want 429", rec.Code)
+	}
+}
+
+// TestLoginRateLimitIsPerSource: tripping the limit for one caller must not
+// lock out everyone else who happens to sign in around the same time --
+// that would turn a single attacker into a denial of service against every
+// legitimate user.
+func TestLoginRateLimitIsPerSource(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetLoginRateLimit(time.Minute, 2)
+
+	attacker := "test-" + uuid.NewString()
+	for range 3 {
+		f.postSessionFrom(t, attacker, "not-a-real-token")
+	}
+	if rec := f.postSessionFrom(t, attacker, "token-a"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("setup: attacker source status = %d, want 429", rec.Code)
+	}
+
+	other := "test-" + uuid.NewString()
+	rec := f.postSessionFrom(t, other, "token-a")
+	if rec.Code != http.StatusCreated {
+		t.Errorf("a different source got %d, want 201 -- one throttled caller blocked another",
+			rec.Code)
 	}
 }
 
