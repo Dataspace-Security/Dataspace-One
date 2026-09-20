@@ -97,11 +97,12 @@ func (d browserDecider) Evaluate(obs collector.Observation) (browser.Result, err
 
 func (d browserDecider) wrap(result decision.Result) browser.Result {
 	return browser.Result{
-		Verdict:    result.Verdict,
-		Applied:    result.Applied,
-		Suppressed: d.a.suppressed.Load(),
-		Message:    result.Message,
-		NotifyUser: result.NotifyUser,
+		Verdict:         result.Verdict,
+		Applied:         result.Applied,
+		Suppressed:      d.a.suppressed.Load(),
+		Message:         result.Message,
+		NotifyUser:      result.NotifyUser,
+		RedactedContent: result.RedactedContent,
 	}
 }
 

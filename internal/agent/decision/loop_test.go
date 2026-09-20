@@ -293,6 +293,81 @@ func TestInlineContentIsInspected(t *testing.T) {
 	}
 }
 
+// TestRedactContentMasksAnAIPrompt is the AI-DLP redaction path end to end:
+// a policy that asks to mask sensitive spans, rather than only block the
+// operation, produces masked content the browser channel can send back.
+func TestRedactContentMasksAnAIPrompt(t *testing.T) {
+	loop := newLoop(&policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-ai-redact", Version: 1, Enabled: true, Order: 10,
+			Match: policy.Condition{All: []policy.Condition{
+				{Channel: []policy.Channel{policy.AIPrompt}},
+				{Data: &policy.DataCondition{Detector: "aadhaar", MinCount: 1, MinConfidence: 0.8}},
+			}},
+			Action: policy.Action{Verdict: policy.Block, RedactContent: true},
+		}},
+		DefaultVerdict: policy.Log,
+	})
+
+	aadhaar := synthAadhaar(t)
+	got, err := loop.Evaluate(collector.Observation{
+		Channel:     collector.ChannelAIPrompt,
+		Operation:   collector.OpPrompt,
+		OccurredAt:  time.Now().UTC(),
+		Destination: collector.Destination{Kind: "external", Domain: "chatgpt.com"},
+		Inline:      []byte("summarise this: aadhaar " + aadhaar),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Verdict != policy.Block {
+		t.Fatalf("verdict = %q, want block -- redaction composes with the verdict, it does not replace it", got.Verdict)
+	}
+	if got.RedactedContent == "" {
+		t.Fatal("RedactedContent is empty; the browser channel has nothing to send back")
+	}
+	if strings.Contains(got.RedactedContent, aadhaar) {
+		t.Errorf("RedactedContent = %q, still contains the raw identifier", got.RedactedContent)
+	}
+	if !strings.Contains(got.RedactedContent, "summarise this") {
+		t.Errorf("RedactedContent = %q, lost text outside the matched span", got.RedactedContent)
+	}
+}
+
+// TestRedactContentIsInertWithoutInlineContent confirms a file-channel policy
+// carrying RedactContent does not fabricate content there is nowhere to send:
+// only a synchronous channel (the browser's) can act on it, and only inline
+// content -- never a file already on disk -- is ever masked.
+func TestRedactContentIsInertWithoutInlineContent(t *testing.T) {
+	loop := newLoop(&policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-usb-redact", Version: 1, Enabled: true, Order: 10,
+			Match: policy.Condition{All: []policy.Condition{
+				{Channel: []policy.Channel{policy.USB}},
+				{Data: &policy.DataCondition{Detector: "aadhaar", MinCount: 1, MinConfidence: 0.8}},
+			}},
+			Action: policy.Action{Verdict: policy.Block, RedactContent: true},
+		}},
+		DefaultVerdict: policy.Log,
+	})
+
+	path, size := writeFile(t, "customers.csv", "aadhaar,"+synthAadhaar(t))
+	got, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Verdict != policy.Block {
+		t.Fatalf("verdict = %q, want block", got.Verdict)
+	}
+	if got.RedactedContent != "" {
+		t.Errorf("RedactedContent = %q, want empty for a file-based observation", got.RedactedContent)
+	}
+}
+
 // TestEventCarriesNoContent is the privacy guarantee from ARCHITECTURE §5: file
 // contents and unredacted match values never leave the endpoint.
 func TestEventCarriesNoContent(t *testing.T) {

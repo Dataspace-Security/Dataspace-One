@@ -141,6 +141,13 @@ type Response struct {
 	// hello so the extension can watch a newly sanctioned one without waiting
 	// for a store review. Empty on every other response.
 	AssistantHosts []string `json:"assistant_hosts,omitempty"`
+
+	// RedactedContent is base64 of the text to use in place of what the
+	// extension sent, present only when Reason is ReasonRedacted. Base64 for
+	// the same reason Request.Content is: this rides through the same JSON
+	// envelope as everything else here, and a decoder bug in a raw string
+	// field is a worse failure mode than a few wasted bytes.
+	RedactedContent string `json:"redacted_content,omitempty"`
 }
 
 // Reason codes.
@@ -166,6 +173,12 @@ const (
 	// chose not to give one. The operation does not proceed, and the record says
 	// they were asked -- which is the point of the control.
 	ReasonDeclined = "declined"
+
+	// ReasonRedacted permits the operation with different content than the
+	// extension sent: RedactedContent replaces it before the extension puts
+	// anything where it was going. Allow is always true alongside it -- an
+	// operation the endpoint has already made safe is not one to also refuse.
+	ReasonRedacted = "redacted"
 )
 
 var (

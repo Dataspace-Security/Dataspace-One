@@ -100,6 +100,27 @@ describe("paste into a page", () => {
     expect(box.value).toContain("A Sharma");
   });
 
+  it("inserts the masked text on a redact verdict, not the original", async () => {
+    const masked = "name,aadhaar\nA Sharma,XXXXXXXX9012\nB Rao,XXXXXXXX0123\n";
+    reset({
+      allow: true,
+      reason: "redacted",
+      redacted_content: btoa(unescape(encodeURIComponent(masked))),
+      message: "Sensitive data was masked.",
+    });
+    const box = document.createElement("textarea");
+    document.body.appendChild(box);
+
+    paste(box, CUSTOMERS);
+    await flush();
+
+    expect(box.value).toBe(masked);
+    expect(box.value).not.toContain("223456789012");
+    expect(document.getElementById("dlp-notice")?.textContent).toBe(
+      "Sensitive data was masked.",
+    );
+  });
+
   it("ignores a short paste", async () => {
     const h = reset({ allow: true });
     const box = document.createElement("textarea");

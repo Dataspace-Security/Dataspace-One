@@ -158,6 +158,40 @@ describe("prompt submission on an AI assistant", () => {
     const notice = document.getElementById("dlp-notice");
     expect(notice?.textContent).toBe("Careful with that.");
   });
+
+  it("sends the masked text and shows why, on a redact verdict", async () => {
+    const masked = "Summarise this customer: A Sharma, account XXXXXXXX7890";
+    await load({
+      allow: true,
+      reason: "redacted",
+      redacted_content: btoa(unescape(encodeURIComponent(masked))),
+      message: "Sensitive data was masked.",
+    });
+    const box = composer({ text: LONG });
+
+    pressEnter(box);
+    await flush();
+
+    // The masked text is what ends up in the composer and what gets
+    // resubmitted, not the original -- the whole point is that the account
+    // number never reaches the assistant.
+    expect(box.value).toBe(masked);
+    expect(document.getElementById("dlp-notice")?.textContent).toBe(
+      "Sensitive data was masked.",
+    );
+  });
+
+  it("does not resend a redact verdict with no redacted_content", async () => {
+    // A malformed or truncated response must never be read as "send the
+    // original text anyway" -- that would defeat the whole verdict.
+    await load({ allow: true, reason: "redacted" });
+    const box = composer({ text: LONG });
+
+    pressEnter(box);
+    await flush();
+
+    expect(box.value).toBe(LONG);
+  });
 });
 
 describe("what is deliberately not intercepted", () => {

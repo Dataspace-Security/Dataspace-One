@@ -130,6 +130,15 @@ type Result struct {
 	// to be.
 	Message    string
 	NotifyUser bool
+
+	// RedactedContent is obs.Inline with every matched span masked, present
+	// only when the matched policy asked for it (Action.RedactContent), the
+	// observation carried inline content, and something actually matched.
+	// Empty otherwise -- including on a channel that cannot use it, which is
+	// every channel but the browser's today. Never built from file content:
+	// content already on disk has nowhere synchronous to send a rewritten
+	// copy back to.
+	RedactedContent string
 }
 
 // Evaluate runs the full pipeline for one observation.
@@ -365,12 +374,18 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		}
 	}
 
+	var redactedContent string
+	if verdict.RedactContent && len(obs.Inline) > 0 && len(found.Matches) > 0 {
+		redactedContent = redactContent(string(obs.Inline), found.Matches)
+	}
+
 	return Result{
-		Verdict:    verdict.Verdict,
-		Applied:    applied,
-		Inspected:  inspected,
-		Message:    verdict.Message,
-		NotifyUser: verdict.NotifyUser,
+		Verdict:         verdict.Verdict,
+		Applied:         applied,
+		Inspected:       inspected,
+		Message:         verdict.Message,
+		NotifyUser:      verdict.NotifyUser,
+		RedactedContent: redactedContent,
 		Event: protocol.Event{
 			Schema:     protocol.Schema,
 			EventID:    newEventID(),

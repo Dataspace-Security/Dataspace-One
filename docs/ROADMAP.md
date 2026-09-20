@@ -1472,6 +1472,90 @@ market. Could be pulled forward if a deal demands it.
         cancellation, the cleared composer, the refused prompt that is deliberately not
         restored, Shift+Enter left alone, and the lookalike host that is not an
         assistant. Still not exercised in Chrome — see the M3 entry above.
+- [x] **AI/LLM channel: mask sensitive content instead of only blocking it** --
+      `internal/policy` (`Action.RedactContent`), `internal/agent/decision/redact.go`,
+      `internal/agent/browser` (`ReasonRedacted`), `web/extension/content.js`. The unit
+      above gave a policy author one lever on a prompt: let it through or stop it. A bank
+      wants a third answer for the case that is actually common -- "summarise this
+      customer: A Sharma, account 5010023..." is one sentence a person needed an
+      assistant's help with and one account number it should never have seen. Blocking the
+      whole sentence is what teaches people to paste the same question into a personal
+      phone instead, which is strictly worse than what this replaces.
+      - **Composes with the verdict rather than replacing it.** A policy pairs
+        `redact_content: true` with whatever verdict it already carries -- typically
+        `block` -- and the event still records that verdict. Redaction is a property of
+        what leaves the endpoint, not a sixth thing next to allow/warn/justify/block; the
+        events table, the kill switch, and every existing consumer of `Verdict` keep
+        meaning exactly what they already mean.
+      - **The mask is the detector's own**, the identical `detection.Match.Redacted`
+        `capture_evidence: redacted` already uses, so what a person on the other end of a
+        prompt sees is governed by the same UIDAI-guided masking as what an analyst sees
+        in an incident. A match with no detector-produced mask -- keyword and exact-match
+        detectors never carry one -- gets a generic `[redacted]` rather than being left in
+        the clear: unlike evidence capture, skipping an unmasked match here means the raw
+        value ships anyway, so content redaction cannot take evidence's trade.
+      - **Only a synchronous channel can act on it, and said so rather than pretended
+        otherwise.** Answering with different content than was sent needs a caller
+        waiting on the answer, which is the browser channel's shape and not a file
+        collector's -- a customer list already on a USB stick has nowhere to receive a
+        rewritten copy back. Set on a `usb` or `print` policy, the field is evaluated and
+        has no observable effect, the same position `message` and `notify_user` already
+        occupy off a synchronous channel. Extended to both halves of the browser channel
+        that carry free text -- a typed prompt and a pasted one -- not only the one this
+        unit was named for.
+      - **The kill switch outranks it.** Rewriting what a user sends is acting on a
+        tenant's policy, and "suppressed" means this tenant's policies do not act today; a
+        suppressed decision gets the unmodified content and an ordinary allow, same as
+        every other verdict does while suppressed. Tested by asserting the negative
+        (`TestASuppressedRedactDecisionIsNotRewritten`) rather than only the positive path,
+        because the positive path alone would have passed with the check missing entirely.
+      - **No new counter, no new heartbeat field, no console column.** A redacted decision
+        is recorded as an ordinary event with whatever verdict its policy carries, visible
+        in the existing event stream. Surfacing it as its own fleet-wide metric is real
+        work -- a heartbeat field, a migration, a Devices column -- and doing that
+        half-way to make this unit look bigger would be the exact defect the structural
+        tests in this roadmap keep being written to catch.
+      - Tested end to end: `internal/agent/decision/redact_test.go` (span replacement,
+        overlap and stale-offset handling, out-of-order matches, the placeholder
+        fallback), `TestRedactContentMasksAnAIPrompt` and
+        `TestRedactContentIsInertWithoutInlineContent` in the decision loop, and
+        `TestARedactedPromptIsAllowedWithMaskedContent` /
+        `TestASuppressedRedactDecisionIsNotRewritten` in the browser server. The extension
+        side is executed the same way the rest of this channel is: `make extension-test`
+        drives a real DOM through both the paste and prompt paths and asserts the masked
+        text, not the original, is what ends up sent.
+      - **No guided-editor support**, deliberately consistent rather than an oversight:
+        `capture_evidence` has none either, and both are reachable through the same
+        JSON/API authoring path power users already use for every `Condition` field the
+        guided form cannot represent. Adding a checkbox for one and not the other would be
+        a smaller, newer version of the exact drift `policy.disable`'s own history in this
+        roadmap exists to prevent.
+- [ ] **AI DLP beyond the browser.** The browser channel covers a chat tab; it is one of
+      at least five places a prompt or an agent's own tool call can move data today, and
+      the other four are unbuilt:
+      - Desktop AI clients (ChatGPT desktop, Claude desktop, Copilot inside Word/Excel/
+        Outlook) never touch a browser DOM. Needs the same clipboard/file collectors this
+        agent already has, taught to recognise an AI-client destination process.
+      - IDE-embedded AI (Copilot, Cursor, agentic coding tools) sends proprietary source
+        and secrets continuously through autocomplete, not through a deliberate paste --
+        a distinct detection problem, code and config rather than PII.
+      - Direct calls to an LLM provider's API bypass every browser- and desktop-level
+        control. Needs an egress-proxy layer this agent does not have, with LLM API
+        endpoints as a named destination category -- the same subsystem network DLP would
+        need, not a second one.
+      - An **agent acting on its own** -- reading files, calling tools, moving data with
+        nobody typing anything in the moment -- is a DLP actor this model has no shape
+        for: every policy here evaluates a human's operation. Prompt-injection-driven
+        exfiltration through an agent's own legitimate tool access is the sharp version of
+        this and content-matching alone does not catch it, because nothing "sensitive-
+        looking" was typed by a person.
+      - Data going *into* models -- fine-tuning sets, RAG vector stores, embeddings -- is
+        DSPM pointed at a kind of store this product does not scan, tied to the DSPM gap
+        below rather than a separate one.
+      Destination risk-tiering (an enterprise, zero-retention AI tenant is a different
+      policy tier than the consumer product) and shadow-AI discovery (what is actually in
+      use before it can be governed) both want the egress-proxy work above before they can
+      be more than the assistant-host list this channel already has.
 - [ ] Insider-risk analytics / UEBA (needs a year of event history to be credible — the
       data collection starts in M1, the feature ships here)
 - [ ] OCR, screenshot control, fingerprinting, ML classification
@@ -1485,3 +1569,6 @@ market. Could be pulled forward if a deal demands it.
 | ML classification | Regex + checksums + exact data matching get you to high precision far cheaper. ML is a slide, not a control. |
 | Screenshot/screen-recording control | High cost, easily circumvented by a phone camera, mostly a checkbox in RFPs. |
 | Network/inline DLP | Different product, different buyer, different sales motion. |
+| MDM/UEM (device enrollment profiles, conditional access, lock/wipe, app deployment) | A different product with a different buyer, built on PKI this control plane already has. Integrate with a customer's Jamf/Intune, do not become one. |
+| Fleet visibility and query (osquery/Fleet shape: live inventory search, FIM, YARA malware scanning, vulnerability/patch management) | The collector framework is the right foundation and nothing here today answers an ad-hoc query against a device. Real, just not started. |
+| AI DLP beyond the browser tab (desktop AI clients, IDE-embedded AI, direct LLM API egress, agent tool-call policy, data into RAG/training) | Each needs its own new capability — desktop process awareness, an egress proxy, or a DLP actor model that is not "a human's operation" — not an extension of the browser channel shipped in M6. |

@@ -888,6 +888,63 @@ func TestABlockedPromptIsRefused(t *testing.T) {
 	}
 }
 
+// A redact verdict answers with the masked content rather than a deny -- the
+// distinguishing feature of this outcome, and the reason AI DLP has it at all:
+// a bank that blocks every prompt touching a customer record teaches its staff
+// to stop using the sanctioned assistant.
+func TestARedactedPromptIsAllowedWithMaskedContent(t *testing.T) {
+	d := &stubDecider{result: browser.Result{
+		Verdict:         policy.Block,
+		Applied:         true,
+		RedactedContent: "aadhaar XXXXXXXX9012",
+		Message:         "Masked before sending.",
+	}}
+	resp := newServer(d).Handle(context.Background(),
+		promptRequest("aadhaar 2234 5678 9012", "https://chatgpt.com/"))
+
+	if !resp.Allow {
+		t.Fatal("a redacted prompt was refused; the whole point is that it is sent, masked")
+	}
+	if resp.Reason != browser.ReasonRedacted {
+		t.Errorf("reason = %q, want redacted", resp.Reason)
+	}
+	if resp.Message != "Masked before sending." {
+		t.Errorf("message = %q, want the policy author's message", resp.Message)
+	}
+	got, err := base64.StdEncoding.DecodeString(resp.RedactedContent)
+	if err != nil {
+		t.Fatalf("redacted_content did not decode: %v", err)
+	}
+	if string(got) != "aadhaar XXXXXXXX9012" {
+		t.Errorf("redacted content = %q, want the masked text", got)
+	}
+}
+
+// The kill switch outranks redaction: rewriting what a user sends is acting on
+// a tenant's policy, and "suppressed" means this tenant's policies do not act
+// today. A suppressed decision gets the unmodified content and an ordinary
+// allow, the same as every other verdict does while suppressed.
+func TestASuppressedRedactDecisionIsNotRewritten(t *testing.T) {
+	d := &stubDecider{result: browser.Result{
+		Verdict:         policy.Block,
+		Applied:         false,
+		Suppressed:      true,
+		RedactedContent: "aadhaar XXXXXXXX9012",
+	}}
+	resp := newServer(d).Handle(context.Background(),
+		promptRequest("aadhaar 2234 5678 9012", "https://chatgpt.com/"))
+
+	if !resp.Allow {
+		t.Fatal("a suppressed decision was refused")
+	}
+	if resp.Reason != browser.ReasonSuppressed {
+		t.Errorf("reason = %q, want suppressed", resp.Reason)
+	}
+	if resp.RedactedContent != "" {
+		t.Error("a suppressed decision carried redacted content; the kill switch must not rewrite anything")
+	}
+}
+
 // The justify flow works on prompts too. Blocking an assistant outright is what
 // makes people use their phone instead; asking why is what keeps the work
 // visible.

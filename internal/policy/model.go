@@ -75,6 +75,25 @@ type Action struct {
 	Message         string       `json:"message"`
 	CreateIncident  bool         `json:"create_incident"`
 	CaptureEvidence EvidenceMode `json:"capture_evidence"`
+
+	// RedactContent asks the endpoint to mask the matched spans and let the
+	// masked content through, instead of only applying Verdict to the
+	// operation wholesale.
+	//
+	// It composes with Verdict rather than replacing it: a Block paired with
+	// this stops nothing that redaction alone cannot make safe and lets the
+	// rest of the text or file through masked, which is what turns a control
+	// people route around into one they use. Independent of CaptureEvidence,
+	// which is about what an *incident* retains for an analyst, not about
+	// what leaves the endpoint for its original destination.
+	//
+	// Only the browser channel (ai_prompt, browser paste) can currently act on
+	// it, because acting on it means answering a request with different
+	// content than was sent, and that channel is the only one that talks back
+	// to its caller synchronously. Set on any other channel's policy, it is
+	// evaluated and has no observable effect -- the same position Message and
+	// NotifyUser are already in outside a synchronous consumer, not a new one.
+	RedactContent bool `json:"redact_content"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions

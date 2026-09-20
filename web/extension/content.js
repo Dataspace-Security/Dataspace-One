@@ -18,6 +18,13 @@ const MAX_CONTENT_BYTES = 512 * 1024;
 
 const NOTICE_ID = "dlp-notice";
 
+/** decodeRedacted reverses the btoa(unescape(encodeURIComponent(...))) used
+ *  to send content, so answer.redacted_content comes back as the same text
+ *  the agent masked, not a mangled multi-byte string. */
+function decodeRedacted(base64) {
+  return decodeURIComponent(escape(atob(base64)));
+}
+
 /** check asks the service worker and resolves to the agent's answer. */
 function check(payload) {
   return new Promise((resolve) => {
@@ -205,7 +212,18 @@ document.addEventListener(
     );
     if (answer.reason === "warn" && answer.message) notice(answer.message);
 
-    if (!answer.allow) {
+    // Redacted: the agent found something and masked it rather than refusing
+    // the paste outright. What goes into the page is the masked text, not
+    // what the user copied -- the whole point is that the sensitive part
+    // never reaches the destination, not that the user is told about it.
+    let outgoing = text;
+    if (answer.reason === "redacted" && answer.redacted_content) {
+      outgoing = decodeRedacted(answer.redacted_content);
+      notice(
+        answer.message ||
+          "Sensitive data in this paste was masked before it was inserted.",
+      );
+    } else if (!answer.allow) {
       notice(
         answer.message ||
           "That text was not pasted: it contains data your organisation does not permit here.",
@@ -216,7 +234,7 @@ document.addEventListener(
     // Allowed, so put it where it was going. document.execCommand is deprecated
     // and is still the only thing that inserts text into an arbitrary editable
     // element while keeping the page's own undo stack intact.
-    if (!document.execCommand("insertText", false, text)) {
+    if (!document.execCommand("insertText", false, outgoing)) {
       if (
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement
@@ -224,8 +242,8 @@ document.addEventListener(
         const start = target.selectionStart ?? target.value.length;
         const end = target.selectionEnd ?? start;
         target.value =
-          target.value.slice(0, start) + text + target.value.slice(end);
-        target.selectionStart = target.selectionEnd = start + text.length;
+          target.value.slice(0, start) + outgoing + target.value.slice(end);
+        target.selectionStart = target.selectionEnd = start + outgoing.length;
         target.dispatchEvent(new Event("input", { bubbles: true }));
       }
     }
@@ -447,6 +465,19 @@ async function interceptSubmission(event, composer) {
 
   if (answer.reason === "warn" && answer.message) notice(answer.message);
 
+  // Redacted: the agent found something in the prompt and masked it rather
+  // than refusing it outright. The masked text is what gets sent -- the
+  // point of this verdict is that the sensitive part never reaches the
+  // assistant, not that the prompt is blocked and the user told why.
+  if (answer.reason === "redacted" && answer.redacted_content) {
+    notice(
+      answer.message ||
+        "Sensitive data in this prompt was masked before it was sent.",
+    );
+    resend(composer, decodeRedacted(answer.redacted_content), event);
+    return true;
+  }
+
   if (!answer.allow) {
     notice(
       answer.message ||
@@ -457,9 +488,17 @@ async function interceptSubmission(event, composer) {
     return true;
   }
 
+  resend(composer, text, event);
+  return true;
+}
+
+/** resend puts text back in the composer and replays the submission the way
+ *  the page expects, rather than by calling its internals. Shared by the
+ *  allowed and redacted outcomes: both end in the same replay, over
+ *  different text. */
+function resend(composer, text, event) {
   restoreComposer(composer, text);
   cleared.add(composer);
-  // Re-submitted the way the page expects, rather than by calling its internals.
   if (event.type === "keydown") {
     composer.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -471,7 +510,6 @@ async function interceptSubmission(event, composer) {
   } else if (event.target instanceof HTMLElement) {
     event.target.click();
   }
-  return true;
 }
 
 document.addEventListener(

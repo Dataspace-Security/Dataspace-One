@@ -41,6 +41,13 @@ type Result struct {
 	// whether they asked for it to be shown. Warn is nothing but these two.
 	Message    string
 	NotifyUser bool
+	// RedactedContent is set when the matched policy asked to mask sensitive
+	// spans rather than only apply Verdict wholesale, and something matched.
+	// Its presence, not Verdict, is what tells Handle to answer with the
+	// masked content instead of an allow/deny -- a Block paired with this
+	// still reaches here as Block, because redaction is a property of the
+	// content that goes out, not a different verdict.
+	RedactedContent string
 }
 
 // Decider evaluates an observation and records the event it produced -- with
@@ -258,6 +265,23 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		s.failures.Add(1)
 		s.opt.Log.Warn("browser evaluation failed; allowing", "err", err)
 		resp.Reason = ReasonUnavailable
+		return resp
+	}
+
+	// Redaction, ahead of every other outcome including a hold for
+	// justification: a policy that asked to mask sensitive spans wants the
+	// masked content sent, not a second question put to the user about
+	// content that is no longer what will actually leave. Checked ahead of
+	// Suppressed rather than folded into its condition, because the kill
+	// switch means "do not act on this tenant's policies today" and rewriting
+	// what the user sends is acting on one -- a suppressed tenant gets the
+	// unmodified content and an ordinary allow, the same as every other
+	// verdict does while suppressed.
+	if !result.Suppressed && result.RedactedContent != "" {
+		resp.Reason = ReasonRedacted
+		resp.RedactedContent = base64.StdEncoding.EncodeToString([]byte(result.RedactedContent))
+		resp.Message = messageOr(result.Message,
+			"Sensitive data in this was masked before it was allowed through.")
 		return resp
 	}
 

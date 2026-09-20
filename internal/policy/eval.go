@@ -81,6 +81,8 @@ type Decision struct {
 	Evidence      EvidenceMode
 	Incident      bool
 	NotifyUser    bool
+	// RedactContent mirrors Action.RedactContent on the policy that matched.
+	RedactContent bool
 	// Matched is empty when no policy matched and the bundle default applied.
 	Matched bool
 	// ExceptionTicket is set when a policy matched but an exception suppressed it.
@@ -130,6 +132,7 @@ func Evaluate(b *Bundle, in Input) Decision {
 			Evidence:      p.Action.CaptureEvidence,
 			Incident:      p.Action.CreateIncident,
 			NotifyUser:    p.Action.NotifyUser,
+			RedactContent: p.Action.RedactContent,
 			Matched:       true,
 		}
 	}

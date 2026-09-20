@@ -27,7 +27,8 @@ action:
   notify_user: true
   message: "Aadhaar data cannot be copied to removable media (POL-USB-003)."
   create_incident: true
-  capture_evidence: redacted      # none | redacted  (see §Evidence)
+  capture_evidence: redacted      # none | redacted  (see section 6, Evidence)
+  redact_content: false           # mask spans and let the rest through (see section 7)
 
 exceptions:
   - subject: {users: ["compliance-officer@bank.example"]}
@@ -243,3 +244,47 @@ data that caused it are different permissions, and an analyst can do the first a
 without needing the second. Every read is written to the tenant's audit log **including the
 refusals** — a record that keeps only the successful attempts answers a different and less
 useful question than "who tried".
+
+## 7. Redacting content
+
+`redact_content` composes with `verdict`; it does not replace it. Set alongside `block`, the
+matched policy's verdict is still recorded as `block` — that is what shows in the events
+table, what the kill switch reasons about, and what a `justify` policy would otherwise have
+asked for. What changes is what happens to the *content*: instead of stopping the operation
+wholesale, the endpoint masks the matched spans and lets the masked version through. It is
+what turns "the assistant is blocked for anything touching a customer record" into "the
+account number never reaches the assistant, and the rest of the question does" — the
+difference between a control staff route around by switching to a personal device and one
+they keep using.
+
+```yaml
+match:
+  all:
+    - channel: [ai_prompt]
+    - data: {detector: aadhaar, min_count: 1, min_confidence: 0.8}
+action:
+  verdict: block
+  redact_content: true
+  message: "Sensitive data was masked before this reached the assistant."
+```
+
+**Only a synchronous channel can act on it, and today that is the browser channel alone**
+(`ai_prompt`, and browser paste). Answering with different content than was sent requires a
+caller waiting on the answer, which is exactly the browser extension's shape and is not a
+file collector's: a file already on removable media has nowhere to receive a rewritten copy
+back. Set on a policy matching `usb`, `print`, or any other file-based channel, the field is
+evaluated and has no observable effect — the same position `message` and `notify_user`
+already occupy outside a channel with a synchronous consumer, not a new exception.
+
+The mask is the detector's own — `detection.Match.Redacted`, the identical string
+`capture_evidence: redacted` uses — so the same UIDAI-guided masking (trailing four digits
+of an Aadhaar number, never the whole thing) governs what a person on the other end of the
+prompt sees as it governs what an analyst sees in an incident. A match with no detector-
+produced mask, which keyword and exact-match detectors never carry, is replaced by a plain
+`[redacted]` rather than left in the clear: content redaction cannot make evidence capture's
+trade of skipping an unmasked match, because skipping here means the raw value ships anyway.
+
+Content is only ever masked from what the browser sent inline. A file already on disk is
+never rewritten — there is no synchronous consumer to hand a modified copy to, and rewriting
+a file in place on masked content that has not been requested is a different feature
+(closer to `quarantine`) that this is deliberately not.

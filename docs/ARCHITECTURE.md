@@ -17,6 +17,18 @@ Dataspace DLP protects data at the endpoint. In scope for the product as designe
 - Email gateway integration (MTA-level). We inspect at the endpoint mail client, not in
   transit.
 - Mobile endpoints.
+- Device management (MDM/UEM): enrollment profiles, OS configuration, conditional access,
+  lock/wipe, app deployment. A different product with a different buyer, built on the same
+  per-tenant PKI this control plane already has — reachable by extending it, not by this
+  control plane growing into Jamf or Intune. The right relationship is integration: deploy
+  the agent through a customer's existing MDM, and read device compliance posture from it
+  as a risk-scoring input, never duplicate what it already does well.
+- Ad-hoc fleet visibility and query (the osquery/Fleet shape): searchable live inventory,
+  file-integrity monitoring, YARA/IoC malware scanning, vulnerability and patch management,
+  asset discovery for unmanaged devices. The collector framework in `internal/agent/
+  collectors` is the right foundation for this — one interface, per-OS implementations —
+  but today it only feeds the decision loop, and nothing here answers an ad-hoc query
+  against a device. Not started.
 
 ## 2. Deployment models
 
