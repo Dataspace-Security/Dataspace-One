@@ -19,6 +19,7 @@ collectors have not yet run on Windows.
 | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | Postgres schema, tenant isolation, event store |
 | [docs/AGENT.md](docs/AGENT.md) | Endpoint agent structure, Windows APIs used, and what is verified |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Build order and what ships in each milestone |
+| [docs/FEATURES.md](docs/FEATURES.md) | Every capability across every pillar (DLP, AI DLP, fleet visibility, device management, compliance...), what's shipped, what's partial, what's not started |
 | [docs/adr/](docs/adr/) | Decisions that are expensive to reverse, and why we made them |
 
 ## Repository layout
