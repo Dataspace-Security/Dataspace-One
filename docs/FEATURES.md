@@ -107,6 +107,43 @@ Shared by agent and server (`internal/detection`), the foundation everything els
   content matching alone does not catch.
 - `[ ]` DSPM against RAG/training data (vector stores, fine-tuning sets) — tied to the
   cloud/database DSPM gap above, not a separate subsystem
+- `[ ]` **AI response inspection, not only the prompt.** Everything built so far governs
+  what goes *into* an assistant. Nothing inspects what comes back — the sharper case being
+  an internal RAG-backed assistant whose answer to one user surfaces another user's
+  confidential document, where the prompt itself was clean and only the response is the
+  leak. Needs the response body on the same synchronous path the prompt already has.
+- `[ ]` **Local and self-hosted model runtimes** (Ollama, LM Studio, an on-prem inference
+  server). A different shape of risk from a cloud vendor: the exposure is a local model
+  file or a local port, not a destination domain, so the assistant-host list and the
+  planned egress proxy both miss it entirely.
+- `[ ]` **Autonomous AI browser agents / computer-use tools** (an agent that drives a
+  browser itself across many pages and clicks, rather than one prompt in one tab). Neither
+  a single paste nor a single prompt event describes this shape, and today's interception
+  is built entirely around those two.
+- `[ ]` **MCP and plugin/tool-call policy.** The concrete, already-common form of the
+  agent-as-actor gap above: an MCP server or a ChatGPT/Claude plugin is itself a channel a
+  connected assistant reads and writes through, with no DLP visibility today. Worth naming
+  on its own because it is not a future format — it is the integration surface a growing
+  share of enterprise AI deployments already run production traffic through.
+- `[ ]` **Full transcript capture for AI-governance evidence.** Distinct from
+  `redact_content`, which changes what is sent — this is an audit-grade, separately
+  retained and access-controlled record of prompts and responses for the AI-governance
+  framework in Compliance & governance below, the way `capture_evidence` already is for
+  ordinary incidents.
+- `[ ]` **A live AI-vendor risk feed**, rather than a static host list. Today's
+  `assistant_hosts` says where to look, not whether that destination's enterprise tier
+  actually has zero-data-retention configured right now. A real one reads the vendor's own
+  admin API for that tenant's contracted status.
+- `[ ]` **Pre-screening of training and fine-tuning datasets** before they are used, not
+  only discovering after the fact that sensitive data reached a vector store or a training
+  job. Preventive rather than the DSPM-against-RAG item above, which is detection.
+- `[ ]` **AI-usage volume and pattern anomaly detection.** Fifty prompts summarising fifty
+  different customer files in an hour is a real signal even when every individual prompt
+  passes content inspection clean — a UEBA-shaped problem specific to AI usage rather than
+  the general UEBA item under Incident response.
+- `[ ]` **Coding-assistant index/embedding visibility.** Copilot- and Cursor-class tools
+  index an entire codebase into their own cloud continuously, which is a different leak
+  shape from a live prompt and is not covered by intercepting chat traffic at all.
 
 ## 4. Policy & enforcement
 
@@ -278,6 +315,48 @@ integration with a customer's existing Jamf/Intune/Workspace ONE, not becoming o
 - `[ ]` Ticketing (Jira, ServiceNow)
 - `[ ]` HR/IAM feed (pillar 10)
 - `[ ]` Label interop with Purview/Workspace (pillar 1)
+
+## 13. Production readiness & operations
+
+"One-stop" and "solid" are different claims from "feature exists." This pillar is the gap
+between a capability being coded and it being something a bank runs unsupervised. Every
+item here is verified against the code, not assumed.
+
+- `[~]` **Rate limiting.** Verified absent where the architecture diagram and ADR-0003
+  claim it exists. `internal/server/agentapi/server.go`'s own comment says the agent
+  listener "is not a substitute for rate limiting at the edge" — meaning there is none
+  in-process, by design, deferred to infrastructure that is not part of this repository.
+  The console API (`internal/server/api`) has no rate limiting at all: `POST
+  /api/v1/session` and `/enroll` have no brute-force protection, a gap this catalogue
+  already named once and repeats here because it belongs in both places — a security gap
+  and an operational one.
+- `[ ]` **Dependency and supply-chain scanning.** Eight direct dependencies is a real,
+  deliberate discipline (stated repeatedly across ADRs and the air-gap install docs), but
+  nothing in `.github/workflows/` runs `govulncheck`, a Dependabot equivalent, or an SBOM
+  generation step against them or their transitive dependencies. A small dependency surface
+  is not the same claim as a continuously scanned one.
+- `[ ]` **Documented capacity and load-test results.** ARCHITECTURE.md states scaling
+  targets and a two-tier (API/ingest) deployment specifically so each can be scaled
+  independently; no benchmark suite or load-test results back a specific number today. The
+  concurrency suite (`internal/server/store/concurrency_test.go`) proves correctness under
+  contention, which is a different claim from throughput at scale.
+- `[ ]` **Failure-mode testing beyond concurrency.** The concurrency suite is genuinely
+  strong — real mutation-tested proof that specific race conditions are handled. Untested
+  by the same rigor: a network partition between API and ingest tiers, the database running
+  out of disk mid-write, or clock skew across replicas (`greatest(...)` in one licence-clock
+  update is the one place a mitigation is visible; nothing exercises it against a
+  deliberately skewed replica).
+- `[ ]` **Data residency / multi-region hosting** for the SaaS edition. The private edition
+  already solves this by letting a customer host anywhere; the SaaS edition has no
+  per-region deployment story for a customer whose regulator requires it.
+- `[ ]` **Independent security audit and a disclosed vulnerability-reporting process.** No
+  `SECURITY.md`, no stated penetration-test cadence, no public disclosure policy — the kind
+  of evidence a bank's own procurement security review asks for before the product's own
+  compliance-probe mechanism becomes relevant to them at all.
+- `[ ]` **SLA, support tiers, and an incident-communication process** for the SaaS edition
+  — a status page, a defined response time by severity, a postmortem practice. Entirely an
+  operational commitment, not code, and out of place to fake here; named so it is a known
+  gap rather than a silent one.
 
 ---
 
