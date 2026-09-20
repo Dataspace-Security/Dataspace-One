@@ -118,6 +118,17 @@ type Observation struct {
 	Justification string
 	Declined      bool
 
+	// Approved says a remote approver granted this exact operation before it
+	// was re-evaluated, and ApprovalDenied says one reviewed it and refused.
+	// Set by the agent itself from its own record of that decision, never by
+	// anything upstream -- unlike Justification and Declined, there is no
+	// message carrying either in from outside, because the decision happened
+	// on a previous, separate evaluation of the same content, not as a
+	// second answer to this one. Exactly one is ever true, and only once a
+	// decision exists; neither is set while one is still pending.
+	Approved       bool
+	ApprovalDenied bool
+
 	// Inline carries content that exists only in memory -- clipboard text, a
 	// print job's spooled body. When it is set, the decision loop inspects it
 	// directly instead of opening Object.Path.

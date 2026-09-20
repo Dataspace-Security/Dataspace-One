@@ -171,6 +171,24 @@ export interface EventRow {
   /** They were asked for a reason and refused. A different fact from having
    *  no justification, and frequently the more interesting one. */
   justification_declined?: boolean;
+  /** A remote approver granted this exact content on an earlier attempt --
+   *  a different fact from justification: nobody at the keyboard argued for
+   *  it, someone else with the authority to decide signed off. */
+  approved?: boolean;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  device_id: string;
+  dedupe_key: string;
+  channel: string;
+  actor_user?: string;
+  message: string;
+  requested_at: string;
+  status: "pending" | "approved" | "denied";
+  decided_at?: string;
+  decided_by?: string;
+  note?: string;
 }
 
 export interface RiskFactor {
@@ -523,6 +541,22 @@ export const api = {
     request<{ status: string }>(`/api/v1/incidents/${id}/resolve`, {
       method: "POST",
       body: JSON.stringify({ resolution }),
+    }),
+
+  /**
+   * The queue of remote-approval requests waiting on a decision -- the
+   * browser/AI-prompt channel's `approve` verdict. See docs/POLICY_MODEL.md
+   * for why this covers that one channel and nothing else.
+   */
+  approvals: () =>
+    request<{ approvals: ApprovalRequest[] | null }>("/api/v1/approvals").then(
+      (r) => r.approvals ?? [],
+    ),
+
+  decideApproval: (id: string, approve: boolean, note?: string) =>
+    request<{ id: string; status: string }>(`/api/v1/approvals/${id}/decide`, {
+      method: "POST",
+      body: JSON.stringify({ approve, note }),
     }),
 
   /**

@@ -26,7 +26,7 @@ Status per item, used consistently across every file in `docs/features/`:
 | 1 | [Detection & classification engine](features/01-detection-classification.md) | 6 | 2 | 2 |
 | 2 | [Data channels](features/02-data-channels.md) | 5 | 0 | 8 |
 | 3 | [AI-native DLP](features/03-ai-native-dlp.md) | 2 | 0 | 15 |
-| 4 | [Policy & enforcement](features/04-policy-enforcement.md) | 8 | 1 | 2 |
+| 4 | [Policy & enforcement](features/04-policy-enforcement.md) | 9 | 1 | 2 |
 | 5 | [Incident response & risk](features/05-incident-response-risk.md) | 3 | 0 | 4 |
 | 6 | [Fleet visibility & endpoint security](features/06-fleet-visibility.md) | 3 | 0 | 2 |
 | 7 | [Device management (MDM/UEM)](features/07-device-management-mdm-uem.md) | 0 | 0 | 3 |
@@ -36,7 +36,7 @@ Status per item, used consistently across every file in `docs/features/`:
 | 11 | [Platform & deployment](features/11-platform-deployment.md) | 5 | 1 | 2 |
 | 12 | [Integrations](features/12-integrations.md) | 1 | 0 | 3 |
 | 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 0 | 1 | 6 |
-| | **Total** | **39** | **6** | **59** |
+| | **Total** | **40** | **6** | **59** |
 
 Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
 risk and sellability — the earliest pillars are the ones a customer already runs in

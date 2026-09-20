@@ -1,0 +1,190 @@
+package browser
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/agent/collector"
+)
+
+// Approval statuses, mirrored from protocol.ApprovalStatus* the same reason
+// this package duplicates the browser wire Reason codes rather than sharing
+// them with anything server-side: this package must not import the
+// control-plane protocol, and three string constants are cheaper to
+// duplicate than that import is to justify.
+const (
+	approvalStatusPending  = "pending"
+	approvalStatusApproved = "approved"
+	approvalStatusDenied   = "denied"
+)
+
+// ApprovalCacheTTL bounds how long a decided outcome -- or an unanswered ask
+// -- is remembered locally before the same content is asked about again.
+//
+// Mirrors the server's own choice not to let a decided request's dedupe key
+// survive its decision (internal/server/store/migrations/0032_approval_requests.sql):
+// an approval from a while ago is not standing permission forever, and an
+// agent that cached one indefinitely would disagree with the server the
+// moment somebody asks again.
+const ApprovalCacheTTL = 5 * time.Minute
+
+// MaxPendingApprovalFilings bounds the queue of requests waiting to be
+// handed to the control plane. The same admission-control principle
+// MaxInFlight and MaxPendingPrompts apply elsewhere in this package: a page
+// that fires many approve-gated operations must not be able to pin
+// unbounded work here, and a full queue is not a reason to let an operation
+// through -- see fileApproval.
+const MaxPendingApprovalFilings = 32
+
+// ApprovalFiling is one request waiting to be handed to the control plane.
+// Carries only what CreateApprovalRequest needs -- no content, the same
+// restriction obs.Inline is under everywhere else in this package: an
+// approval queue is not an evidence viewer.
+type ApprovalFiling struct {
+	DedupeKey string
+	Channel   string
+	ActorUser string
+	Message   string
+}
+
+// approvalState is what the agent currently believes about one dedupe key.
+type approvalState struct {
+	// requestID is empty until a filing succeeds -- see fileApproval and
+	// NoteApprovalFiled.
+	requestID string
+	status    string
+	expiresAt time.Time
+}
+
+// approvalDedupeKey identifies the content an approve policy is asking
+// about, not the request that asked -- the same content pasted again, from
+// a different click, must land on the same key so a decision on it is
+// honoured. Built the same way the server's own dedupe_key is meant to be:
+// content and destination, never the actor or the time.
+func approvalDedupeKey(obs collector.Observation) string {
+	h := sha256.New()
+	h.Write([]byte(obs.Channel))
+	h.Write([]byte{0})
+	h.Write([]byte(obs.Destination.Domain))
+	h.Write([]byte{0})
+	h.Write([]byte(obs.Object.Path))
+	h.Write([]byte{0})
+	h.Write(obs.Inline)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// approvalStateFor reads what is currently known about one key, sweeping
+// expired entries the same way hold does for justify prompts.
+func (s *Server) approvalStateFor(key string) (approvalState, bool) {
+	now := s.opt.Now()
+
+	s.approvalMu.Lock()
+	defer s.approvalMu.Unlock()
+
+	for k, st := range s.approvals {
+		if now.After(st.expiresAt) {
+			delete(s.approvals, k)
+		}
+	}
+	st, ok := s.approvals[key]
+	if !ok {
+		return approvalState{}, false
+	}
+	return st, true
+}
+
+// fileApproval asks the control plane about one dedupe key, at most once per
+// ApprovalCacheTTL: a key already known -- filed and awaiting a decision, or
+// decided -- is left alone here. NoteApprovalFiled, NoteApprovalDecision and
+// ForgetApproval are what move it on, all called from the agent's
+// background loop, never from here: this runs inside Handle, under Budget,
+// and the one thing this whole feature must never do is make that call wait
+// on the network. See ApprovalFilings.
+func (s *Server) fileApproval(filing ApprovalFiling) {
+	s.approvalMu.Lock()
+	if _, ok := s.approvals[filing.DedupeKey]; ok {
+		s.approvalMu.Unlock()
+		return
+	}
+	if s.approvals == nil {
+		s.approvals = make(map[string]approvalState)
+	}
+	s.approvals[filing.DedupeKey] = approvalState{
+		status: approvalStatusPending, expiresAt: s.opt.Now().Add(ApprovalCacheTTL),
+	}
+	s.approvalMu.Unlock()
+
+	select {
+	case s.approvalFilings <- filing:
+	default:
+		// The queue is full. The cache entry above still stands, so this
+		// content is not re-offered on every retry; it simply never reaches
+		// the control plane until something drains the backlog and this
+		// entry ages out. Allowing is not the honest outcome the way it is
+		// for a saturated evaluation slot: an approve policy's whole point
+		// is that the operation does not proceed without a decision, so a
+		// full queue is treated the same as a still-undecided one, not as a
+		// reason to let it through.
+	}
+}
+
+// ApprovalFilings is what the agent's background loop drains to actually
+// call the control plane. Exported because that loop, and every network
+// call this feature makes, lives in internal/agent/agent.go, not here --
+// this package holds the cache and the queue, never a client.
+func (s *Server) ApprovalFilings() <-chan ApprovalFiling {
+	return s.approvalFilings
+}
+
+// NoteApprovalFiled records the control plane's answer to a filing: the id
+// it assigned and its status at that moment. Called by the agent's
+// background loop after ApprovalFilings delivers one and the filing call
+// returns.
+func (s *Server) NoteApprovalFiled(key, requestID, status string) {
+	s.approvalMu.Lock()
+	defer s.approvalMu.Unlock()
+	s.approvals[key] = approvalState{
+		requestID: requestID, status: status, expiresAt: s.opt.Now().Add(ApprovalCacheTTL),
+	}
+}
+
+// ForgetApproval discards a key's cached state, so the next attempt files a
+// fresh request instead of waiting out ApprovalCacheTTL. Called by the
+// background loop when a filing attempt fails outright (a network error, not
+// a decision) -- the cache should not remember a request that was never
+// actually made.
+func (s *Server) ForgetApproval(key string) {
+	s.approvalMu.Lock()
+	defer s.approvalMu.Unlock()
+	delete(s.approvals, key)
+}
+
+// PendingApprovalIDs returns the dedupe keys still awaiting a decision,
+// mapped to the request id the control plane assigned -- what the
+// background loop polls on each tick.
+func (s *Server) PendingApprovalIDs() map[string]string {
+	now := s.opt.Now()
+
+	s.approvalMu.Lock()
+	defer s.approvalMu.Unlock()
+
+	out := make(map[string]string)
+	for key, st := range s.approvals {
+		if st.status == approvalStatusPending && st.requestID != "" && now.Before(st.expiresAt) {
+			out[key] = st.requestID
+		}
+	}
+	return out
+}
+
+// NoteApprovalDecision records a decision learned from a status poll.
+// Refreshed the same TTL as a fresh filing: from this moment, the decision
+// is what a retry of this content gets, for ApprovalCacheTTL -- not forever.
+func (s *Server) NoteApprovalDecision(key, requestID, status string) {
+	s.approvalMu.Lock()
+	defer s.approvalMu.Unlock()
+	s.approvals[key] = approvalState{
+		requestID: requestID, status: status, expiresAt: s.opt.Now().Add(ApprovalCacheTTL),
+	}
+}

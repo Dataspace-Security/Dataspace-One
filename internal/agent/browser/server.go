@@ -91,6 +91,13 @@ type Server struct {
 	// pending holds operations waiting on a justification. See pending.go.
 	pendingMu sync.Mutex
 	pending   map[uint64]pendingPrompt
+
+	// approvals holds what is known about a remote-approval decision, keyed
+	// by content; approvalFilings is what the agent's background loop drains
+	// to actually ask the control plane. See approvals.go.
+	approvalMu      sync.Mutex
+	approvals       map[string]approvalState
+	approvalFilings chan ApprovalFiling
 }
 
 func New(opt Options) *Server {
@@ -101,9 +108,11 @@ func New(opt Options) *Server {
 		opt.Now = time.Now
 	}
 	return &Server{
-		opt:     opt,
-		sem:     make(chan struct{}, MaxInFlight),
-		pending: make(map[uint64]pendingPrompt, MaxPendingPrompts),
+		opt:             opt,
+		sem:             make(chan struct{}, MaxInFlight),
+		pending:         make(map[uint64]pendingPrompt, MaxPendingPrompts),
+		approvals:       make(map[string]approvalState),
+		approvalFilings: make(chan ApprovalFiling, MaxPendingApprovalFilings),
 	}
 }
 
@@ -247,6 +256,23 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return resp
 	}
 
+	// A remote approver's decision, if one is already known for this exact
+	// content, has to be on obs before decide() runs: decide() is what
+	// records the event, and an approved or denied outcome is recorded on
+	// the attempt that learns it, the same way resolveJustification sets
+	// Justification or Declined before its own call to Evaluate. Computed
+	// before the verdict is known because the dedupe key depends only on the
+	// content, never on what policy makes of it.
+	dedupeKey := approvalDedupeKey(obs)
+	if state, ok := s.approvalStateFor(dedupeKey); ok {
+		switch state.status {
+		case approvalStatusApproved:
+			obs.Approved = true
+		case approvalStatusDenied:
+			obs.ApprovalDenied = true
+		}
+	}
+
 	// Admission control before the work, not a queue in front of it. Waiting
 	// for a slot would turn a burst into the exact browser freeze this budget
 	// exists to prevent; allowing is the honest outcome and it is counted.
@@ -302,6 +328,18 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		resp.Message = messageOr(result.Message,
 			"Your organisation requires a business reason before this leaves the network.")
 		return resp
+	}
+
+	// An approve verdict cannot hold this connection open the way justify
+	// does: the answer comes from a different person on their own schedule,
+	// not from a second message on this same id within Budget. So the
+	// content's dedupe key was looked up before decide() ran, obs.Approved or
+	// obs.ApprovalDenied was set from whatever this server already knew, and
+	// what decide() returned already reflects a decision if one existed. This
+	// branch's only job left is to answer accordingly, and, if nothing is
+	// known yet, ask -- once, asynchronously, never waiting on it.
+	if !result.Suppressed && result.Verdict.RequiresApproval() {
+		return s.handleApprove(req, dedupeKey, obs, result)
 	}
 
 	switch {
@@ -362,6 +400,42 @@ func (s *Server) resolveJustification(ctx context.Context, req Request) Response
 		s.opt.Log.Warn("could not record a justification", "err", err)
 	}
 	_ = ctx
+	return resp
+}
+
+// handleApprove answers an approve-gated request: an already-known decision
+// is applied and recorded (decide() has already produced the Result that
+// reflects it, via obs.Approved or obs.ApprovalDenied), and anything not yet
+// known is refused while, at most once per ApprovalCacheTTL, filed with the
+// control plane for a human to decide -- see fileApproval.
+func (s *Server) handleApprove(req Request, dedupeKey string, obs collector.Observation, result Result) Response {
+	resp := Response{ID: req.ID}
+
+	switch {
+	case obs.Approved:
+		resp.Allow = true
+		resp.Reason = ReasonApproved
+		resp.Message = messageOr(result.Message, "This operation was approved and has been recorded.")
+		return resp
+	case obs.ApprovalDenied:
+		s.denied.Add(1)
+		resp.Allow = false
+		resp.Reason = ReasonApprovalDenied
+		resp.Message = messageOr(result.Message, "This operation was reviewed and denied.")
+		return resp
+	}
+
+	s.fileApproval(ApprovalFiling{
+		DedupeKey: dedupeKey,
+		Channel:   obs.Channel,
+		Message: messageOr(result.Message,
+			"An operation on this device needs approval before it can continue."),
+	})
+
+	resp.Allow = false
+	resp.Reason = ReasonApprovalPending
+	resp.Message = messageOr(result.Message,
+		"This needs approval from an administrator. Try again in a few minutes.")
 	return resp
 }
 

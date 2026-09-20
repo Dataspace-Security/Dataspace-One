@@ -34,6 +34,7 @@ const (
 	findingsPath  = "/api/agent/v1/findings"
 	softwarePath  = "/api/agent/v1/software"
 	commandsPath  = "/api/agent/v1/commands"
+	approvalsPath = "/api/agent/v1/approvals"
 
 	// policyTimeout must exceed the server's long-poll hold, or every poll
 	// looks like a failure to the agent and like a client disconnect to the
@@ -52,6 +53,11 @@ var (
 	// hammering the control plane forever.
 	ErrUnauthorized = errors.New("client: control plane rejected our certificate")
 	ErrNoNewPolicy  = errors.New("client: no new policy")
+	// ErrApprovalNotFound means the control plane does not recognise this
+	// approval request id for this device. In practice this should not
+	// happen -- the id came from RequestApproval's own response -- so a
+	// caller sees it as a reason to stop polling that id, not to retry.
+	ErrApprovalNotFound = errors.New("client: approval request not found")
 )
 
 // Client talks to the control plane over mTLS.
@@ -343,6 +349,55 @@ func (c *Client) Commands(ctx context.Context, since time.Time) (protocol.Comman
 // PostCommandResult answers one command.
 func (c *Client) PostCommandResult(ctx context.Context, commandID string, result protocol.CommandResult) error {
 	return c.postJSON(ctx, commandsPath+"/"+commandID+"/result", result, nil, shortTimeout)
+}
+
+// RequestApproval files a remote-approval request for one browser/AI-prompt
+// operation an `approve` policy stopped, or, if one is already pending for
+// the exact same content, gets that request back -- see
+// store.CreateApprovalRequest's dedupe behaviour.
+func (c *Client) RequestApproval(ctx context.Context, req protocol.ApprovalRequest) (protocol.ApprovalStatusResponse, error) {
+	var resp protocol.ApprovalStatusResponse
+	err := c.postJSON(ctx, approvalsPath, req, &resp, shortTimeout)
+	return resp, err
+}
+
+// ApprovalStatus polls one previously filed request. Not a long-poll, unlike
+// Commands: an `approve` verdict is answered by retry, not by holding a
+// connection open for a decision that may be minutes or hours away -- see
+// internal/server/agentapi/approvals.go.
+func (c *Client) ApprovalStatus(ctx context.Context, id string) (protocol.ApprovalStatusResponse, error) {
+	target := *c.base
+	target.Path = approvalsPath + "/" + id
+
+	ctx, cancel := context.WithTimeout(ctx, shortTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return protocol.ApprovalStatusResponse{}, err
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return protocol.ApprovalStatusResponse{}, fmt.Errorf("client: approval status: %w", err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return protocol.ApprovalStatusResponse{}, ErrUnauthorized
+	case http.StatusNotFound:
+		return protocol.ApprovalStatusResponse{}, ErrApprovalNotFound
+	default:
+		return protocol.ApprovalStatusResponse{}, fmt.Errorf("client: approval status: %s", statusDetail(resp))
+	}
+
+	var out protocol.ApprovalStatusResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
+		return protocol.ApprovalStatusResponse{}, fmt.Errorf("client: decode approval status response: %w", err)
+	}
+	return out, nil
 }
 
 func (c *Client) postJSON(ctx context.Context, path string, in, out any, timeout time.Duration) error {

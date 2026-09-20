@@ -101,7 +101,8 @@ agent.
 | `POST /heartbeat` | agent → server | 60 s (jittered ±20%) | Liveness, health counters, current bundle version, config hash |
 | `GET /policy?since=<version>` | agent → server | long-poll, 5 min timeout | Fetch new bundle; server holds the connection until a new version exists or timeout |
 | `POST /events` | agent → server | batched: 30 s or 100 events or 1 MB, whichever first | Event upload |
-| `POST /verdicts/{id}` | agent → server | on demand | Result of an `approve`-verdict operation |
+| `POST /approvals` | agent → server | on demand, at most once per `ApprovalCacheTTL` per distinct content | File a remote-approval request for one `approve`-gated browser/AI-prompt operation, or refresh the still-pending one already filed for the same content |
+| `GET /approvals/{id}` | agent → server | polled in the background, ~5 s | Check a filed request for a decision |
 | `GET /commands?since=<time>` | agent → server | long-poll, 30 s timeout | Pending operator commands |
 | `POST /commands/{id}/result` | agent → server | on demand | The agent's answer to one command |
 | `POST /findings` | agent → server | per scan batch | Data at rest, from the discovery scan |

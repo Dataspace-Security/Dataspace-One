@@ -31,13 +31,17 @@ type stubDecider struct {
 	delay    time.Duration
 }
 
-// Evaluate mirrors the real decider: it records unless the verdict is a justify
-// nobody has answered yet. The distinction is the whole justify flow, so the
-// double has to honour it or the tests would be about a different program.
+// Evaluate mirrors the real decider: it records unless the verdict is a
+// justify or an approve nobody has answered yet. The distinction is the
+// whole point of both flows, so the double has to honour it or the tests
+// would be about a different program.
 func (d *stubDecider) Evaluate(obs collector.Observation) (browser.Result, error) {
 	result, err := d.run(obs)
-	answered := obs.Justification != "" || obs.Declined
-	if !(result.Verdict.RequiresJustification() && !answered) {
+	justifyAnswered := obs.Justification != "" || obs.Declined
+	approveAnswered := obs.Approved || obs.ApprovalDenied
+	pending := (result.Verdict.RequiresJustification() && !justifyAnswered) ||
+		(result.Verdict.RequiresApproval() && !approveAnswered)
+	if !pending {
 		d.mu.Lock()
 		d.recorded = append(d.recorded, obs)
 		d.mu.Unlock()

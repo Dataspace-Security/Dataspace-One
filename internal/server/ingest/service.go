@@ -307,6 +307,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		Evidence:          ev.Evidence,
 		Justification:     truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
 		Declined:          ev.Verdict.Declined,
+		Approved:          ev.Verdict.Approved,
 		Severity:          severityFor(verdict, ev.Classification.Label),
 		CreateIncident:    incidentWorthy[verdict],
 	}

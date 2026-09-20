@@ -148,6 +148,10 @@ type VerdictSummary struct {
 	// Declined records that the user was asked for a reason and refused. The
 	// operation did not proceed, and that they were asked is itself the finding.
 	Declined bool `json:"declined,omitempty"`
+	// Approved records that a remote approver granted this exact content on an
+	// earlier attempt, distinct from Justification: nobody at this keyboard
+	// argued for it, someone else with the authority to decide signed off.
+	Approved bool `json:"approved,omitempty"`
 	Enforced bool `json:"enforced"` // false in monitor mode
 }
 

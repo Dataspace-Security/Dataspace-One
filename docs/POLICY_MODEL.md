@@ -113,7 +113,7 @@ is that ordering matters, so the console must show effective order and provide a
 | `log` | Permit, record event |
 | `warn` | Permit, show a dismissible notification, record |
 | `justify` | Prompt for a business reason; permit on submission, record reason |
-| `approve` | Hold the operation pending an approver's decision (with a timeout ⇒ deny) |
+| `approve` | Deny for now, file a request, and let a later retry of the identical content through once an operator decides — see section 4a. Implemented on the browser/AI-prompt channel only. |
 | `block` | Deny the operation, notify user, record |
 | `quarantine` | Deny, move file to encrypted local quarantine, record |
 | `encrypt` | Permit, but write the payload encrypted to the destination |
@@ -121,6 +121,41 @@ is that ordering matters, so the console must show effective order and provide a
 `justify` is the most commercially valuable verdict and the one most products do badly.
 It gives the customer enforcement without the help-desk load of hard blocking, and it
 generates exactly the audit trail a DPDP/RBI auditor wants.
+
+### 4a. `approve`: why it cannot hold the operation open
+
+`justify`'s question and answer happen on one connection: the browser host asks the
+user, gets a second message back, and resolves the same request. `approve` asks a
+*different* person, on their own schedule, and nothing in this product can safely hold
+a connection open for that:
+
+- The kernel shim's fail-open deadline (`ShimDeadline`, [ADR-0004](adr/0004-agent-safety.md))
+  is a hard-coded five seconds in production. Stretching it for a remote decision would
+  turn a safety property into a race between a click and an approver's inbox.
+- The browser host's own per-request `Budget` (three seconds, `internal/agent/browser`)
+  exists so a user's click never hangs the page. The same argument applies.
+
+So `approve` is built the only way that respects both: the endpoint denies the first
+attempt immediately, without asking anyone or waiting on anything, and asynchronously
+files a request with the control plane (`POST /api/agent/v1/approvals`). An operator
+decides it from the console's Approvals queue. A device's *later* retry of the exact
+same content — not a live wait, an ordinary retry the way any refused operation gets
+one — is compared against the agent's own local cache of the outcome and is let
+through, or refused again, without asking a second time. The agent also polls the
+request's status in the background, so the cache is usually already caught up by the
+time a retry happens. A decision is remembered for `ApprovalCacheTTL` (five minutes);
+after that a fresh attempt files a fresh request rather than trusting a stale grant
+forever.
+
+Implemented on the browser/AI-prompt channel only (`ai_prompt`, `browser_upload`) —
+the one channel with a caller on the other end who can plausibly retry. USB, print,
+email, cloud_sync and the kernel-mediated file channel have no such caller and no
+safe way to ask one mid-operation. A policy that sets `approve` on any of them
+compiles and is accepted, but resolves to **`allow`**, not `block`: `Verdict.Blocks()`
+(`internal/policy/model.go`) has never included `approve`, so the kernel shim's
+`Applied && blocks(verdict)` check (`internal/agent/verdict/server.go`) never matches
+and the operation proceeds. This predates this feature and is unchanged by it — see
+`docs/features/04-policy-enforcement.md` for the honest status of every channel.
 
 ## 5. Distribution
 

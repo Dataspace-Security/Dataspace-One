@@ -78,18 +78,26 @@ type browserDecider struct{ a *Agent }
 
 // Evaluate decides, and records unless the outcome is still pending.
 //
-// A justify verdict that nobody has answered yet is the one case that is not
-// recorded here: the browser server holds it, asks the user, and comes back
-// with their answer, at which point this runs again and spools one event
-// carrying it. One operation, one event, whichever way the user goes.
+// A justify verdict that nobody has answered yet is not recorded here: the
+// browser server holds it, asks the user, and comes back with their answer
+// on the same connection, at which point this runs again and spools one
+// event carrying it. An approve verdict nobody has decided yet is the same
+// omission for a different reason -- there is no second message on this
+// connection ever coming, only a later, separate attempt of the same
+// content that the browser server's own cache has resolved by the time it
+// reaches here, if it has been resolved at all. Either way: one operation,
+// one event, whichever way it was decided, and none while it still is not.
 func (d browserDecider) Evaluate(obs collector.Observation) (browser.Result, error) {
 	result, err := d.a.loop.Evaluate(obs)
 	if err != nil {
 		return browser.Result{}, err
 	}
 
-	answered := obs.Justification != "" || obs.Declined
-	if !(result.Verdict.RequiresJustification() && !answered) {
+	justifyAnswered := obs.Justification != "" || obs.Declined
+	approveAnswered := obs.Approved || obs.ApprovalDenied
+	pending := (result.Verdict.RequiresJustification() && !justifyAnswered) ||
+		(result.Verdict.RequiresApproval() && !approveAnswered)
+	if !pending {
 		d.a.record(result, "browser")
 	}
 	return d.wrap(result), nil

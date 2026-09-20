@@ -1,16 +1,16 @@
 # Policy & enforcement
 
 How a matched observation turns into an outcome on the endpoint. This is the pillar with
-the most `[~]` partial items in the whole catalogue — several verdicts are declared,
-validated, and even spooled with priority, with no behaviour behind them yet, which is
-exactly the pattern this repository's own roadmap keeps finding and fixing one unit at a
-time.
+the most `[~]` partial items in the whole catalogue — verdicts have a history of being
+declared, validated, and even spooled with priority, with no behaviour behind them yet,
+which is exactly the pattern this repository's own roadmap keeps finding and fixing one
+unit at a time. `approve` was the latest; `encrypt` is what remains.
 
 ## Status
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
+| Shipped | 9 |
 | Partial | 1 |
 | Not started | 2 |
 
@@ -138,14 +138,57 @@ policy to the branch laptops only" was built end to end and unreachable.
   the point of the feature -- that a group made through this endpoint is one an enrollment
   token and a bundle publish actually accept and report back.
 
-## Partial
+### `approve` verdict, scoped to the browser/AI-prompt channel
+`internal/server/store/approvals.go`, `internal/server/agentapi/approvals.go`,
+`internal/server/api/approvals.go`, `internal/agent/browser/approvals.go`,
+`internal/agent/approvals.go`, the console's Approvals page. Moved from partial to
+shipped for `ai_prompt` and `browser_upload` only -- not for USB, print, email,
+cloud_sync or the kernel-mediated file channel; see below.
 
-### `approve` verdict
-In the schema (`policy.Approve`) and validated server-side (`internal/server/api/policies.go`),
-spooled at high priority (`internal/agent/spool/spool.go`). No approval-queue
-implementation — nothing holds an operation pending a human approver's decision, and there
-is no timeout-to-deny behaviour despite the intent described in
-[docs/FEATURES.md](../FEATURES.md).
+`justify`'s question and answer happen on one connection, which is why it could simply
+hold the operation and wait. `approve` asks a *different* person on their own schedule,
+and nothing in this product can safely stretch a connection for that: the kernel shim's
+fail-open deadline is a hard-coded five seconds ([ADR-0004](../adr/0004-agent-safety.md))
+and the browser host's own per-request budget is three, both load-bearing safety
+properties this feature does not touch. So the design is retry-based, not hold-based: the
+endpoint denies the first attempt immediately, without asking anyone or waiting on
+anything, and asynchronously files a request (`POST /api/agent/v1/approvals`) that an
+operator answers from the console's Approvals queue. A device's later retry of the
+identical content is checked against the agent's own local cache of the decision --
+refreshed by a background poll, not a live wait -- and either sails through or is denied
+again. A decision is cached for five minutes (`browser.ApprovalCacheTTL`); after that, a
+fresh attempt files a fresh request rather than trusting a stale grant forever. See
+[docs/POLICY_MODEL.md](../POLICY_MODEL.md) section 4a for the full design and why it cannot be
+built any other way within the existing latency budgets.
+
+- **Server:** `approval_requests` table (tenant-scoped, RLS), an agent-facing create/poll
+  pair scoped to the filing device the same way `device_commands` scopes a command result,
+  and a console-facing list/decide pair gated the same as the live device query (any
+  non-auditor role may decide; an auditor may only read). Filing the same content twice
+  while undecided returns the existing request rather than piling up a duplicate for an
+  approver to see; once decided, the same content asked about again gets its own fresh
+  request.
+- **Agent:** the browser server never makes a network call from inside a request/response
+  cycle -- it owns a bounded local cache and a bounded filing queue, and a separate
+  background loop, wired into `Agent.Run`, owns every call to the control plane. This is
+  the same split `shimLoop`/`browserLoop` already draw between serving a local channel and
+  talking to the server, applied to a feature that could not otherwise avoid coupling the
+  two.
+- **What is *not* covered, and why it stays that way:** USB, print, email, cloud_sync and
+  the kernel-mediated file channel have no synchronous caller on the other end to retry and
+  no safe way to ask one mid-operation. A policy that sets `approve` on any of them
+  compiles and is accepted, but today resolves to **`allow`**, not a hold or a block --
+  `policy.Verdict.Blocks()` has never included `approve`, so the kernel shim's
+  `Applied && blocks(verdict)` check never matches. This predates this feature and is
+  unchanged by it; closing it is a separate, larger decision about whether those channels
+  should instead fail closed, and is not assumed here.
+- Tested end to end: the store layer (dedupe, decide, tenant scoping, the fan-out signal a
+  second replica would need, and a concurrency proof -- `TestConcurrentApprovalFilingsForOneKeyCollapseToOneRequest`,
+  mutation-tested by removing the `ON CONFLICT` clause and confirming the test fails),
+  both HTTP surfaces (role gating, device scoping, audit), and the full browser-channel
+  decision path (refuses until filed, does not re-file while pending, records exactly
+  one event on a decision either way, a decision on one prompt never answers for
+  different content, the cache TTL expiring, the filing queue's bound).
 
 ### `encrypt` verdict
 Same status as `approve`: in the schema, validated, spooled, unimplemented. This is the

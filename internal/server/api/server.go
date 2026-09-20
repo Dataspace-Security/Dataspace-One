@@ -230,6 +230,12 @@ func (s *Server) routes() {
 	// admin-only -- see investigatorOr403.
 	s.mux.Handle("POST /api/v1/devices/{id}/query", s.authenticated(s.handleQueryDevice))
 
+	// Remote approvals for the browser/AI-prompt channel's `approve` verdict:
+	// the queue an approve policy files into, and the decision that lets a
+	// device's later retry through. Same roles as the live query and triage.
+	s.mux.Handle("GET /api/v1/approvals", s.authenticated(s.handleListApprovals))
+	s.mux.Handle("POST /api/v1/approvals/{id}/decide", s.authenticated(s.handleDecideApproval))
+
 	s.mux.Handle("GET /api/v1/incidents", s.authenticated(s.handleListIncidents))
 	s.mux.Handle("POST /api/v1/incidents/{id}/resolve", s.authenticated(s.handleResolveIncident))
 	s.mux.Handle("POST /api/v1/incidents/{id}/assign", s.authenticated(s.handleAssignIncident))

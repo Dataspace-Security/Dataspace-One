@@ -152,6 +152,8 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + softwarePath, Handler: s.handleSoftware},
 		{Pattern: "GET " + commandsPath, Handler: s.handleCommands},
 		{Pattern: "POST " + commandResultPath, Handler: s.handleCommandResult},
+		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
+		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
 	}
 }
 

@@ -1,0 +1,91 @@
+package agentapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/google/uuid"
+)
+
+// approvalsPath is where the agent files a remote-approval request for one
+// browser/AI-prompt operation an `approve` policy stopped, and
+// approvalStatusPath is where it polls the outcome.
+//
+// A poll, not a long-poll: unlike handleCommands, nothing here holds the
+// connection open waiting for a decision. An `approve` verdict cannot make
+// the endpoint wait for a remote answer without either stretching the
+// browser channel's own three-second handling budget or, worse, tempting a
+// future change to stretch the kernel shim's fail-open deadline to match --
+// see docs/adr/0004-agent-safety.md. So the agent denies the first attempt
+// immediately and asks again later, on its own schedule, the same as any
+// other retry.
+const (
+	approvalsPath      = "/api/agent/v1/approvals"
+	approvalStatusPath = "/api/agent/v1/approvals/{id}"
+)
+
+// handleCreateApproval files a request for one device's operation, or
+// returns the already-pending one for the same content -- see
+// CreateApprovalRequest's dedupe behaviour.
+func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
+	device, err := tenancy.DeviceFromContext(r.Context())
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "client certificate required")
+		return
+	}
+
+	var req protocol.ApprovalRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if req.DedupeKey == "" || req.Channel == "" || req.Message == "" {
+		writeError(w, http.StatusBadRequest, "dedupe_key, channel and message are required")
+		return
+	}
+
+	approval, err := s.db.CreateApprovalRequest(r.Context(), device.TenantID, device.DeviceID,
+		req.DedupeKey, req.Channel, req.ActorUser, req.Message)
+	if err != nil {
+		s.log.Error("create approval request", "err", err, "device_id", device.DeviceID)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, protocol.ApprovalStatusResponse{
+		ID: approval.ID.String(), Status: approval.Status, Note: approval.Note,
+	})
+}
+
+// handleApprovalStatus answers the agent's poll for a decision. Scoped to the
+// device that filed the request -- see GetApprovalRequestForDevice.
+func (s *Server) handleApprovalStatus(w http.ResponseWriter, r *http.Request) {
+	device, err := tenancy.DeviceFromContext(r.Context())
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "client certificate required")
+		return
+	}
+
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "malformed approval id")
+		return
+	}
+
+	approval, err := s.db.GetApprovalRequestForDevice(r.Context(), device.TenantID, device.DeviceID, id)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, protocol.ApprovalStatusResponse{
+			ID: approval.ID.String(), Status: approval.Status, Note: approval.Note,
+		})
+	case errors.Is(err, store.ErrApprovalNotFound):
+		writeError(w, http.StatusNotFound, "approval request not found")
+	default:
+		s.log.Error("get approval request", "err", err, "device_id", device.DeviceID)
+		writeError(w, http.StatusInternalServerError, "internal error")
+	}
+}

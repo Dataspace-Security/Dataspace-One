@@ -13,6 +13,7 @@ import { Devices } from "./pages/Devices";
 import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
+import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
 import { Bundles } from "./pages/Bundles";
 import { Policies } from "./pages/Policies";
@@ -102,6 +103,9 @@ function Shell({
         <NavLink className="nav-link" to="/incidents">
           Incidents
         </NavLink>
+        <NavLink className="nav-link" to="/approvals">
+          Approvals
+        </NavLink>
         <NavLink className="nav-link" to="/events">
           Events
         </NavLink>
@@ -176,6 +180,12 @@ function Shell({
               path="/incidents"
               element={
                 <Incidents session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/approvals"
+              element={
+                <Approvals session={session} onUnauthenticated={onSignedOut} />
               }
             />
             <Route

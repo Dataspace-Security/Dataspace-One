@@ -857,6 +857,54 @@ func TestConcurrentLoginAttemptsAgainstOneKeyAreCountedExactlyOnce(t *testing.T)
 	}
 }
 
+// --- Remote approvals -------------------------------------------------------
+
+// TestConcurrentApprovalFilingsForOneKeyCollapseToOneRequest: a device
+// retrying an unanswered approve-gated prompt every few seconds, from more
+// than one connection or more than one replica handling it, must file at
+// most one row for an approver to see -- not one per retry racing the
+// partial unique index that is supposed to prevent exactly that.
+func TestConcurrentApprovalFilingsForOneKeyCollapseToOneRequest(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "approval-race-"+uuid.NewString())
+	device, err := env.DB.EnrollDevice(ctx, store.Device{
+		TenantID: tenant.ID, MachineID: "APPROVAL-RACE-1", Hostname: "race-laptop", OS: "windows",
+	})
+	if err != nil {
+		t.Fatalf("enroll device: %v", err)
+	}
+	dedupeKey := "race-content"
+
+	const attempts = 24
+	ids, errs := racers(t, attempts, func(int) (uuid.UUID, error) {
+		req, err := env.DB.CreateApprovalRequest(ctx, tenant.ID, device.ID,
+			dedupeKey, "ai_prompt", "alice", "message")
+		return req.ID, err
+	})
+	if len(errs) > 0 {
+		t.Fatalf("%d filings failed, first: %v", len(errs), errs[0])
+	}
+
+	first := ids[0]
+	for _, id := range ids {
+		if id != first {
+			t.Fatalf("%d concurrent filings of the same content produced more than one request id; "+
+				"the dedupe index let a retry storm through as separate rows", attempts)
+		}
+	}
+
+	pending, err := env.DB.ListPendingApprovals(ctx, tenant.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 {
+		t.Fatalf("%d rows pending after %d concurrent filings of one key, want exactly 1",
+			len(pending), attempts)
+	}
+}
+
 // --- SIEM delivery ---------------------------------------------------------
 
 // Exactly one replica drains a destination at a time.

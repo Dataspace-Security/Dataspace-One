@@ -179,6 +179,18 @@ const (
 	// anything where it was going. Allow is always true alongside it -- an
 	// operation the endpoint has already made safe is not one to also refuse.
 	ReasonRedacted = "redacted"
+
+	// ReasonApprovalPending refuses for now: a remote approver has not yet
+	// decided this exact content, and, unlike ReasonJustify, nothing on this
+	// connection will ever carry their answer back -- the extension's only
+	// path to a different outcome is trying again later.
+	ReasonApprovalPending = "approval_pending"
+	// ReasonApproved permits the operation: a remote approver granted this
+	// exact content on an earlier attempt.
+	ReasonApproved = "approved"
+	// ReasonApprovalDenied refuses the operation: a remote approver reviewed
+	// this exact content on an earlier attempt and declined it.
+	ReasonApprovalDenied = "approval_denied"
 )
 
 var (

@@ -59,6 +59,10 @@ type IncomingEvent struct {
 	// one, and Declined records that they were asked and refused.
 	Justification string
 	Declined      bool
+	// Approved records that a remote approver granted this exact content on
+	// an earlier attempt. See collector.Observation.Approved for why this is
+	// never the same fact as Justification.
+	Approved bool
 
 	// DedupeKey groups events into one incident. Computed by the ingest layer.
 	DedupeKey string
@@ -125,9 +129,9 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				detected_type, destination_kind, destination_detail, label, confidence,
 				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence,
 				datasets, justification, justification_declined,
-				destination_vid, destination_pid)
+				destination_vid, destination_pid, approved)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
 			on conflict (tenant_id, event_id) do nothing
 			returning id`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -137,7 +141,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			nullable(ev.Label), ev.Confidence, matches, ev.Verdict, ev.PolicyID,
 			ev.PolicyVersion, ev.Enforced, nullable(ev.AgentVersion), ev.Evidence,
 			datasets, nullable(ev.Justification), ev.Declined,
-			nullable(ev.DestinationVID), nullable(ev.DestinationPID),
+			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved,
 		).Scan(&res.EventUUID)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -295,6 +299,10 @@ type Event struct {
 	// it is a sentence about their own work, not a fragment of the data.
 	Justification string `json:"justification,omitempty"`
 	Declined      bool   `json:"justification_declined,omitempty"`
+	// Approved records that a remote approver granted this exact content on
+	// an earlier attempt -- a different fact from Justification, decided by
+	// someone other than the person who triggered the operation.
+	Approved bool `json:"approved,omitempty"`
 }
 
 // EventFilter narrows the event list.
@@ -388,7 +396,7 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			       coalesce(label, ''), matches, datasets, verdict, enforced, risk_score,
 			       risk_factors, coalesce(justification, ''), justification_declined,
 			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
-			       coalesce(destination_vid, ''), coalesce(destination_pid, '')
+			       coalesce(destination_vid, ''), coalesce(destination_pid, ''), approved
 			from events
 			where ($1::uuid is null or device_id = $1)
 			  and ($2::uuid is null or incident_id = $2)
@@ -421,7 +429,7 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 				&e.ObjectPath, &e.Label, &e.Matches, &e.Datasets, &e.Verdict, &e.Enforced,
 				&e.RiskScore, &e.RiskFactors, &e.Justification, &e.Declined,
 				&e.DestinationKind, &e.DestinationDetail,
-				&e.DestinationVID, &e.DestinationPID); err != nil {
+				&e.DestinationVID, &e.DestinationPID, &e.Approved); err != nil {
 				return err
 			}
 			out = append(out, e)

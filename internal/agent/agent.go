@@ -257,6 +257,12 @@ func (a *Agent) Run(ctx context.Context) error {
 	if !a.cfg.BrowserDisabled {
 		start("browser", func() { a.browserLoop(ctx) })
 	}
+	// Unconditional, unlike browserLoop: it drains a.browser's own filing
+	// queue and polls, work that is meaningful whenever anything -- the
+	// built-in listener above or a test's own, via ServeBrowser -- is
+	// driving that same browser.Server. A deployment with the channel
+	// disabled just never has anything to drain or poll.
+	start("approvals", func() { a.approvalLoop(ctx) })
 
 	<-ctx.Done()
 	a.log.Info("agent stopping")

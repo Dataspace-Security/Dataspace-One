@@ -209,6 +209,7 @@ export function Events({
                     {event.verdict}
                     {event.enforced ? "" : " (monitored)"}
                     <Justification event={event} />
+                    <Approval event={event} />
                   </td>
                   <td>
                     {event.risk_score > 0 ? (
@@ -657,6 +658,20 @@ function Justification({ event }: { event: EventRow }) {
       title={event.justification}
     >
       justified: “{event.justification}”
+    </div>
+  );
+}
+
+/**
+ * A remote approver's sign-off, shown the same prominent way a justification
+ * is -- a different person decided this rather than the one who asked, which
+ * is worth as much on this row as their own words would be.
+ */
+function Approval({ event }: { event: EventRow }) {
+  if (!event.approved) return null;
+  return (
+    <div className="tile-note" style={{ margin: 0 }}>
+      approved by an administrator
     </div>
   );
 }

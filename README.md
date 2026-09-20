@@ -331,6 +331,7 @@ on purpose, and asserts the invariant rather than the absence of an error.
 | Clock high-water | `greatest(...)` in the `UPDATE` | A stale replica winds the licence clock backwards |
 | Rollout promotion | `select ... for update` on the rollout row | Two promoters reading the same ring both write the same next value; every ring in between is skipped |
 | Quarantine sweep | a plain `UPDATE ... where quarantined_at is null`, re-evaluated on a blocked writer | A device quarantined once per sweeper that raced to see it, inflating the report of what changed |
+| Approval request filing | partial `unique (tenant_id, device_id, dedupe_key) where status = 'pending'`, targeted by `ON CONFLICT` | A retried prompt files one row per retry instead of one row per question, flooding the approver's queue |
 
 Each row of that table has a mutation behind it: the mechanism was removed and the test was
 confirmed to fail. Two were instructive. Removing the audit lock does **not** corrupt the

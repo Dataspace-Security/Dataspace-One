@@ -368,12 +368,18 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	// does: it says something and the file goes anyway. Justify stops only when
 	// the person at the keyboard declined to give a reason -- if they gave one,
 	// the control ran, the data moved, and reporting that as enforced would tell
-	// a reviewer the opposite of what happened.
+	// a reviewer the opposite of what happened. Approve is Justify's mirror:
+	// it stops unless obs already carries a remote approver's grant for this
+	// exact content, set by the agent itself on a later attempt of the same
+	// operation -- never by anything the first attempt could assert about
+	// itself.
 	switch verdict.Verdict {
 	case policy.Warn:
 		applied = false
 	case policy.Justify:
 		applied = applied && obs.Declined
+	case policy.Approve:
+		applied = applied && !obs.Approved
 	}
 
 	evidence := captureEvidence(verdict.Evidence, found)
@@ -439,6 +445,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				PolicyVersion: verdict.PolicyVersion,
 				Justification: obs.Justification,
 				Declined:      obs.Declined,
+				Approved:      obs.Approved,
 				Enforced:      applied,
 			},
 			Agent: protocol.AgentInfo{

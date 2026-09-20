@@ -281,3 +281,9 @@ func (v Verdict) NeedsUser() bool {
 
 // RequiresJustification is the subset of NeedsUser that blocks until answered.
 func (v Verdict) RequiresJustification() bool { return v == Justify }
+
+// RequiresApproval reports whether a verdict blocks until a remote approver
+// decides, rather than the person at the keyboard -- which is why it is not
+// part of NeedsUser: nothing here is a question for the person who triggered
+// it.
+func (v Verdict) RequiresApproval() bool { return v == Approve }
