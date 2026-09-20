@@ -1394,7 +1394,7 @@ market. Could be pulled forward if a deal demands it.
       when two processes do the same thing at the same instant, and not one had ever been
       run that way: they were reviewed, which for concurrency is the same as untested,
       because the failure only appears under a race an ordinary test never creates.
-      - Thirteen proofs, each starting its workers on a barrier so they collide on purpose
+      - Fifteen proofs, each starting its workers on a barrier so they collide on purpose
         and each asserting the invariant rather than the absence of an error. "Both calls
         returned no error" is not the property; "a three-use token was redeemed twenty
         times" is.
@@ -1419,9 +1419,18 @@ market. Could be pulled forward if a deal demands it.
         kept beside the dump -- a `pg_dump` next to the key that opens it is one artefact,
         not two. `-verify` is the only thing that tells an operator the halves they kept
         still fit together.
-      - **Not yet proved this way:** the rollout promoter's row lock and the quarantine
-        sweep. Both are single idempotent statements, and the README says so rather than
-        letting the table imply coverage that does not exist.
+      - **Now also proved this way:** the rollout promoter's row lock and the quarantine
+        sweep, closing the gap this entry itself used to name. Firing `MaxRing + 1`
+        concurrent advances at a rollout starting at ring 0 shows the row lock forcing
+        total order on them -- every ring reached exactly once, the last twice, once for
+        the advance that reaches `MaxRing` and once for the completion that finds it
+        already there. The quarantine sweep carries no lock at all, deliberately: eight
+        sweepers racing over the same stale fleet show its plain `UPDATE ... where
+        quarantined_at is null` is enough on its own, because a sweeper blocked on a row
+        another is updating re-reads that predicate once the first commits and finds it
+        already false. Each mutation-tested the same way as the rest of the file:
+        removing the lock, and separately the predicate, reliably fails the corresponding
+        test before being reverted.
 - [x] **Deployment key rotation** -- `internal/server/deploykey/rekey.go`,
       `dlp-server -rekey`. One key protects every secret at rest and the product had no way
       to change it. A bank's key policy says annual rotation; PCI DSS and the RBI framework

@@ -10,8 +10,8 @@ time.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 7 |
-| Partial | 2 |
+| Shipped | 8 |
+| Partial | 1 |
 | Not started | 2 |
 
 ## Shipped
@@ -45,6 +45,41 @@ rather than adding a seventh one.
 intercept an operation and apply a returned verdict with a hard timeout, and contains no
 policy logic itself. Compiled and vetted for Windows, not yet executed — see
 [docs/AGENT.md](../AGENT.md#verification-status).
+
+### Staged rollout with an enforcement-capability gate
+`internal/server/rollout`. Genuinely careful from the start — the rollout promoter checks
+`verdict.Server.ShimAttached`, not just crash/timeout rates, so a ring whose devices have
+no kernel shim attached cannot be promoted on the strength of nothing having gone wrong
+(nothing was blocked, so nothing could go wrong blocking). Moved from partial to shipped:
+the one thing not proven the same way the audit log, bundle publish, and enrollment-token
+redemption already were was a concurrency test for the promoter's own row lock and the
+quarantine sweep, and both now have one, in
+[internal/server/store/concurrency_test.go](../../internal/server/store/concurrency_test.go).
+
+- **`AdvanceRollout`'s `select ... for update`** is what stops two promoters -- one per
+  replica, both independently deciding a ring has soaked long enough -- from reading the
+  same ring and writing the same next value, which would skip every ring in between.
+  Verified by firing `MaxRing + 1` concurrent advances at a rollout starting at ring 0 and
+  asserting the row lock forces total order on them: every ring from 1 to `MaxRing` is
+  reached exactly once (`MaxRing` itself twice, once for the advance that reaches it and
+  once for the completion that finds it already there), and the rollout ends up complete
+  at exactly `MaxRing`, not short of it or past it.
+- **`QuarantineStaleDevices` has no explicit lock at all** -- it is a plain `UPDATE` guarded
+  by `where quarantined_at is null`. The property under test there is that the guard alone
+  is enough: under READ COMMITTED, a sweeper blocked on a row another sweeper is updating
+  re-evaluates that `WHERE` clause once the first commits, finds the column no longer null,
+  and skips it. Verified with eight sweepers racing over the same stale fleet: exactly one
+  quarantines each device, not one per sweeper that happened to see it while it was still
+  null.
+- Both tests were checked against the defect they claim to catch, not just against the
+  current code: removing `for update` from `AdvanceRollout` and removing the `where
+  quarantined_at is null` guard from `QuarantineStaleDevices` each reproducibly fails the
+  corresponding test before being reverted -- the same mutation-testing discipline this
+  file's own tests were built under.
+- The quarantine sweep needed its own isolated database rather than the shared one every
+  other test here uses, the same reason the deployment-identity tests do: it is
+  system-scoped across every tenant by design, so counting "devices quarantined" against
+  the shared database would also count whatever every other test package left behind.
 
 ### Working-hours-aware risk scoring
 `internal/server/store/tenants.go` (`WorkingHours`/`SetWorkingHours`), `internal/server/api/workinghours.go`,
@@ -116,14 +151,6 @@ is no timeout-to-deny behaviour despite the intent described in
 Same status as `approve`: in the schema, validated, spooled, unimplemented. This is the
 persistent file encryption / IRM item below — a named verdict waiting for the subsystem
 that would give it meaning.
-
-### Staged rollout with an enforcement-capability gate
-`internal/server/rollout`. Shipped and genuinely careful — the rollout promoter checks
-`verdict.Server.ShimAttached`, not just crash/timeout rates, so a ring whose devices have
-no kernel shim attached cannot be promoted on the strength of nothing having gone wrong
-(nothing was blocked, so nothing could go wrong blocking). What is not yet proven the same
-way: the rollout promoter's own row lock and the quarantine sweep have no concurrency test,
-unlike the audit log, bundle publish, and enrollment-token redemption, which do.
 
 ## Not started
 

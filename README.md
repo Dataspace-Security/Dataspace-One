@@ -329,6 +329,8 @@ on purpose, and asserts the invariant rather than the absence of an error.
 | SIEM drain | a lease with a TTL, renewable by its holder | Every replica drains one cursor and the customer's collector is billed for the duplicates |
 | Deployment identity | insert-if-absent; the loser re-reads and verifies | An identity that changes with whichever replica restarted last, and a bound licence that stops verifying |
 | Clock high-water | `greatest(...)` in the `UPDATE` | A stale replica winds the licence clock backwards |
+| Rollout promotion | `select ... for update` on the rollout row | Two promoters reading the same ring both write the same next value; every ring in between is skipped |
+| Quarantine sweep | a plain `UPDATE ... where quarantined_at is null`, re-evaluated on a blocked writer | A device quarantined once per sweeper that raced to see it, inflating the report of what changed |
 
 Each row of that table has a mutation behind it: the mechanism was removed and the test was
 confirmed to fail. Two were instructive. Removing the audit lock does **not** corrupt the
@@ -338,8 +340,13 @@ the lock is what makes auditing work rather than what makes it correct. And remo
 blocked `for update` re-reads its row and finds it gone; what it costs is parallelism, which
 needed its own test to show.
 
-**Not yet proved this way:** the rollout promoter's row lock and the quarantine sweep. Both
-are single idempotent statements and neither has a test that runs two of them at once.
+Rollout promotion and the quarantine sweep got the same treatment. Removing `for update`
+from the rollout promoter's row lock and firing `MaxRing + 1` concurrent advances at a fresh
+rollout skips straight past several rings and leaves it short of complete, exactly the
+defect the lock exists to prevent. The quarantine sweep carries no lock at all, deliberately
+— removing its `where quarantined_at is null` predicate instead, and racing eight sweepers
+over the same stale fleet, reliably double- and triple-counts devices, showing that the
+predicate re-check on a blocked writer is what was doing the work all along.
 
 The one thing that is *not* safe to run twice is `-rekey`, which is why it requires the
 control plane to be stopped: a replica left running holds the old key in memory and keeps

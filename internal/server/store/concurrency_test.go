@@ -666,6 +666,153 @@ func TestTheRetentionSweepDoesNotWaitBehindLockedRows(t *testing.T) {
 	}
 }
 
+// --- Rollout promotion ------------------------------------------------------
+
+// AdvanceRollout's row lock is what stops two promoters -- one per replica,
+// both deciding independently that a ring has soaked long enough -- from
+// reading the same ring and writing the same next value, which would let a
+// rollout skip straight from ring 0 to ring 1 no matter how many promoters
+// raced and never reach the rings in between at all.
+//
+// Fired as MaxRing+1 concurrent advances on a rollout starting at ring 0: the
+// row lock forces total order on them regardless of which goroutine the
+// scheduler actually runs first, so the outcome is deterministic and
+// assertable rather than merely "no error".
+func TestConcurrentRolloutAdvancesReachEveryRingExactlyOnce(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha-rollout")
+
+	key, err := env.DB.InsertSigningKey(ctx, store.SigningKeyRecord{
+		TenantID: tenant.ID, PublicKey: make([]byte, 32), PrivateKey: []byte("sealed"),
+	})
+	if err != nil {
+		t.Fatalf("insert signing key: %v", err)
+	}
+	bundle, err := env.DB.InsertBundleFunc(ctx, tenant.ID, nil, nil, key.ID, 1,
+		func(version int64) (payload, signature []byte, err error) {
+			return []byte(fmt.Sprintf(`{"version":%d}`, version)), []byte("sig"), nil
+		})
+	if err != nil {
+		t.Fatalf("insert bundle: %v", err)
+	}
+	rollout, err := env.DB.CreateRollout(ctx, tenant.ID, bundle.ID, false)
+	if err != nil {
+		t.Fatalf("create rollout: %v", err)
+	}
+
+	// One advance per ring the rollout has yet to reach, plus one: the last
+	// call finds it already at MaxRing and completes it instead.
+	const attempts = store.MaxRing + 1
+	rings, errs := racers(t, attempts, func(int) (int16, error) {
+		return env.DB.AdvanceRollout(ctx, tenant.ID, rollout.ID, time.Now())
+	})
+	if len(errs) > 0 {
+		t.Fatalf("%d advances failed, first: %v", len(errs), errs[0])
+	}
+
+	seen := map[int16]int{}
+	for _, r := range rings {
+		seen[r]++
+	}
+	// Every ring strictly between the start and MaxRing is a stop on the way
+	// through and is reached exactly once. MaxRing itself is returned twice:
+	// once by the advance that reaches it, and once more by the call that
+	// finds the rollout already there and completes it instead of moving it
+	// further -- AdvanceRollout reports the ring it left the row at either way.
+	for ring := int16(1); ring < store.MaxRing; ring++ {
+		if seen[ring] != 1 {
+			t.Errorf("ring %d was returned %d times across %d concurrent advances, want exactly "+
+				"once -- without the row lock, two advances reading the same ring both write the "+
+				"same next value and a later ring is never reached", ring, seen[ring], attempts)
+		}
+	}
+	if seen[store.MaxRing] != 2 {
+		t.Errorf("ring %d (MaxRing) was returned %d times across %d concurrent advances, want "+
+			"exactly 2 -- the advance that reaches it and the completion that finds it already "+
+			"there", store.MaxRing, seen[store.MaxRing], attempts)
+	}
+
+	rollouts, err := env.DB.ListRollouts(ctx, tenant.ID, 1)
+	if err != nil {
+		t.Fatalf("list rollouts: %v", err)
+	}
+	if len(rollouts) != 1 {
+		t.Fatalf("got %d rollouts, want 1", len(rollouts))
+	}
+	if rollouts[0].Status != "complete" {
+		t.Errorf("status = %q, want complete after %d advances from ring 0 with MaxRing %d",
+			rollouts[0].Status, attempts, store.MaxRing)
+	}
+	if rollouts[0].Ring != store.MaxRing {
+		t.Errorf("final ring = %d, want %d: a lost update left the rollout short of the "+
+			"general ring, or a skipped one overshot it", rollouts[0].Ring, store.MaxRing)
+	}
+}
+
+// --- Quarantine sweep --------------------------------------------------------
+
+// QuarantineStaleDevices has no explicit lock -- it is a plain UPDATE guarded
+// by `where quarantined_at is null`, and the property under test is that this
+// is enough: under READ COMMITTED, a second sweeper blocked on a row another
+// sweeper is updating re-evaluates that WHERE clause once the first commits,
+// finds `quarantined_at` no longer null, and skips it. Eight sweepers racing
+// over the same stale fleet must quarantine each device exactly once, not
+// once per sweeper that happened to see it while it was still null.
+//
+// An isolated database, not the shared one every other test in this file
+// uses: the sweep is deliberately system-scoped, across every tenant, the
+// same as the real production worker -- so counting "devices quarantined"
+// against the shared database would also count whatever every other test
+// package left lying around, the same reason the deployment-identity tests
+// above need a database of their own.
+func TestConcurrentQuarantineSweepsQuarantineEachDeviceOnce(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "haquarantine")
+	ctx := context.Background()
+	tenant := env.NewTenant(t, "alpha-quarantine")
+
+	const devices = 10
+	for i := range devices {
+		if _, err := env.DB.EnrollDevice(ctx, store.Device{
+			TenantID: tenant.ID, MachineID: fmt.Sprintf("m-%d", i),
+			Hostname: fmt.Sprintf("laptop-%d", i), OS: "windows",
+		}); err != nil {
+			t.Fatalf("enroll device %d: %v", i, err)
+		}
+	}
+
+	// In the future, so every device just enrolled reads as unseen since
+	// before it -- the sweep does not care whether "unseen" means never
+	// reported or reported and gone quiet, and this test only needs one of
+	// those shapes.
+	cutoff := time.Now().Add(time.Hour)
+
+	const sweepers = 8
+	counts, errs := racers(t, sweepers, func(int) (int64, error) {
+		return env.DB.QuarantineStaleDevices(ctx, cutoff, "no heartbeat in 60 days")
+	})
+	if len(errs) > 0 {
+		t.Fatalf("%d sweeps failed, first: %v", len(errs), errs[0])
+	}
+
+	var total int64
+	for _, n := range counts {
+		total += n
+	}
+	if total != devices {
+		t.Fatalf("%d sweepers between them quarantined %d devices, want %d: a device counted "+
+			"twice means the quarantine report overstates what changed", sweepers, total, devices)
+	}
+
+	quarantined, err := env.DB.ListQuarantinedDevices(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("list quarantined: %v", err)
+	}
+	if len(quarantined) != devices {
+		t.Fatalf("%d devices quarantined, want %d", len(quarantined), devices)
+	}
+}
+
 // --- SIEM delivery ---------------------------------------------------------
 
 // Exactly one replica drains a destination at a time.
