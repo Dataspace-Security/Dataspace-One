@@ -246,6 +246,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("upload", func() { a.uploadLoop(ctx) })
 	start("heartbeat", func() { a.heartbeatLoop(ctx) })
 	start("policy", func() { a.policyLoop(ctx) })
+	start("commands", func() { a.commandLoop(ctx) })
 	start("shim", func() { a.shimLoop(ctx) })
 	if !a.cfg.ScanDisabled {
 		start("discovery", func() { a.scanner.Run(ctx) })

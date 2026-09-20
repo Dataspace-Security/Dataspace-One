@@ -14,6 +14,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/commands"
 	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
@@ -41,6 +42,7 @@ type fixture struct {
 	tenantA store.Tenant
 	tenantB store.Tenant
 	sealer  pki.Sealer
+	cmds    *commands.Service
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -118,12 +120,14 @@ func newFixture(t *testing.T) *fixture {
 	enroll := enrollment.New(env.DB, sealer, time.Now, metrics.New())
 	datasets := dataset.New(env.DB, sealer, time.Now)
 	bundles := bundle.New(env.DB, sealer, time.Now).WithDatasets(datasets)
+	cmds := commands.New(env.DB, time.Now)
 
 	return &fixture{
 		server: api.New(env.DB, api.Options{
 			Auth:            verifier,
 			Enrollment:      enroll,
 			Bundles:         bundles,
+			Commands:        cmds,
 			Datasets:        datasets,
 			Sealer:          sealer,
 			DevTokenEnabled: true,
@@ -134,6 +138,7 @@ func newFixture(t *testing.T) *fixture {
 		tenantA: a,
 		tenantB: b,
 		sealer:  sealer,
+		cmds:    cmds,
 	}
 }
 

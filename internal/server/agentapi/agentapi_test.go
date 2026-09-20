@@ -22,6 +22,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/agentapi"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/commands"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
@@ -40,6 +41,7 @@ type fixture struct {
 	env      *storetest.Env
 	server   *agentapi.Server
 	bundles  *bundle.Service
+	commands *commands.Service
 	httpsrv  *httptest.Server
 	rootPool *x509.CertPool
 	tenant   store.Tenant
@@ -63,8 +65,9 @@ func newFixture(t *testing.T) *fixture {
 	bundles := bundle.New(env.DB, sealer, time.Now)
 	svc.SetSigningKeyProvider(bundles)
 	events := ingest.New(env.DB, time.Now, metrics.New())
+	cmds := commands.New(env.DB, time.Now)
 	reg := metrics.New()
-	server := agentapi.New(svc, bundles, events, env.DB, slog.New(slog.DiscardHandler), reg)
+	server := agentapi.New(svc, bundles, events, cmds, env.DB, slog.New(slog.DiscardHandler), reg)
 
 	serverCert, rootPool := selfSignedServerCert(t)
 
@@ -77,6 +80,7 @@ func newFixture(t *testing.T) *fixture {
 		env:      env,
 		server:   server,
 		bundles:  bundles,
+		commands: cmds,
 		httpsrv:  srv,
 		rootPool: rootPool,
 		tenant:   env.NewTenant(t, "alpha-bank"),

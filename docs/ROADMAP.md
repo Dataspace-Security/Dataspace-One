@@ -1640,6 +1640,65 @@ market. Could be pulled forward if a deal demands it.
         deletion, deleted-then-replaced, an identical restore, a path dropped from
         configuration, baseline persistence across a restart) and a decision-loop test
         proving a `fim` policy is actually reachable and that content is never inspected.
+- [x] **Fleet visibility: live ad-hoc query** -- `internal/server/commands`,
+      `internal/server/store/commands.go`, `internal/server/agentapi/commands.go`,
+      `internal/server/api/commands.go`, `internal/agent/commands.go`. The pillar's third
+      slice, and the first thing to use `GET /commands`, which docs/AGENT_PROTOCOL.md had
+      documented since it was first written and nothing had implemented -- so this is
+      generic operator-command dispatch, not a bespoke query-only mechanism, and scan-now,
+      collect-diagnostics, update, and uninstall (named in that same table since before any
+      of them existed) can reuse it.
+      - **A third store shape**, deliberately distinct from the other two this pillar has
+        used: not `discovery_findings`'s append-only generations, not
+        `device_software`'s snapshot-replace, but a short-lived request/response row --
+        `device_commands`, with `completed_at`/`result`/`error` filled in once by whichever
+        device answers it. Added to `tenantScopedTables` in `isolation_test.go` on the
+        migration's own commit, not discovered by the suite failing afterward -- the lesson
+        from `device_software` making the same omission the last time this pillar added a
+        table.
+      - **Long-poll on both ends of one exchange**, not one: `internal/server/commands`
+        gives the agent's long-poll a `PendingNotifier` and the console's dispatch-and-wait
+        request a `ResultNotifier`, both the identical per-replica-plus-cross-replica-poll
+        shape `internal/server/bundle`'s `Notifier` already uses for policy distribution --
+        a wake in-process on the replica that made the write, picked up within one poll
+        interval by every other replica holding a connection open. Built as a concrete
+        `*store.DB`-backed service rather than behind an interface, matching how bundle's
+        own `Service.Run` works and not the abstraction an earlier draft assumed existed.
+      - **A fixed query surface, never arbitrary SQL.** `QueryPayload.Table` names one of a
+        closed set the agent knows how to answer -- `device_info` today -- the same
+        discipline osquery itself uses, for a sharper reason here: a device answering an
+        operator's query is exactly the shape of capability a compromised or spoofed
+        control plane would want to abuse. A table the agent does not recognise, or a
+        command kind it does not implement, comes back as `CommandResult.Error`, never a
+        dropped command and never both an answer and an error at once.
+      - **The console's request genuinely waits**, up to 20 seconds, on the same
+        `ResultNotifier` the agent's own answer wakes -- not a poll from the browser. A
+        device that does not answer in time is reported `"pending"`, not an error: the
+        command stays queued for whenever it next checks in, and the response carries the
+        command id to check back with. Gated on `investigatorOr403`, open to every role but
+        auditor -- the same boundary `triageOr403` already draws for incident work, because
+        asking a device a bounded question is investigative, not a fleet-wide
+        configuration change the way retiring or revoking one is.
+      - **Device identity from the certificate, never the URL**, on the agent's result
+        post -- the same rule `/findings` and `/software` follow, and for the reason
+        `TestCommandResultDeviceComesFromTheCertificate` states directly: one device
+        answering, or silently consuming, another device's command is the failure mode a
+        forged id would produce if the row were addressed any other way.
+      - **Console:** a **Query** button beside the existing device lifecycle actions,
+        open to the same non-auditor roles as the endpoint -- not a new table column; the
+        Devices table already carries twelve.
+      - **Not built:** fanning a query out across a fleet and collecting partial answers
+        within a deadline. Today's console dispatches to, and waits on, one device; a
+        fleet-wide aggregation view is a larger piece of UI that does not change anything
+        about the protocol underneath it, so it waits for a second query table worth
+        asking a fleet about at once.
+      - Tested end to end at every layer: the two notifiers' Wait/Notify semantics and the
+        cross-replica poller against a real Postgres, the agent-facing long-poll and result
+        handlers over real mTLS (queued-before-poll, wakes-on-arrival, tenant scoping, a
+        forged device id answering another device's command), the console endpoint's role
+        gate and its wait-then-read-back behaviour including the pending-timeout path, and
+        a real agent answering `device_info` and reporting errors for an unknown table or
+        an unsupported command kind.
 - [ ] Insider-risk analytics / UEBA (needs a year of event history to be credible — the
       data collection starts in M1, the feature ships here)
 - [ ] OCR, screenshot control, fingerprinting, ML classification
@@ -1654,5 +1713,5 @@ market. Could be pulled forward if a deal demands it.
 | Screenshot/screen-recording control | High cost, easily circumvented by a phone camera, mostly a checkbox in RFPs. |
 | Network/inline DLP | Different product, different buyer, different sales motion. |
 | MDM/UEM (device enrollment profiles, conditional access, lock/wipe, app deployment) | A different product with a different buyer, built on PKI this control plane already has. Integrate with a customer's Jamf/Intune, do not become one. |
-| Fleet visibility and query (osquery/Fleet shape: live inventory search, FIM, YARA malware scanning, vulnerability/patch management) | The collector framework is the right foundation and nothing here today answers an ad-hoc query against a device. Real, just not started. |
+| Fleet visibility: YARA malware scanning, fleet-wide query fan-out, vulnerability/patch management | Scheduled inventory, FIM, and single-device live query are shipped (docs/features/06-fleet-visibility.md); a rule engine, a query aggregation view across many devices, and patch management are not. |
 | AI DLP beyond the browser tab (desktop AI clients, IDE-embedded AI, direct LLM API egress, agent tool-call policy, data into RAG/training) | Each needs its own new capability — desktop process awareness, an egress proxy, or a DLP actor model that is not "a human's operation" — not an extension of the browser channel shipped in M6. |

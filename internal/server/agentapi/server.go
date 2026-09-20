@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/commands"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
@@ -49,25 +50,36 @@ const findingsPath = "/api/agent/v1/findings"
 // gone.
 const softwarePath = "/api/agent/v1/software"
 
+// commandsPath is the agent's long-poll for pending operator commands, and
+// commandResultPath is where it posts an answer.
+const (
+	commandsPath      = "/api/agent/v1/commands"
+	commandResultPath = "/api/agent/v1/commands/{id}/result"
+)
+
 type Server struct {
 	svc *enrollment.Service
-	// bundles and ingest may be nil, in which case those routes report
-	// themselves unconfigured rather than panicking.
-	bundles *bundle.Service
-	ingest  *ingest.Service
-	db      *store.DB
-	log     *slog.Logger
-	pool    *caPool
-	mux     *http.ServeMux
-	handle  http.Handler
-	reg     *metrics.Registry
+	// bundles, ingest, and commands may be nil, in which case those routes
+	// report themselves unconfigured rather than panicking.
+	bundles  *bundle.Service
+	ingest   *ingest.Service
+	commands *commands.Service
+	db       *store.DB
+	log      *slog.Logger
+	pool     *caPool
+	mux      *http.ServeMux
+	handle   http.Handler
+	reg      *metrics.Registry
 
 	// pollTimeout overrides longPollTimeout when set; see SetPollTimeout.
 	pollTimeout time.Duration
+	// commandPollTimeout overrides the /commands hold time; see
+	// SetCommandPollTimeout.
+	commandPollTimeout time.Duration
 }
 
 func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Service,
-	db *store.DB, log *slog.Logger, reg *metrics.Registry) *Server {
+	cmds *commands.Service, db *store.DB, log *slog.Logger, reg *metrics.Registry) *Server {
 
 	if log == nil {
 		log = slog.Default()
@@ -81,14 +93,15 @@ func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Servic
 		panic("agentapi: a metrics registry is required; pass metrics.New() in tests")
 	}
 	s := &Server{
-		svc:     svc,
-		bundles: bundles,
-		ingest:  events,
-		db:      db,
-		log:     log,
-		pool:    newCAPool(svc),
-		mux:     http.NewServeMux(),
-		reg:     reg,
+		svc:      svc,
+		bundles:  bundles,
+		ingest:   events,
+		commands: cmds,
+		db:       db,
+		log:      log,
+		pool:     newCAPool(svc),
+		mux:      http.NewServeMux(),
+		reg:      reg,
 	}
 	s.register()
 	// The metrics wrapper goes inside limitBody and directly around the mux: see
@@ -137,6 +150,8 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + eventsPath, Handler: s.handleEvents},
 		{Pattern: "POST " + findingsPath, Handler: s.handleFindings},
 		{Pattern: "POST " + softwarePath, Handler: s.handleSoftware},
+		{Pattern: "GET " + commandsPath, Handler: s.handleCommands},
+		{Pattern: "POST " + commandResultPath, Handler: s.handleCommandResult},
 	}
 }
 

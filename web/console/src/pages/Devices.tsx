@@ -40,6 +40,11 @@ export function Devices({
   const [busy, setBusy] = useState<string | undefined>();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
+  // Live query is triage work, open to the same roles that can assign or
+  // note an incident — not admin-only like retiring or revoking a device.
+  // An auditor reads what already happened and does not reach out and ask a
+  // device something new.
+  const canQuery = session.role !== "auditor";
 
   /**
    * Retiring a device.
@@ -123,6 +128,40 @@ export function Devices({
         err instanceof Error
           ? err.message
           : "Could not revoke its certificates",
+      );
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  /**
+   * Live ad-hoc query. `device_info` is the one table the agent answers
+   * today, so there is nothing to choose here yet — asking always means
+   * asking for that.
+   *
+   * A device that is offline is not an error: the command stays queued and
+   * is answered whenever it next checks in, so "pending" is reported as a
+   * fact rather than surfaced as a failure.
+   */
+  const query = async (deviceID: string, hostname: string) => {
+    setBusy(deviceID);
+    setError(undefined);
+    setNote(undefined);
+    try {
+      const result = await api.queryDevice(deviceID, "device_info");
+      if (result.status === "pending") {
+        setNote(
+          `${hostname} did not answer in time — it may be offline. The ` +
+            "query stays queued and will be answered next time it checks in.",
+        );
+      } else if (result.status === "error") {
+        setError(`${hostname}: ${result.error}`);
+      } else {
+        setNote(`${hostname}: ${JSON.stringify(result.result)}`);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not query the device",
       );
     } finally {
       setBusy(undefined);
@@ -299,7 +338,7 @@ export function Devices({
                 <th>Rollout ring</th>
                 <th>Last seen</th>
                 <th>Enrolled</th>
-                {isAdmin ? <th>Service</th> : null}
+                {canQuery ? <th>Service</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -392,44 +431,64 @@ export function Devices({
                   <td className="muted" title={absoluteTime(device.EnrolledAt)}>
                     {relativeTime(device.EnrolledAt)}
                   </td>
-                  {isAdmin ? (
+                  {canQuery ? (
                     <td>
-                      {device.RetiredAt ? (
-                        <button
-                          className="button button-small"
-                          disabled={busy === device.ID}
-                          onClick={() => reinstate(device.ID, device.Hostname)}
-                        >
-                          Reinstate
-                        </button>
-                      ) : (
-                        <>
-                          {/* Two operations, not one. The protocol documents
-                            three ways to take a device out of service and the
-                            console offered two, so an administrator who
-                            suspected a stolen key on a laptop they still owned
-                            had only the permanent option — and the audit log
-                            would then say the machine was retired, which is a
-                            different thing from what they believed. */}
+                      {isAdmin ? (
+                        device.RetiredAt ? (
                           <button
                             className="button button-small"
                             disabled={busy === device.ID}
                             onClick={() =>
-                              revokeCertificates(device.ID, device.Hostname)
+                              reinstate(device.ID, device.Hostname)
                             }
-                            title="Revoke this device's certificates without retiring it. The agent re-enrols with the same machine id and keeps its history."
                           >
-                            Revoke certs
-                          </button>{" "}
+                            Reinstate
+                          </button>
+                        ) : (
+                          <>
+                            {/* Two operations, not one. The protocol documents
+                              three ways to take a device out of service and the
+                              console offered two, so an administrator who
+                              suspected a stolen key on a laptop they still owned
+                              had only the permanent option — and the audit log
+                              would then say the machine was retired, which is a
+                              different thing from what they believed. */}
+                            <button
+                              className="button button-small"
+                              disabled={busy === device.ID}
+                              onClick={() =>
+                                revokeCertificates(device.ID, device.Hostname)
+                              }
+                              title="Revoke this device's certificates without retiring it. The agent re-enrols with the same machine id and keeps its history."
+                            >
+                              Revoke certs
+                            </button>{" "}
+                            <button
+                              className="button button-small"
+                              disabled={busy === device.ID}
+                              onClick={() => retire(device.ID, device.Hostname)}
+                            >
+                              Retire
+                            </button>
+                          </>
+                        )
+                      ) : null}
+                      {/* Open to any role that can triage, not just admins:
+                        asking a live device a bounded question is an
+                        investigative action, the same class as assigning or
+                        noting an incident. */}
+                      {!device.RetiredAt ? (
+                        <div style={{ marginTop: isAdmin ? 4 : 0 }}>
                           <button
                             className="button button-small"
                             disabled={busy === device.ID}
-                            onClick={() => retire(device.ID, device.Hostname)}
+                            onClick={() => query(device.ID, device.Hostname)}
+                            title="Ask this device a live, bounded question. It answers only if online now or the next time it checks in."
                           >
-                            Retire
+                            Query
                           </button>
-                        </>
-                      )}
+                        </div>
+                      ) : null}
                     </td>
                   ) : null}
                 </tr>

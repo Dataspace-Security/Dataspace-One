@@ -11,8 +11,8 @@ rather than a new one.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 2 |
-| Not started | 3 |
+| Shipped | 3 |
+| Not started | 2 |
 
 ## Shipped
 
@@ -96,16 +96,54 @@ the agent already has a channel for.
   baseline, and baseline persistence across a restart; plus a decision-loop test proving a
   `fim` policy is actually reachable and that content is never inspected.
 
-## Not started
-
 ### Live ad-hoc query
 osquery's actual headline feature: ask a specific device a specific question right now.
-Deliberately sequenced after scheduled inventory, which is lower-risk and covers most real
-usage. Needs a request/response dispatch protocol over the existing long-poll or a new
-channel, a bounded and safe query surface (not arbitrary SQL against the device — a
-fixed, extensible set of query "tables" the agent knows how to answer, the same
-discipline osquery itself uses), and a timeout/aggregation model in the console for
-"asked 500 devices, got 480 answers back within 30 seconds."
+Sequenced after scheduled inventory as planned, on new operator-command plumbing
+(`GET /commands`, `POST /commands/{id}/result`) that was documented since
+[docs/AGENT_PROTOCOL.md](../AGENT_PROTOCOL.md) was first written but never built — this is
+the first thing to actually use it, in the shape the docs described: generic command
+dispatch, not a bespoke query-only mechanism, so scan-now, collect-diagnostics, update, and
+uninstall (all named in that same table since before any of them existed) can reuse the
+same wire path.
+
+Shipped shape, one device at a time:
+
+- **Protocol:** `device_commands`, an operator-command table distinct from both
+  `discovery_findings`'s append-only generations and `device_software`'s snapshot-replace —
+  a short-lived request/response row, `completed_at`/`result`/`error` filled in by the
+  device that answers it. Long-poll wake on both ends
+  (`internal/server/commands`: `PendingNotifier` for the agent, `ResultNotifier` for the
+  console), the identical per-replica-plus-cross-replica-poll shape
+  `internal/server/bundle`'s `Notifier` already uses for policy distribution, applied to a
+  different pair of questions. Documented in full in
+  [docs/AGENT_PROTOCOL.md](../AGENT_PROTOCOL.md), section 7.
+- **Query surface:** a fixed table list, never arbitrary SQL or a free-text question — the
+  same discipline osquery itself uses, and the reason is sharper here than there: a device
+  answering an operator's query is exactly the shape of capability a compromised or spoofed
+  control plane would want to abuse. `device_info` is the one table implemented today
+  (hostname, OS, agent version, mode, bundle version, uptime); an unrecognised table comes
+  back as an error result, not a dropped command.
+- **Console:** `POST /api/v1/devices/{id}/query` dispatches and waits up to 20 seconds for
+  the answer, gated on `investigatorOr403` — every role but auditor, the same boundary
+  triaging an incident already draws, because this is an investigative action, not a fleet
+  configuration change. A device that does not answer in time reports `"pending"`, not an
+  error: the command stays queued for whenever it next polls. A **Query** button sits
+  next to the existing device lifecycle actions on the Devices page, open to the same
+  roles.
+- **Not built:** the fleet-wide "asked 500 devices, got 480 back within 30 seconds"
+  aggregation model — today's console dispatches to one device and waits on that one
+  answer. Fanning a query out across a fleet and collecting partial results is a different,
+  larger piece of console UI and does not change anything about the protocol underneath it,
+  so it is left for when there is a second query table worth asking a fleet about at once.
+- Tested end to end at every layer: the notifier's Wait/Notify semantics and the
+  cross-replica poller against a real Postgres, the agent-facing long-poll and result
+  handlers over real mTLS (queued-before-poll, wakes-on-arrival, tenant scoping, a forged
+  device id answering another device's command), the console dispatch endpoint's role gate
+  and its wait-then-read-back behaviour including the pending-timeout path, and a real
+  agent answering `device_info` and reporting errors for an unknown table or an
+  unimplemented command kind.
+
+## Not started
 
 ### YARA/IoC-based malware detection, continuous scanning
 Needs a YARA rule engine embedded in or callable from the agent, and a rule-distribution

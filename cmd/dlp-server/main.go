@@ -39,6 +39,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/auth"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/commands"
 	"github.com/dataspace-security/dlp/internal/server/compliance"
 	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/deploykey"
@@ -243,6 +244,10 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Needs no optional configuration the way enrollment and bundles do --
+	// commands have no CA, no signing key, nothing that fails to configure --
+	// so it is always available rather than conditionally nil.
+	commandsSvc := commands.New(db, time.Now)
 	contentPack, contentInfo, err := loadContent(cfg, reg, log)
 	if err != nil {
 		return err
@@ -270,6 +275,7 @@ func run(cfg config, log *slog.Logger) error {
 	if bundleSvc != nil {
 		go bundleSvc.Run(ctx, log)
 	}
+	go commandsSvc.Run(ctx, log)
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg)
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
 
@@ -343,6 +349,7 @@ func run(cfg config, log *slog.Logger) error {
 		Auth:            verifier,
 		Enrollment:      enrollSvc,
 		Bundles:         bundleSvc,
+		Commands:        commandsSvc,
 		OIDC:            oidcSvc,
 		Simulate:        simulateSvc,
 		Rollouts:        rolloutSvc,
@@ -388,7 +395,7 @@ func run(cfg config, log *slog.Logger) error {
 
 	ingestSvc := ingest.New(db, time.Now, reg)
 
-	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, log, reg)
+	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, log, reg)
 	if err != nil {
 		return err
 	}
@@ -791,8 +798,8 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 }
 
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
-	bundles *bundle.Service, events *ingest.Service, log *slog.Logger,
-	reg *metrics.Registry) (*http.Server, error) {
+	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
+	log *slog.Logger, reg *metrics.Registry) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -808,7 +815,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 		return nil, fmt.Errorf("load agent listener certificate: %w", err)
 	}
 
-	handler := agentapi.New(svc, bundles, events, db, log, reg)
+	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
 	return &http.Server{
 		Addr:              cfg.agentAddr,
 		Handler:           handler,

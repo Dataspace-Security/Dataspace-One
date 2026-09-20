@@ -10,12 +10,14 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/json"
 	"log/slog"
 	"math/big"
 	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -31,14 +33,17 @@ import (
 	"github.com/dataspace-security/dlp/internal/detection/content"
 	"github.com/dataspace-security/dlp/internal/license"
 	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/agentapi"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/commands"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/google/uuid"
 )
 
 // End-to-end: a real agent, a real control plane, a real TLS handshake, and a
@@ -75,8 +80,9 @@ func newHarness(t *testing.T) *harness {
 	bundles := bundle.New(env.DB, sealer, time.Now)
 	enroll.SetSigningKeyProvider(bundles)
 	events := ingest.New(env.DB, time.Now, metrics.New())
+	cmds := commands.New(env.DB, time.Now)
 
-	server := agentapi.New(enroll, bundles, events, env.DB, slog.New(slog.DiscardHandler), metrics.New())
+	server := agentapi.New(enroll, bundles, events, cmds, env.DB, slog.New(slog.DiscardHandler), metrics.New())
 
 	srv := httptest.NewUnstartedServer(server)
 	srv.TLS = server.TLSConfig(listenerCert(t))
@@ -1156,4 +1162,112 @@ func TestAnAgentNotVerifyingTheServerReportsIt(t *testing.T) {
 		devices, err := h.env.DB.ListDevices(context.Background(), h.tenant.ID)
 		return err == nil && len(devices) > 0 && devices[0].InsecureTransport
 	})
+}
+
+// --- Live ad-hoc query ------------------------------------------------------
+//
+// The command reaches the agent over the same long-poll TestPolicyReachesTheAgent
+// exercises for bundles: queued through the store, exactly as the console's
+// dispatch endpoint queues it, with nothing about the agent side faked.
+
+// waitForCommand polls until a command is answered, and returns it.
+func (h *harness) waitForCommand(t *testing.T, id uuid.UUID) store.Command {
+	t.Helper()
+	var cmd store.Command
+	waitFor(t, "the command to be answered", 20*time.Second, func() bool {
+		var err error
+		cmd, err = h.env.DB.GetCommand(context.Background(), h.tenant.ID, id)
+		return err == nil && cmd.CompletedAt != nil
+	})
+	return cmd
+}
+
+func TestALiveQueryIsAnsweredEndToEnd(t *testing.T) {
+	h := newHarness(t)
+	h.start(t, h.agentConfig())
+
+	deviceID, err := uuid.Parse(h.identity.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(protocol.QueryPayload{Table: "device_info"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := h.env.DB.CreateCommand(context.Background(), h.tenant.ID, deviceID,
+		protocol.CommandKindQuery, payload, nil)
+	if err != nil {
+		t.Fatalf("create command: %v", err)
+	}
+
+	answered := h.waitForCommand(t, cmd.ID)
+	if answered.Error != "" {
+		t.Fatalf("the agent answered with an error: %s", answered.Error)
+	}
+
+	var info protocol.DeviceInfoResult
+	if err := json.Unmarshal(answered.Result, &info); err != nil {
+		t.Fatalf("decode device_info result: %v (%s)", err, answered.Result)
+	}
+	if info.OS != runtime.GOOS {
+		t.Errorf("os = %q, want %q -- answerDeviceInfo reports the agent process's own "+
+			"platform, not the OS the device enrolled as", info.OS, runtime.GOOS)
+	}
+	if info.AgentVersion != "test" {
+		t.Errorf("agent_version = %q, want the version this harness built with", info.AgentVersion)
+	}
+}
+
+// TestAnUnknownQueryTableIsAnsweredWithAnError: the agent's answer set is a
+// fixed table list, and asking for something outside it comes back as an
+// error result, not a dropped command or a crash.
+func TestAnUnknownQueryTableIsAnsweredWithAnError(t *testing.T) {
+	h := newHarness(t)
+	h.start(t, h.agentConfig())
+
+	deviceID, err := uuid.Parse(h.identity.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(protocol.QueryPayload{Table: "running_processes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := h.env.DB.CreateCommand(context.Background(), h.tenant.ID, deviceID,
+		protocol.CommandKindQuery, payload, nil)
+	if err != nil {
+		t.Fatalf("create command: %v", err)
+	}
+
+	answered := h.waitForCommand(t, cmd.ID)
+	if answered.Error == "" {
+		t.Fatal("a query for a table the agent does not answer was not reported as an error")
+	}
+	if len(answered.Result) != 0 {
+		t.Errorf("both a result and an error were set: result=%s error=%s", answered.Result, answered.Error)
+	}
+}
+
+// TestAnUnsupportedCommandKindIsAnsweredWithAnError: docs/AGENT_PROTOCOL.md
+// has named "scan now", "collect diagnostics", "update" and "uninstall"
+// since before any of them existed. A device offered one of them today must
+// say so, not hang or drop the command.
+func TestAnUnsupportedCommandKindIsAnsweredWithAnError(t *testing.T) {
+	h := newHarness(t)
+	h.start(t, h.agentConfig())
+
+	deviceID, err := uuid.Parse(h.identity.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := h.env.DB.CreateCommand(context.Background(), h.tenant.ID, deviceID,
+		"scan_now", json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatalf("create command: %v", err)
+	}
+
+	answered := h.waitForCommand(t, cmd.ID)
+	if answered.Error == "" {
+		t.Fatal("an unsupported command kind was not reported as an error")
+	}
 }

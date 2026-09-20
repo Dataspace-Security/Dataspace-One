@@ -41,6 +41,11 @@ var mutatingDeviceRoutes = map[string][]string{
 	// DELETE returns it to its derived one. Both are listed, because losing
 	// either leaves a control an administrator can enter and not leave.
 	"ring": {"pinDeviceRing", "unpinDeviceRing"},
+	// Live ad-hoc query. Not admin-only like the others in this table --
+	// investigatorOr403 opens it to the same roles that can triage an
+	// incident -- but it is exactly the "built end to end on one side of the
+	// wire" shape this test exists to catch either way.
+	"query": {"queryDevice"},
 }
 
 func consoleSource(t *testing.T) string {

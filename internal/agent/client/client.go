@@ -33,12 +33,16 @@ const (
 	eventsPath    = "/api/agent/v1/events"
 	findingsPath  = "/api/agent/v1/findings"
 	softwarePath  = "/api/agent/v1/software"
+	commandsPath  = "/api/agent/v1/commands"
 
 	// policyTimeout must exceed the server's long-poll hold, or every poll
 	// looks like a failure to the agent and like a client disconnect to the
 	// server.
 	policyTimeout = 6 * time.Minute
 	shortTimeout  = 30 * time.Second
+	// commandsTimeout must exceed the server's commandPollTimeout (30s) for
+	// the same reason policyTimeout must exceed policy's hold.
+	commandsTimeout = time.Minute
 )
 
 var (
@@ -294,6 +298,51 @@ func (c *Client) Upload(ctx context.Context, batch protocol.EventBatch) (protoco
 	var ack protocol.BatchAck
 	err := c.postJSON(ctx, eventsPath, batch, &ack, shortTimeout)
 	return ack, err
+}
+
+// Commands long-polls for operator commands newer than `since`. Always
+// answers 200, unlike Policy's 204 -- an empty batch still carries a cursor
+// the agent needs for its next poll, so there is no "no new commands" error
+// to distinguish the way ErrNoNewPolicy does.
+func (c *Client) Commands(ctx context.Context, since time.Time) (protocol.CommandBatch, error) {
+	target := *c.base
+	target.Path = commandsPath
+	if !since.IsZero() {
+		target.RawQuery = "since=" + since.UTC().Format(time.RFC3339Nano)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, commandsTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return protocol.CommandBatch{}, err
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return protocol.CommandBatch{}, fmt.Errorf("client: command poll: %w", err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return protocol.CommandBatch{}, ErrUnauthorized
+	default:
+		return protocol.CommandBatch{}, fmt.Errorf("client: command poll: %s", statusDetail(resp))
+	}
+
+	var batch protocol.CommandBatch
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&batch); err != nil {
+		return protocol.CommandBatch{}, fmt.Errorf("client: decode command batch: %w", err)
+	}
+	return batch, nil
+}
+
+// PostCommandResult answers one command.
+func (c *Client) PostCommandResult(ctx context.Context, commandID string, result protocol.CommandResult) error {
+	return c.postJSON(ctx, commandsPath+"/"+commandID+"/result", result, nil, shortTimeout)
 }
 
 func (c *Client) postJSON(ctx context.Context, path string, in, out any, timeout time.Duration) error {

@@ -102,7 +102,8 @@ agent.
 | `GET /policy?since=<version>` | agent → server | long-poll, 5 min timeout | Fetch new bundle; server holds the connection until a new version exists or timeout |
 | `POST /events` | agent → server | batched: 30 s or 100 events or 1 MB, whichever first | Event upload |
 | `POST /verdicts/{id}` | agent → server | on demand | Result of an `approve`-verdict operation |
-| `GET /commands` | agent → server | piggy-backed on heartbeat | Pending operator commands (scan now, collect diagnostics, update, uninstall) |
+| `GET /commands?since=<time>` | agent → server | long-poll, 30 s timeout | Pending operator commands |
+| `POST /commands/{id}/result` | agent → server | on demand | The agent's answer to one command |
 | `POST /findings` | agent → server | per scan batch | Data at rest, from the discovery scan |
 | `POST /software` | agent → server | once per interval (default 24h) | Installed software, a full snapshot each time |
 
@@ -385,3 +386,76 @@ endpoint's inventory rather than merely pollute it.
 An empty `items` list is not a special case — it is reported the same way and retires
 everything the server previously held for that device. A device that legitimately has
 nothing installed, or whose lister found nothing, is reporting the truth.
+
+## 7. Commands: operator-triggered actions
+
+`GET /commands?since=<time>` and `POST /commands/{id}/result` are generic operator-command
+plumbing: a console request queues a row, the agent's long-poll picks it up, and the answer
+comes back over the second endpoint. Live ad-hoc query is the first thing built on it —
+fleet visibility's third slice — and the shape exists so scan-now, collect-diagnostics,
+update, and uninstall can reuse the same wire path rather than each growing their own
+long-poll and result channel.
+
+```text
+Console                          Server                           Agent
+   │                                │                                │
+   ├─► POST /api/v1/devices/{id}/query                               │
+   │     { table: "device_info" }  │                                 │
+   │                                │◄──── GET /commands?since=...  ──┤ (already held open)
+   │                                │                                │
+   │                                ├──── { commands: [ { id, kind: "query",
+   │                                │        payload: {"table":"device_info"},
+   │                                │        created_at } ], cursor } ──►│
+   │                                │                                │
+   │                                │◄── POST /commands/{id}/result ─┤
+   │                                │      { result: {...} }         │
+   │                                │                                │
+   ◄─┤ 200 { command_id, status: "completed", result: {...} }        │
+```
+
+The console's request blocks on the same row, waiting up to 20 seconds for the agent's
+answer; a device that does not answer in time is reported `"pending"`, not an error — the
+command stays queued and is answered whenever the device next polls, and the `command_id`
+is what a caller would use to check back.
+
+A command's `payload` is opaque to the server: it is stored and handed to the agent
+unexamined, and only the agent decides what it means. For `kind: "query"` that payload is:
+
+```json
+{ "table": "device_info" }
+```
+
+`table` names one of a fixed, agent-known fact set — never arbitrary SQL or a free-text
+question. A device answering an operator's query is exactly the shape of capability a
+compromised or spoofed control plane would want to abuse, and a fixed answer set bounds
+what answering one can ever be made to do. `device_info` is the one table implemented
+today:
+
+```json
+{
+  "hostname": "alpha-laptop",
+  "os": "windows",
+  "agent_version": "1.4.2",
+  "mode": "enforce",
+  "bundle_version": 41,
+  "uptime_seconds": 86400
+}
+```
+
+A query for a table the agent does not recognise, or a command whose `kind` the agent does
+not implement, is answered with `CommandResult.error` set — never dropped silently and
+never left to hang the console's wait. `CommandResult` carries exactly one of `result` and
+`error`; the agent decides which, and never posts both or neither once it has attempted an
+answer.
+
+The device on `POST /commands/{id}/result` is taken from the client certificate, the same
+rule `/findings` and `/software` follow: a forged device id in the URL would let one device
+answer, or silently consume, another device's command. An id that does not resolve to a
+pending command owned by that device — unknown, someone else's, or already answered — is a
+404, the same outcome for all three: a hostile guess at another device's command id looks
+identical to a stale retry of its own.
+
+Console-side authorization is triage work, not fleet administration: `investigatorOr403`
+opens live query to every role but auditor, the same boundary triaging an incident already
+draws, because reaching out and asking a device a bounded question is an investigative
+action, not a change to what the fleet enforces.

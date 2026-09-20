@@ -657,6 +657,25 @@ export const api = {
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
 
+  /**
+   * Live ad-hoc query: asks one device a bounded, agent-answerable question
+   * and waits for its reply. `table` names the fixed fact set to ask for —
+   * `device_info` is the one the agent answers today — never arbitrary SQL
+   * or a free-text question. A device that is offline comes back "pending"
+   * rather than an error: the command stays queued for whenever it next
+   * polls.
+   */
+  queryDevice: (deviceID: string, table: string) =>
+    request<{
+      command_id: string;
+      status: "pending" | "completed" | "error";
+      result?: Record<string, unknown>;
+      error?: string;
+    }>(`/api/v1/devices/${deviceID}/query`, {
+      method: "POST",
+      body: JSON.stringify({ table }),
+    }),
+
   inventory: () =>
     request<{ inventory: InventoryRow[] | null }>("/api/v1/inventory").then(
       (r) => r.inventory ?? [],

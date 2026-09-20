@@ -11,8 +11,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dlp/internal/server/commands"
 	"github.com/dataspace-security/dlp/internal/server/compliance"
 	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
@@ -43,6 +45,13 @@ type Server struct {
 	// them report that the feature is not configured rather than panicking.
 	enrollment *enrollment.Service
 	bundles    *bundle.Service
+	// commands is nil when device commands are not configured, in which case
+	// live query reports itself unavailable rather than panicking.
+	commands *commands.Service
+	// queryWaitTimeout overrides how long handleQueryDevice waits for a
+	// device to answer; zero means the package's default. See
+	// SetQueryWaitTimeout.
+	queryWaitTimeout time.Duration
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc     *oidc.Service
 	simulate *simulate.Service
@@ -82,6 +91,7 @@ type Options struct {
 	Auth        TokenVerifier
 	Enrollment  *enrollment.Service
 	Bundles     *bundle.Service
+	Commands    *commands.Service
 	OIDC        *oidc.Service
 	Simulate    *simulate.Service
 	Rollouts    *rollout.Service
@@ -123,7 +133,8 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s := &Server{
 		db: db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
-		oidc: opt.OIDC, simulate: opt.Simulate, rollouts: opt.Rollouts,
+		commands: opt.Commands,
+		oidc:     opt.OIDC, simulate: opt.Simulate, rollouts: opt.Rollouts,
 		datasets:        opt.Datasets,
 		sealer:          opt.Sealer,
 		compliance:      opt.Compliance,
@@ -203,6 +214,11 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/devices/{id}/retire", s.authenticated(s.handleRetireDevice))
 	s.mux.Handle("POST /api/v1/devices/{id}/reinstate", s.authenticated(s.handleReinstateDevice))
 	s.mux.Handle("POST /api/v1/devices/{id}/revoke-certificates", s.authenticated(s.handleRevokeDeviceCertificates))
+
+	// Live ad-hoc query: dispatch a bounded, agent-answerable question to one
+	// device and wait for its reply. Open to the same roles as triage, not
+	// admin-only -- see investigatorOr403.
+	s.mux.Handle("POST /api/v1/devices/{id}/query", s.authenticated(s.handleQueryDevice))
 
 	s.mux.Handle("GET /api/v1/incidents", s.authenticated(s.handleListIncidents))
 	s.mux.Handle("POST /api/v1/incidents/{id}/resolve", s.authenticated(s.handleResolveIncident))
