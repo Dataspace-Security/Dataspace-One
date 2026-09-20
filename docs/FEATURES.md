@@ -31,7 +31,7 @@ Shared by agent and server (`internal/detection`), the foundation everything els
   UPI, payment cards/Luhn, AWS keys, JWTs, private keys) — `internal/detection/detectors.go`
 - `[x]` Confidence model: base strength by validator kind, context-term adjustment,
   negative-context cancellation, fixture-path suppression, cluster corroboration — see
-  [docs/DETECTION.md](DETECTION.md) §3
+  [docs/DETECTION.md](DETECTION.md), section 3
 - `[x]` Labelled accuracy corpus as a release gate — `internal/detection/corpus`,
   `make accuracy` (98.2% precision / 100% recall on the current corpus)
 - `[x]` Exact data matching (EDM): the tenant's own records, salted and indexed, never
@@ -43,6 +43,11 @@ Shared by agent and server (`internal/detection`), the foundation everything els
 - `[ ]` Data classification label interop with Microsoft Purview / Google Workspace
   sensitivity labels — no code; would let this product read and write labels the customer
   already has instead of inventing a parallel taxonomy
+- `[ ]` **User-applied classification.** Everything today is detection-derived — a label
+  comes from what the content matched, never from a person marking a document
+  "Confidential" regardless of what it contains. README.md already says this plainly
+  ("explicit file labels pending"). Needed for the case detection cannot reach: a strategy
+  memo with no regulated identifier in it that is sensitive purely by context.
 
 ## 2. Data channels (where data can leave)
 
@@ -64,6 +69,16 @@ Shared by agent and server (`internal/detection`), the foundation everything els
   ADR-0007 keeps everything in Postgres today
 - `[ ]` Mobile (iOS/Android) — explicitly out of scope
 - `[ ]` Print watermarking — print jobs are observed, not marked
+- `[ ]` **Granular device-control modes.** Every channel today is allow-or-deny. A common,
+  lower-friction control this lacks is read-only enforcement — a USB drive can be read
+  from but not written to, so a contractor's own reference files still work while nothing
+  leaves that way. Currently the policy model has no verdict shape for "permit read, deny
+  write" on the same device.
+- `[ ]` **Machine-identity / secrets lifecycle, beyond detection.** The detection engine
+  finds an AWS key or a private key *in content* (pillar 1 above); it does not rotate one,
+  vault one, or know that a key it just flagged is still live in production. A robust
+  platform ties a detected secret to a rotation workflow or a vault (HashiCorp Vault, AWS
+  Secrets Manager), not only an incident.
 
 ## 3. AI-native DLP
 
@@ -73,7 +88,7 @@ Shared by agent and server (`internal/detection`), the foundation everything els
 - `[x]` Redact-and-allow verdict: mask sensitive spans and send the rest, instead of only
   blocking — `internal/policy` (`Action.RedactContent`),
   `internal/agent/decision/redact.go`, browser channel only (see
-  [POLICY_MODEL.md §7](POLICY_MODEL.md))
+  [docs/POLICY_MODEL.md](POLICY_MODEL.md), section 7)
 - `[ ]` **Egress proxy for direct LLM API calls.** Needed for: a script or tool calling
   `api.openai.com`/`api.anthropic.com` directly, IDE-embedded AI (Copilot, Cursor) traffic,
   and anything that never touches a browser tab. This is the same forward-proxy layer
@@ -100,7 +115,7 @@ Shared by agent and server (`internal/detection`), the foundation everything els
 - `[x]` Simulation: replay a candidate policy against stored events before publishing —
   `internal/server/simulate`
 - `[x]` Verdicts: allow, log, warn, justify, block, quarantine — enforced and tested;
-  `redact_content` as a composable modifier (§3 above)
+  `redact_content` as a composable modifier (pillar 3 above)
 - `[~]` `approve` verdict (hold pending an approver, timeout ⇒ deny) — in the schema and
   validated, no approval-queue implementation
 - `[~]` `encrypt` verdict (permit, write encrypted to destination) — in the schema and
@@ -120,6 +135,14 @@ Shared by agent and server (`internal/detection`), the foundation everything els
 - `[~]` Device groups for scoped policy rollout — threads through enrollment tokens and
   bundle compilation, but `CreateDeviceGroup` has no caller; there is no way to make a
   group to publish to
+- `[ ]` **Content Disarm & Reconstruction (CDR).** A step between "allow" and "block":
+  strip active content (macros, embedded objects, scripts) from a file and let a sanitised
+  copy through, the way `redact_content` handles text. No code; distinct from redaction
+  because the risk here is executable content, not a readable identifier.
+- `[ ]` **Policy as code.** Policies are versioned and signed (real strength), but there is
+  no export/import path to keep them in a customer's own git repo and apply change review
+  the way Fleet's GitOps support does for device config. Today a policy exists only inside
+  this product's own console and API.
 
 ## 5. Incident response & risk
 
@@ -134,6 +157,11 @@ Shared by agent and server (`internal/detection`), the foundation everything els
 - `[ ]` SOAR-style automated playbooks (auto-quarantine, auto-notify, auto-ticket) beyond
   the verdict itself — no code
 - `[ ]` Ticketing integration (Jira, ServiceNow) — no code
+- `[ ]` **Data-flow / lineage visualisation.** The event store already knows every channel,
+  label, and destination an incident touched; nothing renders it as a map of where
+  sensitive data actually moves across the org over time. Today's dashboard is
+  incident-first, not flow-first — a real gap for "show me where our data goes," which is
+  the pitch this product's own README leads with for the discovery feature.
 
 ## 6. Fleet visibility & endpoint security (the osquery/Fleet shape)
 
@@ -153,7 +181,7 @@ nothing here answers an ad-hoc question about a device's current state.
   most real usage
 - `[ ]` YARA/IoC-based malware detection, continuous scanning
 - `[ ]` Asset discovery for unmanaged devices that have not enrolled
-- `[ ]` Vulnerability scoring and CISA KEV correlation — see §8, same underlying inventory
+- `[ ]` Vulnerability scoring and CISA KEV correlation — see pillar 8, same underlying inventory
   data, different consumer
 
 ## 7. Device management (MDM/UEM)
@@ -189,7 +217,18 @@ integration with a customer's existing Jamf/Intune/Workspace ONE, not becoming o
 - `[ ]` Exportable, scheduled evidence reports (PDF) for auditors — CSV exists per README;
   PDF export not built
 - `[ ]` AI-governance framework (EU AI Act-shaped: which data went into which AI vendor,
-  under what contract terms) — needs the egress proxy in §3 to have data to evidence
+  under what contract terms) — needs the egress proxy in pillar 3 to have data to evidence
+- `[ ]` **Regulatory packs beyond India.** Everything evidenced today is ISO 27001, RBI,
+  DPDP, PCI-DSS — the compliance-probe mechanism is real and reusable, but GDPR, CCPA, and
+  LGPD have no control mappings. A genuinely global one-stop platform needs these as more
+  packs against the same probes, not a rebuild.
+- `[ ]` **Data-subject rights automation (DSAR).** "Find and export/erase everything the
+  product holds about this person" — across events, evidence, discovery findings, and
+  audit records — has no dedicated workflow. Retention deletes data past its window;
+  nothing here answers a subject's own access or erasure request on demand.
+- `[ ]` Automated breach-notification drafting (pre-filling the regulator-facing report a
+  severe incident requires, e.g. DPDP's) — no code; the audit trail and risk score already
+  hold everything such a draft would need
 
 ## 10. Identity, access & administration
 
@@ -204,6 +243,12 @@ integration with a customer's existing Jamf/Intune/Workspace ONE, not becoming o
   risk-scoring input; no code
 - `[ ]` API tokens / service accounts distinct from human sessions, scoped and rotatable —
   the dev-token shim exists; no first-class service-account model
+- `[ ]` **End-user transparency / self-service.** Every decision here is administrator-
+  facing. Nothing lets the person whose USB copy was blocked see their own history or
+  understand why, beyond the on-screen message at the moment it happened. A visible,
+  bounded "why was I blocked" view is what keeps a monitored workforce trusting the tool
+  instead of treating it as silent surveillance — increasingly an RFP question in its own
+  right, not just a nicety.
 
 ## 11. Platform & deployment
 
@@ -220,14 +265,19 @@ integration with a customer's existing Jamf/Intune/Workspace ONE, not becoming o
   two-method interface; only Vault Transit is implemented
 - `[ ]` Helm charts — compose is the supported path today; no cluster to test a chart
   against yet
+- `[~]` **Disaster recovery beyond backup verification.** `-verify` proves a restored
+  database is actually openable (a real, uncommon feature — see README's "after a
+  restore" section), and stateless replicas make single-node loss a non-event. What is
+  missing is the documented other half: a stated RTO/RPO, and a runbook for the ingest
+  tier itself failing over, not only the database being restorable.
 
 ## 12. Integrations
 
 - `[x]` SIEM forwarding (CEF/syslog, signed webhooks) with an SSRF guard —
   `internal/server/siem`
 - `[ ]` Ticketing (Jira, ServiceNow)
-- `[ ]` HR/IAM feed (§10)
-- `[ ]` Label interop with Purview/Workspace (§1)
+- `[ ]` HR/IAM feed (pillar 10)
+- `[ ]` Label interop with Purview/Workspace (pillar 1)
 
 ---
 
@@ -237,12 +287,12 @@ These are product-boundary decisions, not gaps waiting to be filled — see
 [docs/ARCHITECTURE.md](ARCHITECTURE.md) for the full reasoning on each:
 
 - Network DLP / inline proxy / CASB as a standalone product surface (the AI-egress-proxy
-  work in §3 is the one exception already planned, and it is scoped to AI traffic first)
+  work in pillar 3 is the one exception already planned, and it is scoped to AI traffic first)
 - Server-side DSPM in databases and object storage
 - Email gateway (MTA-level) integration
 - Native mobile endpoint agents
 - Building an MDM/UEM rather than integrating with one
-- Building a vulnerability scanner rather than, eventually, integrating with one — §8 is
+- Building a vulnerability scanner rather than, eventually, integrating with one — pillar 8 is
   the one pillar where "integrate instead of build" is the live open question, not yet
   decided either way
 
