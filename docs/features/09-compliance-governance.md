@@ -8,8 +8,8 @@ satisfied by more than a probe can actually support.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 7 |
-| Partial | 2 |
+| Shipped | 8 |
+| Partial | 1 |
 | Not started | 3 |
 
 ## Shipped
@@ -89,6 +89,39 @@ control's evidence open at once). The stored document is a frozen `{frameworks,
 evaluated_at}` snapshot from the day it was taken, not recomputed, so what a reader sees
 for a past date is what was true then, not what the same controls read now.
 
+### Regulatory packs beyond India
+`internal/server/compliance/catalogue.go` now carries three more packs beyond DPDP/RBI/
+CERT-In/ISO 27001/PCI DSS — the EU GDPR, the California CCPA (as amended by the CPRA), and
+Brazil's LGPD — reusing exactly the same 24 probes DPDP already evidences. No new probe was
+written for any of them, per this gap's own original framing that the mechanism needed more
+packs, not a rebuild: security of processing (GDPR Art. 32(1) / CCPA s.1798.81.5(b) / LGPD
+Art. 46) all map to the same `enforcement_active`/`policies_enforcing`/`secrets_sealed`/
+`secrets_openable`/`deployment_key_intact`/`transport_verified` set DPDP s.8(4) already
+uses; breach notification (GDPR Art. 33(1) / CCPA s.1798.82 / LGPD Art. 48) to
+`incident_response_active`/`audit_chain_intact`; retention (GDPR Art. 5(1)(e) / CCPA
+s.1798.100(a)(3) / LGPD Art. 16) to `retention_bounded`. Each framework also carries at
+least one control that deliberately maps to no probe at all — an individual data-subject
+erasure request (GDPR Art. 17, CCPA s.1798.105, LGPD Art. 18) and, for GDPR specifically, an
+organisational processing record (Art. 30) — rather than stretch a mapping to cover an
+obligation no endpoint telemetry can attest to, the same honesty DPDP's own DPO control
+already holds itself to.
+
+Every citation in all three packs was checked against the regulation's actual text via web
+search before being written down, not paraphrased from memory, given what a wrong legal
+citation in a compliance catalogue would cost the person who trusted it. Verified live, not
+only against the unit suite: evaluated all three through the real `GET /api/v1/compliance`
+and `.../export.csv` endpoints against a freshly seeded tenant on a real Postgres — an
+unconfigured tenant correctly shows gaps where configuration is genuinely missing and
+satisfied where infrastructure is active by default, the same honest mix DPDP's own
+evaluation already produces, confirmed independently for GDPR, CCPA, and LGPD rather than
+assumed to transfer.
+
+- Tested end to end: `TestTheCatalogueCoversTheMarket` asserts all eight framework ids are
+  present; `TestEveryMappingNamesARealProbe` and `TestEveryControlIsWellFormed` (both
+  pre-existing, framework-agnostic) validate every new control automatically. Mutation-
+  tested: removing a framework from the catalogue, and blanking a manual control's note,
+  both confirmed to fail the relevant test before being reverted.
+
 ## Partial
 
 ### Independent security audit and a disclosed vulnerability-reporting process
@@ -99,27 +132,6 @@ where the operational half of this gap lives. `[~]`, not `[x]`, here too: the au
 an independent, third-party pentest or security audit — is still not done, and is the kind
 of evidence a bank's own procurement security review asks for before this pillar's own
 compliance-probe mechanism becomes relevant to them at all.
-
-### Regulatory packs beyond India
-`internal/server/compliance/catalogue.go` now carries a second pack: the EU General Data
-Protection Regulation, six controls (security of processing, breach notification,
-storage limitation, accountability, the right to erasure, and records of processing),
-reusing exactly the probes DPDP already evidences — no new probe was written for it, per
-this gap's own original framing that the mechanism needed more packs, not a rebuild. Every
-citation was checked against the regulation's actual text before being written down, not
-paraphrased from memory, and two controls (Art. 17, Art. 30) deliberately map to no probe
-at all rather than stretch a mapping to cover an individual erasure request or an
-organisational processing record neither of which any endpoint telemetry can attest to —
-the same honesty DPDP's own DPO control already holds itself to. Verified live: evaluated
-against a real, freshly seeded tenant through the actual `GET /api/v1/compliance` and
-`.../export.csv` endpoints, not only the unit suite — an unconfigured tenant correctly
-shows gaps on the controls that need configuration (security of processing, accountability)
-and satisfied on the ones that don't (breach-response infrastructure, retention defaults),
-the same honest mix DPDP's own evaluation produces.
-
-Still `[~]`, not `[x]`: CCPA and LGPD have no mappings yet. GDPR was picked first because
-it is the regulation this catalogue's existing controls transfer to most directly, not
-because the other two are harder — they are the same kind of addition.
 
 ## Not started
 

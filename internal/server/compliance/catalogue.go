@@ -62,7 +62,7 @@ type Control struct {
 // Frameworks is the catalogue.
 func Frameworks() []Framework { return catalogue }
 
-var catalogue = []Framework{dpdp, rbiCSF, certIn, iso27001, pciDSS, gdpr}
+var catalogue = []Framework{dpdp, rbiCSF, certIn, iso27001, pciDSS, gdpr, ccpa, lgpd}
 
 // --- India: Digital Personal Data Protection Act 2023 + Rules --------------
 
@@ -413,6 +413,118 @@ var gdpr = Framework{
 			Requirement: "Each controller shall maintain a record of processing activities under its responsibility, including categories of data, purposes, and recipients.",
 			Severity:    SeverityMedium,
 			Note:        "An organisational record of processing purposes and recipients. Nothing an endpoint DLP agent observes constitutes or replaces it.",
+		},
+	},
+}
+
+// --- US: California Consumer Privacy Act (as amended by the CPRA) ----------
+//
+// The third pack, same reasoning as gdpr above: reuses the existing probes,
+// adds no new one, and says so where a control cannot be evidenced rather
+// than stretching a mapping to cover it.
+
+var ccpa = Framework{
+	ID:        "ccpa",
+	Name:      "California Consumer Privacy Act (as amended by the CPRA)",
+	Authority: "California Civil Code Title 1.81.5, and Title 1.81 s.1798.81.5/.82",
+	Controls: []Control{
+		{
+			Ref:   "Civ. Code s.1798.81.5(b)",
+			Title: "Reasonable security procedures and practices",
+			Requirement: "A business that owns, licenses, or maintains personal information about a " +
+				"California resident shall implement and maintain reasonable security procedures " +
+				"and practices appropriate to the nature of the information, to protect it from " +
+				"unauthorized access, destruction, use, modification, or disclosure.",
+			Probes: []string{"enforcement_active", "policies_enforcing", "secrets_sealed",
+				"secrets_openable", "deployment_key_intact", "transport_verified"},
+			Severity: SeverityCritical,
+			Note: "This is also the standard s.1798.150's private right of action is judged " +
+				"against for an unencrypted-data breach; nothing here evidences the litigation " +
+				"exposure itself, only the security procedures the statute requires.",
+		},
+		{
+			Ref:         "Civ. Code s.1798.82",
+			Title:       "Security breach notification",
+			Requirement: "A business that owns or licenses computerized personal information must disclose a breach of unencrypted personal information to affected California residents, and to the Attorney General for breaches affecting over 500 residents.",
+			Probes:      []string{"incident_response_active", "audit_chain_intact"},
+			Severity:    SeverityCritical,
+			Note: "Evidences that breaches are detected, recorded and worked -- the raw material " +
+				"a notice depends on. Whether the notice itself was sent to residents or the " +
+				"Attorney General within the statutory window is outside this product, the same " +
+				"boundary DPDP s.8(5) and GDPR Art. 33(1) draw for their own notification duties.",
+		},
+		{
+			Ref:         "Civ. Code s.1798.100(a)(3)",
+			Title:       "Retention limited to what is reasonably necessary",
+			Requirement: "A business shall not retain a consumer's personal information for longer than is reasonably necessary for the disclosed purpose it was collected for.",
+			Probes:      []string{"retention_bounded"},
+			Severity:    SeverityHigh,
+			Note:        "Covers retention of what this product itself holds. Retention across the organisation's own systems is not something a DLP agent can attest to.",
+		},
+		{
+			Ref:         "Civ. Code s.1798.105",
+			Title:       "Consumer's right to delete",
+			Requirement: "A consumer has the right to request that a business delete personal information it has collected from the consumer, and the business must delete it within 45 days of a verified request.",
+			Severity:    SeverityMedium,
+			Note: "The same gap as GDPR Art. 17 and DPDP's erasure clause: a per-person, " +
+				"on-demand deletion request is not this product's own retention sweeps, and " +
+				"self-service erasure is not built -- see 09-compliance-governance.md's own " +
+				"\"Data-subject erasure\" gap -- so nothing here evidences fulfilment of an " +
+				"actual request.",
+		},
+	},
+}
+
+// --- Brazil: Lei Geral de Proteção de Dados (LGPD) --------------------------
+//
+// The fourth pack. Same reasoning again -- see gdpr's own header for why this
+// is more mappings against the existing probes and not a new subsystem.
+
+var lgpd = Framework{
+	ID:        "lgpd",
+	Name:      "Lei Geral de Proteção de Dados Pessoais (Law No. 13,709/2018)",
+	Authority: "Autoridade Nacional de Proteção de Dados (ANPD), Brazil",
+	Controls: []Control{
+		{
+			Ref:   "Art. 46",
+			Title: "Security, technical and administrative measures",
+			Requirement: "Processing agents shall adopt security, technical and administrative " +
+				"measures capable of protecting personal data from unauthorized access and from " +
+				"accidental or unlawful destruction, loss, alteration, communication or any form " +
+				"of improper or illegal processing.",
+			Probes: []string{"enforcement_active", "policies_enforcing", "secrets_sealed",
+				"secrets_openable", "deployment_key_intact", "transport_verified"},
+			Severity: SeverityCritical,
+		},
+		{
+			Ref:         "Art. 48",
+			Title:       "Communication of a security incident",
+			Requirement: "The controller shall communicate the occurrence of a security incident that may create relevant risk or harm to data subjects to the ANPD and to the affected data subjects, within the authority's stated timeline.",
+			Probes:      []string{"incident_response_active", "audit_chain_intact"},
+			Severity:    SeverityCritical,
+			Note: "Evidences that incidents are detected, recorded and worked. Whether the ANPD " +
+				"and data-subject communication was actually sent within the regulator's stated " +
+				"window is outside this product, the same boundary every other breach-notice " +
+				"control in this catalogue draws.",
+		},
+		{
+			Ref:         "Art. 16",
+			Title:       "Elimination of personal data after the end of processing",
+			Requirement: "Personal data shall be eliminated after the end of its processing, within the scope and technical limits of the activities, subject to specified exceptions (legal obligation, research, anonymisation).",
+			Probes:      []string{"retention_bounded"},
+			Severity:    SeverityHigh,
+			Note:        "Covers retention of what this product itself holds. Elimination across the organisation's own systems is not something a DLP agent can attest to.",
+		},
+		{
+			Ref:         "Art. 18",
+			Title:       "Data subject's right to anonymisation, blocking or deletion",
+			Requirement: "A data subject has the right to obtain the anonymisation, blocking, or deletion of unnecessary or excessive personal data, or data processed in a manner not compliant with the law.",
+			Severity:    SeverityMedium,
+			Note: "The same gap as GDPR Art. 17, DPDP's erasure clause, and CCPA s.1798.105: a " +
+				"per-person, on-demand request is not this product's own retention sweeps, and " +
+				"self-service erasure is not built -- see 09-compliance-governance.md's own " +
+				"\"Data-subject erasure\" gap -- so nothing here evidences fulfilment of an " +
+				"actual request.",
 		},
 	},
 }
