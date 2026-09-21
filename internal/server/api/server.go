@@ -326,6 +326,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/compliance/history", s.authenticated(s.handleComplianceHistory))
 	s.mux.Handle("GET /api/v1/compliance/snapshots/{date}", s.authenticated(s.handleComplianceSnapshot))
 	s.mux.Handle("POST /api/v1/compliance/snapshots", s.authenticated(s.handleTakeComplianceSnapshot))
+	// A data-subject access request: everything the tenant's database holds
+	// about one person. POST because the identifier is PII that does not
+	// belong in a URL -- see the handler.
+	s.mux.Handle("POST /api/v1/dsar/export", s.authenticated(s.handleDSARExport))
 
 	// Retention. The read is open for the same reason the Compliance Center is:
 	// how long this product keeps a tenant's data is the auditor's question.

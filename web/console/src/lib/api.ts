@@ -983,6 +983,17 @@ export const api = {
       method: "POST",
     }),
 
+  /**
+   * A data-subject access request. Admin-only on the server, and itself
+   * audited there -- see handleDSARExport's own comment for why this is
+   * narrower than the audit-log read the auditor role already has.
+   */
+  dsarExport: (identifier: string) =>
+    request<SubjectExport>("/api/v1/dsar/export", {
+      method: "POST",
+      body: JSON.stringify({ identifier }),
+    }),
+
   verifyAudit: () =>
     request<{ verified: boolean; rows_checked: number; detail?: string }>(
       "/api/v1/audit/verify",
@@ -1364,6 +1375,50 @@ export interface AuditQuery {
   until?: string;
   before?: number;
   limit?: number;
+}
+
+/**
+ * A data-subject access request's result: everything this tenant's database
+ * holds about one person, keyed on their email. Find-and-export only --
+ * there is no erasure endpoint. See internal/server/store/dsar.go for why.
+ */
+export interface SubjectExport {
+  identifier: string;
+  generated_at: string;
+  /** What this export cannot see, stated up front rather than left implicit. */
+  coverage_note: string;
+  account?: {
+    id: string;
+    email: string;
+    display_name?: string;
+    role: string;
+    may_view_evidence: boolean;
+    disabled: boolean;
+  };
+  events: EventRow[];
+  incidents: Incident[];
+  incident_notes: {
+    id: string;
+    incident_id: string;
+    author_email: string;
+    body: string;
+    created_at: string;
+  }[];
+  approval_requests: {
+    id: string;
+    device_id: string;
+    channel: string;
+    actor_user?: string;
+    message: string;
+    requested_at: string;
+    status: string;
+    decided_at?: string;
+    note?: string;
+  }[];
+  audit_entries: AuditEntry[];
+  /** Names every category that hit its page cap -- this export may not be
+   *  complete for a subject with a long enough history. */
+  truncated?: string[];
 }
 
 export interface EventQuery {

@@ -8,7 +8,7 @@ satisfied by more than a probe can actually support.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 4 |
+| Shipped | 5 |
 | Not started | 6 |
 
 ## Shipped
@@ -43,6 +43,19 @@ calls out as not evidence of much.
 so sweepers work in parallel rather than blocking behind each other, and every deletion is
 itself audited.
 
+### Data-subject access requests: find and export
+`internal/server/store/dsar.go`, `internal/server/api/dsar.go`, the Compliance page's
+"Data subject requests" card. Answers "what does this database hold about this person" by
+email across events, incidents, investigation notes, approval requests, and the audit
+log — the access/portability half of what DSAR gap below used to describe as one
+capability. Admin-only and itself audited (`dsar.export`), on the reasoning that assembling
+a dossier on one named colleague is narrower and more sensitive than the audit-log read the
+auditor role already has. Deliberately does not surface discovery findings: at-rest files
+are keyed on device, and no table links a device to a human owner, so the response itself
+states that limitation (`coverage_note`) rather than silently omitting it. Every category is
+capped at 500 rows with a `truncated` flag, the same convention every other list endpoint in
+this codebase already uses.
+
 ## Not started
 
 ### Exportable, scheduled evidence reports (PDF)
@@ -61,13 +74,18 @@ control mappings. The compliance-probe mechanism itself is real and reusable —
 global one-stop platform needs these as more packs against the existing probes, not a
 rebuild of the mechanism.
 
-### Data-subject rights automation (DSAR)
-"Find and export/erase everything the product holds about this person" — across events,
-evidence, discovery findings, and audit records — has no dedicated workflow. Retention
-deletes data past its window on a schedule; nothing here answers a subject's own access or
-erasure request on demand. Needs a cross-table query keyed on a person identifier (email,
-employee ID) spanning every table that can name one, which does not exist as a single
-capability today even though the tenant-scoped tables it would query all already do.
+### Data-subject erasure
+The harder half of DSAR, deliberately not attempted alongside find-and-export above.
+`audit_log` is append-only and hash-chained — every runtime role's update/delete grant on
+it is revoked — so redacting one person's rows there would break chain verification for
+every row after theirs. The free-text columns find-and-export reads (`events.actor_user`,
+`incidents.user_ref`, `incident_notes.author_email`) are denormalized copies that outlive
+the account they were copied from, unlike the FK columns retention already nulls out on
+delete, so an honest erasure would need to decide what "erase" means for each of those
+differently. Needs its own design — likely irreversible redaction of the free-text columns
+plus an explicit, documented exception for the audit trail, which DPDP and GDPR both allow
+DSAR erasure to carve out for records a controller is separately obligated to keep — not a
+same-day addition to the export path.
 
 ### Automated breach-notification drafting
 Pre-filling the regulator-facing report a severe incident requires (DPDP's, for instance).

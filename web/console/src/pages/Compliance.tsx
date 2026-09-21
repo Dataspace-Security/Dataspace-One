@@ -8,6 +8,7 @@ import {
   type ControlStatus,
   type RetentionResponse,
   type SessionInfo,
+  type SubjectExport,
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
 import { relativeTime } from "../lib/format";
@@ -128,6 +129,8 @@ export function Compliance({
         canEdit={session.role === "admin"}
         onSaved={workingHours.reload}
       />
+
+      {session.role === "admin" ? <DataSubjectRequests /> : null}
 
       <Remediation gaps={gaps.data ?? []} loading={gaps.loading} />
 
@@ -396,6 +399,136 @@ const clockToMinutes = (clock: string) => {
   const parts = clock.split(":").map(Number);
   return (parts[0] ?? 0) * 60 + (parts[1] ?? 0);
 };
+
+/**
+ * A data-subject access request: find, and download, everything this
+ * tenant's database holds about one person, by email. Read only -- there is
+ * no erasure button, because there is no erasure endpoint yet
+ * (internal/server/store/dsar.go explains why that is the harder half).
+ * Admin-only on the server (handleDSARExport), so this card only renders
+ * for an admin in the first place rather than showing a form that would
+ * just 403.
+ */
+function DataSubjectRequests() {
+  const [identifier, setIdentifier] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [result, setResult] = useState<SubjectExport | undefined>();
+
+  const search = async () => {
+    const trimmed = identifier.trim();
+    if (!trimmed) return;
+    setLoading(true);
+    setError(undefined);
+    setResult(undefined);
+    try {
+      setResult(await api.dsarExport(trimmed));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not search");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const download = () => {
+    if (!result) return;
+    const blob = new Blob([JSON.stringify(result, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dsar-${result.identifier}-${result.generated_at.slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const counts: [string, number][] = result
+    ? [
+        ["Events", result.events.length],
+        ["Incidents", result.incidents.length],
+        ["Incident notes", result.incident_notes.length],
+        ["Approval requests", result.approval_requests.length],
+        ["Audit entries", result.audit_entries.length],
+      ]
+    : [];
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">Data subject requests</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        Find everything this tenant's database holds about one person, by email
+        — for an access or portability request. Every search is itself recorded
+        in the audit log.
+      </p>
+
+      <p
+        style={{
+          display: "flex",
+          gap: 8,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
+      >
+        <input
+          type="email"
+          placeholder="employee@bank.example"
+          value={identifier}
+          onChange={(e) => setIdentifier(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && search()}
+          style={{ minWidth: 280 }}
+          aria-label="Email address to search for"
+        />
+        <button
+          className="button button-small"
+          onClick={search}
+          disabled={loading || !identifier.trim()}
+        >
+          {loading ? "Searching…" : "Search"}
+        </button>
+      </p>
+
+      {error ? <Notice>{error}</Notice> : null}
+
+      {result ? (
+        <>
+          <p className="tile-note">{result.coverage_note}</p>
+          {result.truncated && result.truncated.length > 0 ? (
+            <Notice>
+              This export may be incomplete: {result.truncated.join(", ")} hit
+              the page cap and were cut off.
+            </Notice>
+          ) : null}
+
+          <table>
+            <tbody>
+              <tr>
+                <td>Console account</td>
+                <td>
+                  {result.account
+                    ? `${result.account.email} (${result.account.role}${result.account.disabled ? ", disabled" : ""})`
+                    : "none — not a console user"}
+                </td>
+              </tr>
+              {counts.map(([label, n]) => (
+                <tr key={label}>
+                  <td>{label}</td>
+                  <td className="num">{n}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <p>
+            <button className="button button-small" onClick={download}>
+              Download JSON
+            </button>
+          </p>
+        </>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * What the risk scorer's off-hours factor is evaluated against
