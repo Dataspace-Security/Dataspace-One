@@ -10,8 +10,8 @@ the claim was checked.
 | Status | Items |
 | --- | --- |
 | Shipped | 0 |
-| Partial | 3 |
-| Not started | 4 |
+| Partial | 4 |
+| Not started | 3 |
 
 ## Partial
 
@@ -125,6 +125,40 @@ security audit" is the other half of the item this gap was originally named for,
 third-party pentest or audit has happened. The document says so itself, in its own closing
 section, rather than letting the file's existence imply one has.
 
+### Failure-mode testing beyond concurrency
+The concurrency suite is genuinely strong: real, mutation-tested proof that specific race
+conditions are handled correctly, not merely untested. Two of the three failure modes this
+entry originally named as untested turned out, on inspection, to already have coverage or
+to be straightforward to add honestly:
+
+- **Clock skew across replicas** was already tested, not merely mitigated: this entry's
+  own earlier text claimed nothing exercised `greatest(clock_high_water, $1)` in
+  `internal/server/store/deployment.go` against a deliberately skewed replica, but
+  `TestTheClockHighWaterSurvivesConcurrentStamps`
+  (`internal/server/store/concurrency_test.go`) already does exactly that — eight
+  concurrent replicas stamping wildly different times, asserting the furthest-forward one
+  wins — and `TestTheClockHighWaterOnlyMovesForward`
+  (`internal/server/licensing/licensing_test.go`) covers the same property sequentially.
+  The claim of a gap here was stale, not the code.
+- **A lost connection to the database mid-write** — the closest a single test binary gets
+  to either "the API/ingest tiers partitioned from Postgres" or "the disk it runs on fills
+  up" without faking a filesystem or a network, since from `ingest.Service`'s own
+  perspective both failures look identical: a write that does not return.
+  `TestIngestFailsClosedWhenStorageIsUnreachable`
+  (`internal/server/ingest/ingest_test.go`) opens a second, throwaway connection pool onto
+  the same test database, confirms it works, closes it out from under a running
+  `ingest.Service`, and asserts the batch is refused with an error and no acknowledgement
+  -- proving the intent `Service.Ingest`'s own comment already stated ("a storage failure
+  is ours, not the agent's... the agent keeps the event spooled and tries again") actually
+  holds, not merely reads well. Mutation-tested: swallowing the storage error and
+  acknowledging the event anyway makes the test fail, confirming it depends on the real
+  failure-closed behaviour rather than passing regardless.
+
+Still `[~]`, not `[x]`: an actual network partition between two separate processes, and
+disk exhaustion as its own distinct failure (rather than a connection loss standing in for
+it), remain untested. The database losing its own connection to the API tier — as opposed
+to the ingest tier's own write path just proven — is also not separately covered.
+
 ## Not started
 
 ### Documented capacity and load-test results
@@ -134,16 +168,6 @@ suite or load-test result backs a specific number today. The concurrency suite
 (`internal/server/store/concurrency_test.go`,
 [11-platform-deployment.md](11-platform-deployment.md)) proves correctness under
 contention — a different and already well-covered claim from throughput at scale.
-
-### Failure-mode testing beyond concurrency
-The concurrency suite is genuinely strong: real, mutation-tested proof that specific race
-conditions are handled correctly, not merely untested. Not tested by the same rigor: a
-network partition between the API and ingest tiers, the database running out of disk
-mid-write, or clock skew across replicas. `greatest(clock_high_water, $1)` in
-`internal/server/store/deployment.go` is the one place a skew mitigation is visible in
-code — a stale replica cannot wind the licence clock backwards — but nothing exercises it
-against a deliberately skewed replica the way the concurrency suite deliberately collides
-workers on a barrier.
 
 ### Data residency / multi-region hosting
 The private edition already solves this by letting a customer host anywhere they choose;

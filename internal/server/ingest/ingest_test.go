@@ -1117,3 +1117,85 @@ func TestTheEventCountersArePublishedBeforeAnyEventArrives(t *testing.T) {
 		}
 	}
 }
+
+// --- Storage failure --------------------------------------------------------
+
+// The database becoming unreachable mid-batch -- a lost connection, the API
+// and ingest tiers partitioned from Postgres, the disk it runs on filling up
+// -- is the one failure class Service.Ingest's own comment already names an
+// intent for ("a storage failure is ours, not the agent's... the agent keeps
+// the event spooled and tries again") but that intent had never been run
+// against an actual failure, only read. This is that proof: a second,
+// independent connection pool to the same database, closed out from under the
+// service mid-call, is the closest a single test binary gets to a real
+// network partition without faking one.
+func TestIngestFailsClosedWhenStorageIsUnreachable(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "beta-bank")
+	device, err := env.DB.EnrollDevice(context.Background(), store.Device{
+		TenantID: tenant.ID, MachineID: "MACHINE-DOWN", Hostname: "laptop-down.bank.example", OS: "windows",
+	})
+	if err != nil {
+		t.Fatalf("enroll device: %v", err)
+	}
+	dev := tenancy.Device{TenantID: tenant.ID, DeviceID: device.ID}
+
+	// A throwaway pool onto the same database, never the shared one Start()
+	// hands every other test in this binary -- closing that would take every
+	// concurrently running test down with it.
+	unreachable, err := store.Open(context.Background(), store.Config{
+		AppURL: env.AppURL, SystemURL: env.SystemURL,
+	})
+	if err != nil {
+		t.Fatalf("open throwaway pool: %v", err)
+	}
+	svc := ingest.New(unreachable, func() time.Time { return time.Now().UTC() }, metrics.New())
+
+	// Prove it works before proving it fails: a service wired wrong would
+	// otherwise "pass" this test by erroring for the wrong reason.
+	id := newEventID()
+	ack, err := svc.Ingest(context.Background(), dev, protocol.EventBatch{Events: []protocol.Event{{
+		Schema: protocol.Schema, EventID: id, OccurredAt: time.Now().UTC(),
+		Channel: "usb", Operation: "file_copy",
+		Actor:       protocol.Actor{User: "samiran@bank.example", Process: "explorer.exe"},
+		Object:      protocol.Object{Path: `C:\Users\samiran\Documents\file.txt`, Size: 100, SHA256: "9f2b"},
+		Destination: protocol.Destination{Kind: "removable", Serial: "4C530001", Volume: "E:"},
+		Verdict:     protocol.VerdictSummary{Action: "allow", Enforced: false},
+		Agent:       protocol.AgentInfo{Version: "1.0.0", Mode: "enforce"},
+	}}})
+	if err != nil || len(ack.Accepted) != 1 {
+		t.Fatalf("sanity check before the outage: ack=%+v err=%v", ack, err)
+	}
+
+	unreachable.Close()
+
+	downID := newEventID()
+	ack, err = svc.Ingest(context.Background(), dev, protocol.EventBatch{Events: []protocol.Event{{
+		Schema: protocol.Schema, EventID: downID, OccurredAt: time.Now().UTC(),
+		Channel: "usb", Operation: "file_copy",
+		Actor:       protocol.Actor{User: "samiran@bank.example", Process: "explorer.exe"},
+		Object:      protocol.Object{Path: `C:\Users\samiran\Documents\file2.txt`, Size: 100, SHA256: "9f2c"},
+		Destination: protocol.Destination{Kind: "removable", Serial: "4C530001", Volume: "E:"},
+		Verdict:     protocol.VerdictSummary{Action: "allow", Enforced: false},
+		Agent:       protocol.AgentInfo{Version: "1.0.0", Mode: "enforce"},
+	}}})
+	if err == nil {
+		t.Fatal("ingest against a closed pool returned no error; a spooled agent would believe it had delivered")
+	}
+	if len(ack.Accepted) != 0 {
+		t.Fatalf("event acknowledged despite the store never confirming it: %v", ack.Accepted)
+	}
+
+	// The event the outage swallowed must still be genuinely missing -- not
+	// half-written -- once the database is reachable again, confirmed through
+	// the shared pool every other test in this binary already trusts.
+	events, err := env.DB.ListEvents(context.Background(), tenant.ID, store.EventFilter{Limit: 10})
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	for _, e := range events {
+		if e.EventID == downID {
+			t.Fatalf("event %s was stored despite the outage the service reported", downID)
+		}
+	}
+}
