@@ -10,8 +10,8 @@ the claim was checked.
 | Status | Items |
 | --- | --- |
 | Shipped | 0 |
-| Partial | 4 |
-| Not started | 3 |
+| Partial | 5 |
+| Not started | 2 |
 
 ## Partial
 
@@ -159,15 +159,30 @@ disk exhaustion as its own distinct failure (rather than a connection loss stand
 it), remain untested. The database losing its own connection to the API tier — as opposed
 to the ingest tier's own write path just proven — is also not separately covered.
 
-## Not started
-
 ### Documented capacity and load-test results
 `docs/ARCHITECTURE.md` states scaling targets and deliberately splits the control plane
-into two independently-scaled tiers (API and ingest) for exactly this reason. No benchmark
-suite or load-test result backs a specific number today. The concurrency suite
-(`internal/server/store/concurrency_test.go`,
-[11-platform-deployment.md](11-platform-deployment.md)) proves correctness under
-contention — a different and already well-covered claim from throughput at scale.
+into two independently-scaled tiers (API and ingest) for exactly this reason, but nothing
+measured either tier until now. `BenchmarkIngestThroughput`
+(`internal/server/ingest/loadtest_test.go`, run with `make loadtest`) drives concurrent
+100-event batches — the same batch size `docs/AGENT_PROTOCOL.md` §2 has every real agent
+use, not a synthetic one-event rate no agent sends — straight into `ingest.Service` against
+a real Postgres, and reports events/sec. Two runs on this repository's own 4-vCPU, default-
+configuration development sandbox landed at 3,755 and 4,150 events/sec.
+
+Still `[~]`, not `[x]`, and the number above is deliberately not repeated as a capacity
+claim anywhere else in this repository: it measures `ingest.Service` and Postgres directly,
+in-process, with no HTTP handler, no mTLS handshake, and no network between them, against
+an untuned database on a small shared sandbox — not the ingest tier as a bank would deploy
+it, and not validated against production-shaped hardware. What this closes is "no benchmark
+suite... backs a specific number today": now one does, it is reproducible with one command,
+and it is a real floor to compare a tuned deployment against, not a ceiling to promise one.
+Still missing: a benchmark for the console API tier specifically (this one is ingest-only),
+and any number backed by hardware resembling what a real deployment would actually run on.
+The concurrency suite (`internal/server/store/concurrency_test.go`,
+[11-platform-deployment.md](11-platform-deployment.md)) remains the answer to a different
+question, correctness under contention, not throughput.
+
+## Not started
 
 ### Data residency / multi-region hosting
 The private edition already solves this by letting a customer host anywhere they choose;

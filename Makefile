@@ -1,4 +1,4 @@
-.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck
+.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -25,6 +25,13 @@ test-ci:
 # a release gate, and the same numbers are asserted by the corpus test suite.
 accuracy:
 	go run ./cmd/dsctl accuracy -v
+
+# Ingest-tier throughput against a real Postgres -- see BenchmarkIngestThroughput's
+# own comment in internal/server/ingest/loadtest_test.go for what this does and does
+# not establish. -run '^$' skips the package's ordinary tests, which -bench alone
+# would otherwise also run.
+loadtest:
+	go test -run '^$$' -bench BenchmarkIngestThroughput -benchtime=3s ./internal/server/ingest/...
 
 # Just the tenant boundary, verbosely. Run this after any schema change.
 test-isolation:
