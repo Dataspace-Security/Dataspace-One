@@ -646,3 +646,70 @@ func (db *DB) OldestEventAge(ctx context.Context, tenantID uuid.UUID) (time.Dura
 	}
 	return time.Duration(*age) * time.Second, nil
 }
+
+// DataFlowEdge is how much labelled data moved one way -- one label, on one
+// channel, toward one kind of destination -- within a time window.
+//
+// "Labelled" specifically: an event with no label matched no detector, so it
+// carries nothing this view calls sensitive, and folding it in would turn a
+// map of where sensitive data goes into a map of all activity, which is a
+// different and much noisier question.
+type DataFlowEdge struct {
+	Label           string
+	Channel         string
+	DestinationKind string
+	// Events is every matching event in the window, whatever the verdict.
+	Events int64
+	// Blocked is the subset a policy actually stopped -- Event.Enforced, not
+	// verdict alone, because a block issued while a kill switch or rollout ring
+	// held enforcement off is not data that stayed put. Events - Blocked is
+	// what the label above understates if read as "how much left": the
+	// difference is exposure that was actually prevented, not just logged.
+	Blocked int64
+	// MaxRisk is the highest-scored event on this edge, not an average: one
+	// severe copy on an otherwise quiet path is the reason to look at it, and
+	// averaging would bury it under routine ones on the same path.
+	MaxRisk  int
+	LastSeen time.Time
+}
+
+// AggregateDataFlow rolls up labelled events by (label, channel, destination
+// kind) since a point in time -- a zero time means the whole history.
+//
+// No new collection: every column read here has been on the events row since
+// ingest first wrote it. This is a different read of data the event list
+// already shows one row at a time, aggregated the way an analyst asking
+// "where does our sensitive data actually go" needs it, rather than a
+// thousand individual copies to add up by eye.
+func (db *DB) AggregateDataFlow(ctx context.Context, tenantID uuid.UUID, since time.Time) ([]DataFlowEdge, error) {
+	var out []DataFlowEdge
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select label, channel, coalesce(destination_kind, ''),
+			       count(*), count(*) filter (where enforced),
+			       max(risk_score), max(occurred_at)
+			from events
+			where label is not null and label != ''
+			  and ($1::timestamptz is null or occurred_at >= $1)
+			group by label, channel, destination_kind
+			order by count(*) desc`,
+			nullableTime(since))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e DataFlowEdge
+			if err := rows.Scan(&e.Label, &e.Channel, &e.DestinationKind,
+				&e.Events, &e.Blocked, &e.MaxRisk, &e.LastSeen); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: aggregate data flow: %w", err)
+	}
+	return out, nil
+}

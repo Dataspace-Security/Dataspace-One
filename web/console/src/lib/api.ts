@@ -680,6 +680,18 @@ export const api = {
       unidentified: r.unidentified,
     })),
 
+  /**
+   * Where labelled data actually moved -- one label, one channel, one
+   * destination kind at a time -- since the given RFC3339 timestamp, or the
+   * whole history if omitted.
+   */
+  dataFlow: (since?: string) => {
+    const suffix = since ? `?since=${encodeURIComponent(since)}` : "";
+    return request<{ edges: DataFlowEdge[] | null }>(
+      `/api/v1/analytics/data-flow${suffix}`,
+    ).then((r) => r.edges ?? []);
+  },
+
   devices: () =>
     request<{ devices: Device[] | null }>("/api/v1/devices").then(
       (r) => r.devices ?? [],
@@ -1343,6 +1355,21 @@ export interface VendorUsage {
 export interface AnonymousMedia {
   events: number;
   endpoints: number;
+  last_seen: string;
+}
+
+/**
+ * One (label, channel, destination) edge in the data-flow rollup: how much
+ * labelled data moved one way in the requested window.
+ */
+export interface DataFlowEdge {
+  label: string;
+  channel: string;
+  destination_kind: string;
+  events: number;
+  /** The subset a policy actually stopped (Event.enforced), not just logged. */
+  blocked: number;
+  max_risk: number;
   last_seen: string;
 }
 

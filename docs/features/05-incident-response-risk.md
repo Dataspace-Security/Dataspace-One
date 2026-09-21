@@ -8,8 +8,8 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 4 |
-| Not started | 3 |
+| Shipped | 5 |
+| Not started | 2 |
 
 ## Shipped
 
@@ -49,6 +49,21 @@ SLA. The dashboard's "Overdue" tile and the incidents list's per-row indicator b
 live comparison against `sla_due_at` rather than waiting on the sweep's own interval, so an
 analyst sees a breach the moment it happens.
 
+### Data-flow / lineage visualisation
+`internal/server/store` (`AggregateDataFlow`), `GET /api/v1/analytics/data-flow`, the Data
+flow page. Rolls up labelled events by (label, channel, destination kind) over a window --
+7/30/90 days or all time -- answering "where does our sensitive data actually go" as a
+different read of the same rows the Events page already shows one at a time, not a new
+collector. Unlabelled events (nothing matched a detector) are excluded on purpose: folding
+them in would turn a map of where sensitive data goes into a map of all activity, which is a
+different and much noisier question. Each edge reports how much was actually stopped
+(`Event.Enforced`, not verdict alone -- a block issued while a kill switch or rollout ring
+held enforcement off is not data that stayed put) alongside the total, so "escaped" is a
+computed difference the reader can trust rather than a re-derived guess. No additional role:
+visible to the same authenticated tenant that can already page through the event list this
+aggregates. No new index -- see the `ListAuditEntries` precedent this codebase already
+follows for a rollup over data nobody has measured the query pattern for yet.
+
 ## Not started
 
 ### User/entity behaviour analytics (UEBA)
@@ -67,14 +82,6 @@ this product already has, and the ticketing integration in
 [12-integrations.md](12-integrations.md) as one of its actions. Escalation's own sweep
 (above) is the trigger this would hang off of first — "an incident just breached its SLA" is
 the most obvious rule in such an engine, and today it only sets a flag.
-
-### Data-flow / lineage visualisation
-The event store already knows every channel, label, and destination an incident touched;
-nothing renders it as a map of where sensitive data actually moves across the org over
-time. Today's dashboard is incident-first, not flow-first — a real gap for "show me where
-our data goes," which is the pitch this product's own README leads with for the discovery
-feature. Needs a new console view aggregating existing event data by (label × channel ×
-destination) over a time window, not new server-side data collection.
 
 ## Related pillars
 

@@ -278,6 +278,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/events/{id}/evidence", s.authenticated(s.handleEventEvidence))
 	s.mux.Handle("GET /api/v1/events/removable", s.authenticated(s.handleRemovableEstate))
 	s.mux.Handle("GET /api/v1/events", s.authenticated(s.handleListEvents))
+	s.mux.Handle("GET /api/v1/analytics/data-flow", s.authenticated(s.handleDataFlow))
 
 	s.mux.Handle("POST /api/v1/policies", s.authenticated(s.handleCreatePolicy))
 	s.mux.Handle("GET /api/v1/policies/{id}", s.authenticated(s.handleGetPolicy))

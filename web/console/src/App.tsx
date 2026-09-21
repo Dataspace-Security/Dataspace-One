@@ -13,6 +13,7 @@ import {
   ClipboardList,
   Database,
   FileCog,
+  GitBranch,
   History,
   Laptop,
   LayoutDashboard,
@@ -28,6 +29,7 @@ import {
 import { ApiError, api, type SessionInfo } from "./lib/api";
 import { LicenseBanner } from "./components/LicenseBanner";
 import { Dashboard } from "./pages/Dashboard";
+import { DataFlow } from "./pages/DataFlow";
 import { Devices } from "./pages/Devices";
 import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
@@ -141,6 +143,10 @@ function Shell({
         <NavLink className="nav-link" to="/inventory">
           <Database size={16} strokeWidth={2} />
           Data at rest
+        </NavLink>
+        <NavLink className="nav-link" to="/data-flow">
+          <GitBranch size={16} strokeWidth={2} />
+          Data flow
         </NavLink>
 
         <div className="nav-group">Fleet</div>
@@ -285,6 +291,10 @@ function Shell({
             <Route
               path="/inventory"
               element={<Inventory onUnauthenticated={onSignedOut} />}
+            />
+            <Route
+              path="/data-flow"
+              element={<DataFlow onUnauthenticated={onSignedOut} />}
             />
             <Route
               path="/software"

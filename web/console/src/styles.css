@@ -1120,3 +1120,24 @@ tbody tr[data-retired="true"] {
 .estate-table td.num {
   min-width: 80px;
 }
+
+/* The Data flow page's volume bars: a relative indicator, not a risk signal --
+ * intentionally the same accent colour regardless of what is on the row, so it
+ * never competes with the risk badge for the reader's sense of what to worry
+ * about. */
+.flow-bar {
+  position: relative;
+  width: 100%;
+  min-width: 80px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--wash);
+  overflow: hidden;
+}
+
+.flow-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+  border-radius: 4px;
+}
