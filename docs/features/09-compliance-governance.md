@@ -9,8 +9,8 @@ satisfied by more than a probe can actually support.
 | Status | Items |
 | --- | --- |
 | Shipped | 7 |
-| Partial | 1 |
-| Not started | 4 |
+| Partial | 2 |
+| Not started | 3 |
 
 ## Shipped
 
@@ -100,6 +100,27 @@ an independent, third-party pentest or security audit — is still not done, and
 of evidence a bank's own procurement security review asks for before this pillar's own
 compliance-probe mechanism becomes relevant to them at all.
 
+### Regulatory packs beyond India
+`internal/server/compliance/catalogue.go` now carries a second pack: the EU General Data
+Protection Regulation, six controls (security of processing, breach notification,
+storage limitation, accountability, the right to erasure, and records of processing),
+reusing exactly the probes DPDP already evidences — no new probe was written for it, per
+this gap's own original framing that the mechanism needed more packs, not a rebuild. Every
+citation was checked against the regulation's actual text before being written down, not
+paraphrased from memory, and two controls (Art. 17, Art. 30) deliberately map to no probe
+at all rather than stretch a mapping to cover an individual erasure request or an
+organisational processing record neither of which any endpoint telemetry can attest to —
+the same honesty DPDP's own DPO control already holds itself to. Verified live: evaluated
+against a real, freshly seeded tenant through the actual `GET /api/v1/compliance` and
+`.../export.csv` endpoints, not only the unit suite — an unconfigured tenant correctly
+shows gaps on the controls that need configuration (security of processing, accountability)
+and satisfied on the ones that don't (breach-response infrastructure, retention defaults),
+the same honest mix DPDP's own evaluation produces.
+
+Still `[~]`, not `[x]`: CCPA and LGPD have no mappings yet. GDPR was picked first because
+it is the regulation this catalogue's existing controls transfer to most directly, not
+because the other two are harder — they are the same kind of addition.
+
 ## Not started
 
 ### Exportable, scheduled evidence reports (PDF)
@@ -111,12 +132,6 @@ EU AI Act-shaped: which data went into which AI vendor, under what contract term
 the egress proxy and vendor-risk feed in [03-ai-native-dlp.md](03-ai-native-dlp.md) to have
 data to evidence — this pillar's job would be a new framework mapping against that data,
 using the same probe mechanism already proven above, not a new evidencing subsystem.
-
-### Regulatory packs beyond India
-Everything evidenced today is ISO 27001, RBI, DPDP, PCI-DSS. GDPR, CCPA, and LGPD have no
-control mappings. The compliance-probe mechanism itself is real and reusable — a genuinely
-global one-stop platform needs these as more packs against the existing probes, not a
-rebuild of the mechanism.
 
 ### Data-subject erasure
 The harder half of DSAR, deliberately not attempted alongside find-and-export above.

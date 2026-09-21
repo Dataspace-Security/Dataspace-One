@@ -62,7 +62,7 @@ type Control struct {
 // Frameworks is the catalogue.
 func Frameworks() []Framework { return catalogue }
 
-var catalogue = []Framework{dpdp, rbiCSF, certIn, iso27001, pciDSS}
+var catalogue = []Framework{dpdp, rbiCSF, certIn, iso27001, pciDSS, gdpr}
 
 // --- India: Digital Personal Data Protection Act 2023 + Rules --------------
 
@@ -321,6 +321,98 @@ var pciDSS = Framework{
 			Probes:      []string{"incident_response_active"},
 			Severity:    SeverityMedium,
 			Note:        "Evidences the plan is operating. Whether it is documented and rehearsed is not visible here.",
+		},
+	},
+}
+
+// --- EU: General Data Protection Regulation ---------------------------------
+//
+// The second regulatory pack, not the first -- India is the market this
+// catalogue was built for, per this file's own header. Added the same way
+// pci-dss was: reusing exactly the probes DPDP already evidences, since a
+// probe that verifies "the audit log is tamper-evident" or "retention is
+// bounded" answers the same underlying question whichever regulator is
+// asking it. No new probe exists to support this framework, deliberately --
+// see 09-compliance-governance.md's own "Regulatory packs beyond India" gap,
+// which named this as more packs against the existing mechanism, not a
+// rebuild of it.
+//
+// Two controls here map to no probe at all rather than stretch a mapping to
+// cover them: Article 17's individual erasure right and Article 30's
+// processing-activity record are both organisational or per-request
+// obligations no endpoint telemetry evidences, the same honesty DPDP's own
+// s.10 (DPO appointment) already holds itself to for a different control.
+
+var gdpr = Framework{
+	ID:        "gdpr",
+	Name:      "General Data Protection Regulation (EU) 2016/679",
+	Authority: "European Parliament and Council of the European Union",
+	Controls: []Control{
+		{
+			Ref:   "Art. 32(1)",
+			Title: "Security of processing",
+			Requirement: "The controller and processor shall implement appropriate technical and " +
+				"organisational measures to ensure a level of security appropriate to the risk, " +
+				"including the ongoing confidentiality, integrity, availability and resilience of " +
+				"processing systems.",
+			// Same reasoning as DPDP s.8(4): a control plane whose own secrets are not
+			// sealed, or whose endpoints are not verifying who they report to, is not
+			// providing the security this article requires regardless of what its
+			// policies say on paper.
+			Probes: []string{"enforcement_active", "policies_enforcing", "secrets_sealed",
+				"secrets_openable", "deployment_key_intact", "transport_verified"},
+			Severity: SeverityCritical,
+		},
+		{
+			Ref:         "Art. 33(1)",
+			Title:       "Notification of a personal data breach to the supervisory authority",
+			Requirement: "A personal data breach must be notified to the competent supervisory authority without undue delay and, where feasible, not later than 72 hours after becoming aware of it.",
+			Probes:      []string{"incident_response_active", "audit_chain_intact"},
+			Severity:    SeverityCritical,
+			Note: "Evidences that breaches are detected, recorded and worked, the raw material " +
+				"a 72-hour notification depends on. Whether a notification was actually sent to " +
+				"the supervisory authority within that window is outside this product, the same " +
+				"boundary DPDP s.8(5) draws for India's own notification duty.",
+		},
+		{
+			Ref:         "Art. 5(1)(e)",
+			Title:       "Storage limitation",
+			Requirement: "Personal data must be kept in a form permitting identification of data subjects for no longer than is necessary for the purposes for which it is processed.",
+			Probes:      []string{"retention_bounded"},
+			Severity:    SeverityHigh,
+			Note:        "Covers retention of what this product itself holds. Storage limitation across the organisation's own systems is not something a DLP agent can attest to.",
+		},
+		{
+			Ref:   "Art. 5(2)",
+			Title: "Accountability",
+			Requirement: "The controller shall be responsible for, and be able to demonstrate " +
+				"compliance with, the principles relating to processing of personal data -- " +
+				"which presupposes knowing what personal data is held and where.",
+			// Mirrors DPDP s.8(1): accountability for data you cannot locate is not
+			// demonstrable, so the inventory and its own freshness are what this
+			// evidences, not the data-minimisation or purpose-limitation principles
+			// alongside it in the same article.
+			Probes: []string{"data_inventory_current", "discovery_running",
+				"exact_matching_configured"},
+			Severity: SeverityHigh,
+		},
+		{
+			Ref:         "Art. 17",
+			Title:       "Right to erasure ('right to be forgotten')",
+			Requirement: "A data subject has the right to obtain erasure of personal data concerning them without undue delay, under specified grounds.",
+			Severity:    SeverityMedium,
+			Note: "An individual's erasure request is a different capability from this " +
+				"product's own retention sweeps: it is per-person and on-demand, not a " +
+				"fleet-wide age limit. Self-service erasure is not built -- see " +
+				"09-compliance-governance.md's own \"Data-subject erasure\" gap -- so nothing " +
+				"here evidences fulfilment of an actual request.",
+		},
+		{
+			Ref:         "Art. 30",
+			Title:       "Records of processing activities",
+			Requirement: "Each controller shall maintain a record of processing activities under its responsibility, including categories of data, purposes, and recipients.",
+			Severity:    SeverityMedium,
+			Note:        "An organisational record of processing purposes and recipients. Nothing an endpoint DLP agent observes constitutes or replaces it.",
 		},
 	},
 }
