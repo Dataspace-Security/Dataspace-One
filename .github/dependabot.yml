@@ -1,0 +1,39 @@
+# ADR-0009's "What is still missing" names this gap by name: "no dependency
+# review or SBOM." This is the review half -- a version bump proposed as a
+# reviewable PR against each of this repository's three dependency trees
+# (the Go module, the console's npm tree, the extension's npm tree) plus the
+# Actions this repository's own CI runs, rather than nobody being the one who
+# notices a pinned version has gone stale.
+#
+# Eight direct Go dependencies, and the console and extension trees are both
+# small -- so this is deliberately not tuned down with ignore rules or a
+# reviewer allowlist the way a thousand-dependency monorepo would need to
+# stay usable. Every version bump this repository pins already goes through
+# CI (`go.sum`/`package-lock.json` verify the content, `vulnerabilities.yml`
+# scans it, and the existing test/build/lint gates run against the bump like
+# any other PR), so there is nothing extra to configure for that here.
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "npm"
+    directory: "/web/console"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "npm"
+    directory: "/web/extension"
+    schedule:
+      interval: "weekly"
+
+  # The workflow files themselves pin third-party actions to tags (`@v4`),
+  # not digests -- ADR-0009 already names that as a separate, still-open gap.
+  # This at least keeps those tags current rather than silently drifting
+  # months behind upstream.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

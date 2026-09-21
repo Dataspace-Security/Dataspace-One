@@ -93,6 +93,16 @@ complete one is worse than none.
 - **No dependency review or SBOM.** `go.sum` pins and verifies module content, which is a
   real floor, but there is no scheduled vulnerability scan and nothing emits an SBOM with
   the release.
+
+  _Amended 2026-09-21:_ `.github/workflows/vulnerabilities.yml` now runs `govulncheck`
+  against the Go module graph and `npm audit` against the console and extension's npm
+  trees, on every push and pull request plus a weekly schedule of its own — so a CVE
+  disclosed against an already-pinned dependency is caught without waiting for an
+  unrelated change to trigger a run. `.github/dependabot.yml` proposes the version bump as
+  a reviewable PR across all three dependency trees and this repository's own GitHub
+  Actions. Detail in
+  [`docs/features/13-production-readiness-operations.md`](../features/13-production-readiness-operations.md#dependency-and-supply-chain-scanning).
+  The SBOM half is still missing.
 - **No reproducibility check by a second builder.** We verify that *we* can reproduce our
   own build. A rebuilder operated by someone else is what turns that into an independent
   claim.

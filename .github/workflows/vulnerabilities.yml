@@ -1,0 +1,83 @@
+# ADR-0009's "What is still missing" names this gap by name: "no scheduled
+# vulnerability scan and nothing emits an SBOM with the release." This closes
+# the first half. It is a separate workflow from ci.yml rather than a job
+# bolted onto it, because a scheduled trigger on ci.yml would re-run every
+# gate there -- the Postgres suite, the Windows cross-build, the console and
+# extension builds -- once a week for no reason connected to a dependency
+# scan, the same way release.yml stays its own file rather than a job inside
+# this one.
+name: Vulnerabilities
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Eight direct Go dependencies is a real discipline, but a CVE can be
+  # published against one of them months after the version was pinned, with
+  # nothing in any diff to trigger a run. Weekly, so a new disclosure against
+  # unchanged code is found here rather than by a customer's own scanner.
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vulnerabilities-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Call-graph based, per `make vulncheck`'s own comment: a vulnerable
+  # function nothing in this binary ever calls does not fail the build. The
+  # same job the Makefile target runs locally, so a red run here is
+  # reproducible on a laptop rather than only debuggable by pushing commits.
+  govulncheck:
+    name: Go (govulncheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - run: make vulncheck
+
+  # The console and extension are separate npm trees with their own
+  # lockfiles, so each gets its own audit rather than one that only ever
+  # looked at whichever came first. --audit-level=high: `npm audit` treats
+  # low- and moderate-severity advisories against dev-only tooling as a
+  # build-breaking event by default, which is exactly the kind of alert that
+  # gets this check disabled at the first false positive.
+  npm-audit-console:
+    name: npm audit (console)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/console/.nvmrc
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: npm ci
+        working-directory: web/console
+      - run: npm audit --audit-level=high
+        working-directory: web/console
+
+  npm-audit-extension:
+    name: npm audit (extension)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/extension/.nvmrc
+          cache: npm
+          cache-dependency-path: web/extension/package-lock.json
+      - run: npm ci
+        working-directory: web/extension
+      - run: npm audit --audit-level=high
+        working-directory: web/extension

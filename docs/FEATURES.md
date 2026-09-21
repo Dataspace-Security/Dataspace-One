@@ -35,8 +35,8 @@ Status per item, used consistently across every file in `docs/features/`:
 | 10 | [Identity, access & administration](features/10-identity-access-administration.md) | 3 | 1 | 3 |
 | 11 | [Platform & deployment](features/11-platform-deployment.md) | 5 | 1 | 2 |
 | 12 | [Integrations](features/12-integrations.md) | 1 | 0 | 3 |
-| 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 0 | 1 | 6 |
-| | **Total** | **41** | **6** | **59** |
+| 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 0 | 2 | 5 |
+| | **Total** | **41** | **7** | **58** |
 
 Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
 risk and sellability — the earliest pillars are the ones a customer already runs in

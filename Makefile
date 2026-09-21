@@ -1,4 +1,4 @@
-.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi
+.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -36,6 +36,23 @@ fmt:
 lint: vet-windows
 	gofmt -l . && go vet ./...
 	cd web/console && npm run typecheck
+
+# Known, reachable vulnerabilities in the module graph. Call-graph based, so a
+# vulnerable function nothing in this binary ever calls does not fail the
+# build -- ADR-0009 named "no scheduled vulnerability scan" as a real gap in a
+# repository whose whole pitch is eight direct dependencies; a small surface
+# nobody watches for new CVEs is not actually a small risk.
+#
+# Installed with the toolchain go.mod pins, read from go.mod rather than
+# hardcoded here -- the same "one place, not two" reasoning ci.yml's
+# go-version-file: go.mod comment gives. Left to `go install`'s own toolchain
+# selection, it satisfies govulncheck's own (lower) go.mod requirement with
+# whatever minimal released toolchain covers that, which can be older than
+# what this module is pinned to and unable to parse this module's std-lib
+# usage.
+vulncheck:
+	GOTOOLCHAIN=$$(awk '/^toolchain /{print $$2}' go.mod) go install golang.org/x/vuln/cmd/govulncheck@latest
+	"$$(go env GOPATH)/bin/govulncheck" ./...
 
 # The console is a separate toolchain, so it gets its own targets rather than
 # being wedged into the Go ones.

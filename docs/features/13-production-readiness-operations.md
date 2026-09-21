@@ -10,8 +10,8 @@ the claim was checked.
 | Status | Items |
 | --- | --- |
 | Shipped | 0 |
-| Partial | 1 |
-| Not started | 6 |
+| Partial | 2 |
+| Not started | 5 |
 
 ## Partial
 
@@ -76,15 +76,44 @@ per-tenant ingest limit going from a stated mitigation to enforced code.
   update, and API-level tests proving each throttle actually refuses past the limit, sets
   `Retry-After`, and does not let one throttled source (or tenant) block a different one.
 
-## Not started
-
 ### Dependency and supply-chain scanning
-Eight direct dependencies is a real, deliberate discipline, stated repeatedly across ADRs
+Eight direct Go dependencies is a real, deliberate discipline, stated repeatedly across ADRs
 and the air-gap install docs — fewer things to vendor, scan, and get change-board approval
-for in a bank's private edition. But nothing in `.github/workflows/` runs `govulncheck`, a
-Dependabot equivalent, or generates an SBOM against those eight dependencies or their
-transitive closure. A small dependency surface and a continuously scanned one are different
-claims, and only the first is currently true.
+for in a bank's private edition. ADR-0009's "What is still missing" named the gap by name:
+"no dependency review or SBOM... no scheduled vulnerability scan." The scanning and review
+halves are now real; the SBOM half is not.
+
+- **`.github/workflows/vulnerabilities.yml`.** A `govulncheck` job against the Go module
+  graph (call-graph based: a vulnerable function nothing in this binary calls does not fail
+  the build) and one `npm audit --audit-level=high` job each for the console and extension's
+  independent npm trees -- three dependency surfaces, three jobs, rather than one job that
+  only ever looked at whichever tree came first. Runs on every push and pull request like
+  the rest of CI, plus a weekly schedule of its own: a CVE can be published against a
+  dependency this repo pinned months ago, with nothing in any diff to trigger a run, so
+  `vulnerabilities.yml` is a separate file from `ci.yml` specifically so that weekly run
+  does not also re-run the Postgres suite, the Windows cross-build, and the console and
+  extension builds for no reason connected to a dependency scan.
+- **`make vulncheck`.** The same command the CI job runs, so a red run is reproducible on a
+  laptop. Installs `govulncheck` with the toolchain `go.mod` pins, read from `go.mod` rather
+  than hardcoded a second time -- the same reasoning `go-version-file: go.mod` exists for
+  elsewhere in this repo's CI. Left to its own default toolchain selection, `go install`
+  resolves an external tool's *own* minimum Go version against whatever toolchain is already
+  on the machine, which can be older than what this module is pinned to and unable to parse
+  this module's stdlib-version-gated syntax -- found by running the scan locally in a
+  toolchain-mismatched environment and watching package loading fail before any scan ran.
+- **`.github/dependabot.yml`.** The review half: a reviewable PR proposing each version bump
+  against all three dependency trees (`gomod`, and `npm` for each of the console and
+  extension's independent lockfiles) plus the third-party Actions this repository's own CI
+  runs, rather than nobody being the one who notices a pinned version has gone stale.
+- **Not done: an SBOM.** Nothing in this repository generates one, at release time or
+  otherwise. ADR-0009 still lists it as missing.
+- **Not independently verified in this environment:** `govulncheck`'s actual output against
+  this dependency graph. Its own vulnerability database (`vuln.go.dev`) was unreachable from
+  the sandbox this was built in, which has no general internet access; package loading and
+  the toolchain-selection fix above were confirmed correct, but the scan itself has to run
+  for the first time in CI, where the runner has ordinary internet access.
+
+## Not started
 
 ### Documented capacity and load-test results
 `docs/ARCHITECTURE.md` states scaling targets and deliberately splits the control plane
