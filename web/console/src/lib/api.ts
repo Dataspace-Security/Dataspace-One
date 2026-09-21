@@ -661,6 +661,19 @@ export const api = {
   },
 
   /**
+   * The signed-in user's own history: exactly what /api/v1/events would
+   * return with actor set to their own email, except the server -- not this
+   * call -- is what pins that, so there is no `actor` parameter to pass
+   * here at all.
+   */
+  myEvents: (before?: string) => {
+    const suffix = before ? `?before=${encodeURIComponent(before)}` : "";
+    return request<{ events: EventRow[] | null; next_before?: string }>(
+      `/api/v1/me/events${suffix}`,
+    ).then((r) => ({ events: r.events ?? [], nextBefore: r.next_before }));
+  },
+
+  /**
    * The removable-media estate: which USB vendors are in this tenant's fleet.
    *
    * The event list can already be filtered to a vendor, which answers "show me

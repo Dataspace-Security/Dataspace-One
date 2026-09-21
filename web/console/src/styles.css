@@ -226,6 +226,15 @@ a:hover {
   gap: 8px;
   margin-bottom: 10px;
   min-width: 0;
+  padding: 4px;
+  margin-left: -4px;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  color: inherit;
+}
+.sidebar-footer-user:hover,
+.sidebar-footer-user[aria-current="page"] {
+  background: var(--wash);
 }
 
 .sidebar-footer-who {

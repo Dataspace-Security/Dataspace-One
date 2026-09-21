@@ -7,9 +7,9 @@ boundary everything else in the product sits behind.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 4 |
+| Shipped | 5 |
 | Partial | 1 |
-| Not started | 2 |
+| Not started | 1 |
 
 ## Shipped
 
@@ -130,6 +130,29 @@ with an uncaught exception the moment an admin opened it for the first time. Fix
 sides: the handler now always returns `[]`, and the client no longer trusts it not to
 regress.
 
+### End-user transparency / self-service (narrow slice)
+`GET /api/v1/me/events` (`internal/server/api/myactivity.go`), the "My activity" page —
+reached from the sidebar's own identity block, not a pillar nav entry, because it is about
+that signed-in person, not the fleet. Answers "what does this console show me about my own
+actions, and why" in plain language rather than the analyst vocabulary the Events page
+uses (a verdict reads as "Blocked", not `block`; "Encrypted before it left", not `encrypt`).
+
+Self-scoped by construction, not by a filter a request could widen: the actor is always the
+caller's own email pulled from the authenticated session, never a query parameter, so there
+is no way to ask this endpoint for anyone else's history — proven by a test that tries to
+pass `?actor=` for a different address and confirms it changes nothing, and mutation-tested
+by actually reading that parameter and watching the isolation test catch it.
+
+Deliberately a narrower slice than the gap this entry replaces, and says so on the page
+itself. "The person whose USB copy was blocked" is usually an employee with no console
+account at all — `actor_user` is an OS username the agent reports, not a login — so this
+delivers self-service only for whoever is *already* signed in here (an admin or analyst is,
+on their own laptop, someone a policy can flag too). Genuine self-service for a monitored
+workforce that has never had a console account needs its own, lower-privilege
+authentication path tied to the identity the agent reports, not an extension of the
+admin/analyst/auditor login this reuses — a distinct, larger design, not attempted here, the
+same way DSAR punted erasure rather than build it alongside export.
+
 ## Partial
 
 ### Role-based access control
@@ -147,14 +170,6 @@ Okta, Entra, Workday. Leavers, PIPs, role changes as a risk-scoring input for
 [05-incident-response-risk.md](05-incident-response-risk.md) — the single biggest
 predictor of intentional exfiltration that pure content-matching never sees on its own. No
 code.
-
-### End-user transparency / self-service
-Every decision in this product today is administrator-facing. Nothing lets the person
-whose USB copy was blocked see their own history or understand why, beyond the
-on-screen message at the moment it happened. Needs a scoped, read-only view — "here is what
-was flagged for you and why" — bounded to that person's own events. Increasingly an RFP
-question in its own right: a visible, bounded view is what keeps a monitored workforce
-trusting the tool instead of treating it as silent surveillance, not just a nicety.
 
 ## Related pillars
 

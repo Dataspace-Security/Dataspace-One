@@ -34,6 +34,7 @@ import { Devices } from "./pages/Devices";
 import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
+import { MyActivity } from "./pages/MyActivity";
 import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
 import { Bundles } from "./pages/Bundles";
@@ -208,13 +209,20 @@ function Shell({
         ) : null}
 
         <div className="sidebar-footer">
-          <div className="sidebar-footer-user">
+          {/* Click your own name to see your own history -- the whole point
+              of this page is that it needs no navigation-pillar entry of its
+              own; it belongs next to the identity it is about. */}
+          <NavLink
+            className="sidebar-footer-user"
+            to="/my-activity"
+            title="See what this console has recorded about your own actions"
+          >
             <Avatar email={session.email} />
             <div className="sidebar-footer-who">
               <strong>{session.email}</strong>
               <span className="muted">{session.role}</span>
             </div>
-          </div>
+          </NavLink>
           <div className="sidebar-footer-row">
             <ThemeToggle />
             <button className="button button-small" onClick={signOut}>
@@ -295,6 +303,12 @@ function Shell({
             <Route
               path="/data-flow"
               element={<DataFlow onUnauthenticated={onSignedOut} />}
+            />
+            <Route
+              path="/my-activity"
+              element={
+                <MyActivity session={session} onUnauthenticated={onSignedOut} />
+              }
             />
             <Route
               path="/software"
