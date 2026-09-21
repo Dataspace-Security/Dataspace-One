@@ -93,9 +93,23 @@ by deliberately breaking it.
 ### Disaster recovery beyond backup verification
 `-verify` proves a restored database is actually openable — a real, uncommon feature (see
 [09-compliance-governance.md](../features/09-compliance-governance.md)) — and stateless
-replicas make single-node loss a non-event by construction. `[~]` because the documented
-other half is missing: a stated RTO/RPO, and a runbook for the ingest tier itself failing
-over, not only the database being restorable.
+replicas make single-node loss a non-event by construction.
+[docs/runbooks/disaster-recovery.md](../runbooks/disaster-recovery.md) now writes that down
+as an actual procedure: what is and is not at risk, the `/healthz` vs `/readyz` distinction
+and what to alert on, restart steps, and the restore-from-backup sequence
+(`-verify`, then `-accept-kek-change` only for a permanently lost key). It also corrects a
+premature assumption in this entry's own earlier wording: a runbook "for the ingest tier
+itself failing over" presupposes a separately deployed ingest tier, and `-role ingest`
+returns "not implemented yet" (`cmd/dlp-server/main.go`) — there is no such tier running
+anywhere today, air-gap bundle included, only a single `-role=api` process that does
+everything. The runbook is written for that process, honestly, rather than for a topology
+that does not exist yet.
+
+Still `[~]`, not `[x]`: no stated RTO or RPO. Those are a promise backed by an actual timed
+recovery drill, which has not happened — writing a number here without one would be
+exactly the kind of unverified claim this project's compliance philosophy disciplines
+against elsewhere, so the runbook says explicitly that it does not have one rather than
+inventing a plausible-sounding figure.
 
 ## Not started
 
