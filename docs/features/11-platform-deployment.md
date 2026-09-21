@@ -52,6 +52,17 @@ textual checks: a fresh bootstrap with no override still authenticates at the pu
 default, one given `-v` overrides authenticates only at those values, and the old default no
 longer works against it.
 
+That fix carried a third gap of its own, caught only by later actually running the
+database-backed suite rather than trusting the manual verification above: `\if`/`\set` and
+`:'var'` substitution are psql meta-commands and script-text substitution, performed before
+anything reaches the server, and `internal/server/storetest` was bootstrapping every test's
+database with a raw `pgx` connection speaking the wire protocol directly -- which cannot
+interpret them, so every database-backed test in the repository, `test-isolation` included,
+silently skipped locally and would have failed outright under `CI=1`. Fixed by having
+`storetest.runBootstrap` shell out to `psql` itself, the same way `bootstrap.sh` and
+README's manual walkthrough already invoke this file, rather than re-implementing a second,
+partial reader of it.
+
 ### Per-tenant envelope encryption
 `internal/server/kms`, `internal/server/pki`. A local AES key encryption key or
 HashiCorp Vault Transit (BYOK). Envelope, not direct: each value gets a fresh data key, the

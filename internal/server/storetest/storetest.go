@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -125,24 +126,61 @@ func start() (*Env, error) {
 	return e, nil
 }
 
+// bootstrapLockKey serialises concurrent bootstrap.sql runs against a shared
+// cluster -- see runBootstrap's own comment for why that situation arises at
+// all. Arbitrary; it only has to be a fixed value every caller agrees on.
+const bootstrapLockKey = 0x646c705f626f6f74
+
+// bootstrap.sql is psql's file, not raw SQL: its \if/\set guards and :'var'
+// substitution (see that file's own header for why they are there) are
+// script-text substitution and meta-commands psql itself performs before
+// anything reaches the server. A pgx connection speaking the wire protocol
+// directly cannot interpret them -- a raw `conn.Exec` of the file's text
+// fails with a syntax error at the first `\`, which is exactly what this
+// package did until this comment's own commit, silently skipping (or, with
+// CI=1, failing) every database-backed test the moment bootstrap.sql grew
+// those guards. Shelling out to psql runs the identical file the identical
+// way deploy/bootstrap.sh and README's manual walkthrough already do, rather
+// than re-implementing a second, partial reader of it here.
+//
+// The roles bootstrap.sql creates are cluster-global, not per-database. Under
+// DLP_TEST_DATABASE_URL -- a long-lived local database shared across test
+// runs, which the Makefile's db-up documents as a supported alternative to a
+// container per run -- every package's test binary provisions its own
+// database against that same cluster, and `go test ./...`'s default
+// parallelism runs several of those binaries at once. Two concurrent
+// `create role ... if not exists` runs then race on Postgres's own role
+// catalogue: one succeeds, the other fails with "tuple concurrently
+// updated" rather than either silently doing nothing, exactly the mutation
+// this package's own bootstrap fix had never been exercised against, since
+// bootstrap.sql could not run through this path at all until that fix. Real
+// deployments never run this file twice at once, so serialising it with a
+// session-scoped advisory lock costs them nothing; every concurrent test
+// binary now waits its turn instead of racing.
 func runBootstrap(ctx context.Context, adminURL string) error {
 	root, err := repoRoot()
 	if err != nil {
 		return err
 	}
-	body, err := os.ReadFile(filepath.Join(root, "deploy", "bootstrap.sql"))
-	if err != nil {
-		return fmt.Errorf("read bootstrap.sql: %w", err)
+	path := filepath.Join(root, "deploy", "bootstrap.sql")
+
+	if _, err := exec.LookPath("psql"); err != nil {
+		return fmt.Errorf("psql not found on PATH, needed to run bootstrap.sql: %w", err)
 	}
 
-	conn, err := pgx.Connect(ctx, adminURL)
+	lock, err := pgx.Connect(ctx, adminURL)
 	if err != nil {
 		return fmt.Errorf("connect as superuser: %w", err)
 	}
-	defer conn.Close(ctx)
+	defer lock.Close(ctx)
+	if _, err := lock.Exec(ctx, `select pg_advisory_lock($1)`, int64(bootstrapLockKey)); err != nil {
+		return fmt.Errorf("acquire bootstrap lock: %w", err)
+	}
+	defer lock.Exec(context.Background(), `select pg_advisory_unlock($1)`, int64(bootstrapLockKey))
 
-	if _, err := conn.PgConn().Exec(ctx, string(body)).ReadAll(); err != nil {
-		return fmt.Errorf("run bootstrap.sql: %w", err)
+	cmd := exec.CommandContext(ctx, "psql", adminURL, "-v", "ON_ERROR_STOP=1", "-f", path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("run bootstrap.sql: %w: %s", err, out)
 	}
 	return nil
 }
