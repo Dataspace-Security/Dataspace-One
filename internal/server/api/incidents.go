@@ -3,12 +3,14 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dlp/internal/server/compliance"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -265,3 +267,67 @@ func queryLimit(r *http.Request) int {
 // search, and a megabyte of needle against a fleet's worth of events is a way to
 // make one request expensive for every tenant sharing the database.
 const maxFilterText = 200
+
+// handleDraftBreachNotification writes a plain-text starting point for the
+// regulator-facing report a severe incident may require -- see
+// compliance.DraftBreachNotification for what it does and deliberately does
+// not assert.
+//
+// Auditor-gated like the rest of this file's governance reads (the audit
+// log, the Compliance Center): assembling this document is that role's
+// whole purpose, the same reasoning requireAuditor's own comment states.
+func (s *Server) handleDraftBreachNotification(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
+		return
+	}
+
+	incidentID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed incident id")
+		return
+	}
+
+	incident, err := s.db.GetIncident(r.Context(), p.TenantID, incidentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	events, err := s.db.ListEvents(r.Context(), p.TenantID, store.EventFilter{
+		IncidentID: &incidentID, Limit: 500,
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	audit, err := s.db.ListAuditEntries(r.Context(), p.TenantID, store.AuditFilter{
+		TargetType: "incident", TargetID: incidentID.String(), Limit: 500,
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	tenant, err := s.db.GetTenant(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	generatedAt := time.Now()
+	s.auditOn(r, p, "incident.breach_notification_draft", "incident", incidentID.String(), nil)
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(
+		`attachment; filename="breach-notification-draft-%s.txt"`, incidentID))
+	if err := compliance.DraftBreachNotification(w, tenant, incident, events, audit, generatedAt); err != nil {
+		// The header is already written, so there is no status left to send.
+		s.log.Error("breach notification draft failed mid-write", "err", err)
+	}
+}

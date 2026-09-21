@@ -223,6 +223,17 @@ function IncidentRow({
                 ))}
               </div>
             ) : null}
+            {session.role === "admin" || session.role === "auditor" ? (
+              <p style={{ margin: "8px 0" }}>
+                <a
+                  className="button button-small"
+                  href={`/api/v1/incidents/${incident.id}/breach-notification`}
+                  title="A starting point for the regulator-facing report a severe incident may require -- review with counsel before sending anything."
+                >
+                  Draft breach notification
+                </a>
+              </p>
+            ) : null}
             <TriagePanel
               incident={incident}
               session={session}

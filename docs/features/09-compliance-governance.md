@@ -8,8 +8,8 @@ satisfied by more than a probe can actually support.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
-| Not started | 6 |
+| Shipped | 6 |
+| Not started | 5 |
 
 ## Shipped
 
@@ -56,6 +56,18 @@ states that limitation (`coverage_note`) rather than silently omitting it. Every
 capped at 500 rows with a `truncated` flag, the same convention every other list endpoint in
 this codebase already uses.
 
+### Automated breach-notification drafting
+`internal/server/compliance/breach_notification.go`, the incident detail view's "Draft
+breach notification" link. Assembles a plain-text starting point for the regulator-facing
+report a severe incident may require, from data this product already holds: the incident's
+own record, the events behind it (aggregated by detector and label, never the redacted
+evidence itself), and its slice of the audit log as a timeline. Every regulatory fact this
+product cannot actually know — which regulation applies, the notification deadline, how many
+Data Principals were affected, whether anyone was actually notified — is left as an explicit
+`[TO COMPLETE]` field rather than invented, the same restraint the DPDP s.8(5) control
+mapping above already commits to. Auditor-gated, like the rest of this file's governance
+reads, and itself audited (`incident.breach_notification_draft`).
+
 ## Not started
 
 ### Exportable, scheduled evidence reports (PDF)
@@ -86,11 +98,6 @@ differently. Needs its own design — likely irreversible redaction of the free-
 plus an explicit, documented exception for the audit trail, which DPDP and GDPR both allow
 DSAR erasure to carve out for records a controller is separately obligated to keep — not a
 same-day addition to the export path.
-
-### Automated breach-notification drafting
-Pre-filling the regulator-facing report a severe incident requires (DPDP's, for instance).
-No code. The audit trail and risk score already hold everything such a draft would need —
-this is a templating and drafting layer on top of existing data, not new data collection.
 
 ### Independent security audit and a disclosed vulnerability-reporting process
 No `SECURITY.md`, no stated penetration-test cadence, no public disclosure policy. Covered

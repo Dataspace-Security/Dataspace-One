@@ -271,6 +271,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/incidents/{id}/status", s.authenticated(s.handleSetIncidentStatus))
 	s.mux.Handle("GET /api/v1/incidents/{id}/notes", s.authenticated(s.handleListIncidentNotes))
 	s.mux.Handle("POST /api/v1/incidents/{id}/notes", s.authenticated(s.handleAddIncidentNote))
+	s.mux.Handle("GET /api/v1/incidents/{id}/breach-notification", s.authenticated(s.handleDraftBreachNotification))
 
 	// The one endpoint gated on a grant beyond tenancy, and audited on every
 	// read including the refusals.

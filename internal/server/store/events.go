@@ -543,6 +543,37 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 	return out, err
 }
 
+// GetIncident reads one incident by id, the single-row counterpart to
+// ListIncidents -- added for the breach-notification draft
+// (internal/server/compliance), which needs one incident's full detail
+// rather than a page of them.
+func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (Incident, error) {
+	var i Incident
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select i.id, i.status, i.resolution, i.severity, i.risk_score, coalesce(i.channel, ''),
+			       i.device_id, coalesce(i.user_ref, ''), i.policy_id, i.policy_version,
+			       i.first_seen, i.last_seen, i.event_count,
+			       i.assigned_to, coalesce(a.email, ''),
+			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
+			       i.sla_due_at, i.escalated_at
+			from incidents i
+			left join users a on a.id = i.assigned_to
+			left join users rb on rb.id = i.resolved_by
+			where i.id = $1`, incidentID,
+		).Scan(&i.ID, &i.Status, &i.Resolution, &i.Severity, &i.RiskScore,
+			&i.Channel, &i.DeviceID, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
+			&i.FirstSeen, &i.LastSeen, &i.EventCount,
+			&i.AssignedTo, &i.AssignedEmail,
+			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
+			&i.SLADueAt, &i.EscalatedAt)
+	})
+	if err != nil {
+		return Incident{}, err
+	}
+	return i, nil
+}
+
 // ResolveIncident closes an incident with an analyst's verdict.
 //
 // resolved_by, not assigned_to. Overwriting the owner with whoever clicked the
