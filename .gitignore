@@ -29,6 +29,12 @@ coverage.*
 *.pfx
 .env
 .env.*
+# ...except the templates operators copy from, which are exactly what has to
+# be committed for the copy to have anything in it. Found by that copy
+# failing: deploy/airgap/.env.example did not exist, because this pattern
+# had been silently swallowing it since it was first written.
+!.env.example
+!**/.env.example
 
 # Editor / OS
 .DS_Store

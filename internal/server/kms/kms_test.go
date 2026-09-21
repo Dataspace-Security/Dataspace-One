@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,6 +30,12 @@ type fakeVault struct {
 	token  string
 	calls  atomic.Int64
 	status atomic.Int64 // when non-zero, answer with this instead of working
+	// mu guards paths and bodies. The client under test retries on its own,
+	// and TestThePerAttemptTimeoutApplies specifically exercises a client
+	// that gives up on one attempt while this handler is still running it --
+	// so handle can run concurrently with itself, and a plain slice append
+	// is not safe against that.
+	mu     sync.Mutex
 	paths  []string
 	bodies []string
 	// failFirst makes the first N attempts fail with a 503.
@@ -37,6 +44,20 @@ type fakeVault struct {
 	delay atomic.Int64
 	// oversized answers with a body far larger than any real one.
 	oversized atomic.Bool
+}
+
+// seenPaths and seenBodies return a snapshot for a test to inspect once its
+// request(s) have completed.
+func (f *fakeVault) seenPaths() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.paths...)
+}
+
+func (f *fakeVault) seenBodies() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.bodies...)
 }
 
 func newFakeVault(t *testing.T) *fakeVault {
@@ -49,10 +70,13 @@ func newFakeVault(t *testing.T) *fakeVault {
 
 func (f *fakeVault) handle(w http.ResponseWriter, r *http.Request) {
 	f.calls.Add(1)
-	f.paths = append(f.paths, r.URL.Path)
 
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+
+	f.mu.Lock()
+	f.paths = append(f.paths, r.URL.Path)
 	f.bodies = append(f.bodies, string(raw))
+	f.mu.Unlock()
 
 	if d := f.delay.Load(); d > 0 {
 		time.Sleep(time.Duration(d) * time.Millisecond)
@@ -165,7 +189,8 @@ func TestTheVaultVersionMarkerIsStoredVerbatim(t *testing.T) {
 		t.Fatalf("unwrap: %v", err)
 	}
 	// The decrypt request carries back exactly what encrypt returned.
-	last := f.bodies[len(f.bodies)-1]
+	bodies := f.seenBodies()
+	last := bodies[len(bodies)-1]
 	if !strings.Contains(last, string(wrapped)) {
 		t.Fatalf("decrypt sent %s, which does not contain the stored ciphertext", last)
 	}
@@ -180,8 +205,9 @@ func TestItCallsTheRightTransitPaths(t *testing.T) {
 	_, _ = c.Unwrap(ctx, wrapped)
 
 	want := []string{"/v1/bank-transit/encrypt/dlp-master", "/v1/bank-transit/decrypt/dlp-master"}
-	if len(f.paths) != 2 || f.paths[0] != want[0] || f.paths[1] != want[1] {
-		t.Fatalf("paths %v, want %v", f.paths, want)
+	paths := f.seenPaths()
+	if len(paths) != 2 || paths[0] != want[0] || paths[1] != want[1] {
+		t.Fatalf("paths %v, want %v", paths, want)
 	}
 }
 
@@ -197,7 +223,7 @@ func TestTheDataKeyIsSentAsBase64(t *testing.T) {
 		t.Fatalf("wrap: %v", err)
 	}
 	var body map[string]string
-	if err := json.Unmarshal([]byte(f.bodies[0]), &body); err != nil {
+	if err := json.Unmarshal([]byte(f.seenBodies()[0]), &body); err != nil {
 		t.Fatalf("decode request: %v", err)
 	}
 	got, err := base64.StdEncoding.DecodeString(body["plaintext"])
