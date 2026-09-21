@@ -23,36 +23,8 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ready"})
 }
 
-func (s *Server) handleGetTenant(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-
-	t, err := s.db.GetTenant(r.Context(), tenantID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, r, http.StatusOK, map[string]any{
-		"id": t.ID, "slug": t.Slug, "name": t.Name, "edition": t.Edition,
-	})
-}
-
-func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-	users, err := s.db.ListUsers(r.Context(), tenantID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"users": users})
-}
+// handleGetTenant and handleListUsers moved to users.go, alongside the
+// userRow DTO both that file and dsar.go now share.
 
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := tenancy.TenantID(r.Context())

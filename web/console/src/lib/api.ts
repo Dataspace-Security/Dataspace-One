@@ -319,6 +319,16 @@ export interface CreatedToken {
   agent_url?: string;
 }
 
+/** One of this tenant's human console accounts. */
+export interface User {
+  id: string;
+  email: string;
+  display_name?: string;
+  role: string;
+  may_view_evidence: boolean;
+  disabled: boolean;
+}
+
 /** A machine identity for a script or integration -- never a human, never
  *  signed in by session, OIDC, or email code. See
  *  docs/features/10-identity-access-administration.md. */
@@ -736,6 +746,14 @@ export const api = {
       method: "DELETE",
     }),
 
+  /** This tenant's human console accounts -- never service accounts, which
+   *  ListUsers itself excludes. Read-only: there is no create/edit-role
+   *  endpoint behind this yet, so the console offers none either. */
+  users: () =>
+    request<{ users: User[] | null }>("/api/v1/users").then(
+      (r) => r.users ?? [],
+    ),
+
   serviceAccounts: () =>
     request<{ service_accounts: ServiceAccount[] | null }>(
       "/api/v1/service-accounts",
@@ -998,6 +1016,15 @@ export const api = {
     request<{ snapshots: ComplianceSnapshotRow[] | null }>(
       "/api/v1/compliance/history?limit=90",
     ).then((r) => r.snapshots ?? []),
+
+  /**
+   * One historical day's full per-control detail, the same shape the live
+   * page renders -- a stored evaluation, not recomputed, so it can genuinely
+   * answer "how were you doing on the 12th" after evidence has since
+   * changed. 404s when that date has no recorded snapshot.
+   */
+  complianceSnapshot: (date: string) =>
+    request<ComplianceSnapshotDetail>(`/api/v1/compliance/snapshots/${date}`),
 
   /**
    * Records today's status. A no-op when today already has one: the archive is
@@ -1288,6 +1315,13 @@ export interface ComplianceSnapshotRow {
   controls_gaps: number;
   controls_manual: number;
   controls_unknown: number;
+}
+
+export interface ComplianceSnapshotDetail extends ComplianceSnapshotRow {
+  document: {
+    frameworks: ComplianceFramework[];
+    evaluated_at: string;
+  };
 }
 
 /* --- Retention ------------------------------------------------------------ */

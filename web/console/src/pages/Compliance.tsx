@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   api,
   type ComplianceControl,
+  type ComplianceFramework,
   type ComplianceGap,
   type ComplianceSnapshotRow,
   type ComplianceSummary,
@@ -48,7 +49,6 @@ export function Compliance({
   const workingHours = useAsync(() => api.workingHours(), [], {
     onUnauthenticated,
   });
-  const [open, setOpen] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [note, setNote] = useState<string | undefined>();
 
@@ -110,7 +110,10 @@ export function Compliance({
 
       {totals ? <Totals totals={totals} /> : null}
 
-      <History rows={history.data ?? []} />
+      <History
+        rows={history.data ?? []}
+        onUnauthenticated={onUnauthenticated}
+      />
 
       <Retention
         data={retention.data}
@@ -135,56 +138,74 @@ export function Compliance({
       <Remediation gaps={gaps.data ?? []} loading={gaps.loading} />
 
       {frameworks.map((fw) => (
-        <div className="card" key={fw.id} style={{ marginBottom: 20 }}>
-          <h2 className="card-title">{fw.name}</h2>
-          <p className="tile-note" style={{ marginTop: -6 }}>
-            {fw.authority} · {fw.summary.satisfied} of {fw.summary.total}{" "}
-            controls evidenced
-            {fw.summary.manual > 0
-              ? ` · ${fw.summary.manual} not verifiable here`
-              : ""}
-            {fw.summary.gaps > 0 ? ` · ${fw.summary.gaps} gaps` : ""}
-          </p>
-
-          <table>
-            <thead>
-              <tr>
-                <th>Reference</th>
-                <th>Control</th>
-                <th>Status</th>
-                <th>Evidence</th>
-              </tr>
-            </thead>
-            <tbody>
-              {fw.controls.map((c) => {
-                const key = `${fw.id}:${c.ref}`;
-                return (
-                  <tr key={key}>
-                    <td className="path">{c.ref}</td>
-                    <td>
-                      {c.title}
-                      <div className="tile-note" style={{ margin: 0 }}>
-                        {c.requirement}
-                      </div>
-                    </td>
-                    <td>
-                      <StatusBadge status={c.status} />
-                    </td>
-                    <td>
-                      <Evidence
-                        control={c}
-                        expanded={open === key}
-                        onToggle={() => setOpen(open === key ? null : key)}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <FrameworkCard key={fw.id} fw={fw} />
       ))}
     </>
+  );
+}
+
+/**
+ * One framework's controls, evidenced or not.
+ *
+ * Its own local `open` state -- not shared across cards the way an earlier
+ * version of this page had it -- so expanding one control's evidence in one
+ * framework's card never collapses whatever was open in another's, and the
+ * same component works unmodified inside a historical snapshot, where two
+ * copies of the same framework (live and archived) can legitimately be on
+ * screen with different controls expanded in each.
+ */
+function FrameworkCard({ fw }: { fw: ComplianceFramework }) {
+  const [open, setOpen] = useState<string | null>(null);
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">{fw.name}</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        {fw.authority} · {fw.summary.satisfied} of {fw.summary.total} controls
+        evidenced
+        {fw.summary.manual > 0
+          ? ` · ${fw.summary.manual} not verifiable here`
+          : ""}
+        {fw.summary.gaps > 0 ? ` · ${fw.summary.gaps} gaps` : ""}
+      </p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Reference</th>
+            <th>Control</th>
+            <th>Status</th>
+            <th>Evidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fw.controls.map((c) => {
+            const key = `${fw.id}:${c.ref}`;
+            return (
+              <tr key={key}>
+                <td className="path">{c.ref}</td>
+                <td>
+                  {c.title}
+                  <div className="tile-note" style={{ margin: 0 }}>
+                    {c.requirement}
+                  </div>
+                </td>
+                <td>
+                  <StatusBadge status={c.status} />
+                </td>
+                <td>
+                  <Evidence
+                    control={c}
+                    expanded={open === key}
+                    onToggle={() => setOpen(open === key ? null : key)}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -714,7 +735,17 @@ function Remediation({
 
   return (
     <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">What to fix</h2>
+      <div className="flow-chart-head">
+        <h2 className="card-title">What to fix</h2>
+        {gaps.length > 0 ? (
+          <a
+            className="button button-small"
+            href="/api/v1/compliance/gaps/export.csv"
+          >
+            Export CSV
+          </a>
+        ) : null}
+      </div>
       {gaps.length === 0 ? (
         <EmptyState>
           Nothing is failing. Controls marked "not verifiable here" still need
@@ -863,7 +894,15 @@ function toneOf(severity: string): string {
  * somebody puts on a slide; a dated row with a count beside it is a record
  * somebody can be asked to produce.
  */
-function History({ rows }: { rows: ComplianceSnapshotRow[] }) {
+function History({
+  rows,
+  onUnauthenticated,
+}: {
+  rows: ComplianceSnapshotRow[];
+  onUnauthenticated: () => void;
+}) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+
   if (rows.length === 0) {
     return (
       <div className="card" style={{ marginBottom: 20 }}>
@@ -892,24 +931,96 @@ function History({ rows }: { rows: ComplianceSnapshotRow[] }) {
             <th className="num">Gaps</th>
             <th className="num">Not verifiable</th>
             <th>Recorded</th>
+            <th />
           </tr>
         </thead>
         <tbody>
-          {rows.map((s) => (
-            <tr key={s.id}>
-              <td className="path">{s.taken_on.slice(0, 10)}</td>
-              <td className="num">
-                {s.controls_satisfied} / {s.controls_total}
-              </td>
-              <td className="num">{s.controls_gaps}</td>
-              <td className="num">{s.controls_manual}</td>
-              <td className="muted">
-                {s.created_by ? "by hand" : "scheduled"}
-              </td>
-            </tr>
-          ))}
+          {rows.map((s) => {
+            const date = s.taken_on.slice(0, 10);
+            return (
+              <SnapshotRow
+                key={s.id}
+                row={s}
+                date={date}
+                expanded={expanded === date}
+                onToggle={() => setExpanded(expanded === date ? null : date)}
+                onUnauthenticated={onUnauthenticated}
+              />
+            );
+          })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function SnapshotRow({
+  row: s,
+  date,
+  expanded,
+  onToggle,
+  onUnauthenticated,
+}: {
+  row: ComplianceSnapshotRow;
+  date: string;
+  expanded: boolean;
+  onToggle: () => void;
+  onUnauthenticated: () => void;
+}) {
+  return (
+    <>
+      <tr>
+        <td className="path">{date}</td>
+        <td className="num">
+          {s.controls_satisfied} / {s.controls_total}
+        </td>
+        <td className="num">{s.controls_gaps}</td>
+        <td className="num">{s.controls_manual}</td>
+        <td className="muted">{s.created_by ? "by hand" : "scheduled"}</td>
+        <td>
+          <button className="button button-small" onClick={onToggle}>
+            {expanded ? "Hide" : "View"}
+          </button>
+        </td>
+      </tr>
+      {expanded ? (
+        <tr>
+          <td colSpan={6} style={{ background: "var(--wash)" }}>
+            <SnapshotDetail date={date} onUnauthenticated={onUnauthenticated} />
+          </td>
+        </tr>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * What this date's evaluation actually found, loaded only when the row is
+ * opened -- fetching all ninety days' full documents up front for a list
+ * that only ever shows their aggregate counts would be ninety framework
+ * evaluations nobody asked to see yet.
+ */
+function SnapshotDetail({
+  date,
+  onUnauthenticated,
+}: {
+  date: string;
+  onUnauthenticated: () => void;
+}) {
+  const detail = useAsync(() => api.complianceSnapshot(date), [date], {
+    onUnauthenticated,
+  });
+
+  if (detail.loading && !detail.data)
+    return <div className="empty">Loading…</div>;
+  if (detail.error) return <Notice>{detail.error}</Notice>;
+
+  const frameworks = detail.data?.document.frameworks ?? [];
+  return (
+    <div style={{ padding: "10px 0" }}>
+      {frameworks.map((fw) => (
+        <FrameworkCard key={fw.id} fw={fw} />
+      ))}
     </div>
   );
 }

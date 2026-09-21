@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Bot, KeyRound } from "lucide-react";
+import { Bot, KeyRound, Users as UsersIcon } from "lucide-react";
 import {
   api,
   type CreatedServiceAccountToken,
@@ -7,6 +7,7 @@ import {
   type ServiceAccount,
   type ServiceAccountToken,
   type SessionInfo,
+  type User,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -81,11 +82,83 @@ export function Settings({
         <SSOCard data={config.data} onSaved={config.reload} />
       )}
 
+      <UsersCard onUnauthenticated={onUnauthenticated} />
+
       <ServiceAccountsCard
         isAdmin={isAdmin}
         onUnauthenticated={onUnauthenticated}
       />
     </>
+  );
+}
+
+/**
+ * Who has a console account, and what they can do with it. Read-only: there
+ * is no create/edit-role endpoint behind this yet (an account is provisioned
+ * by SSO just-in-time, or by hand against the database), so this page offers
+ * no button this API cannot back. See GET /api/v1/users' own comment for why
+ * it carries no role gate of its own -- role membership is governance-
+ * adjacent context an auditor legitimately needs too.
+ */
+function UsersCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+  const users = useAsync(() => api.users(), [], { onUnauthenticated });
+  const rows = users.data ?? [];
+
+  return (
+    <div className="card" style={{ marginTop: 20 }}>
+      <h2 className="card-title">
+        <UsersIcon size={16} strokeWidth={2} />
+        Users
+      </h2>
+      <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
+        Every human console account on this tenant, and the role each one holds.
+        Never includes service accounts, listed separately below.
+      </p>
+
+      {users.loading && !users.data ? (
+        <Loading />
+      ) : users.error ? (
+        <Notice>{users.error}</Notice>
+      ) : rows.length === 0 ? (
+        <EmptyState>No console accounts yet.</EmptyState>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Evidence access</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((u: User) => (
+              <tr key={u.id}>
+                <td>
+                  {u.display_name ? (
+                    <>
+                      {u.display_name}
+                      <div className="tile-note" style={{ margin: 0 }}>
+                        {u.email}
+                      </div>
+                    </>
+                  ) : (
+                    u.email
+                  )}
+                </td>
+                <td className="muted">{u.role}</td>
+                <td className="muted">
+                  {u.may_view_evidence ? "granted" : "—"}
+                </td>
+                <td className={u.disabled ? undefined : "muted"}>
+                  {u.disabled ? "Disabled" : "Active"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   );
 }
 

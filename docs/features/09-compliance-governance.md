@@ -8,7 +8,7 @@ satisfied by more than a probe can actually support.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
+| Shipped | 7 |
 | Not started | 5 |
 
 ## Shipped
@@ -67,6 +67,26 @@ Data Principals were affected, whether anyone was actually notified — is left 
 `[TO COMPLETE]` field rather than invented, the same restraint the DPDP s.8(5) control
 mapping above already commits to. Auditor-gated, like the rest of this file's governance
 reads, and itself audited (`incident.breach_notification_draft`).
+
+### Point-in-time compliance archive, with a detail view
+`internal/server/compliance/snapshot.go`, `internal/server/store/compliance.go`. A daily,
+append-only evaluation (`compliance_snapshots`) answering the question the live page
+cannot: "how were you doing on the 12th," after the evidence behind that day has since
+rolled off its own retention. Filed automatically once a day, or on demand
+(`POST /api/v1/compliance/snapshots`, admin-only, a no-op if today already has one — the
+archive never overwrites).
+
+Newly wired this round: the Compliance page's "Recorded history" table only ever showed
+each day's aggregate counts, even though `GET /api/v1/compliance/snapshots/{date}` had
+carried the full per-control breakdown since the archive itself was built — a real gap
+found by auditing every registered API route against what the console actually calls,
+not by a feature request. Clicking a row now fetches and renders that date's own document
+inline, reusing the same `FrameworkCard` component the live page renders with (extracted
+from it for exactly this reuse, and given its own local expand state per card rather than
+one shared across the page, so a live card and an archived one can each have a different
+control's evidence open at once). The stored document is a frozen `{frameworks,
+evaluated_at}` snapshot from the day it was taken, not recomputed, so what a reader sees
+for a past date is what was true then, not what the same controls read now.
 
 ## Not started
 

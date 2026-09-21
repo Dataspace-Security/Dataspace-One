@@ -7,7 +7,7 @@ boundary everything else in the product sits behind.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
+| Shipped | 6 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -129,6 +129,22 @@ read it as `data.allowed_domains.join(", ")` with no guard, crashing the entire 
 with an uncaught exception the moment an admin opened it for the first time. Fixed on both
 sides: the handler now always returns `[]`, and the client no longer trusts it not to
 regress.
+
+### Console user list
+`GET /api/v1/users` (`internal/server/api/users.go`), the Settings page's "Users" card.
+Every human console account on the tenant and the role each holds — `ListUsers` itself has
+excluded service accounts since that gap closed, and always ordered by email, but nothing
+rendered the result: the endpoint had been wired on the server with no console page and no
+test since it was written, found the same way the compliance snapshot detail gap below was,
+by auditing every registered route against what the console actually calls. Read-only
+because the API behind it is: there is no create or edit-role endpoint yet, so the page
+offers no button that API cannot back. Fixed a real, separately-shipped-but-broken wire
+format while giving this endpoint its first console caller — `store.User` carries no json
+tags, so returning it directly (as this handler did) shipped bare Go field names
+(`"MayViewEvidence"`) instead of this codebase's snake_case convention; a `userRow` DTO
+now gives it one, shared with the DSAR export's account field, which already needed the
+same shape for the same reason. Mutation-tested by reverting to the raw struct and
+watching the new test's key-presence assertions fail.
 
 ### End-user transparency / self-service (narrow slice)
 `GET /api/v1/me/events` (`internal/server/api/myactivity.go`), the "My activity" page —
