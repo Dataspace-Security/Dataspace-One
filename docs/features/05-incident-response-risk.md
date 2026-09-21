@@ -8,8 +8,8 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 3 |
-| Not started | 4 |
+| Shipped | 4 |
+| Not started | 3 |
 
 ## Shipped
 
@@ -32,6 +32,23 @@ console's own dropdowns use, tested to catch drift in either direction
 operation. Chain verification is exposed both as a Compliance Center probe
 (`audit_chain_intact`) and directly on the Audit page.
 
+### Case management: assignment, SLA timers, escalation
+`internal/server/store/triage.go`, `internal/server/store/events.go`,
+`internal/server/maintenance/escalation.go`. Answers the three questions a security team
+larger than can track incidents by memory needs: who owns this (`AssignIncident`, which also
+moves status to `investigating` so an owned incident stops reading as unclaimed), by when
+(`sla_due_at`, set from the incident's severity the moment it opens — four hours for `high`,
+one day for `medium`, five days for `low` — and restarted rather than carried over when a
+resolved incident reopens, since a recurrence is a new investigation, not a continuation of
+one whose clock already ran out), and what happens if nobody acts (`escalated_at`, set once
+by a five-minute sweep the first time it finds an open incident past its due time). Escalation
+today is a flag, not a notification channel — nothing pages anyone yet, which is what the
+SOAR-style playbooks gap below would add. Resolving an incident does not clear
+`escalated_at`: closing the investigation should not erase the fact that it once breached its
+SLA. The dashboard's "Overdue" tile and the incidents list's per-row indicator both read the
+live comparison against `sla_due_at` rather than waiting on the sweep's own interval, so an
+analyst sees a breach the moment it happens.
+
 ## Not started
 
 ### User/entity behaviour analytics (UEBA)
@@ -42,17 +59,14 @@ deviation (a download spike before resignation, an unusual access hour, a first-
 destination) as a layer on top of the content-based rules that exist today, which alone
 miss insider risk that never trips a keyword.
 
-### Case management
-Assignment, SLA timers, escalation beyond the current triage status field. No code. Needed
-for a security team larger than can track incidents by memory: who owns this, by when, and
-what happens if nobody acts.
-
 ### SOAR-style automated playbooks
 Auto-quarantine, auto-notify a manager, auto-open a ticket, triggered by a risk score
 crossing a threshold — beyond what the verdict itself already does at decision time. No
 code. Needs a rules-on-incidents engine distinct from the policy-on-observations engine
 this product already has, and the ticketing integration in
-[12-integrations.md](12-integrations.md) as one of its actions.
+[12-integrations.md](12-integrations.md) as one of its actions. Escalation's own sweep
+(above) is the trigger this would hang off of first — "an incident just breached its SLA" is
+the most obvious rule in such an engine, and today it only sets a flag.
 
 ### Data-flow / lineage visualisation
 The event store already knows every channel, label, and destination an incident touched;

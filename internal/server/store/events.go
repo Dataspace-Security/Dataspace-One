@@ -209,34 +209,44 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 	if severity == "" {
 		severity = "medium"
 	}
+	slaDueAt := ev.OccurredAt.Add(slaDuration(severity))
 
 	// The prior CTE reads the incident's status as it was before this statement.
 	// RETURNING on an upsert only ever sees post-update values, so asking it
 	// whether the status *was* resolved would always answer no -- the SET clause
 	// has already changed it. Every part of a statement sees the same snapshot,
 	// so the CTE gives the honest before-picture.
+	//
+	// sla_due_at and escalated_at follow status: a brand-new incident gets a
+	// fresh clock, and reopening a resolved one resets both, the same as
+	// resolution being cleared below -- the SLA is a promise about the
+	// *current* open investigation, not the incident row's whole history.
+	// A still-open incident's due time never moves just because another
+	// matching event arrived; only reopening restarts it.
 	err := tx.QueryRow(ctx, `
 		with prior as (
 			select status from incidents where dedupe_key = $3
 		), upserted as (
 			insert into incidents (
 				id, tenant_id, dedupe_key, severity, channel, device_id, user_ref,
-				policy_id, policy_version, first_seen, last_seen, event_count)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, 1)
+				policy_id, policy_version, first_seen, last_seen, event_count, sla_due_at)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, 1, $11)
 			on conflict (tenant_id, dedupe_key) do update
-			set last_seen   = greatest(incidents.last_seen, excluded.last_seen),
-			    first_seen  = least(incidents.first_seen, excluded.first_seen),
-			    event_count = incidents.event_count + 1,
-			    status      = case when incidents.status = 'resolved' then 'new' else incidents.status end,
-			    resolution  = case when incidents.status = 'resolved' then null else incidents.resolution end,
-			    updated_at  = now()
+			set last_seen    = greatest(incidents.last_seen, excluded.last_seen),
+			    first_seen   = least(incidents.first_seen, excluded.first_seen),
+			    event_count  = incidents.event_count + 1,
+			    status       = case when incidents.status = 'resolved' then 'new' else incidents.status end,
+			    resolution   = case when incidents.status = 'resolved' then null else incidents.resolution end,
+			    sla_due_at   = case when incidents.status = 'resolved' then excluded.sla_due_at else incidents.sla_due_at end,
+			    escalated_at = case when incidents.status = 'resolved' then null else incidents.escalated_at end,
+			    updated_at   = now()
 			returning id, event_count
 		)
 		select upserted.id, upserted.event_count,
 		       coalesce((select status from prior) = 'resolved', false)
 		from upserted`,
 		NewID(), tenantID, ev.DedupeKey, severity, ev.Channel, ev.DeviceID,
-		nullable(ev.ActorUser), ev.PolicyID, ev.PolicyVersion, ev.OccurredAt,
+		nullable(ev.ActorUser), ev.PolicyID, ev.PolicyVersion, ev.OccurredAt, slaDueAt,
 	).Scan(&id, &count, &reopened)
 	if err != nil {
 		return uuid.Nil, 0, false, fmt.Errorf("correlate incident: %w", err)
@@ -462,6 +472,33 @@ type Incident struct {
 	ResolvedBy    *uuid.UUID `json:"resolved_by,omitempty"`
 	ResolvedEmail string     `json:"resolved_email,omitempty"`
 	ResolvedAt    *time.Time `json:"resolved_at,omitempty"`
+
+	// SLADueAt is set when the incident is created or reopened, from the
+	// severity it had at that moment -- see slaDuration. EscalatedAt is set
+	// once, by the sweep in internal/server/maintenance, the first time it
+	// observes the incident still open past SLADueAt; ResolveIncident does
+	// not clear it, so a resolved incident keeps the record of having
+	// breached its SLA rather than erasing the fact on close.
+	SLADueAt    *time.Time `json:"sla_due_at,omitempty"`
+	EscalatedAt *time.Time `json:"escalated_at,omitempty"`
+}
+
+// slaDuration is how long an incident of this severity has before it counts
+// as overdue, measured from the event that opened or reopened it. Values
+// chosen to match a security team's own triage expectations: a "high"
+// incident (block/quarantine verdicts, or a warn against RESTRICTED data --
+// see ingest.severityFor) is worth a same-shift response, while "low" can
+// wait for the next business day without anything actionable having been
+// missed.
+func slaDuration(severity string) time.Duration {
+	switch severity {
+	case "high":
+		return 4 * time.Hour
+	case "low":
+		return 5 * 24 * time.Hour
+	default:
+		return 24 * time.Hour
+	}
 }
 
 func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status string, limit int) ([]Incident, error) {
@@ -476,7 +513,8 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			       i.device_id, coalesce(i.user_ref, ''), i.policy_id, i.policy_version,
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
-			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at
+			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
+			       i.sla_due_at, i.escalated_at
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
@@ -494,7 +532,8 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 				&i.Channel, &i.DeviceID, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
 				&i.FirstSeen, &i.LastSeen, &i.EventCount,
 				&i.AssignedTo, &i.AssignedEmail,
-				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt); err != nil {
+				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
+				&i.SLADueAt, &i.EscalatedAt); err != nil {
 				return err
 			}
 			out = append(out, i)
@@ -524,6 +563,36 @@ func (db *DB) ResolveIncident(ctx context.Context, tenantID, incidentID uuid.UUI
 		}
 		return nil
 	})
+}
+
+// EscalateOverdueIncidents marks every still-open incident whose SLA has
+// passed as escalated, and returns how many it touched.
+//
+// System-scoped, not tenant-scoped: this runs from the maintenance sweep in
+// internal/server/maintenance, the same as QuarantineStaleDevices, on a
+// schedule with no tenant context of its own -- see that function's own
+// reasoning. `escalated_at is null` makes the sweep idempotent: an incident
+// already marked stays untouched on every later pass, so escalation happens
+// exactly once regardless of how often the sweep runs, and an analyst who
+// clears it back to `new` and lets it breach again gets a fresh escalation,
+// since correlateIncident's own upsert clears escalated_at on reopen.
+func (db *DB) EscalateOverdueIncidents(ctx context.Context, now time.Time) (int64, error) {
+	var n int64
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update incidents
+			set escalated_at = $1
+			where escalated_at is null
+			  and sla_due_at is not null
+			  and sla_due_at < $1
+			  and status <> 'resolved'`, now)
+		if err != nil {
+			return err
+		}
+		n = tag.RowsAffected()
+		return nil
+	})
+	return n, err
 }
 
 // OldestEventAge returns how far back this tenant's event history goes.

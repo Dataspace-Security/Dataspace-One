@@ -18,6 +18,11 @@ type Summary struct {
 	IncidentsOpen          int `json:"incidents_open"`
 	IncidentsInvestigating int `json:"incidents_investigating"`
 	IncidentsResolvedWeek  int `json:"incidents_resolved_week"`
+	// IncidentsOverdue counts open incidents past their SLA, whether or not
+	// the escalation sweep (internal/server/maintenance) has already marked
+	// them escalated -- the dashboard should not wait on the sweep's own
+	// interval to tell an analyst what is already true.
+	IncidentsOverdue int `json:"incidents_overdue"`
 
 	// RiskBands counts open incidents by band, which is what the dashboard's
 	// distribution bar shows. Ordered low to critical.
@@ -55,13 +60,14 @@ func (db *DB) GetSummary(ctx context.Context, tenantID uuid.UUID, now time.Time)
 			  (select count(*) from incidents where status = 'new'),
 			  (select count(*) from incidents where status = 'investigating'),
 			  (select count(*) from incidents where status = 'resolved' and updated_at > $2),
+			  (select count(*) from incidents where status <> 'resolved' and sla_due_at < $3),
 			  (select count(*) from events where occurred_at > $1),
 			  (select count(*) from events where occurred_at > $1 and verdict in ('block','quarantine')),
 			  (select count(*) from policies where enabled),
 			  (select coalesce(max(version), 0) from policy_bundles)`,
-			dayAgo, weekAgo,
+			dayAgo, weekAgo, now,
 		).Scan(&s.Devices, &s.DevicesQuarantined, &s.DevicesSeenToday,
-			&s.IncidentsOpen, &s.IncidentsInvestigating, &s.IncidentsResolvedWeek,
+			&s.IncidentsOpen, &s.IncidentsInvestigating, &s.IncidentsResolvedWeek, &s.IncidentsOverdue,
 			&s.EventsDay, &s.EventsBlockDay, &s.PoliciesEnabled, &s.BundleVersion)
 		if err != nil {
 			return err

@@ -64,6 +64,12 @@ export function Dashboard({
           note={`of ${s.events_day} ${pluralize(s.events_day, "event")}`}
         />
         <StatTile
+          label="Overdue"
+          value={s.incidents_overdue}
+          note={s.incidents_overdue > 0 ? "past SLA, still open" : "none"}
+          attention={s.incidents_overdue > 0}
+        />
+        <StatTile
           label="Devices reporting"
           value={`${s.devices_seen_today}/${s.devices}`}
           note={

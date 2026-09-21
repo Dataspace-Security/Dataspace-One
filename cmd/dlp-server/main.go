@@ -278,16 +278,18 @@ func run(cfg config, log *slog.Logger) error {
 		return err
 	}
 
-	// Background workers. All three are safe to run on every replica: the bundle
-	// poller only fans out to its own waiters, the quarantine sweep is a single
-	// idempotent UPDATE, and the fleet gauges only read. Every replica
-	// publishing the same deployment-wide numbers is correct rather than
-	// duplicated -- each scrape target reports what it sees, and they agree.
+	// Background workers. All four are safe to run on every replica: the bundle
+	// poller only fans out to its own waiters, the quarantine and escalation
+	// sweeps are each a single idempotent UPDATE, and the fleet gauges only
+	// read. Every replica publishing the same deployment-wide numbers is
+	// correct rather than duplicated -- each scrape target reports what it
+	// sees, and they agree.
 	if bundleSvc != nil {
 		go bundleSvc.Run(ctx, log)
 	}
 	go commandsSvc.Run(ctx, log)
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg)
+	go maintenance.RunEscalationSweep(ctx, db, log, reg)
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
 
 	// The promoter walks rollouts through the rings. Also safe on every

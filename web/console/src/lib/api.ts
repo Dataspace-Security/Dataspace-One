@@ -101,6 +101,7 @@ export interface Summary {
   incidents_open: number;
   incidents_investigating: number;
   incidents_resolved_week: number;
+  incidents_overdue: number;
   risk_bands: Record<RiskBand, number>;
   events_day: number;
   events_block_day: number;
@@ -130,6 +131,13 @@ export interface Incident {
   resolved_by?: string;
   resolved_email?: string;
   resolved_at?: string;
+
+  // When this incident's SLA passes and when the escalation sweep noticed --
+  // see internal/server/maintenance/escalation.go. Absent means no SLA was
+  // ever set (an incident from before this shipped) or the incident has not
+  // yet breached.
+  sla_due_at?: string;
+  escalated_at?: string;
 }
 
 export interface IncidentNote {

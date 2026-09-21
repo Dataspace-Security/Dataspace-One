@@ -24,6 +24,19 @@ const RESOLUTIONS = [
   { value: "accepted_risk", label: "Accepted risk" },
 ] as const;
 
+// Computed client-side from sla_due_at rather than trusting escalated_at
+// alone: the escalation sweep runs on its own interval (see
+// internal/server/maintenance/escalation.go), so an incident can be
+// genuinely overdue for a few minutes before the sweep has caught it, and
+// the row should say so without waiting.
+function isOverdue(incident: Incident): boolean {
+  return (
+    incident.status !== "resolved" &&
+    !!incident.sla_due_at &&
+    new Date(incident.sla_due_at).getTime() < Date.now()
+  );
+}
+
 export function Incidents({
   session,
   onUnauthenticated,
@@ -156,6 +169,14 @@ function IncidentRow({
           {incident.resolution ? (
             <div className="tile-note">
               {incident.resolution.replace("_", " ")}
+            </div>
+          ) : null}
+          {isOverdue(incident) ? (
+            <div
+              className="tile-note attention"
+              title={`SLA was due ${absoluteTime(incident.sla_due_at)}`}
+            >
+              overdue
             </div>
           ) : null}
         </td>

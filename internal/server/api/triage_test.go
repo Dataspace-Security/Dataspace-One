@@ -399,3 +399,116 @@ func incidentByID(t *testing.T, f *fixture, tenant store.Tenant, id uuid.UUID) s
 	t.Fatalf("incident %s not found", id)
 	return store.Incident{}
 }
+
+// --- SLA and escalation -----------------------------------------------------
+
+// seedOverdueIncident ingests a high-severity event that occurred ten hours
+// ago, whose four-hour SLA has therefore already passed. Goes through
+// IngestEvent -- the RLS-subject app connection every real request uses --
+// rather than AdminConn, which this file's own incidentByID-adjacent helpers
+// never use to write fixtures: state written with RLS bypassed would not
+// exercise the write path being tested.
+func seedOverdueIncident(t *testing.T, f *fixture, tenant store.Tenant) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+
+	devices, err := f.env.DB.ListDevices(ctx, tenant.ID)
+	if err != nil || len(devices) == 0 {
+		t.Fatalf("list devices: %v (%d found)", err, len(devices))
+	}
+
+	result, err := f.env.DB.IngestEvent(ctx, tenant.ID, store.IncomingEvent{
+		EventID: uuid.NewString(), DeviceID: devices[0].ID,
+		OccurredAt: time.Now().Add(-10 * time.Hour),
+		Channel:    "usb", Operation: "file_copy",
+		Verdict: "block", Enforced: true,
+		DedupeKey:      "overdue-" + uuid.NewString(),
+		Severity:       "high",
+		CreateIncident: true,
+	}, func(int) (int, json.RawMessage) { return 80, nil })
+	if err != nil {
+		t.Fatalf("ingest event: %v", err)
+	}
+	if result.IncidentID == nil {
+		t.Fatal("ingest produced no incident")
+	}
+	return *result.IncidentID
+}
+
+// TestIncidentListCarriesSLAFields proves the wire format, not just the store
+// struct: handleListIncidents marshals store.Incident directly with no
+// separate DTO, so this is the test that would catch a json tag typo or a
+// forgotten field the store-level tests cannot see.
+func TestIncidentListCarriesSLAFields(t *testing.T) {
+	f := newFixture(t)
+	incidentID, _ := seedIncident(t, f, f.tenantA, nil)
+
+	rec := f.do(t, http.MethodGet, "/api/v1/incidents", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	var body struct {
+		Incidents []struct {
+			ID          string  `json:"id"`
+			SLADueAt    *string `json:"sla_due_at"`
+			EscalatedAt *string `json:"escalated_at"`
+		} `json:"incidents"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	var found bool
+	for _, inc := range body.Incidents {
+		if inc.ID != incidentID.String() {
+			continue
+		}
+		found = true
+		if inc.SLADueAt == nil {
+			t.Error("sla_due_at is absent from the incident list response")
+		}
+		if inc.EscalatedAt != nil {
+			t.Error("escalated_at is set on a freshly created incident")
+		}
+	}
+	if !found {
+		t.Fatalf("seeded incident %s not in the response", incidentID)
+	}
+}
+
+// TestSummaryCountsOverdueIncidents: the dashboard tile reads incidents_overdue
+// straight off GetSummary, so this is the end-to-end proof that a genuinely
+// overdue incident moves it and a fresh one does not.
+func TestSummaryCountsOverdueIncidents(t *testing.T) {
+	f := newFixture(t)
+
+	seedIncident(t, f, f.tenantA, nil) // fresh, well inside its SLA
+
+	rec := f.do(t, http.MethodGet, "/api/v1/summary", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	var before struct {
+		IncidentsOverdue int `json:"incidents_overdue"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &before); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if before.IncidentsOverdue != 0 {
+		t.Fatalf("incidents_overdue = %d before any incident could be overdue", before.IncidentsOverdue)
+	}
+
+	seedOverdueIncident(t, f, f.tenantA)
+
+	rec = f.do(t, http.MethodGet, "/api/v1/summary", "token-a")
+	var after struct {
+		IncidentsOverdue int `json:"incidents_overdue"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &after); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if after.IncidentsOverdue != 1 {
+		t.Errorf("incidents_overdue = %d, want 1", after.IncidentsOverdue)
+	}
+}
