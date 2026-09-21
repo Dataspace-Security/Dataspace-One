@@ -28,6 +28,11 @@ type Principal struct {
 	// cookie, and is zero for a bearer credential. Sign-out needs it to revoke
 	// the right session rather than every session the user has.
 	SessionID uuid.UUID
+	// ServiceAccountTokenID is set when the caller authenticated with a
+	// service-account API token, and is zero otherwise. Revoking one token
+	// among several a service account holds needs it, the same reason
+	// SessionID exists.
+	ServiceAccountTokenID uuid.UUID
 }
 
 // Valid reports whether the principal can be used to scope a query. A principal

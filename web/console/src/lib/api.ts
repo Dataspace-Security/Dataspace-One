@@ -311,6 +311,34 @@ export interface CreatedToken {
   agent_url?: string;
 }
 
+/** A machine identity for a script or integration -- never a human, never
+ *  signed in by session, OIDC, or email code. See
+ *  docs/features/10-identity-access-administration.md. */
+export interface ServiceAccount {
+  id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  disabled: boolean;
+}
+
+export interface ServiceAccountToken {
+  id: string;
+  label: string;
+  expires_at: string;
+  revoked_at?: string;
+  last_used_at?: string;
+  usable: boolean;
+}
+
+export interface CreatedServiceAccountToken {
+  id: string;
+  /** Returned here and never again -- the same rule CreatedToken follows. */
+  token: string;
+  label: string;
+  expires_at: string;
+}
+
 export interface BundleSummary {
   id: string;
   version: number;
@@ -674,6 +702,46 @@ export const api = {
     request<{ revoked: boolean }>(`/api/v1/enrollment-tokens/${id}`, {
       method: "DELETE",
     }),
+
+  serviceAccounts: () =>
+    request<{ service_accounts: ServiceAccount[] | null }>(
+      "/api/v1/service-accounts",
+    ).then((r) => r.service_accounts ?? []),
+
+  createServiceAccount: (body: {
+    email: string;
+    display_name?: string;
+    role: string;
+  }) =>
+    request<ServiceAccount>("/api/v1/service-accounts", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  disableServiceAccount: (id: string) =>
+    request<{ disabled: boolean }>(`/api/v1/service-accounts/${id}/disable`, {
+      method: "POST",
+    }),
+
+  serviceAccountTokens: (id: string) =>
+    request<{ tokens: ServiceAccountToken[] | null }>(
+      `/api/v1/service-accounts/${id}/tokens`,
+    ).then((r) => r.tokens ?? []),
+
+  createServiceAccountToken: (
+    id: string,
+    body: { label: string; expires_in_days: number },
+  ) =>
+    request<CreatedServiceAccountToken>(
+      `/api/v1/service-accounts/${id}/tokens`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  revokeServiceAccountToken: (id: string, tokenId: string) =>
+    request<{ revoked: boolean }>(
+      `/api/v1/service-accounts/${id}/tokens/${tokenId}`,
+      { method: "DELETE" },
+    ),
 
   bundles: () =>
     request<{ bundles: BundleSummary[] | null }>("/api/v1/bundles").then(

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 )
@@ -87,6 +88,31 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 		token, ok := bearerToken(r)
 		if !ok {
 			writeError(w, r, http.StatusUnauthorized, "not signed in")
+			return
+		}
+
+		// A service-account token is checked against the database directly,
+		// the same way a session cookie is above and for the same reason:
+		// it is a database-backed, individually revocable credential, not
+		// something the pluggable TokenVerifier (dev shim today, an OIDC
+		// bearer flow tomorrow) has any business deciding the validity of.
+		// The prefix check is free and happens before any database round
+		// trip, so a token clearly not ours does not cost a query.
+		if strings.HasPrefix(token, pki.ServiceAccountTokenPrefix) {
+			sa, err := s.db.LookupServiceAccountToken(r.Context(), pki.HashToken(token), time.Now())
+			if err != nil {
+				s.log.Debug("service account authentication failed",
+					"err", err, "request_id", RequestIDFrom(r.Context()))
+				writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+				return
+			}
+			go s.db.TouchServiceAccountToken(context.WithoutCancel(r.Context()), sa.TenantID, sa.TokenID, time.Now())
+
+			next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), tenancy.Principal{
+				UserID: sa.UserID, TenantID: sa.TenantID, Email: sa.Email,
+				Role: sa.Role, MayViewEvidence: sa.MayViewEvidence,
+				ServiceAccountTokenID: sa.TokenID,
+			})))
 			return
 		}
 

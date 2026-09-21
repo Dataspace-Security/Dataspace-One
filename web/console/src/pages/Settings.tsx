@@ -1,8 +1,22 @@
-import { useEffect, useState } from "react";
-import { KeyRound } from "lucide-react";
-import { api, type OIDCConfig, type SessionInfo } from "../lib/api";
+import { useEffect, useState, type FormEvent } from "react";
+import { Bot, KeyRound } from "lucide-react";
+import {
+  api,
+  type CreatedServiceAccountToken,
+  type OIDCConfig,
+  type ServiceAccount,
+  type ServiceAccountToken,
+  type SessionInfo,
+} from "../lib/api";
+import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { Loading, Notice, PageHead, ProviderIcon } from "../components/ui";
+import {
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+  ProviderIcon,
+} from "../components/ui";
 
 /**
  * Presets for the identity providers a tenant is most likely to already run:
@@ -66,6 +80,11 @@ export function Settings({
       ) : (
         <SSOCard data={config.data} onSaved={config.reload} />
       )}
+
+      <ServiceAccountsCard
+        isAdmin={isAdmin}
+        onUnauthenticated={onUnauthenticated}
+      />
     </>
   );
 }
@@ -101,7 +120,7 @@ function SSOCard({
     if (!data) return;
     setIssuer(data.issuer);
     setClientID(data.client_id);
-    setDomains(data.allowed_domains.join(", "));
+    setDomains((data.allowed_domains ?? []).join(", "));
     setProvision(data.provision_users);
     setRole(data.default_role || "analyst");
     if (data.provider && data.provider !== "generic") setPreset(data.provider);
@@ -307,6 +326,406 @@ function SSOCard({
       >
         {saving ? "Saving…" : "Save"}
       </button>
+    </div>
+  );
+}
+
+/**
+ * Service accounts: a scoped, rotatable identity for a script or integration
+ * to authenticate as -- what closed the gap that
+ * cmd/dlp-server/main.go's buildVerifier left, where a production deployment
+ * with no dev token configured had nothing a bearer credential could ever
+ * verify against.
+ *
+ * One account can hold more than one token at once, so each row expands into
+ * its own token list rather than the account and its credential being the
+ * same thing the way an enrollment token is.
+ */
+function ServiceAccountsCard({
+  isAdmin,
+  onUnauthenticated,
+}: {
+  isAdmin: boolean;
+  onUnauthenticated: () => void;
+}) {
+  const accounts = useAsync(() => api.serviceAccounts(), [], {
+    onUnauthenticated,
+  });
+  const [error, setError] = useState<string | undefined>();
+  const [creating, setCreating] = useState(false);
+  const [expanded, setExpanded] = useState<string | undefined>();
+
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (creating) return;
+    const element = event.currentTarget;
+    const form = new FormData(element);
+
+    setCreating(true);
+    setError(undefined);
+    try {
+      const sa = await api.createServiceAccount({
+        email: String(form.get("email") ?? ""),
+        display_name: String(form.get("display_name") ?? ""),
+        role: String(form.get("role") ?? "analyst"),
+      });
+      element.reset();
+      accounts.reload();
+      setExpanded(sa.id);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not create service account",
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const disable = async (id: string) => {
+    setError(undefined);
+    try {
+      await api.disableServiceAccount(id);
+      accounts.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not disable service account",
+      );
+    }
+  };
+
+  const rows = accounts.data ?? [];
+
+  return (
+    <div className="card" style={{ marginTop: 20 }}>
+      <h2 className="card-title">
+        <Bot size={16} strokeWidth={2} />
+        Service accounts
+      </h2>
+      <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
+        A scoped, rotatable identity for a script or integration to authenticate
+        as — not a human, and not the development token. An account can hold
+        more than one token: mint the replacement before revoking the one it
+        replaces, so rotation never leaves a gap.
+      </p>
+
+      {error ? <Notice tone="warning">{error}</Notice> : null}
+
+      {isAdmin ? (
+        <form onSubmit={create} style={{ marginBottom: 16 }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "2fr 2fr 1fr auto",
+              gap: 12,
+              alignItems: "end",
+            }}
+          >
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="sa-email">Identifier</label>
+              <input
+                id="sa-email"
+                name="email"
+                className="input"
+                placeholder="ci-integration@service.internal"
+                required
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="sa-name">Display name</label>
+              <input
+                id="sa-name"
+                name="display_name"
+                className="input"
+                placeholder="CI pipeline"
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="sa-role">Role</label>
+              <select
+                id="sa-role"
+                name="role"
+                className="select"
+                defaultValue="analyst"
+              >
+                <option value="analyst">Analyst</option>
+                <option value="auditor">Auditor</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            <button
+              className="button button-primary"
+              type="submit"
+              disabled={creating}
+            >
+              {creating ? "Creating…" : "Create"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {accounts.loading && !accounts.data ? (
+        <Loading />
+      ) : accounts.error ? (
+        <Notice>{accounts.error}</Notice>
+      ) : rows.length === 0 ? (
+        <EmptyState>No service accounts.</EmptyState>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Identifier</th>
+                <th>Role</th>
+                <th>Status</th>
+                {isAdmin ? <th /> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((sa) => (
+                <ServiceAccountRow
+                  key={sa.id}
+                  account={sa}
+                  isAdmin={isAdmin}
+                  expanded={expanded === sa.id}
+                  onToggle={() =>
+                    setExpanded(expanded === sa.id ? undefined : sa.id)
+                  }
+                  onDisable={() => disable(sa.id)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ServiceAccountRow({
+  account,
+  isAdmin,
+  expanded,
+  onToggle,
+  onDisable,
+}: {
+  account: ServiceAccount;
+  isAdmin: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onDisable: () => void;
+}) {
+  return (
+    <>
+      <tr>
+        <td>
+          <button
+            type="button"
+            className="button button-small"
+            onClick={onToggle}
+            style={{ marginRight: 8 }}
+          >
+            {expanded ? "Hide tokens" : "Tokens"}
+          </button>
+          {account.email}
+          {account.display_name ? (
+            <span className="muted"> · {account.display_name}</span>
+          ) : null}
+        </td>
+        <td className="muted">{account.role}</td>
+        <td>
+          {account.disabled ? (
+            <span className="muted">disabled</span>
+          ) : (
+            "active"
+          )}
+        </td>
+        {isAdmin ? (
+          <td>
+            {account.disabled ? null : (
+              <button className="button button-small" onClick={onDisable}>
+                Disable
+              </button>
+            )}
+          </td>
+        ) : null}
+      </tr>
+      {expanded ? (
+        <tr>
+          <td colSpan={isAdmin ? 4 : 3}>
+            <TokenManager accountID={account.id} isAdmin={isAdmin} />
+          </td>
+        </tr>
+      ) : null}
+    </>
+  );
+}
+
+function TokenManager({
+  accountID,
+  isAdmin,
+}: {
+  accountID: string;
+  isAdmin: boolean;
+}) {
+  const tokens = useAsync(
+    () => api.serviceAccountTokens(accountID),
+    [accountID],
+  );
+  const [created, setCreated] = useState<
+    CreatedServiceAccountToken | undefined
+  >();
+  const [error, setError] = useState<string | undefined>();
+  const [minting, setMinting] = useState(false);
+
+  const mint = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (minting) return;
+    const element = event.currentTarget;
+    const form = new FormData(element);
+
+    setMinting(true);
+    setError(undefined);
+    try {
+      const token = await api.createServiceAccountToken(accountID, {
+        label: String(form.get("label") ?? ""),
+        expires_in_days: Number(form.get("expires_in_days") ?? 90),
+      });
+      setCreated(token);
+      element.reset();
+      tokens.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not mint token");
+    } finally {
+      setMinting(false);
+    }
+  };
+
+  const revoke = async (tokenID: string) => {
+    setError(undefined);
+    try {
+      await api.revokeServiceAccountToken(accountID, tokenID);
+      tokens.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not revoke token");
+    }
+  };
+
+  const rows = tokens.data ?? [];
+
+  return (
+    <div style={{ padding: "8px 0" }}>
+      {error ? <Notice tone="warning">{error}</Notice> : null}
+
+      {created ? (
+        <Notice tone="success">
+          <strong>Copy this now — it will not be shown again.</strong>
+          <div className="secret">{created.token}</div>
+        </Notice>
+      ) : null}
+
+      {isAdmin ? (
+        <form
+          onSubmit={mint}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "2fr 1fr auto",
+            gap: 12,
+            alignItems: "end",
+            marginBottom: 12,
+          }}
+        >
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor={`token-label-${accountID}`}>Label</label>
+            <input
+              id={`token-label-${accountID}`}
+              name="label"
+              className="input"
+              placeholder="prod ci runner"
+            />
+          </div>
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor={`token-expires-${accountID}`}>
+              Expires in (days)
+            </label>
+            <input
+              id={`token-expires-${accountID}`}
+              name="expires_in_days"
+              className="input"
+              type="number"
+              min={1}
+              max={400}
+              defaultValue={90}
+            />
+          </div>
+          <button
+            className="button button-small"
+            type="submit"
+            disabled={minting}
+          >
+            {minting ? "Minting…" : "New token"}
+          </button>
+        </form>
+      ) : null}
+
+      {tokens.loading && !tokens.data ? (
+        <Loading />
+      ) : tokens.error ? (
+        <Notice>{tokens.error}</Notice>
+      ) : rows.length === 0 ? (
+        <EmptyState>No tokens.</EmptyState>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Label</th>
+              <th>Status</th>
+              <th>Last used</th>
+              <th>Expires</th>
+              {isAdmin ? <th /> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((token: ServiceAccountToken) => (
+              <tr key={token.id}>
+                <td>
+                  {token.label || <span className="muted">unlabelled</span>}
+                </td>
+                <td>
+                  {token.revoked_at ? (
+                    <span className="muted">revoked</span>
+                  ) : token.usable ? (
+                    "usable"
+                  ) : (
+                    <span className="muted">expired</span>
+                  )}
+                </td>
+                <td className="muted" title={absoluteTime(token.last_used_at)}>
+                  {token.last_used_at
+                    ? relativeTime(token.last_used_at)
+                    : "never"}
+                </td>
+                <td className="muted" title={absoluteTime(token.expires_at)}>
+                  {relativeTime(token.expires_at)}
+                </td>
+                {isAdmin ? (
+                  <td>
+                    {token.revoked_at ? null : (
+                      <button
+                        className="button button-small"
+                        onClick={() => revoke(token.id)}
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

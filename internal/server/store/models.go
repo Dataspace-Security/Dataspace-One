@@ -23,6 +23,10 @@ type User struct {
 	Role            string // owner | admin | analyst | auditor
 	MayViewEvidence bool
 	Disabled        bool
+	// IsServiceAccount marks a machine identity minted for a script or
+	// integration -- see service_accounts.go. Never set by CreateUser; only
+	// CreateServiceAccount produces one.
+	IsServiceAccount bool
 }
 
 type DeviceGroup struct {

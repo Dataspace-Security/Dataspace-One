@@ -96,14 +96,23 @@ func (db *DB) FindUser(ctx context.Context, tenantSlug, email string) (User, err
 	return u, nil
 }
 
+// ListUsers lists a tenant's human console users.
+//
+// Excludes service accounts (see service_accounts.go's ListServiceAccounts):
+// the compliance probes that call this to bound the admin population and
+// measure evidence-access grants (internal/server/compliance/probes.go) are
+// asking about standing human access, and a service account answering either
+// would skew both silently.
 func (db *DB) ListUsers(ctx context.Context, tenantID uuid.UUID) ([]User, error) {
 	var out []User
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		// No tenant predicate. That is deliberate: RLS supplies it, and a test
-		// in isolation_test.go proves that omitting it is safe.
+		// No tenant predicate beyond is_service_account. That is deliberate:
+		// RLS supplies the tenant scoping, and a test in isolation_test.go
+		// proves that omitting it is safe.
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, email, coalesce(display_name, ''), role, may_view_evidence, disabled
 			from users
+			where not is_service_account
 			order by email`)
 		if err != nil {
 			return err

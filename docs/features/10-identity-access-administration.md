@@ -7,9 +7,9 @@ boundary everything else in the product sits behind.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 3 |
+| Shipped | 4 |
 | Partial | 1 |
-| Not started | 3 |
+| Not started | 2 |
 
 ## Shipped
 
@@ -75,6 +75,61 @@ offers it as its own tab next to single sign-on. `mailer.SMTPSender` refuses to 
 connection that does not upgrade with STARTTLS -- a one-time sign-in code is a credential,
 and this package has no clear-text fallback.
 
+### Service accounts / API tokens
+The gap this closed had a concrete symptom, not a theoretical one:
+`cmd/dlp-server/main.go`'s `buildVerifier` returns `auth.Disabled{}` — reject everything —
+unless `-dev-principal` is set, so a production deployment with no identity provider yet
+configured had *no* credential a script or integration could ever authenticate with. The
+console's own `authenticate` middleware comment has named "a bearer token, used by scripts
+and integrations" as a first-class credential type since it was written; nothing backed it.
+
+A service account (`internal/server/store/service_accounts.go`) is a row in `users` with
+`is_service_account = true`, not a parallel identity table — every place that already
+resolves "who did this" from a user id (the audit log, RLS, incident assignment) keeps
+working with no separate wiring, and it takes the same four-value role vocabulary a human
+account does. `ListUsers` excludes it: the compliance probes that call `ListUsers`
+(`internal/server/compliance/probes.go`) bound the *human* admin population and measure
+evidence-access grants, and a service account minted with a broad role would skew both
+silently.
+
+One account can hold more than one token (`service_account_tokens`, tenant-scoped, RLS-forced,
+hashed like every other bearer credential this codebase mints), so rotation is minting the
+replacement before revoking the one it replaces — neither call touches the other's tokens.
+Disabling the account instead is the kill switch: every token it has ever been issued stops
+working in one call, for when nobody is sure how many are still out in the wild. Every token
+carries a mandatory expiry (400 days max — `maxServiceAccountTokenLifetime`, long enough that
+an annual rotation does not leave a one-day gap), and `last_used_at`, so an operator can tell
+which integration is still using a credential before turning it off.
+
+Checked directly against the database in `authenticate`
+(`internal/server/api/middleware.go`), the same way a session cookie is, rather than through
+the pluggable `TokenVerifier` the dev shim and a future OIDC-bearer flow use — both are
+database-backed, individually revocable credentials, and `TokenVerifier` is for the schemes
+that are not. `dsdlp_sat_` prefixed (scanner-detectable, distinct from `dsdlp_ent_`
+enrollment tokens) and checked by prefix before any database round trip, so a token that is
+clearly not one of ours costs nothing.
+
+Admin-only, audited mint/list/disable/revoke endpoints
+(`internal/server/api/service_accounts.go`) and a console section
+(`web/console/src/pages/Settings.tsx`, "Service accounts") that mints one, shows the
+plaintext exactly once, and manages tokens per account. Tested at the store layer (lookup,
+expiry, revocation, disablement, a `-race` concurrency test proving concurrent revokes of one
+token agree on exactly one winner — mutation-tested by dropping the `revoked_at is null`
+guard and watching every racer report success), the API layer (the full round trip: mint,
+authenticate as the minted token against an unrelated endpoint, role enforcement, revocation
+and disablement actually denying, tenant isolation, no endpoint ever re-returning a
+plaintext), and verified live against a real running server and Postgres instance — minted a
+token through the console UI, authenticated with it over HTTP, watched `last_used_at` move,
+revoked it, watched the same token get refused.
+
+Found and fixed along the way, by that live verification rather than by any existing test:
+`GET /api/v1/auth/oidc/config` returned `allowed_domains: null` for a tenant that had never
+configured SSO — the default state for every fresh tenant — and the console's own `SSOCard`
+read it as `data.allowed_domains.join(", ")` with no guard, crashing the entire settings page
+with an uncaught exception the moment an admin opened it for the first time. Fixed on both
+sides: the handler now always returns `[]`, and the client no longer trusts it not to
+regress.
+
 ## Partial
 
 ### Role-based access control
@@ -92,12 +147,6 @@ Okta, Entra, Workday. Leavers, PIPs, role changes as a risk-scoring input for
 [05-incident-response-risk.md](05-incident-response-risk.md) — the single biggest
 predictor of intentional exfiltration that pure content-matching never sees on its own. No
 code.
-
-### API tokens / service accounts distinct from human sessions
-The dev-token shim (`internal/server/auth/dev.go`) exists for scripts and local
-development; there is no first-class, scoped, rotatable service-account model for a
-production integration to authenticate with, distinct from a human's session cookie or
-bearer token.
 
 ### End-user transparency / self-service
 Every decision in this product today is administrator-facing. Nothing lets the person

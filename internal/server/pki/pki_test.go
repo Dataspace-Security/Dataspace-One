@@ -395,12 +395,55 @@ func TestRedactTokenKeepsOnlyATail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	redacted := pki.RedactToken(token)
+	redacted := pki.RedactToken(token, pki.TokenPrefix)
 
 	if strings.Contains(redacted, strings.TrimPrefix(token, pki.TokenPrefix)) {
 		t.Errorf("redacted form %q still contains the token", redacted)
 	}
 	if len(redacted) > len(pki.TokenPrefix)+8 {
 		t.Errorf("redacted form %q reveals too much", redacted)
+	}
+}
+
+// Service-account tokens share NewToken/HashToken/RedactToken with enrollment
+// tokens, but must never be confused with one: same entropy and hashing, a
+// different prefix so a scanner or an operator reading a log line can tell
+// which kind of credential it is looking at.
+func TestServiceAccountTokensAreUniqueAndPrefixed(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 100; i++ {
+		token, hash, err := pki.NewServiceAccountToken()
+		if err != nil {
+			t.Fatalf("generate: %v", err)
+		}
+		if !strings.HasPrefix(token, pki.ServiceAccountTokenPrefix) {
+			t.Fatalf("token %q lacks the scanner-detectable prefix", token)
+		}
+		if strings.HasPrefix(token, pki.TokenPrefix) {
+			t.Fatalf("token %q collides with the enrollment token prefix", token)
+		}
+		if seen[token] {
+			t.Fatal("generated a duplicate service-account token")
+		}
+		seen[token] = true
+
+		if got := pki.HashToken(token); string(got) != string(hash) {
+			t.Fatal("hashing a token did not reproduce its stored hash")
+		}
+	}
+}
+
+func TestRedactServiceAccountTokenKeepsOnlyATail(t *testing.T) {
+	token, _, err := pki.NewServiceAccountToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	redacted := pki.RedactToken(token, pki.ServiceAccountTokenPrefix)
+
+	if strings.Contains(redacted, strings.TrimPrefix(token, pki.ServiceAccountTokenPrefix)) {
+		t.Errorf("redacted form %q still contains the token", redacted)
+	}
+	if !strings.HasPrefix(redacted, pki.ServiceAccountTokenPrefix) {
+		t.Errorf("redacted form %q lost its prefix", redacted)
 	}
 }

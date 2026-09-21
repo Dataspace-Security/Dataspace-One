@@ -334,6 +334,7 @@ on purpose, and asserts the invariant rather than the absence of an error.
 | Approval request filing | partial `unique (tenant_id, device_id, dedupe_key) where status = 'pending'`, targeted by `ON CONFLICT` | A retried prompt files one row per retry instead of one row per question, flooding the approver's queue |
 | One-time code verification | `select ... for update` on the code's row before checking or incrementing attempts | Two concurrent guesses both read the same prior attempt count and only one increment survives, so the attempt cap stops bounding anything |
 | Per-tenant ingest volume | `insert ... on conflict (key) do update` incrementing `attempts` in the same statement, one row per tenant | Two concurrent batches both read the same prior count and only one increment survives, so a tenant can push twice its configured budget through undetected |
+| Service-account token revocation | `update ... where id = $1 and revoked_at is null` -- the guard, not just the `update` | Every racing caller reports success, which does not make the token any less revoked but makes "who actually revoked it" unattributable and masks a genuine double-rotation |
 
 Each row of that table has a mutation behind it: the mechanism was removed and the test was
 confirmed to fail. Two were instructive. Removing the audit lock does **not** corrupt the

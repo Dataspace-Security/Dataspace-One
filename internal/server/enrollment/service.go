@@ -510,7 +510,7 @@ func (s *Service) CreateToken(ctx context.Context, t store.EnrollmentToken, acto
 			"label":      saved.Label,
 			"max_uses":   saved.MaxUses,
 			"expires_at": saved.ExpiresAt.Format(time.RFC3339),
-			"token":      pki.RedactToken(plaintext),
+			"token":      pki.RedactToken(plaintext, pki.TokenPrefix),
 		})
 
 	return plaintext, saved, nil

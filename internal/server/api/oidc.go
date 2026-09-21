@@ -276,16 +276,27 @@ func (s *Server) handleGetOIDCConfig(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.db.OIDCConfigByTenant(r.Context(), p.TenantID)
 	if err != nil {
 		if errors.Is(err, store.ErrNoOIDCConfig) {
-			writeJSON(w, r, http.StatusOK, oidcConfigResponse{})
+			writeJSON(w, r, http.StatusOK, oidcConfigResponse{AllowedDomains: []string{}})
 			return
 		}
 		s.fail(w, r, err)
 		return
 	}
 
+	domains := cfg.AllowedDomains
+	if domains == nil {
+		// A Go nil slice and an empty one both marshal to "no domains
+		// restrict this", but only one of them is `null` in the response --
+		// and a client that reads `allowed_domains.join(...)` straight off
+		// the JSON has no reason to expect the field it was promised an
+		// array could be absent. Found by loading a never-configured
+		// tenant's settings page in a real browser and watching the whole
+		// page go blank on an uncaught TypeError.
+		domains = []string{}
+	}
 	writeJSON(w, r, http.StatusOK, oidcConfigResponse{
 		Issuer: cfg.Issuer, Provider: oidcProviderFor(cfg.Issuer), ClientID: cfg.ClientID,
-		AllowedDomains: cfg.AllowedDomains, ProvisionUsers: cfg.ProvisionUsers,
+		AllowedDomains: domains, ProvisionUsers: cfg.ProvisionUsers,
 		DefaultRole: cfg.DefaultRole, SecretSet: len(cfg.ClientSecret) > 0,
 	})
 }

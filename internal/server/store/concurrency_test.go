@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Running more than one control plane at once.
@@ -1115,5 +1117,53 @@ func TestTheLeaseHolderCanRenewItsOwnLease(t *testing.T) {
 	}
 	if ok {
 		t.Fatal("a second replica took a lease that was still held")
+	}
+}
+
+// A service-account token can be revoked from more than one console tab, or
+// by an automated rotation racing a manual "something looks wrong, kill it"
+// click. Exactly one of those calls should be the one that actually revoked
+// the token; every other must find nothing left to revoke, the same
+// `revoked_at is null` guard RevokeEnrollmentToken and RevokeSession both
+// rely on. Without it, every racing caller would report success -- which
+// would not make the token any less revoked, but would make "who actually
+// revoked it" impossible to attribute in the audit log, and would mask a
+// genuine double-rotation (two operators independently deciding to replace
+// the same credential, neither aware of the other).
+func TestConcurrentServiceAccountTokenRevokesAgreeOnExactlyOneWinner(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+	tenant := newTenant(t, "sa-revoke-race")
+
+	sa, err := env.DB.CreateServiceAccount(ctx, tenant.ID, "ci-bot@service.internal", "CI bot", "analyst")
+	if err != nil {
+		t.Fatalf("create service account: %v", err)
+	}
+	_, hash, err := pki.NewServiceAccountToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	saved, err := env.DB.CreateServiceAccountToken(ctx, tenant.ID, sa.ID, hash, "ci", now.Add(time.Hour), nil)
+	if err != nil {
+		t.Fatalf("create token: %v", err)
+	}
+
+	const racersN = 8
+	_, errs := racers(t, racersN, func(int) (struct{}, error) {
+		return struct{}{}, env.DB.RevokeServiceAccountToken(ctx, tenant.ID, saved.ID, now)
+	})
+
+	notFound := 0
+	for _, err := range errs {
+		if errors.Is(err, pgx.ErrNoRows) {
+			notFound++
+			continue
+		}
+		t.Fatalf("unexpected error: %v", err)
+	}
+	won := racersN - notFound
+	if won != 1 {
+		t.Fatalf("%d of %d concurrent revokes report having won, want exactly 1", won, racersN)
 	}
 }

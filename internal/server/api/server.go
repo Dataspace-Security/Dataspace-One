@@ -35,6 +35,13 @@ import (
 // M1 backs this with the tenant's IdP (OIDC) for console sessions and with
 // device certificates for agents. The interface exists now so that handlers are
 // written against a principal from the start.
+//
+// A service-account token (internal/server/store/service_accounts.go) is
+// deliberately not routed through this interface: authenticate checks it
+// directly against the database before falling through here, the same way a
+// session cookie is checked directly rather than through TokenVerifier. Both
+// are database-backed, individually revocable credentials; TokenVerifier is
+// for the pluggable schemes that are not.
 type TokenVerifier interface {
 	Verify(ctx context.Context, token string) (tenancy.Principal, error)
 }
@@ -217,6 +224,17 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/enrollment-tokens", s.authenticated(s.handleCreateEnrollmentToken))
 	s.mux.Handle("GET /api/v1/enrollment-tokens", s.authenticated(s.handleListEnrollmentTokens))
 	s.mux.Handle("DELETE /api/v1/enrollment-tokens/{id}", s.authenticated(s.handleRevokeEnrollmentToken))
+
+	// Service accounts: a first-class, scoped, rotatable identity for a
+	// script or integration to authenticate as, checked directly against
+	// service_account_tokens in authenticate -- see TokenVerifier's own doc
+	// comment for why that bypasses the pluggable verifier.
+	s.mux.Handle("POST /api/v1/service-accounts", s.authenticated(s.handleCreateServiceAccount))
+	s.mux.Handle("GET /api/v1/service-accounts", s.authenticated(s.handleListServiceAccounts))
+	s.mux.Handle("POST /api/v1/service-accounts/{id}/disable", s.authenticated(s.handleDisableServiceAccount))
+	s.mux.Handle("POST /api/v1/service-accounts/{id}/tokens", s.authenticated(s.handleCreateServiceAccountToken))
+	s.mux.Handle("GET /api/v1/service-accounts/{id}/tokens", s.authenticated(s.handleListServiceAccountTokens))
+	s.mux.Handle("DELETE /api/v1/service-accounts/{id}/tokens/{token_id}", s.authenticated(s.handleRevokeServiceAccountToken))
 
 	// What an enrollment token or a bundle publish scopes to. Both already
 	// accept a device_group_id; this is where one gets made to point at.
