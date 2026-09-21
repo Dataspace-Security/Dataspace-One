@@ -141,10 +141,10 @@ func TestIncidentEscalation(t *testing.T) {
 		id := ingestForSLA(t, db, tenant, dev, dedupeKey, "high", firstSeen)
 
 		now := time.Now().Truncate(time.Microsecond)
-		if n, err := db.EscalateOverdueIncidents(ctx, now); err != nil {
+		if escalated, err := db.EscalateOverdueIncidents(ctx, now); err != nil {
 			t.Fatalf("escalate: %v", err)
-		} else if n != 1 {
-			t.Fatalf("escalated %d incidents, want 1", n)
+		} else if len(escalated) != 1 {
+			t.Fatalf("escalated %d incidents, want 1", len(escalated))
 		}
 		if inc := incidentByIDIn(t, db, tenant, id); inc.EscalatedAt == nil {
 			t.Fatal("incident was not marked escalated before resolving it")
@@ -188,12 +188,12 @@ func TestIncidentEscalation(t *testing.T) {
 		overdue := ingestForSLA(t, db, tenant, dev, "sla-overdue-"+uuid.NewString(), "high", now.Add(-10*time.Hour))
 		notYetDue := ingestForSLA(t, db, tenant, dev, "sla-fresh-"+uuid.NewString(), "medium", now)
 
-		n, err := db.EscalateOverdueIncidents(ctx, now)
+		escalated, err := db.EscalateOverdueIncidents(ctx, now)
 		if err != nil {
 			t.Fatalf("escalate: %v", err)
 		}
-		if n != 1 {
-			t.Fatalf("escalated %d incidents, want 1", n)
+		if len(escalated) != 1 {
+			t.Fatalf("escalated %d incidents, want 1", len(escalated))
 		}
 
 		if inc := incidentByIDIn(t, db, tenant, overdue); inc.EscalatedAt == nil {
@@ -212,10 +212,10 @@ func TestIncidentEscalation(t *testing.T) {
 
 		id := ingestForSLA(t, db, tenant, dev, "sla-idempotent-"+uuid.NewString(), "high", now.Add(-10*time.Hour))
 
-		if n, err := db.EscalateOverdueIncidents(ctx, now); err != nil {
+		if escalated, err := db.EscalateOverdueIncidents(ctx, now); err != nil {
 			t.Fatalf("first escalate: %v", err)
-		} else if n != 1 {
-			t.Fatalf("first escalate touched %d, want 1", n)
+		} else if len(escalated) != 1 {
+			t.Fatalf("first escalate touched %d, want 1", len(escalated))
 		}
 		first := incidentByIDIn(t, db, tenant, id)
 		if first.EscalatedAt == nil {
@@ -223,10 +223,10 @@ func TestIncidentEscalation(t *testing.T) {
 		}
 
 		later := now.Add(time.Minute)
-		if n, err := db.EscalateOverdueIncidents(ctx, later); err != nil {
+		if escalated, err := db.EscalateOverdueIncidents(ctx, later); err != nil {
 			t.Fatalf("second escalate: %v", err)
-		} else if n != 0 {
-			t.Fatalf("second escalate touched %d rows, want 0 — escalation is not idempotent", n)
+		} else if len(escalated) != 0 {
+			t.Fatalf("second escalate touched %d rows, want 0 — escalation is not idempotent", len(escalated))
 		}
 		second := incidentByIDIn(t, db, tenant, id)
 		if !second.EscalatedAt.Equal(*first.EscalatedAt) {
@@ -255,12 +255,12 @@ func TestIncidentEscalation(t *testing.T) {
 			t.Fatalf("resolve: %v", err)
 		}
 
-		n, err := db.EscalateOverdueIncidents(ctx, now)
+		escalated, err := db.EscalateOverdueIncidents(ctx, now)
 		if err != nil {
 			t.Fatalf("escalate: %v", err)
 		}
-		if n != 0 {
-			t.Fatalf("escalated %d incidents, want 0 — a resolved incident was escalated", n)
+		if len(escalated) != 0 {
+			t.Fatalf("escalated %d incidents, want 0 — a resolved incident was escalated", len(escalated))
 		}
 		if inc := incidentByIDIn(t, db, tenant, id); inc.EscalatedAt != nil {
 			t.Error("a resolved, overdue incident was marked escalated")
@@ -278,10 +278,10 @@ func TestIncidentEscalation(t *testing.T) {
 		now := time.Now().Truncate(time.Microsecond)
 
 		id := ingestForSLA(t, db, tenant, dev, "sla-keep-"+uuid.NewString(), "high", now.Add(-10*time.Hour))
-		if n, err := db.EscalateOverdueIncidents(ctx, now); err != nil {
+		if escalated, err := db.EscalateOverdueIncidents(ctx, now); err != nil {
 			t.Fatalf("escalate: %v", err)
-		} else if n != 1 {
-			t.Fatalf("escalated %d, want 1", n)
+		} else if len(escalated) != 1 {
+			t.Fatalf("escalated %d, want 1", len(escalated))
 		}
 
 		analyst, err := db.CreateUser(ctx, store.User{

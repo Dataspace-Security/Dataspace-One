@@ -32,22 +32,27 @@ console's own dropdowns use, tested to catch drift in either direction
 operation. Chain verification is exposed both as a Compliance Center probe
 (`audit_chain_intact`) and directly on the Audit page.
 
-### Case management: assignment, SLA timers, escalation
+### Case management: assignment, SLA timers, escalation, breach email
 `internal/server/store/triage.go`, `internal/server/store/events.go`,
-`internal/server/maintenance/escalation.go`. Answers the three questions a security team
-larger than can track incidents by memory needs: who owns this (`AssignIncident`, which also
-moves status to `investigating` so an owned incident stops reading as unclaimed), by when
-(`sla_due_at`, set from the incident's severity the moment it opens — four hours for `high`,
-one day for `medium`, five days for `low` — and restarted rather than carried over when a
-resolved incident reopens, since a recurrence is a new investigation, not a continuation of
-one whose clock already ran out), and what happens if nobody acts (`escalated_at`, set once
-by a five-minute sweep the first time it finds an open incident past its due time). Escalation
-today is a flag, not a notification channel — nothing pages anyone yet, which is what the
-SOAR-style playbooks gap below would add. Resolving an incident does not clear
-`escalated_at`: closing the investigation should not erase the fact that it once breached its
-SLA. The dashboard's "Overdue" tile and the incidents list's per-row indicator both read the
-live comparison against `sla_due_at` rather than waiting on the sweep's own interval, so an
-analyst sees a breach the moment it happens.
+`internal/server/maintenance/escalation.go`, `internal/server/mailer`. Answers the three
+questions a security team larger than can track incidents by memory needs: who owns this
+(`AssignIncident`, which also moves status to `investigating` so an owned incident stops
+reading as unclaimed), by when (`sla_due_at`, set from the incident's severity the moment it
+opens — four hours for `high`, one day for `medium`, five days for `low` — and restarted
+rather than carried over when a resolved incident reopens, since a recurrence is a new
+investigation, not a continuation of one whose clock already ran out), and what happens if
+nobody acts (`escalated_at`, set once by a five-minute sweep the first time it finds an open
+incident past its due time, which now also emails whoever the incident is assigned to — the
+same `mailer.Sender` the sign-in OTP already uses, nil-safe the same way, so a deployment with
+no SMTP relay configured still escalates, just silently). An unassigned incident still
+escalates with no email sent — there is no owner's inbox to reach yet, not a case the sweep can
+manufacture one for. This is a first slice of the SOAR-style playbooks gap below, not that
+engine: one fixed action (email the assignee) on one fixed trigger (SLA breach), no rules, no
+other actions. Resolving an incident does not clear `escalated_at`: closing the investigation
+should not erase the fact that it once breached its SLA. The dashboard's "Overdue" tile and
+the incidents list's per-row indicator both read the live comparison against `sla_due_at`
+rather than waiting on the sweep's own interval, so an analyst sees a breach the moment it
+happens, independent of whether the email lands.
 
 ### Data-flow / lineage visualisation
 `internal/server/store` (`AggregateDataFlow`), `GET /api/v1/analytics/data-flow`, the Data
@@ -75,13 +80,14 @@ destination) as a layer on top of the content-based rules that exist today, whic
 miss insider risk that never trips a keyword.
 
 ### SOAR-style automated playbooks
-Auto-quarantine, auto-notify a manager, auto-open a ticket, triggered by a risk score
-crossing a threshold — beyond what the verdict itself already does at decision time. No
-code. Needs a rules-on-incidents engine distinct from the policy-on-observations engine
-this product already has, and the ticketing integration in
-[12-integrations.md](12-integrations.md) as one of its actions. Escalation's own sweep
-(above) is the trigger this would hang off of first — "an incident just breached its SLA" is
-the most obvious rule in such an engine, and today it only sets a flag.
+Auto-quarantine, auto-open a ticket, auto-notify beyond the assignee (a manager, an on-call
+rotation), triggered by a risk score crossing a threshold — beyond what the verdict itself
+already does at decision time and beyond the one fixed assignee-email action the escalation
+sweep now sends (above). No rules engine exists. Needs a rules-on-incidents engine distinct
+from the policy-on-observations engine this product already has, and the ticketing
+integration in [12-integrations.md](12-integrations.md) as one of its actions. Escalation's
+own sweep is still the trigger this would hang off of first — "an incident just breached its
+SLA" is the most obvious rule in such an engine, and today it drives exactly one action.
 
 ## Related pillars
 

@@ -596,8 +596,25 @@ func (db *DB) ResolveIncident(ctx context.Context, tenantID, incidentID uuid.UUI
 	})
 }
 
+// EscalatedIncident is one incident EscalateOverdueIncidents just marked, with
+// just enough of it to decide whether, and whom, to notify -- not the full
+// Incident shape ListIncidents returns, since nothing here reads the rest of
+// it.
+type EscalatedIncident struct {
+	ID       uuid.UUID
+	TenantID uuid.UUID
+	Severity string
+	UserRef  string
+	Channel  string
+	// AssignedTo is nil for an unassigned incident. AssignedEmail is empty in
+	// that case too -- there is nobody to notify, and the sweep's caller
+	// reads exactly that field to decide.
+	AssignedTo    *uuid.UUID
+	AssignedEmail string
+}
+
 // EscalateOverdueIncidents marks every still-open incident whose SLA has
-// passed as escalated, and returns how many it touched.
+// passed as escalated, and returns the ones it touched.
 //
 // System-scoped, not tenant-scoped: this runs from the maintenance sweep in
 // internal/server/maintenance, the same as QuarantineStaleDevices, on a
@@ -607,23 +624,44 @@ func (db *DB) ResolveIncident(ctx context.Context, tenantID, incidentID uuid.UUI
 // exactly once regardless of how often the sweep runs, and an analyst who
 // clears it back to `new` and lets it breach again gets a fresh escalation,
 // since correlateIncident's own upsert clears escalated_at on reopen.
-func (db *DB) EscalateOverdueIncidents(ctx context.Context, now time.Time) (int64, error) {
-	var n int64
+//
+// A writable CTE rather than a plain UPDATE, so the assignee's email comes
+// back in the same statement that does the marking -- a second, separate
+// SELECT after the UPDATE would read a database that had moved on, on a
+// system-scoped sweep with no transaction boundary tying the two together.
+func (db *DB) EscalateOverdueIncidents(ctx context.Context, now time.Time) ([]EscalatedIncident, error) {
+	var out []EscalatedIncident
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update incidents
-			set escalated_at = $1
-			where escalated_at is null
-			  and sla_due_at is not null
-			  and sla_due_at < $1
-			  and status <> 'resolved'`, now)
+		rows, err := tx.Query(ctx, `
+			with escalated as (
+				update incidents
+				set escalated_at = $1
+				where escalated_at is null
+				  and sla_due_at is not null
+				  and sla_due_at < $1
+				  and status <> 'resolved'
+				returning id, tenant_id, severity, coalesce(user_ref, '') as user_ref,
+				          coalesce(channel, '') as channel, assigned_to
+			)
+			select e.id, e.tenant_id, e.severity, e.user_ref, e.channel,
+			       e.assigned_to, coalesce(u.email, '')
+			from escalated e
+			left join users u on u.id = e.assigned_to`, now)
 		if err != nil {
 			return err
 		}
-		n = tag.RowsAffected()
-		return nil
+		defer rows.Close()
+		for rows.Next() {
+			var e EscalatedIncident
+			if err := rows.Scan(&e.ID, &e.TenantID, &e.Severity, &e.UserRef,
+				&e.Channel, &e.AssignedTo, &e.AssignedEmail); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
 	})
-	return n, err
+	return out, err
 }
 
 // OldestEventAge returns how far back this tenant's event history goes.

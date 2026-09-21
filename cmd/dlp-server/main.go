@@ -278,18 +278,34 @@ func run(cfg config, log *slog.Logger) error {
 		return err
 	}
 
+	var mailSvc mailer.Sender
+	switch {
+	case cfg.smtpHost == "":
+		log.Info("-smtp-host is not set; email sign-in is unavailable")
+	case cfg.smtpFrom == "":
+		log.Warn("-smtp-host is set but -smtp-from is not; email sign-in is unavailable")
+	default:
+		mailSvc = &mailer.SMTPSender{
+			Host: cfg.smtpHost, Port: cfg.smtpPort, From: cfg.smtpFrom,
+			Username: os.Getenv("DLP_SMTP_USERNAME"), Password: os.Getenv("DLP_SMTP_PASSWORD"),
+		}
+		log.Info("email sign-in available", "smtp_host", cfg.smtpHost)
+	}
+
 	// Background workers. All four are safe to run on every replica: the bundle
 	// poller only fans out to its own waiters, the quarantine and escalation
 	// sweeps are each a single idempotent UPDATE, and the fleet gauges only
 	// read. Every replica publishing the same deployment-wide numbers is
 	// correct rather than duplicated -- each scrape target reports what it
-	// sees, and they agree.
+	// sees, and they agree. The escalation sweep's own email notice is
+	// best-effort on top of that: mailSvc is nil-safe, so a deployment with no
+	// SMTP relay configured still gets the escalation itself, just no email.
 	if bundleSvc != nil {
 		go bundleSvc.Run(ctx, log)
 	}
 	go commandsSvc.Run(ctx, log)
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg)
-	go maintenance.RunEscalationSweep(ctx, db, log, reg)
+	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL)
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
 
 	// The promoter walks rollouts through the rings. Also safe on every
@@ -307,20 +323,6 @@ func run(cfg config, log *slog.Logger) error {
 	default:
 		oidcSvc = oidc.New(db, sealer, cfg.baseURL, time.Now)
 		log.Info("single sign-on available", "redirect_uri", cfg.baseURL+oidc.RedirectPath)
-	}
-
-	var mailSvc mailer.Sender
-	switch {
-	case cfg.smtpHost == "":
-		log.Info("-smtp-host is not set; email sign-in is unavailable")
-	case cfg.smtpFrom == "":
-		log.Warn("-smtp-host is set but -smtp-from is not; email sign-in is unavailable")
-	default:
-		mailSvc = &mailer.SMTPSender{
-			Host: cfg.smtpHost, Port: cfg.smtpPort, From: cfg.smtpFrom,
-			Username: os.Getenv("DLP_SMTP_USERNAME"), Password: os.Getenv("DLP_SMTP_PASSWORD"),
-		}
-		log.Info("email sign-in available", "smtp_host", cfg.smtpHost)
 	}
 
 	simulateSvc := simulate.New(db, time.Now)

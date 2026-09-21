@@ -1,8 +1,9 @@
-// Package mailer sends transactional email -- today, only the one-time
-// sign-in code (internal/server/api/otp.go). There is no template engine and
-// no HTML: the console has exactly one message to send, and a
-// dependency-heavy mail stack for one plain-text email is not a trade this
-// product needs to make.
+// Package mailer sends transactional email: the one-time sign-in code
+// (internal/server/api/otp.go) and the escalation sweep's SLA-breach notice
+// (internal/server/maintenance/escalation.go). There is no template engine
+// and no HTML: every message this product sends is short and plain, and a
+// dependency-heavy mail stack for that is not a trade this product needs to
+// make.
 package mailer
 
 import (
