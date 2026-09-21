@@ -1121,23 +1121,182 @@ tbody tr[data-retired="true"] {
   min-width: 80px;
 }
 
-/* The Data flow page's volume bars: a relative indicator, not a risk signal --
- * intentionally the same accent colour regardless of what is on the row, so it
- * never competes with the risk badge for the reader's sense of what to worry
- * about. */
-.flow-bar {
-  position: relative;
-  width: 100%;
-  min-width: 80px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--wash);
-  overflow: hidden;
+/* --- Data flow chart ------------------------------------------------------
+ *
+ * A horizontal bar per path, length against a shared axis so any two rows
+ * compare against each other, not just against the busiest one. Each bar is
+ * itself a two-segment stack (blocked / reached its destination) -- the same
+ * "part-to-whole rides on the bar that carries magnitude" convention the risk
+ * distribution above already uses instead of a donut. Colour is never the
+ * only channel: every segment's value is also printed as a number, and the
+ * legend names what each colour means.
+ */
+.flow-card {
+  margin-top: 4px;
 }
 
-.flow-bar-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
+.flow-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.flow-chart-head .card-title {
+  margin: 0;
+}
+
+.flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.flow-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.flow-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+.flow-swatch[data-seg="blocked"] {
+  background: var(--status-good);
+}
+.flow-swatch[data-seg="open"] {
   background: var(--accent);
-  border-radius: 4px;
+}
+
+/* Grid: label column, track column (gridlines + bars share this one), stats
+ * column. The gridlines overlay is a separate absolutely-positioned layer
+ * using the identical column template as each row, not a cell spanning the
+ * rows' own grid -- sharing one grid between a fixed spanning overlay and N
+ * auto-placed rows blocks column 2 for every row after the first, since CSS
+ * Grid auto-placement skips cells a spanning item already occupies. Using an
+ * identical, fixed (not content-sized) template on both is what keeps their
+ * column 2 aligned without measuring anything in JS. */
+.flow-plot {
+  position: relative;
+  padding-bottom: 22px;
+}
+
+.flow-row-cols {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) 1fr 170px;
+  column-gap: 14px;
+}
+
+.flow-gridlines-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.flow-gridlines {
+  grid-column: 2;
+  position: relative;
+  height: 100%;
+}
+.flow-gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--gridline);
+}
+.flow-gridline:first-child {
+  background: var(--baseline);
+}
+.flow-gridline-label {
+  position: absolute;
+  bottom: -20px;
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.flow-gridline:first-child .flow-gridline-label {
+  transform: none;
+}
+.flow-gridline:last-child .flow-gridline-label {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.flow-rows {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.flow-row {
+  align-items: center;
+}
+
+.flow-row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  min-width: 0;
+}
+.flow-row-title {
+  font-weight: 550;
+}
+
+.flow-row-track {
+  position: relative;
+  height: 22px;
+}
+
+/* 4px rounded data-end, square at the baseline it grows from (the left
+ * edge) -- the origin needs no rounding, only the tip the reader's eye
+ * travels to. */
+.flow-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  min-width: 3px;
+  display: flex;
+  border-radius: 0 4px 4px 0;
+  overflow: hidden;
+}
+.flow-seg {
+  height: 100%;
+}
+.flow-seg[data-seg="blocked"] {
+  background: var(--status-good);
+}
+.flow-seg[data-seg="open"] {
+  background: var(--accent);
+}
+/* The 2px surface gap between touching segments. */
+.flow-seg + .flow-seg {
+  margin-left: 2px;
+}
+
+.flow-row-stats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.flow-row-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  text-align: right;
 }
