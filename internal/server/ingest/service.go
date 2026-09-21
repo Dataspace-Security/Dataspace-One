@@ -44,11 +44,28 @@ const (
 	// holds at most seven days (AGENT_PROTOCOL §4), so anything older is a
 	// broken clock or a replay of captured traffic, not a late delivery.
 	MaxEventAge = 30 * 24 * time.Hour
+
+	// IngestRateLimitWindow and IngestRateLimitMaxEvents bound how many
+	// events one tenant may push through this replica before a batch is
+	// refused and asked to come back later -- the per-tenant ingest rate
+	// limit ADR-0003 named as the mitigation for a noisy tenant sharing a
+	// database with everyone else.
+	//
+	// Generous on purpose, the same reason the login throttle's numbers are:
+	// this bounds a fleet that is compromised, misconfigured, or stuck in a
+	// retry storm, not a fleet that is simply large. Agents already batch at
+	// 100 events or 1 MB every 30 seconds (AGENT_PROTOCOL §2); a limit an
+	// ordinary large deployment can trip during a routine reconnect storm is
+	// a limit that gets raised at the first support ticket, which defeats
+	// the point of having one.
+	IngestRateLimitWindow    = time.Minute
+	IngestRateLimitMaxEvents = 250_000
 )
 
 var (
-	ErrBatchTooLarge = errors.New("ingest: batch exceeds the maximum event count")
-	ErrEmptyBatch    = errors.New("ingest: batch contains no events")
+	ErrBatchTooLarge     = errors.New("ingest: batch exceeds the maximum event count")
+	ErrEmptyBatch        = errors.New("ingest: batch contains no events")
+	ErrIngestRateLimited = errors.New("ingest: tenant is sending events faster than the configured limit")
 )
 
 // validChannels and validVerdicts are allowlists. An unrecognised value is
@@ -80,6 +97,12 @@ type Service struct {
 	db  *store.DB
 	now Clock
 	reg *metrics.Registry
+
+	// ingestRateLimitWindow and ingestRateLimitMaxEvents override the
+	// per-tenant ingest throttle; zero means the package's defaults. See
+	// SetIngestRateLimit.
+	ingestRateLimitWindow    time.Duration
+	ingestRateLimitMaxEvents int
 }
 
 // New builds the ingest service.
@@ -146,6 +169,55 @@ func (s *Service) countRejected(err error) {
 		map[string]string{"reason": reasonOf(err)}, 1)
 }
 
+// SetIngestRateLimit overrides the per-tenant ingest throttle, the same
+// override pattern SetLoginRateLimit gives the console session endpoint --
+// without it, exercising the "tenant is over its budget" path costs every
+// test IngestRateLimitMaxEvents real events.
+func (s *Service) SetIngestRateLimit(window time.Duration, maxEvents int) {
+	if window > 0 {
+		s.ingestRateLimitWindow = window
+	}
+	if maxEvents > 0 {
+		s.ingestRateLimitMaxEvents = maxEvents
+	}
+}
+
+func (s *Service) ingestRateLimitWindowFor() time.Duration {
+	if s.ingestRateLimitWindow > 0 {
+		return s.ingestRateLimitWindow
+	}
+	return IngestRateLimitWindow
+}
+
+// IngestRateLimitWindow reports the window currently in effect, honouring
+// any SetIngestRateLimit override -- what the HTTP layer builds a
+// Retry-After header from, so a test overriding the window for speed does
+// not also make the header lie about it.
+func (s *Service) IngestRateLimitWindow() time.Duration { return s.ingestRateLimitWindowFor() }
+
+func (s *Service) ingestRateLimitMaxEventsFor() int {
+	if s.ingestRateLimitMaxEvents > 0 {
+		return s.ingestRateLimitMaxEvents
+	}
+	return IngestRateLimitMaxEvents
+}
+
+// checkIngestRateLimit records this batch's size against the tenant's
+// rolling budget and reports whether it may proceed.
+//
+// Fails open on a store error, the same reasoning checkLoginRateLimit
+// documents for the console session endpoint: a rate limiter that fails
+// closed on a database hiccup turns a transient outage into ingest loss for
+// every tenant on this replica, which is a worse outcome than a few
+// unthrottled batches during that same outage.
+func (s *Service) checkIngestRateLimit(ctx context.Context, tenantID uuid.UUID, events int) bool {
+	total, err := s.db.RecordIngestVolume(ctx, tenantID, s.ingestRateLimitWindowFor(), s.now(), events)
+	if err != nil {
+		return true
+	}
+	return total <= s.ingestRateLimitMaxEventsFor()
+}
+
 // Ingest stores a batch and returns per-event outcomes.
 //
 // Partial success is normal and must not cause a full resend, so the acknowledgement
@@ -159,6 +231,18 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	}
 	if len(batch.Events) > MaxBatchSize {
 		return ack, fmt.Errorf("%w: %d events", ErrBatchTooLarge, len(batch.Events))
+	}
+
+	// Checked before any event is validated or stored, and -- like a storage
+	// failure -- never acknowledged: a throttled batch is not the agent's
+	// mistake, and telling it to drop events it will be allowed to send a
+	// minute later would be a real, permanent loss caused by a temporary
+	// condition.
+	if !s.checkIngestRateLimit(ctx, device.TenantID, len(batch.Events)) {
+		s.reg.Counter(metrics.IngestThrottled,
+			"Batches refused because the tenant that sent them was over its per-tenant ingest rate limit.",
+			nil, 1)
+		return ack, fmt.Errorf("%w: tenant %s", ErrIngestRateLimited, device.TenantID)
 	}
 
 	now := s.now()

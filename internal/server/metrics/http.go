@@ -36,7 +36,16 @@ const (
 	// unbounded series. The registry's own guard does not catch that: it
 	// defends against disclosure and id-shaped values, not against cardinality.
 	EventsRejected = "dlp_events_rejected_total"
-	EnrollTotal    = "dlp_enrollments_total"
+	// IngestThrottled is batches refused because the tenant that sent them was
+	// over its per-tenant ingest rate limit (ADR-0003's mitigation for a noisy
+	// tenant sharing a database with everyone else). Deliberately not folded
+	// into EventsRejected: that series means an event is permanently gone --
+	// the agent is told to drop it -- and a throttled batch is the opposite,
+	// unacknowledged and still spooled, tried again once the window rolls
+	// over. Counted once per throttled batch, not per event inside it, the
+	// same granularity the decision was made at.
+	IngestThrottled = "dlp_ingest_throttled_total"
+	EnrollTotal     = "dlp_enrollments_total"
 	// EventsDropped is events the *endpoints* threw away because their spools
 	// were full -- data the product has already lost, as distinct from
 	// EventsRejected, which is data the control plane refused.

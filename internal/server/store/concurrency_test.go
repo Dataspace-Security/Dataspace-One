@@ -858,6 +858,57 @@ func TestConcurrentLoginAttemptsAgainstOneKeyAreCountedExactlyOnce(t *testing.T)
 	}
 }
 
+// TestConcurrentIngestVolumeAgainstOneTenantIsCountedExactlyOnce is
+// TestConcurrentLoginAttemptsAgainstOneKeyAreCountedExactlyOnce's sibling for
+// the per-tenant ingest rate limit: several batches landing on one tenant's
+// bucket at the same instant, from more than one replica, must all be
+// counted -- the row lock recordRateLimitUsage takes is what stops two
+// concurrent batches from both reading the same prior total and losing one
+// batch's volume between them, the same property that keeps the login
+// throttle from being a limit a burst of guesses can slip past.
+func TestConcurrentIngestVolumeAgainstOneTenantIsCountedExactlyOnce(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "ingest-race-"+uuid.NewString())
+	now := time.Now()
+
+	const batches = 24
+	const eventsPerBatch = 7
+	counts, errs := racers(t, batches, func(int) (int, error) {
+		return env.DB.RecordIngestVolume(ctx, tenant.ID, time.Minute, now, eventsPerBatch)
+	})
+	if len(errs) > 0 {
+		t.Fatalf("%d batches failed, first: %v", len(errs), errs[0])
+	}
+
+	// Every returned running total is a distinct multiple of eventsPerBatch.
+	// If the row lock ever let two racers read the same prior total, two
+	// batches would report the same running count and one batch's events
+	// would be missing from the tenant's tally -- exactly the gap that would
+	// let a noisy tenant slip under a limit sized for what it actually sent.
+	seen := map[int]bool{}
+	for _, c := range counts {
+		if c%eventsPerBatch != 0 {
+			t.Fatalf("running total %d is not a multiple of %d; a partial update landed", c, eventsPerBatch)
+		}
+		if seen[c] {
+			t.Fatalf("running total %d was returned more than once across %d concurrent batches; "+
+				"a lost update here undercounts a noisy tenant's actual volume", c, batches)
+		}
+		seen[c] = true
+	}
+	if len(seen) != batches {
+		t.Fatalf("%d distinct running totals across %d concurrent batches, want %d", len(seen), batches, batches)
+	}
+	for i := 1; i <= batches; i++ {
+		want := i * eventsPerBatch
+		if !seen[want] {
+			t.Fatalf("running total %d was never returned; the sequence has a gap", want)
+		}
+	}
+}
+
 // --- Remote approvals -------------------------------------------------------
 
 // TestConcurrentApprovalFilingsForOneKeyCollapseToOneRequest: a device

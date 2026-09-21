@@ -113,3 +113,80 @@ func TestRecordLoginAttemptAtTheWindowBoundaryStillCounts(t *testing.T) {
 		t.Fatalf("an attempt one second inside the window reports count %d, want 2", got)
 	}
 }
+
+// --- Per-tenant ingest volume -----------------------------------------------
+
+func TestRecordIngestVolumeAccumulatesEventCountsWithinAWindow(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "ingest-vol-"+uuid.NewString())
+	now := time.Now()
+
+	got, err := env.DB.RecordIngestVolume(ctx, tenant.ID, time.Minute, now, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 40 {
+		t.Fatalf("first batch reports %d, want 40", got)
+	}
+
+	got, err = env.DB.RecordIngestVolume(ctx, tenant.ID, time.Minute, now.Add(time.Second), 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 65 {
+		t.Fatalf("second batch reports %d, want 65 (40 + 25, same window)", got)
+	}
+}
+
+// TestRecordIngestVolumeResetsAfterTheWindowRollsOver: a tenant that burst
+// past its budget five minutes ago is not still throttled now -- the same
+// reset behaviour RecordLoginAttempt already proves, for the same reason:
+// a bucket that never resets is a self-inflicted denial of service against
+// that tenant from then on.
+func TestRecordIngestVolumeResetsAfterTheWindowRollsOver(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "ingest-reset-"+uuid.NewString())
+	start := time.Now()
+
+	if _, err := env.DB.RecordIngestVolume(ctx, tenant.ID, time.Minute, start, 500); err != nil {
+		t.Fatal(err)
+	}
+
+	later := start.Add(2 * time.Minute)
+	got, err := env.DB.RecordIngestVolume(ctx, tenant.ID, time.Minute, later, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 30 {
+		t.Fatalf("first batch after the window rolled over reports %d, want 30", got)
+	}
+}
+
+// TestRecordIngestVolumeTenantsAreIndependent: one tenant's burst must never
+// count against another's budget -- otherwise a shared database's noisy
+// tenant becomes a way to throttle everyone else too, exactly what the
+// per-tenant limit exists to prevent.
+func TestRecordIngestVolumeTenantsAreIndependent(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+
+	tenantA := env.NewTenant(t, "ingest-a-"+uuid.NewString())
+	tenantB := env.NewTenant(t, "ingest-b-"+uuid.NewString())
+	now := time.Now()
+
+	if _, err := env.DB.RecordIngestVolume(ctx, tenantA.ID, time.Minute, now, 900); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := env.DB.RecordIngestVolume(ctx, tenantB.ID, time.Minute, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 10 {
+		t.Fatalf("tenant B's first batch reports %d, want 10 -- tenant A's volume bled into its bucket", got)
+	}
+}

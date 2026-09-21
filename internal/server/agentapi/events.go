@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
@@ -35,6 +36,12 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "batch contains no events")
 		case errors.Is(err, ingest.ErrBatchTooLarge):
 			writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+		case errors.Is(err, ingest.ErrIngestRateLimited):
+			// Not the agent's mistake, and not acknowledged: the batch stays
+			// spooled and is retried, the same as a storage failure, except
+			// the agent is told when to try again instead of guessing.
+			w.Header().Set("Retry-After", strconv.Itoa(int(s.ingest.IngestRateLimitWindow().Seconds())))
+			writeError(w, http.StatusTooManyRequests, "tenant ingest rate limit exceeded")
 		default:
 			// A storage failure is ours. Answering 5xx rather than a partial
 			// acknowledgement is what keeps the events spooled on the endpoint

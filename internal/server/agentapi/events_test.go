@@ -139,6 +139,35 @@ func TestEmptyBatchIsRefused(t *testing.T) {
 	}
 }
 
+// TestIngestRateLimitReturns429WithRetryAfter: the store and ingest layers
+// already prove the throttle itself; this is the one hop neither of them
+// covers, that a refused batch reaches the agent as a 429 it can back off
+// on, not a 500 it has to guess about.
+func TestIngestRateLimitReturns429WithRetryAfter(t *testing.T) {
+	f := newFixture(t)
+	f.events.SetIngestRateLimit(37*time.Second, 1)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	first, ack := f.sendEvents(t, cert, usbEvent(uuid.NewString()))
+	if first.StatusCode != http.StatusOK {
+		t.Fatalf("first batch (1 of 1): status = %d", first.StatusCode)
+	}
+	if len(ack.Accepted) != 1 {
+		t.Fatalf("first batch accepted = %v, want 1", ack.Accepted)
+	}
+
+	second, ack2 := f.sendEvents(t, cert, usbEvent(uuid.NewString()))
+	if second.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second batch (over budget): status = %d, want 429", second.StatusCode)
+	}
+	if len(ack2.Accepted) != 0 || len(ack2.Duplicate) != 0 || len(ack2.Rejected) != 0 {
+		t.Errorf("a 429 response body should be empty, got %+v", ack2)
+	}
+	if got := second.Header.Get("Retry-After"); got != "37" {
+		t.Errorf("Retry-After = %q, want 37 (the configured window in seconds)", got)
+	}
+}
+
 // TestOneAgentCannotWriteAnothersHistory: two tenants, two agents. Events land
 // against the certificate that carried them and nowhere else.
 func TestOneAgentCannotWriteAnothersHistory(t *testing.T) {

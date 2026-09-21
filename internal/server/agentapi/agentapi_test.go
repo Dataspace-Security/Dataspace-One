@@ -42,6 +42,7 @@ type fixture struct {
 	server   *agentapi.Server
 	bundles  *bundle.Service
 	commands *commands.Service
+	events   *ingest.Service
 	httpsrv  *httptest.Server
 	rootPool *x509.CertPool
 	tenant   store.Tenant
@@ -81,6 +82,7 @@ func newFixture(t *testing.T) *fixture {
 		server:   server,
 		bundles:  bundles,
 		commands: cmds,
+		events:   events,
 		httpsrv:  srv,
 		rootPool: rootPool,
 		tenant:   env.NewTenant(t, "alpha-bank"),
