@@ -32,6 +32,26 @@ as their own container running under a role the long-running server does not hol
 ./deploy` checks the manifests textually against what the binary actually accepts, since
 there is no container runtime in CI to check them by running.
 
+That check caught a real gap in this claim, not a hypothetical one:
+`airgap/.env.example` did not exist in the repository at all -- swallowed by `.gitignore`'s
+own `.env.*` pattern, so it could never survive a commit even after being created -- which
+meant INSTALL.md §4's own `cp .env.example .env` step had never worked. Writing the file
+surfaced a second gap behind the first: `deploy/bootstrap.sql` created the three application
+database roles with the literal password `change-me-in-production` unconditionally, so an
+operator's own `DLP_APP_PASSWORD`/`DLP_MIGRATE_PASSWORD`/`DLP_SYSTEM_PASSWORD` in `.env` --
+already required by `compose.yml`'s own `${VAR:?set it in .env}` -- never reached the
+database the migrate and server containers then tried to authenticate against. Both fixed:
+`deploy/bootstrap.sh` (the air-gap manifest's actual `docker-entrypoint-initdb.d` entrypoint
+now, `bootstrap.sql` mounted a level down where Postgres's own init-script scanner will not
+also run it directly) reads the operator's passwords and hands them to `bootstrap.sql` via
+psql's `-v`, which falls back to the same published literal only when nothing supplies one
+-- exactly the case `deploy/docker-compose.yml`'s local-dev database and README's manual
+`psql -f deploy/bootstrap.sql` walkthrough are in, unchanged and on purpose. Verified end to
+end against a real Postgres instance in both configurations, not just by `go test ./deploy`'s
+textual checks: a fresh bootstrap with no override still authenticates at the published
+default, one given `-v` overrides authenticates only at those values, and the old default no
+longer works against it.
+
 ### Per-tenant envelope encryption
 `internal/server/kms`, `internal/server/pki`. A local AES key encryption key or
 HashiCorp Vault Transit (BYOK). Envelope, not direct: each value gets a fresh data key, the

@@ -92,6 +92,12 @@ cp "$stage/images.tar.gz" "$bundle/"
 cp deploy/airgap/compose.yml "$bundle/compose.yml"
 cp deploy/airgap/.env.example "$bundle/.env.example"
 cp deploy/bootstrap.sql "$bundle/bootstrap.sql"
+# `cp` alone does not guarantee the executable bit survives umask, and
+# compose.yml's postgres service depends on Postgres's own init-script
+# scanner seeing this one as executable to run it directly rather than
+# merely sourcing it inertly.
+cp deploy/bootstrap.sh "$bundle/bootstrap.sh"
+chmod +x "$bundle/bootstrap.sh"
 cp deploy/airgap/INSTALL.md "$bundle/INSTALL.md"
 
 # The digests the manifest must carry, written beside it rather than edited into

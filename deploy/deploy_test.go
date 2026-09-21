@@ -259,6 +259,52 @@ func TestMigrationsRunToCompletionBeforeTheServer(t *testing.T) {
 	}
 }
 
+// TestBootstrapScriptIsExecutable is what makes bootstrap.sh's own defensive
+// choice not to `exec psql` matter rather than merely explain itself: if
+// Postgres's docker-entrypoint-initdb.d ever sources this instead of running
+// it as its own process, a plain psql call still returns control to the
+// entrypoint afterward -- but only losing the executable bit gets the file
+// into that state at all, and that is exactly the kind of thing a `cp`
+// without `-p` loses silently. scripts/airgap-bundle.sh restores it with an
+// explicit chmod after copying; this is what would catch that line being
+// removed.
+func TestBootstrapScriptIsExecutable(t *testing.T) {
+	info, err := os.Stat("bootstrap.sh")
+	if err != nil {
+		t.Fatalf("stat bootstrap.sh: %v", err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Error("bootstrap.sh is not executable; Postgres's docker-entrypoint-initdb.d " +
+			"would source it into the entrypoint's own shell instead of running it, " +
+			"which is a difference this repository has no other way of catching")
+	}
+}
+
+// TestBootstrapSQLIsNotDirectlyExecutableByPostgres: bootstrap.sql must be
+// mounted somewhere Postgres's own init-script scanner will not also run
+// unparameterised -- that scanner is a flat glob over
+// /docker-entrypoint-initdb.d, not recursive, so a subdirectory is enough,
+// but only as long as the mount actually names one. Mounting it back at the
+// top level would not fail any other check here: the roles would simply get
+// created by whichever of the two runs first, silently discarding the
+// operator's own passwords in favour of the published default the moment
+// bootstrap.sh's own -v flags lost the race.
+func TestBootstrapSQLIsNotDirectlyExecutableByPostgres(t *testing.T) {
+	body := readManifests(t)["airgap/compose.yml"]
+
+	if !strings.Contains(body, "/docker-entrypoint-initdb.d/lib/bootstrap.sql") {
+		t.Error("bootstrap.sql is not mounted inside a subdirectory of " +
+			"/docker-entrypoint-initdb.d; Postgres's own init-script scanner would " +
+			"run it directly, with none of bootstrap.sh's -v password overrides")
+	}
+	if strings.Contains(body, "/docker-entrypoint-initdb.d/bootstrap.sql") {
+		t.Error("bootstrap.sql is also mounted directly under /docker-entrypoint-initdb.d")
+	}
+	if !strings.Contains(body, "/docker-entrypoint-initdb.d/10-bootstrap.sh") {
+		t.Error("bootstrap.sh is not mounted as the init script Postgres actually runs")
+	}
+}
+
 // Compose itself has to accept the file. This catches the ordinary YAML and
 // schema mistakes that no amount of regular expressions will.
 //

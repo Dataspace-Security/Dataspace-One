@@ -45,14 +45,28 @@ services:
       # Checksums on. They cost a few percent and they are how a bank finds out
       # that a disk is lying to them before a restore does.
       POSTGRES_INITDB_ARGS: "--data-checksums"
+      # The three application role passwords, read by bootstrap.sh and handed
+      # to bootstrap.sql -- not DLP_APP_PASSWORD etc. directly. Those names are
+      # what cmd/dlp-server itself reads for DLP_DATABASE_URL and
+      # DLP_MIGRATE_DATABASE_URL on the server and migrate services below;
+      # bootstrap.sh's own header explains why this postgres-only,
+      # bootstrap-only value does not get the same prefix.
+      BOOTSTRAP_APP_PASSWORD: ${DLP_APP_PASSWORD:?set it in .env}
+      BOOTSTRAP_MIGRATE_PASSWORD: ${DLP_MIGRATE_PASSWORD:?set it in .env}
+      BOOTSTRAP_SYSTEM_PASSWORD: ${DLP_SYSTEM_PASSWORD:?set it in .env}
     secrets:
       - postgres_password
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Roles and the row-level-security grants. Runs once, on an empty data
       # directory, as the superuser -- which is what bootstrap.sql needs and
-      # what the application roles deliberately do not have.
-      - ./bootstrap.sql:/docker-entrypoint-initdb.d/10-bootstrap.sql:ro
+      # what the application roles deliberately do not have. bootstrap.sh is
+      # the entrypoint Postgres actually runs; bootstrap.sql is mounted a
+      # level down specifically so Postgres's own init-script scanner (a flat
+      # glob over /docker-entrypoint-initdb.d, not recursive) does not also
+      # run it directly and unparameterised.
+      - ./bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+      - ./bootstrap.sql:/docker-entrypoint-initdb.d/lib/bootstrap.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d dlp"]
       interval: 5s
