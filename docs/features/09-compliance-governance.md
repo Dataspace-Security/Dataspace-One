@@ -9,7 +9,8 @@ satisfied by more than a probe can actually support.
 | Status | Items |
 | --- | --- |
 | Shipped | 7 |
-| Not started | 5 |
+| Partial | 1 |
+| Not started | 4 |
 
 ## Shipped
 
@@ -88,6 +89,17 @@ control's evidence open at once). The stored document is a frozen `{frameworks,
 evaluated_at}` snapshot from the day it was taken, not recomputed, so what a reader sees
 for a past date is what was true then, not what the same controls read now.
 
+## Partial
+
+### Independent security audit and a disclosed vulnerability-reporting process
+The disclosure half now exists: [SECURITY.md](../../SECURITY.md), a real private-reporting
+channel and stated response targets, detailed in
+[13-production-readiness-operations.md](13-production-readiness-operations.md#disclosed-vulnerability-reporting-process),
+where the operational half of this gap lives. `[~]`, not `[x]`, here too: the audit half —
+an independent, third-party pentest or security audit — is still not done, and is the kind
+of evidence a bank's own procurement security review asks for before this pillar's own
+compliance-probe mechanism becomes relevant to them at all.
+
 ## Not started
 
 ### Exportable, scheduled evidence reports (PDF)
@@ -118,13 +130,6 @@ differently. Needs its own design — likely irreversible redaction of the free-
 plus an explicit, documented exception for the audit trail, which DPDP and GDPR both allow
 DSAR erasure to carve out for records a controller is separately obligated to keep — not a
 same-day addition to the export path.
-
-### Independent security audit and a disclosed vulnerability-reporting process
-No `SECURITY.md`, no stated penetration-test cadence, no public disclosure policy. Covered
-in more operational depth in
-[13-production-readiness-operations.md](13-production-readiness-operations.md); listed
-here too because it is the kind of evidence a bank's own procurement security review asks
-for before this product's own compliance-probe mechanism becomes relevant to them at all.
 
 ## Related pillars
 

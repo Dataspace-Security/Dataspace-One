@@ -10,8 +10,8 @@ the claim was checked.
 | Status | Items |
 | --- | --- |
 | Shipped | 0 |
-| Partial | 2 |
-| Not started | 5 |
+| Partial | 3 |
+| Not started | 4 |
 
 ## Partial
 
@@ -113,6 +113,18 @@ halves are now real; the SBOM half is not.
   the toolchain-selection fix above were confirmed correct, but the scan itself has to run
   for the first time in CI, where the runner has ordinary internet access.
 
+### Disclosed vulnerability-reporting process
+[SECURITY.md](../../SECURITY.md). Points a reporter at GitHub's private advisory flow
+rather than a public issue, states a 5-business-day acknowledgement target and a 90-day
+coordinated-disclosure window, and names tenant isolation
+(`internal/server/store/isolation_test.go`'s own assertions) as the one class of finding
+this project treats as most severe regardless of how it is reached.
+
+Still `[~]`, not `[x]`: the file states a policy and a channel, both real, but "independent
+security audit" is the other half of the item this gap was originally named for, and no
+third-party pentest or audit has happened. The document says so itself, in its own closing
+section, rather than letting the file's existence imply one has.
+
 ## Not started
 
 ### Documented capacity and load-test results
@@ -137,13 +149,6 @@ workers on a barrier.
 The private edition already solves this by letting a customer host anywhere they choose;
 the SaaS edition has no per-region deployment story for a customer whose regulator
 requires data to stay in a specific jurisdiction.
-
-### Independent security audit and a disclosed vulnerability-reporting process
-No `SECURITY.md` in the repository, no stated penetration-test cadence, no public
-disclosure policy. The kind of evidence a bank's own procurement security review asks for
-before this product's own Compliance Center
-([09-compliance-governance.md](09-compliance-governance.md)) becomes relevant to them at
-all — a prerequisite gap, not a peer of the others in this pillar.
 
 ### SLA, support tiers, and an incident-communication process
 A status page, a defined response time by severity, a postmortem practice, for the SaaS
