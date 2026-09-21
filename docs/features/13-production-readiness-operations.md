@@ -162,22 +162,28 @@ to the ingest tier's own write path just proven — is also not separately cover
 ### Documented capacity and load-test results
 `docs/ARCHITECTURE.md` states scaling targets and deliberately splits the control plane
 into two independently-scaled tiers (API and ingest) for exactly this reason, but nothing
-measured either tier until now. `BenchmarkIngestThroughput`
-(`internal/server/ingest/loadtest_test.go`, run with `make loadtest`) drives concurrent
-100-event batches — the same batch size `docs/AGENT_PROTOCOL.md` §2 has every real agent
-use, not a synthetic one-event rate no agent sends — straight into `ingest.Service` against
-a real Postgres, and reports events/sec. Two runs on this repository's own 4-vCPU, default-
-configuration development sandbox landed at 3,755 and 4,150 events/sec.
+measured either tier until now. Two benchmarks, one per tier, both run with `make loadtest`:
 
-Still `[~]`, not `[x]`, and the number above is deliberately not repeated as a capacity
-claim anywhere else in this repository: it measures `ingest.Service` and Postgres directly,
-in-process, with no HTTP handler, no mTLS handshake, and no network between them, against
-an untuned database on a small shared sandbox — not the ingest tier as a bank would deploy
-it, and not validated against production-shaped hardware. What this closes is "no benchmark
-suite... backs a specific number today": now one does, it is reproducible with one command,
-and it is a real floor to compare a tuned deployment against, not a ceiling to promise one.
-Still missing: a benchmark for the console API tier specifically (this one is ingest-only),
-and any number backed by hardware resembling what a real deployment would actually run on.
+- `BenchmarkIngestThroughput` (`internal/server/ingest/loadtest_test.go`) drives concurrent
+  100-event batches — the same batch size `docs/AGENT_PROTOCOL.md` §2 has every real agent
+  use, not a synthetic one-event rate no agent sends — straight into `ingest.Service`
+  against a real Postgres, and reports events/sec. Two runs on this repository's own
+  4-vCPU, default-configuration development sandbox landed at 3,755 and 4,150 events/sec.
+  In-process: no HTTP handler, no mTLS handshake, no network in the measured path.
+- `BenchmarkConsoleEventsList` (`internal/server/api/loadtest_test.go`) closes that gap for
+  the other tier: concurrent `GET /api/v1/events` requests through the real `*api.Server`,
+  its real bearer-token middleware, and its real JSON response, against a tenant seeded
+  with 500 events — a page an analyst's dashboard would actually read, not an empty table.
+  Two runs landed at 1,577 and 1,613 requests/sec on the same sandbox.
+
+Still `[~]`, not `[x]`, and neither number above is repeated as a capacity claim anywhere
+else in this repository: both run against an untuned database on small shared hardware,
+not the tiers as a bank would deploy them, and neither is validated against
+production-shaped hardware. What this closes is "no benchmark suite... backs a specific
+number today": now two do, one per tier, both reproducible with one command, and both a
+real floor to compare a tuned deployment against, not a ceiling to promise one. Still
+missing: any number backed by hardware resembling what a real deployment would actually
+run on.
 The concurrency suite (`internal/server/store/concurrency_test.go`,
 [11-platform-deployment.md](11-platform-deployment.md)) remains the answer to a different
 question, correctness under contention, not throughput.

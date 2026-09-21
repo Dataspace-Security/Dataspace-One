@@ -26,12 +26,14 @@ test-ci:
 accuracy:
 	go run ./cmd/dsctl accuracy -v
 
-# Ingest-tier throughput against a real Postgres -- see BenchmarkIngestThroughput's
-# own comment in internal/server/ingest/loadtest_test.go for what this does and does
-# not establish. -run '^$' skips the package's ordinary tests, which -bench alone
-# would otherwise also run.
+# Ingest-tier and console-API-tier throughput against a real Postgres -- see
+# BenchmarkIngestThroughput and BenchmarkConsoleEventsList's own comments in
+# internal/server/ingest/loadtest_test.go and internal/server/api/loadtest_test.go
+# for what each does and does not establish. -run '^$' skips each package's
+# ordinary tests, which -bench alone would otherwise also run.
 loadtest:
 	go test -run '^$$' -bench BenchmarkIngestThroughput -benchtime=3s ./internal/server/ingest/...
+	go test -run '^$$' -bench BenchmarkConsoleEventsList -benchtime=3s ./internal/server/api/...
 
 # Just the tenant boundary, verbosely. Run this after any schema change.
 test-isolation:
