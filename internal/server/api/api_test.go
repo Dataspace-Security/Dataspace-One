@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +37,40 @@ func (s stubVerifier) Verify(_ context.Context, token string) (tenancy.Principal
 	return p, nil
 }
 
+// stubMailer stands in for an SMTP relay: it records what would have been
+// sent instead of putting anything on a real network, the same reason
+// stubVerifier stands in for the IdP.
+type stubMailer struct {
+	mu   sync.Mutex
+	sent []sentMail
+}
+
+type sentMail struct {
+	To, Subject, Body string
+}
+
+func (m *stubMailer) Send(_ context.Context, to, subject, body string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sent = append(m.sent, sentMail{To: to, Subject: subject, Body: body})
+	return nil
+}
+
+func (m *stubMailer) last() (sentMail, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.sent) == 0 {
+		return sentMail{}, false
+	}
+	return m.sent[len(m.sent)-1], true
+}
+
+func (m *stubMailer) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.sent)
+}
+
 type fixture struct {
 	server  *api.Server
 	env     *storetest.Env
@@ -43,6 +78,7 @@ type fixture struct {
 	tenantB store.Tenant
 	sealer  pki.Sealer
 	cmds    *commands.Service
+	mailer  *stubMailer
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -121,6 +157,7 @@ func newFixture(t *testing.T) *fixture {
 	datasets := dataset.New(env.DB, sealer, time.Now)
 	bundles := bundle.New(env.DB, sealer, time.Now).WithDatasets(datasets)
 	cmds := commands.New(env.DB, time.Now)
+	mail := &stubMailer{}
 
 	return &fixture{
 		server: api.New(env.DB, api.Options{
@@ -130,6 +167,7 @@ func newFixture(t *testing.T) *fixture {
 			Commands:        cmds,
 			Datasets:        datasets,
 			Sealer:          sealer,
+			Mailer:          mail,
 			DevTokenEnabled: true,
 			AgentURL:        testAgentURL,
 			Log:             slog.New(slog.DiscardHandler),
@@ -139,6 +177,7 @@ func newFixture(t *testing.T) *fixture {
 		tenantB: b,
 		sealer:  sealer,
 		cmds:    cmds,
+		mailer:  mail,
 	}
 }
 

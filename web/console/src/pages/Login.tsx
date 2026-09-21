@@ -1,15 +1,28 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { api, type AuthMethods, type SessionInfo } from "../lib/api";
-import { Notice } from "../components/ui";
+import { Notice, ProviderIcon } from "../components/ui";
+
+type Tab = "sso" | "otp" | "token";
+
+const PROVIDER_LABEL: Record<string, string> = {
+  google: "Google",
+  microsoft: "Microsoft",
+  okta: "Okta",
+  generic: "single sign-on",
+};
 
 /**
  * Sign in.
  *
- * Single sign-on is the real path: the browser is redirected to the tenant's
- * identity provider and comes back with a session cookie already set, so
- * nothing here ever touches a credential. The token box only appears when the
- * server tells us the development verifier is enabled — a deployment with real
- * authentication should not be showing a paste-a-token field at all.
+ * Three independent paths, each shown only when the server says it is
+ * available: single sign-on (the real path for a production deployment),
+ * an emailed one-time code (a fallback for a user who already has an
+ * account but whose organisation has not set up SSO, or who cannot reach
+ * it), and a pasted access token (development only — see the note near the
+ * bottom of this file). Nothing here ever touches a password: SSO redirects
+ * to the identity provider, and the code and the token are both single-use
+ * or scoped credentials the server verifies on its own.
  */
 export function Login({
   onSignedIn,
@@ -18,9 +31,8 @@ export function Login({
 }) {
   const [methods, setMethods] = useState<AuthMethods | undefined>();
   const [organisation, setOrganisation] = useState("");
-  const [token, setToken] = useState("");
+  const [tab, setTab] = useState<Tab>("sso");
   const [error, setError] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
 
   // The identity provider redirects failures back here with a message rather
   // than leaving the user staring at JSON with no way back.
@@ -41,16 +53,121 @@ export function Login({
         if (cancelled) return;
         setMethods(m);
         if (m.tenant) setOrganisation(m.tenant);
+        if (!m.oidc && m.email_otp) setTab("otp");
+        else if (!m.oidc && !m.email_otp && m.dev_token) setTab("token");
       })
       .catch(() => {
         // A server that cannot answer still gets a usable form.
-        if (!cancelled) setMethods({ oidc: false, dev_token: true });
+        if (!cancelled)
+          setMethods({ oidc: false, email_otp: false, dev_token: true });
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  if (!methods) {
+    return (
+      <div className="login">
+        <div className="card login-card">
+          <div className="empty">Loading…</div>
+        </div>
+      </div>
+    );
+  }
+
+  const knownTenant = Boolean(methods.tenant);
+  const tabs: { id: Tab; label: string; icon: typeof KeyRound }[] = [
+    ...(methods.oidc || !knownTenant
+      ? [{ id: "sso" as const, label: "Single sign-on", icon: ShieldCheck }]
+      : []),
+    ...(methods.email_otp
+      ? [{ id: "otp" as const, label: "Email code", icon: Mail }]
+      : []),
+    ...(methods.dev_token
+      ? [{ id: "token" as const, label: "Access token", icon: KeyRound }]
+      : []),
+  ];
+  const activeTab = tabs.some((t) => t.id === tab)
+    ? tab
+    : (tabs[0]?.id ?? "sso");
+
+  return (
+    <div className="login">
+      <div className="login-card-wrap">
+        <div className="login-brand">
+          <span className="brand-mark" aria-hidden="true">
+            <ShieldCheck size={22} strokeWidth={2.25} />
+          </span>
+          Dataspace DLP
+        </div>
+
+        <div className="card login-card">
+          <p className="sub">Sign in to the control plane.</p>
+
+          {error ? <Notice>{error}</Notice> : null}
+
+          {tabs.length > 1 ? (
+            <div className="login-tabs" role="tablist">
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === t.id}
+                  className={
+                    activeTab === t.id
+                      ? "login-tab login-tab-active"
+                      : "login-tab"
+                  }
+                  onClick={() => setTab(t.id)}
+                >
+                  <t.icon size={14} strokeWidth={2} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {activeTab === "sso" ? (
+            <SSOTab
+              methods={methods}
+              knownTenant={knownTenant}
+              organisation={organisation}
+              setOrganisation={setOrganisation}
+              setError={setError}
+            />
+          ) : null}
+
+          {activeTab === "otp" ? (
+            <OTPTab
+              knownTenant={knownTenant}
+              organisation={organisation}
+              setOrganisation={setOrganisation}
+              onSignedIn={onSignedIn}
+            />
+          ) : null}
+
+          {activeTab === "token" ? <TokenTab onSignedIn={onSignedIn} /> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SSOTab({
+  methods,
+  knownTenant,
+  organisation,
+  setOrganisation,
+  setError,
+}: {
+  methods: AuthMethods;
+  knownTenant: boolean;
+  organisation: string;
+  setOrganisation: (v: string) => void;
+  setError: (v: string | undefined) => void;
+}) {
   const continueWithSSO = (event: FormEvent) => {
     event.preventDefault();
     const slug = organisation.trim();
@@ -64,6 +181,198 @@ export function Login({
       `/api/v1/auth/oidc/start?tenant=${encodeURIComponent(slug)}` +
       `&redirect_to=${encodeURIComponent(window.location.pathname)}`;
   };
+
+  if (knownTenant && !methods.oidc) {
+    return (
+      <Notice tone="warning">
+        Single sign-on is not configured for this organisation.
+      </Notice>
+    );
+  }
+
+  const providerLabel = methods.oidc_provider
+    ? PROVIDER_LABEL[methods.oidc_provider]
+    : undefined;
+
+  return (
+    <form onSubmit={continueWithSSO}>
+      {!knownTenant ? (
+        <div className="field">
+          <label htmlFor="organisation">Organisation</label>
+          <input
+            id="organisation"
+            className="input"
+            autoFocus
+            autoComplete="organization"
+            value={organisation}
+            onChange={(e) => setOrganisation(e.target.value)}
+            placeholder="your-organisation"
+          />
+        </div>
+      ) : null}
+
+      <button className="button button-primary button-sso" type="submit">
+        {methods.oidc_provider ? (
+          <ProviderIcon provider={methods.oidc_provider} size={17} />
+        ) : (
+          <ShieldCheck size={16} strokeWidth={2} />
+        )}
+        {providerLabel && providerLabel !== "single sign-on"
+          ? `Continue with ${providerLabel}`
+          : "Continue with single sign-on"}
+      </button>
+    </form>
+  );
+}
+
+function OTPTab({
+  knownTenant,
+  organisation,
+  setOrganisation,
+  onSignedIn,
+}: {
+  knownTenant: boolean;
+  organisation: string;
+  setOrganisation: (v: string) => void;
+  onSignedIn: (info: SessionInfo) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+
+  const requestCode = async (event: FormEvent) => {
+    event.preventDefault();
+    const slug = organisation.trim();
+    if (!knownTenant && !slug) {
+      setNote("Enter your organisation identifier.");
+      return;
+    }
+    if (!email.trim()) {
+      setNote("Enter your email address.");
+      return;
+    }
+    setBusy(true);
+    setNote(undefined);
+    try {
+      await api.requestOTP(slug, email.trim());
+      setSent(true);
+      setNote(
+        `If ${email.trim()} has an account, a sign-in code was sent. It expires in 10 minutes.`,
+      );
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not send a code");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!code.trim() || busy) return;
+    setBusy(true);
+    setNote(undefined);
+    try {
+      onSignedIn(
+        await api.verifyOTP(organisation.trim(), email.trim(), code.trim()),
+      );
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "That code did not work");
+      setBusy(false);
+    }
+  };
+
+  if (sent) {
+    return (
+      <form onSubmit={verify}>
+        {note ? (
+          <p className="tile-note" style={{ marginBottom: 12 }}>
+            {note}
+          </p>
+        ) : null}
+        <div className="field">
+          <label htmlFor="otp-code">6-digit code</label>
+          <input
+            id="otp-code"
+            className="input login-code-input"
+            autoFocus
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={6}
+            autoComplete="one-time-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ""))}
+            placeholder="000000"
+          />
+        </div>
+        <button
+          className="button button-primary"
+          type="submit"
+          disabled={busy || code.length !== 6}
+        >
+          {busy ? "Verifying…" : "Verify and sign in"}
+        </button>
+        <button
+          type="button"
+          className="button button-small login-link-button"
+          onClick={() => {
+            setSent(false);
+            setCode("");
+            setNote(undefined);
+          }}
+        >
+          Use a different address
+        </button>
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={requestCode}>
+      {!knownTenant ? (
+        <div className="field">
+          <label htmlFor="otp-organisation">Organisation</label>
+          <input
+            id="otp-organisation"
+            className="input"
+            autoComplete="organization"
+            value={organisation}
+            onChange={(e) => setOrganisation(e.target.value)}
+            placeholder="your-organisation"
+          />
+        </div>
+      ) : null}
+      <div className="field">
+        <label htmlFor="otp-email">Email</label>
+        <input
+          id="otp-email"
+          type="email"
+          className="input"
+          autoFocus
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@your-organisation.example"
+        />
+      </div>
+      {note ? (
+        <p className="tile-note" style={{ marginBottom: 12 }}>
+          {note}
+        </p>
+      ) : null}
+      <button className="button button-primary" type="submit" disabled={busy}>
+        <Mail size={16} strokeWidth={2} />
+        {busy ? "Sending…" : "Email me a code"}
+      </button>
+    </form>
+  );
+}
+
+function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
 
   const signInWithToken = async (event: FormEvent) => {
     event.preventDefault();
@@ -79,78 +388,30 @@ export function Login({
     }
   };
 
-  if (!methods) {
-    return <div className="empty">Loading…</div>;
-  }
-
-  const knownTenant = Boolean(methods.tenant);
-
   return (
-    <div className="login">
-      <div className="card login-card">
-        <h1>Dataspace DLP</h1>
-        <p className="sub">Sign in to the control plane.</p>
-
+    <>
+      <form onSubmit={signInWithToken}>
+        <div className="field">
+          <label htmlFor="token">Access token</label>
+          <input
+            id="token"
+            className="input"
+            type="password"
+            autoComplete="off"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Paste your access token"
+          />
+        </div>
         {error ? <Notice>{error}</Notice> : null}
-
-        {methods.oidc || !knownTenant ? (
-          <form onSubmit={continueWithSSO}>
-            {!knownTenant ? (
-              <div className="field">
-                <label htmlFor="organisation">Organisation</label>
-                <input
-                  id="organisation"
-                  className="input"
-                  autoFocus
-                  autoComplete="organization"
-                  value={organisation}
-                  onChange={(e) => setOrganisation(e.target.value)}
-                  placeholder="your-organisation"
-                />
-              </div>
-            ) : null}
-
-            <button className="button button-primary" type="submit">
-              Continue with single sign-on
-            </button>
-          </form>
-        ) : (
-          <Notice tone="warning">
-            Single sign-on is not configured for this deployment.
-          </Notice>
-        )}
-
-        {methods.dev_token ? (
-          <>
-            <div className="divider">
-              <span>or</span>
-            </div>
-
-            <form onSubmit={signInWithToken}>
-              <div className="field">
-                <label htmlFor="token">Access token</label>
-                <input
-                  id="token"
-                  className="input"
-                  type="password"
-                  autoComplete="off"
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  placeholder="Paste your access token"
-                />
-              </div>
-              <button className="button" type="submit" disabled={busy}>
-                {busy ? "Signing in…" : "Sign in with a token"}
-              </button>
-            </form>
-
-            <p className="tile-note" style={{ marginTop: 14 }}>
-              The token field is a development fallback. It disappears once the
-              server is started without <code>-dev-principal</code>.
-            </p>
-          </>
-        ) : null}
-      </div>
-    </div>
+        <button className="button" type="submit" disabled={busy}>
+          {busy ? "Signing in…" : "Sign in with a token"}
+        </button>
+      </form>
+      <p className="tile-note" style={{ marginTop: 14 }}>
+        The token field is a development fallback. It disappears once the server
+        is started without <code>-dev-principal</code>.
+      </p>
+    </>
   );
 }

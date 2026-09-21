@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -17,6 +18,17 @@ const oidcStateCookie = "dlp_oidc"
 type authMethods struct {
 	// OIDC reports whether single sign-on is available for the named tenant.
 	OIDC bool `json:"oidc"`
+	// OIDCProvider hints which identity provider the tenant's issuer is, so
+	// the sign-in page can show a branded button ("Sign in with Google")
+	// with the matching icon instead of a generic "Continue with SSO". Never
+	// more than a hint: it is derived from the issuer hostname, which is no
+	// more sensitive than "SSO is configured for this tenant" already is --
+	// see the package comment on handleAuthMethods.
+	OIDCProvider string `json:"oidc_provider,omitempty"`
+	// EmailOTP reports whether a one-time code by email is available as a
+	// sign-in method. Deployment-wide, like DevToken: whether an SMTP relay
+	// is configured, not a per-tenant setting.
+	EmailOTP bool `json:"email_otp"`
 	// DevToken reports whether the development token verifier is enabled. It
 	// is surfaced so the console can stop showing a token box in a deployment
 	// that has real authentication.
@@ -40,10 +52,11 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	methods := authMethods{DevToken: s.devTokenEnabled, Tenant: slug}
+	methods := authMethods{DevToken: s.devTokenEnabled, EmailOTP: s.mailer != nil, Tenant: slug}
 	if slug != "" && s.oidc != nil {
-		if _, err := s.db.OIDCConfigBySlug(r.Context(), slug); err == nil {
+		if cfg, err := s.db.OIDCConfigBySlug(r.Context(), slug); err == nil {
 			methods.OIDC = true
+			methods.OIDCProvider = oidcProviderFor(cfg.Issuer)
 		}
 	}
 
@@ -205,6 +218,32 @@ func queryEscape(s string) string {
 	return b.String()
 }
 
+// oidcProviderFor hints which identity provider an issuer belongs to, from
+// its hostname alone.
+//
+// A hint, not a fact the rest of the system relies on: Start and Complete
+// never call this, and it decides nothing about how a sign-in is verified --
+// go-oidc's discovery and the id_token's own checks are unchanged whatever
+// this returns. Its only job is telling the sign-in page which icon and
+// label to show, so a mismatch here costs a wrong button, not a wrong
+// authentication.
+func oidcProviderFor(issuer string) string {
+	host := strings.ToLower(issuer)
+	if u, err := url.Parse(issuer); err == nil && u.Host != "" {
+		host = strings.ToLower(u.Host)
+	}
+	switch {
+	case host == "accounts.google.com" || strings.HasSuffix(host, ".accounts.google.com"):
+		return "google"
+	case strings.Contains(host, "login.microsoftonline.com") || strings.Contains(host, "sts.windows.net"):
+		return "microsoft"
+	case strings.HasSuffix(host, ".okta.com") || strings.HasSuffix(host, ".oktapreview.com"):
+		return "okta"
+	default:
+		return "generic"
+	}
+}
+
 // --- Configuration --------------------------------------------------------
 
 type oidcConfigRequest struct {
@@ -218,6 +257,7 @@ type oidcConfigRequest struct {
 
 type oidcConfigResponse struct {
 	Issuer         string   `json:"issuer"`
+	Provider       string   `json:"provider,omitempty"`
 	ClientID       string   `json:"client_id"`
 	AllowedDomains []string `json:"allowed_domains"`
 	ProvisionUsers bool     `json:"provision_users"`
@@ -244,7 +284,7 @@ func (s *Server) handleGetOIDCConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, r, http.StatusOK, oidcConfigResponse{
-		Issuer: cfg.Issuer, ClientID: cfg.ClientID,
+		Issuer: cfg.Issuer, Provider: oidcProviderFor(cfg.Issuer), ClientID: cfg.ClientID,
 		AllowedDomains: cfg.AllowedDomains, ProvisionUsers: cfg.ProvisionUsers,
 		DefaultRole: cfg.DefaultRole, SecretSet: len(cfg.ClientSecret) > 0,
 	})

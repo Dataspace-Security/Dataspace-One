@@ -65,8 +65,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export interface AuthMethods {
   oidc: boolean;
+  /** Which identity provider the tenant's issuer looks like -- a hint for
+   *  which branded button and icon to show, nothing more. */
+  oidc_provider?: "google" | "microsoft" | "okta" | "generic";
+  email_otp: boolean;
   dev_token: boolean;
   tenant?: string;
+}
+
+export interface OIDCConfig {
+  issuer: string;
+  provider?: "google" | "microsoft" | "okta" | "generic";
+  client_id: string;
+  allowed_domains: string[];
+  provision_users: boolean;
+  default_role: string;
+  secret_set: boolean;
 }
 
 export interface SessionInfo {
@@ -472,7 +486,10 @@ export interface PublishResult {
 /* --- Endpoints ------------------------------------------------------------ */
 
 export const api = {
-  authMethods: () => request<AuthMethods>("/api/v1/auth/methods"),
+  authMethods: (tenant?: string) =>
+    request<AuthMethods>(
+      `/api/v1/auth/methods${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`,
+    ),
 
   signIn: (token: string) =>
     request<SessionInfo>("/api/v1/session", {
@@ -483,6 +500,35 @@ export const api = {
   session: () => request<SessionInfo>("/api/v1/session"),
 
   signOut: () => request<void>("/api/v1/session", { method: "DELETE" }),
+
+  /** Emails a one-time sign-in code, if the address has an account. The
+   *  response never says which -- see the Go handler's own comment. */
+  requestOTP: (tenant: string, email: string) =>
+    request<{ sent: true }>("/api/v1/auth/otp/request", {
+      method: "POST",
+      body: JSON.stringify({ tenant, email }),
+    }),
+
+  verifyOTP: (tenant: string, email: string, code: string) =>
+    request<SessionInfo>("/api/v1/auth/otp/verify", {
+      method: "POST",
+      body: JSON.stringify({ tenant, email, code }),
+    }),
+
+  oidcConfig: () => request<OIDCConfig>("/api/v1/auth/oidc/config"),
+
+  putOIDCConfig: (cfg: {
+    issuer: string;
+    client_id: string;
+    client_secret: string;
+    allowed_domains: string[];
+    provision_users: boolean;
+    default_role: string;
+  }) =>
+    request<{ configured: true }>("/api/v1/auth/oidc/config", {
+      method: "PUT",
+      body: JSON.stringify(cfg),
+    }),
 
   summary: () => request<Summary>("/api/v1/summary"),
 

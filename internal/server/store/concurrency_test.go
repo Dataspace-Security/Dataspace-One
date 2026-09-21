@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -902,6 +903,80 @@ func TestConcurrentApprovalFilingsForOneKeyCollapseToOneRequest(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("%d rows pending after %d concurrent filings of one key, want exactly 1",
 			len(pending), attempts)
+	}
+}
+
+// --- Email one-time codes ---------------------------------------------------
+
+// TestVerifyOTPAttemptsAreCountedExactlyOnceUnderConcurrentGuesses: several
+// wrong guesses against one issued code, fired at once, must all be counted
+// -- the row lock VerifyOTP takes with `for update` is what stops two
+// concurrent attempts from both reading the same prior count and losing one
+// increment between them, the same property TestConcurrentLoginAttempts...
+// proves for the login throttle's counter.
+//
+// This is also where the very first version of VerifyOTP got it wrong in a
+// way no non-concurrent test caught: the attempts increment was written
+// inside InTenant's callback, which returned ErrOTPInvalid for a wrong guess
+// -- and InTenant rolls the whole transaction back on any non-nil return,
+// discarding the increment along with it. Every call reported the correct
+// per-call verdict; nothing was ever actually counted. Fixed by carrying the
+// verdict out in a variable and only turning it into an error after the
+// transaction commits -- see VerifyOTP's own comment.
+func TestVerifyOTPAttemptsAreCountedExactlyOnceUnderConcurrentGuesses(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "otp-race-"+uuid.NewString())
+	user, err := env.DB.CreateUser(ctx, store.User{
+		TenantID: tenant.ID, Email: "race@bank.example", Role: "analyst",
+	})
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	now := time.Now()
+	rightHash := sha256.Sum256([]byte("123456"))
+	if err := env.DB.CreateOTP(ctx, tenant.ID, user.ID, rightHash[:], now); err != nil {
+		t.Fatalf("create otp: %v", err)
+	}
+
+	// More racers than the attempt budget, so this also proves the cap holds
+	// under contention and not just serially.
+	const guesses = store.MaxOTPAttempts + 3
+	wrongHash := sha256.Sum256([]byte("000000"))
+	errs, allErrs := racers(t, guesses, func(int) (error, error) {
+		return env.DB.VerifyOTP(ctx, tenant.ID, user.ID, wrongHash[:], now), nil
+	})
+	if len(allErrs) > 0 {
+		t.Fatalf("%d calls failed outright, first: %v", len(allErrs), allErrs[0])
+	}
+	for _, e := range errs {
+		if !errors.Is(e, store.ErrOTPInvalid) {
+			t.Fatalf("a wrong guess returned %v, want ErrOTPInvalid", e)
+		}
+	}
+
+	conn := env.AdminConn(t)
+	var attempts int
+	var consumedAt *time.Time
+	if err := conn.QueryRow(ctx,
+		`select attempts, consumed_at from login_otps where tenant_id = $1 and user_id = $2`,
+		tenant.ID, user.ID,
+	).Scan(&attempts, &consumedAt); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != store.MaxOTPAttempts {
+		t.Fatalf("stored attempts = %d after %d concurrent wrong guesses, want exactly %d -- "+
+			"a lost update here means the attempt cap does not actually bound guessing",
+			attempts, guesses, store.MaxOTPAttempts)
+	}
+	if consumedAt == nil {
+		t.Fatal("the code was not marked consumed once the attempt budget was exhausted")
+	}
+
+	// The correct code, now that the budget is spent, must still be refused.
+	if err := env.DB.VerifyOTP(ctx, tenant.ID, user.ID, rightHash[:], now); !errors.Is(err, store.ErrOTPInvalid) {
+		t.Fatalf("the correct code verified after the attempt budget was exhausted by concurrent guesses: %v", err)
 	}
 }
 

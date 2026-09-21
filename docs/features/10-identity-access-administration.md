@@ -7,7 +7,7 @@ boundary everything else in the product sits behind.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 2 |
+| Shipped | 3 |
 | Partial | 1 |
 | Not started | 3 |
 
@@ -22,6 +22,19 @@ returns can move a sign-in between tenants — see
 product's own records, never from a claim; an unknown user is refused unless the tenant
 enables just-in-time provisioning.
 
+There is no Dataspace-wide "Sign in with Google" — the architecture is, and stays,
+per-tenant SSO: a bank's own Google Workspace, Entra ID, or Okta tenant is what it already
+trusts, and a random Google account has no bearing on who is provisioned here. What moved
+from raw API to something an admin can actually use: a console page
+(`web/console/src/pages/Settings.tsx`, admin-only, `/settings`) with provider presets for
+the three identity providers a customer is most likely to already run — picking one only
+prefills the issuer URL, never changes how a sign-in is verified. `oidcProviderFor`
+(`internal/server/api/oidc.go`) hints the provider from the issuer's hostname alone, so the
+sign-in page can show "Continue with Google" with Google's own published mark instead of
+a generic "Continue with single sign-on" button, and can equally show "Continue with
+Microsoft" the moment a different tenant is typed in. The hint is exactly that: never
+consulted by `Start` or `Complete`, which decide nothing differently for it.
+
 ### Device lifecycle
 `internal/server/enrollment`, `internal/server/maintenance`. Enrollment, certificate
 renewal, and — the notable design decision — revoke and retire as two distinct operations
@@ -30,6 +43,37 @@ rather than one. Revoking cuts off the current credential and the machine may re
 (the stolen-laptop case), because enrollment upserts on `(tenant, machine_id)` and anyone
 holding a live token could otherwise walk a revoked device back in. A quarantine sweep
 catches devices that have gone silent.
+
+### Email one-time-code sign-in
+A third way in, alongside SSO and the development token, for a user who already has an
+account but whose organisation has not set up SSO yet, or cannot reach it: a 6-digit code
+emailed on request (`internal/server/api/otp.go`, `internal/server/store/otp.go`,
+`internal/server/mailer`). It never creates an account -- the address has to resolve to an
+existing, enabled user in the named tenant, the same `FindUser` lookup the development
+token uses.
+
+Deliberately narrow. `login_otps` holds at most one outstanding code per user (a fresh
+request retires the last one), hashed rather than stored in the clear, good for 10 minutes,
+and spent -- consumed, not just checked -- on whichever attempt first gets it right or
+exhausts `MaxOTPAttempts` (5), whichever comes first; a concurrency proof
+(`TestConcurrentApprovalFilingsForOneKeyCollapseToOneRequest`'s sibling for this table,
+`TestVerifyOTPAttemptsAreCountedExactlyOnceUnderConcurrentGuesses`) exists because the
+first version of this got exactly that wrong: `VerifyOTP`'s attempt-increment was written
+inside `InTenant`'s callback returning the "wrong code" error to its caller, which rolled
+the whole transaction back and discarded the increment along with it -- a code with an
+unenforced attempt cap. Two independent, purpose-specific rate limits on top (not the
+console's general login throttle): five code requests per address per five minutes, ten
+verify attempts per source per fifteen minutes. The request endpoint's response never
+reveals whether the address has an account, the same discipline `handleAuthMethods`
+applies to tenant existence -- an unauthenticated endpoint reachable by anyone must not
+become an enumeration oracle.
+
+SMTP is a deployment-wide setting (`-smtp-host`, `-smtp-port`, `-smtp-from`, and
+`DLP_SMTP_USERNAME`/`DLP_SMTP_PASSWORD`), not per-tenant: `email_otp` in
+`GET /api/v1/auth/methods` is true only once a relay is configured, and the console then
+offers it as its own tab next to single sign-on. `mailer.SMTPSender` refuses to send over a
+connection that does not upgrade with STARTTLS -- a one-time sign-in code is a credential,
+and this package has no clear-text fallback.
 
 ## Partial
 

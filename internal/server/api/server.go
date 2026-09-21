@@ -19,6 +19,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/licensing"
+	"github.com/dataspace-security/dlp/internal/server/mailer"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/pki"
@@ -58,7 +59,12 @@ type Server struct {
 	loginRateLimitWindow time.Duration
 	loginRateLimitMax    int
 	// oidc and sealer are nil when single sign-on is not configured.
-	oidc     *oidc.Service
+	oidc *oidc.Service
+	// mailer is nil when no SMTP relay is configured, in which case the
+	// email-code endpoints report themselves unconfigured rather than
+	// panicking -- the same nil-safety every other optional service here
+	// follows.
+	mailer   mailer.Sender
 	simulate *simulate.Service
 	// rollouts is nil when staged rollout is not configured; the status endpoint
 	// then reports rings and history without a promotion assessment.
@@ -93,11 +99,14 @@ type Server struct {
 // missing dependency makes its endpoints report themselves unconfigured rather
 // than panicking.
 type Options struct {
-	Auth        TokenVerifier
-	Enrollment  *enrollment.Service
-	Bundles     *bundle.Service
-	Commands    *commands.Service
-	OIDC        *oidc.Service
+	Auth       TokenVerifier
+	Enrollment *enrollment.Service
+	Bundles    *bundle.Service
+	Commands   *commands.Service
+	OIDC       *oidc.Service
+	// Mailer is nil when no SMTP relay is configured, disabling the email-code
+	// sign-in endpoints.
+	Mailer      mailer.Sender
 	Simulate    *simulate.Service
 	Rollouts    *rollout.Service
 	Datasets    *dataset.Service
@@ -139,7 +148,7 @@ func New(db *store.DB, opt Options) *Server {
 	s := &Server{
 		db: db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
 		commands: opt.Commands,
-		oidc:     opt.OIDC, simulate: opt.Simulate, rollouts: opt.Rollouts,
+		oidc:     opt.OIDC, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
 		datasets:        opt.Datasets,
 		sealer:          opt.Sealer,
 		compliance:      opt.Compliance,
@@ -172,6 +181,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/auth/methods", s.handleAuthMethods)
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/start", s.handleOIDCStart)
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.handleOIDCCallback)
+	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.handleRequestOTP)
+	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.handleVerifyOTP)
 
 	s.mux.Handle("GET /api/v1/auth/oidc/config", s.authenticated(s.handleGetOIDCConfig))
 	s.mux.Handle("PUT /api/v1/auth/oidc/config", s.authenticated(s.handlePutOIDCConfig))

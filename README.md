@@ -332,6 +332,7 @@ on purpose, and asserts the invariant rather than the absence of an error.
 | Rollout promotion | `select ... for update` on the rollout row | Two promoters reading the same ring both write the same next value; every ring in between is skipped |
 | Quarantine sweep | a plain `UPDATE ... where quarantined_at is null`, re-evaluated on a blocked writer | A device quarantined once per sweeper that raced to see it, inflating the report of what changed |
 | Approval request filing | partial `unique (tenant_id, device_id, dedupe_key) where status = 'pending'`, targeted by `ON CONFLICT` | A retried prompt files one row per retry instead of one row per question, flooding the approver's queue |
+| One-time code verification | `select ... for update` on the code's row before checking or incrementing attempts | Two concurrent guesses both read the same prior attempt count and only one increment survives, so the attempt cap stops bounding anything |
 
 Each row of that table has a mutation behind it: the mechanism was removed and the test was
 confirmed to fail. Two were instructive. Removing the audit lock does **not** corrupt the
@@ -414,6 +415,27 @@ The tenant is fixed **before** the redirect and carried in a sealed cookie, so n
 IdP returns can move a sign-in between tenants — see
 [ADR-0008](docs/adr/0008-per-tenant-oidc.md). Roles come from our records, never from a
 claim; an unknown user is refused unless the tenant enables just-in-time provisioning.
+
+The console's sign-in page shows the right branded button ("Continue with Google",
+"Continue with Microsoft") on its own — `oidc_provider` in `GET /api/v1/auth/methods` is a
+hint derived from the issuer's hostname, never consulted by the sign-in flow itself. There
+is no platform-wide social login: every tenant brings its own identity provider, the same
+one it already trusts for everything else.
+
+### Email one-time-code sign-in
+
+A third way in, for a user who already has an account but whose organisation has not set up
+SSO yet: a 6-digit code emailed on request, good for ten minutes, single-use. It never
+creates an account. Off by default — set an SMTP relay to turn it on:
+
+```
+-smtp-host smtp.example.com -smtp-port 587 -smtp-from dlp@example.com
+DLP_SMTP_USERNAME=... DLP_SMTP_PASSWORD=...
+```
+
+STARTTLS is required; there is no clear-text fallback, because the thing being emailed is a
+credential. `email_otp` in `GET /api/v1/auth/methods` tells the console whether to offer the
+tab.
 
 Two colour decisions in the dashboard came out of running the palette validator rather than
 eyeballing:

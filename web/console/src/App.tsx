@@ -6,6 +6,25 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
+import {
+  Activity,
+  Boxes,
+  ClipboardCheck,
+  ClipboardList,
+  Database,
+  FileCog,
+  History,
+  Laptop,
+  LayoutDashboard,
+  Package,
+  Radio,
+  Rocket,
+  Settings as SettingsIcon,
+  ShieldAlert,
+  ShieldCheck,
+  Table2,
+  UserPlus,
+} from "lucide-react";
 import { ApiError, api, type SessionInfo } from "./lib/api";
 import { LicenseBanner } from "./components/LicenseBanner";
 import { Dashboard } from "./pages/Dashboard";
@@ -24,7 +43,8 @@ import { Audit } from "./pages/Audit";
 import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
-import { ThemeToggle } from "./components/ui";
+import { Settings } from "./pages/Settings";
+import { Avatar, ThemeToggle } from "./components/ui";
 
 type SessionState =
   | { status: "loading" }
@@ -93,67 +113,101 @@ function Shell({
 
       <nav className="sidebar" aria-label="Sections">
         <div className="brand">
-          Dataspace DLP
-          <span>{session.email}</span>
+          <span className="brand-mark" aria-hidden="true">
+            <ShieldCheck size={20} strokeWidth={2.25} />
+          </span>
+          <span className="brand-text">
+            Dataspace DLP
+            <span>{session.email}</span>
+          </span>
         </div>
 
         <NavLink className="nav-link" to="/" end>
+          <LayoutDashboard size={16} strokeWidth={2} />
           Dashboard
         </NavLink>
         <NavLink className="nav-link" to="/incidents">
+          <ShieldAlert size={16} strokeWidth={2} />
           Incidents
         </NavLink>
         <NavLink className="nav-link" to="/approvals">
+          <ClipboardCheck size={16} strokeWidth={2} />
           Approvals
         </NavLink>
         <NavLink className="nav-link" to="/events">
+          <Activity size={16} strokeWidth={2} />
           Events
         </NavLink>
         <NavLink className="nav-link" to="/inventory">
+          <Database size={16} strokeWidth={2} />
           Data at rest
         </NavLink>
 
         <div className="nav-group">Fleet</div>
         <NavLink className="nav-link" to="/devices">
+          <Laptop size={16} strokeWidth={2} />
           Devices
         </NavLink>
         <NavLink className="nav-link" to="/enrollment">
+          <UserPlus size={16} strokeWidth={2} />
           Enrollment
         </NavLink>
         <NavLink className="nav-link" to="/software">
+          <Package size={16} strokeWidth={2} />
           Software
         </NavLink>
 
         <div className="nav-group">Protection</div>
         <NavLink className="nav-link" to="/policies">
+          <FileCog size={16} strokeWidth={2} />
           Policies
         </NavLink>
         <NavLink className="nav-link" to="/bundles">
+          <Boxes size={16} strokeWidth={2} />
           Bundles
         </NavLink>
         <NavLink className="nav-link" to="/datasets">
+          <Table2 size={16} strokeWidth={2} />
           Datasets
         </NavLink>
         <NavLink className="nav-link" to="/rollout">
+          <Rocket size={16} strokeWidth={2} />
           Rollout
         </NavLink>
 
         <div className="nav-group">Governance</div>
         <NavLink className="nav-link" to="/compliance">
+          <ClipboardList size={16} strokeWidth={2} />
           Compliance
         </NavLink>
         <NavLink className="nav-link" to="/audit">
+          <History size={16} strokeWidth={2} />
           Audit log
         </NavLink>
 
         <div className="nav-group">Integrations</div>
         <NavLink className="nav-link" to="/siem">
+          <Radio size={16} strokeWidth={2} />
           SIEM
         </NavLink>
 
+        {session.role === "owner" || session.role === "admin" ? (
+          <>
+            <div className="nav-group">Administration</div>
+            <NavLink className="nav-link" to="/settings">
+              <SettingsIcon size={16} strokeWidth={2} />
+              Sign-in settings
+            </NavLink>
+          </>
+        ) : null}
+
         <div className="sidebar-footer">
-          <div style={{ marginBottom: 8 }}>
-            Signed in as <strong>{session.role}</strong>
+          <div className="sidebar-footer-user">
+            <Avatar email={session.email} />
+            <div className="sidebar-footer-who">
+              <strong>{session.email}</strong>
+              <span className="muted">{session.role}</span>
+            </div>
           </div>
           <div className="sidebar-footer-row">
             <ThemeToggle />
@@ -252,6 +306,12 @@ function Shell({
               path="/siem"
               element={
                 <Siem session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <Settings session={session} onUnauthenticated={onSignedOut} />
               }
             />
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -47,6 +47,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/kms"
 	"github.com/dataspace-security/dlp/internal/server/licensing"
+	"github.com/dataspace-security/dlp/internal/server/mailer"
 	"github.com/dataspace-security/dlp/internal/server/maintenance"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
@@ -107,6 +108,11 @@ type config struct {
 	// unreadable; this only stops the check from blocking a deployment whose key
 	// is genuinely lost. Named to be hard to type by accident.
 	acceptKEKChange bool
+	// smtpHost, smtpPort and smtpFrom configure the email one-time-code
+	// sign-in path. Empty smtpHost disables it -- the console then reports
+	// email_otp: false and the two endpoints answer 503. Credentials are not
+	// flags: see DLP_SMTP_USERNAME and DLP_SMTP_PASSWORD.
+	smtpHost, smtpPort, smtpFrom string
 }
 
 func main() {
@@ -139,6 +145,11 @@ func main() {
 			"(or set DLP_CONTENT_FILE)")
 	flag.StringVar(&cfg.baseURL, "base-url", "",
 		"this deployment's public origin, e.g. https://dlp.example.com — required for single sign-on")
+	flag.StringVar(&cfg.smtpHost, "smtp-host", "",
+		"SMTP relay for the email sign-in code, e.g. smtp.example.com (empty disables email sign-in; "+
+			"credentials are DLP_SMTP_USERNAME / DLP_SMTP_PASSWORD)")
+	flag.StringVar(&cfg.smtpPort, "smtp-port", "587", "SMTP relay port; 587 (STARTTLS) unless the relay says otherwise")
+	flag.StringVar(&cfg.smtpFrom, "smtp-from", "", "envelope and header From address for the sign-in code email")
 	flag.BoolVar(&cfg.acceptKEKChange, "accept-kek-change", false,
 		"start even though the configured key does not match what sealed this database; "+
 			"everything sealed under the previous key becomes permanently unreadable. "+
@@ -296,6 +307,20 @@ func run(cfg config, log *slog.Logger) error {
 		log.Info("single sign-on available", "redirect_uri", cfg.baseURL+oidc.RedirectPath)
 	}
 
+	var mailSvc mailer.Sender
+	switch {
+	case cfg.smtpHost == "":
+		log.Info("-smtp-host is not set; email sign-in is unavailable")
+	case cfg.smtpFrom == "":
+		log.Warn("-smtp-host is set but -smtp-from is not; email sign-in is unavailable")
+	default:
+		mailSvc = &mailer.SMTPSender{
+			Host: cfg.smtpHost, Port: cfg.smtpPort, From: cfg.smtpFrom,
+			Username: os.Getenv("DLP_SMTP_USERNAME"), Password: os.Getenv("DLP_SMTP_PASSWORD"),
+		}
+		log.Info("email sign-in available", "smtp_host", cfg.smtpHost)
+	}
+
 	simulateSvc := simulate.New(db, time.Now)
 
 	// The Compliance Center answers "are we meeting this control" from the
@@ -351,6 +376,7 @@ func run(cfg config, log *slog.Logger) error {
 		Bundles:         bundleSvc,
 		Commands:        commandsSvc,
 		OIDC:            oidcSvc,
+		Mailer:          mailSvc,
 		Simulate:        simulateSvc,
 		Rollouts:        rolloutSvc,
 		Datasets:        datasetSvc,
