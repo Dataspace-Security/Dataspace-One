@@ -195,6 +195,20 @@ func (h *harness) agentConfig() config.Config {
 	cfg.HeartbeatInterval = 500 * time.Millisecond
 	cfg.UploadInterval = 200 * time.Millisecond
 	cfg.UploadBatchSize = 20
+	// Discovery is a background loop started unconditionally by Agent.Run,
+	// not gated by the Collectors list above -- so despite that list's own
+	// "only the file collector: the others would scan the developer's real
+	// volumes" reasoning, an agent built from this config was still walking
+	// the real machine's home directory on every test. Harmless on a
+	// developer's laptop, where it finds nothing before the test ends; not
+	// harmless in CI, where $HOME holds Go's module cache and a scan that
+	// reaches a large-enough file can run long enough that Stop() (see
+	// start's own t.Cleanup below) cannot return within its 30s patience,
+	// failing every test whose teardown happens to land mid-scan. No test in
+	// this package exercises discovery, so there is nothing to lose by
+	// turning it off the same way the collector list already avoids the
+	// real filesystem.
+	cfg.ScanDisabled = true
 	return cfg
 }
 
