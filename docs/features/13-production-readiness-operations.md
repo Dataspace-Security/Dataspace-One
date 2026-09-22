@@ -80,8 +80,7 @@ per-tenant ingest limit going from a stated mitigation to enforced code.
 Eight direct Go dependencies is a real, deliberate discipline, stated repeatedly across ADRs
 and the air-gap install docs — fewer things to vendor, scan, and get change-board approval
 for in a bank's private edition. ADR-0009's "What is still missing" named the gap by name:
-"no dependency review or SBOM... no scheduled vulnerability scan." The scanning and review
-halves are now real; the SBOM half is not.
+"no dependency review or SBOM... no scheduled vulnerability scan." All three are now real.
 
 - **`.github/workflows/vulnerabilities.yml`.** A `govulncheck` job against the Go module
   graph (call-graph based: a vulnerable function nothing in this binary calls does not fail
@@ -105,13 +104,27 @@ halves are now real; the SBOM half is not.
   against all three dependency trees (`gomod`, and `npm` for each of the console and
   extension's independent lockfiles) plus the third-party Actions this repository's own CI
   runs, rather than nobody being the one who notices a pinned version has gone stale.
-- **Not done: an SBOM.** Nothing in this repository generates one, at release time or
-  otherwise. ADR-0009 still lists it as missing.
-- **Not independently verified in this environment:** `govulncheck`'s actual output against
-  this dependency graph. Its own vulnerability database (`vuln.go.dev`) was unreachable from
-  the sandbox this was built in, which has no general internet access; package loading and
-  the toolchain-selection fix above were confirmed correct, but the scan itself has to run
-  for the first time in CI, where the runner has ordinary internet access.
+- **`make sbom` and `scripts/build-release.sh`.** CycloneDX 1.6 over the Go module graph
+  (`cyclonedx-gomod`, installed with the same toolchain-pinning reasoning as `vulncheck`
+  above), written to `dist/sbom.json` on every release build and shipped with it —
+  `release.yml` already publishes everything under `dist/*` and now also attests it under
+  SLSA provenance alongside the binaries. Generated *after* `SHA256SUMS` is written and
+  excluded by name from `scripts/verify-reproducible.sh`'s byte-for-byte comparison: a
+  CycloneDX document legitimately carries its own generation timestamp and a per-invocation
+  `serialNumber` (a UUID with no meaning beyond uniqueness), and forcing those to match
+  across two independent builds would mean faking them, not making the build more
+  reproducible. Scoped to the Go module graph only — the one this repository's "eight direct
+  dependencies" discipline is actually about — not the console or extension's separate npm
+  trees; a combined SBOM across three unrelated ecosystems is real future work, not part of
+  what ADR-0009 named.
+- **Confirmed against real output, not just assumed to work:** `govulncheck` ran for real in
+  CI against this dependency graph during this work (not merely against a hypothetical), and
+  found two real, then-unpatched CVEs in indirect dependencies
+  (`golang.org/x/crypto`, `github.com/moby/go-archive`), which were fixed with a targeted
+  version bump. An earlier version of this entry called that "not independently verified in
+  this environment" because `vuln.go.dev` was unreachable from the sandbox this work was
+  originally drafted in; that caveat is now stale, not the scanner — the claim has since been
+  checked against a real CI run with real findings, not only reasoned about.
 
 ### Disclosed vulnerability-reporting process
 [SECURITY.md](../../SECURITY.md). Points a reporter at GitHub's private advisory flow

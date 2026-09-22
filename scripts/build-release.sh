@@ -165,3 +165,22 @@ EOF
 
 echo
 cat "${OUT}/SHA256SUMS"
+
+# --- Software bill of materials ---------------------------------------------
+#
+# ADR-0009's "What is still missing" named this by name: "nothing emits an
+# SBOM with the release." CycloneDX over the Go module graph that go.sum
+# already pins and verifies.
+#
+# Deliberately generated after SHA256SUMS is written, not before: an SBOM
+# legitimately carries its own generation timestamp and a per-invocation
+# serial number (CycloneDX's `serialNumber`, a UUID with no meaning beyond
+# uniqueness), which the reproducibility gate correctly expects to differ
+# between two otherwise-identical builds -- the same reason BUILD-INFO is
+# excluded from that same check, and why both stay out of SHA256SUMS rather
+# than forcing the checksum manifest itself to depend on wall-clock time.
+# scripts/verify-reproducible.sh excludes it from the byte-for-byte
+# comparison for the same reason.
+GOTOOLCHAIN=$(awk '/^toolchain /{print $2}' go.mod) go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest
+"$(go env GOPATH)/bin/cyclonedx-gomod" mod -json -output "${OUT}/sbom.json" -licenses .
+echo "  sbom.json"

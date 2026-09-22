@@ -102,7 +102,14 @@ complete one is worse than none.
   a reviewable PR across all three dependency trees and this repository's own GitHub
   Actions. Detail in
   [`docs/features/13-production-readiness-operations.md`](../features/13-production-readiness-operations.md#dependency-and-supply-chain-scanning).
-  The SBOM half is still missing.
+  The SBOM half was still missing.
+
+  _Amended 2026-09-22:_ `scripts/build-release.sh` now generates a CycloneDX SBOM
+  (`cyclonedx-gomod`) over the Go module graph and ships it as `dist/sbom.json` with every
+  release, attested under the same SLSA provenance as the binaries. `make sbom` runs the same
+  step standalone. Scoped to the Go module graph only, not the console or extension's npm
+  trees — real future work, not part of the gap this line named. Detail in
+  [`docs/features/13-production-readiness-operations.md`](../features/13-production-readiness-operations.md#dependency-and-supply-chain-scanning).
 - **No reproducibility check by a second builder.** We verify that *we* can reproduce our
   own build. A rebuilder operated by someone else is what turns that into an independent
   claim.

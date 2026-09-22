@@ -1,4 +1,4 @@
-.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest
+.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -62,6 +62,24 @@ lint: vet-windows
 vulncheck:
 	GOTOOLCHAIN=$$(awk '/^toolchain /{print $$2}' go.mod) go install golang.org/x/vuln/cmd/govulncheck@latest
 	"$$(go env GOPATH)/bin/govulncheck" ./...
+
+# ADR-0009's "What is still missing" named this by name: "nothing emits an
+# SBOM with the release." CycloneDX over the Go module graph -- go.sum
+# already pins and verifies every module's content, so this reads the same
+# graph rather than trusting a second source of truth. Scoped to the Go
+# backend only, not the console or extension's separate npm trees: the "eight
+# direct dependencies" discipline this repository's docs repeat is about the
+# Go module graph specifically, and a combined SBOM covering three unrelated
+# dependency ecosystems is a distinct, larger piece of work than closing the
+# gap ADR-0009 actually named.
+#
+# Same toolchain-pinning reasoning as vulncheck above: left to its own
+# default, `go install` can resolve the tool against an older toolchain than
+# this module requires.
+sbom:
+	mkdir -p dist
+	GOTOOLCHAIN=$$(awk '/^toolchain /{print $$2}' go.mod) go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest
+	"$$(go env GOPATH)/bin/cyclonedx-gomod" mod -json -output dist/sbom.json -licenses .
 
 # The console is a separate toolchain, so it gets its own targets rather than
 # being wedged into the Go ones.

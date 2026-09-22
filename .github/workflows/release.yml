@@ -101,6 +101,7 @@ jobs:
             dist/dlp-server-*
             dist/dsctl-*
             dist/console-*.tar.gz
+            dist/sbom.json
 
       # Published with the gh CLI, which is preinstalled on the runner, rather
       # than a third-party action. A workflow whose entire purpose is provenance

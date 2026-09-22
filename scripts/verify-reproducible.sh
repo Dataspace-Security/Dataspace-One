@@ -46,6 +46,10 @@ for binary in "${work}"/a/*; do
     name="$(basename "$binary")"
     # BUILD-INFO records the commit and is expected to differ on a dirty tree.
     [ "$name" = "BUILD-INFO" ] && continue
+    # sbom.json carries a generation timestamp and a per-invocation
+    # serialNumber (CycloneDX's uniqueness UUID) by design -- see
+    # build-release.sh's own comment on why it is written after SHA256SUMS.
+    [ "$name" = "sbom.json" ] && continue
 
     if cmp -s "$binary" "${work}/b/${name}"; then
         echo "  ok         ${name}"
