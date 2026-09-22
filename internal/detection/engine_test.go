@@ -51,6 +51,29 @@ func TestSampleDataIsDeprioritised(t *testing.T) {
 	}
 }
 
+// TestNegativeContextDoesNotReachAcrossAnUnboundedLine is a regression test:
+// lineAround used to search from the previous newline to the next one with
+// no cap on the distance, so content with no newline nearby -- a minified
+// script, a base64 blob, a binary file entirely -- turned "the match's own
+// line" into "the rest of the document." A negative-context word hundreds
+// of bytes away, sharing nothing with the match but the absence of a line
+// break between them, silently zeroed the match's confidence.
+func TestNegativeContextDoesNotReachAcrossAnUnboundedLine(t *testing.T) {
+	filler := strings.Repeat("x", 200)
+	// "test" sits ~200 bytes from the card number on one side, well outside
+	// the default 50-byte context window, and the string carries no
+	// newline anywhere -- the exact shape that let lineAround run unbounded.
+	doc := "test " + filler + " Card on file: 4111 1111 1111 1111 exp 04/29 " + filler
+
+	res := Default().Scan(doc, DefaultOptions())
+	if got := res.Count("payment_card"); got != 1 {
+		t.Fatalf("payment_card count = %d, want 1 (matches: %+v)", got, res.Matches)
+	}
+	if c := res.Confidence["payment_card"]; c < ConfChecksum {
+		t.Errorf("confidence = %.2f, want >= %.2f -- a negative-context word 200 bytes away on an unbroken line must not reach the match", c, ConfChecksum)
+	}
+}
+
 func TestScanFindsPaymentCard(t *testing.T) {
 	res := Default().Scan("Card on file: 4111 1111 1111 1111 exp 04/29", DefaultOptions())
 

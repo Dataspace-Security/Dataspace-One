@@ -130,12 +130,50 @@ exists in one readable place, on a server or on a device. Against the threat tha
 keeps a bank's CISO awake — a leaked database backup, a stolen replica — the filter is
 inert.
 
-### d. Fingerprinting (v2)
+### d. Structural / container detectors (v1)
+
+Not every detector matches a text span. `macros_present` (`internal/detection/macro.go`)
+judges an entire input as one unit — it opens the input as a zip container and checks for a
+fixed, well-known part name (`word/vbaProject.bin`, `xl/vbaProject.bin`,
+`ppt/vbaProject.bin` — the VBA project ECMA-376 requires a macro-enabled OOXML document to
+carry) — and reports a hit as a single match at **offset 0, length 0**, the convention this
+package uses for "the whole document, not a span within it." `Find` fails closed, silently,
+on anything that is not a well-formed zip: not an OOXML document at all (the overwhelming
+common case, since this detector runs on every file the agent inspects), or truncated past
+`Options.MaxBytes` — a zip's central directory lives at the end of the file, so a
+macro-enabled document past the 8 MiB scan cap is invisible to this detector.
+
+This works without a text-extraction step because there is not one anywhere in the pipeline
+yet for any format — every detector runs on raw file bytes today (§1's "Extract" stage is
+the target design, not the current one; `cmd/dsctl`'s own scan command reads a file straight
+into `Registry.Scan` with a comment stating extraction "is not built yet"). A structural
+detector inspects the container format directly, so the missing extraction step does not
+block it the way it blocks every text-pattern detector from reaching content inside a PDF,
+an archive, or any other non-plain-text format.
+
+A structural match's offset-0/length-0 span still passes through the same context scoring
+and overlap resolution every pattern match does (§3), and both degrade harmlessly against
+it — with one caveat a real bug exposed during this detector's live verification. The
+"positive context" window (`scoreContext`) is explicitly bounded to `Options.ContextWindow`
+bytes either side and always was. The "negative context" line lookup (`lineAround`) was not:
+it searched from the nearest newline before the match to the nearest one after with no cap
+on the distance, so a document with no newline anywhere near the match — every binary file,
+zip containers included — degraded that search to "the entire document." A negative-context
+word (`internal/detection/engine.go`'s `negativeContext` list — "test", "fake", "sample", …)
+appearing *anywhere* in an otherwise unrelated part of the zip, at any distance, silently
+zeroed the match's confidence below the reporting threshold. Fixed by bounding `lineAround`
+to the same window as positive context; see `TestNegativeContextDoesNotReachAcrossAnUnboundedLine`
+and `TestScanReportsAMacroDocumentDespiteANegativeContextWordInAnotherPart`.
+
+Any future structural detector should keep the offset-0/length-0 convention rather than
+inventing another one — it is what both scoring passes are now written to handle correctly.
+
+### e. Fingerprinting (v2)
 
 Rolling-hash chunk fingerprints of registered documents, so derivative and partial copies
 match. Handles the "copied three paragraphs of the contract" case.
 
-### e. Optical / ML (v3+)
+### f. Optical / ML (v3+)
 
 OCR for screenshots and scans; a small classifier for document-type inference. Both are
 opt-in, both run locally, neither is on the critical path for a v1 sale.

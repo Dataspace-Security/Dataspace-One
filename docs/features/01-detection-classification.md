@@ -9,7 +9,7 @@ pillar decides a piece of content *is*.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
+| Shipped | 7 |
 | Partial | 2 |
 | Not started | 2 |
 
@@ -31,6 +31,16 @@ chance. Gates (`requireEvidence`, `corroboratedBy`, `minCluster`) are applied be
 threshold, not through it — a match with nothing going for it but its shape is dropped
 outright for detectors whose shape is common in ordinary files.
 
+Negative-context cancellation searches "the line the match sits on" — bounded to the same
+window as positive context (`engine.go`'s `lineAround`) since a fix landed alongside the
+structural-detector item below. It used to search from the nearest newline before the match
+to the nearest one after with no cap on the distance, so content with no newline nearby —
+which for a zero-length, whole-document match (see below) is every binary file — degraded
+to "search the entire document." A negative-context word anywhere in a multi-hundred-KB
+file, however far from the match, silently zeroed its confidence; live verification of the
+macro detector caught this live, on a real file, after its unit tests all passed. Covered by
+`TestNegativeContextDoesNotReachAcrossAnUnboundedLine`.
+
 ### Labelled accuracy corpus as a release gate
 `internal/detection/corpus`, `make accuracy`. 26 documents (11 positive, 10 negative)
 written to look like what sits on a bank endpoint. Currently: 98.2% precision, 100% recall.
@@ -51,6 +61,27 @@ to the built-in detector set rather than failing closed.
 ### Base confidence cap for pack-supplied patterns
 A content pack cannot claim a higher base confidence than the built-in detector set allows,
 so a compromised or malformed pack cannot manufacture false certainty.
+
+### Structural / container detectors
+`internal/detection/macro.go`. `macros_present` finds Office Open XML documents
+(.docm/.xlsm/.pptm and their template/add-in variants) carrying a VBA macro project, by the
+fixed ECMA-376 part name — `word/vbaProject.bin`, `xl/vbaProject.bin`, or
+`ppt/vbaProject.bin` — inside the zip container. It is the first detector in this package
+that is not a `*pattern`: it judges the whole input as one unit rather than matching a text
+span, and reports a hit as a single zero-length match at offset 0, the convention this
+package now documents (`Detector`'s doc comment in `types.go`) for any future structural
+detector to reuse. Fails closed on anything that is not a well-formed zip. A policy can act
+on the result today with zero engine changes — `{"data": {"detector": "macros_present"}}` —
+since `DataCondition.Detector` already takes any registered detector ID.
+
+This works with no text-extraction step because there is not one anywhere in the pipeline
+yet, for any file format: every detector, including the text-pattern ones, runs on raw file
+bytes (`cmd/dsctl`'s own scan command reads a file and passes it straight to `Registry.Scan`
+as a string, with a comment stating extraction "is not built yet"). That gap is a real
+limitation — a card number inside an actual PDF or a compressed archive is invisible to
+every detector in this package today, not only this one — and is unaffected by this item;
+what a structural detector like this one buys is the ability to work despite the gap,
+because it inspects the container format directly rather than needing extracted text.
 
 ## Partial
 

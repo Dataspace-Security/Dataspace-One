@@ -11,8 +11,8 @@ unit at a time. `approve` was the latest; `encrypt` is what remains.
 | Status | Items |
 | --- | --- |
 | Shipped | 9 |
-| Partial | 1 |
-| Not started | 2 |
+| Partial | 2 |
+| Not started | 1 |
 
 ## Shipped
 
@@ -195,6 +195,21 @@ Same status as `approve`: in the schema, validated, spooled, unimplemented. This
 persistent file encryption / IRM item below — a named verdict waiting for the subsystem
 that would give it meaning.
 
+### Content Disarm & Reconstruction (CDR)
+Detection ships; the sanitiser to act on it does not. `macros_present`
+([01-detection-classification.md](01-detection-classification.md)'s new structural-detector
+item, `internal/detection/macro.go`) finds Office Open XML documents carrying a VBA macro
+project and reports a whole-document match a policy condition can already key on —
+`{"data": {"detector": "macros_present"}}` — with zero policy-engine changes needed: what is
+missing is the other half of CDR, a step between "allow" and "block" that strips the active
+content (macros, embedded objects, scripts) and lets a sanitised copy through, the way
+`redact_content` handles text. Distinct from redaction because the risk here is executable
+content, not a readable identifier — needs a per-file-type sanitiser (OOXML macro stripping,
+PDF JavaScript removal) rather than a text-span replacement, and that sanitiser does not
+exist yet. PDF and archive content are also out of scope of the new detector: there is no
+text-extraction step in the pipeline yet for any format, so a macro embedded inside a PDF, or
+a `.docm` inside a `.zip`, is invisible to it today.
+
 ## Not started
 
 ### Persistent file encryption / IRM
@@ -206,13 +221,6 @@ product ships), a key-revocation mechanism tied to the tenant's existing KMS/PKI
 infrastructure ([11-platform-deployment.md](11-platform-deployment.md) already has the
 envelope-encryption primitives this would build on), and an access log every open reports
 back to the control plane.
-
-### Content Disarm & Reconstruction (CDR)
-A step between "allow" and "block": strip active content (macros, embedded objects,
-scripts) from a file and let a sanitised copy through, the way `redact_content` handles
-text. No code. Distinct from redaction because the risk here is executable content, not a
-readable identifier — needs a per-file-type sanitiser (Office OOXML macro stripping, PDF
-JavaScript removal) rather than a text-span replacement.
 
 ## Related pillars
 

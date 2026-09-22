@@ -285,7 +285,7 @@ func scoreContext(lowerText string, m Match, positive []string, window int) (flo
 		}
 	}
 
-	line := lineAround(lowerText, m.Offset, m.Offset+m.Length)
+	line := lineAround(lowerText, m.Offset, m.Offset+m.Length, window)
 	for _, t := range negativeContext {
 		if containsWord(line, t) {
 			// Negative wins outright rather than netting off against the
@@ -337,14 +337,34 @@ func nearAny(m Match, index map[string][]Match, names []string, window int) bool
 	return false
 }
 
-// lineAround returns the line or lines the match sits on.
-func lineAround(text string, from, to int) string {
-	start := strings.LastIndexByte(text[:from], '\n') + 1
-	end := to
-	if i := strings.IndexByte(text[to:], '\n'); i >= 0 {
+// lineAround returns the line the match sits on, capped to window bytes
+// either side.
+//
+// Prose has short lines, so the cap is invisible there: LastIndexByte and
+// IndexByte find the real newline long before it. It matters for content
+// that is not prose at all — a minified script, a base64 blob, a binary
+// file — where a line can run for the length of the document or, as in a
+// zip container, contain no newline byte anywhere. Uncapped, "the match's
+// own line" for an offset-0 match in such a file was the entire file: a
+// negative-context word anywhere in a multi-hundred-KB document, however
+// far from the match, silently zeroed its confidence. This is what a
+// structural, whole-document match (offset 0, length 0 -- see the Detector
+// doc comment) relies on to keep the "context window is a prefix of the
+// input" guarantee true rather than aspirational.
+func lineAround(text string, from, to, window int) string {
+	if window <= 0 {
+		window = 50
+	}
+	lo := max(0, from-window)
+	hi := min(len(text), to+window)
+
+	start := lo
+	if i := strings.LastIndexByte(text[lo:from], '\n'); i >= 0 {
+		start = lo + i + 1
+	}
+	end := hi
+	if i := strings.IndexByte(text[to:hi], '\n'); i >= 0 {
 		end = to + i
-	} else {
-		end = len(text)
 	}
 	return text[start:end]
 }

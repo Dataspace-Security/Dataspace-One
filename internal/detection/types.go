@@ -56,6 +56,18 @@ func (r Result) Count(detector string) int { return r.Counts[detector] }
 
 // Detector finds candidate matches of one data type in text.
 //
+// text is content, not necessarily prose: every shipped detector today is a
+// *pattern matching a real text span, but nothing requires that -- a
+// detector may instead judge the whole input as one unit (see macroDetector
+// in macro.go, the first to do this) and report it as a single match with
+// Offset 0, Length 0. The engine's context scoring and overlap resolution
+// (engine.go's scoreContext and resolveOverlaps) both treat that as "the
+// whole document," degrading harmlessly rather than requiring special-casing:
+// a zero-length span never overlaps another match, and the context window
+// and line it computes are simply a prefix of the input. Any future
+// structural detector should use the same convention rather than inventing
+// another one.
+//
 // Implementations must be safe for concurrent use and must not retain the input.
 type Detector interface {
 	// ID is the stable identifier referenced by policies. Never change one.

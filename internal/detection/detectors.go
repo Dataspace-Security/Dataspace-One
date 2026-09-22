@@ -268,5 +268,8 @@ func builtinsWith(t tables) []Detector {
 			context:   []string{"token", "bearer", "authorization", "jwt"},
 			redact:    maskAll,
 		},
+
+		// --- Active content -------------------------------------------------
+		macroDetector{},
 	}
 }
