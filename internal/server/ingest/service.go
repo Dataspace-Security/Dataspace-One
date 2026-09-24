@@ -383,6 +383,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		DestinationPID:    protocol.NormaliseUSBID(ev.Destination.PID),
 		Label:             truncate(strings.ToUpper(ev.Classification.Label), 64),
 		Confidence:        clamp01(ev.Classification.Confidence),
+		UserApplied:       ev.Classification.UserApplied,
 		Matches:           matches,
 		Datasets:          datasets,
 		Verdict:           verdict,

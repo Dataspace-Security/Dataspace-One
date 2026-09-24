@@ -46,6 +46,11 @@ type IncomingEvent struct {
 	// Datasets is exact-match results, counts only. The strongest signal the
 	// endpoint produces, and until 0014 it never left it.
 	Datasets json.RawMessage
+	// UserApplied is true when Label came from an operator's own sidecar
+	// label (internal/detection.LabelFloor) rather than from Matches or
+	// Datasets -- protocol.Classification's own field, carried on the wire
+	// since the label-floor feature shipped but dropped here until 0040.
+	UserApplied bool
 
 	Verdict       string
 	PolicyID      *uuid.UUID
@@ -129,9 +134,9 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				detected_type, destination_kind, destination_detail, label, confidence,
 				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence,
 				datasets, justification, justification_declined,
-				destination_vid, destination_pid, approved)
+				destination_vid, destination_pid, approved, user_applied)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
+			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
 			on conflict (tenant_id, event_id) do nothing
 			returning id`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -141,7 +146,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			nullable(ev.Label), ev.Confidence, matches, ev.Verdict, ev.PolicyID,
 			ev.PolicyVersion, ev.Enforced, nullable(ev.AgentVersion), ev.Evidence,
 			datasets, nullable(ev.Justification), ev.Declined,
-			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved,
+			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved, ev.UserApplied,
 		).Scan(&res.EventUUID)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -275,6 +280,10 @@ type Event struct {
 	ActorUser  string     `json:"actor_user,omitempty"`
 	ObjectPath string     `json:"object_path,omitempty"`
 	Label      string     `json:"label,omitempty"`
+	// UserApplied is true when Label came from an operator's own sidecar
+	// label rather than from Matches or Datasets -- see IncomingEvent's own
+	// comment on the field it is stored from.
+	UserApplied bool `json:"user_applied,omitempty"`
 
 	// Where it went. Recorded since 0005 and, until now, read back by exactly
 	// one query -- the policy simulator's replay. The console's event list did
@@ -406,7 +415,8 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			       coalesce(label, ''), matches, datasets, verdict, enforced, risk_score,
 			       risk_factors, coalesce(justification, ''), justification_declined,
 			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
-			       coalesce(destination_vid, ''), coalesce(destination_pid, ''), approved
+			       coalesce(destination_vid, ''), coalesce(destination_pid, ''), approved,
+			       user_applied
 			from events
 			where ($1::uuid is null or device_id = $1)
 			  and ($2::uuid is null or incident_id = $2)
@@ -439,7 +449,7 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 				&e.ObjectPath, &e.Label, &e.Matches, &e.Datasets, &e.Verdict, &e.Enforced,
 				&e.RiskScore, &e.RiskFactors, &e.Justification, &e.Declined,
 				&e.DestinationKind, &e.DestinationDetail,
-				&e.DestinationVID, &e.DestinationPID, &e.Approved); err != nil {
+				&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied); err != nil {
 				return err
 			}
 			out = append(out, e)

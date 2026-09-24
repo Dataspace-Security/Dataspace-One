@@ -131,15 +131,29 @@ reported as having worked. Live-verified against a real file with the built bina
 show, an invalid label name refused before anything is written, clear, and show again after
 clearing.
 
+The server now persists and displays `user_applied` rather than dropping it -- the gap this
+entry itself used to name. Migration 0040 adds a `user_applied boolean not null default
+false` column to both `events` and `discovery_findings`; `ingest.Service` and
+`agentapi.handleFindings` copy `protocol.Classification.UserApplied` /
+`protocol.Finding.UserApplied` into `store.IncomingEvent`/`IncomingFinding` instead of
+letting the field fall on the floor at the ingestion boundary; `ListEvents` and
+`ListFindings` select and scan it back out. `UpsertFindings`'s `ON CONFLICT` clause sets
+`user_applied = excluded.user_applied` on every rescan, so a file that no longer carries a
+sidecar on a later pass has the flag cleared back to false along with everything else --
+provenance follows the current scan, not the first one. The console shows it: Events.tsx
+prints a small "via label floor" note under a label that came from the floor, and
+Inventory.tsx prints the same note under the file path, both with a title tooltip spelling
+out what it means, so an analyst sees a Restricted row and knows immediately whether that is
+a detector's finding or an operator's own sidecar label -- the "shown with nothing
+explaining why" gap this entry described is closed for the two places a label is surfaced.
+
 Still `[~]`, not `[x]`: it is a CLI command, not a console UI or a right-click shell action
 -- an analyst still needs a terminal, not a button, to apply a floor. Only the four built-in
 label names are recognised, not a tenant's own hierarchy (`Label`'s own doc comment says
-tenants can define one for policy purposes, but nothing carries it down to the agent). The
-server does not persist or display `user_applied` yet -- it travels on the wire and is
-otherwise ignored, forward-compatible per this protocol's own "unknown fields are ignored"
-rule rather than a breaking addition. And `dsctl scan` -- a raw-detector preview tool that
-calls `Registry.Scan` directly, bypassing the decision loop the same way it already bypasses
-EDM -- does not show a floor's effect either, for the same reason it has never shown EDM's.
+tenants can define one for policy purposes, but nothing carries it down to the agent). And
+`dsctl scan` -- a raw-detector preview tool that calls `Registry.Scan` directly, bypassing
+the decision loop the same way it already bypasses EDM -- does not show a floor's effect
+either, for the same reason it has never shown EDM's.
 
 ## Not started
 

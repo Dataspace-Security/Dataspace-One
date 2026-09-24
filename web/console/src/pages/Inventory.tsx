@@ -136,6 +136,14 @@ export function Inventory({
                           counts are a floor; the file exceeded the scan budget
                         </div>
                       ) : null}
+                      {f.user_applied ? (
+                        <div
+                          className="tile-note"
+                          title="This label came from an operator's own sidecar label (dsctl label set), not from a detector match or a dataset hit."
+                        >
+                          {label.toLowerCase()} via label floor
+                        </div>
+                      ) : null}
                     </td>
                     <td className="muted">{f.hostname || "—"}</td>
                     <td className="num">{size(f.size_bytes)}</td>

@@ -26,18 +26,24 @@ type Finding struct {
 	Truncated bool            `json:"truncated"`
 	FirstSeen time.Time       `json:"first_seen"`
 	LastSeen  time.Time       `json:"last_seen"`
+	// UserApplied is true when Label came from an operator's own sidecar
+	// label (internal/detection.LabelFloor) rather than from Matches or
+	// Datasets -- protocol.Finding's own field, carried on the wire since
+	// the label-floor feature shipped but dropped here until 0040.
+	UserApplied bool `json:"user_applied,omitempty"`
 }
 
 // IncomingFinding is one row from a scan.
 type IncomingFinding struct {
-	DeviceID   uuid.UUID
-	Path       string
-	SizeBytes  int64
-	ModifiedAt *time.Time
-	Label      string
-	Matches    json.RawMessage
-	Datasets   json.RawMessage
-	Truncated  bool
+	DeviceID    uuid.UUID
+	Path        string
+	SizeBytes   int64
+	ModifiedAt  *time.Time
+	Label       string
+	Matches     json.RawMessage
+	Datasets    json.RawMessage
+	Truncated   bool
+	UserApplied bool
 }
 
 // UpsertFindings records what a scan found.
@@ -58,19 +64,20 @@ func (db *DB) UpsertFindings(ctx context.Context, tenantID uuid.UUID, generation
 			batch.Queue(`
 				insert into discovery_findings
 					(id, tenant_id, device_id, path, size_bytes, modified_at,
-					 label, matches, datasets, truncated, generation)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+					 label, matches, datasets, truncated, generation, user_applied)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 				on conflict (tenant_id, device_id, path) do update
-				set size_bytes  = excluded.size_bytes,
-				    modified_at = excluded.modified_at,
-				    label       = excluded.label,
-				    matches     = excluded.matches,
-				    datasets    = excluded.datasets,
-				    truncated   = excluded.truncated,
-				    generation  = excluded.generation,
-				    last_seen   = now()`,
+				set size_bytes   = excluded.size_bytes,
+				    modified_at  = excluded.modified_at,
+				    label        = excluded.label,
+				    matches      = excluded.matches,
+				    datasets     = excluded.datasets,
+				    truncated    = excluded.truncated,
+				    generation   = excluded.generation,
+				    user_applied = excluded.user_applied,
+				    last_seen    = now()`,
 				NewID(), tenantID, f.DeviceID, f.Path, f.SizeBytes, f.ModifiedAt,
-				f.Label, f.Matches, f.Datasets, f.Truncated, generation)
+				f.Label, f.Matches, f.Datasets, f.Truncated, generation, f.UserApplied)
 		}
 
 		results := tx.SendBatch(ctx, batch)
@@ -143,7 +150,7 @@ func (db *DB) ListFindings(ctx context.Context, tenantID uuid.UUID, f FindingFil
 		rows, err := tx.Query(ctx, `
 			select f.id, f.device_id, coalesce(d.hostname, ''), f.path, f.size_bytes,
 			       f.modified_at, f.label, f.matches, f.datasets, f.truncated,
-			       f.first_seen, f.last_seen
+			       f.first_seen, f.last_seen, f.user_applied
 			from discovery_findings f
 			left join devices d on d.id = f.device_id
 			where ($1 = '' or f.label = $1)
@@ -160,7 +167,7 @@ func (db *DB) ListFindings(ctx context.Context, tenantID uuid.UUID, f FindingFil
 			var x Finding
 			if err := rows.Scan(&x.ID, &x.DeviceID, &x.Hostname, &x.Path, &x.SizeBytes,
 				&x.ModifiedAt, &x.Label, &x.Matches, &x.Datasets, &x.Truncated,
-				&x.FirstSeen, &x.LastSeen); err != nil {
+				&x.FirstSeen, &x.LastSeen, &x.UserApplied); err != nil {
 				return err
 			}
 			out = append(out, x)

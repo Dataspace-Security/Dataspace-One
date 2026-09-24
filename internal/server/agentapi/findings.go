@@ -46,14 +46,15 @@ func (s *Server) handleFindings(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		incoming = append(incoming, store.IncomingFinding{
-			DeviceID:   device.DeviceID,
-			Path:       f.Path,
-			SizeBytes:  f.Size,
-			ModifiedAt: nullableTime(f.ModifiedAt),
-			Label:      f.Label,
-			Matches:    countsOf(f.Matches),
-			Datasets:   jsonOf(f.Datasets),
-			Truncated:  f.Truncated,
+			DeviceID:    device.DeviceID,
+			Path:        f.Path,
+			SizeBytes:   f.Size,
+			ModifiedAt:  nullableTime(f.ModifiedAt),
+			Label:       f.Label,
+			Matches:     countsOf(f.Matches),
+			Datasets:    jsonOf(f.Datasets),
+			Truncated:   f.Truncated,
+			UserApplied: f.UserApplied,
 		})
 	}
 

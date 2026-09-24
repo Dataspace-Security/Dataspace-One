@@ -197,6 +197,11 @@ export interface EventRow {
    *  a different fact from justification: nobody at the keyboard argued for
    *  it, someone else with the authority to decide signed off. */
   approved?: boolean;
+  /** `label` came from an operator's own sidecar label
+   *  (`dsctl label set`), not from a detector match or a dataset hit --
+   *  the fact that answers "why is this Restricted" when the evidence
+   *  panel below shows nothing that would explain it on its own. */
+  user_applied?: boolean;
 }
 
 export interface ApprovalRequest {
@@ -457,6 +462,9 @@ export interface FindingRow {
   truncated: boolean;
   first_seen: string;
   last_seen: string;
+  /** label came from an operator's own sidecar label (`dsctl label set`),
+   *  not from a detector match or a dataset hit. */
+  user_applied?: boolean;
 }
 
 export interface SoftwareRow {

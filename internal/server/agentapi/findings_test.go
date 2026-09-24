@@ -271,3 +271,37 @@ func TestFindingsCarryCountsNotValues(t *testing.T) {
 		t.Errorf("counts = %v, want aadhaar 412", counts)
 	}
 }
+
+// TestFindingsCarryUserApplied -- docs/features/01-detection-classification.md's
+// "User-applied classification" gap: protocol.Finding.UserApplied has to
+// survive the trip from the wire into discovery_findings, or an analyst has
+// no way to tell a Restricted finding driven by an operator's own sidecar
+// label apart from one a detector actually matched.
+func TestFindingsCarryUserApplied(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	floorLabelled := finding(`C:\Users\priya\floor-labelled.txt`, "RESTRICTED")
+	floorLabelled.UserApplied = true
+	detected := finding(`C:\Users\priya\customers.csv`, "RESTRICTED")
+
+	f.sendFindings(t, cert, protocol.FindingBatch{
+		Generation: "gen-1", Final: true,
+		Findings: []protocol.Finding{floorLabelled, detected},
+	})
+
+	found, err := f.env.DB.ListFindings(t.Context(), f.tenant.ID, store.FindingFilter{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	byPath := map[string]bool{}
+	for _, x := range found {
+		byPath[x.Path] = x.UserApplied
+	}
+	if !byPath[floorLabelled.Path] {
+		t.Errorf("the floor-labelled finding did not persist user_applied = true")
+	}
+	if byPath[detected.Path] {
+		t.Errorf("the detection-labelled finding persisted user_applied = true")
+	}
+}

@@ -193,7 +193,18 @@ export function Events({
                       }
                     />
                   </td>
-                  <td>{event.label || "—"}</td>
+                  <td>
+                    {event.label || "—"}
+                    {event.user_applied ? (
+                      <div
+                        className="tile-note"
+                        style={{ margin: 0 }}
+                        title="This label came from an operator's own sidecar label (dsctl label set), not from a detector match or a dataset hit."
+                      >
+                        via label floor
+                      </div>
+                    ) : null}
+                  </td>
                   <td className="muted">
                     {describeMatches(event.matches) || "—"}
                     {event.datasets && event.datasets.length > 0 ? (
