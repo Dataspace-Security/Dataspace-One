@@ -63,9 +63,11 @@ export function Devices({
    * retirement it was only meant to inform.
    */
   const retire = async (deviceID: string, hostname: string) => {
+    // Busy only -- not error/note yet. Cancelling the prompt below (or this
+    // read itself failing) must stay a no-op, the same as it was before this
+    // count existed: it must not wipe whatever notice is already on screen
+    // from a previous, unrelated action.
     setBusy(deviceID);
-    setError(undefined);
-    setNote(undefined);
     let liveNote = "";
     try {
       const { live_certificates } = await api.getDevice(deviceID);
