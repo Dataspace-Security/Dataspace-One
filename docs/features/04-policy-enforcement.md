@@ -196,19 +196,48 @@ persistent file encryption / IRM item below — a named verdict waiting for the 
 that would give it meaning.
 
 ### Content Disarm & Reconstruction (CDR)
-Detection ships; the sanitiser to act on it does not. `macros_present`
-([01-detection-classification.md](01-detection-classification.md)'s new structural-detector
-item, `internal/detection/macro.go`) finds Office Open XML documents carrying a VBA macro
-project and reports a whole-document match a policy condition can already key on —
-`{"data": {"detector": "macros_present"}}` — with zero policy-engine changes needed: what is
-missing is the other half of CDR, a step between "allow" and "block" that strips the active
-content (macros, embedded objects, scripts) and lets a sanitised copy through, the way
-`redact_content` handles text. Distinct from redaction because the risk here is executable
-content, not a readable identifier — needs a per-file-type sanitiser (OOXML macro stripping,
-PDF JavaScript removal) rather than a text-span replacement, and that sanitiser does not
-exist yet. PDF and archive content are also out of scope of the new detector: there is no
-text-extraction step in the pipeline yet for any format, so a macro embedded inside a PDF, or
-a `.docm` inside a `.zip`, is invisible to it today.
+Detection ships. A sanitiser for one of the two content types this entry named now exists
+too, as a standalone, tested library and CLI command — not yet as a policy verdict, which
+is the gap that remains.
+
+`internal/cdr.Sanitize` (`dsctl sanitize -out <file> <file>`) removes the same three fixed
+VBA project part names `macros_present` (`internal/detection/macro.go`,
+[01-detection-classification.md](01-detection-classification.md)) detects —
+`word/vbaProject.bin`, `xl/vbaProject.bin`, `ppt/vbaProject.bin` — from an OOXML zip
+container, along with every relationship (`*.rels`) and `[Content_Types].xml` declaration
+that references the removed part, using `detection.MacroPartNames` (exported for this
+reason, so the sanitiser strips exactly what the detector finds rather than a second,
+hand-maintained copy of the same three names). Every other part is copied through
+unchanged, byte for byte. A document with no macro project is returned as the same bytes,
+untouched — sanitising is only ever a transformation on a document that actually carries
+one. Fails closed on anything that is not a well-formed zip, or whose relationship or
+content-type parts this package cannot parse: an error, never a same-bytes fallback dressed
+up as success.
+
+Live-verified against a realistic hand-built `.docm` (a real document body, a real
+`word/_rels/document.xml.rels` relationship to the macro project, a real
+`[Content_Types].xml` override), not only the unit suite: `dsctl scan` reports
+`macros_present` before sanitising and reports no matches after; the sanitised file is a
+valid zip whose document body is byte-identical to the original, whose relationships file
+no longer mentions the macro project while still carrying its unrelated `styles.xml`
+relationship, and whose content-types file no longer overrides the removed part while
+still carrying its unrelated overrides; and a second, genuinely macro-free document
+sanitises to byte-identical output rather than being needlessly rewritten. Mutation-tested:
+skipping the part removal, the relationship rewrite, or the content-type rewrite each
+independently confirmed to fail a distinct test before being reverted.
+
+Still `[~]`, not `[x]`: this is a library and an operator CLI command, not a policy action.
+Nothing wires it into the decision loop or agent — a policy can already key on
+`macros_present` (`{"data": {"detector": "macros_present"}}`) with zero engine changes, but
+its verdict is still only allow or block; there is no verdict that runs this sanitiser and
+lets a disarmed copy through the way `redact_content` handles text, which is the actual
+step between "allow" and "block" this gap originally named. A macro project's own dependent
+parts (an ActiveX control, a UserForm's binary resources, `word/vbaData.xml`) are not traced
+and removed — the same "fixed part names, not exhaustive" scope the detector's own comment
+already states, carried into sanitising. PDF JavaScript removal is not attempted; PDF and
+archive content remain out of scope of the whole pipeline the same way they are for
+detection — there is no text-extraction step yet for any format, so a `.docm` inside a
+`.zip` is invisible to both the detector and this sanitiser today.
 
 ## Not started
 

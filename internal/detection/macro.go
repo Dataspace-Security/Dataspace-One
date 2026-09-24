@@ -43,6 +43,20 @@ var macroProjectParts = map[string]bool{
 	"ppt/vbaProject.bin":  true,
 }
 
+// MacroPartNames returns the fixed part names above, exported so a
+// sanitiser (internal/cdr, the other half of the CDR gap this detector's own
+// comment names) strips exactly the parts this package finds -- not a
+// second, hand-maintained copy of the same three names to drift out of sync
+// with this one. Returns a copy: the caller gets its own map to hold, not a
+// handle onto this package's internal state.
+func MacroPartNames() map[string]bool {
+	out := make(map[string]bool, len(macroProjectParts))
+	for k, v := range macroProjectParts {
+		out[k] = v
+	}
+	return out
+}
+
 // Find treats text as raw file bytes, not readable prose -- consistent with
 // how the agent's decision loop already reads a file today (no extraction
 // step exists yet for any format; see cmd/dsctl's own comment on that) and

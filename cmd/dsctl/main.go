@@ -58,6 +58,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "dsctl:", err)
 			os.Exit(1)
 		}
+	case "sanitize":
+		if err := runSanitize(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			os.Exit(1)
+		}
 	case "detectors":
 		for _, id := range detection.Default().IDs() {
 			fmt.Println(id)
@@ -80,6 +85,7 @@ Usage:
   dsctl license keygen | issue | show
   dsctl content sign | show
   dsctl label set | show | clear
+  dsctl sanitize -out <file> <file>
   dsctl detectors
   dsctl version
 `)
