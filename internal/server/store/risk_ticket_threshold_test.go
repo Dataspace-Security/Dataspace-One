@@ -259,6 +259,67 @@ func TestMarkRiskThresholdBreached(t *testing.T) {
 		}
 	})
 
+	// ReopeningClearsRiskThresholdBreach: a code-review pass on the console
+	// badge that surfaces this timestamp caught that correlateIncident's
+	// reopen path cleared escalated_at but not risk_threshold_breached_at --
+	// left stale, MarkRiskThresholdBreached's own idempotency guard
+	// (`risk_threshold_breached_at is null`) would have permanently disarmed
+	// the trigger for that incident id, and the console note would point at a
+	// ticket attempt from a wholly separate, already-resolved episode. The
+	// same reasoning the SLA test's own reopen case already applies to
+	// escalated_at.
+	t.Run("ReopeningClearsRiskThresholdBreach", func(t *testing.T) {
+		ctx := context.Background()
+		tenant := env.NewTenant(t, "alpha")
+		dev := device(t, tenant, "RISK-7")
+		fifty := 50
+		if err := db.SetRiskTicketThreshold(ctx, tenant.ID, &fifty); err != nil {
+			t.Fatalf("set threshold: %v", err)
+		}
+		dedupeKey := "risk-reopen-" + uuid.NewString()
+		id := ingestWithRiskScore(t, db, tenant, dev, dedupeKey, 90, time.Now())
+
+		if _, err := db.MarkRiskThresholdBreached(ctx); err != nil {
+			t.Fatalf("mark: %v", err)
+		}
+		if inc := incidentByID(t, tenant, id); inc.RiskThresholdBreachedAt == nil {
+			t.Fatal("incident was not marked breached before resolving it")
+		}
+
+		analyst, err := db.CreateUser(ctx, store.User{
+			TenantID: tenant.ID, Email: "riskreopen@alpha.example", Role: "analyst",
+		})
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+		if err := db.ResolveIncident(ctx, tenant.ID, id, "true_positive", analyst.ID); err != nil {
+			t.Fatalf("resolve: %v", err)
+		}
+
+		reopenedID := ingestWithRiskScore(t, db, tenant, dev, dedupeKey, 90, time.Now())
+		if reopenedID != id {
+			t.Fatalf("reopen produced a different incident id: %s vs %s", reopenedID, id)
+		}
+
+		if inc := incidentByID(t, tenant, id); inc.RiskThresholdBreachedAt != nil {
+			t.Errorf("risk_threshold_breached_at = %v, want nil -- reopening did not clear the earlier breach", *inc.RiskThresholdBreachedAt)
+		}
+
+		breached, err := db.MarkRiskThresholdBreached(ctx)
+		if err != nil {
+			t.Fatalf("mark after reopen: %v", err)
+		}
+		found := false
+		for _, b := range breached {
+			if b.ID == id {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("the still-high-risk, reopened incident was not marked breached again -- the trigger stayed permanently disarmed")
+		}
+	})
+
 	// TestMarkRiskThresholdBreachedIsTenantScoped -- one tenant's own
 	// threshold must never fire on a different tenant's incidents, the same
 	// isolation every other system-scoped sweep in this codebase already

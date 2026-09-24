@@ -159,9 +159,28 @@ note, next to the existing "overdue" one, whenever either timestamp is set, with
 naming which trigger fired and when. Deliberately worded "may already exist," not "was filed":
 either trigger only attempts a ticket to destinations with `auto_file_ticket` enabled, so the
 timestamp records that the trigger condition was met, not that a ticket destination existed or
-that delivery to it succeeded — the Ticketing page remains the place to see actual
-success/failure. Live-verified against a real running server: an incident with both timestamps
-set showed the combined note with the correct per-trigger wording in its tooltip.
+that delivery to it succeeded — the Ticketing page shows each destination's own health
+(`last_ok_at`/`last_error`), aggregated across everything ever sent to it, not a per-incident
+record, so it cannot confirm this specific attempt either way; the tooltip says exactly that
+rather than overclaiming what it can be checked against. Live-verified against a real running
+server: an incident with both timestamps set showed the combined note with the correct
+per-trigger wording in its tooltip.
+
+A code-review pass on this console change caught that `risk_threshold_breached_at` was missing
+from `correlateIncident`'s reopen handling in the store's own upsert:  the same query already
+resets `sla_due_at` and clears `escalated_at` when a resolved incident's dedupe key reappears,
+on the reasoning that a reopened incident is a new investigation, not a continuation of one
+whose clock already ran out — but the identical case for `risk_threshold_breached_at` was never
+added when that column shipped. Left as it was, `MarkRiskThresholdBreached`'s own `... is null`
+idempotency guard would have permanently disarmed the risk-threshold trigger for that incident
+id after its first reopen: the timestamp survives resolve, so a second breach, in a wholly
+separate episode, would never re-arm it, and the new console note would point at a ticket
+attempt from the earlier, already-closed investigation. Fixed by adding the same
+`case when incidents.status = 'resolved' then null else ...` reset the other two columns
+already had, and mutation-tested directly (`ReopeningClearsRiskThresholdBreach` in
+`risk_ticket_threshold_test.go`): reverting the fix reproduces a stale timestamp and a
+permanently-disarmed trigger on reopen, confirming the test depends on the fix rather than
+passing regardless.
 
 Still `[~]`, not `[x]`: two triggers, one action. Everything else this gap named —
 auto-quarantine, auto-notify beyond the assignee (a manager, an on-call rotation), and a

@@ -222,12 +222,19 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 	// has already changed it. Every part of a statement sees the same snapshot,
 	// so the CTE gives the honest before-picture.
 	//
-	// sla_due_at and escalated_at follow status: a brand-new incident gets a
-	// fresh clock, and reopening a resolved one resets both, the same as
-	// resolution being cleared below -- the SLA is a promise about the
-	// *current* open investigation, not the incident row's whole history.
-	// A still-open incident's due time never moves just because another
-	// matching event arrived; only reopening restarts it.
+	// sla_due_at, escalated_at, and risk_threshold_breached_at follow status: a
+	// brand-new incident gets a fresh clock, and reopening a resolved one
+	// resets all three, the same as resolution being cleared below -- the SLA
+	// and both auto-ticket triggers are promises about the *current* open
+	// investigation, not the incident row's whole history. A still-open
+	// incident's due time never moves just because another matching event
+	// arrived; only reopening restarts it. Missing this for
+	// risk_threshold_breached_at specifically was a real gap: MarkRiskThresholdBreached
+	// only ever touches a row where the column is still null, so leaving a
+	// stale timestamp on reopen would have permanently disarmed the trigger for
+	// that incident id, and the auto-ticket note surfaced in the console would
+	// have pointed at a ticket attempt from a wholly separate, already-resolved
+	// episode.
 	err := tx.QueryRow(ctx, `
 		with prior as (
 			select status from incidents where dedupe_key = $3
@@ -244,6 +251,7 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 			    resolution   = case when incidents.status = 'resolved' then null else incidents.resolution end,
 			    sla_due_at   = case when incidents.status = 'resolved' then excluded.sla_due_at else incidents.sla_due_at end,
 			    escalated_at = case when incidents.status = 'resolved' then null else incidents.escalated_at end,
+			    risk_threshold_breached_at = case when incidents.status = 'resolved' then null else incidents.risk_threshold_breached_at end,
 			    updated_at   = now()
 			returning id, event_count
 		)

@@ -215,7 +215,7 @@ function IncidentRow({
                 ]
                   .filter(Boolean)
                   .join(" · ") +
-                " -- an automatic ticket was attempted then to any destination with auto-file enabled (see the Ticketing page)."
+                " -- an automatic ticket was attempted then to any destination with auto-file enabled. The Ticketing page shows each destination's health, not a record of this specific attempt."
               }
             >
               auto-ticket may already exist
