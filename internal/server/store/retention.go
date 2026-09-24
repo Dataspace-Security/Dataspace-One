@@ -28,6 +28,12 @@ type RetentionSettings struct {
 	// renders as a real one -- two thousand years ago, but real.
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	UpdatedBy *uuid.UUID `json:"updated_by,omitempty"`
+	// Resolved from UpdatedBy the same way Device.RetiredByEmail and
+	// Incident.AssignedEmail/ResolvedEmail already are: a raw id answers
+	// nothing on its own, and "who shortened retention" is asked under
+	// pressure, not "which uuid did it". Empty, not an error, when the
+	// account has since been deleted or no change was ever recorded.
+	UpdatedByEmail string `json:"updated_by_email,omitempty"`
 
 	// Default reports that no row exists and these are the shipped values. The
 	// console says so rather than showing numbers that look chosen.
@@ -43,9 +49,12 @@ func (db *DB) RetentionSettingsFor(ctx context.Context, tenantID uuid.UUID) (Ret
 	var s RetentionSettings
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			select tenant_id, event_days, evidence_days, incident_days, updated_at, updated_by
-			from retention_settings`,
-		).Scan(&s.TenantID, &s.EventDays, &s.EvidenceDays, &s.IncidentDays, &s.UpdatedAt, &s.UpdatedBy)
+			select rs.tenant_id, rs.event_days, rs.evidence_days, rs.incident_days,
+			       rs.updated_at, rs.updated_by, coalesce(u.email, '')
+			from retention_settings rs
+			left join users u on u.id = rs.updated_by`,
+		).Scan(&s.TenantID, &s.EventDays, &s.EvidenceDays, &s.IncidentDays,
+			&s.UpdatedAt, &s.UpdatedBy, &s.UpdatedByEmail)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RetentionSettings{}, ErrNoRetentionSettings
@@ -65,19 +74,26 @@ func (db *DB) PutRetentionSettings(ctx context.Context, s RetentionSettings) (Re
 	var out RetentionSettings
 	err := db.InTenant(ctx, s.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			insert into retention_settings
-				(tenant_id, event_days, evidence_days, incident_days, updated_at, updated_by)
-			values ($1, $2, $3, $4, now(), $5)
-			on conflict (tenant_id) do update set
-				event_days    = excluded.event_days,
-				evidence_days = excluded.evidence_days,
-				incident_days = excluded.incident_days,
-				updated_at    = now(),
-				updated_by    = excluded.updated_by
-			returning tenant_id, event_days, evidence_days, incident_days, updated_at, updated_by`,
+			with upserted as (
+				insert into retention_settings
+					(tenant_id, event_days, evidence_days, incident_days, updated_at, updated_by)
+				values ($1, $2, $3, $4, now(), $5)
+				on conflict (tenant_id) do update set
+					event_days    = excluded.event_days,
+					evidence_days = excluded.evidence_days,
+					incident_days = excluded.incident_days,
+					updated_at    = now(),
+					updated_by    = excluded.updated_by
+				returning tenant_id, event_days, evidence_days, incident_days, updated_at, updated_by
+			)
+			select upserted.tenant_id, upserted.event_days, upserted.evidence_days,
+			       upserted.incident_days, upserted.updated_at, upserted.updated_by,
+			       coalesce(u.email, '')
+			from upserted
+			left join users u on u.id = upserted.updated_by`,
 			s.TenantID, s.EventDays, s.EvidenceDays, s.IncidentDays, s.UpdatedBy,
 		).Scan(&out.TenantID, &out.EventDays, &out.EvidenceDays, &out.IncidentDays,
-			&out.UpdatedAt, &out.UpdatedBy)
+			&out.UpdatedAt, &out.UpdatedBy, &out.UpdatedByEmail)
 	})
 	if err != nil {
 		return RetentionSettings{}, fmt.Errorf("store: put retention settings: %w", err)

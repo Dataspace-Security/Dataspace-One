@@ -357,7 +357,8 @@ function Retention({
       <p className="tile-note" style={{ marginTop: -6 }}>
         {data.retention.is_default
           ? "These are the shipped defaults; nothing has been configured for this tenant."
-          : `Configured ${data.retention.updated_at ? relativeTime(data.retention.updated_at) : "for this tenant"}.`}{" "}
+          : `Configured ${data.retention.updated_at ? relativeTime(data.retention.updated_at) : "for this tenant"}` +
+            `${data.retention.updated_by_email ? ` by ${data.retention.updated_by_email}` : ""}.`}{" "}
         Deletion runs every six hours, in batches, and each pass that deletes
         anything is written to the audit log.
       </p>

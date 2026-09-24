@@ -309,6 +309,17 @@ func TestRetentionSettingsRoundTrip(t *testing.T) {
 	if read.EventDays != 90 || read.UpdatedBy == nil || *read.UpdatedBy != user {
 		t.Fatalf("read back %+v", read)
 	}
+	// UpdatedBy is a raw id, which answers nothing on its own -- resolved to
+	// an email the same way Device.RetiredByEmail and Incident's own
+	// AssignedEmail/ResolvedEmail already are. Checked on both the upsert's
+	// own return value and the separate read, since only the read used to be
+	// covered by anything before UpdatedByEmail existed.
+	if saved.UpdatedByEmail != "admin@bank.example" {
+		t.Errorf("PutRetentionSettings UpdatedByEmail = %q, want admin@bank.example", saved.UpdatedByEmail)
+	}
+	if read.UpdatedByEmail != "admin@bank.example" {
+		t.Errorf("RetentionSettingsFor UpdatedByEmail = %q, want admin@bank.example", read.UpdatedByEmail)
+	}
 
 	// Upsert, not a second row.
 	if _, err := testDB.PutRetentionSettings(ctx, store.RetentionSettings{
@@ -327,6 +338,9 @@ func TestRetentionSettingsRoundTrip(t *testing.T) {
 	// the last person's name against it.
 	if read.UpdatedBy != nil {
 		t.Errorf("updated_by survived an update that did not set it: %v", *read.UpdatedBy)
+	}
+	if read.UpdatedByEmail != "" {
+		t.Errorf("UpdatedByEmail = %q for an update recorded with no actor, want empty", read.UpdatedByEmail)
 	}
 }
 

@@ -44,6 +44,25 @@ calls out as not evidence of much.
 so sweepers work in parallel rather than blocking behind each other, and every deletion is
 itself audited.
 
+`retention_settings.updated_by` has been written on every save and read back over
+`GET`/`PUT /api/v1/retention` since the migration's own comment named the reason ("who
+shortened retention, and when, is a question an auditor asks") -- but the console never
+showed even the id, only when a change happened, never who made it. `UpdatedByEmail`
+resolves it the same way `Device.RetiredByEmail` and `Incident`'s own
+`AssignedEmail`/`ResolvedEmail` already do: `RetentionSettingsFor` gains a `left join
+users`, and `PutRetentionSettings`'s upsert -- which cannot join directly inside a plain
+`insert ... returning` -- is wrapped in a `with upserted as (...)` CTE so its own return
+value carries the resolved email too, not just the next read. Empty, not an error, when
+the account that made the change has since been deleted (the same `on delete set null`
+the migration already applies to the column) or when no change was ever recorded. The
+Compliance page's Retention card now reads "Configured 3 days ago by admin@bank.example,"
+not just "Configured 3 days ago." Mutation-tested at the store layer (breaking either
+join reproduces an empty email where the real one belongs) and checked through the actual
+HTTP envelope both handlers return, not just the store read. Live-verified against a real
+running server: drove the same PUT the console's own save button calls from within the
+loaded Compliance page, then confirmed the page's own re-rendered note showed the acting
+admin's email, not a raw id or nothing at all.
+
 ### Data-subject access requests: find, export, and erase
 `internal/server/store/dsar.go`, `internal/server/api/dsar.go`, the Compliance page's
 "Data subject requests" card. Answers "what does this database hold about this person" by

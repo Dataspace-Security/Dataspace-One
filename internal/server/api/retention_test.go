@@ -268,3 +268,31 @@ func TestRetentionSettingsAreTenantScoped(t *testing.T) {
 		t.Error("tenant B was told it had chosen settings it never set")
 	}
 }
+
+// updated_by is a raw id -- store.RetentionSettings.UpdatedByEmail resolves it
+// the same way Device.RetiredByEmail and Incident's own
+// AssignedEmail/ResolvedEmail already do. Checked through the actual HTTP
+// envelope both handlers return, not just at the store layer, since a DTO
+// could in principle strip the field before it reaches the console.
+func TestUpdatedByEmailIsResolvedInBothRetentionResponses(t *testing.T) {
+	f := newFixture(t)
+
+	setRec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"event_days": 45})
+	if setRec.Code != http.StatusOK {
+		t.Fatalf("set: %d %s", setRec.Code, setRec.Body)
+	}
+	setSettings := retentionOf(t, decode(t, setRec.Body))
+	if got, _ := setSettings["updated_by_email"].(string); got != "admin@alpha.example" {
+		t.Errorf("PUT response updated_by_email = %q, want admin@alpha.example", got)
+	}
+
+	getRec := f.do(t, http.MethodGet, "/api/v1/retention", "token-a")
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get: %d %s", getRec.Code, getRec.Body)
+	}
+	getSettings := retentionOf(t, decode(t, getRec.Body))
+	if got, _ := getSettings["updated_by_email"].(string); got != "admin@alpha.example" {
+		t.Errorf("GET response updated_by_email = %q, want admin@alpha.example", got)
+	}
+}

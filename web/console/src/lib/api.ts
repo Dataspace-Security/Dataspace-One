@@ -1485,6 +1485,11 @@ export interface RetentionWindows {
 export interface RetentionSettings extends RetentionWindows {
   updated_at?: string;
   updated_by?: string;
+  // Resolved from updated_by the same way Device.RetiredByEmail and
+  // Incident's own assigned_email/resolved_email already are -- a raw id
+  // answers nothing on its own. Empty, not absent-as-an-error, when the
+  // account has since been deleted or no change was ever recorded.
+  updated_by_email?: string;
   /** True when nothing has been configured and these are the shipped windows.
    *  Shown as such rather than as numbers somebody appears to have chosen. */
   is_default: boolean;
