@@ -86,6 +86,12 @@ export function Compliance({
             >
               Export CSV
             </a>{" "}
+            <a
+              className="button button-small"
+              href="/api/v1/compliance/export.pdf"
+            >
+              Export PDF
+            </a>{" "}
             <button
               className="button button-small"
               onClick={record}

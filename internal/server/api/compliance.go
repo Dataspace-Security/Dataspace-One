@@ -124,6 +124,46 @@ func (s *Server) handleComplianceExport(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// handleComplianceExportPDF writes the current evaluation as a document, not a
+// spreadsheet -- for the auditor who wants something to attach to an email or
+// hand upward, the same data CSV serves in the shape a GRC tool's importer
+// wants instead. See compliance.PDF's own comment for why this is a
+// hand-rolled writer rather than a new dependency.
+func (s *Server) handleComplianceExportPDF(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if s.compliance == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "compliance evaluation is not configured")
+		return
+	}
+
+	frameworks, err := s.compliance.Evaluate(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	// The tenant's display name is a courtesy on the report's own title page,
+	// not load-bearing: a lookup failure here should not turn an otherwise
+	// working export into a 500, so the report just omits it.
+	var tenantName string
+	if tenant, err := s.db.GetTenant(r.Context(), tenantID); err == nil {
+		tenantName = tenant.Name
+	}
+
+	now := time.Now().UTC()
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(
+		`attachment; filename="compliance-%s.pdf"`, now.Format(time.DateOnly)))
+
+	if err := compliance.PDF(w, frameworks, now, tenantName); err != nil {
+		s.log.Error("compliance PDF export failed mid-write", "err", err)
+	}
+}
+
 // handleComplianceGapsExport writes the remediation list as CSV.
 func (s *Server) handleComplianceGapsExport(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := tenancy.TenantID(r.Context())

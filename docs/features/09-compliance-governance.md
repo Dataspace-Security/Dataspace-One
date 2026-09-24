@@ -8,9 +8,9 @@ satisfied by more than a probe can actually support.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
+| Shipped | 9 |
 | Partial | 1 |
-| Not started | 2 |
+| Not started | 1 |
 
 ## Shipped
 
@@ -151,6 +151,51 @@ assumed to transfer.
   tested: removing a framework from the catalogue, and blanking a manual control's note,
   both confirmed to fail the relevant test before being reverted.
 
+### Exportable evidence reports (PDF)
+`internal/server/compliance/pdf.go`, `GET /api/v1/compliance/export.pdf`, an "Export PDF"
+button on the Compliance page next to the existing CSV one. Same evaluation CSV already
+serves -- one framework's controls, evidence and all -- laid out as a document an auditor
+can attach to an email or hand upward, rather than a spreadsheet only a GRC tool's importer
+wants. Not scheduled: this closes the "exportable" half of the gap that used to name both;
+a recurring, unattended delivery of the same document is a distinct piece of work (a
+schedule, a destination, a failure path when nobody is watching for it) this entry no longer
+claims.
+
+Hand-rolled rather than a new dependency, on the same reasoning
+[11-platform-deployment.md](11-platform-deployment.md)'s KMS-backend entry and
+[docs/adr/0009-build-integrity.md](../adr/0009-build-integrity.md) already give for this
+codebase's eight-direct-dependency discipline: a report that is a title, per-control prose,
+and page numbers is well within the bare PDF object model (ISO 32000-1) without a rendering
+engine. No embedded fonts -- Helvetica and Helvetica-Bold are two of the fourteen standard
+fonts every conforming PDF reader already carries. Paginates for real: a tenant's full
+evaluation is dozens of controls across several frameworks, so the writer tracks vertical
+position across pages rather than assuming one page is enough, with a numbered footer on
+every page. Text wraps at word boundaries using a deliberately conservative per-character
+width estimate (never narrower than Helvetica's real advance width), so a long evidence
+string is pushed to a new line rather than silently overrunning the page margin; a single
+token longer than the page (a URL, an identifier) hard-breaks by character instead of being
+clipped. Every string is sanitised to printable ASCII before being written and escaped for
+PDF's `(...)` literal-string syntax, so punctuation in a probe's own evidence text --
+already exercised by CSV's own punctuation test -- cannot corrupt the content stream; the
+status line is coloured (red for a gap, green for evidenced) the same distinction the
+console's own badges already draw.
+
+Tested end to end: a structural validator that parses the emitted xref table and confirms
+every recorded byte offset actually points at the object it claims to (not just that the
+library that wrote it also reads it back, since there is no library -- this is the same
+document a real reader opens), pagination under 60 controls, word-wrap and hard-break width
+bounds, ASCII sanitisation, and an API-layer test proving the full path -- real tenant, real
+probes, a real `Content-Type: application/pdf` response carrying the tenant's own name.
+Mutation-tested: disabling the page-break check, breaking the character-width estimate,
+zeroing the xref offsets, dropping the tenant-name lookup, and removing the "not configured"
+guard were each independently confirmed to fail a distinct test before being reverted.
+Live-verified against a real running server and a real browser session: downloaded a genuine
+45KB, seven-page report from a seeded tenant with real DPDP findings through both a direct
+request and the console's own "Export PDF" link (Playwright, reusing the signed-in session's
+cookie jar the way a real click would), confirmed the PDF header, trailer, and xref table are
+all well-formed, and confirmed the extracted page text carries the tenant's name, the real
+control text, and real evidence strings -- not a placeholder.
+
 ## Partial
 
 ### Independent security audit and a disclosed vulnerability-reporting process
@@ -163,10 +208,6 @@ of evidence a bank's own procurement security review asks for before this pillar
 compliance-probe mechanism becomes relevant to them at all.
 
 ## Not started
-
-### Exportable, scheduled evidence reports (PDF)
-CSV export exists per README.md. PDF export for an auditor who wants a document, not a
-spreadsheet, is not built.
 
 ### AI-governance framework
 EU AI Act-shaped: which data went into which AI vendor, under what contract terms. Needs

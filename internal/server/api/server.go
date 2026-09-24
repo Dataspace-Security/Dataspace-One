@@ -326,6 +326,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/compliance", s.authenticated(s.handleComplianceStatus))
 	s.mux.Handle("GET /api/v1/compliance/gaps", s.authenticated(s.handleComplianceGaps))
 	s.mux.Handle("GET /api/v1/compliance/export.csv", s.authenticated(s.handleComplianceExport))
+	s.mux.Handle("GET /api/v1/compliance/export.pdf", s.authenticated(s.handleComplianceExportPDF))
 	s.mux.Handle("GET /api/v1/compliance/gaps/export.csv", s.authenticated(s.handleComplianceGapsExport))
 	s.mux.Handle("GET /api/v1/compliance/history", s.authenticated(s.handleComplianceHistory))
 	s.mux.Handle("GET /api/v1/compliance/snapshots/{date}", s.authenticated(s.handleComplianceSnapshot))
