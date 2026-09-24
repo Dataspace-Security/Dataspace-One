@@ -217,6 +217,35 @@ describe("choosing a file for upload", () => {
     // outcome that cannot change.
     expect(h.sent).toHaveLength(1);
   });
+
+  it("attaches the disarmed file on a sanitize verdict, not the original", async () => {
+    const disarmed = "disarmed docx bytes, macro stripped";
+    reset({
+      allow: true,
+      reason: "sanitized",
+      sanitized_content: btoa(disarmed),
+      message: "This file contained macros and was sanitized.",
+    });
+    const input = pick([makeFile("invoice.docm", "macro-laden docx bytes")]);
+    await flush();
+
+    expect(input.files.length).toBe(1);
+    const attached = input.files[0];
+    expect(attached.name).toBe("invoice.docm");
+    expect(await attached.text()).toBe(disarmed);
+    expect(document.getElementById("dlp-notice")?.textContent).toBe(
+      "This file contained macros and was sanitized.",
+    );
+  });
+
+  it("attaches the original file when the agent finds nothing to sanitize", async () => {
+    reset({ allow: true, reason: "allowed" });
+    const input = pick([makeFile("notes.docx", CUSTOMERS)]);
+    await flush();
+
+    expect(input.files.length).toBe(1);
+    expect(await input.files[0].text()).toBe(CUSTOMERS);
+  });
 });
 
 describe("when inspecting the selection goes wrong", () => {

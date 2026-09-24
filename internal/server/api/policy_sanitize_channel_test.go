@@ -77,6 +77,31 @@ func TestSanitizeAttachmentIsAcceptedWhenConfinedToTheSafeChannel(t *testing.T) 
 	}
 }
 
+// Handle() checks RedactedContent before SanitizedContent and returns on the
+// first hit, so a policy setting both would silently answer with a
+// text-masked copy that still carries whatever sanitize_attachment was meant
+// to strip. Refusing the combination at publish time is the same argument
+// conditionIsFeedable already makes for a selector no endpoint can answer.
+func TestRedactContentAndSanitizeAttachmentCannotBothBeSet(t *testing.T) {
+	f := newFixture(t)
+	rec := f.postJSON(t, "/api/v1/policies", "token-a", map[string]any{
+		"name":     "a rule an administrator would reasonably write",
+		"severity": "high",
+		"enabled":  true,
+		"document": map[string]any{
+			"match":  map[string]any{"channel": []string{"browser_upload"}},
+			"action": map[string]any{"verdict": "block", "redact_content": true, "sanitize_attachment": true},
+		},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("create = %d, want 400: a rule combining redact_content and "+
+			"sanitize_attachment was stored\n%s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "sanitize_attachment") {
+		t.Errorf("the refusal does not name both fields: %s", rec.Body)
+	}
+}
+
 // The check must be specific to sanitize_attachment. A policy that does not
 // set it must be free to match any channel, the ordinary way to write a
 // block/log/warn rule on usb, email, or anything else.

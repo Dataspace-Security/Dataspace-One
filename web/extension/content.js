@@ -25,6 +25,20 @@ function decodeRedacted(base64) {
   return decodeURIComponent(escape(atob(base64)));
 }
 
+/** decodeSanitizedBytes reverses toBase64, for a disarmed file's raw bytes.
+ *  Unlike decodeRedacted, which is for text, this must not run the result
+ *  through decodeURIComponent -- a disarmed .docm is binary, not UTF-8, and
+ *  that call throws (or worse, silently corrupts) on bytes that are not a
+ *  valid encoded string. */
+function decodeSanitizedBytes(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 /** check asks the service worker and resolves to the agent's answer. */
 function check(payload) {
   return new Promise((resolve) => {
@@ -150,7 +164,25 @@ document.addEventListener(
           blocked = { file, answer };
           break;
         }
-        held.items.add(file);
+
+        // Sanitized: the agent found embedded macros and stripped them rather
+        // than refusing the upload outright. What gets attached is the
+        // disarmed file, not the one the user picked -- the whole point is
+        // that the macro never reaches the destination, not that the user is
+        // told about it. Same shape as the paste handler's redacted branch.
+        let outgoing = file;
+        if (answer.reason === "sanitized" && answer.sanitized_content) {
+          outgoing = new File(
+            [decodeSanitizedBytes(answer.sanitized_content)],
+            file.name,
+            { type: file.type, lastModified: file.lastModified },
+          );
+          notice(
+            answer.message ||
+              "This file contained macros and was sanitized before it was attached.",
+          );
+        }
+        held.items.add(outgoing);
       }
     } catch (e) {
       // Anything unexpected in here -- a browser API refusing a value, a file

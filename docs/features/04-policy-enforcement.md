@@ -321,12 +321,29 @@ arrives on that channel. A file already on a USB drive, in an email, or synced t
 storage has nowhere synchronous to send a disarmed copy back to, the same limitation that
 has kept `redact_content` browser-only since it shipped.
 
+Caught by review before this shipped: the first version wired the agent and the native
+`browser.Server.Handle` correctly, but never touched `web/extension/content.js` -- the
+`change` listener that actually decides what gets attached checked `answer.reason` for
+`"warn"` and `!answer.allow` and nothing else, so a `"sanitized"` answer with the disarmed
+bytes attached was computed, sent over the wire, and then silently discarded: the original,
+still macro-bearing `File` object was reattached to the input regardless. The redact path's
+own paste and prompt handlers already branch on `reason === "redacted"` to swap in the
+masked text; the upload handler had no equivalent branch for `"sanitized"`. Fixed to build a
+replacement `File` from the decoded bytes (`decodeSanitizedBytes`, binary-safe unlike
+`decodeRedacted`, which runs its result through `decodeURIComponent` and would corrupt a
+disarmed `.docm`) and attach that instead, the same shape the paste handler already uses for
+its own rewrite. Also refused at publish time: a policy setting both `redact_content` and
+`sanitize_attachment` on the same rule, since `Handle` checks redaction first and returns on
+the first hit, so the sanitize outcome would silently never apply.
+
 Mutation-tested at the decision-loop layer (a macro-bearing browser upload is disarmed and
 no longer names the removed part; a file-channel observation with the same policy produces
 no rewrite; a policy-author-clean document produces no rewrite despite Sanitize succeeding,
-proving the gate is `stripped` and not merely "no error") and at the browser-channel layer
+proving the gate is `stripped` and not merely "no error"), at the browser-channel layer
 (`ReasonSanitized`, the disarmed bytes base64-encoded onto the wire, and the kill switch
-suppressing the rewrite the same way it already suppresses redaction), plus the publish-time
+suppressing the rewrite the same way it already suppresses redaction), at the extension
+layer against a real DOM (the disarmed file, not the original, ends up on the input; an
+unrelated `"allowed"` verdict leaves the original file untouched), and at the publish-time
 channel check across every unsafe channel and every shape a condition tree can take. A
 macro project's own dependent parts (an ActiveX control, a UserForm's binary resources,
 `word/vbaData.xml`) are not traced and removed — the same "fixed part names, not exhaustive"

@@ -81,6 +81,18 @@ func (r policyRequest) validate() error {
 			"to send a disarmed copy back to, so it is evaluated and has no observable effect. " +
 			"Scope this rule's condition to that channel, or turn sanitize_attachment off")
 	}
+	if r.Document.Action.RedactContent && r.Document.Action.SanitizeAttachment {
+		// The decision loop checks RedactedContent before SanitizedContent and
+		// returns on the first hit (internal/agent/browser/server.go's Handle),
+		// so a policy setting both would silently answer with a text-masked
+		// copy that still carries the macro sanitize_attachment was supposed
+		// to strip. The author meant something; storing a rule where one
+		// setting silently wins over the other without saying so is the same
+		// mistake conditionIsFeedable already refuses.
+		return errors.New("action: redact_content and sanitize_attachment cannot both be set on " +
+			"the same rule -- only the redaction would apply, and any macro sanitize_attachment " +
+			"was meant to strip would still be present in what goes through. Use two rules instead")
+	}
 	if depth := conditionDepth(r.Document.Match); depth > 12 {
 		// Bounded so a pathological rule cannot make evaluation expensive on
 		// every endpoint in the fleet.
