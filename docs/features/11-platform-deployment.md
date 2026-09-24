@@ -105,11 +105,19 @@ anywhere today, air-gap bundle included, only a single `-role=api` process that 
 everything. The runbook is written for that process, honestly, rather than for a topology
 that does not exist yet.
 
-Still `[~]`, not `[x]`: no stated RTO or RPO. Those are a promise backed by an actual timed
-recovery drill, which has not happened — writing a number here without one would be
-exactly the kind of unverified claim this project's compliance philosophy disciplines
-against elsewhere, so the runbook says explicitly that it does not have one rather than
-inventing a plausible-sounding figure.
+The runbook's "A drill has actually been run" section is no longer hypothetical: backup,
+total loss (a real `DROP DATABASE`, not a simulation), restore, `-verify`, and the process
+serving real restored data back over the real console API were all exercised for real once,
+plus a second run confirming `-verify` genuinely catches a wrong `DLP_CA_KEK` rather than
+just claiming to. This is what the procedure being *correct*, not merely written down, looks
+like verified.
+
+Still `[~]`, not `[x]`: no stated RTO or RPO. That drill ran against a toy database on
+shared sandbox hardware — a handful of rows, milliseconds end to end — deliberately not the
+representative data volume and hardware a real timed-recovery promise needs. Writing a
+number from it would be exactly the kind of unverified claim this project's compliance
+philosophy disciplines against elsewhere, so the runbook says explicitly what this drill
+does and does not establish rather than inventing a plausible-sounding figure from it.
 
 ## Not started
 

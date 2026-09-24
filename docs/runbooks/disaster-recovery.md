@@ -108,16 +108,48 @@ the old key is genuinely and permanently lost — read its own flag description 
 `cmd/dlp-server/main.go` before using it: everything sealed under the old key stays
 unreadable forever, which is a deliberate, irreversible trade-off, not a routine step.
 
+## A drill has actually been run
+
+The four steps above were exercised for real, once, against a live `dlp-server` and a real
+Postgres 16 instance — not read through and assumed correct. What was done: a tenant, three
+devices, fifteen events, and a bundle signing key and tenant CA sealed under a real
+`DLP_CA_KEK` were created through the real enrollment service and console API; `pg_dump -Fc`
+took a real backup; the database was dropped outright (`DROP DATABASE`, the actual "the disk
+is gone" scenario, not a simulation of one); `pg_restore` rebuilt it; `dlp-server -verify`
+reported all four checks clean (schema, deployment key, both sealed values, the audit
+chain); and the process then started for real and served the restored tenant's events back
+over the real console API. Run twice more with a deliberately wrong `DLP_CA_KEK`: `-verify`
+failed both sealed-value checks and exited non-zero with the exact message quoted above,
+confirming the "does not fail loudly" risk step 2 warns about is actually caught, not just
+asserted.
+
+What this closes: confidence that the documented procedure is *complete and correct* — no
+missing step, no stale flag name, no wrong environment variable — because a real run through
+it, on a real failure it did not already know the shape of, is what would have caught any of
+those. What this does not close, and is not being claimed to: an RTO or RPO. The drill ran
+against a toy database — a handful of rows, a 146 KB dump — on this sandbox's shared
+hardware, and `CREATE DATABASE` + `pg_restore` + `-verify` together completed in well under
+a second. That number is not reported here because it would be actively misleading: restore
+time is dominated by the size of the dump and the I/O of the target host, neither of which
+this drill exercised at anything resembling a real tenant's data volume or a production
+disk. It proves the mechanism works end to end; it says nothing about how long it takes at
+scale. **The next real step is the same drill against a production-representative data
+volume and hardware, and that number — not this one — is what belongs in "What this is
+not" below.**
+
 ## What this is not
 
 **No stated RTO or RPO.** This document describes the mechanics of recovery — what state
 exists where, what to check, in what order — not a time commitment. An RTO or RPO is a
-promise backed by having actually run the recovery under timed, realistic conditions at
-least once; that drill has not happened, and a number written here without one would be
-exactly the kind of claim this project's own compliance philosophy
+promise backed by having actually run the recovery under timed, *realistic* conditions —
+representative data volume, representative hardware — at least once. "A real drill has
+actually been run" above describes a real drill, but at toy scale on shared sandbox
+hardware, which is deliberately not that. Writing a number here from it would be exactly the
+kind of claim this project's own compliance philosophy
 ([docs/features/09-compliance-governance.md](../features/09-compliance-governance.md))
 holds itself to never make: a control asserted as satisfied by more than what has actually
-been verified. When that drill happens, its real, measured numbers belong here.
+been verified. When the production-scale drill happens, its real, measured numbers belong
+here.
 
 **No orchestration.** Nothing here starts a replacement process automatically. That is
 infrastructure the operator's own supervisor, container orchestrator, or process manager
