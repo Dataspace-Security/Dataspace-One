@@ -330,6 +330,7 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 	return policy.Input{
 		At:         l.opt.Now(),
 		Channel:    policy.Channel(obs.Channel),
+		Operation:  obs.Operation,
 		Label:      found.Label.Name,
 		LabelRank:  found.Label.Rank,
 		Counts:     found.Counts,

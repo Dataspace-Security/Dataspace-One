@@ -858,6 +858,9 @@ tbody tr[data-retired="true"] {
   gap: 6px;
 }
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font: inherit;
   font-size: 12px;
   padding: 4px 10px;

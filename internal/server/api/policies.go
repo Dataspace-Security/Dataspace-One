@@ -149,7 +149,7 @@ func conditionIsEmpty(c policy.Condition) bool {
 	if len(c.All) > 0 || len(c.Any) > 0 || c.Not != nil {
 		return false
 	}
-	return len(c.Channel) == 0 && c.Data == nil && c.Subject == nil &&
+	return len(c.Channel) == 0 && len(c.Operation) == 0 && c.Data == nil && c.Subject == nil &&
 		c.Device == nil && c.Destination == nil && c.Application == nil
 }
 

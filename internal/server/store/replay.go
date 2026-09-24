@@ -59,7 +59,7 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 		// whole point of simulation is that it does not.
 		rows, err := tx.Query(ctx, `
 			select e.event_id, e.occurred_at, e.device_id, coalesce(e.object_path, ''),
-			       coalesce(e.actor_user, ''), e.channel, coalesce(e.label, ''),
+			       coalesce(e.actor_user, ''), e.channel, e.operation, coalesce(e.label, ''),
 			       e.matches, coalesce(e.destination_kind, ''),
 			       coalesce(e.destination_detail, ''), e.verdict,
 			       coalesce(e.actor_process, ''),
@@ -80,6 +80,7 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 				ev         ReplayEvent
 				user       string
 				channel    string
+				operation  string
 				label      string
 				rawMatches json.RawMessage
 				destKind   string
@@ -90,7 +91,7 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 				deviceOS   string
 			)
 			if err := rows.Scan(&ev.EventID, &ev.OccurredAt, &ev.DeviceID, &ev.ObjectPath,
-				&user, &channel, &label, &rawMatches, &destKind, &destDetail,
+				&user, &channel, &operation, &label, &rawMatches, &destKind, &destDetail,
 				&ev.Actual, &process, &destVID, &destPID, &deviceOS); err != nil {
 				return err
 			}
@@ -110,6 +111,7 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 			ev.Input = policy.Input{
 				At:         ev.OccurredAt,
 				Channel:    policy.Channel(channel),
+				Operation:  operation,
 				Label:      label,
 				Counts:     counts,
 				Confidence: confidence,

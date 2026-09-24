@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -346,6 +347,50 @@ func TestCreateTicketIsAudited(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("incident.ticket_created appears %d times, want 1", count)
+	}
+}
+
+// Mirrors siem_test.go's own proof for Forwarder.destination(): a
+// destination configured with a signing secret must fail closed, not send
+// unsigned, when the server has no sealer to open it with. The destination
+// is configured through an ordinary fixture (so the secret really is
+// sealed), then a second server instance -- same store, no sealer -- stands
+// in for a deployment running without one at delivery time.
+func TestCreateTicketFailsClosedWithNoSealerConfigured(t *testing.T) {
+	f := newFixtureWithOptions(t, func(o *api.Options) { o.SIEMReach = siem.ReachPrivate })
+	incidentID, _ := seedIncident(t, f, f.tenantA, nil)
+
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	f.putTicketing(t, "token-a", ticketingDest("jira", srv.URL))
+
+	userA, err := f.env.DB.UserByEmail(context.Background(), f.tenantA.ID, "admin@alpha.example")
+	if err != nil {
+		t.Fatalf("look up admin user: %v", err)
+	}
+
+	unsealed := *f
+	unsealed.server = api.New(f.env.DB, api.Options{
+		Auth: stubVerifier{"token-a": {
+			UserID: userA.ID, TenantID: f.tenantA.ID, Email: userA.Email, Role: "admin",
+		}},
+		SIEMReach:       siem.ReachPrivate,
+		DevTokenEnabled: true,
+		AgentURL:        testAgentURL,
+		Log:             slog.New(slog.DiscardHandler),
+	})
+
+	rec := unsealed.createTicket(t, "token-a", incidentID.String(), nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500 (body %s)", rec.Code, rec.Body)
+	}
+	if hit {
+		t.Error("the webhook receiver was called -- a ticket went out unsigned instead of being refused")
 	}
 }
 

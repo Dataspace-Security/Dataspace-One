@@ -9,8 +9,8 @@ verdict is delivered back.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
-| Not started | 8 |
+| Shipped | 6 |
+| Not started | 7 |
 
 ## Shipped
 
@@ -40,6 +40,25 @@ over TLS interception.
 `internal/agent/discovery`. Checkpointed, resumable, idle-aware. An unfinished scan
 resumes where it left off rather than restarting, and it pauses while the machine is
 visibly in use rather than competing for I/O with the user.
+
+### Granular device-control modes
+`internal/policy` (`Condition.Operation`, `Input.Operation`), `internal/agent/decision`,
+`internal/server/store` (replay), `internal/server/api` (publish-time validation),
+`web/console/src/pages/PolicyEditor.tsx`. A policy can now name
+`collector.Observation.Operation` directly — a read-only USB rule is two ordinary
+policies (allow `operation: [read]`, block everything else on the same channel) rather
+than a new verdict shape; first-match-wins, section 3 of
+[POLICY_MODEL.md](../POLICY_MODEL.md), already resolves the pair correctly. Verified at
+every software layer a live server touches: the evaluator, the decision loop with a real
+`Observation`, event replay/simulation against real Postgres, API publish-time validation,
+and — live, against a running console and server, not only Vitest — the guided editor's
+"Applies to" control, including saving a policy and reopening it to confirm the selection
+round-trips. What is not yet verified is whether the kernel enforcement shim itself
+applies a different verdict to a write than a read on real Windows hardware: the shim
+that would do that is "compiled and vetted, not yet executed" for the whole USB channel,
+same open item named above and in
+[04-policy-enforcement.md](04-policy-enforcement.md)'s kernel-enforcement-shim entry, and
+operation-awareness does not change that status.
 
 ## Not started
 
@@ -74,16 +93,6 @@ for the related, also-deferred MDM question.
 Print jobs are observed (what was printed, by whom, when) but not marked. Needs
 integration at the print spooler or driver level to stamp a traceable watermark on the
 physical output itself.
-
-### Granular device-control modes
-Every channel today is allow-or-deny. A common, lower-friction control this lacks is
-read-only enforcement — a USB drive can be read from but not written to, so a
-contractor's own reference files still work while nothing leaves that way. Needs: a new
-verdict shape (or a per-operation verdict, since today's verdict is per-observation) that
-distinguishes a write operation from a read on the same device, which
-`collector.Observation.Operation` already has the vocabulary to carry
-(`OpCreate`/`OpModify` vs. `OpRead`) but no policy or enforcement path acts on the
-distinction today.
 
 ### Machine-identity / secrets lifecycle, beyond detection
 The detection engine finds an AWS key or a private key *in content*

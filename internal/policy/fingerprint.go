@@ -51,6 +51,7 @@ func (in Input) CacheFingerprint() string {
 	}
 
 	write(string(in.Channel))
+	write(in.Operation)
 
 	write(in.User)
 	writeAll(in.Groups)
@@ -89,7 +90,7 @@ func (in Input) CacheFingerprint() string {
 // split is exhaustive; nothing else reads them.
 var (
 	fingerprintedFields = []string{
-		"Channel",
+		"Channel", "Operation",
 		"User", "Groups", "Department",
 		"DeviceID", "DeviceTags", "OS",
 		"Destination",

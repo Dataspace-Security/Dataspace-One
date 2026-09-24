@@ -129,6 +129,17 @@ type Condition struct {
 	Device      *DeviceSel      `json:"device,omitempty"`
 	Destination *DestinationSel `json:"destination,omitempty"`
 	Application *ApplicationSel `json:"application,omitempty"`
+
+	// Operation matches literal values from collector.Op* (create, modify,
+	// file_copy, rename, delete, read, clipboard_copy, print_job, ...) --
+	// what distinguishes a write from a read on the same channel. Before
+	// this field existed, a USB or file policy could only be allow-or-deny
+	// for the whole channel: a "read-only" rule (let a contractor's own
+	// reference files still work, block anything copied off the drive) had
+	// no selector to write against, even though the endpoint has always
+	// reported which one happened -- see docs/features/02-data-channels.md's
+	// "Granular device-control modes" entry.
+	Operation []string `json:"operation,omitempty"`
 }
 
 // DataCondition matches on what the detection engine found.

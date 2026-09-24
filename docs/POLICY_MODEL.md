@@ -41,6 +41,7 @@ exceptions:
 | Dimension | Examples |
 | --- | --- |
 | `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt, fim |
+| `operation` | create, modify, file_copy, rename, delete, read, clipboard_copy, print_job, volume_mount, upload, prompt, paste_out, integrity_changed, integrity_deleted |
 | `data` | detector id, label, min count, min confidence, exact-match set |
 | `subject` | user, group (from AD/IdP), department, risk tier |
 | `device` | device id, tag, OS, posture (encrypted, compliant), on/off corporate network |
@@ -67,8 +68,11 @@ unsigned applications*. The rule matched Excel. It is now a tri-state, and an
 unverified signature satisfies neither `true` nor `false`; a claim nobody checked
 stops a rule rather than widening it.
 
-**What does work:** `channel`; `data` on detector, label, min count, min
-confidence and exact-match dataset; `subject.users`; `device.ids`; `device.os`;
+**What does work:** `channel`; `operation` — every value
+`collector.Observation` ever reports, since the decision loop has carried it
+into `policy.Input` since the field was added, unlike the once-silent
+selectors above; `data` on detector, label, min count, min confidence and
+exact-match dataset; `subject.users`; `device.ids`; `device.os`;
 `application.processes`; and all of `destination` — kinds, domains, `usb_vids`,
 `usb_pids` and `serials`. `device.os` and the USB vendor and product only began
 working recently; before that they were part of the same silent set.
@@ -188,17 +192,29 @@ Enabling and disabling therefore has its own endpoint —
 `POST /api/v1/policies/{id}/enabled` with `{"enabled": false}` — which touches the flag and
 nothing else. Three reasons, and the first is the one that matters:
 
-- **The console's editor can only represent part of this model.** It covers `channel` and
-  the detector, count and label parts of `data`; a `Condition` has nine fields. Loading a
-  rule with a `destination`, `subject`, `device` or `application` clause, an `any`/`not`,
-  or an exact-match `dataset` into that form and saving it dropped what the form could not
-  show. Routing "switch this off" through the editor could therefore publish a rule
+- **The console's editor can only represent part of this model.** It covers `channel`,
+  `operation`, and the detector, count and label parts of `data`; a `Condition` has ten
+  fields. Loading a rule with a `destination`, `subject`, `device` or `application`
+  clause, an `any`/`not`, or an exact-match `dataset` into that form and saving it
+  dropped what the form could not show. Routing "switch this off" through the editor
+  could therefore publish a rule
   matching **different traffic** — usually *more* of it, since the clauses sit under an
   `all` and dropping one removes a restriction. "Block Aadhaar to removable media" saved
   through the form becomes "block Aadhaar over USB", which stops work that was always
   allowed. The console now round-trips a policy through the form before offering to edit
   it and refuses when the result would differ; the round-trip is used instead of a list of
   unsupported clauses precisely so it keeps working as this model grows.
+
+  The round-trip itself has to match the server's actual wire shape, not a convenient
+  guess at it: `Action`'s json tags carry no `omitempty` but on `Exceptions`, so a real
+  server always echoes every field of it — `capture_evidence: ""` and
+  `redact_content: false` included, on every policy, not only ones that set them. The
+  form builds an action object that leaves those two fields out and, until the operation
+  clause's own save-then-reopen round trip was verified against a live server rather than
+  synthetic test fixtures, wrote an empty message as `undefined` instead of `""`. Either
+  gap made the round-trip disagree with itself for every single saved policy, so the
+  guided editor refused to reopen anything it had just created. Fixed by having the form
+  emit the same zero values the server emits for the fields it has no control for.
 - **Version history stays readable.** Two consecutive versions with byte-identical
   documents, differing only in a flag that is not part of the document, leave an
   investigator comparing them with nothing to see.

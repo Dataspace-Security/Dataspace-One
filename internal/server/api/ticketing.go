@@ -182,7 +182,17 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	td := ticketing.Destination{Name: dest.Name, URL: dest.URL, Reach: s.siemReach}
-	if len(dest.SecretSealed) > 0 && s.sealer != nil {
+	if len(dest.SecretSealed) > 0 {
+		// Fail closed, the same way siem.Forwarder's own destination() does: a
+		// destination configured with a signing secret must never go out
+		// unsigned just because this server happens to be running without a
+		// sealer. The old `&& s.sealer != nil` guard here silently dropped the
+		// secret instead, so a receiver expecting an HMAC got a request with
+		// none.
+		if s.sealer == nil {
+			s.fail(w, r, fmt.Errorf("ticketing: no sealer configured"))
+			return
+		}
 		secret, err := s.sealer.Open(r.Context(), dest.SecretSealed)
 		if err != nil {
 			s.fail(w, r, err)

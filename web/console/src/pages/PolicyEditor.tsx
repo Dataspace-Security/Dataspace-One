@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Eye, PencilLine, SlidersHorizontal } from "lucide-react";
 import {
   policyApi,
   type Condition,
@@ -19,6 +20,60 @@ const CHANNELS = [
   "network_share",
   "archive",
 ] as const;
+
+// The full collector.Op* vocabulary a policy can name. Grouped for the
+// "Custom" picker below; the two presets most rules actually want --
+// read-only enforcement, docs/features/02-data-channels.md's own "Granular
+// device-control modes" gap -- get their own quick-pick buttons instead of
+// making every author assemble the write list by hand.
+const WRITE_OPERATIONS = [
+  "create",
+  "modify",
+  "file_copy",
+  "rename",
+  "delete",
+] as const;
+const READ_OPERATIONS = ["read"] as const;
+const OTHER_OPERATIONS = [
+  "clipboard_copy",
+  "print_job",
+  "volume_mount",
+  "upload",
+  "prompt",
+  "paste_out",
+  "integrity_changed",
+  "integrity_deleted",
+] as const;
+const ALL_OPERATIONS = [
+  ...WRITE_OPERATIONS,
+  ...READ_OPERATIONS,
+  ...OTHER_OPERATIONS,
+] as const;
+
+const OPERATION_LABELS: Record<string, string> = {
+  create: "Create",
+  modify: "Modify",
+  file_copy: "Copy",
+  rename: "Rename",
+  delete: "Delete",
+  read: "Read",
+  clipboard_copy: "Clipboard copy",
+  print_job: "Print",
+  volume_mount: "Volume mount",
+  upload: "Upload",
+  prompt: "AI prompt",
+  paste_out: "Paste out",
+  integrity_changed: "File changed",
+  integrity_deleted: "File deleted",
+};
+
+/** Order-independent equality, for detecting which preset (if any) is active. */
+function sameOperations(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const as = [...a].sort();
+  const bs = [...b].sort();
+  return as.every((v, i) => v === bs[i]);
+}
 
 const DETECTORS = [
   "aadhaar",
@@ -58,6 +113,11 @@ export interface EditorState {
   evalOrder: number;
   enabled: boolean;
   channels: string[];
+  // The operations a rule applies to -- empty means every operation, the
+  // same "unselected matches everything" convention channels already uses.
+  // See docs/POLICY_MODEL.md §2 and docs/features/02-data-channels.md's
+  // "Granular device-control modes" for what this closes.
+  operations: string[];
   detector: string;
   minCount: number;
   minConfidence: number;
@@ -73,6 +133,7 @@ export function emptyEditorState(): EditorState {
     evalOrder: 100,
     enabled: false,
     channels: [],
+    operations: [],
     detector: "",
     minCount: 1,
     minConfidence: 0.8,
@@ -102,6 +163,9 @@ export function buildDocument(state: EditorState): PolicyDocument {
   if (state.channels.length > 0) {
     clauses.push({ channel: state.channels });
   }
+  if (state.operations.length > 0) {
+    clauses.push({ operation: state.operations });
+  }
   if (state.detector) {
     clauses.push({
       data: {
@@ -125,8 +189,22 @@ export function buildDocument(state: EditorState): PolicyDocument {
     action: {
       verdict: state.verdict,
       notify_user: state.verdict !== "log",
-      message: state.message || undefined,
+      // The server always echoes every Action field, zero values included --
+      // see internal/policy/model.go's Action struct, none of whose json tags
+      // carry `omitempty`. editorCanRepresent compares this object byte-for-
+      // byte against what it fetched, so leaving a field out (or writing
+      // `undefined` for an empty message instead of "") makes every saved
+      // policy compare unequal to itself and permanently locks the guided
+      // form out of editing anything -- not a hypothetical, this is what a
+      // real save-then-reopen round trip against a live server hit. The form
+      // has no control for redact_content or capture_evidence, so it always
+      // asserts their zero values; a policy that actually has either set
+      // correctly fails this comparison and falls back to the raw-JSON view,
+      // which is the safe direction to be wrong in.
+      message: state.message,
       create_incident: state.verdict !== "log",
+      capture_evidence: "",
+      redact_content: false,
     },
   };
 }
@@ -167,6 +245,9 @@ export function stateFromDetail(detail: PolicyDetail): EditorState {
     if (Array.isArray(clause?.channel)) {
       state.channels = clause.channel as string[];
     }
+    if (Array.isArray(clause?.operation)) {
+      state.operations = clause.operation as string[];
+    }
     const data = clause?.data as
       | {
           detector?: string;
@@ -191,13 +272,14 @@ export function stateFromDetail(detail: PolicyDetail): EditorState {
 /**
  * Whether this form can hold the whole of a stored rule.
  *
- * The defect this was written after. `stateFromDetail` reads four things —
- * channel, and the detector, count and label parts of a data condition — and
- * `buildDocument` rebuilds the rule from the form and nothing else. A
- * `Condition` has nine fields. So a policy carrying a `destination`, `subject`,
- * `device` or `application` clause, an `any`/`not`, or an exact-match
- * `dataset`, loaded into this form and saved, was published as **a different
- * rule** with no message anywhere — and usually a broader one, because the
+ * The defect this was written after. `stateFromDetail` reads five things —
+ * channel, operation, and the detector, count and label parts of a data
+ * condition — and `buildDocument` rebuilds the rule from the form and
+ * nothing else. A `Condition` has ten fields. So a policy carrying a
+ * `destination`, `subject`, `device` or `application` clause, an `any`/`not`,
+ * or an exact-match `dataset`, loaded into this form and saved, was
+ * published as **a different rule** with no message anywhere — and usually
+ * a broader one, because the
  * clauses sit under an `all` and dropping one removes a restriction. The
  * editor's own placeholder name is "Block Aadhaar to removable media": a policy
  * it cannot represent, which saved through the form becomes "block Aadhaar over
@@ -291,8 +373,35 @@ export function PolicyEditor({
     setSimulation(undefined);
   };
 
+  const setOperations = (operations: string[]) => {
+    set("operations", operations);
+  };
+
+  const toggleOperation = (operation: string) => {
+    setState((s) => ({
+      ...s,
+      operations: s.operations.includes(operation)
+        ? s.operations.filter((o) => o !== operation)
+        : [...s.operations, operation],
+    }));
+    setSimulation(undefined);
+  };
+
+  // A rule scoped only by operation ("everything read from anywhere") is
+  // unusual but valid -- the server's own conditionIsEmpty agrees -- so this
+  // must name every clause the form can produce, the same list buildDocument
+  // pushes from.
   const conditionIsEmpty =
-    state.channels.length === 0 && !state.detector && !state.label;
+    state.channels.length === 0 &&
+    state.operations.length === 0 &&
+    !state.detector &&
+    !state.label;
+
+  const [showCustomOperations, setShowCustomOperations] = useState(
+    initial.operations.length > 0 &&
+      !sameOperations(initial.operations, READ_OPERATIONS) &&
+      !sameOperations(initial.operations, WRITE_OPERATIONS),
+  );
 
   const simulate = async () => {
     if (conditionIsEmpty) {
@@ -415,6 +524,97 @@ export function PolicyEditor({
           </div>
           <p className="tile-note">
             Leave all unselected to match every channel.
+          </p>
+        </div>
+
+        <div className="field">
+          <label>Applies to</label>
+          <div className="chips" role="group" aria-label="Operation preset">
+            <button
+              type="button"
+              className={
+                state.operations.length === 0 ? "chip chip-on" : "chip"
+              }
+              aria-pressed={state.operations.length === 0}
+              onClick={() => {
+                setOperations([]);
+                setShowCustomOperations(false);
+              }}
+            >
+              All operations
+            </button>
+            <button
+              type="button"
+              className={
+                sameOperations(state.operations, READ_OPERATIONS)
+                  ? "chip chip-on"
+                  : "chip"
+              }
+              aria-pressed={sameOperations(state.operations, READ_OPERATIONS)}
+              onClick={() => {
+                setOperations([...READ_OPERATIONS]);
+                setShowCustomOperations(false);
+              }}
+            >
+              <Eye size={13} strokeWidth={2} />
+              Reads only
+            </button>
+            <button
+              type="button"
+              className={
+                sameOperations(state.operations, WRITE_OPERATIONS)
+                  ? "chip chip-on"
+                  : "chip"
+              }
+              aria-pressed={sameOperations(state.operations, WRITE_OPERATIONS)}
+              onClick={() => {
+                setOperations([...WRITE_OPERATIONS]);
+                setShowCustomOperations(false);
+              }}
+            >
+              <PencilLine size={13} strokeWidth={2} />
+              Writes only
+            </button>
+            <button
+              type="button"
+              className={showCustomOperations ? "chip chip-on" : "chip"}
+              aria-pressed={showCustomOperations}
+              onClick={() => setShowCustomOperations((v) => !v)}
+            >
+              <SlidersHorizontal size={13} strokeWidth={2} />
+              Custom&hellip;
+            </button>
+          </div>
+
+          {showCustomOperations ? (
+            <div
+              className="chips"
+              style={{ marginTop: 8 }}
+              role="group"
+              aria-label="Custom operations"
+            >
+              {ALL_OPERATIONS.map((op) => (
+                <button
+                  key={op}
+                  type="button"
+                  className={
+                    state.operations.includes(op) ? "chip chip-on" : "chip"
+                  }
+                  aria-pressed={state.operations.includes(op)}
+                  onClick={() => toggleOperation(op)}
+                >
+                  {OPERATION_LABELS[op] ?? op}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <p className="tile-note">
+            {state.operations.length === 0
+              ? "Matches every operation on the selected channel(s) — read, write, print, and so on. A read-only device policy needs “Reads only” named explicitly here, and a matching “Writes only” rule for what to do about the rest."
+              : `Matches only: ${state.operations
+                  .map((o) => OPERATION_LABELS[o] ?? o)
+                  .join(", ")}.`}
           </p>
         </div>
 

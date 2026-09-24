@@ -52,6 +52,8 @@ const formAuthored: PolicyDocument = {
     notify_user: true,
     message: "Customer data cannot go to removable media.",
     create_incident: true,
+    capture_evidence: "",
+    redact_content: false,
   },
 } as PolicyDocument;
 
@@ -68,11 +70,68 @@ describe("editorCanRepresent", () => {
           action: {
             verdict: "log",
             notify_user: false,
+            message: "",
             create_incident: false,
+            capture_evidence: "",
+            redact_content: false,
           },
         } as PolicyDocument),
       ),
     ).toBe(true);
+  });
+
+  // internal/policy/model.go's Action struct has no `omitempty` on any field
+  // but Exceptions, so a real server always echoes every one of them, zero
+  // values included -- capture_evidence: "" and redact_content: false show up
+  // on every policy, not just ones that set them. A save-then-reopen round
+  // trip against a live server hit this: buildDocument left both keys out
+  // entirely, so canonical() never matched what the server had just handed
+  // back, and the guided form refused to edit a policy moments after
+  // creating it. This is that exact wire shape.
+  it("accepts the full action shape a real server round trip returns", () => {
+    expect(
+      editorCanRepresent(
+        detail({
+          match: { operation: ["read"] },
+          action: {
+            verdict: "warn",
+            notify_user: true,
+            message: "",
+            create_incident: true,
+            capture_evidence: "",
+            redact_content: false,
+          },
+        } as PolicyDocument),
+      ),
+    ).toBe(true);
+  });
+
+  // The form has no control for either field, so a policy that actually set
+  // one away from its default must still be refused -- silently dropping a
+  // real redaction or evidence-capture setting on save would be exactly the
+  // kind of quiet rewrite this check exists to prevent.
+  it("refuses a stored redact_content or capture_evidence setting the form cannot show", () => {
+    for (const override of [
+      { redact_content: true },
+      { capture_evidence: "full" },
+    ]) {
+      expect(
+        editorCanRepresent(
+          detail({
+            match: { channel: ["usb"] },
+            action: {
+              verdict: "log",
+              notify_user: false,
+              message: "",
+              create_incident: false,
+              capture_evidence: "",
+              redact_content: false,
+              ...override,
+            },
+          } as PolicyDocument),
+        ),
+      ).toBe(false);
+    }
   });
 
   // The clause the product's own example policy needs, and the one whose loss
@@ -139,7 +198,10 @@ describe("editorCanRepresent", () => {
           action: {
             verdict: "block",
             notify_user: false,
+            message: "",
             create_incident: true,
+            capture_evidence: "",
+            redact_content: false,
           },
         } as PolicyDocument),
       ),
@@ -177,6 +239,68 @@ describe("editorCanRepresent", () => {
       action: formAuthored.action,
     } as PolicyDocument;
     expect(editorCanRepresent(detail(swapped))).toBe(false);
+  });
+});
+
+// The "Applies to" control docs/features/02-data-channels.md's own "Granular
+// device-control modes" gap names: a policy scoped by operation as well as,
+// or instead of, channel must round-trip exactly like any other clause the
+// form writes.
+describe("operation selector", () => {
+  const readOnly: PolicyDocument = {
+    match: {
+      all: [{ channel: ["usb"] }, { operation: ["read"] }],
+    },
+    action: {
+      verdict: "log",
+      notify_user: false,
+      message: "",
+      create_incident: false,
+      capture_evidence: "",
+      redact_content: false,
+    },
+  } as PolicyDocument;
+
+  it("builds an operation clause from the form", () => {
+    expect(editorCanRepresent(detail(readOnly))).toBe(true);
+  });
+
+  it("fills operations from a stored policy", () => {
+    const state = stateFromDetail(detail(readOnly));
+    expect(state.channels).toEqual(["usb"]);
+    expect(state.operations).toEqual(["read"]);
+  });
+
+  it("round-trips back to the same document", () => {
+    expect(buildDocument(stateFromDetail(detail(readOnly)))).toEqual(readOnly);
+  });
+
+  it("accepts an operation-only condition, unwrapped, with no channel", () => {
+    const operationOnly = {
+      match: { operation: ["read"] },
+      action: {
+        verdict: "log",
+        notify_user: false,
+        message: "",
+        create_incident: false,
+        capture_evidence: "",
+        redact_content: false,
+      },
+    } as PolicyDocument;
+    expect(editorCanRepresent(detail(operationOnly))).toBe(true);
+    expect(buildDocument(stateFromDetail(detail(operationOnly)))).toEqual(
+      operationOnly,
+    );
+  });
+
+  it("still round-trips a full write-block/read-allow pair's own clause, channel and operation together", () => {
+    const writeBlock = {
+      match: {
+        all: [{ channel: ["usb"] }, { operation: ["create", "file_copy"] }],
+      },
+      action: formAuthored.action,
+    } as PolicyDocument;
+    expect(editorCanRepresent(detail(writeBlock))).toBe(true);
   });
 });
 

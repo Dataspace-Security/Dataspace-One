@@ -240,6 +240,65 @@ func TestNamingAProcessStillWorksWithoutASignature(t *testing.T) {
 
 // "Apply this rule only on Windows" is the ordinary way to scope a rule in a
 // mixed fleet, and Input.OS was filled by nothing, so it matched no endpoint.
+// TestOperationSelectorDistinguishesReadFromWrite is the "granular
+// device-control mode" docs/features/02-data-channels.md names as missing: a
+// USB drive read from but not written to. Two policies on the same channel,
+// distinguished only by operation, must produce different verdicts for the
+// same device and the same content.
+func TestOperationSelectorDistinguishesReadFromWrite(t *testing.T) {
+	readOnlyUSB := []Policy{
+		{
+			ID: "pol_usb_write", Version: 1, Name: "Block USB writes", Enabled: true, Order: 100,
+			Match:  Condition{All: []Condition{{Channel: []Channel{USB}}, {Operation: []string{"file_copy", "create", "modify"}}}},
+			Action: Action{Verdict: Block},
+		},
+		{
+			ID: "pol_usb_read", Version: 1, Name: "Allow USB reads", Enabled: true, Order: 200,
+			Match:  Condition{All: []Condition{{Channel: []Channel{USB}}, {Operation: []string{"read"}}}},
+			Action: Action{Verdict: Allow},
+		},
+	}
+	b := bundle(readOnlyUSB...)
+
+	write := usbInput()
+	write.Operation = "file_copy"
+	if d := Evaluate(b, write); d.Verdict != Block {
+		t.Errorf("write verdict = %s, want block", d.Verdict)
+	}
+
+	read := usbInput()
+	read.Operation = "read"
+	if d := Evaluate(b, read); d.Verdict != Allow {
+		t.Errorf("read verdict = %s, want allow -- a read-only device policy must let reads through", d.Verdict)
+	}
+}
+
+func TestOperationSelectorIsCaseInsensitive(t *testing.T) {
+	p := Policy{
+		ID: "pol_op_case", Version: 1, Name: "Block reads", Enabled: true, Order: 100,
+		Match:  Condition{Operation: []string{"READ"}},
+		Action: Action{Verdict: Block},
+	}
+	in := usbInput()
+	in.Operation = "read"
+	if d := Evaluate(bundle(p), in); d.Verdict != Block {
+		t.Errorf("verdict = %s, want block: operation matching should be case-insensitive, matching every other string selector in this evaluator", d.Verdict)
+	}
+}
+
+func TestOperationSelectorDoesNotMatchAnUnlistedOperation(t *testing.T) {
+	p := Policy{
+		ID: "pol_op_narrow", Version: 1, Name: "Block deletes", Enabled: true, Order: 100,
+		Match:  Condition{Operation: []string{"delete"}},
+		Action: Action{Verdict: Block},
+	}
+	in := usbInput()
+	in.Operation = "read"
+	if d := Evaluate(bundle(p), in); d.Verdict == Block {
+		t.Error("a rule scoped to delete fired on a read")
+	}
+}
+
 func TestAPolicyScopedToAnOperatingSystemMatches(t *testing.T) {
 	windowsOnly := Policy{
 		ID: "pol_win", Version: 1, Name: "Windows endpoints only",

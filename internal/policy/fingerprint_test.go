@@ -57,6 +57,7 @@ func TestEveryFingerprintedFieldChangesTheFingerprint(t *testing.T) {
 		mutate func(*Input)
 	}{
 		{"Channel", func(in *Input) { in.Channel = USB }},
+		{"Operation", func(in *Input) { in.Operation = "read" }},
 		{"User", func(in *Input) { in.User = "priya@bank.example" }},
 		{"Groups", func(in *Input) { in.Groups = []string{"payments"} }},
 		{"Department", func(in *Input) { in.Department = "retail" }},

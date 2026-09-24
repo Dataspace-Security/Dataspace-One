@@ -160,6 +160,37 @@ func TestNonMatchingPolicyReportsNothing(t *testing.T) {
 	}
 }
 
+// TestSimulationDistinguishesOperations proves the whole real path for
+// docs/features/02-data-channels.md's "Granular device-control modes" gap:
+// events.operation reaches ReplayEvents, ReplayEvents fills policy.Input.Operation,
+// and the evaluator's Operation selector actually reads it -- not just that
+// the evaluator's own unit tests pass in isolation.
+func TestSimulationDistinguishesOperations(t *testing.T) {
+	h := newHarness(t)
+	h.record(t, 4, func(e *protocol.Event) { e.Operation = "read" })
+	h.record(t, 6, func(e *protocol.Event) { e.Operation = "file_copy" })
+
+	readOnly := policy.Policy{
+		Name:   "flag-reads",
+		Match:  policy.Condition{Operation: []string{"read"}},
+		Action: policy.Action{Verdict: policy.Warn},
+	}
+
+	result, err := h.svc.Run(t.Context(), h.tenant.ID, readOnly, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Evaluated != 10 {
+		t.Fatalf("evaluated %d, want 10", result.Evaluated)
+	}
+	if result.Matched != 4 {
+		t.Errorf("matched %d, want 4 -- only the read-operation events", result.Matched)
+	}
+	if result.ByVerdict["warn"] != 4 {
+		t.Errorf("warn count = %d, want 4", result.ByVerdict["warn"])
+	}
+}
+
 // TestBlastRadiusIsReported: "this would have blocked 400 operations" reads
 // very differently from "across 1 user" or "across 90 users".
 func TestBlastRadiusIsReported(t *testing.T) {

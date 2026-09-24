@@ -11,8 +11,14 @@ import (
 // it is cheap, deterministic, and replayable against stored events — which is
 // what makes policy simulation possible.
 type Input struct {
-	At         time.Time
-	Channel    Channel
+	At      time.Time
+	Channel Channel
+	// Operation is the literal collector.Op* value the observation carried
+	// (create, modify, file_copy, rename, delete, read, ...) -- what a
+	// Condition.Operation selector matches against. Filled by the decision
+	// loop from collector.Observation.Operation, which every real
+	// observation already sets.
+	Operation  string
 	Label      string
 	LabelRank  int
 	Counts     map[string]int
@@ -193,6 +199,8 @@ func (c Condition) eval(in Input) bool {
 			}
 		}
 		return false
+	case len(c.Operation) > 0:
+		return containsFold(c.Operation, in.Operation)
 	case c.Data != nil:
 		return c.Data.matches(in)
 	case c.Subject != nil:

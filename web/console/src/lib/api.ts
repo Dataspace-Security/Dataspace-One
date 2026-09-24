@@ -1197,6 +1197,7 @@ export interface Condition {
   any?: Condition[];
   not?: Condition;
   channel?: string[];
+  operation?: string[];
   data?: DataCondition;
   destination?: { kinds?: string[]; domains?: string[] };
 }
@@ -1207,6 +1208,7 @@ export interface PolicyAction {
   message?: string;
   create_incident?: boolean;
   capture_evidence?: string;
+  redact_content?: boolean;
 }
 
 export interface PolicyDocument {

@@ -1050,6 +1050,63 @@ func TestTheReportedEventCarriesTheDeviceIdentity(t *testing.T) {
 	}
 }
 
+// TestAReadOnlyUSBPolicyLetsReadsThroughAndBlocksWrites is the "granular
+// device-control mode" docs/features/02-data-channels.md names as missing:
+// a USB drive read from but not written to, so a contractor's own reference
+// files still work while nothing leaves that way. Proven through the whole
+// decision loop, not just the evaluator in isolation, because the gap this
+// closes was that obs.Operation never reached policy.Input at all.
+func TestAReadOnlyUSBPolicyLetsReadsThroughAndBlocksWrites(t *testing.T) {
+	bundle := &policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{
+			{
+				ID: "pol-usb-write", Version: 1, Name: "block-usb-writes",
+				Enabled: true, Order: 100,
+				Match: policy.Condition{All: []policy.Condition{
+					{Channel: []policy.Channel{policy.USB}},
+					{Operation: []string{"file_copy", "create", "modify", "rename", "delete"}},
+				}},
+				Action: policy.Action{Verdict: policy.Block, CreateIncident: true},
+			},
+			{
+				ID: "pol-usb-read", Version: 1, Name: "allow-usb-reads",
+				Enabled: true, Order: 200,
+				Match: policy.Condition{All: []policy.Condition{
+					{Channel: []policy.Channel{policy.USB}},
+					{Operation: []string{"read"}},
+				}},
+				Action: policy.Action{Verdict: policy.Allow},
+			},
+		},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+	}
+	loop := newLoop(bundle)
+
+	write := usbObservation("0781", "5583", "4C530001")
+	write.Operation = collector.OpCopy
+	got, err := loop.Evaluate(write)
+	if err != nil {
+		t.Fatalf("evaluate write: %v", err)
+	}
+	if got.Verdict != policy.Block {
+		t.Errorf("write verdict = %s, want block", got.Verdict)
+	}
+
+	read := usbObservation("0781", "5583", "4C530001")
+	read.Operation = collector.OpRead
+	got, err = loop.Evaluate(read)
+	if err != nil {
+		t.Fatalf("evaluate read: %v", err)
+	}
+	if got.Verdict != policy.Allow {
+		t.Errorf("read verdict = %s, want allow -- a read-only device policy must "+
+			"let reads through even though the write rule above matches the same "+
+			"channel and the same device", got.Verdict)
+	}
+}
+
 // A device that reported no serial still reports a vendor. This is the common
 // case, not an edge one: the USB serial string descriptor is optional and the
 // controllers that omit it are exactly the ones nobody bought through
