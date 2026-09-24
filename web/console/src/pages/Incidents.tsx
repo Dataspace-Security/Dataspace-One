@@ -172,7 +172,9 @@ function IncidentRow({
           : `Failed: ${outcome.error}`,
       );
     } catch (err) {
-      setTicketResult(err instanceof Error ? err.message : "Could not create a ticket");
+      setTicketResult(
+        err instanceof Error ? err.message : "Could not create a ticket",
+      );
     } finally {
       setTicketBusy(false);
     }

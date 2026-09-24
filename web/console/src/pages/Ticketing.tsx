@@ -142,9 +142,9 @@ export function Ticketing({
             </div>
 
             <p className="tile-note" style={{ marginBottom: 0 }}>
-              https:// only. The secret is stored sealed and cannot be read
-              back — re-enter it to rotate, or leave it blank to keep the
-              current one.
+              https:// only. The secret is stored sealed and cannot be read back
+              — re-enter it to rotate, or leave it blank to keep the current
+              one.
             </p>
           </form>
         ) : (
@@ -162,8 +162,8 @@ export function Ticketing({
         <div className="table-wrap">
           {destinations.length === 0 ? (
             <EmptyState>
-              No ticketing destination configured. An incident's "Create
-              ticket" action has nowhere to send one until you add one.
+              No ticketing destination configured. An incident's "Create ticket"
+              action has nowhere to send one until you add one.
             </EmptyState>
           ) : (
             <table>
