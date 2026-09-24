@@ -193,11 +193,22 @@ to be straightforward to add honestly:
   holds, not merely reads well. Mutation-tested: swallowing the storage error and
   acknowledging the event anyway makes the test fail, confirming it depends on the real
   failure-closed behaviour rather than passing regardless.
+- **The same loss on the other tier's read path, not just the ingest tier's write path.**
+  `TestConsoleAPIFailsClosedWhenStorageIsUnreachable`
+  (`internal/server/api/failure_test.go`) opens the same kind of throwaway pool onto a
+  live `*api.Server`, confirms `GET /api/v1/events` works, closes the pool out from under
+  it, and asserts the request now fails with 500 and an error body — not a 200 with an
+  empty `events` array, which is what a database outage silently degrading to "there is no
+  history" would look like to an analyst's dashboard. `handleListEvents`'s existing
+  `s.fail(w, r, err)` path already did this correctly; this proves it, the same way the
+  ingest test proves `Service.Ingest`'s comment rather than trusting it. Mutation-tested:
+  swallowing the storage error and returning an empty slice instead makes the test fail
+  with exactly the failure it exists to catch (`status 200, want 500`, body
+  `{"events":[]}`).
 
 Still `[~]`, not `[x]`: an actual network partition between two separate processes, and
 disk exhaustion as its own distinct failure (rather than a connection loss standing in for
-it), remain untested. The database losing its own connection to the API tier — as opposed
-to the ingest tier's own write path just proven — is also not separately covered.
+it), remain untested.
 
 ### Documented capacity and load-test results
 `docs/ARCHITECTURE.md` states scaling targets and deliberately splits the control plane
