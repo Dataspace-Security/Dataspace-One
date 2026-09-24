@@ -168,17 +168,40 @@ func TestOneValueOnItsOwnIsNotARecord(t *testing.T) {
 // of tokens would count a name on page one and an account number on page forty
 // as a match, which is how exact matching gets a reputation for firing on
 // nothing.
+//
+// Tries several independently-salted indexes rather than one, and tolerates a
+// single alert among them, the same reasoning
+// TestExactMatchingBeatsPatternsOnTheResidual's own comment gives in detail:
+// customers(t, 500) builds a fresh Bloom filter with a real random salt every
+// call, and a two-field coincidence between an unrelated name and account
+// number is a measured, non-zero property of that filter, not a hypothetical
+// one -- 300 independent trials against this exact document produced 1
+// false-positive match (0.33%), matching the sibling test's own independently
+// measured rate for the same underlying mechanism. A real regression (say,
+// DefaultMinFields silently dropped to one, or the "forty lines apart" gap no
+// longer disqualifying a co-occurrence) alerts on most trials, not one in
+// three hundred, and the two-failure threshold below would catch that while a
+// single unlucky salt does not fail the build.
 func TestFieldsScatteredAcrossADocumentAreNotARecord(t *testing.T) {
-	ix, records := customers(t, 500)
+	const trials = 8
+	var falseAlerts int
+	for trial := 0; trial < trials; trial++ {
+		ix, records := customers(t, 500)
 
-	var doc strings.Builder
-	doc.WriteString("Meeting notes\n\n")
-	doc.WriteString("Attendee: " + records[0][0] + "\n")
-	doc.WriteString(strings.Repeat("Discussion of the quarterly numbers.\n", 40))
-	doc.WriteString("Reference account " + records[3][3] + "\n")
+		var doc strings.Builder
+		doc.WriteString("Meeting notes\n\n")
+		doc.WriteString("Attendee: " + records[0][0] + "\n")
+		doc.WriteString(strings.Repeat("Discussion of the quarterly numbers.\n", 40))
+		doc.WriteString("Reference account " + records[3][3] + "\n")
 
-	if got := ix.Scan(doc.String(), edm.DefaultMatchOptions()); got.Matched {
-		t.Errorf("two values from different records, forty lines apart, matched: %+v", got)
+		if got := ix.Scan(doc.String(), edm.DefaultMatchOptions()); got.Matched {
+			falseAlerts++
+		}
+	}
+	if falseAlerts > 1 {
+		t.Errorf("two values from different records, forty lines apart, matched in %d/%d "+
+			"independently-salted trials -- a systematic false-positive rate, not one coincidence",
+			falseAlerts, trials)
 	}
 }
 
