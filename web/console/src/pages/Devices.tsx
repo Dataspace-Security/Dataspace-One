@@ -352,6 +352,9 @@ export function Devices({
                         {device.RetirementReason
                           ? ` — ${device.RetirementReason}`
                           : ""}
+                        {device.RetiredByEmail
+                          ? ` — by ${device.RetiredByEmail}`
+                          : ""}
                       </div>
                     ) : quarantinedIds.has(device.ID) ? (
                       <div className="tile-note attention">quarantined</div>

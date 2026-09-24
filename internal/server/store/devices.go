@@ -131,7 +131,7 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 		// "did we retire that laptop?" is a question somebody asks under
 		// pressure.
 		rows, err := tx.Query(ctx, `
-			select id, tenant_id, device_group_id, machine_id, hostname, os,
+			select devices.id, devices.tenant_id, device_group_id, machine_id, hostname, os,
 			       coalesce(os_version, ''), coalesce(agent_version, ''), mode,
 			       bundle_version, enrolled_at, last_seen_at, rollout_ring, ring_pinned,
 			       health_extension_ok, health_content_version, health_content_rejected,
@@ -142,8 +142,10 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 			       -- the console showed a healthy green row.
 			       health_spool_depth, health_spool_bytes, health_events_dropped,
 			       health_insecure_transport,
-			       retired_at, coalesce(retirement_reason, ''), retired_by
+			       retired_at, coalesce(retirement_reason, ''), retired_by,
+			       coalesce(rb.email, '')
 			from devices
+			left join users rb on rb.id = retired_by
 			order by retired_at nulls first, hostname`)
 		if err != nil {
 			return err
@@ -159,7 +161,8 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 				&d.ContentVersion, &d.ContentRejected, &d.ShimHealthy,
 				&d.SpoolDepth, &d.SpoolBytes, &d.EventsDropped,
 				&d.InsecureTransport,
-				&d.RetiredAt, &d.RetirementReason, &d.RetiredBy); err != nil {
+				&d.RetiredAt, &d.RetirementReason, &d.RetiredBy,
+				&d.RetiredByEmail); err != nil {
 				return err
 			}
 			out = append(out, d)

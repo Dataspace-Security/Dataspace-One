@@ -99,6 +99,13 @@ type Device struct {
 	RetiredAt        *time.Time
 	RetirementReason string
 	RetiredBy        *uuid.UUID
+	// RetiredByEmail is resolved from RetiredBy the same way Incident's own
+	// AssignedEmail/ResolvedEmail are: a raw id answers nothing on its own, and
+	// "who retired that laptop" is asked under pressure, not looked up in the
+	// users table by hand. Empty when RetiredBy is nil, or when the account
+	// that retired the device has since been deleted -- the retirement itself
+	// still happened and stays on the row; only the name of who did it is gone.
+	RetiredByEmail string
 }
 
 // Retired reports whether the device has been taken out of service.

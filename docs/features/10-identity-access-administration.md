@@ -44,6 +44,21 @@ rather than one. Revoking cuts off the current credential and the machine may re
 holding a live token could otherwise walk a revoked device back in. A quarantine sweep
 catches devices that have gone silent.
 
+`store.Device.RetiredBy` has recorded who retired a machine since retirement itself
+shipped, but nothing resolved it past a raw user id -- the Devices page showed *when* and
+*why* a laptop was cut off, never *who* cut it off, which is the one detail "did we
+actually retire that laptop" gets asked about under pressure. `RetiredByEmail` closes it
+the same way `Incident`'s own `AssignedEmail`/`ResolvedEmail` already do: `ListDevices` and
+`DeviceByID` both `left join users` on `retired_by` rather than making the console hold a
+separate user directory just to answer one question, and the Devices page prints it
+alongside the existing reason (`"retired 3d ago — hardware refresh — by
+jane@bank.example"`). Empty, not an error, when the account that retired the device has
+since been deleted -- the retirement stays on the row; only the name of who did it is
+gone -- and the same when no actor was ever recorded (an automated sweep, or a caller that
+passed `nil`). Live-verified against a real running server: retired a device through the
+real `RetireDevice` path with a real user id and confirmed the console's own read renders
+the resolved email, not a raw id.
+
 ### Email one-time-code sign-in
 A third way in, alongside SSO and the development token, for a user who already has an
 account but whose organisation has not set up SSO yet, or cannot reach it: a 6-digit code

@@ -330,3 +330,68 @@ func TestRetiredDevicesAreListedRatherThanHidden(t *testing.T) {
 		t.Errorf("the list does not say why: %+v", found)
 	}
 }
+
+// TestRetiredByEmailIsResolvedForTheConsole.
+//
+// RetiredBy is a raw user id, which answers nothing on its own -- "did we
+// retire that laptop, and who did it" is asked under pressure, not looked up
+// in the users table by hand. Both ListDevices and DeviceByID resolve it to
+// an email the same way Incident's own AssignedEmail/ResolvedEmail already
+// are, and this proves both call sites actually do it, not just one.
+func TestRetiredByEmailIsResolvedForTheConsole(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RETIREDBY-1")
+	admin := newUser(t, tenant, "admin@bank.example")
+
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "role change", &admin); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	byID, err := testDB.DeviceByID(ctx, tenant.ID, device.ID)
+	if err != nil {
+		t.Fatalf("DeviceByID: %v", err)
+	}
+	if byID.RetiredByEmail != "admin@bank.example" {
+		t.Errorf("DeviceByID RetiredByEmail = %q, want admin@bank.example", byID.RetiredByEmail)
+	}
+
+	devices, err := testDB.ListDevices(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("ListDevices: %v", err)
+	}
+	var found *store.Device
+	for i := range devices {
+		if devices[i].ID == device.ID {
+			found = &devices[i]
+		}
+	}
+	if found == nil {
+		t.Fatal("the retired device is missing from ListDevices")
+	}
+	if found.RetiredByEmail != "admin@bank.example" {
+		t.Errorf("ListDevices RetiredByEmail = %q, want admin@bank.example", found.RetiredByEmail)
+	}
+}
+
+// A device retired with no actor recorded (an automated sweep, or a caller
+// that passed nil) must read as unattributed, not as an empty string that
+// happens to equal some real user's unset name -- and must not panic the
+// join for lack of a row to match.
+func TestRetiredByEmailIsEmptyWithNoActor(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RETIREDBY-2")
+
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "automated sweep", nil); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	byID, err := testDB.DeviceByID(ctx, tenant.ID, device.ID)
+	if err != nil {
+		t.Fatalf("DeviceByID: %v", err)
+	}
+	if byID.RetiredByEmail != "" {
+		t.Errorf("RetiredByEmail = %q for a retirement with no recorded actor, want empty", byID.RetiredByEmail)
+	}
+}

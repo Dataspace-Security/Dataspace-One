@@ -164,17 +164,19 @@ func (db *DB) DeviceByID(ctx context.Context, tenantID, deviceID uuid.UUID) (Dev
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var reason *string
 		err := tx.QueryRow(ctx, `
-			select id, tenant_id, device_group_id, machine_id, hostname, os,
+			select devices.id, devices.tenant_id, device_group_id, machine_id, hostname, os,
 			       coalesce(os_version, ''), coalesce(agent_version, ''), mode,
 			       bundle_version, enrolled_at, last_seen_at, rollout_ring, ring_pinned,
 			       health_extension_ok, health_content_version, health_content_rejected,
-			       retired_at, retirement_reason, retired_by
-			from devices where id = $1`, deviceID,
+			       retired_at, retirement_reason, retired_by, coalesce(rb.email, '')
+			from devices
+			left join users rb on rb.id = retired_by
+			where devices.id = $1`, deviceID,
 		).Scan(&d.ID, &d.TenantID, &d.DeviceGroupID, &d.MachineID, &d.Hostname,
 			&d.OS, &d.OSVersion, &d.AgentVersion, &d.Mode, &d.BundleVersion,
 			&d.EnrolledAt, &d.LastSeenAt, &d.RolloutRing, &d.RingPinned,
 			&d.ExtensionOK, &d.ContentVersion, &d.ContentRejected,
-			&d.RetiredAt, &reason, &d.RetiredBy)
+			&d.RetiredAt, &reason, &d.RetiredBy, &d.RetiredByEmail)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrDeviceNotFound
 		}

@@ -256,6 +256,8 @@ export interface Device {
   RetiredAt?: string | null;
   RetirementReason?: string;
   RetiredBy?: string | null;
+  /** Resolved from RetiredBy server-side. Empty when RetiredBy is unset. */
+  RetiredByEmail?: string;
 
   /**
    * Whether the endpoint reported its kernel enforcement shim attached.
