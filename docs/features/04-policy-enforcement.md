@@ -176,12 +176,30 @@ built any other way within the existing latency budgets.
   two.
 - **What is *not* covered, and why it stays that way:** USB, print, email, cloud_sync and
   the kernel-mediated file channel have no synchronous caller on the other end to retry and
-  no safe way to ask one mid-operation. A policy that sets `approve` on any of them
-  compiles and is accepted, but today resolves to **`allow`**, not a hold or a block --
-  `policy.Verdict.Blocks()` has never included `approve`, so the kernel shim's
-  `Applied && blocks(verdict)` check never matches. This predates this feature and is
-  unchanged by it; closing it is a separate, larger decision about whether those channels
-  should instead fail closed, and is not assumed here.
+  no safe way to ask one mid-operation. `policy.Verdict.Blocks()` has never included
+  `approve`, so the kernel shim's `Applied && blocks(verdict)` check never matches it on
+  those channels -- unchanged by this feature, and closing it for real (should those
+  channels instead fail closed when they cannot honour approve?) is still a separate, larger
+  decision, not assumed here. What changed: a policy that sets `approve` on one of them used
+  to compile and publish fine while silently resolving to **`allow`** -- the verdict an
+  author chose doing something other than what they configured, discoverable only by reading
+  source. `handleCreatePolicy`/`handleUpdatePolicy`'s shared `validate()` now refuses it at
+  publish time instead (`internal/server/api/policies.go`'s `conditionIsApproveSafe`), the
+  same argument `conditionIsFeedable` already makes for a selector no endpoint can answer.
+  The check mirrors `policy.Condition.eval`'s own node-by-node dispatch -- a condition node
+  evaluates exactly one of `All`/`Any`/`Not`/`Channel`/etc, never several combined, so
+  reasoning about which channels a rule can fire on has to follow that same priority order:
+  an `All` (AND) is safe if any one branch confines it to `browser_upload`/`ai_prompt`; an
+  `Any` (OR) is safe only if every branch does, since one unrestricted branch lets the whole
+  rule fire through it alone; `Not` is never treated as safe, because negating a channel-safe
+  condition does not produce one ("not usb" still matches everything else) and reasoning
+  about the general case would need a full boolean expansion this check does not attempt.
+  Mutation-tested against both of those AND/OR directions specifically (a mutation that let
+  a single restricted `Any` branch count as safe, and one that treated `Not` as safe, were
+  each caught by a dedicated test and confirmed to fail without the fix). The console's
+  guided policy editor does not offer `approve` as a selectable verdict today regardless of
+  channel, so this closes the gap for the one caller that could actually reach it: a direct
+  API call, or a future editor change that adds the option.
 - Tested end to end: the store layer (dedupe, decide, tenant scoping, the fan-out signal a
   second replica would need, and a concurrency proof -- `TestConcurrentApprovalFilingsForOneKeyCollapseToOneRequest`,
   mutation-tested by removing the `ON CONFLICT` clause and confirming the test fails),

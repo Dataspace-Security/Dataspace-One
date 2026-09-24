@@ -69,6 +69,12 @@ func (r policyRequest) validate() error {
 	if err := conditionIsFeedable(r.Document.Match); err != nil {
 		return err
 	}
+	if r.Document.Action.Verdict == policy.Approve && !conditionIsApproveSafe(r.Document.Match) {
+		return errors.New("action.verdict: approve only has synchronous approval machinery on " +
+			"the browser_upload and ai_prompt channels; on every other channel it silently " +
+			"resolves to allow instead of holding or denying anything. Scope this rule's " +
+			"condition to those channels, or use a different verdict")
+	}
 	if depth := conditionDepth(r.Document.Match); depth > 12 {
 		// Bounded so a pathological rule cannot make evaluation expensive on
 		// every endpoint in the fleet.
@@ -143,6 +149,72 @@ func conditionIsFeedable(c policy.Condition) error {
 		}
 	}
 	return nil
+}
+
+// approvalSafeChannels is the only channels with the synchronous machinery an
+// approve verdict actually needs -- docs/features/04-policy-enforcement.md's
+// "approve verdict, scoped to the browser/AI-prompt channel" entry. On every
+// other channel policy.Verdict.Blocks() has never included Approve, so the
+// kernel shim's own enforcement check never matches it and the verdict
+// silently resolves to allow instead of holding or denying anything.
+var approvalSafeChannels = map[policy.Channel]bool{
+	policy.BrowserUpload: true,
+	policy.AIPrompt:      true,
+}
+
+// conditionIsApproveSafe reports whether c can only ever match on a channel
+// approve actually works on.
+//
+// A Condition node evaluates exactly one of its fields (see policy.Condition's
+// own doc comment and policy.Condition.eval's priority switch), never several
+// combined, so this mirrors that same node-by-node dispatch rather than
+// treating a node's fields as implicitly ANDed together -- getting that wrong
+// would make this check either too strict or, worse, too permissive.
+//
+//   - All (AND): safe if any one branch is safe, since intersecting with a
+//     channel-safe branch narrows the whole conjunction to safe channels
+//     regardless of what the other branches allow.
+//   - Any (OR): safe only if every branch is safe, since a single unsafe or
+//     unrestricted branch lets the whole disjunction fire through it alone.
+//   - Not: never treated as safe. Negating a channel-safe condition does not
+//     produce a channel-safe one ("not usb" still matches print, email, and
+//     everything else), and reasoning about the general case needs a full
+//     boolean expansion this check does not attempt. The conservative
+//     direction here is to refuse, the same choice conditionIsFeedable's own
+//     doc comment already argues for.
+//   - A leaf Channel selector is safe only if every channel it names is one
+//     approve works on.
+//   - Every other leaf (Data, Subject, Device, Destination, Application,
+//     Operation) does not restrict by channel at all, so a rule built from
+//     one alone could still fire on any channel and is not safe.
+func conditionIsApproveSafe(c policy.Condition) bool {
+	switch {
+	case len(c.All) > 0:
+		for _, sub := range c.All {
+			if conditionIsApproveSafe(sub) {
+				return true
+			}
+		}
+		return false
+	case len(c.Any) > 0:
+		for _, sub := range c.Any {
+			if !conditionIsApproveSafe(sub) {
+				return false
+			}
+		}
+		return true
+	case c.Not != nil:
+		return false
+	case len(c.Channel) > 0:
+		for _, ch := range c.Channel {
+			if !approvalSafeChannels[ch] {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 func conditionIsEmpty(c policy.Condition) bool {
