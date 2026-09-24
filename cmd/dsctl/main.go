@@ -53,6 +53,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "dsctl:", err)
 			os.Exit(1)
 		}
+	case "label":
+		if err := runLabel(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			os.Exit(1)
+		}
 	case "detectors":
 		for _, id := range detection.Default().IDs() {
 			fmt.Println(id)
@@ -74,6 +79,7 @@ Usage:
   dsctl accuracy [-min-confidence f] [-v]
   dsctl license keygen | issue | show
   dsctl content sign | show
+  dsctl label set | show | clear
   dsctl detectors
   dsctl version
 `)

@@ -52,8 +52,9 @@ var labelsByName = map[string]Label{
 // logged: the sidecar is optional by nature, missing on every ordinary file,
 // and a floor nobody can act on is the same as no floor. A typo in a
 // hand-written sidecar fails the same quiet way a missing one does, which is
-// the right default for a mechanism with no write path or validation step
-// yet -- see the feature doc for what that leaves out.
+// the right default for a mechanism with no write-time validation of its
+// own -- see the feature doc for what that leaves out, and ParseLabelName
+// below for the one write path this package does provide.
 func LabelFloor(path string) (Label, bool) {
 	if path == "" {
 		return Label{}, false
@@ -74,6 +75,16 @@ func LabelFloor(path string) (Label, bool) {
 	if err != nil && err != io.EOF {
 		return Label{}, false
 	}
-	label, ok := labelsByName[strings.ToLower(strings.TrimSpace(string(buf[:n])))]
+	return ParseLabelName(string(buf[:n]))
+}
+
+// ParseLabelName matches name, trimmed and case-insensitively, against the
+// four built-in labels -- the same lookup LabelFloor applies to a sidecar
+// file's contents, exported so a writer (dsctl's "label set" command is the
+// first one) validates against the exact set a reader will later recognise,
+// rather than keeping its own copy of the same four names to drift out of
+// sync with this one.
+func ParseLabelName(name string) (Label, bool) {
+	label, ok := labelsByName[strings.ToLower(strings.TrimSpace(name))]
 	return label, ok
 }

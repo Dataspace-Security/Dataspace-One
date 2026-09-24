@@ -121,12 +121,21 @@ explaining why. Live-verified end to end against a real file, a real sidecar, an
 policy bundle: raises the label, changes the verdict, and an ordinary file with no sidecar
 behaves exactly as it did before this shipped.
 
-Still `[~]`, not `[x]`: there is no write path. Nothing creates, edits, or validates a
-sidecar file -- console UI, a right-click shell action, a CLI command, all unbuilt; the only
-way one exists today is a person or a script placing it there by hand. Only the four
-built-in label names are recognised, not a tenant's own hierarchy (`Label`'s own doc comment
-says tenants can define one for policy purposes, but nothing carries it down to the agent).
-The server does not persist or display `user_applied` yet -- it travels on the wire and is
+There is now one write path: `dsctl label set <file> <PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED>`
+(`cmd/dsctl/label.go`), plus `show` and `clear`. It validates the name against
+`detection.ParseLabelName` -- the exact lookup `LabelFloor` itself applies to a sidecar's
+contents, exported for this reason rather than duplicated -- refuses to write beside a file
+that does not exist, and reads the sidecar back through `LabelFloor` before reporting
+success, so a write this command cannot itself read back as the label it just wrote is never
+reported as having worked. Live-verified against a real file with the built binary: set,
+show, an invalid label name refused before anything is written, clear, and show again after
+clearing.
+
+Still `[~]`, not `[x]`: it is a CLI command, not a console UI or a right-click shell action
+-- an analyst still needs a terminal, not a button, to apply a floor. Only the four built-in
+label names are recognised, not a tenant's own hierarchy (`Label`'s own doc comment says
+tenants can define one for policy purposes, but nothing carries it down to the agent). The
+server does not persist or display `user_applied` yet -- it travels on the wire and is
 otherwise ignored, forward-compatible per this protocol's own "unknown fields are ignored"
 rule rather than a breaking addition. And `dsctl scan` -- a raw-detector preview tool that
 calls `Registry.Scan` directly, bypassing the decision loop the same way it already bypasses
