@@ -196,6 +196,8 @@ func (s *Server) routes() {
 
 	s.mux.Handle("GET /api/v1/session", s.authenticated(s.handleGetSession))
 	s.mux.Handle("DELETE /api/v1/session", s.authenticated(s.handleDeleteSession))
+	s.mux.Handle("GET /api/v1/sessions", s.authenticated(s.handleListSessions))
+	s.mux.Handle("DELETE /api/v1/sessions/{id}", s.authenticated(s.handleRevokeSession))
 	s.mux.Handle("GET /api/v1/summary", s.authenticated(s.handleSummary))
 
 	// Readable by every role, auditors included: seats and expiry are facts

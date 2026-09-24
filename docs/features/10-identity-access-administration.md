@@ -7,7 +7,7 @@ boundary everything else in the product sits behind.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
+| Shipped | 7 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -209,6 +209,54 @@ workforce that has never had a console account needs its own, lower-privilege
 authentication path tied to the identity the agent reports, not an extension of the
 admin/analyst/auditor login this reuses — a distinct, larger design, not attempted here, the
 same way DSAR punted erasure rather than build it alongside export.
+
+### Active sessions
+`GET /api/v1/sessions` and `DELETE /api/v1/sessions/{id}`
+(`internal/server/api/session.go`), a "Active sessions" card on the Settings page —
+everywhere the signed-in user's own account is currently signed in, and the ability to end
+one that is not the session making the request. `DELETE /api/v1/session` (no id) already
+covered ending the current one and clearing its cookie; this closes the gap for "I see a
+sign-in I don't recognise on the list" without forcing a sign-out-everywhere.
+
+`sessions.user_agent` and `sessions.ip` have been recorded at login since sessions shipped
+(`CreateSession`), and `sessions_user_idx (tenant_id, user_id, created_at desc)` has existed
+just as long — nothing had ever queried either. `ListSessions`
+(`internal/server/store/sessions.go`) is the first read against both: a user's own
+still-valid sessions, most recent first.
+
+Ending a session the caller does not own needed its own function rather than reusing
+`RevokeSession` — that one is the sign-out path for a session acting on itself
+(`handleDeleteSession`, given the caller's own session id from the authenticated context,
+never from a request), so it was never scoped by `user_id`. `RevokeUserSession` takes a
+session id chosen from the request path, which could belong to any user in the tenant
+without that extra check; without it, one user could end a colleague's session by guessing
+or copying its id. `ErrSessionInvalid` covers "no such session," "already ended," and
+"somebody else's session" identically — the same account-enumeration-safe shape
+`ErrApprovalNotFound` already gives a forged or repeated approval id — and the API layer
+returns 404 for all three. Ending the session actually making the request is refused
+(400, "use sign-out") rather than silently accepted, since that would need to clear the
+caller's own cookie too and this endpoint has no way to do that.
+
+Caught by review before this shipped: the revoke handler's first draft audited through
+`s.audit`, the policy-only shorthand that hardcodes `target_type = "policy"` — every
+`session.revoke` row would have filed under policy changes rather than session activity,
+invisible to anyone auditing sessions and noise to anyone auditing policy. Fixed to call
+`s.auditOn(r, p, "session.revoke", "session", id.String(), nil)` directly, the same way
+every other non-policy action in this codebase already does (`incident.note`,
+`ticketing.configure`), with a test asserting the row's own `target_type` rather than just
+that some row exists.
+
+Deliberately gated by plain authentication, no role check — the mistake caught and fixed on
+the decided-approvals history below applies here from the start: a user's own sign-in
+history is something to read about themselves, not an action `investigatorOr403` style
+guards exist for. Tested at the store layer (ordering, exclusion of revoked/expired
+sessions, that the list and the revoke are both scoped to the calling user) and the API
+layer (multi-session listing, the current-session marker, refusing to end the current
+session, refusing to end another user's session, malformed and unknown ids), all
+mutation-tested. Live-verified against a real running server: two separate browser
+contexts signed in as the same user produced two real session rows, the console showed
+both with exactly one marked "this session," ending the other left the session that issued
+the revoke working and made the ended session's own cookie stop authenticating.
 
 ## Partial
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Bot, KeyRound, Users as UsersIcon } from "lucide-react";
+import { Bot, KeyRound, Monitor, Users as UsersIcon } from "lucide-react";
 import {
   api,
   type CreatedServiceAccountToken,
@@ -7,6 +7,7 @@ import {
   type ServiceAccount,
   type ServiceAccountToken,
   type SessionInfo,
+  type SessionListEntry,
   type Tenant,
   type User,
 } from "../lib/api";
@@ -85,6 +86,8 @@ export function Settings({
       )}
 
       <UsersCard tenant={tenant.data} onUnauthenticated={onUnauthenticated} />
+
+      <SessionsCard onUnauthenticated={onUnauthenticated} />
 
       <ServiceAccountsCard
         isAdmin={isAdmin}
@@ -166,6 +169,113 @@ function UsersCard({
                 </td>
                 <td className={u.disabled ? undefined : "muted"}>
                   {u.disabled ? "Disabled" : "Active"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Every sign-in the caller's own account currently has open -- what
+ * sessions_user_idx (tenant_id, user_id, created_at desc) existed to answer
+ * and nothing read until now. Self-service and role-gate-free like
+ * MyActivity: a user managing their own sessions is reading their own
+ * history, not anyone else's, and there is no id here worth hiding from the
+ * account it belongs to.
+ */
+function SessionsCard({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
+  const sessions = useAsync(() => api.sessions(), [], { onUnauthenticated });
+  const [error, setError] = useState<string | undefined>();
+  const [revoking, setRevoking] = useState<string | undefined>();
+
+  const revoke = async (id: string) => {
+    setError(undefined);
+    setRevoking(id);
+    try {
+      await api.revokeSession(id);
+      sessions.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not end that session",
+      );
+    } finally {
+      setRevoking(undefined);
+    }
+  };
+
+  const rows = sessions.data ?? [];
+
+  return (
+    <div className="card" style={{ marginTop: 20 }}>
+      <h2 className="card-title">
+        <Monitor size={16} strokeWidth={2} />
+        Active sessions
+      </h2>
+      <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
+        Everywhere your own account is currently signed in. If you see one you
+        do not recognise, end it here -- the sign-in it came from cannot be
+        undone, but the session itself can.
+      </p>
+
+      {error ? <Notice>{error}</Notice> : null}
+
+      {sessions.loading && !sessions.data ? (
+        <Loading />
+      ) : sessions.error ? (
+        <Notice>{sessions.error}</Notice>
+      ) : rows.length === 0 ? (
+        <EmptyState>No active sessions.</EmptyState>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Device / browser</th>
+              <th>IP address</th>
+              <th>Last active</th>
+              <th>Signed in</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((entry: SessionListEntry) => (
+              <tr key={entry.id}>
+                <td title={entry.user_agent}>
+                  {entry.user_agent
+                    ? entry.user_agent.length > 60
+                      ? entry.user_agent.slice(0, 60) + "…"
+                      : entry.user_agent
+                    : "—"}
+                  {entry.current ? (
+                    <div className="tile-note" style={{ margin: 0 }}>
+                      this session
+                    </div>
+                  ) : null}
+                </td>
+                <td className="muted">{entry.ip || "—"}</td>
+                <td className="muted" title={absoluteTime(entry.last_seen_at)}>
+                  {relativeTime(entry.last_seen_at)}
+                </td>
+                <td className="muted" title={absoluteTime(entry.created_at)}>
+                  {relativeTime(entry.created_at)}
+                </td>
+                <td>
+                  {entry.current ? null : (
+                    <button
+                      className="button button-small"
+                      onClick={() => revoke(entry.id)}
+                      disabled={revoking === entry.id}
+                    >
+                      {revoking === entry.id ? "Ending…" : "End session"}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

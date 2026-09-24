@@ -124,6 +124,85 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"signed_out": true})
 }
 
+type sessionListEntry struct {
+	ID         string    `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	UserAgent  string    `json:"user_agent,omitempty"`
+	IP         string    `json:"ip,omitempty"`
+	// Current marks the session this request itself authenticated with, the
+	// one "Sign out" (handleDeleteSession) already targets -- so the console
+	// can point a user at that existing control instead of offering the
+	// scoped revoke below on a session that is not a stale one to hunt down.
+	Current bool `json:"current"`
+}
+
+// handleListSessions returns the caller's own still-valid sessions, most
+// recently created first -- the fact answering "am I also signed in
+// somewhere I don't recognise" -- never another user's, even one in the
+// same tenant. No role gate: a user managing their own sessions is a
+// self-service read of their own history, the same standing
+// handleListMyEvents already has for the events one user caused.
+func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "not signed in")
+		return
+	}
+
+	sessions, err := s.db.ListSessions(r.Context(), p.TenantID, p.UserID, time.Now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	out := make([]sessionListEntry, len(sessions))
+	for i, sess := range sessions {
+		out[i] = sessionListEntry{
+			ID: sess.ID.String(), CreatedAt: sess.CreatedAt, ExpiresAt: sess.ExpiresAt,
+			LastSeenAt: sess.LastSeenAt, UserAgent: sess.UserAgent, IP: sess.IP,
+			Current: sess.ID == p.SessionID,
+		}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"sessions": out})
+}
+
+// handleRevokeSession ends one of the caller's own other sessions -- "sign
+// out that one on the shared machine" without touching this one. The
+// current session has its own path (handleDeleteSession, which also clears
+// the cookie); refused here rather than silently signing the caller out of
+// the very request making the call.
+func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "not signed in")
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed session id")
+		return
+	}
+	if id == p.SessionID {
+		writeError(w, r, http.StatusBadRequest,
+			"use sign-out to end the session you are using right now")
+		return
+	}
+
+	if err := s.db.RevokeUserSession(r.Context(), p.TenantID, p.UserID, id, time.Now()); err != nil {
+		if errors.Is(err, store.ErrSessionInvalid) {
+			writeError(w, r, http.StatusNotFound, "session not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "session.revoke", "session", id.String(), nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"revoked": true})
+}
+
 // sessionFromRequest resolves the cookie, if there is one.
 func (s *Server) sessionFromRequest(r *http.Request) (store.SessionPrincipal, bool) {
 	cookie, err := r.Cookie(SessionCookie)

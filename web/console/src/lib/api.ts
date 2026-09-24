@@ -92,6 +92,23 @@ export interface SessionInfo {
   expires_at?: string;
 }
 
+/**
+ * One of the caller's own active sign-ins -- what sessions_user_idx was
+ * built for and nothing read until now. Never another user's: the server
+ * scopes this to the caller alone, so there is no id here worth hiding.
+ */
+export interface SessionListEntry {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  last_seen_at: string;
+  user_agent?: string;
+  ip?: string;
+  // The session this request itself authenticated with. Ending it belongs
+  // to the existing sign-out control, not the per-row revoke below.
+  current: boolean;
+}
+
 export type RiskBand = "low" | "medium" | "high" | "critical";
 
 export interface Summary {
@@ -603,6 +620,19 @@ export const api = {
   session: () => request<SessionInfo>("/api/v1/session"),
 
   signOut: () => request<void>("/api/v1/session", { method: "DELETE" }),
+
+  /** Every session belonging to the caller, most recently created first. */
+  sessions: () =>
+    request<{ sessions: SessionListEntry[] | null }>("/api/v1/sessions").then(
+      (r) => r.sessions ?? [],
+    ),
+
+  /** Ends one of the caller's own *other* sessions. The current one has its
+   *  own path -- signOut above -- and the server refuses to take this one. */
+  revokeSession: (id: string) =>
+    request<{ revoked: boolean }>(`/api/v1/sessions/${id}`, {
+      method: "DELETE",
+    }),
 
   /** Emails a one-time sign-in code, if the address has an account. The
    *  response never says which -- see the Go handler's own comment. */

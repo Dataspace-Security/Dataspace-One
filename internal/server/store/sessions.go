@@ -30,6 +30,12 @@ type Session struct {
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	LastSeenAt time.Time
+	// UserAgent and IP are recorded at login for the session list, never for
+	// authorisation -- the same reasoning clientIP's own doc comment gives.
+	// Only ListSessions populates them; CreateSession's own return value
+	// leaves them zero, since the caller already has what it just sent.
+	UserAgent string
+	IP        string
 }
 
 // NewSessionToken returns a cookie value and the hash to store.
@@ -140,6 +146,73 @@ func (db *DB) RevokeSession(ctx context.Context, tenantID, sessionID uuid.UUID, 
 			sessionID, now)
 		return err
 	})
+}
+
+// ListSessions returns one user's own still-valid sessions, most recently
+// created first -- what sessions_user_idx (tenant_id, user_id, created_at
+// desc) exists for. "You are also signed in on Chrome/Windows from
+// 10.1.2.3, last active 2 hours ago" is the fact this answers, and the one
+// a user notices something is wrong from.
+func (db *DB) ListSessions(ctx context.Context, tenantID, userID uuid.UUID, now time.Time) ([]Session, error) {
+	var out []Session
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, tenant_id, user_id, created_at, expires_at, last_seen_at,
+			       coalesce(user_agent, ''), coalesce(ip, '')
+			from sessions
+			where tenant_id = $1 and user_id = $2 and revoked_at is null and expires_at > $3
+			order by created_at desc`, tenantID, userID, now)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var s Session
+			if err := rows.Scan(&s.ID, &s.TenantID, &s.UserID, &s.CreatedAt,
+				&s.ExpiresAt, &s.LastSeenAt, &s.UserAgent, &s.IP); err != nil {
+				return err
+			}
+			out = append(out, s)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list sessions: %w", err)
+	}
+	return out, nil
+}
+
+// RevokeUserSession ends one of a user's own sessions.
+//
+// Scoped by user_id as well as tenant_id, unlike RevokeSession -- that one
+// is the sign-out path for a session's own owner acting on itself
+// (handleDeleteSession, given p.SessionID) and never takes an id from the
+// request body, so the extra scoping was never needed there. This one does
+// take a session id the caller chose, from a list of sessions that could
+// belong to any user in the tenant if the check were missing: without
+// user_id in the WHERE, one user could end a colleague's session by id
+// alone. ErrSessionInvalid covers "no such session," "already ended," and
+// "somebody else's session" identically, the same account-enumeration-safe
+// shape ErrApprovalNotFound already gives a forged or repeated approval id.
+func (db *DB) RevokeUserSession(ctx context.Context, tenantID, userID, sessionID uuid.UUID, now time.Time) error {
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			`update sessions set revoked_at = $4
+			 where id = $1 and tenant_id = $2 and user_id = $3 and revoked_at is null`,
+			sessionID, tenantID, userID, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrSessionInvalid
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, ErrSessionInvalid) {
+		return fmt.Errorf("store: revoke user session: %w", err)
+	}
+	return err
 }
 
 // DeleteExpiredSessions is the retention sweep. Cross-tenant, like the
