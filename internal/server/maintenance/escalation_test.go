@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
 	"github.com/google/uuid"
@@ -91,7 +95,7 @@ func TestEscalationSweepMarksOverdueIncidentsAndRecordsTheWorkerMetric(t *testin
 	// No mailer configured -- the "no SMTP relay" state every optional
 	// service in this codebase already uses -- must not stop the sweep
 	// itself from marking the incident.
-	escalationSweepOnce(ctx, db, log, reg, nil, "")
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic)
 
 	incidents, err := db.ListIncidents(ctx, tenant.ID, "", 0)
 	if err != nil {
@@ -141,7 +145,7 @@ func TestEscalationSweepEmailsTheAssignee(t *testing.T) {
 	}
 
 	mail := &stubMailer{}
-	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example")
+	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPublic)
 
 	if got := len(mail.sent); got != 1 {
 		t.Fatalf("sent %d email(s), want exactly 1: %v", got, mail.sent)
@@ -185,7 +189,7 @@ func TestEscalationSweepWithAnAssignedIncidentAndNoMailerConfigured(t *testing.T
 		t.Fatalf("assign: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "")
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic)
 
 	incidents, err := db.ListIncidents(ctx, tenant.ID, "", 0)
 	if err != nil {
@@ -209,7 +213,7 @@ func TestEscalationSweepSendsNoEmailWhenUnassigned(t *testing.T) {
 	incidentID := seedOverdueIncident(t, env, tenant, "ESC-3")
 
 	mail := &stubMailer{}
-	escalationSweepOnce(ctx, db, log, reg, mail, "")
+	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPublic)
 
 	if got := len(mail.sent); got != 0 {
 		t.Errorf("sent %d email(s) for an unassigned incident, want 0: %v", got, mail.sent)
@@ -225,5 +229,148 @@ func TestEscalationSweepSendsNoEmailWhenUnassigned(t *testing.T) {
 		if inc.ID == incidentID && inc.EscalatedAt == nil {
 			t.Error("an unassigned incident should still be escalated, only not emailed")
 		}
+	}
+}
+
+// --- Auto-filed tickets: the first SOAR-playbook slice
+// docs/features/05-incident-response-risk.md's own gap names -- riding this
+// sweep's exactly-once escalation event rather than a new rules engine. ---
+
+func TestEscalationSweepAutoFilesATicketToAnOptedInDestination(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "escalationautofile")
+	db := env.DB
+	reg := metrics.New()
+	log := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-escalation-autofile")
+	incidentID := seedOverdueIncident(t, env, tenant, "ESC-5")
+
+	hit := make(chan map[string]any, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		hit <- payload
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	if _, err := db.PutTicketingDestination(ctx, store.TicketingDestination{
+		TenantID: tenant.ID, Name: "auto-jira", URL: srv.URL, Enabled: true, AutoFileTicket: true,
+	}, nil); err != nil {
+		t.Fatalf("configure destination: %v", err)
+	}
+
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+
+	select {
+	case payload := <-hit:
+		ticket, _ := payload["ticket"].(map[string]any)
+		if ticket == nil {
+			t.Fatal("the delivered payload carried no ticket field")
+		}
+		if ticket["incident_id"] != incidentID.String() {
+			t.Errorf("delivered incident_id = %v, want %s", ticket["incident_id"], incidentID)
+		}
+		if ticket["requested_by"] != "system:escalation-sweep" {
+			t.Errorf("requested_by = %v, want system:escalation-sweep", ticket["requested_by"])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the auto-file destination was never called")
+	}
+
+	dests, err := db.ListTicketingDestinations(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("list destinations: %v", err)
+	}
+	if len(dests) != 1 || dests[0].TicketsCreated != 1 {
+		t.Errorf("tickets_created after one auto-filed ticket = %+v, want 1", dests)
+	}
+}
+
+func TestEscalationSweepDoesNotAutoFileToADestinationWithoutTheFlag(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "escalationnoautofile")
+	db := env.DB
+	reg := metrics.New()
+	log := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-escalation-noautofile")
+	seedOverdueIncident(t, env, tenant, "ESC-6")
+
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	// AutoFileTicket left at its zero value: false.
+	if _, err := db.PutTicketingDestination(ctx, store.TicketingDestination{
+		TenantID: tenant.ID, Name: "manual-jira", URL: srv.URL, Enabled: true,
+	}, nil); err != nil {
+		t.Fatalf("configure destination: %v", err)
+	}
+
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+
+	// Give any wrongly-fired request a moment to land before asserting its
+	// absence.
+	time.Sleep(200 * time.Millisecond)
+	if hit {
+		t.Error("a destination without auto_file_ticket received an auto-filed ticket")
+	}
+}
+
+func TestEscalationSweepAutoFileFailsClosedWithNoSealerConfigured(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "escalationautofilesealed")
+	db := env.DB
+	reg := metrics.New()
+	log := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-escalation-autofile-sealed")
+	seedOverdueIncident(t, env, tenant, "ESC-7")
+
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	// A destination with a signed secret, sealed by a real sealer at
+	// configure time -- the sweep itself gets none, standing in for a
+	// replica running without DLP_CA_KEK set.
+	key := make([]byte, 32)
+	sealer, err := pki.NewAESSealer(key)
+	if err != nil {
+		t.Fatalf("build sealer: %v", err)
+	}
+	sealed, err := sealer.Seal(ctx, []byte("s3cr3t"))
+	if err != nil {
+		t.Fatalf("seal secret: %v", err)
+	}
+	if _, err := db.PutTicketingDestination(ctx, store.TicketingDestination{
+		TenantID: tenant.ID, Name: "signed-jira", URL: srv.URL, Enabled: true,
+		AutoFileTicket: true, SecretSealed: sealed,
+	}, nil); err != nil {
+		t.Fatalf("configure destination: %v", err)
+	}
+
+	// sealer: nil -- the sweep must refuse to unseal rather than send unsigned.
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+
+	time.Sleep(200 * time.Millisecond)
+	if hit {
+		t.Error("the webhook receiver was called -- a ticket went out unsigned instead of being refused")
+	}
+
+	dests, err := db.ListTicketingDestinations(ctx, tenant.ID)
+	if err != nil {
+		t.Fatalf("list destinations: %v", err)
+	}
+	if len(dests) != 1 || dests[0].TicketsCreated != 0 {
+		t.Errorf("tickets_created = %+v, want 0 -- nothing should have been recorded as sent", dests)
 	}
 }

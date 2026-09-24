@@ -2,7 +2,13 @@ import { useState } from "react";
 import { api, type SessionInfo, type TicketingDestination } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+  Switch,
+} from "../components/ui";
 
 /**
  * Ticketing.
@@ -30,6 +36,8 @@ export function Ticketing({
   const [error, setError] = useState<string | undefined>();
   const [result, setResult] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [autoFile, setAutoFile] = useState(false);
+  const [flippingID, setFlippingID] = useState<string | undefined>();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const destinations = feed.data?.destinations ?? [];
@@ -47,9 +55,11 @@ export function Ticketing({
         name: String(data.get("name") ?? "").trim(),
         url: String(data.get("url") ?? "").trim(),
         secret: String(data.get("secret") ?? "") || undefined,
+        auto_file_ticket: autoFile,
       });
       setResult(`${saved.name} saved.`);
       form.reset();
+      setAutoFile(false);
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -65,6 +75,27 @@ export function Ticketing({
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete");
+    }
+  };
+
+  // Flips auto_file_ticket in place, without re-entering the URL or secret:
+  // the PUT contract already keeps the sealed secret when none is sent, so
+  // this only has to resend what the row already shows.
+  const toggleAutoFile = async (d: TicketingDestination, next: boolean) => {
+    setError(undefined);
+    setFlippingID(d.id);
+    try {
+      await api.putTicketingDestination({
+        name: d.name,
+        url: d.url,
+        enabled: d.enabled,
+        auto_file_ticket: next,
+      });
+      feed.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setFlippingID(undefined);
     }
   };
 
@@ -141,6 +172,14 @@ export function Ticketing({
               </button>
             </div>
 
+            <div style={{ marginTop: 12 }}>
+              <Switch
+                checked={autoFile}
+                onChange={setAutoFile}
+                label="Auto-file a ticket here the moment any incident breaches its SLA"
+              />
+            </div>
+
             <p className="tile-note" style={{ marginBottom: 0 }}>
               https:// only. The secret is stored sealed and cannot be read back
               — re-enter it to rotate, or leave it blank to keep the current
@@ -173,6 +212,7 @@ export function Ticketing({
                   <th>Webhook URL</th>
                   <th>Health</th>
                   <th>Tickets created</th>
+                  <th>Auto-file on SLA breach</th>
                   {isAdmin ? <th /> : null}
                 </tr>
               </thead>
@@ -192,6 +232,20 @@ export function Ticketing({
                       <Health destination={d} />
                     </td>
                     <td>{d.tickets_created.toLocaleString()}</td>
+                    <td>
+                      {isAdmin ? (
+                        <Switch
+                          checked={d.auto_file_ticket}
+                          disabled={flippingID === d.id}
+                          onChange={(next) => toggleAutoFile(d, next)}
+                          label={d.auto_file_ticket ? "On" : "Off"}
+                        />
+                      ) : d.auto_file_ticket ? (
+                        "On"
+                      ) : (
+                        "Off"
+                      )}
+                    </td>
                     {isAdmin ? (
                       <td style={{ whiteSpace: "nowrap" }}>
                         <button

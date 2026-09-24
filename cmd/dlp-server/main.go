@@ -305,7 +305,7 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	go commandsSvc.Run(ctx, log)
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg)
-	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL)
+	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy))
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
 
 	// The promoter walks rollouts through the rings. Also safe on every

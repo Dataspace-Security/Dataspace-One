@@ -46,6 +46,42 @@ func TestPuttingATicketingDestinationTwiceUpdatesRatherThanDuplicates(t *testing
 	}
 }
 
+// AutoFileTicket round-trips like Enabled: a PUT replaces it wholesale
+// rather than only turning it on, since 0037_ticketing_auto_file.sql's own
+// upsert sets auto_file_ticket = excluded.auto_file_ticket unconditionally.
+func TestAutoFileTicketRoundTripsAndCanBeTurnedBackOff(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "ticket-autofile")
+
+	on, err := testDB.PutTicketingDestination(ctx, store.TicketingDestination{
+		TenantID: tenant.ID, Name: "jira", URL: "https://tickets.bank.example/webhook",
+		Enabled: true, AutoFileTicket: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("put with auto-file on: %v", err)
+	}
+	if !on.AutoFileTicket {
+		t.Error("PutTicketingDestination did not return auto_file_ticket = true")
+	}
+	if got := onlyTicketingDest(t, tenant); !got.AutoFileTicket {
+		t.Error("stored destination does not have auto_file_ticket = true")
+	}
+
+	off, err := testDB.PutTicketingDestination(ctx, store.TicketingDestination{
+		TenantID: tenant.ID, Name: "jira", URL: "https://tickets.bank.example/webhook",
+		Enabled: true, AutoFileTicket: false,
+	}, nil)
+	if err != nil {
+		t.Fatalf("put with auto-file off: %v", err)
+	}
+	if off.AutoFileTicket {
+		t.Error("PutTicketingDestination did not return auto_file_ticket = false after turning it off")
+	}
+	if got := onlyTicketingDest(t, tenant); got.AutoFileTicket {
+		t.Error("stored destination still has auto_file_ticket = true after turning it off")
+	}
+}
+
 func TestPuttingATicketingDestinationWithNoSecretKeepsTheExistingOne(t *testing.T) {
 	ctx := context.Background()
 	tenant := newTenant(t, "ticket-secret")

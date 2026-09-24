@@ -249,6 +249,41 @@ export function Loading() {
   return <div className="empty">Loading…</div>;
 }
 
+/**
+ * A real toggle switch for a boolean setting, not a plain checkbox -- see
+ * styles.css's own `.switch` comment for why. The underlying control stays a
+ * native `<input type="checkbox">`, so keyboard and screen-reader operation
+ * come for free; only its default box is visually replaced.
+ */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+  name,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: ReactNode;
+  disabled?: boolean;
+  name?: string;
+}) {
+  return (
+    <label className="switch">
+      <input
+        type="checkbox"
+        role="switch"
+        name={name}
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span className="switch-track" aria-hidden="true" />
+      <span className="switch-label">{label}</span>
+    </label>
+  );
+}
+
 const THEME_ICON: Record<Theme, string> = {
   system: "🖥️",
   light: "☀️",

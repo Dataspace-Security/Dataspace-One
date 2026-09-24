@@ -9,7 +9,8 @@ surface, not the detection surface.
 | Status | Items |
 | --- | --- |
 | Shipped | 5 |
-| Not started | 2 |
+| Partial | 1 |
+| Not started | 1 |
 
 ## Shipped
 
@@ -69,6 +70,34 @@ visible to the same authenticated tenant that can already page through the event
 aggregates. No new index -- see the `ListAuditEntries` precedent this codebase already
 follows for a rollup over data nobody has measured the query pattern for yet.
 
+## Partial
+
+### SOAR-style automated playbooks
+Still no rules-on-incidents engine — what exists is the one rule that gap always named
+first: "an incident just breached its SLA," riding the escalation sweep's own exactly-once
+event (`escalated_at is null` in `EscalateOverdueIncidents`) the same way its assignee email
+already does. A destination in [12-integrations.md](12-integrations.md)'s ticketing
+integration can now set `auto_file_ticket`, and the sweep (`internal/server/maintenance`,
+`autoFileTickets`) files a ticket to every opted-in, enabled destination for that incident's
+tenant the moment it escalates — `ticketing.CreateTicket`, the identical path an analyst's
+own "Create ticket" button already uses, health (`RecordTicketingSuccess`/
+`RecordTicketingFailure`) recorded the same way either trigger fires it. A destination with
+a signed secret and no sealer configured refuses to send unsigned, the same fail-closed rule
+`handleCreateTicket` follows, rather than degrading to an unsigned delivery silently.
+
+Live-verified: the console's toggle (`web/console/src/pages/Ticketing.tsx`, a real switch,
+not a raw JSON field) saves through a real PUT and reads back through a real GET, on the
+add-destination form and as an inline per-row control that flips the flag alone without
+resubmitting the URL or secret. Mutation-tested at the sweep layer against real Postgres: a
+destination without the flag receives nothing, one with it receives exactly one ticket
+naming the escalated incident, and a signed destination with no sealer configured is refused
+rather than sent unsigned.
+
+Still `[~]`, not `[x]`: one trigger (SLA breach) and one action (file a ticket). Everything
+else this gap named — auto-quarantine, auto-notify beyond the assignee (a manager, an
+on-call rotation), a risk-score-crossing-a-threshold trigger, and a rules engine general
+enough to compose triggers and actions rather than one hard-wired pair — is still unbuilt.
+
 ## Not started
 
 ### User/entity behaviour analytics (UEBA)
@@ -78,21 +107,6 @@ the feature itself does not. Baselines normal behaviour per user or role and fla
 deviation (a download spike before resignation, an unusual access hour, a first-time
 destination) as a layer on top of the content-based rules that exist today, which alone
 miss insider risk that never trips a keyword.
-
-### SOAR-style automated playbooks
-Auto-quarantine, auto-open a ticket, auto-notify beyond the assignee (a manager, an on-call
-rotation), triggered by a risk score crossing a threshold — beyond what the verdict itself
-already does at decision time and beyond the one fixed assignee-email action the escalation
-sweep now sends (above). No rules engine exists. Needs a rules-on-incidents engine distinct
-from the policy-on-observations engine this product already has, and the ticketing
-integration in [12-integrations.md](12-integrations.md) as one of its actions. Escalation's
-own sweep is still the trigger this would hang off of first — "an incident just breached its
-SLA" is the most obvious rule in such an engine, and today it drives exactly one action.
-
-The ticketing action itself is no longer missing — an analyst can already file a ticket
-from an incident's own page ([12-integrations.md](12-integrations.md)'s own entry has the
-detail) — only the automatic trigger is. What remains here is unchanged: nothing fires that
-action on its own, the way this gap always meant "auto-open a ticket."
 
 ## Related pillars
 

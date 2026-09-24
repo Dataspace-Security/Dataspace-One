@@ -19,6 +19,10 @@ type TicketingDestination struct {
 	Name     string    `json:"name"`
 	URL      string    `json:"url"`
 	Enabled  bool      `json:"enabled"`
+	// AutoFileTicket files a ticket to this destination the moment an
+	// incident breaches its SLA, riding EscalateOverdueIncidents' own
+	// exactly-once event -- see 0037_ticketing_auto_file.sql.
+	AutoFileTicket bool `json:"auto_file_ticket"`
 
 	// SecretSealed never leaves the server and is omitted from JSON, the same
 	// reasoning as SIEMDestination's own field.
@@ -33,12 +37,14 @@ type TicketingDestination struct {
 }
 
 const ticketingColumns = `id, tenant_id, name, url, secret_sealed, enabled,
-	last_ok_at, coalesce(last_error, ''), last_error_at, tickets_created, created_at`
+	last_ok_at, coalesce(last_error, ''), last_error_at, tickets_created, created_at,
+	auto_file_ticket`
 
 func scanTicketingDestination(row pgx.Row) (TicketingDestination, error) {
 	var d TicketingDestination
 	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.URL, &d.SecretSealed, &d.Enabled,
-		&d.LastOKAt, &d.LastError, &d.LastErrorAt, &d.TicketsCreated, &d.CreatedAt)
+		&d.LastOKAt, &d.LastError, &d.LastErrorAt, &d.TicketsCreated, &d.CreatedAt,
+		&d.AutoFileTicket)
 	return d, err
 }
 
@@ -48,14 +54,15 @@ func (db *DB) PutTicketingDestination(ctx context.Context, d TicketingDestinatio
 	err := db.InTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into ticketing_destinations
-				(id, tenant_id, name, url, secret_sealed, enabled, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7)
+				(id, tenant_id, name, url, secret_sealed, enabled, auto_file_ticket, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8)
 			on conflict (tenant_id, name) do update
-			set url           = excluded.url,
-			    secret_sealed = coalesce(excluded.secret_sealed, ticketing_destinations.secret_sealed),
-			    enabled       = excluded.enabled
+			set url              = excluded.url,
+			    secret_sealed    = coalesce(excluded.secret_sealed, ticketing_destinations.secret_sealed),
+			    enabled          = excluded.enabled,
+			    auto_file_ticket = excluded.auto_file_ticket
 			returning id, created_at`,
-			NewID(), d.TenantID, d.Name, d.URL, d.SecretSealed, d.Enabled, by,
+			NewID(), d.TenantID, d.Name, d.URL, d.SecretSealed, d.Enabled, d.AutoFileTicket, by,
 		).Scan(&d.ID, &d.CreatedAt)
 	})
 	if err != nil {

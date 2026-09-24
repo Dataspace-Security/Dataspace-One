@@ -173,6 +173,47 @@ func TestConfiguringATicketingDestinationIsAudited(t *testing.T) {
 	}
 }
 
+func TestAutoFileTicketRoundTripsThroughThePutAndListEndpoints(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.putTicketing(t, "token-a", map[string]any{
+		"name": "jira", "url": "https://tickets.bank.example/webhook",
+		"secret": "s3cr3t", "auto_file_ticket": true,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put: status = %d, body %s", rec.Code, rec.Body)
+	}
+	saved := decode(t, rec.Body)
+	if on, _ := saved["auto_file_ticket"].(bool); !on {
+		t.Errorf("PUT response auto_file_ticket = %v, want true", saved["auto_file_ticket"])
+	}
+
+	list := f.do(t, http.MethodGet, "/api/v1/ticketing", "token-a")
+	body := decode(t, list.Body)
+	dests, _ := body["destinations"].([]any)
+	if len(dests) != 1 {
+		t.Fatalf("expected 1 destination, got %d", len(dests))
+	}
+	first, _ := dests[0].(map[string]any)
+	if on, _ := first["auto_file_ticket"].(bool); !on {
+		t.Errorf("listed destination auto_file_ticket = %v, want true", first["auto_file_ticket"])
+	}
+
+	// A PUT that omits the field is the same "wholesale replace" contract
+	// enabled already has: it resets to false rather than leaving the prior
+	// value in place.
+	rec = f.putTicketing(t, "token-a", map[string]any{
+		"name": "jira", "url": "https://tickets.bank.example/webhook",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put without the field: status = %d, body %s", rec.Code, rec.Body)
+	}
+	saved = decode(t, rec.Body)
+	if on, _ := saved["auto_file_ticket"].(bool); on {
+		t.Error("a PUT that omitted auto_file_ticket should reset it to false, not leave it on")
+	}
+}
+
 // --- Create ticket: role gate, destination selection, 404s -----------------
 
 func TestCreateTicketRequiresNonAuditorRole(t *testing.T) {

@@ -24,6 +24,11 @@ type ticketingRequest struct {
 	URL     string `json:"url"`
 	Secret  string `json:"secret,omitempty"`
 	Enabled *bool  `json:"enabled,omitempty"`
+	// AutoFileTicket files a ticket to this destination the moment an
+	// incident breaches its SLA -- see 0037_ticketing_auto_file.sql. Like
+	// Enabled, a PUT replaces the stored value wholesale, so a client that
+	// wants to keep it on must keep sending it on.
+	AutoFileTicket *bool `json:"auto_file_ticket,omitempty"`
 }
 
 func (s *Server) handleListTicketingDestinations(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +96,7 @@ func (s *Server) handlePutTicketingDestination(w http.ResponseWriter, r *http.Re
 
 	s.auditOn(r, p, "ticketing.configure", "ticketing_destination", saved.Name, map[string]any{
 		"url": saved.URL, "enabled": saved.Enabled, "signed": len(dest.SecretSealed) > 0,
+		"auto_file_ticket": saved.AutoFileTicket,
 	})
 	writeJSON(w, r, http.StatusOK, saved)
 }
@@ -204,8 +210,10 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 	ticket := ticketing.Ticket{
 		TenantSlug: tenant.Slug, IncidentID: incident.ID, Severity: incident.Severity,
 		Status: incident.Status, RiskScore: incident.RiskScore, Channel: incident.Channel,
-		ActorUser: incident.UserRef, Summary: ticketSummary(incident), EventCount: incident.EventCount,
-		FirstSeen: incident.FirstSeen, LastSeen: incident.LastSeen, RequestedBy: p.Email,
+		ActorUser:  incident.UserRef,
+		Summary:    ticketing.Summarize(incident.Severity, incident.EventCount, incident.Channel),
+		EventCount: incident.EventCount,
+		FirstSeen:  incident.FirstSeen, LastSeen: incident.LastSeen, RequestedBy: p.Email,
 	}
 
 	sendErr := ticketing.CreateTicket(r.Context(), td, ticket)
@@ -249,21 +257,6 @@ func pickTicketingDestination(enabled []store.TicketingDestination, name string)
 	}
 }
 
-// ticketSummary is the one-line description a ticket's reader sees first --
-// the same aggregate-rather-than-enumerate reasoning
-// compliance.DraftBreachNotification's own writeDetected already applies,
-// scaled down to one line instead of a section.
-func ticketSummary(incident store.Incident) string {
-	parts := []string{fmt.Sprintf("%s severity", strings.ToUpper(incident.Severity))}
-	if incident.EventCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d event(s)", incident.EventCount))
-	}
-	if incident.Channel != "" {
-		parts = append(parts, incident.Channel+" channel")
-	}
-	return strings.Join(parts, ", ")
-}
-
 // validateTicketing checks a destination before it is stored, the same
 // "fail in the form, not from a last-error field ten minutes later"
 // reasoning validateSIEM's own comment states.
@@ -276,6 +269,9 @@ func (s *Server) validateTicketing(req ticketingRequest) (store.TicketingDestina
 	d := store.TicketingDestination{Name: name, URL: strings.TrimSpace(req.URL), Enabled: true}
 	if req.Enabled != nil {
 		d.Enabled = *req.Enabled
+	}
+	if req.AutoFileTicket != nil {
+		d.AutoFileTicket = *req.AutoFileTicket
 	}
 
 	u, err := url.Parse(d.URL)

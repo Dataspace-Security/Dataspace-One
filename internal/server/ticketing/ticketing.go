@@ -34,6 +34,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/siem"
@@ -81,6 +82,28 @@ type Ticket struct {
 	FirstSeen   time.Time `json:"first_seen"`
 	LastSeen    time.Time `json:"last_seen"`
 	RequestedBy string    `json:"requested_by"`
+}
+
+// Summarize builds the one-line description a ticket's reader sees first --
+// the same aggregate-rather-than-enumerate reasoning
+// compliance.DraftBreachNotification's own writeDetected already applies,
+// scaled down to one line instead of a section.
+//
+// Takes primitive fields rather than a store.Incident so this package keeps
+// the dependency-light shape its own header describes: internal/server/api
+// (an analyst filing a ticket) and internal/server/maintenance (the
+// escalation sweep auto-filing one) both already have an incident in hand,
+// in two different shapes, and extract what they need rather than this
+// package taking on a store dependency to accept either directly.
+func Summarize(severity string, eventCount int, channel string) string {
+	parts := []string{strings.ToUpper(severity) + " severity"}
+	if eventCount > 0 {
+		parts = append(parts, fmt.Sprintf("%d event(s)", eventCount))
+	}
+	if channel != "" {
+		parts = append(parts, channel+" channel")
+	}
+	return strings.Join(parts, ", ")
 }
 
 // webhookPayload is what a receiver parses.

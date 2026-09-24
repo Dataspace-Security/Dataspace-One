@@ -522,6 +522,7 @@ export interface TicketingDestination {
   name: string;
   url: string;
   enabled: boolean;
+  auto_file_ticket: boolean;
   tickets_created: number;
   last_ok_at?: string;
   last_error?: string;
@@ -534,6 +535,7 @@ export interface TicketingDestinationInput {
   url: string;
   secret?: string;
   enabled?: boolean;
+  auto_file_ticket?: boolean;
 }
 
 export interface DatasetUpload {

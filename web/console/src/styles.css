@@ -890,6 +890,69 @@ tbody tr[data-retired="true"] {
   margin-bottom: 12px;
 }
 
+/* A real toggle switch for a boolean setting people flip often (auto-file on
+   SLA breach, inline in a table row) rather than a plain checkbox, which
+   reads as "select this row" more than "turn this behavior on". The
+   underlying input stays a real, keyboard-and-screen-reader-operable
+   checkbox -- only its default box is hidden and replaced visually. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.switch-track {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--wash);
+  border: 1px solid var(--border);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface-1);
+  box-shadow: 0 1px 2px rgba(11, 11, 11, 0.25);
+  transition: transform 0.15s ease;
+}
+.switch input:checked + .switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(14px);
+  background: var(--accent-ink);
+}
+.switch input:focus-visible + .switch-track {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.switch input:disabled + .switch-track {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.switch-label {
+  color: var(--text-muted);
+}
+
 .rule-json summary {
   cursor: pointer;
   font-size: 12px;
