@@ -138,6 +138,14 @@ export interface Incident {
   // yet breached.
   sla_due_at?: string;
   escalated_at?: string;
+
+  // Set once, the same "set once, never cleared by ResolveIncident" shape
+  // escalated_at already has, the first time the sweep observes this
+  // incident's risk score at or above its tenant's own configured
+  // risk_ticket_threshold -- see internal/server/maintenance/escalation.go's
+  // riskBreached. Absent means the incident has not crossed it (or has no
+  // threshold configured).
+  risk_threshold_breached_at?: string;
 }
 
 export interface IncidentNote {

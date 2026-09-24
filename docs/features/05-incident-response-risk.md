@@ -149,6 +149,20 @@ mutation-tested directly: an incident seeded to breach both triggers at once get
 one ticket; reverting the dedupe reproduces two, confirming the test depends on the fix
 rather than passing regardless.
 
+Both triggers' own timestamps (`escalated_at`, `risk_threshold_breached_at`) have round-tripped
+through `GET /api/v1/incidents` since they shipped, fully tested server-side, with nothing in
+the console reading either — an analyst opening a high-risk incident had no way to tell a
+ticket may already exist for it before clicking "Create ticket" a second time, the exact
+duplicate-ticket case `filedThisPass` above was written to guard against server-side, just not
+visible from the UI. The incidents list (`web/console/src/pages/Incidents.tsx`) now shows a
+note, next to the existing "overdue" one, whenever either timestamp is set, with a tooltip
+naming which trigger fired and when. Deliberately worded "may already exist," not "was filed":
+either trigger only attempts a ticket to destinations with `auto_file_ticket` enabled, so the
+timestamp records that the trigger condition was met, not that a ticket destination existed or
+that delivery to it succeeded — the Ticketing page remains the place to see actual
+success/failure. Live-verified against a real running server: an incident with both timestamps
+set showed the combined note with the correct per-trigger wording in its tooltip.
+
 Still `[~]`, not `[x]`: two triggers, one action. Everything else this gap named —
 auto-quarantine, auto-notify beyond the assignee (a manager, an on-call rotation), and a
 rules engine general enough to compose triggers and actions rather than two hard-wired pairs

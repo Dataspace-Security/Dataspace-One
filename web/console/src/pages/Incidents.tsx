@@ -201,6 +201,26 @@ function IncidentRow({
               overdue
             </div>
           ) : null}
+          {incident.escalated_at || incident.risk_threshold_breached_at ? (
+            <div
+              className="tile-note"
+              title={
+                [
+                  incident.escalated_at
+                    ? `SLA breach noticed ${absoluteTime(incident.escalated_at)}`
+                    : null,
+                  incident.risk_threshold_breached_at
+                    ? `risk score crossed the tenant's threshold ${absoluteTime(incident.risk_threshold_breached_at)}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") +
+                " -- an automatic ticket was attempted then to any destination with auto-file enabled (see the Ticketing page)."
+              }
+            >
+              auto-ticket may already exist
+            </div>
+          ) : null}
         </td>
         <td>
           <span className="path">{shortPath(incident.user_ref, 28)}</span>
