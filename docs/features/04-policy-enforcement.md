@@ -4,14 +4,14 @@ How a matched observation turns into an outcome on the endpoint. This is the pil
 the most `[~]` partial items in the whole catalogue — verdicts have a history of being
 declared, validated, and even spooled with priority, with no behaviour behind them yet,
 which is exactly the pattern this repository's own roadmap keeps finding and fixing one
-unit at a time. `approve` was the latest; `encrypt` is what remains.
+unit at a time. `approve` and CDR's own verdict were the latest; `encrypt` is what remains.
 
 ## Status
 
 | Status | Items |
 | --- | --- |
-| Shipped | 9 |
-| Partial | 2 |
+| Shipped | 10 |
+| Partial | 1 |
 | Not started | 1 |
 
 ## Shipped
@@ -263,9 +263,8 @@ persistent file encryption / IRM item below — a named verdict waiting for the 
 that would give it meaning.
 
 ### Content Disarm & Reconstruction (CDR)
-Detection ships. A sanitiser for one of the two content types this entry named now exists
-too, as a standalone, tested library and CLI command — not yet as a policy verdict, which
-is the gap that remains.
+Detection ships, the sanitiser ships, and it is now wired into a policy verdict: the actual
+step between "allow" and "block" this entry originally named.
 
 `internal/cdr.Sanitize` (`dsctl sanitize -out <file> <file>`) removes the same three fixed
 VBA project part names `macros_present` (`internal/detection/macro.go`,
@@ -297,18 +296,47 @@ sanitises to byte-identical output rather than being needlessly rewritten. Mutat
 skipping the part removal, the relationship rewrite, or the content-type rewrite each
 independently confirmed to fail a distinct test before being reverted.
 
-Still `[~]`, not `[x]`: this is a library and an operator CLI command, not a policy action.
-Nothing wires it into the decision loop or agent — a policy can already key on
-`macros_present` (`{"data": {"detector": "macros_present"}}`) with zero engine changes, but
-its verdict is still only allow or block; there is no verdict that runs this sanitiser and
-lets a disarmed copy through the way `redact_content` handles text, which is the actual
-step between "allow" and "block" this gap originally named. A macro project's own dependent
-parts (an ActiveX control, a UserForm's binary resources, `word/vbaData.xml`) are not traced
-and removed — the same "fixed part names, not exhaustive" scope the detector's own comment
-already states, carried into sanitising. PDF JavaScript removal is not attempted; PDF and
-archive content remain out of scope of the whole pipeline the same way they are for
-detection — there is no text-extraction step yet for any format, so a `.docm` inside a
-`.zip` is invisible to both the detector and this sanitiser today.
+`Action.SanitizeAttachment` (`internal/policy/model.go`) is `redact_content`'s counterpart
+for a whole-file rewrite rather than a text-span mask: a policy already matching on
+`macros_present` (`{"data": {"detector": "macros_present"}}`) sets it alongside any verdict,
+and the decision loop (`internal/agent/decision/loop.go`) runs `cdr.Sanitize` on the
+observation's inline bytes when it does, gated on `cdr.Sanitize`'s own `stripped` return
+rather than on "something matched" -- a document can trip an unrelated detector without
+carrying a macro, and only Sanitize's own answer says definitively whether there was a
+macro part to remove. Composes with the verdict the same way redaction does: a Block paired
+with this stops nothing that disarming alone cannot make safe, and lets the disarmed copy
+through instead.
+
+Narrower than `redact_content` in one respect and for the same underlying reason: only the
+`browser_upload` channel can act on it, refused at publish time
+(`conditionIsChannelSafe`, `internal/server/api/policies.go` -- the same tree-walk
+`approve`'s own channel check already needed, now shared by both) rather than left silently
+inert the way `redact_content` still is on every channel but its own. Rewriting what leaves
+the endpoint needs a synchronous caller to hand the rewritten bytes back to before the
+request continues, and browser_upload is the only channel where that caller is also the one
+carrying a whole file rather than typed or pasted text -- `ai_prompt` shares the same
+synchronous machinery but the browser extension only ever classifies a file picker or drop
+zone as browser_upload, never as ai_prompt, so a macro-bearing document never actually
+arrives on that channel. A file already on a USB drive, in an email, or synced to cloud
+storage has nowhere synchronous to send a disarmed copy back to, the same limitation that
+has kept `redact_content` browser-only since it shipped.
+
+Mutation-tested at the decision-loop layer (a macro-bearing browser upload is disarmed and
+no longer names the removed part; a file-channel observation with the same policy produces
+no rewrite; a policy-author-clean document produces no rewrite despite Sanitize succeeding,
+proving the gate is `stripped` and not merely "no error") and at the browser-channel layer
+(`ReasonSanitized`, the disarmed bytes base64-encoded onto the wire, and the kill switch
+suppressing the rewrite the same way it already suppresses redaction), plus the publish-time
+channel check across every unsafe channel and every shape a condition tree can take. A
+macro project's own dependent parts (an ActiveX control, a UserForm's binary resources,
+`word/vbaData.xml`) are not traced and removed — the same "fixed part names, not exhaustive"
+scope the detector's own comment already states, carried into sanitising. PDF JavaScript
+removal is not attempted; PDF and archive content remain out of scope of the whole pipeline
+the same way they are for detection — there is no text-extraction step yet for any format,
+so a `.docm` inside a `.zip` is invisible to both the detector and this sanitiser today.
+Server-side visibility is the one thing this does not add: like a redaction, a sanitized
+upload is never reported back to the control plane as such -- the console's audit trail
+shows the verdict the policy matched, not that the file it acted on was rewritten first.
 
 ## Not started
 

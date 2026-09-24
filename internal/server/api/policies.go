@@ -69,11 +69,17 @@ func (r policyRequest) validate() error {
 	if err := conditionIsFeedable(r.Document.Match); err != nil {
 		return err
 	}
-	if r.Document.Action.Verdict == policy.Approve && !conditionIsApproveSafe(r.Document.Match) {
+	if r.Document.Action.Verdict == policy.Approve && !conditionIsChannelSafe(r.Document.Match, approvalSafeChannels) {
 		return errors.New("action.verdict: approve only has synchronous approval machinery on " +
 			"the browser_upload and ai_prompt channels; on every other channel it silently " +
 			"resolves to allow instead of holding or denying anything. Scope this rule's " +
 			"condition to those channels, or use a different verdict")
+	}
+	if r.Document.Action.SanitizeAttachment && !conditionIsChannelSafe(r.Document.Match, sanitizeSafeChannels) {
+		return errors.New("action.sanitize_attachment: only has synchronous rewrite machinery on " +
+			"the browser_upload channel; on every other channel the file has nowhere synchronous " +
+			"to send a disarmed copy back to, so it is evaluated and has no observable effect. " +
+			"Scope this rule's condition to that channel, or turn sanitize_attachment off")
 	}
 	if depth := conditionDepth(r.Document.Match); depth > 12 {
 		// Bounded so a pathological rule cannot make evaluation expensive on
@@ -162,8 +168,21 @@ var approvalSafeChannels = map[policy.Channel]bool{
 	policy.AIPrompt:      true,
 }
 
-// conditionIsApproveSafe reports whether c can only ever match on a channel
-// approve actually works on.
+// sanitizeSafeChannels is the only channel with the synchronous rewrite
+// machinery Action.SanitizeAttachment actually needs -- see its own doc
+// comment in internal/policy/model.go. Narrower than approvalSafeChannels:
+// ai_prompt shares the same synchronous mechanism but the browser extension
+// only ever classifies a file picker or drop zone as browser_upload, never
+// as ai_prompt, so a macro-bearing document never actually arrives on that
+// channel.
+var sanitizeSafeChannels = map[policy.Channel]bool{
+	policy.BrowserUpload: true,
+}
+
+// conditionIsChannelSafe reports whether c can only ever match on a channel
+// in safe -- shared by any verdict or modifier whose effect depends on
+// synchronous machinery a subset of channels has, currently approve
+// (approvalSafeChannels) and sanitize_attachment (sanitizeSafeChannels).
 //
 // A Condition node evaluates exactly one of its fields (see policy.Condition's
 // own doc comment and policy.Condition.eval's priority switch), never several
@@ -182,23 +201,22 @@ var approvalSafeChannels = map[policy.Channel]bool{
 //     boolean expansion this check does not attempt. The conservative
 //     direction here is to refuse, the same choice conditionIsFeedable's own
 //     doc comment already argues for.
-//   - A leaf Channel selector is safe only if every channel it names is one
-//     approve works on.
+//   - A leaf Channel selector is safe only if every channel it names is in safe.
 //   - Every other leaf (Data, Subject, Device, Destination, Application,
 //     Operation) does not restrict by channel at all, so a rule built from
 //     one alone could still fire on any channel and is not safe.
-func conditionIsApproveSafe(c policy.Condition) bool {
+func conditionIsChannelSafe(c policy.Condition, safe map[policy.Channel]bool) bool {
 	switch {
 	case len(c.All) > 0:
 		for _, sub := range c.All {
-			if conditionIsApproveSafe(sub) {
+			if conditionIsChannelSafe(sub, safe) {
 				return true
 			}
 		}
 		return false
 	case len(c.Any) > 0:
 		for _, sub := range c.Any {
-			if !conditionIsApproveSafe(sub) {
+			if !conditionIsChannelSafe(sub, safe) {
 				return false
 			}
 		}
@@ -207,7 +225,7 @@ func conditionIsApproveSafe(c policy.Condition) bool {
 		return false
 	case len(c.Channel) > 0:
 		for _, ch := range c.Channel {
-			if !approvalSafeChannels[ch] {
+			if !safe[ch] {
 				return false
 			}
 		}

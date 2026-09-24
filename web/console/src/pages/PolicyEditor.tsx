@@ -197,14 +197,16 @@ export function buildDocument(state: EditorState): PolicyDocument {
       // policy compare unequal to itself and permanently locks the guided
       // form out of editing anything -- not a hypothetical, this is what a
       // real save-then-reopen round trip against a live server hit. The form
-      // has no control for redact_content or capture_evidence, so it always
-      // asserts their zero values; a policy that actually has either set
-      // correctly fails this comparison and falls back to the raw-JSON view,
-      // which is the safe direction to be wrong in.
+      // has no control for redact_content, capture_evidence, or
+      // sanitize_attachment, so it always asserts their zero values; a
+      // policy that actually has any of them set correctly fails this
+      // comparison and falls back to the raw-JSON view, which is the safe
+      // direction to be wrong in.
       message: state.message,
       create_incident: state.verdict !== "log",
       capture_evidence: "",
       redact_content: false,
+      sanitize_attachment: false,
     },
   };
 }

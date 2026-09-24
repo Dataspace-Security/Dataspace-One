@@ -148,6 +148,10 @@ type Response struct {
 	// envelope as everything else here, and a decoder bug in a raw string
 	// field is a worse failure mode than a few wasted bytes.
 	RedactedContent string `json:"redacted_content,omitempty"`
+
+	// SanitizedContent is base64 of the disarmed file to use in place of
+	// what the extension sent, present only when Reason is ReasonSanitized.
+	SanitizedContent string `json:"sanitized_content,omitempty"`
 }
 
 // Reason codes.
@@ -179,6 +183,12 @@ const (
 	// anything where it was going. Allow is always true alongside it -- an
 	// operation the endpoint has already made safe is not one to also refuse.
 	ReasonRedacted = "redacted"
+
+	// ReasonSanitized is ReasonRedacted's counterpart for a whole-file
+	// rewrite: SanitizedContent replaces what the extension sent, with its
+	// embedded macros stripped, before the extension puts anything where it
+	// was going. Allow is always true alongside it, for the same reason.
+	ReasonSanitized = "sanitized"
 
 	// ReasonApprovalPending refuses for now: a remote approver has not yet
 	// decided this exact content, and, unlike ReasonJustify, nothing on this

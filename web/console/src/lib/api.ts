@@ -1342,6 +1342,7 @@ export interface PolicyAction {
   create_incident?: boolean;
   capture_evidence?: string;
   redact_content?: boolean;
+  sanitize_attachment?: boolean;
 }
 
 export interface PolicyDocument {

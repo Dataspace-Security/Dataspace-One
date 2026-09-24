@@ -98,6 +98,26 @@ type Action struct {
 	// evaluated and has no observable effect -- the same position Message and
 	// NotifyUser are already in outside a synchronous consumer, not a new one.
 	RedactContent bool `json:"redact_content"`
+
+	// SanitizeAttachment asks the endpoint to strip embedded macros from an
+	// OOXML file (internal/cdr.Sanitize) and let the disarmed copy through,
+	// instead of only applying Verdict to the upload wholesale. Composes with
+	// Verdict the same way RedactContent does: a Block paired with this stops
+	// nothing that disarming alone cannot make safe.
+	//
+	// Only the browser_upload channel can currently act on it, and for the
+	// same reason RedactContent is browser-only: rewriting what leaves the
+	// endpoint needs a synchronous caller to hand the rewritten bytes back
+	// to. A file already on disk (USB, email, cloud_sync) has nowhere
+	// synchronous to send a disarmed copy back to -- see
+	// docs/features/04-policy-enforcement.md's CDR entry. ai_prompt is
+	// excluded even though it shares the same synchronous machinery: the
+	// browser extension only classifies a file picker or drop zone as
+	// browser_upload, never as ai_prompt, so a macro-bearing document never
+	// actually arrives on that channel. Set on any other channel's policy,
+	// it is evaluated and has no observable effect, the same position
+	// RedactContent is already in.
+	SanitizeAttachment bool `json:"sanitize_attachment"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions

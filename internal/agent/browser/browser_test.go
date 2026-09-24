@@ -949,6 +949,62 @@ func TestASuppressedRedactDecisionIsNotRewritten(t *testing.T) {
 	}
 }
 
+// TestASanitizedUploadIsAllowedWithTheDisarmedFile mirrors
+// TestARedactedPromptIsAllowedWithMaskedContent for the other
+// content-rewriting modifier.
+func TestASanitizedUploadIsAllowedWithTheDisarmedFile(t *testing.T) {
+	d := &stubDecider{result: browser.Result{
+		Verdict:          policy.Block,
+		Applied:          true,
+		SanitizedContent: []byte("disarmed docx bytes"),
+		Message:          "Macros removed before sending.",
+	}}
+	resp := newServer(d).Handle(context.Background(),
+		uploadRequest("invoice.docm", "macro-laden docx bytes", "https://vendor-portal.example/upload"))
+
+	if !resp.Allow {
+		t.Fatal("a sanitized upload was refused; the whole point is that it is sent, disarmed")
+	}
+	if resp.Reason != browser.ReasonSanitized {
+		t.Errorf("reason = %q, want sanitized", resp.Reason)
+	}
+	if resp.Message != "Macros removed before sending." {
+		t.Errorf("message = %q, want the policy author's message", resp.Message)
+	}
+	got, err := base64.StdEncoding.DecodeString(resp.SanitizedContent)
+	if err != nil {
+		t.Fatalf("sanitized_content did not decode: %v", err)
+	}
+	if string(got) != "disarmed docx bytes" {
+		t.Errorf("sanitized content = %q, want the disarmed bytes", got)
+	}
+}
+
+// TestASuppressedSanitizeDecisionIsNotRewritten is
+// TestASuppressedRedactDecisionIsNotRewritten's counterpart: the kill switch
+// means a tenant's policies do not act today, and rewriting what leaves the
+// endpoint is acting on one.
+func TestASuppressedSanitizeDecisionIsNotRewritten(t *testing.T) {
+	d := &stubDecider{result: browser.Result{
+		Verdict:          policy.Block,
+		Applied:          false,
+		Suppressed:       true,
+		SanitizedContent: []byte("disarmed docx bytes"),
+	}}
+	resp := newServer(d).Handle(context.Background(),
+		uploadRequest("invoice.docm", "macro-laden docx bytes", "https://vendor-portal.example/upload"))
+
+	if !resp.Allow {
+		t.Fatal("a suppressed decision was refused")
+	}
+	if resp.Reason != browser.ReasonSuppressed {
+		t.Errorf("reason = %q, want suppressed", resp.Reason)
+	}
+	if resp.SanitizedContent != "" {
+		t.Error("a suppressed decision carried sanitized content; the kill switch must not rewrite anything")
+	}
+}
+
 // The justify flow works on prompts too. Blocking an assistant outright is what
 // makes people use their phone instead; asking why is what keeps the work
 // visible.

@@ -1,6 +1,8 @@
 package decision_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -403,6 +405,163 @@ func TestRedactContentIsInertWithoutInlineContent(t *testing.T) {
 	}
 	if got.RedactedContent != "" {
 		t.Errorf("RedactedContent = %q, want empty for a file-based observation", got.RedactedContent)
+	}
+}
+
+// buildMacroDoc is a minimal but structurally real macro-bearing OOXML part
+// set: cdr.Sanitize only needs to find one of the three fixed macro part
+// names to have something to remove, so unlike internal/cdr's own test
+// fixture this does not need the content-type override or relationship
+// parts a full .docm carries -- those are exercised by internal/cdr's own
+// tests, not this package's.
+func buildMacroDoc(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for name, content := range map[string]string{
+		"word/document.xml":   "<w:document>real content, unrelated to any macro</w:document>",
+		"word/vbaProject.bin": "fake vba binary payload standing in for a real compiled macro project",
+	} {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatalf("create part %q: %v", name, err)
+		}
+		if _, err := f.Write([]byte(content)); err != nil {
+			t.Fatalf("write part %q: %v", name, err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// TestSanitizeAttachmentDisarmsABrowserUpload mirrors
+// TestRedactContentMasksAnAIPrompt for the other content-rewriting modifier:
+// composes with the verdict rather than replacing it, and the disarmed copy
+// no longer carries the macro part that made it unsafe.
+func TestSanitizeAttachmentDisarmsABrowserUpload(t *testing.T) {
+	loop := newLoop(&policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-upload-sanitize", Version: 1, Enabled: true, Order: 10,
+			Match: policy.Condition{All: []policy.Condition{
+				{Channel: []policy.Channel{policy.BrowserUpload}},
+				{Data: &policy.DataCondition{Detector: "macros_present"}},
+			}},
+			Action: policy.Action{Verdict: policy.Block, SanitizeAttachment: true},
+		}},
+		DefaultVerdict: policy.Log,
+	})
+
+	doc := buildMacroDoc(t)
+	got, err := loop.Evaluate(collector.Observation{
+		Channel:     collector.ChannelBrowserUpload,
+		Operation:   collector.OpUpload,
+		OccurredAt:  time.Now().UTC(),
+		Object:      collector.Object{Path: "invoice.docm", Size: int64(len(doc))},
+		Destination: collector.Destination{Kind: "external", Domain: "example.com"},
+		Inline:      doc,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Verdict != policy.Block {
+		t.Fatalf("verdict = %q, want block -- sanitizing composes with the verdict, it does not replace it", got.Verdict)
+	}
+	if len(got.SanitizedContent) == 0 {
+		t.Fatal("SanitizedContent is empty; the browser channel has nothing to send back")
+	}
+	if bytes.Contains(got.SanitizedContent, []byte("vbaProject.bin")) {
+		t.Errorf("SanitizedContent still names the macro part it was supposed to strip")
+	}
+	r, err := zip.NewReader(bytes.NewReader(got.SanitizedContent), int64(len(got.SanitizedContent)))
+	if err != nil {
+		t.Fatalf("SanitizedContent is not a valid zip: %v", err)
+	}
+	for _, f := range r.File {
+		if f.Name == "word/vbaProject.bin" {
+			t.Errorf("SanitizedContent still carries the macro project part")
+		}
+	}
+}
+
+// TestSanitizeAttachmentIsInertWithoutInlineContent is
+// TestRedactContentIsInertWithoutInlineContent's counterpart: a file already
+// on disk has nowhere synchronous to send a disarmed copy back to, so a
+// file-channel policy carrying SanitizeAttachment produces none.
+func TestSanitizeAttachmentIsInertWithoutInlineContent(t *testing.T) {
+	loop := newLoop(&policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-usb-sanitize", Version: 1, Enabled: true, Order: 10,
+			Match: policy.Condition{All: []policy.Condition{
+				{Channel: []policy.Channel{policy.USB}},
+				{Data: &policy.DataCondition{Detector: "macros_present"}},
+			}},
+			Action: policy.Action{Verdict: policy.Block, SanitizeAttachment: true},
+		}},
+		DefaultVerdict: policy.Log,
+	})
+
+	doc := buildMacroDoc(t)
+	path, size := writeFile(t, "invoice.docm", string(doc))
+	got, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Verdict != policy.Block {
+		t.Fatalf("verdict = %q, want block", got.Verdict)
+	}
+	if len(got.SanitizedContent) != 0 {
+		t.Errorf("SanitizedContent = %q, want empty for a file-based observation", got.SanitizedContent)
+	}
+}
+
+// TestSanitizeAttachmentDoesNothingWithoutAMacro confirms the gate is
+// cdr.Sanitize's own stripped signal, not merely "Sanitize did not error": a
+// well-formed OOXML zip with no macro part present must not fabricate a
+// rewrite, even though cdr.Sanitize succeeds and returns it unchanged.
+func TestSanitizeAttachmentDoesNothingWithoutAMacro(t *testing.T) {
+	loop := newLoop(&policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-upload-sanitize-clean", Version: 1, Enabled: true, Order: 10,
+			Match:  policy.Condition{Channel: []policy.Channel{policy.BrowserUpload}},
+			Action: policy.Action{Verdict: policy.Allow, SanitizeAttachment: true},
+		}},
+		DefaultVerdict: policy.Log,
+	})
+
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	f, err := w.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("<w:document>no macro here</w:document>")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	doc := buf.Bytes()
+
+	got, err := loop.Evaluate(collector.Observation{
+		Channel:     collector.ChannelBrowserUpload,
+		Operation:   collector.OpUpload,
+		OccurredAt:  time.Now().UTC(),
+		Object:      collector.Object{Path: "notes.docx", Size: int64(len(doc))},
+		Destination: collector.Destination{Kind: "external", Domain: "example.com"},
+		Inline:      doc,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.SanitizedContent) != 0 {
+		t.Errorf("SanitizedContent = %q, want empty for a document with nothing to strip", got.SanitizedContent)
 	}
 }
 

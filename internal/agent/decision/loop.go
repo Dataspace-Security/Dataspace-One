@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/agent/collector"
+	"github.com/dataspace-security/dlp/internal/cdr"
 	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/protocol"
@@ -139,6 +140,16 @@ type Result struct {
 	// content already on disk has nowhere synchronous to send a rewritten
 	// copy back to.
 	RedactedContent string
+
+	// SanitizedContent is obs.Inline with its embedded macros stripped
+	// (cdr.Sanitize), present only when the matched policy asked for it
+	// (Action.SanitizeAttachment), the observation carried inline content,
+	// and cdr.Sanitize actually found and removed something. Nil otherwise
+	// -- including when Sanitize errors (a malformed zip fails closed rather
+	// than forwarding a partial rewrite) or finds nothing to strip, and
+	// including on any channel but browser_upload, the same restriction
+	// RedactedContent is already under and for the same reason.
+	SanitizedContent []byte
 }
 
 // Evaluate runs the full pipeline for one observation.
@@ -414,13 +425,28 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		redactedContent = redactContent(string(obs.Inline), found.Matches)
 	}
 
+	// stripped, not len(found.Matches) > 0, is the gate: cdr.Sanitize's own
+	// return says definitively whether it changed anything, which is a more
+	// precise signal here than "some detector matched somewhere in the file"
+	// -- a document can trip an unrelated detector without carrying a
+	// macro, and cdr.Sanitize is what actually knows whether there was a
+	// macro part to remove. A Sanitize error (a malformed or oversized zip)
+	// leaves sanitizedContent nil rather than forwarding a partial rewrite.
+	var sanitizedContent []byte
+	if verdict.SanitizeAttachment && len(obs.Inline) > 0 {
+		if out, stripped, err := cdr.Sanitize(obs.Inline); err == nil && stripped {
+			sanitizedContent = out
+		}
+	}
+
 	return Result{
-		Verdict:         verdict.Verdict,
-		Applied:         applied,
-		Inspected:       inspected,
-		Message:         verdict.Message,
-		NotifyUser:      verdict.NotifyUser,
-		RedactedContent: redactedContent,
+		Verdict:          verdict.Verdict,
+		Applied:          applied,
+		Inspected:        inspected,
+		Message:          verdict.Message,
+		NotifyUser:       verdict.NotifyUser,
+		RedactedContent:  redactedContent,
+		SanitizedContent: sanitizedContent,
 		Event: protocol.Event{
 			Schema:     protocol.Schema,
 			EventID:    newEventID(),

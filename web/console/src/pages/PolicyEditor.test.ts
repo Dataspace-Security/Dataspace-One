@@ -54,6 +54,7 @@ const formAuthored: PolicyDocument = {
     create_incident: true,
     capture_evidence: "",
     redact_content: false,
+    sanitize_attachment: false,
   },
 } as PolicyDocument;
 
@@ -74,6 +75,7 @@ describe("editorCanRepresent", () => {
             create_incident: false,
             capture_evidence: "",
             redact_content: false,
+            sanitize_attachment: false,
           },
         } as PolicyDocument),
       ),
@@ -100,19 +102,22 @@ describe("editorCanRepresent", () => {
             create_incident: true,
             capture_evidence: "",
             redact_content: false,
+            sanitize_attachment: false,
           },
         } as PolicyDocument),
       ),
     ).toBe(true);
   });
 
-  // The form has no control for either field, so a policy that actually set
-  // one away from its default must still be refused -- silently dropping a
-  // real redaction or evidence-capture setting on save would be exactly the
-  // kind of quiet rewrite this check exists to prevent.
-  it("refuses a stored redact_content or capture_evidence setting the form cannot show", () => {
+  // The form has no control for any of these fields, so a policy that
+  // actually set one away from its default must still be refused --
+  // silently dropping a real redaction, sanitization, or evidence-capture
+  // setting on save would be exactly the kind of quiet rewrite this check
+  // exists to prevent.
+  it("refuses a stored redact_content, sanitize_attachment, or capture_evidence setting the form cannot show", () => {
     for (const override of [
       { redact_content: true },
+      { sanitize_attachment: true },
       { capture_evidence: "full" },
     ]) {
       expect(
@@ -126,6 +131,7 @@ describe("editorCanRepresent", () => {
               create_incident: false,
               capture_evidence: "",
               redact_content: false,
+              sanitize_attachment: false,
               ...override,
             },
           } as PolicyDocument),
@@ -202,6 +208,7 @@ describe("editorCanRepresent", () => {
             create_incident: true,
             capture_evidence: "",
             redact_content: false,
+            sanitize_attachment: false,
           },
         } as PolicyDocument),
       ),
@@ -258,6 +265,7 @@ describe("operation selector", () => {
       create_incident: false,
       capture_evidence: "",
       redact_content: false,
+      sanitize_attachment: false,
     },
   } as PolicyDocument;
 
@@ -285,6 +293,7 @@ describe("operation selector", () => {
         create_incident: false,
         capture_evidence: "",
         redact_content: false,
+        sanitize_attachment: false,
       },
     } as PolicyDocument;
     expect(editorCanRepresent(detail(operationOnly))).toBe(true);

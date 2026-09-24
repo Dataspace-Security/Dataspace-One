@@ -48,6 +48,12 @@ type Result struct {
 	// still reaches here as Block, because redaction is a property of the
 	// content that goes out, not a different verdict.
 	RedactedContent string
+	// SanitizedContent is set when the matched policy asked to strip embedded
+	// macros rather than only apply Verdict wholesale, and cdr.Sanitize found
+	// something to remove. Its presence, like RedactedContent's, is what
+	// tells Handle to answer with the disarmed file instead of an
+	// allow/deny.
+	SanitizedContent []byte
 }
 
 // Decider evaluates an observation and records the event it produced -- with
@@ -308,6 +314,18 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		resp.RedactedContent = base64.StdEncoding.EncodeToString([]byte(result.RedactedContent))
 		resp.Message = messageOr(result.Message,
 			"Sensitive data in this was masked before it was allowed through.")
+		return resp
+	}
+
+	// Same priority tier as redaction and the same reasoning: a policy that
+	// asked to disarm an attachment wants the disarmed file sent, not a
+	// second question about content that is no longer what will actually
+	// leave.
+	if !result.Suppressed && len(result.SanitizedContent) > 0 {
+		resp.Reason = ReasonSanitized
+		resp.SanitizedContent = base64.StdEncoding.EncodeToString(result.SanitizedContent)
+		resp.Message = messageOr(result.Message,
+			"This file contained macros and was sanitized before it was allowed through.")
 		return resp
 	}
 
