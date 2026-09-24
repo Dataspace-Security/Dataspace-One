@@ -53,10 +53,33 @@ export function Devices({
    * proceed without one: the reason is stored on the row and in the audit log,
    * and the case this exists for — a theft — is the one where somebody later
    * needs to know what was believed at the time.
+   *
+   * The confirmation also names how many live certificates the machine
+   * currently holds, fetched fresh rather than trusting the row this list
+   * loaded up to 30 seconds ago (see the list's own refreshMs) — see
+   * handleGetDevice's own comment: "0 certificates" means the agent never
+   * finished enrolling, a different conversation than cutting off a working
+   * machine. A live-count read that itself fails does not block the
+   * retirement it was only meant to inform.
    */
   const retire = async (deviceID: string, hostname: string) => {
+    setBusy(deviceID);
+    setError(undefined);
+    setNote(undefined);
+    let liveNote = "";
+    try {
+      const { live_certificates } = await api.getDevice(deviceID);
+      liveNote =
+        `It currently holds ${live_certificates} live certificate` +
+        `${live_certificates === 1 ? "" : "s"}.\n\n`;
+    } catch {
+      // Fall through with no count rather than blocking the confirmation.
+    }
+    setBusy(undefined);
+
     const reason = window.prompt(
       `Retire ${hostname}?\n\n` +
+        liveNote +
         "Its certificates are revoked immediately and its machine id cannot " +
         "enroll again until you reinstate it.\n\n" +
         "Why is it being retired?",

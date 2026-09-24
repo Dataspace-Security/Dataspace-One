@@ -59,6 +59,20 @@ passed `nil`). Live-verified against a real running server: retired a device thr
 real `RetireDevice` path with a real user id and confirmed the console's own read renders
 the resolved email, not a raw id.
 
+`GET /api/v1/devices/{id}` (`handleGetDevice`, `internal/server/api/lifecycle.go`) has
+returned a device alongside `live_certificates` -- its count of currently unrevoked
+`device_certificates` rows -- since the endpoint was built, and has been fully tested that
+whole time; nothing in the console ever called it. The retirement confirmation asked "why,"
+never "what's this cutting off," so an admin retiring a machine had no way to tell a
+fully-enrolled laptop from one whose agent never finished handshaking apart from checking a
+different page first. `Devices.tsx`'s `retire()` now fetches the device by id before
+raising `window.prompt`, and folds the count into the same confirmation text ("It currently
+holds N live certificate(s)."); a failed fetch is swallowed rather than blocking the
+retirement it was only meant to inform, since the read is advisory and the write is not.
+Live-verified against a real running server with Playwright driving the actual retire
+button: the confirmation dialog's text was captured and checked against the same
+`live_certificates` value the network response carried, for a real device with none issued.
+
 ### Email one-time-code sign-in
 A third way in, alongside SSO and the development token, for a user who already has an
 account but whose organisation has not set up SSO yet, or cannot reach it: a 6-digit code

@@ -764,6 +764,17 @@ export const api = {
       (r) => r.devices ?? [],
     ),
 
+  /**
+   * One device, plus how many live certificates it currently holds -- the
+   * fact worth asking for before retiring it. "0 certificates" means the
+   * agent never finished enrolling, which is a different conversation than
+   * cutting off a working machine.
+   */
+  getDevice: (deviceID: string) =>
+    request<{ device: Device; live_certificates: number }>(
+      `/api/v1/devices/${deviceID}`,
+    ),
+
   quarantinedDevices: () =>
     request<{ devices: Device[] | null }>("/api/v1/devices/quarantined").then(
       (r) => r.devices ?? [],
