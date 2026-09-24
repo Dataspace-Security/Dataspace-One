@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   api,
   type ComplianceControl,
@@ -11,6 +12,7 @@ import {
   type SessionInfo,
   type SubjectErasure,
   type SubjectExport,
+  type PrivilegedUsers as PrivilegedUsersSettings,
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
 import { relativeTime } from "../lib/format";
@@ -48,6 +50,9 @@ export function Compliance({
   });
   const retention = useAsync(() => api.retention(), [], { onUnauthenticated });
   const workingHours = useAsync(() => api.workingHours(), [], {
+    onUnauthenticated,
+  });
+  const privilegedUsers = useAsync(() => api.privilegedUsers(), [], {
     onUnauthenticated,
   });
   const [recording, setRecording] = useState(false);
@@ -138,6 +143,12 @@ export function Compliance({
         data={workingHours.data}
         canEdit={session.role === "admin"}
         onSaved={workingHours.reload}
+      />
+
+      <PrivilegedUsersCard
+        data={privilegedUsers.data}
+        canEdit={session.role === "admin"}
+        onSaved={privilegedUsers.reload}
       />
 
       {session.role === "admin" ? <DataSubjectRequests /> : null}
@@ -835,6 +846,167 @@ function WorkingHoursCard({
           {minutesToClock(data.start_minute)}–{minutesToClock(data.end_minute)},{" "}
           {WEEKDAYS.filter((_, bit) => data.days & (1 << bit)).join("/")},{" "}
           {data.timezone}. Changing this requires an admin role.
+        </p>
+      )}
+
+      {note ? <Notice>{note}</Notice> : null}
+    </div>
+  );
+}
+
+/**
+ * What the risk scorer's privileged-actor factor is evaluated against
+ * (`internal/server/risk/score.go`'s `Input.PrivilegedUser`, matched in
+ * `internal/server/ingest/privileged.go`). A factor declared since the
+ * scorer was written and never reachable before this shipped, because
+ * nothing told the server which actor held elevated rights for a given
+ * tenant.
+ */
+function PrivilegedUsersCard({
+  data,
+  canEdit,
+  onSaved,
+}: {
+  data: PrivilegedUsersSettings | undefined;
+  canEdit: boolean;
+  onSaved: () => void;
+}) {
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [entry, setEntry] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+
+  // Reset the form whenever the server's answer changes, the same reason
+  // WorkingHoursCard's form does: show what is actually stored, not what
+  // was typed.
+  useEffect(() => {
+    if (!data) return;
+    setDraft(data.identifiers);
+  }, [data]);
+
+  if (!data || !draft) return null;
+
+  const changed =
+    draft.length !== data.identifiers.length ||
+    draft.some((id, i) => id !== data.identifiers[i]);
+
+  const addEntry = () => {
+    const id = entry.trim();
+    if (
+      !id ||
+      draft.some((existing) => existing.toLowerCase() === id.toLowerCase())
+    ) {
+      setEntry("");
+      return;
+    }
+    setDraft([...draft, id]);
+    setEntry("");
+  };
+
+  const removeEntry = (id: string) => {
+    setDraft(draft.filter((existing) => existing !== id));
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setNote(undefined);
+    try {
+      await api.setPrivilegedUsers(draft);
+      setNote("Saved. Every event scored from now on checks this list.");
+      onSaved();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">Privileged users</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        Risk scoring adds points when the actor on an event matches one of these
+        identifiers — an executive, an administrator, anyone whose ordinary
+        access already carries more risk if misused. Enter the exact form an
+        endpoint reports (check an event's actor on the{" "}
+        <Link to="/events">Events</Link> page) — an email address, an OS
+        username, and a domain-qualified name count as different identifiers,
+        not variations of one.
+      </p>
+
+      {canEdit ? (
+        <>
+          <div className="inline-form">
+            <div className="field" style={{ margin: 0, flex: 1 }}>
+              <label htmlFor="pu-entry">Add an identifier</label>
+              <input
+                id="pu-entry"
+                className="input"
+                placeholder="jane.doe@bank.example"
+                value={entry}
+                onChange={(e) => setEntry(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addEntry();
+                  }
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              className="button button-small"
+              onClick={addEntry}
+              disabled={!entry.trim()}
+              style={{ alignSelf: "flex-end" }}
+            >
+              Add
+            </button>
+          </div>
+
+          {draft.length > 0 ? (
+            <ul
+              className="chips"
+              style={{ listStyle: "none", margin: "10px 0 0", padding: 0 }}
+            >
+              {draft.map((id) => (
+                <li key={id} className="chip" style={{ cursor: "default" }}>
+                  {id}
+                  <button
+                    type="button"
+                    className="chip-remove"
+                    aria-label={`Remove ${id}`}
+                    onClick={() => removeEntry(id)}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="tile-note" style={{ marginTop: 10 }}>
+              No privileged users configured. Every event scores as an ordinary
+              actor.
+            </p>
+          )}
+
+          <p style={{ marginBottom: 0 }}>
+            <button
+              className="button button-small"
+              onClick={save}
+              disabled={saving || !changed}
+              style={{ marginTop: 12 }}
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </p>
+        </>
+      ) : (
+        <p className="tile-note">
+          {data.identifiers.length === 0
+            ? "No privileged users configured."
+            : `${data.identifiers.length} identifier${data.identifiers.length === 1 ? "" : "s"} configured.`}{" "}
+          Changing this requires an admin role.
         </p>
       )}
 

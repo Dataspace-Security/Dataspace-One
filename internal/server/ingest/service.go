@@ -260,6 +260,15 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		hours = workingHoursFrom(stored)
 	}
 
+	// Same reasoning: read once per batch, and a tenant whose row cannot be
+	// read scores as if nobody were privileged rather than failing the
+	// batch -- an event scored without this factor is worth far more than
+	// no event.
+	privileged := PrivilegedUsers{}
+	if identifiers, err := s.db.PrivilegedUsers(ctx, device.TenantID); err == nil {
+		privileged = NewPrivilegedUsers(identifiers)
+	}
+
 	for _, raw := range batch.Events {
 		id := strings.TrimSpace(raw.EventID)
 		if id == "" || len(id) > MaxEventIDLen {
@@ -282,7 +291,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			continue
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -441,7 +450,7 @@ func dedupeKey(ev store.IncomingEvent) string {
 
 // scorerFor returns the risk function for an event. It runs inside the ingest
 // transaction with the incident's running count, so volume is reflected.
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours) store.ScoreFunc {
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged PrivilegedUsers) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
 			Label:       ev.Label,
@@ -449,12 +458,14 @@ func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours) s
 			Destination: ev.DestinationKind,
 			Verdict:     ev.Verdict,
 			EventCount:  eventCount,
-			// Two inputs that the scorer has declared since it was written and
-			// that nothing ever set, so two of its factors could not fire at
-			// all. Weights that cannot contribute are worse than absent ones:
-			// reading the model suggests they are being considered.
-			ExactRecords: datasetRecords(raw.Datasets),
-			OffHours:     hours.IsOutside(ev.OccurredAt),
+			// Three inputs that the scorer has declared since it was written
+			// and that nothing ever set, so three of its factors could not
+			// fire at all. Weights that cannot contribute are worse than
+			// absent ones: reading the model suggests they are being
+			// considered.
+			ExactRecords:   datasetRecords(raw.Datasets),
+			OffHours:       hours.IsOutside(ev.OccurredAt),
+			PrivilegedUser: privileged.Matches(ev.ActorUser),
 		})
 
 		// Marshalling cannot fail for this shape, and a scoring error must not

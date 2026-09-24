@@ -17,8 +17,35 @@ surface, not the detection surface.
 ### Event dedupe, incident correlation, explainable additive risk scoring
 `internal/server/ingest`, `internal/server/risk`. Additive and explainable by design
 rather than a black-box model — every point in a risk score traces to a named factor
-(label rank, destination kind, working hours, verdict severity), which matters for analyst
-trust and for an auditor asking "why was this scored high."
+(label rank, destination kind, working hours, privileged actor, verdict severity), which
+matters for analyst trust and for an auditor asking "why was this scored high."
+
+`risk.Input.PrivilegedUser` was one of those factors in name only until now: declared,
+weighted (+10, "actor holds elevated rights"), and documented since the scorer was written,
+with no code path anywhere that ever set it -- the identical shape `OffHours` was in before
+`internal/server/ingest/hours.go` shipped, for the identical reason: the server had no
+notion of which actor held elevated rights for any given tenant. `users.Role` does not
+answer this -- it governs console login access, keyed by email, and
+`store.IncomingEvent.ActorUser` is an OS-reported username the agent sends (see
+`internal/server/api/myactivity.go`'s own doc comment: "an OS username the agent reports,
+not a login"), an inconsistent, agent-dependent string with no established join to a login
+row. A tenant now names the actors it wants scored as privileged directly
+(`tenants.privileged_users`, migration `0041`, mirroring `allowed_domains`'
+list-of-identifiers shape), a `GET`/`PUT /api/v1/privileged-users` setting readable by
+every role and admin-only to change, the same pattern working hours and the risk ticket
+threshold already established. `internal/server/ingest/privileged.go`'s matcher is a
+case-insensitive *exact* match against the whole `ActorUser` string, deliberately not a
+fuzzy or domain-aware one: an email, a bare OS username, and a Windows domain-qualified name
+(`BANK\priya`) are three distinct identifiers to it, not variations of one, because guessing
+equivalence between them risks matching the wrong person at a multi-domain tenant who
+happens to share a local part. An admin lists every form an actor's own endpoints actually
+report (visible on the Events page) rather than this product guessing which forms are the
+same person. Mutation-tested at the matcher (an actor string that does not exactly match a
+configured identifier is proven, not assumed, to score as ordinary) and end-to-end against a
+real ingest (`TestPrivilegedUserReachesTheStoredScore`: an otherwise-identical event by a
+configured actor scores higher than one by an unconfigured actor, with a `privileged_user`
+factor in the stored explanation) the same way `TestOffHoursReachesTheStoredScore` already
+proved the identical class of defect for working hours.
 
 ### Filtered, paginated event search
 `internal/server/api`, the Events page. Keyset pagination on `occurred_at`, not

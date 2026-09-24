@@ -1195,6 +1195,22 @@ export const api = {
     }),
 
   /**
+   * What the risk scorer's privileged-actor factor is evaluated against.
+   * Readable by every role for the same reason working hours is: it
+   * explains why an event scored the way it did. An identifier must match
+   * the exact form an endpoint reports (visible on Events or My Activity)
+   * -- an email, an OS username, or a domain-qualified name are three
+   * distinct strings here, not variations of one.
+   */
+  privilegedUsers: () => request<PrivilegedUsers>("/api/v1/privileged-users"),
+
+  setPrivilegedUsers: (identifiers: string[]) =>
+    request<PrivilegedUsers>("/api/v1/privileged-users", {
+      method: "PUT",
+      body: JSON.stringify({ identifiers }),
+    }),
+
+  /**
    * The risk-score-crossing-a-threshold trigger's own setting -- the SOAR
    * playbooks gap's second trigger, next to SLA breach, for the one action
    * this product already takes (file a ticket). Readable by every role for
@@ -1457,6 +1473,10 @@ export interface WorkingHours {
   /** A 7-bit mask, bit 0 Monday through bit 6 Sunday. */
   days: number;
   timezone: string;
+}
+
+export interface PrivilegedUsers {
+  identifiers: string[];
 }
 
 export interface RiskTicketThreshold {

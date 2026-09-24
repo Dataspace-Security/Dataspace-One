@@ -1,0 +1,16 @@
+-- Fuel for risk.Input.PrivilegedUser (internal/server/risk/score.go), a
+-- scoring factor declared since the scorer was written and never reachable:
+-- nothing in the ingest path knew which actor held elevated rights for any
+-- given tenant, so the +10 "actor holds elevated rights" factor could not
+-- fire on a single event this product has ever scored.
+--
+-- A tenant-configured list rather than a join against `users`: the `users`
+-- table is console-login identity, keyed by email, and store.IncomingEvent's
+-- ActorUser is an OS-reported username the agent sends (see
+-- internal/server/api/myactivity.go's own doc comment: "an OS username the
+-- agent reports, not a login") -- an inconsistent, agent-dependent string
+-- with no established link to a login row. A tenant names the identifiers it
+-- wants scored as privileged in whatever form its own endpoints actually
+-- report them, the same reasoning 0007_oidc.sql's allowed_domains already
+-- established for a list-shaped per-tenant setting.
+alter table tenants add column privileged_users text[] not null default '{}';

@@ -750,6 +750,79 @@ func TestAnInvertedWorkingDayIsRefused(t *testing.T) {
 	}
 }
 
+// TestPrivilegedUserReachesTheStoredScore.
+//
+// privileged_test.go proves PrivilegedUsers.Matches is right; this proves
+// anything calls it. The two are not the same test, and the difference is
+// the whole defect being fixed here: risk.Input.PrivilegedUser was correct,
+// documented, and weighted for as long as the scorer had existed, and no
+// code path ever set it.
+func TestPrivilegedUserReachesTheStoredScore(t *testing.T) {
+	h := newHarness(t)
+
+	if err := h.env.DB.SetPrivilegedUsers(context.Background(), h.tenant.ID,
+		[]string{"samiran@bank.example"}); err != nil {
+		t.Fatalf("set privileged users: %v", err)
+	}
+
+	privilegedID, ordinaryID := newEventID(), newEventID()
+
+	privilegedEv := h.event(privilegedID)
+	privilegedEv.Actor.User = "samiran@bank.example"
+	privilegedEv.Object.Path = `C:\Users\samiran\Documents\Privileged.xlsx`
+	h.ingest(t, privilegedEv)
+
+	ordinaryEv := h.event(ordinaryID)
+	ordinaryEv.Actor.User = "junior@bank.example"
+	ordinaryEv.Object.Path = `C:\Users\samiran\Documents\Ordinary.xlsx`
+	h.ingest(t, ordinaryEv)
+
+	privilegedScore := h.storedEvent(t, privilegedID).RiskScore
+	ordinaryScore := h.storedEvent(t, ordinaryID).RiskScore
+	if privilegedScore <= ordinaryScore {
+		t.Fatalf("an otherwise-identical event by a configured privileged actor scored %d, "+
+			"no more than the %d an ordinary actor's copy scored; the privileged-user signal "+
+			"is not reaching the score", privilegedScore, ordinaryScore)
+	}
+
+	var factors []map[string]any
+	if err := json.Unmarshal(h.storedEvent(t, privilegedID).RiskFactors, &factors); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range factors {
+		if f["name"] == "privileged_user" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the privileged actor's event scored higher but no privileged_user factor explains it: %v", factors)
+	}
+}
+
+// A tenant with no privileged users configured must score every actor as
+// ordinary -- the same failure mode WorkingHours chooses for its own zero
+// value, so a configuration that failed to load never silently inflates
+// every event's score.
+func TestNoPrivilegedUsersConfiguredScoresEveryoneOrdinary(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+
+	ev := h.event(id)
+	ev.Actor.User = "samiran@bank.example"
+	h.ingest(t, ev)
+
+	var factors []map[string]any
+	if err := json.Unmarshal(h.storedEvent(t, id).RiskFactors, &factors); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range factors {
+		if f["name"] == "privileged_user" {
+			t.Errorf("privileged_user factor fired with no tenant configuration: %v", factors)
+		}
+	}
+}
+
 // --- Business justifications ------------------------------------------------
 
 // TestAJustificationIsStored. protocol.VerdictSummary has carried this field

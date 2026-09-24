@@ -881,6 +881,20 @@ tbody tr[data-retired="true"] {
   color: var(--accent-ink);
   font-weight: 550;
 }
+/* A chip that names something removable rather than toggling a filter --
+   the "x" is its own small hit target, not the whole pill. */
+.chip-remove {
+  font: inherit;
+  line-height: 1;
+  padding: 0 0 0 2px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.chip-remove:hover {
+  color: var(--text-primary);
+}
 
 .checkbox {
   display: flex;

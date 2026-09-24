@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -238,6 +239,67 @@ func (db *DB) SetRiskTicketThreshold(ctx context.Context, tenantID uuid.UUID, th
 		_, err := tx.Exec(ctx, `
 			update tenants set risk_ticket_threshold = $2 where id = $1`,
 			tenantID, threshold)
+		return err
+	})
+}
+
+// PrivilegedUsers reads the tenant's configured list of privileged actor
+// identifiers -- the fuel for risk.Input.PrivilegedUser, a factor declared
+// since the scorer was written and never reachable because nothing told the
+// server which actor held elevated rights for a given tenant.
+//
+// System-scoped, the same reasoning WorkingHours already gives: ingest
+// authenticates a device, not a console user, and the tenant row is not
+// visible under the agent's principal.
+func (db *DB) PrivilegedUsers(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	var identifiers []string
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select privileged_users from tenants where id = $1`, tenantID).
+			Scan(&identifiers)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: privileged users: %w", err)
+	}
+	return identifiers, nil
+}
+
+// SetPrivilegedUsers replaces the tenant's list wholesale -- a console
+// settings form always submits the full list it is showing, not a delta.
+//
+// Validated here the same way SetWorkingHours validates its own shape
+// before writing: an empty identifier or one long enough to be a mistake
+// (a pasted paragraph, not a username) is rejected rather than stored, so
+// a caller who got the input wrong sees why immediately instead of a
+// scorer that silently never matches it. Duplicates are merged
+// case-insensitively rather than rejected, since submitting the same name
+// twice is a harmless mistake, not a malformed request.
+func (db *DB) SetPrivilegedUsers(ctx context.Context, tenantID uuid.UUID, identifiers []string) error {
+	if len(identifiers) > 500 {
+		return fmt.Errorf("store: at most 500 privileged user identifiers")
+	}
+	cleaned := make([]string, 0, len(identifiers))
+	seen := make(map[string]bool, len(identifiers))
+	for _, id := range identifiers {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return fmt.Errorf("store: privileged user identifier cannot be empty")
+		}
+		if len(id) > 320 {
+			return fmt.Errorf("store: privileged user identifier exceeds 320 characters")
+		}
+		key := strings.ToLower(id)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		cleaned = append(cleaned, id)
+	}
+
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update tenants set privileged_users = $2 where id = $1`,
+			tenantID, cleaned)
 		return err
 	})
 }
