@@ -164,3 +164,123 @@ func TestDSARExportDoesNotCrossTenants(t *testing.T) {
 			len(body.Events), len(body.Incidents))
 	}
 }
+
+// --- Erasure: the harder half, see internal/server/store/dsar.go ---------
+
+func TestDSAREraseRequiresAdmin(t *testing.T) {
+	f := newFixture(t)
+	identifier := "erase-" + uuid.NewString() + "@alpha.example"
+	seedSubjectEvent(t, f, f.tenantA, identifier)
+
+	for _, tok := range []string{"token-a-analyst", "token-a-auditor"} {
+		rec := f.postJSON(t, "/api/v1/dsar/erase", tok, map[string]any{"identifier": identifier})
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s: status = %d, want 403 -- erasure is even more consequential "+
+				"than the export it requires the same admin role for", tok, rec.Code)
+		}
+	}
+
+	rec := f.postJSON(t, "/api/v1/dsar/erase", "token-a", map[string]any{"identifier": identifier})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin: status = %d, want 200 (body %s)", rec.Code, rec.Body)
+	}
+}
+
+func TestDSAREraseRequiresAnIdentifier(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/dsar/erase", "token-a", map[string]any{"identifier": ""})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400 for an empty identifier", rec.Code)
+	}
+}
+
+// TestDSAREraseActuallyRemovesTheIdentifyingLink proves the endpoint does
+// what it claims by reading the effect back through the export path, not
+// just trusting the counts the erase response itself reports.
+func TestDSAREraseActuallyRemovesTheIdentifyingLink(t *testing.T) {
+	f := newFixture(t)
+	identifier := "erase-" + uuid.NewString() + "@alpha.example"
+	seedSubjectEvent(t, f, f.tenantA, identifier)
+
+	eraseRec := f.postJSON(t, "/api/v1/dsar/erase", "token-a", map[string]any{"identifier": identifier})
+	if eraseRec.Code != http.StatusOK {
+		t.Fatalf("erase: status = %d, body %s", eraseRec.Code, eraseRec.Body)
+	}
+	var eraseBody struct {
+		Erased struct {
+			Events    int `json:"events"`
+			Incidents int `json:"incidents"`
+		} `json:"erased"`
+	}
+	if err := json.Unmarshal(eraseRec.Body.Bytes(), &eraseBody); err != nil {
+		t.Fatalf("decode erase response: %v", err)
+	}
+	if eraseBody.Erased.Events != 1 || eraseBody.Erased.Incidents != 1 {
+		t.Errorf("erased = %+v, want 1 event and 1 incident", eraseBody.Erased)
+	}
+
+	exportRec := f.postJSON(t, "/api/v1/dsar/export", "token-a", map[string]any{"identifier": identifier})
+	if exportRec.Code != http.StatusOK {
+		t.Fatalf("export after erase: status = %d, body %s", exportRec.Code, exportRec.Body)
+	}
+	var exportBody struct {
+		Events    []json.RawMessage `json:"events"`
+		Incidents []json.RawMessage `json:"incidents"`
+	}
+	if err := json.Unmarshal(exportRec.Body.Bytes(), &exportBody); err != nil {
+		t.Fatalf("decode export response: %v", err)
+	}
+	if len(exportBody.Events) != 0 || len(exportBody.Incidents) != 0 {
+		t.Errorf("export after erase still found %d events, %d incidents -- the identifying "+
+			"link was not actually removed", len(exportBody.Events), len(exportBody.Incidents))
+	}
+}
+
+func TestDSAREraseIsAudited(t *testing.T) {
+	f := newFixture(t)
+	identifier := "erase-" + uuid.NewString() + "@alpha.example"
+	seedSubjectEvent(t, f, f.tenantA, identifier)
+
+	rec := f.postJSON(t, "/api/v1/dsar/erase", "token-a", map[string]any{"identifier": identifier})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	conn := f.env.AdminConn(t)
+	var count int
+	if err := conn.QueryRow(context.Background(), `
+		select count(*) from audit_log
+		where tenant_id = $1 and action = 'dsar.erase' and target_id = $2 and actor_email = $3`,
+		f.tenantA.ID, identifier, "admin@alpha.example").Scan(&count); err != nil {
+		t.Fatalf("read audit log: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("dsar.erase appears %d times in the audit log, want 1", count)
+	}
+}
+
+// TestDSAREraseDoesNotCrossTenants: tenant B erasing "the same" identifier
+// must not touch tenant A's rows -- the same RLS boundary the export proves.
+func TestDSAREraseDoesNotCrossTenants(t *testing.T) {
+	f := newFixture(t)
+	identifier := "erase-" + uuid.NewString() + "@alpha.example"
+	seedSubjectEvent(t, f, f.tenantA, identifier)
+
+	rec := f.postJSON(t, "/api/v1/dsar/erase", "token-b", map[string]any{"identifier": identifier})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	exportRec := f.postJSON(t, "/api/v1/dsar/export", "token-a", map[string]any{"identifier": identifier})
+	var exportBody struct {
+		Events []json.RawMessage `json:"events"`
+	}
+	if err := json.Unmarshal(exportRec.Body.Bytes(), &exportBody); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(exportBody.Events) != 1 {
+		t.Errorf("tenant A's event survived tenant B's own erase call: got %d, want 1 untouched",
+			len(exportBody.Events))
+	}
+}

@@ -1104,6 +1104,18 @@ export const api = {
       body: JSON.stringify({ identifier }),
     }),
 
+  /**
+   * The harder half of DSAR: irreversibly redacts identifier out of every
+   * free-text column that names them. Admin-only and audited, the same as
+   * dsarExport -- see handleDSARErase's own comment for why this needs the
+   * same role, not a lighter one.
+   */
+  dsarErase: (identifier: string) =>
+    request<SubjectErasure>("/api/v1/dsar/erase", {
+      method: "POST",
+      body: JSON.stringify({ identifier }),
+    }),
+
   verifyAudit: () =>
     request<{ verified: boolean; rows_checked: number; detail?: string }>(
       "/api/v1/audit/verify",
@@ -1512,9 +1524,22 @@ export interface AuditQuery {
 }
 
 /**
+ * What EraseSubjectData touched: how many rows in each free-text column
+ * named the erased identifier before the call, now redacted.
+ */
+export interface SubjectErasure {
+  identifier: string;
+  erased: {
+    events: number;
+    incidents: number;
+    incident_notes: number;
+    approval_requests: number;
+  };
+}
+
+/**
  * A data-subject access request's result: everything this tenant's database
- * holds about one person, keyed on their email. Find-and-export only --
- * there is no erasure endpoint. See internal/server/store/dsar.go for why.
+ * holds about one person, keyed on their email.
  */
 export interface SubjectExport {
   identifier: string;

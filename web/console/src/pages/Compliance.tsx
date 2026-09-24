@@ -9,6 +9,7 @@ import {
   type ControlStatus,
   type RetentionResponse,
   type SessionInfo,
+  type SubjectErasure,
   type SubjectExport,
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
@@ -422,13 +423,11 @@ const clockToMinutes = (clock: string) => {
 };
 
 /**
- * A data-subject access request: find, and download, everything this
- * tenant's database holds about one person, by email. Read only -- there is
- * no erasure button, because there is no erasure endpoint yet
- * (internal/server/store/dsar.go explains why that is the harder half).
- * Admin-only on the server (handleDSARExport), so this card only renders
- * for an admin in the first place rather than showing a form that would
- * just 403.
+ * A data-subject access request: find and download everything this
+ * tenant's database holds about one person, by email, and -- the harder
+ * half -- erase it. Admin-only on the server for both actions, so this
+ * card only renders for an admin in the first place rather than showing a
+ * form that would just 403.
  */
 function DataSubjectRequests() {
   const [identifier, setIdentifier] = useState("");
@@ -436,12 +435,27 @@ function DataSubjectRequests() {
   const [error, setError] = useState<string | undefined>();
   const [result, setResult] = useState<SubjectExport | undefined>();
 
+  // Erasure is irreversible, so it gets its own stage rather than firing on
+  // one click: "eraseConfirming" reveals a warning naming exactly what will
+  // be redacted and requires retyping the identifier before "Erase" itself
+  // is even clickable -- the same weight GitHub's own "type the repo name"
+  // pattern gives a delete, which nothing else in this console currently
+  // asks for because nothing else here is this hard to take back.
+  const [eraseConfirming, setEraseConfirming] = useState(false);
+  const [eraseConfirmText, setEraseConfirmText] = useState("");
+  const [erasing, setErasing] = useState(false);
+  const [eraseError, setEraseError] = useState<string | undefined>();
+  const [erasure, setErasure] = useState<SubjectErasure | undefined>();
+
   const search = async () => {
     const trimmed = identifier.trim();
     if (!trimmed) return;
     setLoading(true);
     setError(undefined);
     setResult(undefined);
+    setErasure(undefined);
+    setEraseConfirming(false);
+    setEraseConfirmText("");
     try {
       setResult(await api.dsarExport(trimmed));
     } catch (err) {
@@ -464,6 +478,26 @@ function DataSubjectRequests() {
     URL.revokeObjectURL(url);
   };
 
+  const confirmErase = async () => {
+    if (!result || eraseConfirmText.trim() !== result.identifier) return;
+    setErasing(true);
+    setEraseError(undefined);
+    try {
+      const erased = await api.dsarErase(result.identifier);
+      setErasure(erased);
+      setEraseConfirming(false);
+      setEraseConfirmText("");
+      // The identifying link is now gone -- re-running the search shows
+      // that directly, the same "prove it, don't just claim it" reasoning
+      // the operation-selector's own live verification used.
+      setResult(await api.dsarExport(result.identifier));
+    } catch (err) {
+      setEraseError(err instanceof Error ? err.message : "Could not erase");
+    } finally {
+      setErasing(false);
+    }
+  };
+
   const counts: [string, number][] = result
     ? [
         ["Events", result.events.length],
@@ -473,14 +507,20 @@ function DataSubjectRequests() {
         ["Audit entries", result.audit_entries.length],
       ]
     : [];
+  const nothingLeftToErase = result
+    ? result.events.length === 0 &&
+      result.incidents.length === 0 &&
+      result.incident_notes.length === 0 &&
+      result.approval_requests.length === 0
+    : false;
 
   return (
     <div className="card" style={{ marginBottom: 20 }}>
       <h2 className="card-title">Data subject requests</h2>
       <p className="tile-note" style={{ marginTop: -6 }}>
         Find everything this tenant's database holds about one person, by email
-        — for an access or portability request. Every search is itself recorded
-        in the audit log.
+        — for an access, portability, or erasure request. Every search and every
+        erasure is itself recorded in the audit log.
       </p>
 
       <p
@@ -511,6 +551,16 @@ function DataSubjectRequests() {
 
       {error ? <Notice>{error}</Notice> : null}
 
+      {erasure ? (
+        <Notice tone="success">
+          Erased {erasure.identifier}: {erasure.erased.events} event(s),{" "}
+          {erasure.erased.incidents} incident(s),{" "}
+          {erasure.erased.incident_notes} note(s),{" "}
+          {erasure.erased.approval_requests} approval request(s). The audit
+          trail is unaffected — see the coverage note below for why.
+        </Notice>
+      ) : null}
+
       {result ? (
         <>
           <p className="tile-note">{result.coverage_note}</p>
@@ -540,11 +590,81 @@ function DataSubjectRequests() {
             </tbody>
           </table>
 
-          <p>
+          <p style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className="button button-small" onClick={download}>
               Download JSON
             </button>
+            {!eraseConfirming ? (
+              <button
+                className="button button-small button-danger"
+                onClick={() => setEraseConfirming(true)}
+                disabled={nothingLeftToErase}
+                title={
+                  nothingLeftToErase
+                    ? "Nothing found to erase"
+                    : "Redact this person's identifier out of events, incidents, incident notes, and approval requests"
+                }
+              >
+                Erase this person's data…
+              </button>
+            ) : null}
           </p>
+
+          {eraseConfirming ? (
+            <div
+              className="card"
+              style={{
+                marginTop: 4,
+                background: "var(--wash)",
+                borderColor: "var(--status-critical)",
+              }}
+            >
+              <Notice tone="error">
+                This redacts <strong>{result.identifier}</strong> out of{" "}
+                {result.events.length} event(s), {result.incidents.length}{" "}
+                incident(s), {result.incident_notes.length} incident note(s),
+                and {result.approval_requests.length} approval request(s) in
+                this tenant. It cannot be undone. The audit log itself is never
+                touched — see the coverage note above.
+              </Notice>
+              <div className="field" style={{ marginTop: 8 }}>
+                <label htmlFor="erase-confirm">
+                  Type <strong>{result.identifier}</strong> to confirm
+                </label>
+                <input
+                  id="erase-confirm"
+                  className="input"
+                  value={eraseConfirmText}
+                  onChange={(e) => setEraseConfirmText(e.target.value)}
+                  autoComplete="off"
+                  placeholder={result.identifier}
+                />
+              </div>
+              {eraseError ? <Notice>{eraseError}</Notice> : null}
+              <p style={{ display: "flex", gap: 8, marginBottom: 0 }}>
+                <button
+                  className="button button-small button-danger"
+                  onClick={confirmErase}
+                  disabled={
+                    erasing || eraseConfirmText.trim() !== result.identifier
+                  }
+                >
+                  {erasing ? "Erasing…" : "Erase, permanently"}
+                </button>
+                <button
+                  className="button button-small"
+                  onClick={() => {
+                    setEraseConfirming(false);
+                    setEraseConfirmText("");
+                    setEraseError(undefined);
+                  }}
+                  disabled={erasing}
+                >
+                  Cancel
+                </button>
+              </p>
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>

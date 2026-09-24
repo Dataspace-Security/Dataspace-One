@@ -198,6 +198,39 @@ func TestFindSubjectDataOnAnUnknownIdentifierReturnsNothing(t *testing.T) {
 	}
 }
 
+// TestFindSubjectDataOnAnUnknownIdentifierReturnsEmptyArraysNotNil is the
+// distinction TestFindSubjectDataOnAnUnknownIdentifierReturnsNothing's own
+// len()==0 checks cannot make: a nil Go slice and an empty one both have
+// length zero, but encoding/json marshals them differently (`null` vs
+// `[]`), and a client typed for an array that calls .length on what the
+// wire actually sent for "nothing found" crashes on the former -- caught by
+// driving the console's own search-after-erase round trip against a real
+// server, not by a unit test that only checked len().
+func TestFindSubjectDataOnAnUnknownIdentifierReturnsEmptyArraysNotNil(t *testing.T) {
+	tenant := newTenant(t, "alpha")
+	identifier := "nobody-" + uuid.NewString() + "@alpha.example"
+
+	rec, err := testDB.FindSubjectData(context.Background(), tenant.ID, identifier)
+	if err != nil {
+		t.Fatalf("find subject data: %v", err)
+	}
+	if rec.Events == nil {
+		t.Error("Events is nil, want an empty (non-nil) slice")
+	}
+	if rec.Incidents == nil {
+		t.Error("Incidents is nil, want an empty (non-nil) slice")
+	}
+	if rec.IncidentNotes == nil {
+		t.Error("IncidentNotes is nil, want an empty (non-nil) slice")
+	}
+	if rec.ApprovalRequests == nil {
+		t.Error("ApprovalRequests is nil, want an empty (non-nil) slice")
+	}
+	if rec.AuditEntries == nil {
+		t.Error("AuditEntries is nil, want an empty (non-nil) slice")
+	}
+}
+
 // TestFindSubjectDataIsTenantScoped: RLS is the actual isolation boundary
 // here, the same as everywhere else -- the same identifier in a second
 // tenant must not surface tenant A's rows.
@@ -240,6 +273,163 @@ func TestFindSubjectDataIsTenantScoped(t *testing.T) {
 // using incident_notes -- the cheapest category to seed past the limit,
 // since AddIncidentNote is a single insert against an incident that already
 // exists rather than a full ingest round trip.
+// --- Erasure: the harder half of DSAR -------------------------------------
+
+// seedFullSubject puts one row bearing identifier into every category
+// EraseSubjectData redacts, mirroring TestFindSubjectDataGathersEveryCategory's
+// own setup so erasure is tested against the same shape a real export would
+// see.
+func seedFullSubject(t *testing.T, tenant store.Tenant, deviceName, identifier string) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	device := enrollTestDevice(t, tenant, deviceName)
+
+	result, err := testDB.IngestEvent(ctx, tenant.ID, store.IncomingEvent{
+		EventID: uuid.NewString(), DeviceID: device.ID,
+		OccurredAt: time.Now(),
+		Channel:    "usb", Operation: "file_copy",
+		ActorUser: identifier,
+		Verdict:   "block", Enforced: true,
+		DedupeKey:      "erase-" + uuid.NewString(),
+		Severity:       "high",
+		CreateIncident: true,
+	}, func(int) (int, json.RawMessage) { return 80, nil })
+	if err != nil {
+		t.Fatalf("ingest event: %v", err)
+	}
+	if result.IncidentID == nil {
+		t.Fatal("ingest produced no incident")
+	}
+
+	analyst, err := testDB.CreateUser(ctx, store.User{
+		TenantID: tenant.ID, Email: "analyst-" + uuid.NewString() + "@alpha.example", Role: "analyst",
+	})
+	if err != nil {
+		t.Fatalf("create analyst: %v", err)
+	}
+	if _, err := testDB.AddIncidentNote(ctx, tenant.ID, *result.IncidentID, analyst.ID, identifier,
+		"followed up with the employee"); err != nil {
+		t.Fatalf("add incident note: %v", err)
+	}
+	if _, err := testDB.CreateApprovalRequest(ctx, tenant.ID, device.ID,
+		"erase-approval-"+uuid.NewString(), "browser_upload", identifier, "requesting an exception"); err != nil {
+		t.Fatalf("create approval request: %v", err)
+	}
+
+	return *result.IncidentID
+}
+
+func TestEraseSubjectDataRedactsEveryFreeTextColumn(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	identifier := "erase-" + uuid.NewString() + "@alpha.example"
+	seedFullSubject(t, tenant, "ERASE-1", identifier)
+
+	counts, err := testDB.EraseSubjectData(ctx, tenant.ID, identifier)
+	if err != nil {
+		t.Fatalf("erase: %v", err)
+	}
+	want := store.ErasedCounts{Events: 1, Incidents: 1, IncidentNotes: 1, ApprovalRequests: 1}
+	if counts != want {
+		t.Errorf("erased counts = %+v, want %+v", counts, want)
+	}
+
+	// The identifying link is gone: a fresh search by the same identifier
+	// now finds nothing in any of the four categories just erased.
+	rec, err := testDB.FindSubjectData(ctx, tenant.ID, identifier)
+	if err != nil {
+		t.Fatalf("find after erase: %v", err)
+	}
+	if len(rec.Events) != 0 {
+		t.Errorf("events after erase = %+v, want none", rec.Events)
+	}
+	if len(rec.Incidents) != 0 {
+		t.Errorf("incidents after erase = %+v, want none", rec.Incidents)
+	}
+	if len(rec.IncidentNotes) != 0 {
+		t.Errorf("incident notes after erase = %+v, want none", rec.IncidentNotes)
+	}
+	if len(rec.ApprovalRequests) != 0 {
+		t.Errorf("approval requests after erase = %+v, want none", rec.ApprovalRequests)
+	}
+}
+
+// The note's own investigation text is not an identifying column -- only
+// its author is erased, the same distinction the function's own doc comment
+// draws against events.object_path or incidents.channel.
+func TestEraseSubjectDataLeavesIncidentNoteBodyUntouched(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	identifier := "erase-" + uuid.NewString() + "@alpha.example"
+	incidentID := seedFullSubject(t, tenant, "ERASE-2", identifier)
+
+	if _, err := testDB.EraseSubjectData(ctx, tenant.ID, identifier); err != nil {
+		t.Fatalf("erase: %v", err)
+	}
+
+	notes, err := testDB.ListIncidentNotes(ctx, tenant.ID, incidentID)
+	if err != nil {
+		t.Fatalf("list incident notes: %v", err)
+	}
+	if len(notes) != 1 || notes[0].Body != "followed up with the employee" {
+		t.Errorf("note body after erase = %+v, want the original text preserved", notes)
+	}
+	if notes[0].AuthorEmail == identifier {
+		t.Error("author_email still names the erased identifier")
+	}
+}
+
+func TestEraseSubjectDataIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	identifier := "erase-" + uuid.NewString() + "@alpha.example"
+	seedFullSubject(t, tenant, "ERASE-3", identifier)
+
+	if _, err := testDB.EraseSubjectData(ctx, tenant.ID, identifier); err != nil {
+		t.Fatalf("first erase: %v", err)
+	}
+	counts, err := testDB.EraseSubjectData(ctx, tenant.ID, identifier)
+	if err != nil {
+		t.Fatalf("second erase: %v", err)
+	}
+	if counts != (store.ErasedCounts{}) {
+		t.Errorf("second erase touched %+v, want nothing left to match", counts)
+	}
+}
+
+func TestEraseSubjectDataIsTenantScoped(t *testing.T) {
+	ctx := context.Background()
+	alpha := newTenant(t, "alpha")
+	beta := newTenant(t, "beta")
+	// Same identifier in both tenants -- a coincidence, not a shared
+	// account, since users and every row referencing one are tenant-scoped.
+	identifier := "erase-" + uuid.NewString() + "@shared.example"
+	seedFullSubject(t, alpha, "ERASE-4A", identifier)
+	seedFullSubject(t, beta, "ERASE-4B", identifier)
+
+	if _, err := testDB.EraseSubjectData(ctx, alpha.ID, identifier); err != nil {
+		t.Fatalf("erase in alpha: %v", err)
+	}
+
+	// Tenant alpha's rows are gone.
+	recAlpha, err := testDB.FindSubjectData(ctx, alpha.ID, identifier)
+	if err != nil {
+		t.Fatalf("find in alpha: %v", err)
+	}
+	if len(recAlpha.Events) != 0 {
+		t.Errorf("alpha events after its own erase = %+v, want none", recAlpha.Events)
+	}
+
+	// Tenant beta's identical identifier is untouched.
+	recBeta, err := testDB.FindSubjectData(ctx, beta.ID, identifier)
+	if err != nil {
+		t.Fatalf("find in beta: %v", err)
+	}
+	if len(recBeta.Events) != 1 {
+		t.Errorf("beta events after alpha's erase = %+v, want the one row still there", recBeta.Events)
+	}
+}
+
 func TestFindSubjectDataTruncatesAtThePageCap(t *testing.T) {
 	ctx := context.Background()
 	tenant := newTenant(t, "alpha")

@@ -334,6 +334,7 @@ func (s *Server) routes() {
 	// about one person. POST because the identifier is PII that does not
 	// belong in a URL -- see the handler.
 	s.mux.Handle("POST /api/v1/dsar/export", s.authenticated(s.handleDSARExport))
+	s.mux.Handle("POST /api/v1/dsar/erase", s.authenticated(s.handleDSARErase))
 
 	// Retention. The read is open for the same reason the Compliance Center is:
 	// how long this product keeps a tenant's data is the auditor's question.

@@ -10,7 +10,7 @@ satisfied by more than a probe can actually support.
 | --- | --- |
 | Shipped | 8 |
 | Partial | 1 |
-| Not started | 3 |
+| Not started | 2 |
 
 ## Shipped
 
@@ -44,18 +44,47 @@ calls out as not evidence of much.
 so sweepers work in parallel rather than blocking behind each other, and every deletion is
 itself audited.
 
-### Data-subject access requests: find and export
+### Data-subject access requests: find, export, and erase
 `internal/server/store/dsar.go`, `internal/server/api/dsar.go`, the Compliance page's
 "Data subject requests" card. Answers "what does this database hold about this person" by
 email across events, incidents, investigation notes, approval requests, and the audit
-log — the access/portability half of what DSAR gap below used to describe as one
-capability. Admin-only and itself audited (`dsar.export`), on the reasoning that assembling
-a dossier on one named colleague is narrower and more sensitive than the audit-log read the
+log, and can now erase what it finds. Admin-only and itself audited (`dsar.export`,
+`dsar.erase`), on the reasoning that assembling a dossier on one named colleague, or
+irreversibly redacting one, is narrower and more sensitive than the audit-log read the
 auditor role already has. Deliberately does not surface discovery findings: at-rest files
 are keyed on device, and no table links a device to a human owner, so the response itself
 states that limitation (`coverage_note`) rather than silently omitting it. Every category is
 capped at 500 rows with a `truncated` flag, the same convention every other list endpoint in
 this codebase already uses.
+
+Erasure (`EraseSubjectData`) redacts the identifier out of the four free-text columns that
+copy it and outlive the account it came from: `events.actor_user`, `incidents.user_ref`,
+`incident_notes.author_email`, `approval_requests.actor_user` -- to a fixed `[erased]`
+placeholder, in one transaction, idempotently. `audit_log` is the one deliberate, permanent
+exception: it is append-only and hash-chained (`0002_rls.sql` revokes update/delete on it
+entirely), so redacting a row would break chain verification for every row after it -- the
+explicit carve-out DPDP and GDPR both allow erasure to make for records a controller is
+separately obligated to keep. An incident note's own investigation text is not touched
+either: only who wrote it is erased, not what they wrote, a call this function does not make
+unilaterally. `events` and `incident_notes` needed new column-level grants
+(`0038_dsar_erasure_grants.sql`) neither table had before -- `events.actor_user` was part of
+the same "an event is a report of something that happened, immutable except a named
+exception" set `0005_events.sql` already carves `incident_id`/`risk_score` out of, and
+`incident_notes` had no UPDATE grant of any kind.
+
+The console gives erasure its own weight rather than a bare delete button: a warning naming
+exactly what will be redacted, and a "type the identifier to confirm" gate before "Erase,
+permanently" is even clickable -- nothing else in this console currently asks for that,
+because nothing else here is this hard to take back. Live-verified against a real server:
+search, confirm gate correctly disabled until the identifier is retyped exactly, erase, and
+the same search re-run automatically afterward showing every count at zero -- proof the
+identifying link is actually gone, not just a claimed success message. That live run also
+caught a real, pre-existing bug in the export path predating this work: `FindSubjectData`
+returned a nil (not empty) Go slice for a category nothing matched, which `encoding/json`
+marshals as `null`; a client typed for an array and calling `.length` on what the wire
+actually sent crashed outright the moment a search-after-erase (or any search matching
+nothing) hit a category that had never been non-empty. Fixed at the source, not just this
+call site, since anything reading `SubjectRecord` was exposed to it.
 
 ### Automated breach-notification drafting
 `internal/server/compliance/breach_notification.go`, the incident detail view's "Draft
@@ -144,19 +173,6 @@ EU AI Act-shaped: which data went into which AI vendor, under what contract term
 the egress proxy and vendor-risk feed in [03-ai-native-dlp.md](03-ai-native-dlp.md) to have
 data to evidence — this pillar's job would be a new framework mapping against that data,
 using the same probe mechanism already proven above, not a new evidencing subsystem.
-
-### Data-subject erasure
-The harder half of DSAR, deliberately not attempted alongside find-and-export above.
-`audit_log` is append-only and hash-chained — every runtime role's update/delete grant on
-it is revoked — so redacting one person's rows there would break chain verification for
-every row after theirs. The free-text columns find-and-export reads (`events.actor_user`,
-`incidents.user_ref`, `incident_notes.author_email`) are denormalized copies that outlive
-the account they were copied from, unlike the FK columns retention already nulls out on
-delete, so an honest erasure would need to decide what "erase" means for each of those
-differently. Needs its own design — likely irreversible redaction of the free-text columns
-plus an explicit, documented exception for the audit trail, which DPDP and GDPR both allow
-DSAR erasure to carve out for records a controller is separately obligated to keep — not a
-same-day addition to the export path.
 
 ## Related pillars
 

@@ -89,3 +89,48 @@ func (s *Server) handleDSARExport(w http.ResponseWriter, r *http.Request) {
 		"audit_entries": auditRows, "truncated": rec.Truncated,
 	})
 }
+
+// handleDSARErase redacts identifier out of every free-text column that
+// names them -- the harder half of DSAR, see internal/server/store/dsar.go
+// for exactly which columns and why audit_log stays out of scope
+// permanently, not just for this endpoint.
+//
+// Same POST-with-a-body, admin-only shape as handleDSARExport, and for the
+// same reasons -- this is a narrower, more consequential action than either
+// requireAuditor's read-only governance views or the export above: it
+// changes data, irreversibly, on one named person.
+func (s *Server) handleDSARErase(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+
+	var req dsarRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	identifier := strings.ToLower(strings.TrimSpace(req.Identifier))
+	if identifier == "" {
+		writeError(w, r, http.StatusBadRequest, "identifier is required")
+		return
+	}
+
+	counts, err := s.db.EraseSubjectData(r.Context(), p.TenantID, identifier)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	// The counts are exactly what changed -- safe to audit in full, unlike
+	// the export's own entry, which only ever recorded how many rows a
+	// search found, never their content.
+	s.auditOn(r, p, "dsar.erase", "subject", identifier, map[string]any{
+		"events": counts.Events, "incidents": counts.Incidents,
+		"incident_notes": counts.IncidentNotes, "approval_requests": counts.ApprovalRequests,
+	})
+
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"identifier": identifier, "erased": counts,
+	})
+}

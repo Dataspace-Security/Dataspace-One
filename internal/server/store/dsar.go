@@ -10,16 +10,16 @@ import (
 )
 
 // Data-subject access requests -- docs/features/09-compliance-governance.md's
-// "Data-subject rights automation" gap. Phase one only: find and export what
-// this tenant's database holds about one person, keyed on their email. The
-// harder half, erasure, is deliberately not attempted here -- audit_log is
-// append-only and hash-chained (0002_rls.sql revokes update/delete on it
-// entirely), so redacting one person's rows would break chain verification
-// for every row after theirs, and the free-text columns below (actor_user,
-// user_ref, author_email) are denormalized copies that outlive the account
-// they were copied from, unlike the FK columns retention already nulls out
-// on delete. An honest erasure implementation needs its own design, not a
-// same-day addition to an export feature.
+// "Data-subject rights automation" gap. Find and export what this tenant's
+// database holds about one person, keyed on their email (phase one), and
+// erase the free-text columns that identify them by it (phase two, below).
+//
+// audit_log stays permanently out of scope for erasure, in both phases:
+// it is append-only and hash-chained (0002_rls.sql revokes update/delete on
+// it entirely), so redacting one person's rows there would break chain
+// verification for every row after theirs -- the explicit, documented
+// exception DPDP and GDPR both allow erasure to carve out for records a
+// controller is separately obligated to keep.
 //
 // Scope, stated explicitly rather than left to be discovered: this finds
 // data recorded ABOUT the person as a monitored user -- what they did, what
@@ -72,6 +72,20 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 		Identifier:   identifier,
 		GeneratedAt:  time.Now().UTC(),
 		CoverageNote: SubjectCoverageNote,
+		// Non-nil from the start, not just "happens to be non-nil once
+		// something is appended": an identifier nothing matches -- the
+		// common case right after EraseSubjectData runs -- must still come
+		// back as an empty JSON array, not `null`. A client typed for
+		// `Foo[]` that calls .length on what the wire actually sent for
+		// "nothing found" gets exactly the crash this comment is here to
+		// prevent; caught by driving the console's own erase-then-search
+		// round trip against a live server, not by a unit test asserting
+		// len() == 0, which cannot tell nil and empty apart.
+		Events:           []Event{},
+		Incidents:        []Incident{},
+		IncidentNotes:    []IncidentNote{},
+		ApprovalRequests: []ApprovalRequest{},
+		AuditEntries:     []AuditEntry{},
 	}
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -189,7 +203,9 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 	if err != nil {
 		return SubjectRecord{}, fmt.Errorf("store: find subject data: find events: %w", err)
 	}
-	rec.Events = events
+	if events != nil {
+		rec.Events = events
+	}
 	if len(events) == subjectPageSize {
 		rec.Truncated = append(rec.Truncated, "events")
 	}
@@ -198,10 +214,80 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 	if err != nil {
 		return SubjectRecord{}, fmt.Errorf("store: find subject data: find audit entries: %w", err)
 	}
-	rec.AuditEntries = auditEntries
+	if auditEntries != nil {
+		rec.AuditEntries = auditEntries
+	}
 	if len(auditEntries) == subjectPageSize {
 		rec.Truncated = append(rec.Truncated, "audit_entries")
 	}
 
 	return rec, nil
+}
+
+// erasedPlaceholder replaces an identifying free-text value on erasure. Same
+// bracket-lowercase convention internal/agent/decision.redactPlaceholder
+// already uses for a matched span, a different word because this is a
+// different act -- redaction masks content a policy caught; this removes
+// the link between a row and the person retention rules do not otherwise
+// reach.
+const erasedPlaceholder = "[erased]"
+
+// ErasedCounts is how many rows in each free-text column EraseSubjectData
+// touched -- returned to the caller so an admin sees exactly what erasure
+// did, not just that it ran.
+type ErasedCounts struct {
+	Events           int `json:"events"`
+	Incidents        int `json:"incidents"`
+	IncidentNotes    int `json:"incident_notes"`
+	ApprovalRequests int `json:"approval_requests"`
+}
+
+// EraseSubjectData redacts identifier out of every free-text column
+// FindSubjectData reads it back from, within tenantID. It is the harder
+// half of DSAR this package's own header used to defer -- see that comment
+// for what stays permanently out of scope (audit_log) and why.
+//
+// Four columns, not the three docs/features/09-compliance-governance.md
+// originally named (events.actor_user, incidents.user_ref,
+// incident_notes.author_email): FindSubjectData's own query already reads a
+// fourth, approval_requests.actor_user, the identical free-text-copy shape
+// as the other three, and leaving it out would erase a person from three of
+// the four categories the export itself surfaces them in.
+//
+// Deliberately not attempted here: incident_notes.body, an analyst's own
+// investigation text that happens to have been authored by the person being
+// erased -- removing it deletes investigation history, a call this function
+// does not make unilaterally. It is not one of the identifying columns; it
+// is the record's substance, the same distinction that keeps this function
+// away from events.object_path or incidents.channel.
+//
+// All four UPDATEs run inside the one db.InTenant transaction, so a caller
+// never observes a partial erasure -- three columns cleared and a fourth
+// still naming the person because of a mid-request failure. Idempotent: a
+// second call against the same identifier finds nothing left to match and
+// returns zero counts, rather than erroring.
+func (db *DB) EraseSubjectData(ctx context.Context, tenantID uuid.UUID, identifier string) (ErasedCounts, error) {
+	var counts ErasedCounts
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		for _, erase := range []struct {
+			sql string
+			n   *int
+		}{
+			{`update events set actor_user = $1 where actor_user = $2`, &counts.Events},
+			{`update incidents set user_ref = $1 where user_ref = $2`, &counts.Incidents},
+			{`update incident_notes set author_email = $1 where author_email = $2`, &counts.IncidentNotes},
+			{`update approval_requests set actor_user = $1 where actor_user = $2`, &counts.ApprovalRequests},
+		} {
+			tag, err := tx.Exec(ctx, erase.sql, erasedPlaceholder, identifier)
+			if err != nil {
+				return err
+			}
+			*erase.n = int(tag.RowsAffected())
+		}
+		return nil
+	})
+	if err != nil {
+		return ErasedCounts{}, fmt.Errorf("store: erase subject data: %w", err)
+	}
+	return counts, nil
 }
