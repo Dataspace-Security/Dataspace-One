@@ -147,13 +147,29 @@ out what it means, so an analyst sees a Restricted row and knows immediately whe
 a detector's finding or an operator's own sidecar label -- the "shown with nothing
 explaining why" gap this entry described is closed for the two places a label is surfaced.
 
+`dsctl scan` now applies the same floor `runScan` (`cmd/dsctl/main.go`) used to bypass: the
+same "raise, never lower" check the decision loop and discovery scanner already run
+(`res.Label.Rank < floor.Rank`), so the preview tool's output matches what actually happens
+on the endpoint for the same file instead of silently pretending the sidecar was not there
+-- a document sensitive purely by context, with nothing for any detector to find, used to
+scan as INTERNAL even with a RESTRICTED floor set. Both output modes say so: the text path
+prints "(via label floor)" next to the label, and `-json` adds a `user_applied` field, the
+same name the wire protocol already uses for the identical fact. A floor that does not
+outrank detection has no effect either way, the same as everywhere else this rule is
+enforced.
+
 Still `[~]`, not `[x]`: it is a CLI command, not a console UI or a right-click shell action
--- an analyst still needs a terminal, not a button, to apply a floor. Only the four built-in
-label names are recognised, not a tenant's own hierarchy (`Label`'s own doc comment says
-tenants can define one for policy purposes, but nothing carries it down to the agent). And
-`dsctl scan` -- a raw-detector preview tool that calls `Registry.Scan` directly, bypassing
-the decision loop the same way it already bypasses EDM -- does not show a floor's effect
-either, for the same reason it has never shown EDM's.
+-- an analyst still needs a terminal, not a button, to apply a floor. Closing that needs more
+than a single wiring fix: `LabelFloor` reads a sidecar on the endpoint's own disk, and the
+console runs centrally, so a button would need a new dispatchable command
+(`internal/protocol.CommandKind` currently answers only a device query,
+`internal/server/api/commands.go`'s `handleQueryDevice`), an agent-side handler to write the
+sidecar the way `dsctl label set` does, a permission decision (query-like or an
+admin-only write, the same question `RevokeUserSession` and `RetireDevice` already had to
+answer for their own endpoint-facing actions), and asynchronous command UX in the console --
+a distinct, larger piece of work, not attempted here. Only the four built-in label names are
+recognised, not a tenant's own hierarchy (`Label`'s own doc comment says tenants can define
+one for policy purposes, but nothing carries it down to the agent).
 
 ## Not started
 

@@ -119,11 +119,27 @@ func runScan(args []string) error {
 		}
 		res := reg.Scan(string(b), opt)
 
+		// The same raise-never-lower rule the decision loop and discovery
+		// scanner already apply (internal/agent/decision/loop.go,
+		// internal/agent/discovery/scanner.go): a <path>.dlplabel sidecar
+		// only ever raises the detector-derived label, and only when it
+		// outranks it. Without this, a document with no regulated identifier
+		// for any detector to find -- sensitive purely by context, exactly
+		// the case the sidecar exists for -- scanned as though the sidecar
+		// were not there, which is the one place `dsctl scan`'s own output
+		// diverged from what actually happens on the endpoint.
+		var userApplied bool
+		if floor, ok := detection.LabelFloor(path); ok && res.Label.Rank < floor.Rank {
+			res.Label = floor
+			userApplied = true
+		}
+
 		if *asJSON {
 			out := struct {
-				File string           `json:"file"`
-				Res  detection.Result `json:"result"`
-			}{path, res}
+				File        string           `json:"file"`
+				Res         detection.Result `json:"result"`
+				UserApplied bool             `json:"user_applied,omitempty"`
+			}{path, res, userApplied}
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
 			if err := enc.Encode(out); err != nil {
@@ -133,6 +149,9 @@ func runScan(args []string) error {
 		}
 
 		fmt.Printf("%s\n  label: %s", filepath.Base(path), res.Label.Name)
+		if userApplied {
+			fmt.Print(" (via label floor)")
+		}
 		if res.Truncated {
 			fmt.Print(" (truncated)")
 		}
