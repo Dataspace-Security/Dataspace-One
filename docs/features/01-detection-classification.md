@@ -10,8 +10,8 @@ pillar decides a piece of content *is*.
 | Status | Items |
 | --- | --- |
 | Shipped | 7 |
-| Partial | 2 |
-| Not started | 2 |
+| Partial | 3 |
+| Not started | 1 |
 
 ## Shipped
 
@@ -97,6 +97,41 @@ free-text customer complaints). Deliberately sequenced last: regex + checksums +
 high precision far more cheaply, and ML is worth building once those are saturated, not
 before.
 
+### User-applied classification
+README.md used to state this plainly as pending, and it was: everything else in this
+pillar is detection-derived, a label from what the content matched, never from a person
+marking a document "Confidential" regardless of what it contains. First slice, exactly as
+this entry used to describe it: `detection.LabelFloor` reads a `<path>.dlplabel` sidecar
+file beside the file it labels and reports the label it names, if any of the four built-in
+ones. A sidecar file, not an extended attribute -- this codebase's only established
+cross-platform pattern is a build-tag file per OS behind a shared interface
+(`internal/agent/collectors`), never a syscall-level abstraction, and xattr has no Windows
+equivalent at all.
+
+Wired into both places a label gets decided: the real-time decision loop
+(`internal/agent/decision/loop.go`) raises it after EDM, the same "raise, never lower" rule
+EDM's own dataset floor uses, so the corrected label reaches `policy.Evaluate` and an actual
+verdict changes, not just what an event reports; and the at-rest scanner
+(`internal/agent/discovery/scanner.go`), where the floor is checked *before* the "nothing
+interesting" cutoff that would otherwise silently drop an otherwise-ordinary file the floor
+was the only reason to report. `protocol.Classification.UserApplied` and
+`protocol.Finding.UserApplied` (both additive) say when a label came from the floor rather
+than from Matches or Datasets, so an analyst is not shown a Restricted file with nothing
+explaining why. Live-verified end to end against a real file, a real sidecar, and a real
+policy bundle: raises the label, changes the verdict, and an ordinary file with no sidecar
+behaves exactly as it did before this shipped.
+
+Still `[~]`, not `[x]`: there is no write path. Nothing creates, edits, or validates a
+sidecar file -- console UI, a right-click shell action, a CLI command, all unbuilt; the only
+way one exists today is a person or a script placing it there by hand. Only the four
+built-in label names are recognised, not a tenant's own hierarchy (`Label`'s own doc comment
+says tenants can define one for policy purposes, but nothing carries it down to the agent).
+The server does not persist or display `user_applied` yet -- it travels on the wire and is
+otherwise ignored, forward-compatible per this protocol's own "unknown fields are ignored"
+rule rather than a breaking addition. And `dsctl scan` -- a raw-detector preview tool that
+calls `Registry.Scan` directly, bypassing the decision loop the same way it already bypasses
+EDM -- does not show a floor's effect either, for the same reason it has never shown EDM's.
+
 ## Not started
 
 ### Data classification label interop (Microsoft Purview / Google Workspace)
@@ -105,14 +140,6 @@ Needs: a mapping table between this product's label ranks (Public/Internal/
 Confidential/Restricted) and each vendor's label IDs, and API integration to both read an
 existing label on ingest and write one back when this product's own detection raises the
 classification.
-
-### User-applied classification
-Everything today is detection-derived — a label comes from what the content matched, never
-from a person marking a document "Confidential" regardless of what it contains.
-README.md already states this plainly ("explicit file labels pending"). Needed for the case
-detection cannot reach: a strategy memo with no regulated identifier in it that is
-sensitive purely by context. First slice: a file-system extended attribute or a sidecar the
-agent reads and treats as a label floor, independent of what the detection engine found.
 
 ## Related pillars
 

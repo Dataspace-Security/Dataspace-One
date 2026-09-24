@@ -232,13 +232,21 @@ latch: the case worth catching is a driver that attached at boot and died an hou
   },
   "destination": { "kind": "removable", "vid": "0781", "pid": "5583",
                    "serial": "4C530001...", "volume": "E:" },
-  "classification": { "label": "RESTRICTED", "confidence": 0.94 },
+  "classification": { "label": "RESTRICTED", "confidence": 0.94, "user_applied": false },
   "matches": [ { "detector": "aadhaar", "count": 412, "confidence": 0.95 },
                { "detector": "in_bank_account", "count": 380, "confidence": 0.71 } ],
   "verdict": { "action": "block", "policy_id": "pol_01HZ...", "policy_version": 42 },
   "agent": { "version": "1.4.2", "bundle_version": 42 }
 }
 ```
+
+`classification.user_applied` is true when `label` came from a user-applied classification
+floor (`detection.LabelFloor`, a `<path>.dlplabel` sidecar file) raising what detection and
+EDM alone would have produced, rather than from `matches` or `datasets` — without it, a
+floor-raised Restricted label with an empty `matches` array would look unexplained on the
+wire. Omitted (false) on every event detection and EDM already account for on their own, so
+it costs nothing on the overwhelming majority of events that never touch a sidecar. Each
+finding under "Findings: data at rest" below carries the same field for the same reason.
 
 `event_id` is client-generated (UUIDv7, matching `store.NewID()`). The server deduplicates
 on `(tenant_id, event_id)`, which makes retries idempotent and lets the agent retry
@@ -340,7 +348,8 @@ with activity, and would fire incident correlation on every file sitting quietly
       "modified_at": "2026-03-14T09:12:00Z",
       "label": "RESTRICTED",
       "matches": [{ "detector": "aadhaar", "count": 412, "confidence": 0.95 }],
-      "datasets": [{ "dataset": "customers", "records": 380, "fields": 4 }] }
+      "datasets": [{ "dataset": "customers", "records": 380, "fields": 4 }],
+      "user_applied": false }
   ]
 }
 ```

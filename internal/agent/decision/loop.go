@@ -148,7 +148,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// 1. Cheap filters, before anything is read from disk.
 	if l.shouldSkip(obs) {
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			policy.Decision{Verdict: policy.Allow}, "", false, nil), nil
+			policy.Decision{Verdict: policy.Allow}, "", false, nil, false), nil
 	}
 
 	// FIM reports that a watched file changed, never what it now contains --
@@ -159,7 +159,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// channel, and the hard-coded Allow above would make that unreachable.
 	if obs.Channel == collector.ChannelFIM {
 		found := detection.Result{Label: detection.Internal}
-		return l.result(obs, found, l.evaluate(bundle, obs, found, nil), "", false, nil), nil
+		return l.result(obs, found, l.evaluate(bundle, obs, found, nil), "", false, nil, false), nil
 	}
 
 	// 2. Content, either inline or from the file.
@@ -170,7 +170,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 		// restricted-looking path went to a USB stick is worth something even
 		// when the bytes could not be read.
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil), "", false, nil), nil
+			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil), "", false, nil, false), nil
 	}
 
 	// 3. Detection and classification.
@@ -200,6 +200,23 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 		}
 	}
 
+	// 4b. User-applied classification floor, if this file carries one.
+	//
+	// The one case detection and EDM together cannot reach: a document
+	// sensitive purely by context, with no regulated identifier and no
+	// indexed record in it for either to find. Raising the label here,
+	// after both, keeps this package as ignorant of per-file user metadata
+	// as EDM's own raise above keeps it of tenant data -- LabelFloor only
+	// reads a sidecar file, it does not decide anything about a file it was
+	// not told to.
+	var userFloored bool
+	if obs.Object.Path != "" {
+		if floor, ok := detection.LabelFloor(obs.Object.Path); ok && found.Label.Rank < floor.Rank {
+			found.Label = floor
+			userFloored = true
+		}
+	}
+
 	// 5. Policy, with a cache keyed on what actually determines the verdict:
 	// the content hash, the bundle, and a fingerprint of everything else the
 	// evaluator is about to look at. The fingerprint is taken from the very
@@ -210,7 +227,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	if hash != "" && bundle != nil {
 		key.bundleVersion = bundle.Version
 		if cached, ok := l.cache.get(key); ok {
-			return l.result(obs, found, cached, hash, true, datasets), nil
+			return l.result(obs, found, cached, hash, true, datasets, userFloored), nil
 		}
 	}
 
@@ -222,7 +239,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 		l.cache.put(key, verdict)
 	}
 
-	return l.result(obs, found, verdict, hash, true, datasets), nil
+	return l.result(obs, found, verdict, hash, true, datasets, userFloored), nil
 }
 
 // shouldSkip applies the filters that cost nothing.
@@ -349,7 +366,7 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 // matched text.
 func (l *Loop) result(obs collector.Observation, found detection.Result,
 	verdict policy.Decision, hash string, inspected bool,
-	datasets map[string]policy.DatasetHit) Result {
+	datasets map[string]policy.DatasetHit, userFloored bool) Result {
 
 	matches := make([]protocol.MatchSummary, 0, len(found.Counts))
 	for detector, count := range found.Counts {
@@ -435,8 +452,9 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Path:   obs.Destination.Path,
 			},
 			Classification: protocol.Classification{
-				Label:      found.Label.Name,
-				Confidence: confidence,
+				Label:       found.Label.Name,
+				Confidence:  confidence,
+				UserApplied: userFloored,
 			},
 			Matches: matches,
 			Verdict: protocol.VerdictSummary{

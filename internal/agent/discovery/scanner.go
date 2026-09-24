@@ -432,6 +432,18 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 		found.Label = detection.Restricted
 	}
 
+	// User-applied classification floor, the one case neither detection nor
+	// EDM can reach on its own: a file sensitive purely by context, with no
+	// regulated identifier and no indexed record in it. Checked before the
+	// "nothing interesting" cutoff below, or a floor on an otherwise-ordinary
+	// file would be silently dropped from the inventory rather than raising it
+	// -- the exact failure this mechanism exists to prevent.
+	var userFloored bool
+	if floor, ok := detection.LabelFloor(path); ok && found.Label.Rank < floor.Rank {
+		found.Label = floor
+		userFloored = true
+	}
+
 	// Nothing interesting. An inventory of every file on the disk is not an
 	// inventory, it is a second filesystem.
 	if found.Label.Rank <= detection.Internal.Rank && len(datasets) == 0 {
@@ -448,14 +460,15 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	}
 
 	return protocol.Finding{
-		Path:       path,
-		Size:       info.Size(),
-		ModifiedAt: info.ModTime().UTC(),
-		ScannedAt:  s.opt.Now(),
-		Label:      found.Label.Name,
-		Matches:    matches,
-		Datasets:   datasets,
-		Truncated:  truncated,
+		Path:        path,
+		Size:        info.Size(),
+		ModifiedAt:  info.ModTime().UTC(),
+		ScannedAt:   s.opt.Now(),
+		Label:       found.Label.Name,
+		Matches:     matches,
+		Datasets:    datasets,
+		Truncated:   truncated,
+		UserApplied: userFloored,
 	}, true
 }
 

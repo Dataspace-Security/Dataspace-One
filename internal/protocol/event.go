@@ -121,6 +121,15 @@ func NormaliseUSBID(s string) string {
 type Classification struct {
 	Label      string  `json:"label"`
 	Confidence float64 `json:"confidence"`
+	// UserApplied reports whether Label came from a user-applied
+	// classification floor (a .dlplabel sidecar; see
+	// detection.LabelFloor) raising what detection alone would have
+	// produced, the same way a nonzero Matches/Datasets count explains an
+	// ordinary detection-derived label. Without it, a floor-raised label
+	// with no matches and no dataset hits would look unexplained on the
+	// wire -- omitted (false) on every event detection and EDM already
+	// account for on their own.
+	UserApplied bool `json:"user_applied,omitempty"`
 }
 
 // MatchSummary is the aggregate form of detection results. Individual match
@@ -281,6 +290,10 @@ type Finding struct {
 	// Truncated is true when the file was larger than the inspection budget, so
 	// the counts are a floor rather than a total.
 	Truncated bool `json:"truncated,omitempty"`
+	// UserApplied mirrors Classification.UserApplied: Label came from a
+	// user-applied classification floor (a .dlplabel sidecar), not from
+	// Matches or Datasets alone.
+	UserApplied bool `json:"user_applied,omitempty"`
 }
 
 // DatasetHit is an exact-match result carried on a finding or an event.
