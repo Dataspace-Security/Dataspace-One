@@ -9,7 +9,8 @@ of it is invisible to a product built only around files and USB drives.
 | Status | Items |
 | --- | --- |
 | Shipped | 2 |
-| Not started | 15 |
+| Partial | 1 |
+| Not started | 14 |
 
 ## Shipped
 
@@ -35,6 +36,64 @@ through, instead of stopping the whole operation. Only the browser channel can a
 today, because answering with different content than was sent needs a synchronous caller.
 Full detail in [docs/POLICY_MODEL.md](../POLICY_MODEL.md), section 7. Tested end to end,
 including the extension side via a real DOM.
+
+## Partial
+
+### Desktop AI clients
+`internal/agent/collectors/aidesktop.go`, `internal/agent/collectors/foreground_windows.go`,
+wired into `ClipboardCollector` (`clipboard_windows.go`). A standalone desktop AI client
+(ChatGPT desktop, Claude desktop) never touches a browser DOM, so the extension-based
+interception that already covers `chatgpt.com` has nothing to hook. What this closes: when
+the clipboard changes while one of a short, named list of AI-client executables
+(`DefaultAIDesktopProcesses` -- `ChatGPT.exe`, `Claude.exe`, `Copilot.exe`) has input focus,
+the event is reported as `ai_prompt` instead of plain `clipboard`, reaching the same
+policies, risk weighting, and audit trail a browser-based prompt already gets, rather than
+being invisible or lost in the generic clipboard channel.
+
+Deliberately narrow, in the ways this entry states rather than lets a reader assume away:
+
+- **A copy-only signal, not a paste-into signal.** `GetClipboardSequenceNumber` (the same
+  mechanism the existing clipboard collector already polls) fires on every write to the
+  clipboard, not specifically on a paste into a target window -- so "content about to be
+  pasted into the AI client" and "content just copied out of it" look identical from here.
+  `Operation` stays `clipboard_copy` rather than borrowing `OpPrompt`
+  (`internal/agent/collector/collector.go`'s own comment defines that as "a prompt
+  submitted," a claim this collector cannot make).
+- **Detective, not preventive**, the same shape file-integrity monitoring's own channel
+  already has: the copy has already completed by the time this fires, so `block` and
+  `quarantine` verdicts on this signal are recorded, not enforced -- there is no
+  interception point to hold a clipboard write at.
+- **"Copilot inside Word/Excel/Outlook" is not covered.** `WINWORD.EXE`, `EXCEL.EXE` and
+  `OUTLOOK.EXE` are the foreground process for the overwhelming majority of ordinary office
+  work that has nothing to do with an AI assistant; putting them on the process list would
+  flood `ai_prompt` with false positives on every unrelated copy-paste in Word.
+  Distinguishing an actual Copilot-pane interaction from ordinary use of the same host
+  application needs an in-application signal this agent does not have today, not a
+  process-name list -- `aidesktop_test.go`'s
+  `TestDefaultAIDesktopProcessesExcludesOfficeHosts` asserts this exclusion directly rather
+  than leaving it to be discovered later.
+- **Windows only**, matching the rest of this agent's platform coverage for kernel- and
+  desktop-level signals.
+- **The foreground window is sampled up to 500ms after the copy, not at it.** The collector
+  polls the clipboard's sequence number (`clipboardPollInterval`) rather than hooking the
+  write itself, so a copy made while an AI client is focused can report as plain `clipboard`
+  if the user alt-tabs within that window, and the reverse (an unrelated copy followed by
+  quickly focusing the AI client) can report `ai_prompt` for content that never touched it.
+  Closing this needs a synchronous hook at the write itself, not a polled counter -- a larger
+  change than this slice attempts.
+
+The foreground-process lookup (`GetForegroundWindow` → `GetWindowThreadProcessId` →
+`OpenProcess` with `PROCESS_QUERY_LIMITED_INFORMATION` → `QueryFullProcessImageName`, all via
+`golang.org/x/sys/windows`'s existing typed wrappers rather than raw syscalls) is compiled
+and vetted for `windows/amd64` and `windows/386` -- the same verification status as the rest
+of this agent's Windows-native code (see
+[docs/AGENT.md](../AGENT.md#verification-status)), not executed on real hardware.
+`IsAIDesktopProcess`, the actual matching decision, is a plain cross-platform function with
+no such caveat: tested and executed on every CI run (case-insensitivity, exact- not
+substring-matching -- `NotChatGPT.exe` and `ChatGPT.exe.bak` must not match, the same
+discipline `browser.IsAssistant` already applies to hostnames -- an empty/nil list, and the
+Office-host exclusion above). Mutation-tested: substituting a substring match for the exact
+one is caught by a dedicated test before being reverted.
 
 ## Not started
 
@@ -63,12 +122,6 @@ vendor: the exposure is a local model file or a local port, not a destination do
 the assistant-host list and the planned egress proxy both miss it entirely. Needs a
 collector that recognises a local inference server process and the files it reads (a
 model checkpoint, an internal document mounted as a RAG source for it).
-
-### Desktop AI clients
-ChatGPT desktop, Claude desktop, Copilot inside Word/Excel/Outlook — none of these touch a
-browser DOM. Needs the existing clipboard/file collectors taught to recognise an AI-client
-destination process, reusing `collector.Actor.Process` matching that already exists for
-other purposes.
 
 ### Autonomous AI browser agents / computer-use tools
 An agent that drives a browser itself across many pages and clicks, rather than one prompt
@@ -141,13 +194,16 @@ the vendor's own admin/audit API rather than local interception.
 
 ## Suggested build order within this pillar
 
-1. **Desktop AI clients** — smallest lift, extends collectors that already exist.
-2. **AI response inspection** — high value, contained to the existing browser channel's
+Desktop AI clients (above) was this list's own smallest-lift item and is now partial — a
+clipboard-copy signal for standalone clients, not the file-collector or Office-embedded-
+Copilot half of the same gap.
+
+1. **AI response inspection** — high value, contained to the existing browser channel's
    protocol, no new subsystem.
-3. **Egress proxy** — the one piece almost everything else in this pillar depends on
+2. **Egress proxy** — the one piece almost everything else in this pillar depends on
    (shadow-AI discovery, destination risk-tiering, local/self-hosted runtimes, IDE traffic,
    MCP/plugin visibility for anything not routed through the browser).
-4. **MCP/plugin policy, agent-as-actor model** — the largest, most architecturally novel
+3. **MCP/plugin policy, agent-as-actor model** — the largest, most architecturally novel
    item; deserves its own design pass once the egress proxy exists to feed it real traffic.
 
 ## Related pillars

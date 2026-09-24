@@ -43,15 +43,27 @@ const (
 // is closed: paste into a webmail compose window, into a chat client, into an
 // AI prompt. The content exists only in memory, so it is carried inline and
 // inspected directly rather than being read back from a path.
+//
+// foregroundProcess is the docs/features/03-ai-native-dlp.md "Desktop AI
+// clients" gap's one narrow slice: a standalone AI client (ChatGPT desktop,
+// Claude desktop) never touches a browser DOM, so the extension-based
+// interception that already handles chatgpt.com has nothing to hook here.
+// What this collector can still tell, cheaply, is which window had input
+// focus at the moment the clipboard changed. That is not the same claim as
+// "this was a prompt" -- a copy fires whether the content is about to be
+// pasted into the AI app or was just copied out of it, and nothing here
+// tells the two apart, the honest limit stated in full where
+// classifyChannel is defined below.
 type ClipboardCollector struct {
-	actor func() collector.Actor
+	actor             func() collector.Actor
+	foregroundProcess func() string
 }
 
 func NewClipboardCollector(actor func() collector.Actor) *ClipboardCollector {
 	if actor == nil {
 		actor = func() collector.Actor { return collector.Actor{} }
 	}
-	return &ClipboardCollector{actor: actor}
+	return &ClipboardCollector{actor: actor, foregroundProcess: foregroundProcessName}
 }
 
 func (c *ClipboardCollector) Name() string { return "clipboard" }
@@ -83,7 +95,7 @@ func (c *ClipboardCollector) Run(ctx context.Context, out chan<- collector.Obser
 		}
 
 		if !collector.Emit(ctx, out, collector.Observation{
-			Channel:     collector.ChannelClipboard,
+			Channel:     c.classifyChannel(),
 			Operation:   collector.OpCopyOut,
 			Actor:       c.actor(),
 			Object:      collector.Object{Size: int64(len(text))},
@@ -93,6 +105,43 @@ func (c *ClipboardCollector) Run(ctx context.Context, out chan<- collector.Obser
 			return nil
 		}
 	}
+}
+
+// classifyChannel reports ChannelAIPrompt instead of the ordinary
+// ChannelClipboard when a known desktop AI client currently has input
+// focus, so this event reaches the same ai_prompt policies, risk weighting,
+// and audit trail the browser-based interception already gives a pasted or
+// typed prompt.
+//
+// Stated plainly rather than left to be discovered: this is a detection
+// signal, not a confirmed prompt. A clipboard write is reported after the
+// copy has already completed, the same after-the-fact shape file-integrity
+// monitoring's own channel already has -- there is no interception point to
+// hold the copy at, so block and quarantine verdicts on this channel are
+// recorded, not enforced, exactly as FIM's own comment already states for
+// the identical reason. And because the OS's own clipboard-change
+// notification fires on every write to the clipboard, not specifically on a
+// paste into a target window, this also cannot tell "content about to be
+// pasted into the AI client" apart from "content just copied out of it" --
+// both look identical from here. Operation stays clipboard_copy rather than
+// borrowing OpPrompt, which docs/features/03-ai-native-dlp.md's own comment
+// defines as "a prompt submitted," a claim this collector cannot make.
+//
+// A second, sharper timing gap: classifyChannel reads the foreground window
+// at the moment Run's poll loop notices the sequence number changed, up to
+// clipboardPollInterval (500ms) after the actual write -- not at the write
+// itself. A copy made while an AI client is focused, followed by an
+// alt-tab within that window, reports as plain clipboard instead of
+// ai_prompt; the reverse (copy elsewhere, then quickly focus the AI client)
+// can report ai_prompt for content that never touched it. Closing this
+// needs a synchronous hook at the write itself (a clipboard format
+// listener, not a polled sequence number), a larger change than this slice
+// attempts -- named here so it is a known gap, not a discovered one.
+func (c *ClipboardCollector) classifyChannel() string {
+	if IsAIDesktopProcess(c.foregroundProcess(), DefaultAIDesktopProcesses) {
+		return collector.ChannelAIPrompt
+	}
+	return collector.ChannelClipboard
 }
 
 // clipboardSequence returns a counter that increments on every clipboard
