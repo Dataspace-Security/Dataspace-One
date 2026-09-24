@@ -90,6 +90,17 @@ jobs:
           sha256sum console-*.tar.gz > SHA256SUMS.console
           cat SHA256SUMS.console
 
+      # ADR-0009's SBOM amendment scoped generation to the Go module graph and
+      # named the console and extension's separate npm trees as real future
+      # work. This closes the console half: same tool `make console-sbom`
+      # runs locally, against the same npm ci install the build above just
+      # did -- no separate resolve step to drift from what actually shipped.
+      - name: Console SBOM
+        run: |
+          cd web/console
+          npx --yes @cyclonedx/cyclonedx-npm --output-format json \
+              --output-file ../../dist/console-sbom.json
+
       # SLSA build provenance, signed with a short-lived certificate tied to
       # this workflow's identity. `gh attestation verify` checks a downloaded
       # binary against it without anyone having to trust a file we also host.
@@ -102,6 +113,7 @@ jobs:
             dist/dsctl-*
             dist/console-*.tar.gz
             dist/sbom.json
+            dist/console-sbom.json
 
       # Published with the gh CLI, which is preinstalled on the runner, rather
       # than a third-party action. A workflow whose entire purpose is provenance

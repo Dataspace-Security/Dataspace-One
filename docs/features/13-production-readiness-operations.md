@@ -132,10 +132,18 @@ for in a bank's private edition. ADR-0009's "What is still missing" named the ga
   CycloneDX document legitimately carries its own generation timestamp and a per-invocation
   `serialNumber` (a UUID with no meaning beyond uniqueness), and forcing those to match
   across two independent builds would mean faking them, not making the build more
-  reproducible. Scoped to the Go module graph only — the one this repository's "eight direct
-  dependencies" discipline is actually about — not the console or extension's separate npm
-  trees; a combined SBOM across three unrelated ecosystems is real future work, not part of
-  what ADR-0009 named.
+  reproducible.
+- **`make console-sbom`, the same idea for the console's npm tree.** CycloneDX 1.6 via
+  `@cyclonedx/cyclonedx-npm`, run against the exact `npm ci` install the console build step
+  in `release.yml` already resolves — no separate resolve step to drift from what actually
+  ships — and written to `dist/console-sbom.json`, published and attested the same way as
+  the Go one. Not part of the reproducibility gate: the console bundle itself already isn't
+  (see [11-platform-deployment.md](11-platform-deployment.md)), so neither is its SBOM.
+  **The extension's npm tree is still not covered**, and unlike the console it has no
+  obvious release artifact to attach an SBOM to — nothing in this repository packages or
+  ships the extension through the release workflow today, browser-store submission is a
+  separate, unbuilt process. A combined SBOM across all three ecosystems in one document is
+  real future work; two of three now ship one each.
 - **Confirmed against real output, not just assumed to work:** `govulncheck` ran for real in
   CI against this dependency graph during this work (not merely against a hypothetical), and
   found two real, then-unpatched CVEs in indirect dependencies

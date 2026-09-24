@@ -1,4 +1,4 @@
-.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom
+.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -66,12 +66,7 @@ vulncheck:
 # ADR-0009's "What is still missing" named this by name: "nothing emits an
 # SBOM with the release." CycloneDX over the Go module graph -- go.sum
 # already pins and verifies every module's content, so this reads the same
-# graph rather than trusting a second source of truth. Scoped to the Go
-# backend only, not the console or extension's separate npm trees: the "eight
-# direct dependencies" discipline this repository's docs repeat is about the
-# Go module graph specifically, and a combined SBOM covering three unrelated
-# dependency ecosystems is a distinct, larger piece of work than closing the
-# gap ADR-0009 actually named.
+# graph rather than trusting a second source of truth.
 #
 # Same toolchain-pinning reasoning as vulncheck above: left to its own
 # default, `go install` can resolve the tool against an older toolchain than
@@ -88,6 +83,16 @@ console:
 
 console-test:
 	cd web/console && npm run test
+
+# The console's half of the SBOM gap: CycloneDX over its own npm tree,
+# against the exact install `make console`'s own npm ci just resolved --
+# no separate resolve step to drift from what actually ships. The extension
+# is not covered here or anywhere in the release process: unlike the console,
+# nothing packages or ships it through this repository's release workflow
+# today, so an SBOM for it would have nowhere to attach.
+console-sbom:
+	mkdir -p dist
+	cd web/console && npm ci && npx --yes @cyclonedx/cyclonedx-npm --output-format json --output-file ../../dist/console-sbom.json
 
 # The extension is a separate artefact with its own manifest and lifecycle, so
 # it has its own suite. It runs the real content script against a real DOM --

@@ -110,6 +110,13 @@ complete one is worse than none.
   step standalone. Scoped to the Go module graph only, not the console or extension's npm
   trees — real future work, not part of the gap this line named. Detail in
   [`docs/features/13-production-readiness-operations.md`](../features/13-production-readiness-operations.md#dependency-and-supply-chain-scanning).
+
+  _Amended 2026-09-24:_ The console's npm tree is now covered too — `release.yml`'s Console
+  step runs `@cyclonedx/cyclonedx-npm` against the same install its own build already
+  resolved and ships `dist/console-sbom.json` alongside the Go one, attested the same way.
+  `make console-sbom` runs it standalone. The extension's npm tree remains uncovered, and
+  unlike the console has no release artifact to attach an SBOM to at all yet — nothing
+  packages or ships it through this repository's release workflow.
 - **No reproducibility check by a second builder.** We verify that *we* can reproduce our
   own build. A rebuilder operated by someone else is what turns that into an independent
   claim.
