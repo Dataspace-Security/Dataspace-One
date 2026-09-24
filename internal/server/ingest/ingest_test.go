@@ -262,6 +262,13 @@ func TestMissingEventIDIsRejected(t *testing.T) {
 // this wrong makes the console unusable on day one of a real deployment.
 func TestManyEventsBecomeOneIncident(t *testing.T) {
 	h := newHarness(t)
+	// dedupeKey buckets by ingest.IncidentWindow (one hour, truncated). A
+	// burst that happens to start within the last 49 seconds of an hour would
+	// straddle two buckets by wall-clock coincidence alone -- nothing to do
+	// with correlation being wrong -- so pin the burst's start well clear of
+	// that boundary rather than trusting whatever moment the test happens to
+	// run at.
+	h.now = h.now.Truncate(time.Hour).Add(30 * time.Minute)
 
 	events := make([]protocol.Event, 50)
 	for i := range events {
