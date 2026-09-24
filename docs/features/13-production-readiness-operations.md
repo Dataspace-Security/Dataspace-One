@@ -24,12 +24,17 @@ a noisy tenant sharing a database with everyone else, now does: see the ingest b
 `internal/server/agentapi/server.go`'s own comment says the agent listener "is not a
 substitute for rate limiting at the edge" — the per-tenant ingest throttle does not change
 that; it bounds one tenant's aggregate load on shared infrastructure, not the gateway-level
-protection the architecture diagram draws. Agent enrollment is still exactly that gap.
+protection the architecture diagram draws. `POST /api/agent/v1/enroll` is now covered: see
+the enrollment bullet below.
 
-Still `[~]`, not `[x]`: API-Gateway-wide protection is not built, and the enrollment-token
-exchange remains uncovered. What has moved since the line above was first written is both
-`POST /api/v1/session` gaining brute-force protection where it had none, and the ADR's
-per-tenant ingest limit going from a stated mitigation to enforced code.
+Still `[~]`, not `[x]`: API-Gateway-wide protection is not built, and most console endpoints
+still have no throttle of their own -- `/api/v1/session` and the email-OTP request/verify
+pair (`internal/server/api/otp.go`) are the exceptions, not the rule. What has moved since
+the line above was first written: `POST /api/v1/session` and the OTP endpoints gained
+brute-force protection where they had none, the ADR's per-tenant ingest limit went from a
+stated mitigation to enforced code, and `POST /api/agent/v1/enroll` gained the same
+store-backed throttle -- closing a gap this entry used to name explicitly, and correcting a
+stale assumption in the process (see that bullet).
 
 - **`internal/server/store/ratelimit.go` + `internal/server/api/ratelimit.go`.** A fixed
   window per key, one atomic upsert (`insert ... on conflict do update`, the same
@@ -53,18 +58,32 @@ per-tenant ingest limit going from a stated mitigation to enforced code.
   the window rolls over, the same as a storage failure, and is counted on its own metric
   (`dlp_ingest_throttled_total`) rather than folded into `dlp_events_rejected_total`, which
   means permanently dropped.
+- **The same counter, reused for a third caller: `internal/server/agentapi/ratelimit.go`'s
+  `checkEnrollRateLimit`, applied to `POST /api/agent/v1/enroll` before the body is
+  decoded.** `server.go`'s own comment used to argue this endpoint could not be throttled
+  in-process because "an in-process limiter across N replicas gives a number that means
+  nothing" -- true of process memory, and stale the moment the login throttle proved a
+  Postgres row gives every replica the same count for the same key. Nothing about that
+  argument was specific to login; it applies just as well here, so this reuses
+  `RecordLoginAttempt` under a new key prefix (`enroll:<client ip>`) rather than inventing
+  a fourth counter. 30 attempts per 5 minutes by default -- generous against a real
+  bulk-enrollment rollout, tight against a caller guessing enrollment tokens. Refused past
+  the limit with 429 and `Retry-After`, the same as login.
 - **Fails open on a store error.** A rate limiter that fails closed on a database hiccup
-  turns a transient outage into a lockout or an ingest loss for every legitimate
-  caller/tenant, which is a worse outcome than a few unthrottled requests during that same
-  outage. True of both the login and the ingest throttle.
+  turns a transient outage into a lockout, an ingest loss, or every agent in the fleet
+  failing to enroll for every legitimate caller/tenant, which is a worse outcome than a few
+  unthrottled requests during that same outage. True of the login, ingest, and enrollment
+  throttles alike.
 - **The honest limit, stated rather than hidden: `clientIP` is `X-Forwarded-For` when
   present**, and that header is client-controlled unless a trusted proxy rewrites it. Run
   behind nothing, a caller can spoof a fresh key on every request and this throttle does
   not see them; run behind the edge layer `docs/ARCHITECTURE.md` already draws rate
   limiting as belonging to, it is a real per-source bound. Either way it is one more
-  layer, not a claim that credential guessing against this endpoint is solved. The ingest
-  throttle has no equivalent weakness -- its key is the tenant id from the client
-  certificate, not a header a caller controls.
+  layer, not a claim that credential guessing against this endpoint is solved. True of the
+  enroll throttle too -- it is unauthenticated by definition, so `clientIP` is the only
+  signal available, the same limit login has. The ingest throttle has no equivalent
+  weakness -- its key is the tenant id from the client certificate, not a header a caller
+  controls.
 - **Not covered:** the enrollment-token exchange (`/enroll`, agent-side, deferred to
   infrastructure by design as above) and every other console endpoint -- these two
   throttles are brute-force and noisy-neighbour protection for specific paths, not the

@@ -26,9 +26,10 @@ import (
 // parses a certificate request, which is real CPU, so the cheapest protection
 // is refusing to read a large body in the first place.
 //
-// This is not a substitute for rate limiting at the edge. An in-process limiter
-// across N replicas gives a number that means nothing, so the deployment sets
-// per-IP limits on /enroll and this layer does not pretend otherwise.
+// This is not a substitute for rate limiting at the edge; ratelimit.go's
+// checkEnrollRateLimit is a floor under it, not a replacement -- see that
+// file's own comment for why a store-backed counter, unlike an in-process
+// one, gives a number that means the same thing on every replica.
 const maxBodyBytes = 64 << 10
 
 // maxEventBatchBytes is the cap for event uploads specifically. Agents batch at
@@ -76,6 +77,11 @@ type Server struct {
 	// commandPollTimeout overrides the /commands hold time; see
 	// SetCommandPollTimeout.
 	commandPollTimeout time.Duration
+
+	// enrollRateLimitWindow and enrollRateLimitMax override the /enroll
+	// throttle when set; see SetEnrollRateLimit.
+	enrollRateLimitWindow time.Duration
+	enrollRateLimitMax    int
 }
 
 func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Service,

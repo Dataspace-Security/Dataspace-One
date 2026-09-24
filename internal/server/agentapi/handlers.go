@@ -33,6 +33,10 @@ func (s *Server) requireDevice(h http.HandlerFunc) http.Handler {
 
 // handleEnroll exchanges an enrollment token and a CSR for a certificate.
 func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
+	if !s.checkEnrollRateLimit(w, r) {
+		return
+	}
+
 	var req protocol.EnrollRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "malformed request")

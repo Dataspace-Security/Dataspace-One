@@ -143,7 +143,20 @@ func (f *fixture) post(t *testing.T, c *http.Client, path string, body any) (*ht
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := c.Post(f.httpsrv.URL+path, "application/json", bytes.NewReader(payload))
+	req, err := http.NewRequest(http.MethodPost, f.httpsrv.URL+path, bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	// A fresh value on every call, the same reason api.fixture.signIn's own
+	// X-Forwarded-For is: every test in this package that enrolls shares one
+	// listener on 127.0.0.1, and only checkEnrollRateLimit reads this header
+	// (every other route this helper posts to ignores it), so this isolates
+	// each test's /enroll rate-limit bucket from every other test's without
+	// affecting any of the other endpoints f.post also drives.
+	req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
+
+	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatalf("POST %s: %v", path, err)
 	}
@@ -252,8 +265,17 @@ func TestEnrollRejectsABadToken(t *testing.T) {
 func TestEnrollRejectsAMalformedBody(t *testing.T) {
 	f := newFixture(t)
 
-	resp, err := f.client().Post(f.httpsrv.URL+"/api/agent/v1/enroll",
-		"application/json", bytes.NewReader([]byte("{not json")))
+	req, err := http.NewRequest(http.MethodPost, f.httpsrv.URL+"/api/agent/v1/enroll",
+		bytes.NewReader([]byte("{not json")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	// See f.post's own comment: isolates this test's /enroll rate-limit
+	// bucket from every other test that also hits /enroll.
+	req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
+
+	resp, err := f.client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,8 +510,16 @@ func TestOversizedBodyIsRefused(t *testing.T) {
 	f := newFixture(t)
 
 	huge := bytes.Repeat([]byte("a"), 128<<10)
-	resp, err := f.client().Post(f.httpsrv.URL+"/api/agent/v1/enroll",
-		"application/json", bytes.NewReader(huge))
+	req, err := http.NewRequest(http.MethodPost, f.httpsrv.URL+"/api/agent/v1/enroll", bytes.NewReader(huge))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	// See f.post's own comment: isolates this test's /enroll rate-limit
+	// bucket from every other test that also hits /enroll.
+	req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
+
+	resp, err := f.client().Do(req)
 	if err != nil {
 		return // refused at the transport level is also an acceptable outcome
 	}
