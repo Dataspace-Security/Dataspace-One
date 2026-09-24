@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api, policyApi, type Policy, type SessionInfo } from "../lib/api";
+import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 import {
@@ -9,6 +10,59 @@ import {
   stateFromDetail,
   type EditorState,
 } from "./PolicyEditor";
+
+/**
+ * Every version a policy has ever published, newest first.
+ *
+ * GET /api/v1/policies/{id}/versions has returned this since PublishVersion
+ * itself shipped -- every create and every update writes an immutable
+ * version -- but nothing in the console read it back: the table showed only
+ * the current version number, with no way to see what an earlier one said.
+ * That is the fact an incident's own record cites ("this fired under policy
+ * version 4") and the one worth checking before assuming a past incident
+ * matches the rule in force today.
+ *
+ * A sub-component, not inline state on Policies itself, the same reason
+ * Incidents.tsx's IncidentRow owns its own ticket-filing state: the fetch
+ * belongs to whichever row is expanded, not to the page.
+ */
+function PolicyVersionHistory({
+  policyId,
+  onUnauthenticated,
+}: {
+  policyId: string;
+  onUnauthenticated: () => void;
+}) {
+  const versions = useAsync(() => policyApi.versions(policyId), [policyId], {
+    onUnauthenticated,
+  });
+
+  if (versions.loading && !versions.data) return <Loading />;
+  if (versions.error) return <Notice>{versions.error}</Notice>;
+
+  const rows = versions.data ?? [];
+  if (rows.length === 0) {
+    return (
+      <p className="tile-note">
+        No versions published yet -- this policy was created but never saved
+        with a rule.
+      </p>
+    );
+  }
+
+  return (
+    <div>
+      {rows.map((v) => (
+        <details key={v.version} className="rule-json">
+          <summary>
+            v{v.version} — published {absoluteTime(v.created_at)}
+          </summary>
+          <pre>{JSON.stringify(v.document, null, 2)}</pre>
+        </details>
+      ))}
+    </div>
+  );
+}
 
 type Editing =
   | { mode: "closed" }
@@ -25,6 +79,7 @@ export function Policies({
   const policies = useAsync(() => api.policies(), [], { onUnauthenticated });
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [error, setError] = useState<string | undefined>();
+  const [historyFor, setHistoryFor] = useState<string | undefined>();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
 
@@ -162,52 +217,83 @@ export function Policies({
               </thead>
               <tbody>
                 {rows.map((policy) => (
-                  <tr key={policy.ID}>
-                    <td className="num">{policy.EvalOrder}</td>
-                    <td>{policy.Name}</td>
-                    <td className="muted">{policy.Severity}</td>
-                    <td>
-                      {policy.Enabled ? (
-                        "enabled"
-                      ) : (
-                        <span className="muted">disabled</span>
-                      )}
-                    </td>
-                    <td className="num">
-                      {policy.CurrentVersion > 0
-                        ? `v${policy.CurrentVersion}`
-                        : "—"}
-                    </td>
-                    {isAdmin ? (
+                  <Fragment key={policy.ID}>
+                    <tr>
+                      <td className="num">{policy.EvalOrder}</td>
+                      <td>{policy.Name}</td>
+                      <td className="muted">{policy.Severity}</td>
                       <td>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <button
-                            className="button button-small"
-                            onClick={() => setEnabled(policy, !policy.Enabled)}
-                            title={
-                              policy.Enabled
-                                ? "Stop this rule firing. The rule text is not changed and no new version is published."
-                                : "Include this rule in the next published bundle."
-                            }
-                          >
-                            {policy.Enabled ? "Disable" : "Enable"}
-                          </button>
-                          <button
-                            className="button button-small"
-                            onClick={() => openEdit(policy)}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            className="button button-small"
-                            onClick={() => remove(policy)}
-                          >
-                            Delete
-                          </button>
-                        </div>
+                        {policy.Enabled ? (
+                          "enabled"
+                        ) : (
+                          <span className="muted">disabled</span>
+                        )}
                       </td>
+                      <td className="num">
+                        {policy.CurrentVersion > 0 ? (
+                          <button
+                            className="button button-small"
+                            onClick={() =>
+                              setHistoryFor(
+                                historyFor === policy.ID
+                                  ? undefined
+                                  : policy.ID,
+                              )
+                            }
+                            title="Show every version this policy has published."
+                          >
+                            v{policy.CurrentVersion}
+                          </button>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      {isAdmin ? (
+                        <td>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <button
+                              className="button button-small"
+                              onClick={() =>
+                                setEnabled(policy, !policy.Enabled)
+                              }
+                              title={
+                                policy.Enabled
+                                  ? "Stop this rule firing. The rule text is not changed and no new version is published."
+                                  : "Include this rule in the next published bundle."
+                              }
+                            >
+                              {policy.Enabled ? "Disable" : "Enable"}
+                            </button>
+                            <button
+                              className="button button-small"
+                              onClick={() => openEdit(policy)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              className="button button-small"
+                              onClick={() => remove(policy)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      ) : null}
+                    </tr>
+                    {historyFor === policy.ID ? (
+                      <tr>
+                        <td
+                          colSpan={isAdmin ? 6 : 5}
+                          style={{ background: "var(--wash)" }}
+                        >
+                          <PolicyVersionHistory
+                            policyId={policy.ID}
+                            onUnauthenticated={onUnauthenticated}
+                          />
+                        </td>
+                      </tr>
                     ) : null}
-                  </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>

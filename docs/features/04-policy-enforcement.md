@@ -24,6 +24,28 @@ full distribution pipeline and the reasoning behind each detail it pins down (te
 version counters, sign-what-you-store, a group with no bundle falling back to the
 tenant-wide one).
 
+A distinct, per-rule version history sits underneath the bundle: every create and every
+update calls `store.PublishVersion` (`internal/server/store/policy_crud.go`), which appends
+an immutable, timestamped snapshot of that one rule's document rather than editing it in
+place -- the fact an incident's own record cites ("this fired under policy version 4") and
+what makes "which rule text was in force on a given date" have one answer per version
+number. `GET /api/v1/policies/{id}/versions` (`ListPolicyVersions`, `handleListPolicyVersions`)
+has returned that history, newest first, since the endpoint was built, and has been fully
+tested that whole time; nothing in the console read it back -- the Policies page showed only
+the current version number as a bare label, with no way to see what an earlier one said.
+Turning that label into a button now opens the same policy's version history inline,
+each entry its own collapsible raw-document view (reusing the `rule-json`
+`<details>`/`<pre>` pattern the editor's own "Generated rule" panel already uses), open to
+any authenticated role -- reading what a rule used to say is not an admin-only act the way
+changing it is. A code-review pass on this change also caught, and fixed, a real
+pre-existing gap one level down: `ListPolicyVersions`/its API handler had no test of their
+own at either layer (the existing `policy_*_test.go` files cover enabled, operation
+conditions, selectors, and approve channels, not this read), closed with ordering,
+tenant-scoping, and role tests at both the store and API layers. Live-verified against a
+real running server: created a policy, published a second version of it, and confirmed the
+console's own history panel showed both versions newest-first with the correct document for
+each.
+
 ### Simulation
 `internal/server/simulate`. Replay a candidate policy against stored events before
 publishing it, so "would this have fired on last month's traffic" is answerable before a

@@ -1312,6 +1312,10 @@ export interface PolicyVersion {
   version: number;
   document: PolicyDocument;
   created_at: string;
+  // A raw user id, not resolved to an email the way Incident's
+  // assigned_email/Device's RetiredByEmail already are -- no join exists for
+  // it yet. Left out of the history panel rather than shown as a UUID.
+  created_by?: string;
 }
 
 export interface SimulationSample {
