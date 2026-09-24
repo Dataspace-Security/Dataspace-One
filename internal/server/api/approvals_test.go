@@ -200,7 +200,7 @@ func TestListDecidedApprovalsRequiresAuth(t *testing.T) {
 		want  int
 	}{
 		{"", http.StatusUnauthorized},
-		{"token-a-auditor", http.StatusForbidden},
+		{"token-a-auditor", http.StatusOK},
 		{"token-a-analyst", http.StatusOK},
 		{"token-a", http.StatusOK},
 	} {

@@ -239,11 +239,18 @@ hard-filtered to `status = 'pending'`, so a decided request's own record became 
 the instant it was made: an approver's note, and who made the call, existed only in
 Postgres. `ListDecidedApprovals`/`GET /api/v1/approvals/decided` closes it, resolving
 `decided_by` to an email the same way `Device.RetiredByEmail`, `Incident`'s own
-`AssignedEmail`/`ResolvedEmail`, and `RetentionSettings.UpdatedByEmail` already are. Gated
-identically to the pending queue (`investigatorOr403`, auditor excluded) rather than opened
-wider -- this closes a read gap in the queue's own history, not a new decision about who
-gets to see it. The console's Approvals page now shows a "Recently decided" table below the
-queue: outcome, who decided it, and their note, most recently decided first. Mutation-tested
+`AssignedEmail`/`ResolvedEmail`, and `RetentionSettings.UpdatedByEmail` already are. Open to
+every authenticated role, including auditor -- a code-review pass caught that the first
+version of this gated it identically to the pending queue
+(`investigatorOr403`, auditor excluded), copying that guard without checking whether its
+own reasoning actually applied here. It doesn't: `investigatorOr403`'s own doc comment
+draws the line at *acting* (deciding, querying a live device), not at reading what already
+happened, and `handleListIncidentNotes` already makes the identical read/act distinction
+for an incident's own notes ("an auditor's whole job is reading these"). Reviewing whether
+approvals were decided soundly is exactly that job, so the fix opens this endpoint rather
+than defending the narrower gate. The console's Approvals page now shows a "Recently
+decided" table below the queue: outcome, who decided it, and their note, most recently
+decided first, visible to every role that can see the page at all. Mutation-tested
 at the store layer (breaking the ordering or the email join each fail the corresponding
 assertion) and through the actual HTTP envelope. Live-verified against a real running
 server: filed a request, denied it through the console's own Deny button with a note,

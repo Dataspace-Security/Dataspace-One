@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
 	"github.com/google/uuid"
 )
 
@@ -30,17 +31,22 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 // decided first -- what DecideApprovalRequest wrote becomes unreachable the
 // moment a request leaves handleListApprovals' pending queue, and this is
 // the only way to read the decision, who made it, and their own note back.
-// Gated the same as the pending queue (investigatorOr403, auditor excluded):
-// this is history for the roles that triage approvals, not a general audit
-// read, and giving it a wider readership than the queue it comes from would
-// be a new decision this change is not making.
+// Readable by any role, unlike the pending queue: this is history and
+// justification, not an actionable queue, the same distinction
+// handleListIncidentNotes already draws ("an auditor's whole job is reading
+// these") against triageOr403's action-only gate on assigning or resolving
+// an incident. Reviewing whether approvals were decided soundly is exactly
+// an auditor's job, and investigatorOr403's own excluded-auditor rule is
+// about acting -- deciding, querying a live device -- not reading what
+// already happened, which this endpoint only ever does.
 func (s *Server) handleListDecidedApprovals(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.investigatorOr403(w, r)
-	if !ok {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 
-	approvals, err := s.db.ListDecidedApprovals(r.Context(), p.TenantID, 0)
+	approvals, err := s.db.ListDecidedApprovals(r.Context(), tenantID, 0)
 	if err != nil {
 		s.fail(w, r, err)
 		return
