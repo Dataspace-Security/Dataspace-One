@@ -30,9 +30,10 @@ an immutable, timestamped snapshot of that one rule's document rather than editi
 place -- the fact an incident's own record cites ("this fired under policy version 4") and
 what makes "which rule text was in force on a given date" have one answer per version
 number. `GET /api/v1/policies/{id}/versions` (`ListPolicyVersions`, `handleListPolicyVersions`)
-has returned that history, newest first, since the endpoint was built, and has been fully
-tested that whole time; nothing in the console read it back -- the Policies page showed only
-the current version number as a bare label, with no way to see what an earlier one said.
+has returned that history, newest first, since the endpoint was built -- untested at either
+layer until this change, see below -- but nothing in the console read it back: the Policies
+page showed only the current version number as a bare label, with no way to see what an
+earlier one said.
 Turning that label into a button now opens the same policy's version history inline,
 each entry its own collapsible raw-document view (reusing the `rule-json`
 `<details>`/`<pre>` pattern the editor's own "Generated rule" panel already uses), open to
