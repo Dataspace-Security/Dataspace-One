@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dataspace-security/dlp/internal/detection"
@@ -14,26 +16,61 @@ import (
 // captureStdout runs fn with os.Stdout redirected to a pipe and returns
 // everything it wrote. runScan prints directly to os.Stdout rather than
 // returning a value, so there is no other way to assert on its output.
+//
+// The pipe is drained on a separate goroutine, started before fn runs, not
+// after: an OS pipe's buffer is finite (typically 64KB on Linux), and
+// reading it only once fn has already returned would deadlock the moment a
+// scan's output exceeds that -- fn blocked writing into a full pipe with
+// nothing on the other end to drain it yet.
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer r.Close()
+
 	orig := os.Stdout
 	os.Stdout = w
 	defer func() { os.Stdout = orig }()
+
+	done := make(chan string, 1)
+	go func() {
+		var buf bytes.Buffer
+		_, _ = io.Copy(&buf, r)
+		done <- buf.String()
+	}()
 
 	fn()
 
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	var buf bytes.Buffer
-	if _, err := io.Copy(&buf, r); err != nil {
-		t.Fatal(err)
+	return <-done
+}
+
+// TestCaptureStdoutDoesNotDeadlockOnLargeOutput is captureStdout's own
+// regression test: an earlier version read the pipe only after fn returned,
+// which deadlocked the instant fn wrote more than the pipe's buffer (64KB on
+// Linux) -- fn blocked inside a full pipe with nothing yet draining it.
+// Called directly on the test's own goroutine, not wrapped in another one:
+// testing.T.FailNow (what t.Fatal calls inside captureStdout) must run on
+// the goroutine executing the test function, never a spawned one, so a
+// reintroduced deadlock here fails this test the ordinary way -- the run
+// hangs and the surrounding `go test` timeout catches it -- rather than
+// risking a second, subtler bug in the regression test written to catch the
+// first one.
+func TestCaptureStdoutDoesNotDeadlockOnLargeOutput(t *testing.T) {
+	const target = 200 * 1024 // comfortably past a 64KB pipe buffer
+	out := captureStdout(t, func() {
+		chunk := strings.Repeat("a", 4096)
+		for n := 0; n < target; n += len(chunk) {
+			fmt.Print(chunk)
+		}
+	})
+	if len(out) < target {
+		t.Fatalf("captured %d bytes, want at least %d", len(out), target)
 	}
-	return buf.String()
 }
 
 type scanJSONLine struct {
