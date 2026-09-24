@@ -39,6 +39,10 @@ export function Ticketing({
   const [autoFile, setAutoFile] = useState(false);
   const [flippingID, setFlippingID] = useState<string | undefined>();
 
+  const threshold = useAsync(() => api.riskTicketThreshold(), [], {
+    onUnauthenticated,
+  });
+
   const isAdmin = session.role === "owner" || session.role === "admin";
   const destinations = feed.data?.destinations ?? [];
 
@@ -193,6 +197,14 @@ export function Ticketing({
         )}
       </div>
 
+      <RiskThresholdCard
+        isAdmin={isAdmin}
+        loading={threshold.loading && !threshold.data}
+        error={threshold.error}
+        value={threshold.data?.threshold ?? null}
+        onSaved={threshold.reload}
+      />
+
       {feed.loading && !feed.data ? (
         <Loading />
       ) : feed.error ? (
@@ -264,6 +276,139 @@ export function Ticketing({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The risk-score-crossing-a-threshold trigger's own setting -- the SOAR
+ * playbooks gap's second trigger, next to SLA breach, for the one action
+ * this page already lets a destination opt into (auto-filing a ticket).
+ * Its own card, not folded into the destination table: this is a
+ * tenant-wide setting the maintenance sweep reads once per pass, not a
+ * per-destination flag, the same distinction Compliance.tsx's Working
+ * hours card already draws from Retention.
+ */
+function RiskThresholdCard({
+  isAdmin,
+  loading,
+  error,
+  value,
+  onSaved,
+}: {
+  isAdmin: boolean;
+  loading: boolean;
+  error: string | undefined;
+  value: number | null;
+  onSaved: () => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | undefined>();
+
+  const startEditing = () => {
+    setDraft(value === null ? "" : String(value));
+    setSaveError(undefined);
+    setEditing(true);
+  };
+
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = draft.trim();
+    const next = trimmed === "" ? null : Number(trimmed);
+    if (next !== null && (!Number.isInteger(next) || next < 0 || next > 100)) {
+      setSaveError(
+        "Enter a whole number from 0 to 100, or leave it blank to turn this off.",
+      );
+      return;
+    }
+    setBusy(true);
+    setSaveError(undefined);
+    try {
+      await api.setRiskTicketThreshold(next);
+      setEditing(false);
+      onSaved();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">Auto-file on risk score</h2>
+      <p className="tile-note" style={{ marginTop: -6, marginBottom: 12 }}>
+        The moment an incident's risk score reaches this number, every
+        destination below with auto-file turned on gets a ticket for it —
+        independent of, and in addition to, an SLA breach. A score is computed
+        0-100; leave this off if a risk-score alone should never auto-file a
+        ticket on its own.
+      </p>
+
+      {error ? <Notice>{error}</Notice> : null}
+      {saveError ? <Notice>{saveError}</Notice> : null}
+
+      {loading ? (
+        <Loading />
+      ) : editing ? (
+        <form onSubmit={save} className="inline-form">
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor="risk-threshold-input">Threshold (0-100)</label>
+            <input
+              id="risk-threshold-input"
+              className="input"
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              placeholder="off"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              autoFocus
+            />
+          </div>
+          <button
+            className="button button-primary"
+            type="submit"
+            disabled={busy}
+          >
+            {busy ? "Saving…" : "Save"}
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() => setEditing(false)}
+          >
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <div className="inline-form">
+          <div>
+            {value === null ? (
+              <span className="badge" data-tone="neutral">
+                <span className="badge-dot" aria-hidden="true" />
+                Off
+              </span>
+            ) : (
+              <>
+                <span className="badge" data-tone="warning">
+                  <span className="badge-dot" aria-hidden="true" />
+                  Risk score ≥ {value}
+                </span>
+              </>
+            )}
+          </div>
+          {isAdmin ? (
+            <button className="button button-small" onClick={startEditing}>
+              {value === null ? "Turn on" : "Change"}
+            </button>
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 

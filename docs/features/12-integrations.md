@@ -66,14 +66,15 @@ receiver -- is what `TestCreateTicketDeliversToTheSoleEnabledDestination`
 signed-delivery tests already prove against a real local HTTP server.
 
 A destination can also opt into `auto_file_ticket`: the moment an incident breaches its
-SLA, the escalation sweep files a ticket to it on its own, no analyst click required --
+SLA, or its risk score crosses a tenant-configured number, the maintenance sweep files a
+ticket to it on its own, no analyst click required --
 [05-incident-response-risk.md](05-incident-response-risk.md)'s own SOAR-playbooks entry has
-the detail, since the trigger and the rest of that gap live there, not here.
+the detail on both triggers, since they and the rest of that gap live there, not here.
 
 Still `[~]`, not `[x]`: no console UI or API path recognises the fixed rules a real
 ticketing system might enforce (required fields, custom workflows) — a receiver rejects
 those on its own side, and this product has no way to know about them in advance. Beyond
-the one SLA-breach trigger, there is still no general rules-on-incidents engine
+these two triggers, there is still no general rules-on-incidents engine
 ([05-incident-response-risk.md](05-incident-response-risk.md)'s own gap).
 
 ## Not started

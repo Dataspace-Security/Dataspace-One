@@ -73,30 +73,59 @@ follows for a rollup over data nobody has measured the query pattern for yet.
 ## Partial
 
 ### SOAR-style automated playbooks
-Still no rules-on-incidents engine — what exists is the one rule that gap always named
-first: "an incident just breached its SLA," riding the escalation sweep's own exactly-once
-event (`escalated_at is null` in `EscalateOverdueIncidents`) the same way its assignee email
-already does. A destination in [12-integrations.md](12-integrations.md)'s ticketing
-integration can now set `auto_file_ticket`, and the sweep (`internal/server/maintenance`,
-`autoFileTickets`) files a ticket to every opted-in, enabled destination for that incident's
-tenant the moment it escalates — `ticketing.CreateTicket`, the identical path an analyst's
-own "Create ticket" button already uses, health (`RecordTicketingSuccess`/
-`RecordTicketingFailure`) recorded the same way either trigger fires it. A destination with
-a signed secret and no sealer configured refuses to send unsigned, the same fail-closed rule
+Still no rules-on-incidents engine — what exists are the two triggers that gap always named
+first for the one action this product already takes (file a ticket): "an incident just
+breached its SLA," riding the escalation sweep's own exactly-once event (`escalated_at is
+null` in `EscalateOverdueIncidents`) the same way its assignee email already does, and now
+also "an incident's risk score just crossed a tenant-configured number,"
+`MarkRiskThresholdBreached`'s own exactly-once event (`risk_threshold_breached_at is null`,
+the identical shape). A destination in [12-integrations.md](12-integrations.md)'s ticketing
+integration can set `auto_file_ticket`, and either trigger calls the same
+`internal/server/maintenance.autoFileTickets` helper — refactored to take a tenant and
+incident id rather than a trigger-specific shape, since both triggers need only that —
+which files a ticket to every opted-in, enabled destination the moment its own trigger
+fires: `ticketing.CreateTicket`, the identical path an analyst's own "Create ticket" button
+already uses, health (`RecordTicketingSuccess`/`RecordTicketingFailure`) recorded the same
+way regardless of which trigger, or a human, filed it. A destination with a signed secret
+and no sealer configured refuses to send unsigned, the same fail-closed rule
 `handleCreateTicket` follows, rather than degrading to an unsigned delivery silently.
 
-Live-verified: the console's toggle (`web/console/src/pages/Ticketing.tsx`, a real switch,
-not a raw JSON field) saves through a real PUT and reads back through a real GET, on the
-add-destination form and as an inline per-row control that flips the flag alone without
-resubmitting the URL or secret. Mutation-tested at the sweep layer against real Postgres: a
-destination without the flag receives nothing, one with it receives exactly one ticket
-naming the escalated incident, and a signed destination with no sealer configured is refused
-rather than sent unsigned.
+The threshold itself (`tenants.risk_ticket_threshold`, nullable — a tenant opts in
+explicitly) is a `GET`/`PUT /api/v1/risk-ticket-threshold` setting, readable by every role
+the same reason working hours and retention already are (it explains why an incident got a
+ticket filed for it), admin-only to change and audited. No email notification on this
+trigger, unlike SLA breach: a risk score crossing a tenant-wide number is not "yours to
+answer for" the way an assigned incident's SLA is, and inventing a recipient for it would be
+the same overclaim this codebase's own compliance-probe discipline already refuses
+elsewhere.
 
-Still `[~]`, not `[x]`: one trigger (SLA breach) and one action (file a ticket). Everything
-else this gap named — auto-quarantine, auto-notify beyond the assignee (a manager, an
-on-call rotation), a risk-score-crossing-a-threshold trigger, and a rules engine general
-enough to compose triggers and actions rather than one hard-wired pair — is still unbuilt.
+Live-verified: the console's threshold card (`web/console/src/pages/Ticketing.tsx`, next to
+the existing SLA-breach toggle) saves through a real PUT and reads back through a real GET
+after a full page reload, not just optimistic local state; turning it off and back on, and
+the server's own range validation (0-100) surfacing as a native browser constraint before a
+request is even sent, and again server-side for any caller that bypasses the browser.
+Mutation-tested at the store layer (the idempotency guard, the `>=` threshold comparison,
+tenant scoping) and the sweep layer against real Postgres: an incident at or above the
+threshold is marked and ticketed exactly once across repeated sweep passes, one below it or
+with no threshold configured is left alone, a resolved incident is skipped, and a signed
+destination with no sealer configured is refused rather than sent unsigned — the identical
+proof the SLA-breach trigger already had, now duplicated for this one.
+
+A code-review pass caught a real interaction the two triggers' own isolated tests missed: an
+incident that is simultaneously overdue on its SLA and above its tenant's risk threshold —
+exactly the incident shape both triggers exist to catch — was filed twice in the same sweep
+pass, once per trigger, since each trigger's own idempotency guard only stops a *second
+sweep* from re-touching it, not the *other trigger* in the same one.
+`escalationSweepOnce` now dedupes by incident id across both triggers within one pass
+(`filedThisPass`) before either can call `autoFileTickets`. Regression-tested and
+mutation-tested directly: an incident seeded to breach both triggers at once gets exactly
+one ticket; reverting the dedupe reproduces two, confirming the test depends on the fix
+rather than passing regardless.
+
+Still `[~]`, not `[x]`: two triggers, one action. Everything else this gap named —
+auto-quarantine, auto-notify beyond the assignee (a manager, an on-call rotation), and a
+rules engine general enough to compose triggers and actions rather than two hard-wired pairs
+— is still unbuilt.
 
 ## Not started
 

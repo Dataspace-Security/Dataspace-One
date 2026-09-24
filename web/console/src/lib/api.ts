@@ -1185,6 +1185,22 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(change),
     }),
+
+  /**
+   * The risk-score-crossing-a-threshold trigger's own setting -- the SOAR
+   * playbooks gap's second trigger, next to SLA breach, for the one action
+   * this product already takes (file a ticket). Readable by every role for
+   * the same reason working hours is: it explains why an incident got a
+   * ticket filed for it.
+   */
+  riskTicketThreshold: () =>
+    request<RiskTicketThreshold>("/api/v1/risk-ticket-threshold"),
+
+  setRiskTicketThreshold: (threshold: number | null) =>
+    request<RiskTicketThreshold>("/api/v1/risk-ticket-threshold", {
+      method: "PUT",
+      body: JSON.stringify({ threshold }),
+    }),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -1433,6 +1449,11 @@ export interface WorkingHours {
   /** A 7-bit mask, bit 0 Monday through bit 6 Sunday. */
   days: number;
   timezone: string;
+}
+
+export interface RiskTicketThreshold {
+  /** null when the tenant has not opted in. */
+  threshold: number | null;
 }
 
 /* --- Event search --------------------------------------------------------- */

@@ -12,6 +12,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/ticketing"
+	"github.com/google/uuid"
 )
 
 // EscalationSweepInterval is how often the check runs. SLA windows are
@@ -55,6 +56,18 @@ func RunEscalationSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg
 func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach) {
 	now := time.Now()
 
+	// filedThisPass dedupes across the two triggers below, not within
+	// either one -- EscalateOverdueIncidents and MarkRiskThresholdBreached
+	// are each already idempotent on their own (their own null-guarded
+	// column stops a second sweep from re-touching the same incident), but
+	// nothing stopped the *same* incident, overdue on its SLA and already
+	// above its tenant's risk threshold at once, from being returned by
+	// both in one pass and filed twice. A code-review pass caught this
+	// before it shipped: it is a real double-ticket bug, not a hypothetical
+	// one, since a high-severity, high-risk-score incident is exactly the
+	// case both triggers are built to catch.
+	filedThisPass := map[uuid.UUID]bool{}
+
 	escalated, err := db.EscalateOverdueIncidents(ctx, now)
 	reg.WorkerPass("escalation", err)
 	if err != nil {
@@ -77,12 +90,57 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 				log.Warn("escalation email failed", "incident", inc.ID, "err", err)
 			}
 		}
-		autoFileTickets(ctx, db, log, inc, sealer, reach)
+		fileTicketOnce(ctx, db, log, filedThisPass, inc.TenantID, inc.ID, sealer, reach)
+	}
+
+	riskBreached(ctx, db, log, reg, filedThisPass, sealer, reach)
+}
+
+// riskBreached is the SOAR-playbooks gap's second trigger, next to SLA
+// breach, for the one action this product already takes: file a ticket.
+// docs/features/05-incident-response-risk.md's own comment names this as
+// the remaining, previously-unbuilt half of that gap.
+//
+// No email here, unlike the SLA path above: EscalatedIncident carries an
+// assignee to notify because SLA breach is per-incident-owner news; a risk
+// score crossing a tenant-wide threshold is not that kind of "yours to
+// answer for" event, and inventing a recipient for it would be exactly the
+// overclaim this codebase's own compliance-probe discipline exists to
+// refuse elsewhere.
+func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, sealer pki.Sealer, reach siem.Reach) {
+	breached, err := db.MarkRiskThresholdBreached(ctx)
+	reg.WorkerPass("risk_threshold", err)
+	if err != nil {
+		log.Warn("risk threshold sweep failed", "err", err)
+		return
+	}
+	if len(breached) > 0 {
+		log.Info("incidents crossed their tenant's risk ticket threshold", "count", len(breached))
+	}
+	for _, b := range breached {
+		fileTicketOnce(ctx, db, log, filedThisPass, b.TenantID, b.ID, sealer, reach)
 	}
 }
 
-// autoFileTickets files a ticket to every destination the escalated
-// incident's tenant has opted into auto_file_ticket for.
+// fileTicketOnce is autoFileTickets guarded against filing twice for the
+// same incident within one sweep pass -- see filedThisPass's own comment in
+// escalationSweepOnce for why that guard exists at all.
+func fileTicketOnce(ctx context.Context, db *store.DB, log *slog.Logger, filedThisPass map[uuid.UUID]bool, tenantID, incidentID uuid.UUID, sealer pki.Sealer, reach siem.Reach) {
+	if filedThisPass[incidentID] {
+		return
+	}
+	filedThisPass[incidentID] = true
+	autoFileTickets(ctx, db, log, tenantID, incidentID, sealer, reach)
+}
+
+// autoFileTickets files a ticket to every destination the incident's tenant
+// has opted into auto_file_ticket for. Trigger-agnostic by design -- it
+// takes just a tenant and an incident id, not a trigger-specific shape like
+// EscalatedIncident, because both the SLA-breach and risk-threshold
+// triggers above call it for the identical action and neither has anything
+// else this function needs; a shared helper keyed to one trigger's own
+// struct would have made the second trigger reach into fields that mean
+// something different for it (an EscalatedIncident's AssignedEmail, say).
 //
 // Best-effort per destination, the same reasoning notifyAssignee's own
 // failure handling states: one destination's outage must not stop the sweep
@@ -91,10 +149,10 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 // recorded exactly as handleCreateTicket already does, so the console's
 // destination health reads the same regardless of whether a human or the
 // sweep filed the ticket.
-func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, inc store.EscalatedIncident, sealer pki.Sealer, reach siem.Reach) {
-	dests, err := db.ListTicketingDestinations(ctx, inc.TenantID)
+func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, tenantID, incidentID uuid.UUID, sealer pki.Sealer, reach siem.Reach) {
+	dests, err := db.ListTicketingDestinations(ctx, tenantID)
 	if err != nil {
-		log.Warn("auto-file ticket: list destinations failed", "incident", inc.ID, "err", err)
+		log.Warn("auto-file ticket: list destinations failed", "incident", incidentID, "err", err)
 		return
 	}
 
@@ -108,14 +166,14 @@ func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, inc st
 		return
 	}
 
-	full, err := db.GetIncident(ctx, inc.TenantID, inc.ID)
+	full, err := db.GetIncident(ctx, tenantID, incidentID)
 	if err != nil {
-		log.Warn("auto-file ticket: load incident failed", "incident", inc.ID, "err", err)
+		log.Warn("auto-file ticket: load incident failed", "incident", incidentID, "err", err)
 		return
 	}
-	tenant, err := db.GetTenant(ctx, inc.TenantID)
+	tenant, err := db.GetTenant(ctx, tenantID)
 	if err != nil {
-		log.Warn("auto-file ticket: load tenant failed", "incident", inc.ID, "err", err)
+		log.Warn("auto-file ticket: load tenant failed", "incident", incidentID, "err", err)
 		return
 	}
 
@@ -137,23 +195,23 @@ func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, inc st
 			// configured with a signing secret must never go out unsigned
 			// just because this replica has no sealer.
 			if sealer == nil {
-				log.Warn("auto-file ticket: no sealer configured", "incident", inc.ID, "destination", dest.Name)
+				log.Warn("auto-file ticket: no sealer configured", "incident", incidentID, "destination", dest.Name)
 				continue
 			}
 			secret, err := sealer.Open(ctx, dest.SecretSealed)
 			if err != nil {
-				log.Warn("auto-file ticket: unseal secret failed", "incident", inc.ID, "destination", dest.Name, "err", err)
+				log.Warn("auto-file ticket: unseal secret failed", "incident", incidentID, "destination", dest.Name, "err", err)
 				continue
 			}
 			td.Secret = secret
 		}
 
 		if err := ticketing.CreateTicket(ctx, td, ticket); err != nil {
-			_ = db.RecordTicketingFailure(ctx, inc.TenantID, dest.ID, err.Error())
-			log.Warn("auto-file ticket failed", "incident", inc.ID, "destination", dest.Name, "err", err)
+			_ = db.RecordTicketingFailure(ctx, tenantID, dest.ID, err.Error())
+			log.Warn("auto-file ticket failed", "incident", incidentID, "destination", dest.Name, "err", err)
 			continue
 		}
-		_ = db.RecordTicketingSuccess(ctx, inc.TenantID, dest.ID)
+		_ = db.RecordTicketingSuccess(ctx, tenantID, dest.ID)
 	}
 }
 

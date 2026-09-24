@@ -348,6 +348,8 @@ func (s *Server) routes() {
 	// on a page an analyst or auditor already reads.
 	s.mux.Handle("GET /api/v1/working-hours", s.authenticated(s.handleGetWorkingHours))
 	s.mux.Handle("PUT /api/v1/working-hours", s.authenticated(s.handleSetWorkingHours))
+	s.mux.Handle("GET /api/v1/risk-ticket-threshold", s.authenticated(s.handleGetRiskTicketThreshold))
+	s.mux.Handle("PUT /api/v1/risk-ticket-threshold", s.authenticated(s.handleSetRiskTicketThreshold))
 
 	s.mux.Handle("GET /api/v1/siem", s.authenticated(s.handleListSIEMDestinations))
 	s.mux.Handle("PUT /api/v1/siem", s.authenticated(s.handlePutSIEMDestination))

@@ -481,6 +481,12 @@ type Incident struct {
 	// breached its SLA rather than erasing the fact on close.
 	SLADueAt    *time.Time `json:"sla_due_at,omitempty"`
 	EscalatedAt *time.Time `json:"escalated_at,omitempty"`
+
+	// RiskThresholdBreachedAt is set once, the same "set once, never cleared
+	// by ResolveIncident" shape EscalatedAt already has, the first time
+	// MarkRiskThresholdBreached observes this incident's risk score at or
+	// above its tenant's own configured risk_ticket_threshold.
+	RiskThresholdBreachedAt *time.Time `json:"risk_threshold_breached_at,omitempty"`
 }
 
 // slaDuration is how long an incident of this severity has before it counts
@@ -514,7 +520,7 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
-			       i.sla_due_at, i.escalated_at
+			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
@@ -533,7 +539,7 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 				&i.FirstSeen, &i.LastSeen, &i.EventCount,
 				&i.AssignedTo, &i.AssignedEmail,
 				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
-				&i.SLADueAt, &i.EscalatedAt); err != nil {
+				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt); err != nil {
 				return err
 			}
 			out = append(out, i)
@@ -556,7 +562,7 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
-			       i.sla_due_at, i.escalated_at
+			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
@@ -566,7 +572,7 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			&i.FirstSeen, &i.LastSeen, &i.EventCount,
 			&i.AssignedTo, &i.AssignedEmail,
 			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
-			&i.SLADueAt, &i.EscalatedAt)
+			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt)
 	})
 	if err != nil {
 		return Incident{}, err
@@ -658,6 +664,62 @@ func (db *DB) EscalateOverdueIncidents(ctx context.Context, now time.Time) ([]Es
 				return err
 			}
 			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// RiskThresholdBreach is one incident MarkRiskThresholdBreached just marked
+// -- only what autoFileTickets (internal/server/maintenance) needs to look
+// the rest up itself, the same minimal shape EscalatedIncident is for the
+// identical reason.
+type RiskThresholdBreach struct {
+	ID       uuid.UUID
+	TenantID uuid.UUID
+}
+
+// MarkRiskThresholdBreached marks every still-open incident whose risk
+// score has reached its own tenant's configured risk_ticket_threshold as
+// breached, and returns the ones it touched -- the risk-score-crossing
+// trigger docs/features/05-incident-response-risk.md's SOAR-playbooks gap
+// names as its second trigger, next to SLA breach, for the one action this
+// product already takes (file a ticket).
+//
+// System-scoped, not tenant-scoped, the same reasoning
+// EscalateOverdueIncidents already gives: this runs from the maintenance
+// sweep on a schedule with no tenant context of its own, and needs every
+// tenant's own threshold in one pass rather than one query per tenant.
+// risk_threshold_breached_at is null makes this idempotent exactly the way
+// escalated_at already is on the same table: an incident already marked
+// stays untouched on every later pass, so a ticket files once per breach,
+// not once per sweep interval for as long as the score stays high.
+func (db *DB) MarkRiskThresholdBreached(ctx context.Context) ([]RiskThresholdBreach, error) {
+	var out []RiskThresholdBreach
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			with breached as (
+				update incidents i
+				set risk_threshold_breached_at = now()
+				from tenants t
+				where i.tenant_id = t.id
+				  and i.risk_threshold_breached_at is null
+				  and t.risk_ticket_threshold is not null
+				  and i.risk_score >= t.risk_ticket_threshold
+				  and i.status <> 'resolved'
+				returning i.id, i.tenant_id
+			)
+			select id, tenant_id from breached`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var b RiskThresholdBreach
+			if err := rows.Scan(&b.ID, &b.TenantID); err != nil {
+				return err
+			}
+			out = append(out, b)
 		}
 		return rows.Err()
 	})

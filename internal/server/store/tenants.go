@@ -202,3 +202,42 @@ func (db *DB) SetWorkingHours(ctx context.Context, tenantID uuid.UUID, w TenantW
 		return err
 	})
 }
+
+// RiskTicketThreshold reads the tenant's risk-score auto-file-ticket
+// threshold -- nil when the tenant has not opted in.
+//
+// System-scoped, the same reasoning WorkingHours already gives: the sweep
+// that reads this (internal/server/maintenance) has no console-session
+// tenant context of its own.
+func (db *DB) RiskTicketThreshold(ctx context.Context, tenantID uuid.UUID) (*int, error) {
+	var threshold *int
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select risk_ticket_threshold from tenants where id = $1`, tenantID).
+			Scan(&threshold)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: risk ticket threshold: %w", err)
+	}
+	return threshold, nil
+}
+
+// SetRiskTicketThreshold records the tenant's risk-score auto-file-ticket
+// threshold, or clears it when threshold is nil.
+//
+// Validated here against risk.Score's own documented range ([0, 100],
+// stated in that function's own doc comment) the same way SetWorkingHours
+// validates its own shape before writing -- a threshold above 100 could
+// never fire, and one below 0 would fire on every incident, neither of
+// which is a real setting.
+func (db *DB) SetRiskTicketThreshold(ctx context.Context, tenantID uuid.UUID, threshold *int) error {
+	if threshold != nil && (*threshold < 0 || *threshold > 100) {
+		return fmt.Errorf("store: risk ticket threshold must be between 0 and 100")
+	}
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update tenants set risk_ticket_threshold = $2 where id = $1`,
+			tenantID, threshold)
+		return err
+	})
+}
