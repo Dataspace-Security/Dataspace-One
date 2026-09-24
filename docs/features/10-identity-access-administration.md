@@ -161,6 +161,18 @@ now gives it one, shared with the DSAR export's account field, which already nee
 same shape for the same reason. Mutation-tested by reverting to the raw struct and
 watching the new test's key-presence assertions fail.
 
+`GET /api/v1/tenant` (`handleGetTenant`) shipped alongside this, tested, and named its own
+purpose in its own doc comment -- "the one fact every console page implicitly assumes and
+none of them had asked for directly until the Users page below needed it for its own
+heading" -- but the console never actually asked for it: no client method in
+`web/console/src/lib/api.ts`, so the heading it was written for stayed just "Users" with
+no tenant identity beside it. Closed the same way `RetiredByEmail` was: a client method
+and a call site, nothing new on the server. The Users card now reads "Users · Policy Demo
+Co (SaaS)" -- name and edition, not a slug an admin would have to translate -- fetched once
+at the Settings page level (`useAsync`, the same pattern every other page-level fetch here
+already uses) and threaded down as a prop rather than the card re-fetching what its parent
+already has. Live-verified against a real running server and a real seeded tenant.
+
 ### End-user transparency / self-service (narrow slice)
 `GET /api/v1/me/events` (`internal/server/api/myactivity.go`), the "My activity" page —
 reached from the sidebar's own identity block, not a pillar nav entry, because it is about

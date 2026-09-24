@@ -326,6 +326,14 @@ export interface CreatedToken {
   agent_url?: string;
 }
 
+/** Which tenant this session belongs to, and what edition it runs. */
+export interface Tenant {
+  id: string;
+  slug: string;
+  name: string;
+  edition: string;
+}
+
 /** One of this tenant's human console accounts. */
 export interface User {
   id: string;
@@ -789,6 +797,11 @@ export const api = {
     request<{ users: User[] | null }>("/api/v1/users").then(
       (r) => r.users ?? [],
     ),
+
+  /** Which tenant, and what edition -- the one fact every page implicitly
+   *  assumes and none had asked for directly until the Users card needed it
+   *  for its own heading. */
+  tenant: () => request<Tenant>("/api/v1/tenant"),
 
   serviceAccounts: () =>
     request<{ service_accounts: ServiceAccount[] | null }>(

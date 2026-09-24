@@ -7,6 +7,7 @@ import {
   type ServiceAccount,
   type ServiceAccountToken,
   type SessionInfo,
+  type Tenant,
   type User,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
@@ -64,6 +65,7 @@ export function Settings({
 }) {
   const isAdmin = session.role === "owner" || session.role === "admin";
   const config = useAsync(() => api.oidcConfig(), [], { onUnauthenticated });
+  const tenant = useAsync(() => api.tenant(), [], { onUnauthenticated });
 
   return (
     <>
@@ -82,7 +84,7 @@ export function Settings({
         <SSOCard data={config.data} onSaved={config.reload} />
       )}
 
-      <UsersCard onUnauthenticated={onUnauthenticated} />
+      <UsersCard tenant={tenant.data} onUnauthenticated={onUnauthenticated} />
 
       <ServiceAccountsCard
         isAdmin={isAdmin}
@@ -100,7 +102,13 @@ export function Settings({
  * it carries no role gate of its own -- role membership is governance-
  * adjacent context an auditor legitimately needs too.
  */
-function UsersCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+function UsersCard({
+  tenant,
+  onUnauthenticated,
+}: {
+  tenant: Tenant | undefined;
+  onUnauthenticated: () => void;
+}) {
   const users = useAsync(() => api.users(), [], { onUnauthenticated });
   const rows = users.data ?? [];
 
@@ -109,6 +117,12 @@ function UsersCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
       <h2 className="card-title">
         <UsersIcon size={16} strokeWidth={2} />
         Users
+        {tenant ? (
+          <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>
+            · {tenant.name} (
+            {tenant.edition === "private" ? "private edition" : "SaaS"})
+          </span>
+        ) : null}
       </h2>
       <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
         Every human console account on this tenant, and the role each one holds.
