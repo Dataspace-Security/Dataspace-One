@@ -512,6 +512,30 @@ export interface SIEMDestinationInput {
   enabled?: boolean;
 }
 
+/**
+ * A ticketing webhook destination — a generic signed webhook, not a
+ * vendor-specific Jira or ServiceNow client. Same absent-secret shape as
+ * SIEMDestination and for the same reason.
+ */
+export interface TicketingDestination {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  tickets_created: number;
+  last_ok_at?: string;
+  last_error?: string;
+  last_error_at?: string;
+  created_at: string;
+}
+
+export interface TicketingDestinationInput {
+  name: string;
+  url: string;
+  secret?: string;
+  enabled?: boolean;
+}
+
 export interface DatasetUpload {
   name: string;
   fields: string[];
@@ -996,6 +1020,38 @@ export const api = {
     request<{ ok: boolean; error?: string }>(
       "/api/v1/siem/" + encodeURIComponent(name) + "/test",
       { method: "POST" },
+    ),
+
+  ticketing: () =>
+    request<{ destinations: TicketingDestination[] | null }>(
+      "/api/v1/ticketing",
+    ).then((r) => ({ destinations: r.destinations ?? [] })),
+
+  putTicketingDestination: (input: TicketingDestinationInput) =>
+    request<TicketingDestination>("/api/v1/ticketing", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+
+  deleteTicketingDestination: (name: string) =>
+    request<{ deleted: string }>(
+      "/api/v1/ticketing/" + encodeURIComponent(name),
+      { method: "DELETE" },
+    ),
+
+  /**
+   * Files one incident as a ticket. Resolves with `ok: false` rather than
+   * throwing when the destination refuses, the same reasoning
+   * testSIEMDestination's own comment states: the failure text is the
+   * point, not a generic exception message.
+   */
+  createTicket: (incidentId: string, destination?: string) =>
+    request<{ ok: boolean; destination?: string; error?: string }>(
+      "/api/v1/incidents/" + encodeURIComponent(incidentId) + "/ticket",
+      {
+        method: "POST",
+        body: destination ? JSON.stringify({ destination }) : undefined,
+      },
     ),
 
   compliance: () =>

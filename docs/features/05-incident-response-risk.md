@@ -89,6 +89,11 @@ integration in [12-integrations.md](12-integrations.md) as one of its actions. E
 own sweep is still the trigger this would hang off of first — "an incident just breached its
 SLA" is the most obvious rule in such an engine, and today it drives exactly one action.
 
+The ticketing action itself is no longer missing — an analyst can already file a ticket
+from an incident's own page ([12-integrations.md](12-integrations.md)'s own entry has the
+detail) — only the automatic trigger is. What remains here is unchanged: nothing fires that
+action on its own, the way this gap always meant "auto-open a ticket."
+
 ## Related pillars
 
 - [01-detection-classification.md](01-detection-classification.md),

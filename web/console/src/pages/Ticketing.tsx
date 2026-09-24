@@ -1,0 +1,270 @@
+import { useState } from "react";
+import { api, type SessionInfo, type TicketingDestination } from "../lib/api";
+import { absoluteTime, relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+
+/**
+ * Ticketing.
+ *
+ * A generic, signed outbound webhook, not a Jira or ServiceNow client — see
+ * docs/features/12-integrations.md ("Ticketing (Jira, ServiceNow)") for why:
+ * this product does not hold a real account against either vendor's API to
+ * run one against, so it ships the one shape every ticketing system already
+ * exposes (an inbound webhook, directly or through automation middleware)
+ * rather than claiming vendor support it cannot verify.
+ *
+ * Modelled on the SIEM forwarding page (Siem.tsx) for the same reasons that
+ * page already states: a health column so a destination that stopped
+ * accepting tickets is visibly broken, not silently believed to work.
+ */
+
+export function Ticketing({
+  session,
+  onUnauthenticated,
+}: {
+  session: SessionInfo;
+  onUnauthenticated: () => void;
+}) {
+  const feed = useAsync(() => api.ticketing(), [], { onUnauthenticated });
+  const [error, setError] = useState<string | undefined>();
+  const [result, setResult] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  const isAdmin = session.role === "owner" || session.role === "admin";
+  const destinations = feed.data?.destinations ?? [];
+
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+
+    setBusy(true);
+    setError(undefined);
+    setResult(undefined);
+    try {
+      const saved = await api.putTicketingDestination({
+        name: String(data.get("name") ?? "").trim(),
+        url: String(data.get("url") ?? "").trim(),
+        secret: String(data.get("secret") ?? "") || undefined,
+      });
+      setResult(`${saved.name} saved.`);
+      form.reset();
+      feed.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (name: string) => {
+    setError(undefined);
+    try {
+      await api.deleteTicketingDestination(name);
+      feed.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete");
+    }
+  };
+
+  return (
+    <>
+      <PageHead
+        title="Ticketing"
+        subtitle="File an incident as a ticket in whatever tracker your team already uses."
+      />
+
+      {error ? <Notice>{error}</Notice> : null}
+      {result ? <Notice tone="success">{result}</Notice> : null}
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h2 className="card-title">How this works</h2>
+        <p className="tile-note" style={{ marginTop: -6 }}>
+          This is not a Jira or ServiceNow client — it is a signed webhook, the
+          one shape every ticketing system already exposes. Point it at Jira's
+          own automation webhook trigger, a ServiceNow Flow Designer inbound
+          webhook, or middleware (Zapier, Tines, n8n) in front of either, and
+          that receiver turns the delivery into a real ticket on its side.
+        </p>
+        <p className="tile-note">
+          An analyst files a ticket from an incident's own page. What is sent:
+          the incident's severity, status, risk score, channel, a one-line
+          summary, and who requested it — never match evidence.
+        </p>
+
+        {isAdmin ? (
+          <form onSubmit={save}>
+            <div className="inline-form">
+              <div className="field" style={{ margin: 0 }}>
+                <label htmlFor="ticketing-name">Name</label>
+                <input
+                  id="ticketing-name"
+                  name="name"
+                  className="input"
+                  placeholder="jira"
+                  pattern="[a-z0-9][a-z0-9_-]{1,62}"
+                  title="Lowercase letters, digits, hyphen or underscore"
+                  required
+                />
+              </div>
+              <div className="field" style={{ margin: 0, flex: 1 }}>
+                <label htmlFor="ticketing-url">Webhook URL</label>
+                <input
+                  id="ticketing-url"
+                  name="url"
+                  className="input"
+                  placeholder="https://automation.example.com/hooks/dlp-tickets"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="inline-form" style={{ marginTop: 12 }}>
+              <div className="field" style={{ margin: 0, flex: 1 }}>
+                <label htmlFor="ticketing-secret">Signing secret</label>
+                <input
+                  id="ticketing-secret"
+                  name="secret"
+                  className="input"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="used to HMAC each delivery"
+                />
+              </div>
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={busy}
+              >
+                {busy ? "Saving…" : "Save destination"}
+              </button>
+            </div>
+
+            <p className="tile-note" style={{ marginBottom: 0 }}>
+              https:// only. The secret is stored sealed and cannot be read
+              back — re-enter it to rotate, or leave it blank to keep the
+              current one.
+            </p>
+          </form>
+        ) : (
+          <p className="tile-note attention">
+            Changing where tickets are sent requires an admin role.
+          </p>
+        )}
+      </div>
+
+      {feed.loading && !feed.data ? (
+        <Loading />
+      ) : feed.error ? (
+        <Notice>{feed.error}</Notice>
+      ) : (
+        <div className="table-wrap">
+          {destinations.length === 0 ? (
+            <EmptyState>
+              No ticketing destination configured. An incident's "Create
+              ticket" action has nowhere to send one until you add one.
+            </EmptyState>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Webhook URL</th>
+                  <th>Health</th>
+                  <th>Tickets created</th>
+                  {isAdmin ? <th /> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {destinations.map((d) => (
+                  <tr key={d.id}>
+                    <td>
+                      <strong>{d.name}</strong>
+                      {d.enabled ? null : (
+                        <div className="tile-note" style={{ margin: 0 }}>
+                          disabled
+                        </div>
+                      )}
+                    </td>
+                    <td className="path">{d.url}</td>
+                    <td>
+                      <Health destination={d} />
+                    </td>
+                    <td>{d.tickets_created.toLocaleString()}</td>
+                    {isAdmin ? (
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        <button
+                          className="button button-danger"
+                          onClick={() => remove(d.name)}
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Same standing-error-outranks-past-success reasoning as Siem.tsx's Health. */
+function Health({ destination }: { destination: TicketingDestination }) {
+  if (destination.last_error) {
+    return (
+      <>
+        <span className="badge" data-tone="critical">
+          <span className="badge-dot" aria-hidden="true" />
+          Failing
+        </span>
+        <div
+          className="tile-note"
+          style={{ margin: 0 }}
+          title={
+            destination.last_error_at
+              ? absoluteTime(destination.last_error_at)
+              : undefined
+          }
+        >
+          {destination.last_error_at
+            ? relativeTime(destination.last_error_at) + " — "
+            : ""}
+          {destination.last_error}
+        </div>
+      </>
+    );
+  }
+  if (destination.last_ok_at) {
+    return (
+      <>
+        <span className="badge" data-tone="good">
+          <span className="badge-dot" aria-hidden="true" />
+          Delivering
+        </span>
+        <div
+          className="tile-note"
+          style={{ margin: 0 }}
+          title={absoluteTime(destination.last_ok_at)}
+        >
+          last {relativeTime(destination.last_ok_at)}
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="badge" data-tone="neutral">
+        <span className="badge-dot" aria-hidden="true" />
+        Waiting
+      </span>
+      <div className="tile-note" style={{ margin: 0 }}>
+        no ticket filed yet
+      </div>
+    </>
+  );
+}

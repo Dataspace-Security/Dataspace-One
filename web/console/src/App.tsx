@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Table2,
+  Ticket,
   UserPlus,
 } from "lucide-react";
 import { ApiError, api, type SessionInfo } from "./lib/api";
@@ -42,6 +43,7 @@ import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
 import { Inventory } from "./pages/Inventory";
 import { Siem } from "./pages/Siem";
+import { Ticketing } from "./pages/Ticketing";
 import { Audit } from "./pages/Audit";
 import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
@@ -197,6 +199,10 @@ function Shell({
           <Radio size={16} strokeWidth={2} />
           SIEM
         </NavLink>
+        <NavLink className="nav-link" to="/ticketing">
+          <Ticket size={16} strokeWidth={2} />
+          Ticketing
+        </NavLink>
 
         {session.role === "owner" || session.role === "admin" ? (
           <>
@@ -330,6 +336,12 @@ function Shell({
               path="/siem"
               element={
                 <Siem session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/ticketing"
+              element={
+                <Ticketing session={session} onUnauthenticated={onSignedOut} />
               }
             />
             <Route

@@ -9,7 +9,8 @@ is a connector rather than a new subsystem.
 | Status | Items |
 | --- | --- |
 | Shipped | 1 |
-| Not started | 3 |
+| Partial | 1 |
+| Not started | 2 |
 
 ## Shipped
 
@@ -22,13 +23,56 @@ a TTL so two replicas draining the same destination never double-deliver, consis
 the stateless-replica discipline in
 [11-platform-deployment.md](11-platform-deployment.md).
 
-## Not started
+## Partial
 
 ### Ticketing (Jira, ServiceNow)
-No code. The action a SOAR playbook
-([05-incident-response-risk.md](05-incident-response-risk.md)) would need, and a standalone
-capability on its own — an analyst hitting "create ticket" from an incident today has
-nowhere for that to go.
+Not a Jira or ServiceNow client — this product holds no real account against either
+vendor's API to run one against during development, and claiming a backend before running
+it against the real service is exactly the half-support
+[11-platform-deployment.md](11-platform-deployment.md)'s KMS-backend entry already declines
+for the same reason. `internal/server/ticketing` (`internal/server/store/ticketing.go`,
+`internal/server/api/ticketing.go`, the console's Ticketing page) is instead a generic,
+signed outbound webhook — the one shape every ticketing system already exposes, whether
+that is Jira's own automation webhook trigger, a ServiceNow Flow Designer inbound webhook,
+or middleware (Zapier, Tines, n8n) in front of either.
+
+Reuses `internal/server/siem`'s `Reach` SSRF guard directly rather than a second copy of
+the same address-policy logic — a ticketing webhook is attacker-controlled tenant input to
+our own infrastructure in the multi-tenant service and legitimately private in the
+customer-hosted edition, exactly the same shape of risk SIEM forwarding's own destination
+already carries. An admin configures one or more named destinations
+(`GET`/`PUT`/`DELETE /api/v1/ticketing`); an analyst files a ticket from an incident's own
+page (`POST /api/v1/incidents/{id}/ticket`, gated the same as a live device query --
+`investigatorOr403`, since filing a ticket is triage work, not fleet configuration). What
+is sent: the incident's severity, status, risk score, channel, event count, a one-line
+summary, and who requested it -- never match evidence. Deliberately does not attempt to
+parse a ticket ID or URL out of the response: the response shape is whatever the
+receiver's own automation chooses to send back, and guessing at one vendor's shape would be
+the same overclaim building a vendor-specific client without a real account to test it
+against would be. Success is "the destination accepted the delivery," nothing more.
+
+Live-verified against a real running server, real Postgres, and a real browser session
+(not only the unit and API-layer suites, both of which also pass): signed in with a dev
+token, configured a destination through the console, and triggered delivery from a seeded
+incident. A plaintext destination was correctly refused by the console form under the
+multi-tenant SSRF policy; an `https://` destination to a name that does not resolve
+produced a real failed delivery, and the console correctly surfaced the exact error inline
+on the incident and flipped the destination's health to "Failing" with that same message —
+proving the whole path (API → `ticketing.CreateTicket` → a real `net/http` round trip →
+`RecordTicketingFailure` → the console reading it back) is wired end to end, not mocked
+anywhere in the chain. Actual successful delivery -- the same path with a reachable
+receiver -- is what `TestCreateTicketDeliversToTheSoleEnabledDestination`
+(`internal/server/api/ticketing_test.go`) and the `internal/server/ticketing` package's own
+signed-delivery tests already prove against a real local HTTP server.
+
+Still `[~]`, not `[x]`: no console UI or API path recognises the fixed rules a real
+ticketing system might enforce (required fields, custom workflows) — a receiver rejects
+those on its own side, and this product has no way to know about them in advance. There is
+also no SOAR-style automatic trigger yet ([05-incident-response-risk.md](05-incident-response-risk.md)'s
+own gap); this is exactly the analyst-initiated action that gap's own text named as missing,
+not the rules engine around it.
+
+## Not started
 
 ### HR/IAM feed
 Okta, Entra, Workday. Covered in

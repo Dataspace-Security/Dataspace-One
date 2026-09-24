@@ -272,6 +272,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/incidents/{id}/notes", s.authenticated(s.handleListIncidentNotes))
 	s.mux.Handle("POST /api/v1/incidents/{id}/notes", s.authenticated(s.handleAddIncidentNote))
 	s.mux.Handle("GET /api/v1/incidents/{id}/breach-notification", s.authenticated(s.handleDraftBreachNotification))
+	s.mux.Handle("POST /api/v1/incidents/{id}/ticket", s.authenticated(s.handleCreateTicket))
 
 	// The one endpoint gated on a grant beyond tenancy, and audited on every
 	// read including the refusals.
@@ -350,6 +351,10 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/siem", s.authenticated(s.handlePutSIEMDestination))
 	s.mux.Handle("POST /api/v1/siem/{name}/test", s.authenticated(s.handleTestSIEMDestination))
 	s.mux.Handle("DELETE /api/v1/siem/{name}", s.authenticated(s.handleDeleteSIEMDestination))
+
+	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
+	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
+	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

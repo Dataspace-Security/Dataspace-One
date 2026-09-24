@@ -158,6 +158,26 @@ function IncidentRow({
   session: SessionInfo;
   onChanged: () => void;
 }) {
+  const [ticketBusy, setTicketBusy] = useState(false);
+  const [ticketResult, setTicketResult] = useState<string | undefined>();
+
+  const createTicket = async () => {
+    setTicketBusy(true);
+    setTicketResult(undefined);
+    try {
+      const outcome = await api.createTicket(incident.id);
+      setTicketResult(
+        outcome.ok
+          ? `Ticket sent to ${outcome.destination}.`
+          : `Failed: ${outcome.error}`,
+      );
+    } catch (err) {
+      setTicketResult(err instanceof Error ? err.message : "Could not create a ticket");
+    } finally {
+      setTicketBusy(false);
+    }
+  };
+
   return (
     <>
       <tr>
@@ -232,6 +252,23 @@ function IncidentRow({
                 >
                   Draft breach notification
                 </a>
+              </p>
+            ) : null}
+            {canResolve ? (
+              <p style={{ margin: "8px 0" }}>
+                <button
+                  className="button button-small"
+                  onClick={createTicket}
+                  disabled={ticketBusy}
+                  title="Send this incident to your configured ticketing webhook (see the Ticketing page)."
+                >
+                  {ticketBusy ? "Sending…" : "Create ticket"}
+                </button>
+                {ticketResult ? (
+                  <span className="tile-note" style={{ marginLeft: 8 }}>
+                    {ticketResult}
+                  </span>
+                ) : null}
               </p>
             ) : null}
             <TriagePanel

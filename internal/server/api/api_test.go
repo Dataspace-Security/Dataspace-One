@@ -83,6 +83,16 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureWithOptions(t, nil)
+}
+
+// newFixtureWithOptions is newFixture with a hook to customise api.Options
+// before the server is built -- for a test that needs something the default
+// fixture cannot give it, such as a ticketing or SIEM destination whose
+// webhook is a loopback httptest server, which the default ReachPublic
+// policy refuses by design.
+func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture {
+	t.Helper()
 	env := storetest.Start(t)
 	ctx := context.Background()
 
@@ -159,19 +169,24 @@ func newFixture(t *testing.T) *fixture {
 	cmds := commands.New(env.DB, time.Now)
 	mail := &stubMailer{}
 
+	opts := api.Options{
+		Auth:            verifier,
+		Enrollment:      enroll,
+		Bundles:         bundles,
+		Commands:        cmds,
+		Datasets:        datasets,
+		Sealer:          sealer,
+		Mailer:          mail,
+		DevTokenEnabled: true,
+		AgentURL:        testAgentURL,
+		Log:             slog.New(slog.DiscardHandler),
+	}
+	if customize != nil {
+		customize(&opts)
+	}
+
 	return &fixture{
-		server: api.New(env.DB, api.Options{
-			Auth:            verifier,
-			Enrollment:      enroll,
-			Bundles:         bundles,
-			Commands:        cmds,
-			Datasets:        datasets,
-			Sealer:          sealer,
-			Mailer:          mail,
-			DevTokenEnabled: true,
-			AgentURL:        testAgentURL,
-			Log:             slog.New(slog.DiscardHandler),
-		}),
+		server:  api.New(env.DB, opts),
 		env:     env,
 		tenantA: a,
 		tenantB: b,
