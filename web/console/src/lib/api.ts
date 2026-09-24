@@ -223,6 +223,11 @@ export interface ApprovalRequest {
   status: "pending" | "approved" | "denied";
   decided_at?: string;
   decided_by?: string;
+  // Resolved from decided_by the same way Device.RetiredByEmail and
+  // Incident's own AssignedEmail/ResolvedEmail already are -- only present
+  // on GET /api/v1/approvals/decided; the pending queue's own decided_by is
+  // always absent, so there is nothing to resolve there.
+  decided_by_email?: string;
   note?: string;
 }
 
@@ -696,6 +701,16 @@ export const api = {
     request<{ approvals: ApprovalRequest[] | null }>("/api/v1/approvals").then(
       (r) => r.approvals ?? [],
     ),
+
+  /**
+   * Requests already decided, most recently decided first -- the only place
+   * a decision (and the approver's own note justifying it) can be read back
+   * once it leaves the pending queue above.
+   */
+  decidedApprovals: () =>
+    request<{ approvals: ApprovalRequest[] | null }>(
+      "/api/v1/approvals/decided",
+    ).then((r) => r.approvals ?? []),
 
   decideApproval: (id: string, approve: boolean, note?: string) =>
     request<{ id: string; status: string }>(`/api/v1/approvals/${id}/decide`, {

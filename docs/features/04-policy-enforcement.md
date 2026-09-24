@@ -231,6 +231,25 @@ built any other way within the existing latency budgets.
   one event on a decision either way, a decision on one prompt never answers for
   different content, the cache TTL expiring, the filing queue's bound).
 
+`DecideApprovalRequest` has written `decided_at`/`decided_by`/`note` on every decision since
+this feature shipped -- an approver's own justification for approving or denying, and the
+fact both `GetApprovalRequest`'s doc comment and `handleSetPolicyEnabled`'s own reasoning
+elsewhere treat as load-bearing -- but the only console list, the pending queue, is
+hard-filtered to `status = 'pending'`, so a decided request's own record became unreachable
+the instant it was made: an approver's note, and who made the call, existed only in
+Postgres. `ListDecidedApprovals`/`GET /api/v1/approvals/decided` closes it, resolving
+`decided_by` to an email the same way `Device.RetiredByEmail`, `Incident`'s own
+`AssignedEmail`/`ResolvedEmail`, and `RetentionSettings.UpdatedByEmail` already are. Gated
+identically to the pending queue (`investigatorOr403`, auditor excluded) rather than opened
+wider -- this closes a read gap in the queue's own history, not a new decision about who
+gets to see it. The console's Approvals page now shows a "Recently decided" table below the
+queue: outcome, who decided it, and their note, most recently decided first. Mutation-tested
+at the store layer (breaking the ordering or the email join each fail the corresponding
+assertion) and through the actual HTTP envelope. Live-verified against a real running
+server: filed a request, denied it through the console's own Deny button with a note,
+and confirmed it left the pending queue and appeared in the decided table with the
+correct outcome, deciding admin's email, and note.
+
 ### `encrypt` verdict
 Same status as `approve`: in the schema, validated, spooled, unimplemented. This is the
 persistent file encryption / IRM item below — a named verdict waiting for the subsystem

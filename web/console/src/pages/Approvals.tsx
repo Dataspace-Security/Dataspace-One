@@ -35,8 +35,16 @@ export function Approvals({
   });
 
   // An auditor reads everything and decides nothing, the same boundary
-  // every other triage action in this console draws.
+  // every other triage action in this console draws. GET
+  // /api/v1/approvals/decided is gated the same way the pending queue
+  // already is (investigatorOr403), so an auditor's own fetch would 403 --
+  // skip it rather than surface that as a page error.
   const canDecide = session.role !== "auditor";
+  const decided = useAsync(
+    () => (canDecide ? api.decidedApprovals() : Promise.resolve([])),
+    [canDecide],
+    { onUnauthenticated },
+  );
 
   const decide = async (id: string, approve: boolean) => {
     setError(undefined);
@@ -48,6 +56,7 @@ export function Approvals({
         return next;
       });
       approvals.reload();
+      decided.reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not record the decision",
@@ -103,6 +112,73 @@ export function Approvals({
           )}
         </div>
       )}
+
+      {canDecide ? (
+        <div className="card" style={{ marginTop: 20 }}>
+          <h2 className="card-title">Recently decided</h2>
+          <p className="tile-note" style={{ marginTop: -6 }}>
+            What happened to a request once it left the queue above, and who
+            decided it.
+          </p>
+          {decided.loading && !decided.data ? (
+            <Loading />
+          ) : decided.error ? (
+            <Notice>{decided.error}</Notice>
+          ) : (decided.data ?? []).length === 0 ? (
+            <EmptyState>Nothing has been decided yet.</EmptyState>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Decided</th>
+                    <th>Outcome</th>
+                    <th>Channel</th>
+                    <th>User</th>
+                    <th>Message</th>
+                    <th>By</th>
+                    <th>Note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(decided.data ?? []).map((request) => (
+                    <tr key={request.id}>
+                      <td
+                        className="muted"
+                        title={
+                          request.decided_at
+                            ? absoluteTime(request.decided_at)
+                            : ""
+                        }
+                      >
+                        {request.decided_at
+                          ? relativeTime(request.decided_at)
+                          : "—"}
+                      </td>
+                      <td>{request.status}</td>
+                      <td className="muted">{request.channel}</td>
+                      <td>
+                        <span className="path">
+                          {shortPath(request.actor_user ?? "—", 28)}
+                        </span>
+                      </td>
+                      <td title={request.message}>
+                        {shortPath(request.message, 60)}
+                      </td>
+                      <td className="muted">
+                        {request.decided_by_email || "—"}
+                      </td>
+                      <td title={request.note}>
+                        {request.note ? shortPath(request.note, 48) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : null}
     </>
   );
 }

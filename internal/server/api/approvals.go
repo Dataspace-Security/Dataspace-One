@@ -26,6 +26,28 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": approvals})
 }
 
+// handleListDecidedApprovals returns resolved requests, most recently
+// decided first -- what DecideApprovalRequest wrote becomes unreachable the
+// moment a request leaves handleListApprovals' pending queue, and this is
+// the only way to read the decision, who made it, and their own note back.
+// Gated the same as the pending queue (investigatorOr403, auditor excluded):
+// this is history for the roles that triage approvals, not a general audit
+// read, and giving it a wider readership than the queue it comes from would
+// be a new decision this change is not making.
+func (s *Server) handleListDecidedApprovals(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.investigatorOr403(w, r)
+	if !ok {
+		return
+	}
+
+	approvals, err := s.db.ListDecidedApprovals(r.Context(), p.TenantID, 0)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": approvals})
+}
+
 type decideApprovalRequest struct {
 	Approve bool   `json:"approve"`
 	Note    string `json:"note,omitempty"`

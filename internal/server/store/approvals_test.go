@@ -245,3 +245,104 @@ func TestApprovalsDecidedSinceListsAcrossTenants(t *testing.T) {
 		t.Fatalf("ApprovalsDecidedSince(%s) = %v, want it to include %s", before, ids, req.ID)
 	}
 }
+
+// ListDecidedApprovals is the only way to read a decision -- who made it,
+// when, and their own justification -- back once DecideApprovalRequest has
+// moved a request out of ListPendingApprovals' queue. Newest first, and
+// DecidedBy resolved to an email the same way Device.RetiredByEmail and
+// Incident's own AssignedEmail/ResolvedEmail already are.
+func TestListDecidedApprovalsReturnsResolvedRequestsNewestFirst(t *testing.T) {
+	env := storetest.Start(t)
+	tenant, device := seedApprovalDevice(t, env, "approve-decided-"+uuid.NewString())
+	ctx := context.Background()
+	admin, err := env.DB.CreateUser(ctx, store.User{TenantID: tenant.ID, Email: "admin@bank.example", Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	denied, err := env.DB.CreateApprovalRequest(ctx, tenant.ID, device.ID,
+		"dedupe-decided-1", "ai_prompt", "alice", "message one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.DB.DecideApprovalRequest(ctx, tenant.ID, denied.ID, false, admin.ID, "not for this data"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A distinct dedupe key: the pending-request unique index only applies
+	// while status = 'pending', but a second row makes the ordering
+	// assertion below meaningful regardless.
+	approved, err := env.DB.CreateApprovalRequest(ctx, tenant.ID, device.ID,
+		"dedupe-decided-2", "browser_upload", "bob", "message two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.DB.DecideApprovalRequest(ctx, tenant.ID, approved.ID, true, admin.ID, "looks fine"); err != nil {
+		t.Fatal(err)
+	}
+
+	stillPending, err := env.DB.CreateApprovalRequest(ctx, tenant.ID, device.ID,
+		"dedupe-decided-3", "ai_prompt", "carol", "message three")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decided, err := env.DB.ListDecidedApprovals(ctx, tenant.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decided) != 2 {
+		t.Fatalf("got %d decided requests, want 2", len(decided))
+	}
+	// approved was decided after denied, so it comes first.
+	if decided[0].ID != approved.ID || decided[1].ID != denied.ID {
+		t.Fatalf("decided ids = [%s, %s], want [%s, %s] (newest first)",
+			decided[0].ID, decided[1].ID, approved.ID, denied.ID)
+	}
+	if decided[0].Status != store.ApprovalApproved || decided[0].Note != "looks fine" {
+		t.Errorf("decided[0] = %+v, want status=approved note=%q", decided[0], "looks fine")
+	}
+	if decided[0].DecidedByEmail != "admin@bank.example" {
+		t.Errorf("decided[0].DecidedByEmail = %q, want admin@bank.example", decided[0].DecidedByEmail)
+	}
+	if decided[1].Status != store.ApprovalDenied || decided[1].Note != "not for this data" {
+		t.Errorf("decided[1] = %+v, want status=denied note=%q", decided[1], "not for this data")
+	}
+	if decided[1].DecidedByEmail != "admin@bank.example" {
+		t.Errorf("decided[1].DecidedByEmail = %q, want admin@bank.example", decided[1].DecidedByEmail)
+	}
+
+	for _, d := range decided {
+		if d.ID == stillPending.ID {
+			t.Fatalf("a still-pending request appeared in ListDecidedApprovals: %+v", d)
+		}
+	}
+}
+
+func TestListDecidedApprovalsIsTenantScoped(t *testing.T) {
+	env := storetest.Start(t)
+	tenantA, deviceA := seedApprovalDevice(t, env, "approve-decided-scope-a-"+uuid.NewString())
+	ctx := context.Background()
+	adminA, err := env.DB.CreateUser(ctx, store.User{TenantID: tenantA.ID, Email: "admin@a.example", Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := env.DB.CreateApprovalRequest(ctx, tenantA.ID, deviceA.ID,
+		"dedupe-decided-scope", "ai_prompt", "alice", "message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.DB.DecideApprovalRequest(ctx, tenantA.ID, req.ID, true, adminA.ID, "fine"); err != nil {
+		t.Fatal(err)
+	}
+
+	tenantB, _ := seedApprovalDevice(t, env, "approve-decided-scope-b-"+uuid.NewString())
+	decided, err := env.DB.ListDecidedApprovals(ctx, tenantB.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decided) != 0 {
+		t.Fatalf("tenant B read %d of tenant A's decided approvals, want 0", len(decided))
+	}
+}

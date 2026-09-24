@@ -263,6 +263,7 @@ func (s *Server) routes() {
 	// the queue an approve policy files into, and the decision that lets a
 	// device's later retry through. Same roles as the live query and triage.
 	s.mux.Handle("GET /api/v1/approvals", s.authenticated(s.handleListApprovals))
+	s.mux.Handle("GET /api/v1/approvals/decided", s.authenticated(s.handleListDecidedApprovals))
 	s.mux.Handle("POST /api/v1/approvals/{id}/decide", s.authenticated(s.handleDecideApproval))
 
 	s.mux.Handle("GET /api/v1/incidents", s.authenticated(s.handleListIncidents))

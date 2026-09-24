@@ -36,7 +36,15 @@ type ApprovalRequest struct {
 	Status      string     `json:"status"`
 	DecidedAt   *time.Time `json:"decided_at,omitempty"`
 	DecidedBy   *uuid.UUID `json:"decided_by,omitempty"`
-	Note        string     `json:"note,omitempty"`
+	// Resolved from DecidedBy the same way Device.RetiredByEmail,
+	// Incident's own AssignedEmail/ResolvedEmail, and
+	// RetentionSettings.UpdatedByEmail already are: a raw id answers
+	// nothing on its own, and only ListDecidedApprovals populates this --
+	// the pending queue's own DecidedBy is always nil, so there is nothing
+	// to resolve there. Empty, not an error, when the account has since
+	// been deleted.
+	DecidedByEmail string `json:"decided_by_email,omitempty"`
+	Note           string `json:"note,omitempty"`
 }
 
 // CreateApprovalRequest files a request for a device's operation, or, if one
@@ -150,6 +158,50 @@ func (db *DB) ListPendingApprovals(ctx context.Context, tenantID uuid.UUID, limi
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: list pending approvals: %w", err)
+	}
+	return out, nil
+}
+
+// ListDecidedApprovals returns resolved requests (approved or denied), most
+// recently decided first -- what a request's own DecideApprovalRequest wrote
+// becomes unreachable the moment it leaves ListPendingApprovals' queue, and
+// this is the only place that decision, and the approver's own note
+// justifying it, can be read back. DecidedBy is resolved to an email the
+// same way Device.RetiredByEmail and Incident's own
+// AssignedEmail/ResolvedEmail already are.
+func (db *DB) ListDecidedApprovals(ctx context.Context, tenantID uuid.UUID, limit int) ([]ApprovalRequest, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	var out []ApprovalRequest
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select a.id, a.device_id, a.dedupe_key, a.channel, coalesce(a.actor_user, ''), a.message,
+			       a.requested_at, a.status, a.decided_at, a.decided_by, coalesce(u.email, ''),
+			       coalesce(a.note, '')
+			from approval_requests a
+			left join users u on u.id = a.decided_by
+			where a.tenant_id = $1 and a.status <> 'pending'
+			order by a.decided_at desc
+			limit $2`, tenantID, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var req ApprovalRequest
+			if err := rows.Scan(&req.ID, &req.DeviceID, &req.DedupeKey, &req.Channel, &req.ActorUser,
+				&req.Message, &req.RequestedAt, &req.Status, &req.DecidedAt, &req.DecidedBy,
+				&req.DecidedByEmail, &req.Note); err != nil {
+				return err
+			}
+			out = append(out, req)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list decided approvals: %w", err)
 	}
 	return out, nil
 }
