@@ -25,6 +25,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 
@@ -99,6 +100,18 @@ func Sanitize(input []byte) (output []byte, stripped bool, err error) {
 	return buf.Bytes(), true, nil
 }
 
+// maxPartBytes bounds how much a single zip entry may decompress to. This
+// package exists specifically to run against untrusted, potentially
+// adversarial input -- a DLP sanitiser is exactly the tool a zip bomb
+// targets -- and without this a small, highly compressed part expands
+// unbounded in memory the moment readZipFile reads it. 100 MiB is generous
+// against any legitimate OOXML part, embedded video and image assets
+// included, and nowhere near what a bomb needs to exhaust memory on a
+// process sanitising many files. A var, not a const, so a test can shrink
+// it rather than needing to construct a genuinely 100 MiB payload to prove
+// the cap fires.
+var maxPartBytes int64 = 100 << 20
+
 func readZipFile(f *zip.File) ([]byte, error) {
 	rc, err := f.Open()
 	if err != nil {
@@ -106,8 +119,12 @@ func readZipFile(f *zip.File) ([]byte, error) {
 	}
 	defer rc.Close()
 	var buf bytes.Buffer
-	if _, err := buf.ReadFrom(rc); err != nil {
+	n, err := buf.ReadFrom(io.LimitReader(rc, maxPartBytes+1))
+	if err != nil {
 		return nil, err
+	}
+	if n > maxPartBytes {
+		return nil, fmt.Errorf("part %q exceeds %d decompressed bytes, refusing to read further (possible zip bomb)", f.Name, maxPartBytes)
 	}
 	return buf.Bytes(), nil
 }

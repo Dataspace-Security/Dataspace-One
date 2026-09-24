@@ -239,6 +239,35 @@ func TestSanitizeHandlesEveryMacroPartName(t *testing.T) {
 	}
 }
 
+func TestSanitizeRefusesAPartThatExceedsTheDecompressionCap(t *testing.T) {
+	old := maxPartBytes
+	maxPartBytes = 1024
+	t.Cleanup(func() { maxPartBytes = old })
+
+	// A single repeated byte compresses to almost nothing and decompresses
+	// to whatever size it is written at -- standing in for a zip bomb
+	// without this test needing to construct a genuinely 100 MiB payload.
+	huge := strings.Repeat("A", int(maxPartBytes)*4)
+	doc := buildMacroDocx(t, map[string]string{"word/styles.xml": huge})
+
+	if _, _, err := Sanitize(doc); err == nil {
+		t.Fatal("Sanitize with an oversized decompressed part returned no error, want one -- fail closed against a decompression bomb")
+	}
+}
+
+func TestSanitizeAcceptsAPartWithinTheDecompressionCap(t *testing.T) {
+	old := maxPartBytes
+	maxPartBytes = 1024
+	t.Cleanup(func() { maxPartBytes = old })
+
+	fine := strings.Repeat("A", int(maxPartBytes))
+	doc := buildMacroDocx(t, map[string]string{"word/styles.xml": fine})
+
+	if _, _, err := Sanitize(doc); err != nil {
+		t.Fatalf("Sanitize with a part exactly at the cap returned an error, want none: %v", err)
+	}
+}
+
 func TestSanitizeLeavesAnUnparseableRelsPartAsAnError(t *testing.T) {
 	// A .rels-suffixed part that is not actually OPC relationships XML --
 	// this package must refuse to guess at it rather than pass a macro

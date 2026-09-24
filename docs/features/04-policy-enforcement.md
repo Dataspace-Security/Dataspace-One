@@ -212,7 +212,11 @@ unchanged, byte for byte. A document with no macro project is returned as the sa
 untouched — sanitising is only ever a transformation on a document that actually carries
 one. Fails closed on anything that is not a well-formed zip, or whose relationship or
 content-type parts this package cannot parse: an error, never a same-bytes fallback dressed
-up as success.
+up as success. Every part's decompressed size is capped at 100 MiB — found by an adversarial
+review pass, not by this package's own test suite: this is a sanitiser whose entire job is
+running against untrusted, potentially hostile input, and a small, highly compressed part
+that decompresses far past that is exactly what a zip bomb looks like. Refused with an
+error, the same fail-closed discipline as a malformed zip.
 
 Live-verified against a realistic hand-built `.docm` (a real document body, a real
 `word/_rels/document.xml.rels` relationship to the macro project, a real
