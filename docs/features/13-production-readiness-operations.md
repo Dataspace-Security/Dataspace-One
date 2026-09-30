@@ -28,13 +28,14 @@ protection the architecture diagram draws. `POST /api/agent/v1/enroll` is now co
 the enrollment bullet below.
 
 Still `[~]`, not `[x]`: API-Gateway-wide protection is not built, and most console endpoints
-still have no throttle of their own -- `/api/v1/session` and the email-OTP request/verify
-pair (`internal/server/api/otp.go`) are the exceptions, not the rule. What has moved since
-the line above was first written: `POST /api/v1/session` and the OTP endpoints gained
-brute-force protection where they had none, the ADR's per-tenant ingest limit went from a
-stated mitigation to enforced code, and `POST /api/agent/v1/enroll` gained the same
-store-backed throttle -- closing a gap this entry used to name explicitly, and correcting a
-stale assumption in the process (see that bullet).
+still have no throttle of their own -- `/api/v1/session`, the email-OTP request/verify pair,
+and the two OIDC endpoints (all in `internal/server/api/`) are the exceptions, not the rule.
+What has moved since the line above was first written: `POST /api/v1/session` and the OTP
+endpoints gained brute-force protection where they had none, the ADR's per-tenant ingest
+limit went from a stated mitigation to enforced code, `POST /api/agent/v1/enroll` gained the
+same store-backed throttle, and `GET /api/v1/auth/oidc/start` and
+`GET /api/v1/auth/oidc/callback` gained one too -- closing gaps this entry used to name
+explicitly, and correcting a stale assumption in the process (see those bullets).
 
 - **`internal/server/store/ratelimit.go` + `internal/server/api/ratelimit.go`.** A fixed
   window per key, one atomic upsert (`insert ... on conflict do update`, the same
@@ -69,23 +70,38 @@ stale assumption in the process (see that bullet).
   a fourth counter. 30 attempts per 5 minutes by default -- generous against a real
   bulk-enrollment rollout, tight against a caller guessing enrollment tokens. Refused past
   the limit with 429 and `Retry-After`, the same as login.
+- **The same counter again, for the two unauthenticated OIDC endpoints:
+  `internal/server/api/oidc.go`'s `checkOIDCRateLimit`, applied to
+  `GET /api/v1/auth/oidc/start` and `GET /api/v1/auth/oidc/callback` before either does
+  anything else.** Callback always calls `Service.Complete`, which exchanges whatever `code`
+  and `state` the caller hands it for a token at the tenant's own identity provider --
+  genuine or not, that is a real outbound call this process makes on the caller's say-so, and
+  an unthrottled caller could use this endpoint to hammer a customer's IdP with bogus
+  exchanges. Start is cheaper once a discovery document is cached
+  (`providerCacheTTL` in `internal/server/oidc`) but not free on a cache miss. 20 attempts
+  per 5 minutes by default, each -- the same budget login gets, generous against a real
+  sign-in's retries. One difference from the other three throttles: refused past the limit
+  with a redirect back to the console carrying a readable message
+  (`failSignIn`), not a JSON body -- both endpoints are mid-navigation from the identity
+  provider when they run, where a raw 429 response is a dead end with no way back, the same
+  reasoning `failSignIn`'s own comment already states for every other failure on this path.
 - **Fails open on a store error.** A rate limiter that fails closed on a database hiccup
   turns a transient outage into a lockout, an ingest loss, or every agent in the fleet
   failing to enroll for every legitimate caller/tenant, which is a worse outcome than a few
-  unthrottled requests during that same outage. True of the login, ingest, and enrollment
-  throttles alike.
+  unthrottled requests during that same outage. True of the login, ingest, enrollment, and
+  OIDC throttles alike.
 - **The honest limit, stated rather than hidden: `clientIP` is `X-Forwarded-For` when
   present**, and that header is client-controlled unless a trusted proxy rewrites it. Run
   behind nothing, a caller can spoof a fresh key on every request and this throttle does
   not see them; run behind the edge layer `docs/ARCHITECTURE.md` already draws rate
   limiting as belonging to, it is a real per-source bound. Either way it is one more
   layer, not a claim that credential guessing against this endpoint is solved. True of the
-  enroll throttle too -- it is unauthenticated by definition, so `clientIP` is the only
-  signal available, the same limit login has. The ingest throttle has no equivalent
-  weakness -- its key is the tenant id from the client certificate, not a header a caller
-  controls.
+  enroll and OIDC throttles too -- both are unauthenticated by definition, so `clientIP` is
+  the only signal available, the same limit login has. The ingest throttle has no
+  equivalent weakness -- its key is the tenant id from the client certificate, not a header
+  a caller controls.
 - **Not covered:** the enrollment-token exchange (`/enroll`, agent-side, deferred to
-  infrastructure by design as above) and every other console endpoint -- these two
+  infrastructure by design as above) and every other console endpoint -- these five
   throttles are brute-force and noisy-neighbour protection for specific paths, not the
   gateway-level control the architecture diagram draws.
 - Tested end to end: role- and store-level tests for the fixed-window counter including
@@ -93,7 +109,9 @@ stale assumption in the process (see that bullet).
   (`internal/server/store/concurrency_test.go`) proving concurrent attempts against one
   key -- and concurrent ingest volume against one tenant -- are counted without a lost
   update, and API-level tests proving each throttle actually refuses past the limit, sets
-  `Retry-After`, and does not let one throttled source (or tenant) block a different one.
+  `Retry-After`, and does not let one throttled source (or tenant) block a different one --
+  `internal/server/api/oidc_test.go`'s own pair check the redirect-based refusal rather than
+  a JSON body, since Start and Callback are navigations, not XHR calls.
 
 ### Dependency and supply-chain scanning
 Eight direct Go dependencies is a real, deliberate discipline, stated repeatedly across ADRs

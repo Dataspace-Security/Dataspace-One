@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,51 @@ import (
 // oidcStateCookie holds the in-flight sign-in. Distinct from the session
 // cookie, short-lived, and cleared the moment the callback consumes it.
 const oidcStateCookie = "dlp_oidc"
+
+// Throttling the two unauthenticated OIDC endpoints, closing the gap
+// docs/features/13-production-readiness-operations.md's "Rate limiting"
+// entry names by name: "/api/v1/session and the email-OTP request/verify
+// pair are the exceptions, not the rule." Start triggers IdP discovery (a
+// cache miss is a real outbound call, see providerCacheTTL in
+// internal/server/oidc) and Callback always does -- Complete exchanges
+// whatever code and state the caller hands it for a token at the tenant's
+// real identity provider, every time, whether or not that code is genuine.
+// An unthrottled caller can force this process to hammer a customer's IdP
+// with bogus exchanges; this bounds that the same way the OTP endpoints
+// bound mailbombing and code-guessing, reusing the same fixed-window
+// counter (store.RecordLoginAttempt) rather than inventing a fourth one.
+//
+// Generous on purpose, like every other throttle here: a real sign-in
+// retries at most a handful of times, and a limit that trips during
+// ordinary use is a limit that gets disabled at the first support ticket.
+const (
+	oidcStartRateLimitWindow    = 5 * time.Minute
+	oidcStartRateLimitMax       = 20
+	oidcCallbackRateLimitWindow = 5 * time.Minute
+	oidcCallbackRateLimitMax    = 20
+)
+
+// checkOIDCRateLimit is checkOTPRateLimit's shape, but for a browser
+// navigation rather than an XHR call: failSignIn's own comment is why --
+// a raw JSON error body here is a dead end with no way back for a user
+// mid-redirect from their identity provider, so a refusal sends them back
+// to the console with a readable message instead of writeError's body.
+func (s *Server) checkOIDCRateLimit(w http.ResponseWriter, r *http.Request, prefix string, window time.Duration, max int) bool {
+	key := prefix + clientIP(r)
+	attempts, err := s.db.RecordLoginAttempt(r.Context(), key, window, time.Now())
+	if err != nil {
+		s.log.Warn("oidc rate limit check failed; allowing the request", "err", err)
+		return true
+	}
+	if attempts > max {
+		w.Header().Set("Retry-After", strconv.Itoa(int(window.Seconds())))
+		s.log.Warn("oidc rate limited", "ip", clientIP(r), "attempts", attempts,
+			"request_id", RequestIDFrom(r.Context()))
+		s.failSignIn(w, r, "Too many sign-in attempts. Please wait a few minutes and try again.")
+		return false
+	}
+	return true
+}
 
 type authMethods struct {
 	// OIDC reports whether single sign-on is available for the named tenant.
@@ -65,6 +111,9 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 
 // handleOIDCStart redirects the browser to the tenant's identity provider.
 func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
+	if !s.checkOIDCRateLimit(w, r, "oidc-start:", oidcStartRateLimitWindow, oidcStartRateLimitMax) {
+		return
+	}
 	if s.oidc == nil {
 		s.failSignIn(w, r, "Single sign-on is not configured for this deployment.")
 		return
@@ -117,6 +166,9 @@ const RedirectPathPrefix = "/api/v1/auth/oidc"
 
 // handleOIDCCallback completes the sign-in and issues a session.
 func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.checkOIDCRateLimit(w, r, "oidc-callback:", oidcCallbackRateLimitWindow, oidcCallbackRateLimitMax) {
+		return
+	}
 	if s.oidc == nil {
 		s.failSignIn(w, r, "Single sign-on is not configured for this deployment.")
 		return
