@@ -68,6 +68,17 @@ type DatasetHit struct {
 	Fields  int
 }
 
+// FingerprintHit is what a document-fingerprint scan found for one
+// reference document. Not part of Input: v1 has no policy condition that
+// reads it (see internal/agent/decision/fingerprints.go), so unlike
+// DatasetHit it never reaches the evaluator -- it exists only to carry the
+// decision loop's own scan result to the wire event as match evidence.
+type FingerprintHit struct {
+	Matched    int
+	Total      int
+	Similarity float64
+}
+
 type Destination struct {
 	Kind   string
 	Domain string

@@ -168,10 +168,31 @@ and `TestScanReportsAMacroDocumentDespiteANegativeContextWordInAnotherPart`.
 Any future structural detector should keep the offset-0/length-0 convention rather than
 inventing another one — it is what both scoring passes are now written to handle correctly.
 
-### e. Fingerprinting (v2)
+### e. Fingerprinting — built (v1 scope)
 
-Rolling-hash chunk fingerprints of registered documents, so derivative and partial copies
-match. Handles the "copied three paragraphs of the contract" case.
+`internal/fingerprint`. Built on `internal/edm`'s own Bloom filter rather than a second one:
+a reference document is reduced to its overlapping word-shingles, and each shingle is
+indexed the same way EDM indexes a customer record's field — a salted, hashed membership
+test. Handles the "copied three paragraphs of the contract" case by design: a scan measures
+containment, the fraction of the *reference* document's own shingles found in the content
+being scanned, not symmetric similarity — so a short excerpt pasted into a much longer,
+unrelated document still matches, which comparing the two documents' overall similarity
+would not. Reformatting (whitespace, line breaks, case) does not defeat it, because both
+sides go through the same normalisation EDM's own token matching uses.
+
+**We never hold the document**, the same claim section c makes for a dataset and for the
+same reason: a reference document handed to this feature to detect its own leak is
+frequently as sensitive as the leak itself. The upload is shingled and discarded
+server-side; what is stored is a filter, a shingle count, and nothing that can be read back
+into words.
+
+Wired into the real-time decision loop only, not the at-rest discovery scanner — a file
+already on disk when a fingerprint is uploaded is not retroactively found, only a future
+write or copy of it is. A match raises the file's label to Restricted unconditionally, the
+same "restricted by definition" rule section c's own dataset match already applies; there is
+no policy condition yet that names a fingerprint the way `Condition.Data` names a dataset.
+See [01-detection-classification.md](features/01-detection-classification.md)'s own entry
+for the full status.
 
 ### f. Optical / ML (v3+)
 

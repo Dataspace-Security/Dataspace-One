@@ -86,9 +86,49 @@ because it inspects the container format directly rather than needing extracted 
 ## Partial
 
 ### Document fingerprinting
-Named in DETECTION.md as v2. No code. Detects a specific file or its excerpts even after
-reformatting — the case pattern matching cannot reach: a leaked internal memo with no
-regulated identifier in it, recognised by its actual content rather than its shape.
+Named in DETECTION.md as v2. Real code now, not the "no code" this entry used to say:
+`internal/fingerprint` recognises a specific document — or a verbatim excerpt of one,
+reformatted or not — by its own content, the case pattern matching cannot reach: a leaked
+internal memo with no regulated identifier in it.
+
+Built on `internal/edm`'s own Bloom filter rather than a second one: a document is reduced
+to its overlapping word-shingles, and each shingle is indexed the same way EDM indexes a
+customer record's field — one salted, hashed membership test. What a scan measures is
+containment, not symmetric similarity: the fraction of the *reference* document's own
+shingles found in the content being scanned, so a short memo pasted into a long unrelated
+email thread still matches, which a Jaccard-style comparison against the whole thread would
+not. The same "never hold the document" discipline `internal/server/dataset` applies to a
+customer list applies here for the same reason: a reference document handed to this feature
+to detect its own leak is frequently as sensitive as the leak itself — a fingerprint is
+shingled and discarded server-side, never written to disk or logged, and the stored index is
+a Bloom filter and a shingle count, nothing that can be read back into words
+(`internal/server/fingerprint`, `internal/server/api/fingerprints.go`, the console's
+Fingerprints page).
+
+Wired into the real-time decision loop only (`internal/agent/decision/fingerprints.go`): a
+bundle carries every fingerprint the tenant has configured, and any match raises the file's
+label to Restricted unconditionally, the same "restricted by definition" reasoning EDM's own
+dataset match already applies — matching a known-sensitive document is itself the whole
+signal. Match evidence (which document, how many shingles, the similarity fraction) reaches
+the console the same way a dataset hit does, on the event (`protocol.FingerprintHit`,
+`events.fingerprints`), counts only.
+
+Still `[~]`, not `[x]`:
+- **No policy condition selects a fingerprint by name.** EDM's own `Condition.Data` lets a
+  policy say "block if this dataset matches"; v1 fingerprinting has no equivalent, so a match
+  always raises the label and nothing finer — a tenant cannot yet write "block only if this
+  specific memo leaves via ai_prompt". The unconditional raise is real and enforced; the
+  composability is not built.
+- **Not wired into the at-rest discovery scanner**
+  (`internal/agent/discovery/scanner.go`), only the real-time path. A file already sitting on
+  a device when a fingerprint is uploaded is not retroactively found; only a future write,
+  copy, or upload of it is.
+- Mutation-tested at the algorithm level (exact match, reformatting, an excerpt buried in
+  unrelated text, a false-positive floor against unrelated content) and at the decision-loop,
+  ingest, and API layers, but not yet live-verified against a real agent over mTLS — the
+  upload → bundle-compile → label-raise path was verified end to end against a real server
+  and a real Postgres instance instead, including reading the compiled bundle's own signed
+  payload back to confirm the filter is actually embedded in it.
 
 ### OCR / ML classification
 Named as v3+. No code. Needed for scanned documents, photos of screens, and unstructured

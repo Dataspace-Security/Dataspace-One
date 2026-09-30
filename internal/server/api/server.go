@@ -18,6 +18,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/compliance"
 	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	fingerprintsvc "github.com/dataspace-security/dlp/internal/server/fingerprint"
 	"github.com/dataspace-security/dlp/internal/server/licensing"
 	"github.com/dataspace-security/dlp/internal/server/mailer"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
@@ -78,7 +79,11 @@ type Server struct {
 	rollouts *rollout.Service
 	// datasets is nil when exact data matching is not configured.
 	datasets *dataset.Service
-	sealer   pki.Sealer
+	// fingerprints is nil when key management is not configured, the same
+	// condition datasets follows -- document fingerprints are sealed the
+	// same way a dataset's salt is.
+	fingerprints *fingerprintsvc.Service
+	sealer       pki.Sealer
 	// compliance evaluates control frameworks against this tenant's live data.
 	compliance *compliance.Service
 	// snapshots files the daily point-in-time record and answers on-demand ones.
@@ -113,13 +118,14 @@ type Options struct {
 	OIDC       *oidc.Service
 	// Mailer is nil when no SMTP relay is configured, disabling the email-code
 	// sign-in endpoints.
-	Mailer      mailer.Sender
-	Simulate    *simulate.Service
-	Rollouts    *rollout.Service
-	Datasets    *dataset.Service
-	Sealer      pki.Sealer
-	Compliance  *compliance.Service
-	Snapshotter *compliance.Snapshotter
+	Mailer       mailer.Sender
+	Simulate     *simulate.Service
+	Rollouts     *rollout.Service
+	Datasets     *dataset.Service
+	Fingerprints *fingerprintsvc.Service
+	Sealer       pki.Sealer
+	Compliance   *compliance.Service
+	Snapshotter  *compliance.Snapshotter
 	// Licensing is nil on a deployment that is not licensed.
 	Licensing *licensing.Service
 	// Content describes the detector content pack this deployment distributes.
@@ -157,6 +163,7 @@ func New(db *store.DB, opt Options) *Server {
 		commands: opt.Commands,
 		oidc:     opt.OIDC, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
 		datasets:        opt.Datasets,
+		fingerprints:    opt.Fingerprints,
 		sealer:          opt.Sealer,
 		compliance:      opt.Compliance,
 		snapshots:       opt.Snapshotter,
@@ -321,6 +328,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/datasets", s.authenticated(s.handleListDatasets))
 	s.mux.Handle("POST /api/v1/datasets", s.authenticated(s.handleUploadDataset))
 	s.mux.Handle("DELETE /api/v1/datasets/{name}", s.authenticated(s.handleDeleteDataset))
+
+	s.mux.Handle("GET /api/v1/fingerprints", s.authenticated(s.handleListFingerprints))
+	s.mux.Handle("POST /api/v1/fingerprints", s.authenticated(s.handleUploadFingerprint))
+	s.mux.Handle("DELETE /api/v1/fingerprints/{name}", s.authenticated(s.handleDeleteFingerprint))
 
 	// SIEM forwarding. Admin-only except for the read: this is the one setting
 	// that makes the control plane connect outward to a tenant-supplied URL.

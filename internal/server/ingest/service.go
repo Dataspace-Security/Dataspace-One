@@ -373,6 +373,10 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 	if err != nil {
 		return store.IncomingEvent{}, reject(ReasonEncodeFailed, err.Error())
 	}
+	fingerprints, err := encodeFingerprints(ev.Fingerprints)
+	if err != nil {
+		return store.IncomingEvent{}, reject(ReasonEncodeFailed, err.Error())
+	}
 
 	incoming := store.IncomingEvent{
 		EventID:           strings.TrimSpace(ev.EventID),
@@ -395,6 +399,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		UserApplied:       ev.Classification.UserApplied,
 		Matches:           matches,
 		Datasets:          datasets,
+		Fingerprints:      fingerprints,
 		Verdict:           verdict,
 		Enforced:          ev.Verdict.Enforced,
 		AgentVersion:      truncate(ev.Agent.Version, 64),
@@ -597,6 +602,47 @@ func encodeDatasets(in []protocol.DatasetHit) (json.RawMessage, error) {
 	body, err := json.Marshal(out)
 	if err != nil {
 		return nil, fmt.Errorf("encode dataset results: %w", err)
+	}
+	return body, nil
+}
+
+// MaxFingerprintHits bounds how many document-fingerprint results one event
+// may carry. Same reasoning as MaxDatasetHits: a tenant has a handful of
+// reference documents, not hundreds, and the ceiling is here rather than
+// trusted to the sender.
+const MaxFingerprintHits = 32
+
+// encodeFingerprints normalises document-fingerprint results for storage.
+// encodeDatasets' own shape and reasoning, for the other exact-content
+// match: an array, not an object, for the same reason a fingerprint name is
+// tenant-chosen free text.
+func encodeFingerprints(in []protocol.FingerprintHit) (json.RawMessage, error) {
+	if len(in) == 0 {
+		return json.RawMessage("[]"), nil
+	}
+	if len(in) > MaxFingerprintHits {
+		in = in[:MaxFingerprintHits]
+	}
+
+	out := make([]map[string]any, 0, len(in))
+	for _, f := range in {
+		name := truncate(strings.ToLower(strings.TrimSpace(f.Name)), 64)
+		// A hit with nothing matched is not a hit -- the same reasoning
+		// encodeDatasets applies to a zero-record dataset hit.
+		if name == "" || f.Matched <= 0 {
+			continue
+		}
+		out = append(out, map[string]any{
+			"name":       name,
+			"matched":    f.Matched,
+			"total":      f.Total,
+			"similarity": clamp01(f.Similarity),
+		})
+	}
+
+	body, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("encode fingerprint results: %w", err)
 	}
 	return body, nil
 }

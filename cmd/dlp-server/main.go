@@ -44,6 +44,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/deploykey"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	fingerprintsvc "github.com/dataspace-security/dlp/internal/server/fingerprint"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/kms"
 	"github.com/dataspace-security/dlp/internal/server/licensing"
@@ -357,6 +358,18 @@ func run(cfg config, log *slog.Logger) error {
 		log.Warn("DLP_CA_KEK is not set; exact data matching is unavailable")
 	}
 
+	// Document fingerprints need a sealer for the per-fingerprint salt too --
+	// the same condition datasets follows, and for the same reason.
+	var fingerprintSvc *fingerprintsvc.Service
+	if sealer != nil {
+		fingerprintSvc = fingerprintsvc.New(db, sealer, time.Now)
+		if bundleSvc != nil {
+			bundleSvc.WithFingerprints(fingerprintSvc)
+		}
+	} else {
+		log.Warn("DLP_CA_KEK is not set; document fingerprinting is unavailable")
+	}
+
 	// SIEM forwarding. The address policy follows the deployment: in the
 	// multi-tenant service a tenant's destination URL is untrusted input to our
 	// own network, and in the customer-hosted edition the collector is
@@ -384,6 +397,7 @@ func run(cfg config, log *slog.Logger) error {
 		Simulate:        simulateSvc,
 		Rollouts:        rolloutSvc,
 		Datasets:        datasetSvc,
+		Fingerprints:    fingerprintSvc,
 		Sealer:          sealer,
 		Compliance:      complianceSvc,
 		Snapshotter:     snapshotter,

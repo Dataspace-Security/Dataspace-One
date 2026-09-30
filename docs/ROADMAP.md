@@ -1748,7 +1748,13 @@ market. Could be pulled forward if a deal demands it.
         an unsupported command kind.
 - [ ] Insider-risk analytics / UEBA (needs a year of event history to be credible — the
       data collection starts in M1, the feature ships here)
-- [ ] OCR, screenshot control, fingerprinting, ML classification
+- [x] **Document fingerprinting** -- `internal/fingerprint`, built on `internal/edm`'s own
+      Bloom filter. Recognises a specific document, or a verbatim excerpt of one, by its own
+      content rather than a regulated identifier; wired into the real-time decision loop
+      only, not yet the at-rest scanner or a policy condition. See
+      [docs/features/01-detection-classification.md](features/01-detection-classification.md#document-fingerprinting)
+      for the full status.
+- [ ] OCR, screenshot control, ML classification
 - [ ] Linux endpoint agent
 
 ## What is deliberately late, and why

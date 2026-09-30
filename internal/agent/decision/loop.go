@@ -159,7 +159,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// 1. Cheap filters, before anything is read from disk.
 	if l.shouldSkip(obs) {
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			policy.Decision{Verdict: policy.Allow}, "", false, nil, false), nil
+			policy.Decision{Verdict: policy.Allow}, "", false, nil, nil, false), nil
 	}
 
 	// FIM reports that a watched file changed, never what it now contains --
@@ -170,7 +170,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// channel, and the hard-coded Allow above would make that unreachable.
 	if obs.Channel == collector.ChannelFIM {
 		found := detection.Result{Label: detection.Internal}
-		return l.result(obs, found, l.evaluate(bundle, obs, found, nil), "", false, nil, false), nil
+		return l.result(obs, found, l.evaluate(bundle, obs, found, nil), "", false, nil, nil, false), nil
 	}
 
 	// 2. Content, either inline or from the file.
@@ -181,7 +181,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 		// restricted-looking path went to a USB stick is worth something even
 		// when the bytes could not be read.
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil), "", false, nil, false), nil
+			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil), "", false, nil, nil, false), nil
 	}
 
 	// 3. Detection and classification.
@@ -206,6 +206,22 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 		// fields that make it restricted are frequently ones no detector
 		// describes. Raising the label here rather than in the detection engine
 		// keeps that package free of any knowledge of tenant data.
+		if found.Label.Rank < detection.Restricted.Rank {
+			found.Label = detection.Restricted
+		}
+	}
+
+	// 4a. Document fingerprints, if the bundle carries any. Same placement
+	// and the same reasoning as exact data matching just above: a different
+	// question about the same bytes, skipped entirely when the tenant has
+	// configured no fingerprint.
+	fingerprints := l.matchFingerprints(bundle, content)
+	if len(fingerprints) > 0 {
+		// A file that is one of our own known-sensitive documents, or a
+		// verbatim excerpt of one, is restricted by definition -- the same
+		// unconditional raise exact data matching gets above, for the same
+		// reason: internal/fingerprint has no policy condition to gate this
+		// on in v1, so a match here is itself the whole signal.
 		if found.Label.Rank < detection.Restricted.Rank {
 			found.Label = detection.Restricted
 		}
@@ -238,7 +254,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	if hash != "" && bundle != nil {
 		key.bundleVersion = bundle.Version
 		if cached, ok := l.cache.get(key); ok {
-			return l.result(obs, found, cached, hash, true, datasets, userFloored), nil
+			return l.result(obs, found, cached, hash, true, datasets, fingerprints, userFloored), nil
 		}
 	}
 
@@ -250,7 +266,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 		l.cache.put(key, verdict)
 	}
 
-	return l.result(obs, found, verdict, hash, true, datasets, userFloored), nil
+	return l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored), nil
 }
 
 // shouldSkip applies the filters that cost nothing.
@@ -378,7 +394,8 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 // matched text.
 func (l *Loop) result(obs collector.Observation, found detection.Result,
 	verdict policy.Decision, hash string, inspected bool,
-	datasets map[string]policy.DatasetHit, userFloored bool) Result {
+	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit,
+	userFloored bool) Result {
 
 	matches := make([]protocol.MatchSummary, 0, len(found.Counts))
 	for detector, count := range found.Counts {
@@ -484,6 +501,13 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				UserApplied: userFloored,
 			},
 			Matches: matches,
+			// Both are wire evidence, counts only: the whole shape the
+			// package comments on DatasetHit and FingerprintHit describe.
+			// Carried here, not computed here -- datasetHits and
+			// fingerprintHits only sort and translate what step 4 and step
+			// 4a above already decided.
+			Datasets:     datasetHits(datasets),
+			Fingerprints: fingerprintHits(fingerprints),
 			Verdict: protocol.VerdictSummary{
 				Action:        string(verdict.Verdict),
 				PolicyID:      verdict.PolicyID,
@@ -557,6 +581,31 @@ func datasetHits(datasets map[string]policy.DatasetHit) []protocol.DatasetHit {
 		hit := datasets[name]
 		out = append(out, protocol.DatasetHit{
 			Dataset: name, Records: hit.Records, Fields: hit.Fields,
+		})
+	}
+	return out
+}
+
+// fingerprintHits renders document-fingerprint results for the wire.
+// datasetHits' own shape and reasoning, applied to the other exact-content
+// match: sorted by name for the same determinism, counts and a similarity
+// fraction only -- what matched is the tenant's own reference document and
+// it stays on this machine.
+func fingerprintHits(fingerprints map[string]policy.FingerprintHit) []protocol.FingerprintHit {
+	if len(fingerprints) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(fingerprints))
+	for name := range fingerprints {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	out := make([]protocol.FingerprintHit, 0, len(names))
+	for _, name := range names {
+		hit := fingerprints[name]
+		out = append(out, protocol.FingerprintHit{
+			Name: name, Matched: hit.Matched, Total: hit.Total, Similarity: hit.Similarity,
 		})
 	}
 	return out

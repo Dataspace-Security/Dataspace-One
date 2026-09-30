@@ -13,6 +13,7 @@ import {
   ClipboardList,
   Database,
   FileCog,
+  FingerprintPattern,
   GitBranch,
   History,
   Laptop,
@@ -41,6 +42,7 @@ import { Login } from "./pages/Login";
 import { Bundles } from "./pages/Bundles";
 import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
+import { Fingerprints } from "./pages/Fingerprints";
 import { Inventory } from "./pages/Inventory";
 import { Siem } from "./pages/Siem";
 import { Ticketing } from "./pages/Ticketing";
@@ -179,6 +181,10 @@ function Shell({
           <Table2 size={16} strokeWidth={2} />
           Datasets
         </NavLink>
+        <NavLink className="nav-link" to="/fingerprints">
+          <FingerprintPattern size={16} strokeWidth={2} />
+          Fingerprints
+        </NavLink>
         <NavLink className="nav-link" to="/rollout">
           <Rocket size={16} strokeWidth={2} />
           Rollout
@@ -300,6 +306,15 @@ function Shell({
               path="/datasets"
               element={
                 <Datasets session={session} onUnauthenticated={onSignedOut} />
+              }
+            />
+            <Route
+              path="/fingerprints"
+              element={
+                <Fingerprints
+                  session={session}
+                  onUnauthenticated={onSignedOut}
+                />
               }
             />
             <Route

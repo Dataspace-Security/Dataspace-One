@@ -556,6 +556,51 @@ func TestEmptyDatasetHitsAreNotStored(t *testing.T) {
 	}
 }
 
+// TestFingerprintResultsReachTheServer is TestExactMatchResultsReachTheServer's
+// own shape, for the other exact-content match.
+func TestFingerprintResultsReachTheServer(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+
+	ev := h.event(id)
+	ev.Fingerprints = []protocol.FingerprintHit{
+		{Name: "merger-memo", Matched: 40, Total: 53, Similarity: 0.7547},
+	}
+	h.ingest(t, ev)
+
+	stored := h.storedEvent(t, id)
+	var hits []map[string]any
+	if err := json.Unmarshal(stored.Fingerprints, &hits); err != nil {
+		t.Fatalf("stored fingerprints are not an array: %v (%s)", err, stored.Fingerprints)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("stored %d fingerprint hits, want 1: %s", len(hits), stored.Fingerprints)
+	}
+	if hits[0]["name"] != "merger-memo" || hits[0]["matched"] != float64(40) {
+		t.Errorf("first hit = %v, want merger-memo/40", hits[0])
+	}
+}
+
+// TestEmptyFingerprintHitsAreNotStored is TestEmptyDatasetHitsAreNotStored's
+// own shape: a hit with nothing matched reads in the console as "this is one
+// of our known-sensitive documents" about a file that matched nothing.
+func TestEmptyFingerprintHitsAreNotStored(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+
+	ev := h.event(id)
+	ev.Fingerprints = []protocol.FingerprintHit{
+		{Name: "merger-memo", Matched: 0, Total: 53},
+		{Name: "", Matched: 5, Total: 10},
+	}
+	h.ingest(t, ev)
+
+	stored := h.storedEvent(t, id)
+	if string(stored.Fingerprints) != "[]" {
+		t.Fatalf("fingerprints = %s, want an empty array", stored.Fingerprints)
+	}
+}
+
 // TestTheScoresDerivationIsStored is the promise the risk package opens with:
 // an analyst has to be able to look at a score and say why. The scorer built
 // that explanation from the first release and the signature it was called

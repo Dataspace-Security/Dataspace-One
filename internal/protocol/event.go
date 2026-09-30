@@ -35,9 +35,15 @@ type Event struct {
 	// strongest statement the endpoint can make about a file and everything
 	// downstream needs it -- risk scoring, the console, and the SIEM feed.
 	// Counts only; the matched values never leave the endpoint.
-	Datasets []DatasetHit   `json:"datasets,omitempty"`
-	Verdict  VerdictSummary `json:"verdict"`
-	Agent    AgentInfo      `json:"agent"`
+	Datasets []DatasetHit `json:"datasets,omitempty"`
+	// Fingerprints are document-fingerprint hits: not "this looks like the
+	// shape of an identifier" but "this is one of our own known-sensitive
+	// documents, or an excerpt of one". Same discipline as Datasets: counts
+	// and a similarity fraction only, the document itself never leaves the
+	// endpoint. See internal/fingerprint's own package comment.
+	Fingerprints []FingerprintHit `json:"fingerprints,omitempty"`
+	Verdict      VerdictSummary   `json:"verdict"`
+	Agent        AgentInfo        `json:"agent"`
 
 	// Evidence is redacted match evidence, present only when the policy that
 	// fired asked for it. It is a JSON array of {detector, redacted, count} --
@@ -301,6 +307,23 @@ type DatasetHit struct {
 	Dataset string `json:"dataset"`
 	Records int    `json:"records"`
 	Fields  int    `json:"fields"`
+}
+
+// FingerprintHit is a document-fingerprint match carried on an event.
+//
+// Not yet carried on a Finding: v1 wires document fingerprinting into the
+// real-time decision loop only, not into the discovery/inventory scanner
+// that produces findings for files already at rest -- see
+// docs/features/01-detection-classification.md's own fingerprinting entry.
+type FingerprintHit struct {
+	Name string `json:"name"`
+	// Matched and Total are the shingle counts internal/fingerprint.Result
+	// reports; Similarity is Matched / Total, carried alongside rather than
+	// recomputed so the wire value always matches what the endpoint actually
+	// measured.
+	Matched    int     `json:"matched"`
+	Total      int     `json:"total"`
+	Similarity float64 `json:"similarity"`
 }
 
 // FindingBatch is one upload from a scan.

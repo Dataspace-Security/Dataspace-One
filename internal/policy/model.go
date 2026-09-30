@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/edm"
+	"github.com/dataspace-security/dlp/internal/fingerprint"
 )
 
 // Verdict is what the agent does with an intercepted operation.
@@ -261,6 +262,15 @@ type Bundle struct {
 	// rest, because the bundle is capped at 5 MB and an unused index is the
 	// most expensive thing in it.
 	Datasets []edm.Index `json:"datasets,omitempty"`
+
+	// Fingerprints are the tenant's document fingerprints -- internal/fingerprint's
+	// own Bloom filter over a reference document's shingles, not a customer
+	// record. Unlike Datasets, v1 has no policy condition that names one, so
+	// compilation does not prune this list: it always carries every
+	// fingerprint the tenant has configured. A match raises a file's label
+	// unconditionally, the same way EDM's own match does -- see
+	// internal/agent/decision/fingerprints.go.
+	Fingerprints []fingerprint.Index `json:"fingerprints,omitempty"`
 
 	// Content is the vendor-signed detector content pack, carried verbatim as
 	// its signed token rather than as parsed data.

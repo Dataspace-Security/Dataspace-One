@@ -207,6 +207,10 @@ export interface EventRow {
   /** Exact-match hits: "these are our customers", not "this looks like customer
    *  data". Counts only; the matched values never leave the endpoint. */
   datasets?: { dataset: string; records: number; fields: number }[];
+  /** Document-fingerprint hits: "this is one of our own known-sensitive
+   *  documents", not "this looks like one". Counts and a similarity fraction
+   *  only; the document itself never leaves the endpoint. */
+  fingerprints?: { name: string; matched: number; total: number; similarity: number }[];
   verdict: string;
   enforced: boolean;
   risk_score: number;
@@ -528,6 +532,15 @@ export interface DatasetSummary {
   updated_at: string;
 }
 
+export interface FingerprintSummary {
+  id: string;
+  name: string;
+  shingles: number;
+  size_bytes: number;
+  created_at: string;
+  updated_at: string;
+}
+
 /** What an upload produced. Counts, never content. */
 export type SIEMKind = "syslog_tcp" | "syslog_tls" | "webhook";
 
@@ -593,6 +606,13 @@ export interface DatasetUpload {
   indexed: number;
   size_bytes: number;
   skipped: number;
+}
+
+/** What a fingerprint upload produced. A count, never the document. */
+export interface FingerprintUpload {
+  name: string;
+  shingles: number;
+  size_bytes: number;
 }
 
 export interface PublishResult {
@@ -1042,6 +1062,11 @@ export const api = {
       (r) => r.datasets ?? [],
     ),
 
+  fingerprints: () =>
+    request<{ fingerprints: FingerprintSummary[] | null }>(
+      "/api/v1/fingerprints",
+    ).then((r) => r.fingerprints ?? []),
+
   software: (
     params: { device_id?: string; name?: string; limit?: number } = {},
   ) => {
@@ -1076,6 +1101,24 @@ export const api = {
   deleteDataset: (name: string) =>
     request<{ deleted: string }>(
       "/api/v1/datasets/" + encodeURIComponent(name),
+      { method: "DELETE" },
+    ),
+
+  /**
+   * Streams a document to the fingerprint builder.
+   *
+   * The same reasoning uploadDataset's own comment gives: the browser should
+   * not hold the document's text any longer than the server does.
+   */
+  uploadFingerprint: (name: string, file: File) =>
+    request<FingerprintUpload>(
+      "/api/v1/fingerprints?name=" + encodeURIComponent(name),
+      { method: "POST", body: file, headers: { "Content-Type": "text/plain" } },
+    ),
+
+  deleteFingerprint: (name: string) =>
+    request<{ deleted: string }>(
+      "/api/v1/fingerprints/" + encodeURIComponent(name),
       { method: "DELETE" },
     ),
 

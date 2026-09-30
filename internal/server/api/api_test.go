@@ -18,6 +18,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/commands"
 	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
+	fingerprintsvc "github.com/dataspace-security/dlp/internal/server/fingerprint"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
@@ -165,7 +166,8 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 	}
 	enroll := enrollment.New(env.DB, sealer, time.Now, metrics.New())
 	datasets := dataset.New(env.DB, sealer, time.Now)
-	bundles := bundle.New(env.DB, sealer, time.Now).WithDatasets(datasets)
+	fingerprints := fingerprintsvc.New(env.DB, sealer, time.Now)
+	bundles := bundle.New(env.DB, sealer, time.Now).WithDatasets(datasets).WithFingerprints(fingerprints)
 	cmds := commands.New(env.DB, time.Now)
 	mail := &stubMailer{}
 
@@ -175,6 +177,7 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 		Bundles:         bundles,
 		Commands:        cmds,
 		Datasets:        datasets,
+		Fingerprints:    fingerprints,
 		Sealer:          sealer,
 		Mailer:          mail,
 		DevTokenEnabled: true,

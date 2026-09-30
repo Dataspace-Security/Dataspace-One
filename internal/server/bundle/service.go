@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/edm"
+	"github.com/dataspace-security/dlp/internal/fingerprint"
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/store"
@@ -36,6 +37,10 @@ type Service struct {
 	// case bundles carry no indexes and any policy naming one simply never
 	// matches.
 	datasets DatasetSource
+	// fingerprints is nil when no document fingerprints are configured, in
+	// which case bundles carry none -- the same "costs nothing unused"
+	// shape as datasets.
+	fingerprints FingerprintSource
 	// content is the vendor-signed detector content pack, already verified at
 	// startup and carried into every bundle unchanged. Empty means the built-in
 	// detector set, which is what every deployment ran before packs existed.
@@ -51,6 +56,12 @@ func (s *Service) WithContent(token string) *Service {
 // WithDatasets attaches the exact-match index source.
 func (s *Service) WithDatasets(d DatasetSource) *Service {
 	s.datasets = d
+	return s
+}
+
+// WithFingerprints attaches the document fingerprint source.
+func (s *Service) WithFingerprints(f FingerprintSource) *Service {
+	s.fingerprints = f
 	return s
 }
 
@@ -156,8 +167,12 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 	if err != nil {
 		return store.Bundle{}, err
 	}
+	fingerprints, err := s.fingerprintsFor(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, err
+	}
 
-	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, key.ID, signer)
+	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, key.ID, signer)
 	if err != nil {
 		return store.Bundle{}, err
 	}
@@ -181,7 +196,8 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // same transaction -- a bundle row can never exist with a signature over a
 // different version.
 func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
-	policies []policy.Policy, indexes []edm.Index, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
+	policies []policy.Policy, indexes []edm.Index, fingerprints []fingerprint.Index,
+	keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
 
 	var built []byte
 	record, err := s.db.InsertBundleFunc(ctx, tenantID, groupID, author, keyID, len(policies),
@@ -194,9 +210,10 @@ func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID,
 				DefaultVerdict: policy.Log,
 				// Fail open unless the tenant has explicitly chosen otherwise;
 				// see docs/adr/0004-agent-safety.md.
-				FailOpen: true,
-				Datasets: indexes,
-				Content:  s.content,
+				FailOpen:     true,
+				Datasets:     indexes,
+				Fingerprints: fingerprints,
+				Content:      s.content,
 			}
 			if groupID != nil {
 				b.DeviceGroupID = groupID.String()
