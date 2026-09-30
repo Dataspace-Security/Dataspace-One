@@ -12,6 +12,7 @@ collectors have not yet run on Windows.
 
 | Document | What it answers |
 | --- | --- |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | What you can actually do with it today, written for an admin/analyst/auditor rather than an engineer |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Component map, deployment models, trust boundaries, scaling targets |
 | [docs/DETECTION.md](docs/DETECTION.md) | How sensitive data is found and scored; the Indian-identifier detector set |
 | [docs/POLICY_MODEL.md](docs/POLICY_MODEL.md) | Policy schema, evaluation order, conflict resolution |
