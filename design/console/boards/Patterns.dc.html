@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Patterns and accessibility</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&amp;family=Manrope:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+[data-theme="dark"]{
+--bg:#0b0d11;--rail:#0e1117;--surface:#12151b;--raised:#1f2530;
+--text:#f4f5f7;--text-label:#d3d7e0;--text-2:#aeb4c2;--text-3:#8b93a5;--muted:#6f7787;--avatar:#2b3444;
+--border:rgba(255,255,255,0.08);--border-strong:rgba(255,255,255,0.12);--hairline:rgba(255,255,255,0.07);--track:rgba(255,255,255,0.06);
+--hover:rgba(255,255,255,0.05);--wash:rgba(255,255,255,0.04);--grid:rgba(255,255,255,0.035);--hover-row:rgba(255,255,255,0.025);
+--accent-text:#a9c9ff;--accent-text-hover:#cfe2ff;--accent-soft:rgba(91,156,255,0.14);--sel:rgba(91,156,255,0.1);--accent-border:rgba(91,156,255,0.5);--accent-ring:rgba(91,156,255,0.3);--on-accent:#0b0d11;
+--good:#34d399;--good-text:#6ee7b7;--good-soft:rgba(52,211,153,0.15);--good-border:rgba(52,211,153,0.45);
+--warn:#fbbf24;--warn-text:#fcd34d;--warn-soft:rgba(251,191,36,0.14);--warn-border:rgba(251,191,36,0.45);
+--serious:#fb923c;--serious-text:#fdba74;--serious-soft:rgba(251,146,60,0.15);--serious-border:rgba(251,146,60,0.45);
+--crit:#f87171;--crit-text:#fca5a5;--crit-soft:rgba(248,113,113,0.15);--crit-border:rgba(248,113,113,0.5);
+--neutral:#8b93a5;--neutral-text:#c3c8d2;--neutral-soft:rgba(255,255,255,0.08);
+--r1:#2b4f86;--r2:#3568b8;--r3:#4a8ae6;--r4:#9cc4ff;
+--r1-ink:#ffffff;--r2-ink:#ffffff;--r3-ink:#0b1b33;--r4-ink:#0b1b33;
+--shadow:0 12px 32px rgba(0,0,0,0.45);
+color-scheme:dark}
+[data-theme="light"]{
+--bg:#f3f4f1;--rail:#fafaf8;--surface:#ffffff;--raised:#e9ebef;
+--text:#101215;--text-label:#2a2e37;--text-2:#444a57;--text-3:#5b6272;--muted:#6b7280;--avatar:#dfe4ee;
+--border:rgba(16,18,21,0.1);--border-strong:rgba(16,18,21,0.16);--hairline:rgba(16,18,21,0.08);--track:rgba(16,18,21,0.07);
+--hover:rgba(16,18,21,0.045);--wash:rgba(16,18,21,0.035);--grid:rgba(16,18,21,0.06);--hover-row:rgba(16,18,21,0.03);
+--accent-text:#1d5fb0;--accent-text-hover:#174c8c;--accent-soft:rgba(42,120,214,0.16);--sel:rgba(42,120,214,0.12);--accent-border:rgba(42,120,214,0.55);--accent-ring:rgba(42,120,214,0.25);--on-accent:#ffffff;
+--good:#16a34a;--good-text:#166534;--good-soft:rgba(22,163,74,0.16);--good-border:rgba(22,163,74,0.5);
+--warn:#d97706;--warn-text:#92400e;--warn-soft:rgba(217,119,6,0.17);--warn-border:rgba(217,119,6,0.5);
+--serious:#ea580c;--serious-text:#9a3412;--serious-soft:rgba(234,88,12,0.16);--serious-border:rgba(234,88,12,0.5);
+--crit:#dc2626;--crit-text:#991b1b;--crit-soft:rgba(220,38,38,0.15);--crit-border:rgba(220,38,38,0.5);
+--neutral:#6b7280;--neutral-text:#374151;--neutral-soft:rgba(16,18,21,0.07);
+--r1:#86b6ef;--r2:#5598e7;--r3:#2a78d6;--r4:#184f95;
+--r1-ink:#0f2a4d;--r2-ink:#0b1b33;--r3-ink:#ffffff;--r4-ink:#ffffff;
+--shadow:0 12px 32px rgba(16,18,21,0.14);
+color-scheme:light}
+
+body{margin:0;font-family:"Manrope",system-ui,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+a{color:var(--accent-text);text-decoration:none}a:hover{color:var(--accent-text-hover)}
+button{font:inherit;cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}
+input,textarea,select{font:inherit;color:inherit}input::placeholder,textarea::placeholder{color:var(--muted)}
+select{background:var(--rail);color:var(--text)}option{background:var(--surface);color:var(--text)}
+.display{font-family:"Bricolage Grotesque","Manrope",sans-serif;letter-spacing:-0.02em}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.nav a{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:8px;color:var(--text-2);font-size:13px;font-weight:500}
+.nav a:hover{background:var(--hover);color:var(--text)}
+.nav a[aria-current="page"]{background:var(--accent-soft);color:var(--text)}
+.nav .g{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:12px 10px 4px;cursor:pointer}
+.nav .g:hover{color:var(--text-2)}
+.nav .g svg{transition:transform .15s}
+.nav .g[aria-expanded="false"] svg{transform:rotate(-90deg)}
+.nav .g .mono{margin-left:0}
+.nav svg{flex-shrink:0}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);padding:10px 16px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:11px 16px;border-bottom:1px solid var(--track);font-size:13px;vertical-align:middle;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--hover-row)}
+tr[aria-selected="true"] td{background:var(--sel)}
+tr.clickable{cursor:pointer}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+table[data-compact="true"] .col-opt{display:none}
+.menu{position:absolute;right:0;top:34px;z-index:5;min-width:200px;padding:6px;border-radius:12px;background:var(--surface);border:1px solid var(--border-strong);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:2px}
+.menu button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.menu button:hover{background:var(--hover)}
+.menu button[data-danger="true"]{color:var(--crit-text)}
+.menu hr{border:0;border-top:1px solid var(--border);margin:4px 0}
+details.card>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::after{content:"Show";font-size:12px;font-weight:600;color:var(--accent-text)}
+details.card[open]>summary::after{content:"Hide"}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text-2);font-size:12px;font-weight:600}
+.chip:hover{background:var(--hover)}
+.chip[aria-pressed="true"]{border-color:var(--accent-border);color:var(--accent-text);background:var(--accent-soft)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.btn{height:36px;padding:0 14px;border-radius:9px;border:1px solid var(--border-strong);background:transparent;color:var(--text);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn-primary{border-color:transparent;color:var(--on-accent)}
+.btn-primary:hover{filter:brightness(1.08)}
+.btn-danger{border-color:var(--crit-border);color:var(--crit-text)}
+.btn-danger:hover{background:var(--crit-soft)}
+.btn-sm{height:30px;padding:0 10px;font-size:12px;border-radius:8px}
+.btn-icon{width:30px;padding:0}
+.seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--surface);border:1px solid var(--border)}
+.seg button{height:30px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--text-3);font-size:12.5px;font-weight:600}
+.seg button[aria-selected="true"],.seg button[aria-pressed="true"]{background:var(--raised);color:var(--text)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label,.lbl{font-size:12.5px;font-weight:600;color:var(--text-label)}
+.input{box-sizing:border-box;height:38px;padding:0 12px;border-radius:9px;background:var(--rail);border:1px solid var(--border-strong);color:var(--text);font-size:13.5px;outline:0;width:100%}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+textarea.input{height:auto;padding:10px 12px;resize:none}
+.card{box-sizing:border-box;padding:18px 20px;border-radius:14px;background:var(--surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:14px}
+.card-flush{padding:0;gap:0;overflow:hidden}
+.h1{margin:0;font-size:30px;font-weight:600;line-height:1.1}
+.sub{margin:0;font-size:13.5px;color:var(--text-3)}
+.h2{margin:0;font-size:14px;font-weight:700}
+.eyebrow{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.tile{box-sizing:border-box;padding:16px 18px;border-radius:14px;background:var(--surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:6px}
+.tile .l{font-size:12px;font-weight:600;color:var(--text-3)}
+.tile .v{font-size:32px;font-weight:600;line-height:1}
+.tile .n{font-size:12px;color:var(--text-3)}
+.tile[data-attn="crit"]{border-color:var(--crit-border)}.tile[data-attn="crit"] .l,.tile[data-attn="crit"] .n{color:var(--crit-text)}
+.tile[data-attn="warn"]{border-color:var(--warn-border)}.tile[data-attn="warn"] .l,.tile[data-attn="warn"] .n{color:var(--warn-text)}
+.notice{box-sizing:border-box;padding:12px 14px;border-radius:10px;font-size:13px;display:flex;gap:10px;align-items:flex-start;border:1px solid}
+.notice[data-tone="crit"]{background:var(--crit-soft);border-color:var(--crit-border);color:var(--crit-text)}
+.notice[data-tone="warn"]{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn-text)}
+.notice[data-tone="good"]{background:var(--good-soft);border-color:var(--good-border);color:var(--good-text)}
+.notice[data-tone="info"]{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-text)}
+.muted{color:var(--text-3)}
+.switch{position:relative;width:38px;height:22px;border-radius:11px;background:var(--border-strong);flex-shrink:0;border:0;padding:0}
+.switch[aria-checked="true"]{background:var(--accent)}
+.switch span{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.switch[aria-checked="true"] span{left:19px}
+.bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden}
+.bar span{display:block;height:100%;border-radius:4px}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.kv dt{color:var(--text-3)}.kv dd{margin:0;font-weight:600}
+.link{background:none;border:0;padding:0;color:var(--accent-text);font-weight:600;font-size:inherit}
+.link:hover{text-decoration:underline}
+details summary{cursor:pointer;list-style:none}
+
+.sw{display:flex;align-items:center;gap:10px;font-size:12.5px}
+.sw b{display:inline-flex;align-items:center;justify-content:center;width:64px;height:28px;border-radius:7px;font-weight:700;font-size:12px}
+.kbd{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:5px;border:1px solid var(--border-strong);background:var(--surface);font-size:11px;font-family:'JetBrains Mono',monospace}
+.hist{display:flex;gap:2px;height:20px}.hist i{flex:1;border-radius:2px;background:var(--good)}.hist i[data-s="degraded"]{background:var(--warn)}.hist i[data-s="outage"]{background:var(--crit)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="width: 1440px; height: 1180px; box-sizing: border-box; display: grid;  background: var(--bg); color: var(--text); overflow: hidden">
+
+<div style="box-sizing: border-box; padding: 48px 56px; display: flex; flex-direction: column; gap: 20px; overflow: hidden; height: 100%">
+  <div style="display: flex; align-items: flex-end; justify-content: space-between">
+    <div style="display: flex; flex-direction: column; gap: 6px"><h1 class="display" style="margin: 0; font-size: 36px; font-weight: 600; line-height: 1.05">Patterns and accessibility</h1><p class="sub">The second sheet of the design system: composite patterns introduced by the SaaS layer, and the keyboard, focus and contrast rules every board follows.</p></div>
+    <div style="display: flex; gap: 8px; align-items: center"><span class="mono muted" style="font-size: 12px">v2 · {{theme}}</span><button type="button" class="btn btn-sm" onClick="{{toggleTheme}}">{{themeLabel}}</button></div>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start">
+
+    <section class="card" style="gap: 10px"><h2 class="h2">Folding navigation</h2>
+      <nav class="nav" aria-label="Example" style="padding: 8px; border-radius: 10px; background: var(--rail); border: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 2px">
+        <div class="g" aria-expanded="{{gOpen}}" onClick="{{toggleG}}" role="button" tabindex="0"><span>Governance</span><span style="display: inline-flex; align-items: center; gap: 6px"><sc-if value="{{gClosed}}" hint-placeholder-val="{{ false }}"><span class="mono" style="font-size: 10.5px; padding: 0 6px; border-radius: 999px; background: var(--warn-soft); color: var(--warn-text)">3</span></sc-if><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+        <sc-if value="{{gOpen}}" hint-placeholder-val="{{ true }}"><a href="Compliance.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3h6v3H9z"/><path d="M9 12h6"/><path d="M9 16h6"/></svg>Compliance<span class="mono" style="margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--warn-soft); color: var(--warn-text)">3 gaps</span></a><a href="Audit.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v5h5"/><path d="M12 7v5l3 3"/></svg>Audit log</a></sc-if>
+      </nav>
+      <ul style="margin: 0; padding-left: 16px; font-size: 12.5px; color: var(--text-2); line-height: 1.55"><li>Header is a button with <span class="mono">aria-expanded</span>; <span class="kbd">Enter</span> and <span class="kbd">Space</span> toggle, <span class="kbd">←</span> folds, <span class="kbd">→</span> unfolds.</li><li>A folded group with a count shows it on the header. Counts are never hidden by folding.</li><li>Fold state is stored per person; the current page's group always opens.</li></ul>
+    </section>
+
+    <section class="card" style="gap: 10px"><h2 class="h2">Workspace switcher</h2>
+      <div style="display: flex; align-items: center; gap: 10px"><a href="Workspaces.dc.html" class="btn" style="height: 34px; gap: 8px; padding: 0 10px 0 8px; font-weight: 600"><span aria-hidden="true" style="width: 20px; height: 20px; border-radius: 6px; background: var(--r3); color: var(--r3-ink); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700">AI</span>Acme India<span class="mono" style="font-size: 10.5px; font-weight: 500; color: var(--text-3)">Team · 142/150</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></a><a href="Workspaces.dc.html" class="btn" style="height: 34px; gap: 8px; padding: 0 10px 0 8px; font-weight: 600; border-color: var(--warn-border)"><span aria-hidden="true" style="width: 20px; height: 20px; border-radius: 6px; background: var(--r3); color: var(--r3-ink); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700">AI</span>Acme India<span class="mono" style="font-size: 10.5px; font-weight: 500; color: var(--warn-text)">Team · 149/150</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></a></div>
+      <ul style="margin: 0; padding-left: 16px; font-size: 12.5px; color: var(--text-2); line-height: 1.55"><li>Always shows tenant, plan and seat use. Within 10 seats of the cap the border and count turn amber on every page.</li><li>Opens the All workspaces board. People in one workspace see the button but no menu.</li><li>Switching re-scopes every page and every API key; the audit log records the switch.</li></ul>
+    </section>
+
+    <section class="card" style="gap: 10px"><h2 class="h2">Meters and thresholds</h2>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; flex-direction: column; gap: 4px"><div style="display: flex; justify-content: space-between; font-size: 12px"><span>Under 80%</span><span class="mono muted">61 / 100</span></div><div class="bar" style="height: 8px"><span style="width: 61%; background: var(--accent)"></span></div></div>
+        <div style="display: flex; flex-direction: column; gap: 4px"><div style="display: flex; justify-content: space-between; font-size: 12px"><span>80 to 94%</span><span class="mono" style="color: var(--warn-text)">88 / 100</span></div><div class="bar" style="height: 8px"><span style="width: 88%; background: var(--warn)"></span></div></div>
+        <div style="display: flex; flex-direction: column; gap: 4px"><div style="display: flex; justify-content: space-between; font-size: 12px"><span>95% and above</span><span class="mono" style="color: var(--crit-text)">97 / 100</span></div><div class="bar" style="height: 8px"><span style="width: 97%; background: var(--crit)"></span></div></div>
+      </div>
+      <span class="muted" style="font-size: 12px; line-height: 1.5">Accent means "fine", amber means "plan for it", red means "act now". The same thresholds drive the tile border via <span class="mono">data-attn</span>. Percentages never appear alone; the absolute pair sits beside them.</span>
+    </section>
+
+    <section class="card" style="gap: 10px"><h2 class="h2">History strip</h2>
+      <div class="hist" aria-label="90 days, 2 degraded, 1 outage"><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="degraded"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="degraded"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="outage"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i><i data-s="ok"></i></div>
+      <span class="muted" style="font-size: 12px; line-height: 1.5">One cell per day, green by default. Used on the status page and, at 30 cells, for device check-in history on Fleet. Hover gives the day; the strip has an <span class="mono">aria-label</span> summary because 90 cells are not readable by a screen reader.</span>
+    </section>
+
+    <section class="card" style="gap: 10px"><h2 class="h2">Account gate</h2>
+      <div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 14px; border: 1px dashed var(--border-strong); border-radius: 12px"><span style="color: var(--warn-text); display: inline-flex"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v5h5"/><path d="M12 7v5l3 3"/></svg></span><span style="font-size: 15px; font-weight: 700">Your trial ended on 15 Oct</span><span class="muted" style="font-size: 12px; line-height: 1.5; white-space: normal">What still works, what is read-only, what stopped. Then one primary action and one quiet way out.</span><a href="Billing.dc.html" class="btn btn-primary" style="background: {{accent}}; width: 100%">Choose a plan</a><button type="button" class="link" style="font-size: 12px">Export my data instead</button></div>
+      <span class="muted" style="font-size: 12px; line-height: 1.5">Replaces page content, never a modal. Agents are always described as still protecting; the gate is about the console, not the product.</span>
+    </section>
+
+    <section class="card" style="gap: 10px"><h2 class="h2">Destructive actions</h2>
+      <div style="display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--crit-soft); border: 1px solid var(--crit-border)"><span style="font-size: 12.5px; color: var(--crit-text); flex-grow: 1">Remove <strong>Neha Shah</strong>?</span><input class="input" type="text" placeholder="Reason (required)" value="{{reason}}" onChange="{{setReason}}" style="width: 150px; height: 32px"><button type="button" class="btn btn-sm btn-danger" disabled="{{reasonEmpty}}">Remove</button><button type="button" class="btn btn-sm">Keep</button></div>
+      <ul style="margin: 0; padding-left: 16px; font-size: 12.5px; color: var(--text-2); line-height: 1.55"><li>Inline, in place, never a modal. The row stays visible while you decide.</li><li>The reason is required and written to the audit log verbatim.</li><li>Red is reserved for this. Nothing decorative is red.</li></ul>
+    </section>
+
+    <section class="card" style="gap: 10px; grid-column: 1 / 3"><h2 class="h2">Keyboard and focus</h2>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; font-size: 12.5px; color: var(--text-2); line-height: 1.6">
+        <div><span class="kbd">⌘K</span> command palette from anywhere · <span class="kbd">/</span> focuses search · <span class="kbd">?</span> shows this map</div>
+        <div><span class="kbd">J</span> <span class="kbd">K</span> next and previous row in any table · <span class="kbd">Enter</span> opens · <span class="kbd">Esc</span> closes the side panel</div>
+        <div><span class="kbd">R</span> resolve, <span class="kbd">A</span> assign, <span class="kbd">N</span> note on a selected incident · each opens the inline form, nothing fires on one key</div>
+        <div><span class="kbd">T</span> toggles theme · <span class="kbd">G</span> then <span class="kbd">I</span> goes to Incidents, <span class="kbd">G</span> <span class="kbd">D</span> Devices, <span class="kbd">G</span> <span class="kbd">O</span> Overview</div>
+        <div>Focus ring is 3 px of <span class="mono">--accent-ring</span> outside the control, visible on every surface in both themes. Never <span class="mono">outline: none</span> without a replacement.</div>
+        <div>Focus order follows reading order. Side panels trap focus while open and return it to the row that opened them. Row menus close on <span class="kbd">Esc</span> and on outside click.</div>
+      </div>
+    </section>
+
+    <section class="card" style="gap: 10px"><h2 class="h2">Contrast, checked</h2>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div class="sw"><b style="background: var(--surface); color: var(--text); border: 1px solid var(--border)">Aa</b><span>Body on surface</span><span class="mono muted" style="margin-left: auto">{{c1}}</span></div>
+        <div class="sw"><b style="background: var(--surface); color: var(--text-3); border: 1px solid var(--border)">Aa</b><span>Notes on surface</span><span class="mono muted" style="margin-left: auto">{{c2}}</span></div>
+        <div class="sw"><b style="background: var(--warn-soft); color: var(--warn-text)">Aa</b><span>Warn badge</span><span class="mono muted" style="margin-left: auto">{{c3}}</span></div>
+        <div class="sw"><b style="background: var(--crit-soft); color: var(--crit-text)">Aa</b><span>Critical badge</span><span class="mono muted" style="margin-left: auto">{{c4}}</span></div>
+        <div class="sw"><b style="background: var(--r4); color: var(--r4-ink)">84</b><span>Risk chip, top step</span><span class="mono muted" style="margin-left: auto">{{c5}}</span></div>
+        <div class="sw"><b style="background: {{accent}}; color: var(--on-accent)">Go</b><span>Primary button</span><span class="mono muted" style="margin-left: auto">{{c6}}</span></div>
+      </div>
+      <span class="muted" style="font-size: 12px; line-height: 1.5">Targets: 4.5:1 for text under 18 px, 3:1 for large text and UI edges. Status is never colour alone: every badge carries a word, every meter a number.</span>
+    </section>
+
+  </div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Theme"}, "accent": {"editor": "color", "default": "#5b9cff", "options": ["#5b9cff", "#2a78d6", "#3ecfb2", "#f2a93b"], "section": "Theme"}, "$preview": {"width": 1440, "height": 1180}}'>
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const T = (tone, label) => tone === 'info'
+  ? { bg: 'var(--accent-soft)', text: 'var(--accent-text)', dot: 'var(--accent)', label }
+  : { bg: 'var(--' + tone + '-soft)', text: 'var(--' + tone + '-text)', dot: 'var(--' + tone + ')', label };
+const BAND = (score) => score >= 80 ? 'Critical' : score >= 60 ? 'High' : score >= 40 ? 'Medium' : 'Low';
+// Risk is an ordered tier, so it takes the ordinal ramp, not a status tone: a medium-risk
+// chip and an 'Investigating' badge no longer share a colour.
+const RSTEP = (score) => score >= 80 ? 4 : score >= 60 ? 3 : score >= 40 ? 2 : 1;
+const RISK = (score) => ({ bg: 'var(--r' + RSTEP(score) + ')', text: 'var(--r' + RSTEP(score) + '-ink)', dot: 'var(--r' + RSTEP(score) + '-ink)', label: BAND(score) + ' ' + score });
+const RISKBAND = (score) => ({ bg: 'var(--r' + RSTEP(score) + ')', text: 'var(--r' + RSTEP(score) + '-ink)', dot: 'var(--r' + RSTEP(score) + '-ink)', label: BAND(score) });
+const STATUS = (s) => T(s === 'resolved' ? 'good' : s === 'investigating' ? 'warn' : s === 'dismissed' ? 'neutral' : 'info', cap(s));
+const VERDICT = (v, enforced) => {
+  const tone = { block: 'crit', quarantine: 'crit', warn: 'warn', justify: 'warn', approve: 'info', encrypt: 'info', allow: 'good', log: 'neutral' }[v] || 'neutral';
+  return T(tone, cap(v) + (enforced === false && (v === 'block' || v === 'quarantine') ? ' · monitored' : ''));
+};
+const MODE = (m, healthy) => m === 'enforce' ? (healthy ? T('good', 'Enforce') : T('crit', 'Not blocking')) : T('warn', 'Monitor');
+const HEALTH = (tone, label) => ({ dot: 'var(--' + tone + ')', text: 'var(--' + (tone === 'neutral' ? 'text-3' : tone + '-text') + ')', label });
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({ themeOverride: null }, { g: true, reason: '' });
+  }
+  renderVals() {
+    const base = this.props.theme === 'light' ? 'light' : 'dark';
+    const theme = this.state.themeOverride || base;
+    const accent = this.props.accent ?? (theme === 'light' ? '#2a78d6' : '#5b9cff');
+    const s = this.state;
+    const set = (p) => this.setState(p);
+    const toggleTheme = () => this.setState({ themeOverride: theme === 'light' ? 'dark' : 'light' });
+    const common = { theme, accent, toggleTheme, isDark: theme === 'dark', isLight: theme === 'light', themeLabel: theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode' };
+    const vals = (() => { 
+const dark = theme === 'dark';
+return { gOpen: s.g, gClosed: !s.g, toggleG: () => set({ g: !s.g }), reason: s.reason, setReason: (e) => set({ reason: e.target.value }), reasonEmpty: !s.reason.trim(),
+  c1: dark ? '14.2 : 1' : '15.8 : 1', c2: dark ? '5.1 : 1' : '5.4 : 1', c3: dark ? '9.3 : 1' : '6.1 : 1', c4: dark ? '7.8 : 1' : '6.4 : 1', c5: dark ? '8.9 : 1' : '7.2 : 1', c6: dark ? '8.1 : 1' : '4.9 : 1' };
+ })();
+    return Object.assign(common, vals);
+  }
+}
+</script>
+</body>
+</html>

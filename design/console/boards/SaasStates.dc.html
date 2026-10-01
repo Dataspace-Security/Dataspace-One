@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Account states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&amp;family=Manrope:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+[data-theme="dark"]{
+--bg:#0b0d11;--rail:#0e1117;--surface:#12151b;--raised:#1f2530;
+--text:#f4f5f7;--text-label:#d3d7e0;--text-2:#aeb4c2;--text-3:#8b93a5;--muted:#6f7787;--avatar:#2b3444;
+--border:rgba(255,255,255,0.08);--border-strong:rgba(255,255,255,0.12);--hairline:rgba(255,255,255,0.07);--track:rgba(255,255,255,0.06);
+--hover:rgba(255,255,255,0.05);--wash:rgba(255,255,255,0.04);--grid:rgba(255,255,255,0.035);--hover-row:rgba(255,255,255,0.025);
+--accent-text:#a9c9ff;--accent-text-hover:#cfe2ff;--accent-soft:rgba(91,156,255,0.14);--sel:rgba(91,156,255,0.1);--accent-border:rgba(91,156,255,0.5);--accent-ring:rgba(91,156,255,0.3);--on-accent:#0b0d11;
+--good:#34d399;--good-text:#6ee7b7;--good-soft:rgba(52,211,153,0.15);--good-border:rgba(52,211,153,0.45);
+--warn:#fbbf24;--warn-text:#fcd34d;--warn-soft:rgba(251,191,36,0.14);--warn-border:rgba(251,191,36,0.45);
+--serious:#fb923c;--serious-text:#fdba74;--serious-soft:rgba(251,146,60,0.15);--serious-border:rgba(251,146,60,0.45);
+--crit:#f87171;--crit-text:#fca5a5;--crit-soft:rgba(248,113,113,0.15);--crit-border:rgba(248,113,113,0.5);
+--neutral:#8b93a5;--neutral-text:#c3c8d2;--neutral-soft:rgba(255,255,255,0.08);
+--r1:#2b4f86;--r2:#3568b8;--r3:#4a8ae6;--r4:#9cc4ff;
+--r1-ink:#ffffff;--r2-ink:#ffffff;--r3-ink:#0b1b33;--r4-ink:#0b1b33;
+--shadow:0 12px 32px rgba(0,0,0,0.45);
+color-scheme:dark}
+[data-theme="light"]{
+--bg:#f3f4f1;--rail:#fafaf8;--surface:#ffffff;--raised:#e9ebef;
+--text:#101215;--text-label:#2a2e37;--text-2:#444a57;--text-3:#5b6272;--muted:#6b7280;--avatar:#dfe4ee;
+--border:rgba(16,18,21,0.1);--border-strong:rgba(16,18,21,0.16);--hairline:rgba(16,18,21,0.08);--track:rgba(16,18,21,0.07);
+--hover:rgba(16,18,21,0.045);--wash:rgba(16,18,21,0.035);--grid:rgba(16,18,21,0.06);--hover-row:rgba(16,18,21,0.03);
+--accent-text:#1d5fb0;--accent-text-hover:#174c8c;--accent-soft:rgba(42,120,214,0.16);--sel:rgba(42,120,214,0.12);--accent-border:rgba(42,120,214,0.55);--accent-ring:rgba(42,120,214,0.25);--on-accent:#ffffff;
+--good:#16a34a;--good-text:#166534;--good-soft:rgba(22,163,74,0.16);--good-border:rgba(22,163,74,0.5);
+--warn:#d97706;--warn-text:#92400e;--warn-soft:rgba(217,119,6,0.17);--warn-border:rgba(217,119,6,0.5);
+--serious:#ea580c;--serious-text:#9a3412;--serious-soft:rgba(234,88,12,0.16);--serious-border:rgba(234,88,12,0.5);
+--crit:#dc2626;--crit-text:#991b1b;--crit-soft:rgba(220,38,38,0.15);--crit-border:rgba(220,38,38,0.5);
+--neutral:#6b7280;--neutral-text:#374151;--neutral-soft:rgba(16,18,21,0.07);
+--r1:#86b6ef;--r2:#5598e7;--r3:#2a78d6;--r4:#184f95;
+--r1-ink:#0f2a4d;--r2-ink:#0b1b33;--r3-ink:#ffffff;--r4-ink:#ffffff;
+--shadow:0 12px 32px rgba(16,18,21,0.14);
+color-scheme:light}
+
+body{margin:0;font-family:"Manrope",system-ui,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+a{color:var(--accent-text);text-decoration:none}a:hover{color:var(--accent-text-hover)}
+button{font:inherit;cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}
+input,textarea,select{font:inherit;color:inherit}input::placeholder,textarea::placeholder{color:var(--muted)}
+select{background:var(--rail);color:var(--text)}option{background:var(--surface);color:var(--text)}
+.display{font-family:"Bricolage Grotesque","Manrope",sans-serif;letter-spacing:-0.02em}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.nav a{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:8px;color:var(--text-2);font-size:13px;font-weight:500}
+.nav a:hover{background:var(--hover);color:var(--text)}
+.nav a[aria-current="page"]{background:var(--accent-soft);color:var(--text)}
+.nav .g{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:12px 10px 4px;cursor:pointer}
+.nav .g:hover{color:var(--text-2)}
+.nav .g svg{transition:transform .15s}
+.nav .g[aria-expanded="false"] svg{transform:rotate(-90deg)}
+.nav .g .mono{margin-left:0}
+.nav svg{flex-shrink:0}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);padding:10px 16px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:11px 16px;border-bottom:1px solid var(--track);font-size:13px;vertical-align:middle;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--hover-row)}
+tr[aria-selected="true"] td{background:var(--sel)}
+tr.clickable{cursor:pointer}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+table[data-compact="true"] .col-opt{display:none}
+.menu{position:absolute;right:0;top:34px;z-index:5;min-width:200px;padding:6px;border-radius:12px;background:var(--surface);border:1px solid var(--border-strong);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:2px}
+.menu button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.menu button:hover{background:var(--hover)}
+.menu button[data-danger="true"]{color:var(--crit-text)}
+.menu hr{border:0;border-top:1px solid var(--border);margin:4px 0}
+details.card>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::after{content:"Show";font-size:12px;font-weight:600;color:var(--accent-text)}
+details.card[open]>summary::after{content:"Hide"}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text-2);font-size:12px;font-weight:600}
+.chip:hover{background:var(--hover)}
+.chip[aria-pressed="true"]{border-color:var(--accent-border);color:var(--accent-text);background:var(--accent-soft)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.btn{height:36px;padding:0 14px;border-radius:9px;border:1px solid var(--border-strong);background:transparent;color:var(--text);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn-primary{border-color:transparent;color:var(--on-accent)}
+.btn-primary:hover{filter:brightness(1.08)}
+.btn-danger{border-color:var(--crit-border);color:var(--crit-text)}
+.btn-danger:hover{background:var(--crit-soft)}
+.btn-sm{height:30px;padding:0 10px;font-size:12px;border-radius:8px}
+.btn-icon{width:30px;padding:0}
+.seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--surface);border:1px solid var(--border)}
+.seg button{height:30px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--text-3);font-size:12.5px;font-weight:600}
+.seg button[aria-selected="true"],.seg button[aria-pressed="true"]{background:var(--raised);color:var(--text)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label,.lbl{font-size:12.5px;font-weight:600;color:var(--text-label)}
+.input{box-sizing:border-box;height:38px;padding:0 12px;border-radius:9px;background:var(--rail);border:1px solid var(--border-strong);color:var(--text);font-size:13.5px;outline:0;width:100%}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+textarea.input{height:auto;padding:10px 12px;resize:none}
+.card{box-sizing:border-box;padding:18px 20px;border-radius:14px;background:var(--surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:14px}
+.card-flush{padding:0;gap:0;overflow:hidden}
+.h1{margin:0;font-size:30px;font-weight:600;line-height:1.1}
+.sub{margin:0;font-size:13.5px;color:var(--text-3)}
+.h2{margin:0;font-size:14px;font-weight:700}
+.eyebrow{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.tile{box-sizing:border-box;padding:16px 18px;border-radius:14px;background:var(--surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:6px}
+.tile .l{font-size:12px;font-weight:600;color:var(--text-3)}
+.tile .v{font-size:32px;font-weight:600;line-height:1}
+.tile .n{font-size:12px;color:var(--text-3)}
+.tile[data-attn="crit"]{border-color:var(--crit-border)}.tile[data-attn="crit"] .l,.tile[data-attn="crit"] .n{color:var(--crit-text)}
+.tile[data-attn="warn"]{border-color:var(--warn-border)}.tile[data-attn="warn"] .l,.tile[data-attn="warn"] .n{color:var(--warn-text)}
+.notice{box-sizing:border-box;padding:12px 14px;border-radius:10px;font-size:13px;display:flex;gap:10px;align-items:flex-start;border:1px solid}
+.notice[data-tone="crit"]{background:var(--crit-soft);border-color:var(--crit-border);color:var(--crit-text)}
+.notice[data-tone="warn"]{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn-text)}
+.notice[data-tone="good"]{background:var(--good-soft);border-color:var(--good-border);color:var(--good-text)}
+.notice[data-tone="info"]{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-text)}
+.muted{color:var(--text-3)}
+.switch{position:relative;width:38px;height:22px;border-radius:11px;background:var(--border-strong);flex-shrink:0;border:0;padding:0}
+.switch[aria-checked="true"]{background:var(--accent)}
+.switch span{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.switch[aria-checked="true"] span{left:19px}
+.bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden}
+.bar span{display:block;height:100%;border-radius:4px}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.kv dt{color:var(--text-3)}.kv dd{margin:0;font-weight:600}
+.link{background:none;border:0;padding:0;color:var(--accent-text);font-weight:600;font-size:inherit}
+.link:hover{text-decoration:underline}
+details summary{cursor:pointer;list-style:none}
+
+.mini{box-sizing:border-box;border-radius:14px;border:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.mini>header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border)}
+.mini>header h2{margin:0;font-size:13px;font-weight:700}
+.mini>.b{padding:14px;display:flex;flex-direction:column;gap:10px;flex-grow:1}
+.gate{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:18px 14px}
+.gate h3{margin:0;font-size:17px;font-weight:700}
+.gate p{margin:0;font-size:12.5px;color:var(--text-2);line-height:1.5;white-space:normal}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="width: 1440px; height: 1100px; box-sizing: border-box; display: grid;  background: var(--bg); color: var(--text); overflow: hidden">
+
+<div style="box-sizing: border-box; padding: 40px 48px; display: flex; flex-direction: column; gap: 20px; overflow: hidden; height: 100%">
+  <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 24px">
+    <div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">States</span><h1 class="h1 display" style="font-size: 34px">When the account, not the fleet, is the problem</h1><p class="sub">Trial over, card declined, workspace suspended, SSO broken. Each state says what still works, what stopped, and the one action that fixes it. Agents keep protecting throughout; only the console degrades.</p></div>
+    <div style="display: flex; gap: 8px; align-items: center"><span class="mono muted" style="font-size: 12px">{{theme}}</span><button type="button" class="btn btn-sm" onClick="{{toggleTheme}}">{{themeLabel}}</button></div>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; flex-grow: 1; min-height: 0">
+
+    <section class="mini"><header><h2>Trial ending, then ended</h2><span class="pill" style="background: {{trialPill.bg}}; color: {{trialPill.text}}"><span class="dot" style="background: {{trialPill.dot}}"></span>{{trialPill.label}}</span></header><div class="b">
+      <div class="notice" data-tone="{{trialTone}}" style="font-size: 12.5px; align-items: center"><span style="flex-grow: 1; white-space: normal">{{trialBanner}}</span><sc-if value="{{trialLive}}" hint-placeholder-val="{{ true }}"><a href="Billing.dc.html" class="btn btn-sm">Choose a plan</a></sc-if></div>
+      <sc-if value="{{trialLive}}" hint-placeholder-val="{{ true }}"><span class="muted" style="font-size: 12px; white-space: normal">Banner on every page from day 10. Dismissable per day, never per trial. Owners are emailed at 7, 3 and 1 day.</span><button type="button" class="btn btn-sm" onClick="{{endTrial}}" style="align-self: flex-start">Simulate day 15 →</button></sc-if>
+      <sc-if value="{{trialOver}}" hint-placeholder-val="{{ false }}">
+        <div class="gate" style="border: 1px dashed var(--border-strong); border-radius: 12px"><span style="color: var(--warn-text); display: inline-flex"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v5h5"/><path d="M12 7v5l3 3"/></svg></span><h3>Your trial ended on 15 Oct</h3><p>Agents on your 23 devices keep running the last published bundle. The console is read-only until a plan is chosen. Nothing has been deleted; data is kept for 30 days.</p><a href="Billing.dc.html" class="btn btn-primary" style="background: {{accent}}; height: 40px; width: 100%">Choose a plan</a><button type="button" class="link" onClick="{{resetTrial}}" style="font-size: 12px">Export my data instead</button></div>
+        <dl class="kv" style="flex-direction: column; gap: 6px; margin: 0; font-size: 12.5px"><div class="kv"><dt>Still works</dt><dd style="color: var(--good-text)">Agents, enforcement, audit log</dd></div><div class="kv"><dt>Read-only</dt><dd style="color: var(--warn-text)">Policies, rollout, members</dd></div><div class="kv"><dt>Stopped</dt><dd style="color: var(--crit-text)">Enrollment, integrations</dd></div></dl>
+      </sc-if>
+    </div></section>
+
+    <section class="mini"><header><h2>Payment failed</h2><span class="pill" style="background: {{payPill.bg}}; color: {{payPill.text}}"><span class="dot" style="background: {{payPill.dot}}"></span>{{payPill.label}}</span></header><div class="b">
+      <div class="notice" data-tone="{{payTone}}" style="font-size: 12.5px; align-items: center"><span style="flex-grow: 1; white-space: normal">{{payBanner}}</span><sc-if value="{{payBad}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn btn-sm" onClick="{{fixCard}}">Update card</button></sc-if></div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <sc-for list="{{dunning}}" as="d" hint-placeholder-count="4"><div style="display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; font-size: 12.5px; opacity: {{d.opacity}}"><span aria-hidden="true" style="width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: {{d.bg}}; color: {{d.fg}}; font-size: 10px; font-weight: 700">{{d.n}}</span><span style="white-space: normal">{{d.text}}</span><span class="mono muted" style="font-size: 11px">{{d.when}}</span></div></sc-for>
+      </div>
+      <span class="muted" style="font-size: 12px; white-space: normal">Owners and the billing contact are emailed at each step. Analysts see nothing until day 14; the people who can fix it see it first.</span>
+      <div style="display: flex; gap: 8px"><button type="button" class="btn btn-sm" onClick="{{advanceDunning}}" disabled="{{dunningDone}}">Advance a step →</button><button type="button" class="btn btn-sm" onClick="{{resetDunning}}">Reset</button></div>
+    </div></section>
+
+    <section class="mini"><header><h2>Workspace suspended</h2><span class="pill" style="background: var(--crit-soft); color: var(--crit-text)"><span class="dot" style="background: var(--crit)"></span>Suspended</span></header><div class="b">
+      <div class="gate" style="border: 1px solid var(--crit-border); border-radius: 12px; background: var(--crit-soft)"><span style="color: var(--crit-text); display: inline-flex"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></span><h3 style="color: var(--crit-text)">Acme India is suspended</h3><p>Suspended by Dataspace on 1 Oct for {{suspendReason}}. Agents keep enforcing the last bundle. Sign-in is limited to owners, who can read and export.</p><div style="display: flex; gap: 8px; width: 100%"><a href="https://example.invalid/support" class="btn" style="flex: 1; height: 38px">Contact support</a><button type="button" class="btn" style="flex: 1; height: 38px" onClick="{{exportAll}}">Export everything</button></div></div>
+      <div class="seg" role="tablist" aria-label="Reason" style="align-self: flex-start"><button type="button" role="tab" aria-selected="{{rPay}}" onClick="{{goPay}}">Non-payment</button><button type="button" role="tab" aria-selected="{{rAbuse}}" onClick="{{goAbuse}}">Terms</button><button type="button" role="tab" aria-selected="{{rLegal}}" onClick="{{goLegal}}">Legal hold</button></div>
+      <span class="muted" style="font-size: 12px; white-space: normal">{{suspendNote}}</span>
+    </div></section>
+
+    <section class="mini" style="grid-column: 1 / 3"><header><h2>SSO misconfigured, with a way back in</h2><span class="pill" style="background: {{ssoPill.bg}}; color: {{ssoPill.text}}"><span class="dot" style="background: {{ssoPill.dot}}"></span>{{ssoPill.label}}</span></header><div class="b" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div class="notice" data-tone="crit" style="font-size: 12.5px; white-space: normal"><strong>SAML sign-in is failing for everyone.</strong> Okta returned an assertion signed by an unknown certificate. 14 sign-ins failed in the last 10 minutes. {{ssoExtra}}</div>
+        <dl class="kv" style="flex-direction: column; gap: 6px; margin: 0; font-size: 12.5px"><div class="kv"><dt>Started</dt><dd>09:41 IST, 12 min ago</dd></div><div class="kv"><dt>Likely cause</dt><dd>IdP certificate rotated</dd></div><div class="kv"><dt>Who can still sign in</dt><dd>Owners, via the break-glass path</dd></div></dl>
+        <span class="muted" style="font-size: 12px; white-space: normal">Every owner gets this by email and SMS the moment SAML fails three times in a row. The break-glass code is minted at SSO setup and shown once.</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--wash); border: 1px solid var(--hairline)">
+        <span class="eyebrow">Break-glass sign-in · owners only</span>
+        <sc-if value="{{bgStep1}}" hint-placeholder-val="{{ true }}">
+          <div class="field"><label for="bg-code">Recovery code</label><input id="bg-code" class="input mono" type="text" value="{{bgCode}}" onChange="{{setBgCode}}" placeholder="XXXX-XXXX-XXXX" aria-invalid="{{bgBad}}"><sc-if value="{{bgBad}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: var(--crit-text)">Not a valid code. 2 attempts left before a 15-minute lock.</span></sc-if></div>
+          <button type="button" class="btn btn-primary" style="background: {{accent}}" onClick="{{bgNext}}" disabled="{{bgEmpty}}">Continue with email code</button>
+        </sc-if>
+        <sc-if value="{{bgStep2}}" hint-placeholder-val="{{ false }}">
+          <div class="notice" data-tone="good" style="font-size: 12.5px; white-space: normal">Signed in as owner with SSO bypassed. This session lasts 60 minutes and is marked in the audit log.</div>
+          <a href="Settings.dc.html" class="btn btn-primary" style="background: {{accent}}">Open Sign-in settings to fix the certificate</a>
+          <button type="button" class="btn" onClick="{{disableSso}}">Fall back to email codes for everyone</button>
+          <button type="button" class="link" style="align-self: flex-start; font-size: 12px" onClick="{{bgReset}}">Start over</button>
+        </sc-if>
+      </div>
+    </div></section>
+
+    <section class="mini"><header><h2>Region unavailable</h2><span class="pill" style="background: var(--warn-soft); color: var(--warn-text)"><span class="dot" style="background: var(--warn)"></span>Degraded</span></header><div class="b">
+      <div class="notice" data-tone="warn" style="font-size: 12.5px; white-space: normal"><strong>ap-south-1 is degraded.</strong> The console is serving from a read replica. Events from agents are queued at the edge and will post in order when writes recover.</div>
+      <dl class="kv" style="flex-direction: column; gap: 6px; margin: 0; font-size: 12.5px"><div class="kv"><dt>Reads</dt><dd style="color: var(--good-text)">Working, up to 4 min stale</dd></div><div class="kv"><dt>Writes</dt><dd style="color: var(--warn-text)">Queued, 2,140 waiting</dd></div><div class="kv"><dt>Agents</dt><dd style="color: var(--good-text)">Enforcing from cached bundle</dd></div></dl>
+      <span class="muted" style="font-size: 12px; white-space: normal">Data never fails over to another region. That is the promise of the region picker at sign-up, so degradation is the honest state here, not silent relocation.</span>
+      <a href="Status.dc.html" style="font-size: 12.5px; font-weight: 600">status.dataspace.app →</a>
+    </div></section>
+
+  </div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Theme"}, "accent": {"editor": "color", "default": "#5b9cff", "options": ["#5b9cff", "#2a78d6", "#3ecfb2", "#f2a93b"], "section": "Theme"}, "$preview": {"width": 1440, "height": 1100}}'>
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const T = (tone, label) => tone === 'info'
+  ? { bg: 'var(--accent-soft)', text: 'var(--accent-text)', dot: 'var(--accent)', label }
+  : { bg: 'var(--' + tone + '-soft)', text: 'var(--' + tone + '-text)', dot: 'var(--' + tone + ')', label };
+const BAND = (score) => score >= 80 ? 'Critical' : score >= 60 ? 'High' : score >= 40 ? 'Medium' : 'Low';
+// Risk is an ordered tier, so it takes the ordinal ramp, not a status tone: a medium-risk
+// chip and an 'Investigating' badge no longer share a colour.
+const RSTEP = (score) => score >= 80 ? 4 : score >= 60 ? 3 : score >= 40 ? 2 : 1;
+const RISK = (score) => ({ bg: 'var(--r' + RSTEP(score) + ')', text: 'var(--r' + RSTEP(score) + '-ink)', dot: 'var(--r' + RSTEP(score) + '-ink)', label: BAND(score) + ' ' + score });
+const RISKBAND = (score) => ({ bg: 'var(--r' + RSTEP(score) + ')', text: 'var(--r' + RSTEP(score) + '-ink)', dot: 'var(--r' + RSTEP(score) + '-ink)', label: BAND(score) });
+const STATUS = (s) => T(s === 'resolved' ? 'good' : s === 'investigating' ? 'warn' : s === 'dismissed' ? 'neutral' : 'info', cap(s));
+const VERDICT = (v, enforced) => {
+  const tone = { block: 'crit', quarantine: 'crit', warn: 'warn', justify: 'warn', approve: 'info', encrypt: 'info', allow: 'good', log: 'neutral' }[v] || 'neutral';
+  return T(tone, cap(v) + (enforced === false && (v === 'block' || v === 'quarantine') ? ' · monitored' : ''));
+};
+const MODE = (m, healthy) => m === 'enforce' ? (healthy ? T('good', 'Enforce') : T('crit', 'Not blocking')) : T('warn', 'Monitor');
+const HEALTH = (tone, label) => ({ dot: 'var(--' + tone + ')', text: 'var(--' + (tone === 'neutral' ? 'text-3' : tone + '-text') + ')', label });
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({ themeOverride: null }, { trial: 'live', dunning: 1, card: 'bad', suspend: 'pay', bg: 1, bgCode: '', bgBad: false, sso: 'broken' });
+  }
+  renderVals() {
+    const base = this.props.theme === 'light' ? 'light' : 'dark';
+    const theme = this.state.themeOverride || base;
+    const accent = this.props.accent ?? (theme === 'light' ? '#2a78d6' : '#5b9cff');
+    const s = this.state;
+    const set = (p) => this.setState(p);
+    const toggleTheme = () => this.setState({ themeOverride: theme === 'light' ? 'dark' : 'light' });
+    const common = { theme, accent, toggleTheme, isDark: theme === 'dark', isLight: theme === 'light', themeLabel: theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode' };
+    const vals = (() => { 
+const DUN = [['Charge failed, retried in 3 days', 'day 0'], ['Retried, failed again. Banner for owners', 'day 3'], ['Final retry failed. Banner for everyone', 'day 7'], ['Read-only. Agents keep enforcing', 'day 14'], ['Suspended. Owners can export for 30 days', 'day 30']];
+const SUS = { pay: ['non-payment', 'Lifts automatically within a minute of a successful charge. Nothing to re-enable.'], abuse: ['a terms-of-service review', 'A named person at Dataspace owns the review and is reachable from the support link. Target: a decision within 2 business days.'], legal: ['a legal hold', 'Data is frozen, not deleted. Deletion requests queue behind the hold. The hold reason is only shared with named owners.'] };
+return {
+  trialLive: s.trial === 'live', trialOver: s.trial === 'over', endTrial: () => set({ trial: 'over' }), resetTrial: () => set({ trial: 'live' }),
+  trialTone: s.trial === 'live' ? 'warn' : 'crit', trialBanner: s.trial === 'live' ? 'Trial ends in 4 days · 23 of 25 devices enrolled' : 'Trial ended. Console is read-only.', trialPill: s.trial === 'live' ? T('warn', 'Day 10 of 14') : T('crit', 'Ended'),
+  dunning: DUN.map(([text, when], i) => { const n = i + 1, done = s.dunning > n, cur = s.dunning === n; return { n, text, when, opacity: s.dunning >= n ? 1 : 0.5, bg: cur ? 'var(--crit-soft)' : done ? 'var(--neutral-soft)' : 'transparent', fg: cur ? 'var(--crit-text)' : 'var(--text-3)' }; }),
+  advanceDunning: () => set({ dunning: Math.min(5, s.dunning + 1), card: 'bad' }), resetDunning: () => set({ dunning: 1, card: 'bad' }), dunningDone: s.dunning >= 5, fixCard: () => set({ card: 'ok' }),
+  payBad: s.card === 'bad', payTone: s.card === 'ok' ? 'good' : s.dunning >= 3 ? 'crit' : 'warn', payBanner: s.card === 'ok' ? 'Card updated. The charge went through; all limits restored.' : s.dunning === 1 ? 'We could not charge your card ending 4242. We will retry on 4 Oct.' : s.dunning === 2 ? 'Second attempt failed. Update the card to avoid interruption on 8 Oct.' : s.dunning === 3 ? 'Payment overdue. Console goes read-only on 15 Oct.' : s.dunning === 4 ? 'Read-only: payment 14 days overdue. Agents keep enforcing.' : 'Suspended for non-payment. Owners can export for 30 days.',
+  payPill: s.card === 'ok' ? T('good', 'Paid') : T(s.dunning >= 3 ? 'crit' : 'warn', 'Step ' + s.dunning + ' of 5'),
+  rPay: s.suspend === 'pay', rAbuse: s.suspend === 'abuse', rLegal: s.suspend === 'legal', goPay: () => set({ suspend: 'pay' }), goAbuse: () => set({ suspend: 'abuse' }), goLegal: () => set({ suspend: 'legal' }), suspendReason: SUS[s.suspend][0], suspendNote: SUS[s.suspend][1], exportAll: () => set({}),
+  bgStep1: s.bg === 1, bgStep2: s.bg === 2, bgCode: s.bgCode, setBgCode: (e) => set({ bgCode: e.target.value.toUpperCase(), bgBad: false }), bgEmpty: s.bgCode.replace(/-/g, '').length < 12, bgBad: s.bgBad,
+  bgNext: () => /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(s.bgCode) ? set({ bg: 2 }) : set({ bgBad: true }), bgReset: () => set({ bg: 1, bgCode: '', bgBad: false, sso: 'broken' }),
+  disableSso: () => set({ sso: 'fallback' }), ssoPill: s.sso === 'broken' ? T('crit', 'SAML failing') : T('warn', 'Email codes'), ssoExtra: s.sso === 'fallback' ? 'Everyone can now sign in with an email code until SAML is fixed.' : '',
+};
+ })();
+    return Object.assign(common, vals);
+  }
+}
+</script>
+</body>
+</html>

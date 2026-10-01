@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Incidents and triage</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&amp;family=Manrope:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+[data-theme="dark"]{
+--bg:#0b0d11;--rail:#0e1117;--surface:#12151b;--raised:#1f2530;
+--text:#f4f5f7;--text-label:#d3d7e0;--text-2:#aeb4c2;--text-3:#8b93a5;--muted:#6f7787;--avatar:#2b3444;
+--border:rgba(255,255,255,0.08);--border-strong:rgba(255,255,255,0.12);--hairline:rgba(255,255,255,0.07);--track:rgba(255,255,255,0.06);
+--hover:rgba(255,255,255,0.05);--wash:rgba(255,255,255,0.04);--grid:rgba(255,255,255,0.035);--hover-row:rgba(255,255,255,0.025);
+--accent-text:#a9c9ff;--accent-text-hover:#cfe2ff;--accent-soft:rgba(91,156,255,0.14);--sel:rgba(91,156,255,0.1);--accent-border:rgba(91,156,255,0.5);--accent-ring:rgba(91,156,255,0.3);--on-accent:#0b0d11;
+--good:#34d399;--good-text:#6ee7b7;--good-soft:rgba(52,211,153,0.15);--good-border:rgba(52,211,153,0.45);
+--warn:#fbbf24;--warn-text:#fcd34d;--warn-soft:rgba(251,191,36,0.14);--warn-border:rgba(251,191,36,0.45);
+--serious:#fb923c;--serious-text:#fdba74;--serious-soft:rgba(251,146,60,0.15);--serious-border:rgba(251,146,60,0.45);
+--crit:#f87171;--crit-text:#fca5a5;--crit-soft:rgba(248,113,113,0.15);--crit-border:rgba(248,113,113,0.5);
+--neutral:#8b93a5;--neutral-text:#c3c8d2;--neutral-soft:rgba(255,255,255,0.08);
+--r1:#2b4f86;--r2:#3568b8;--r3:#4a8ae6;--r4:#9cc4ff;
+--r1-ink:#ffffff;--r2-ink:#ffffff;--r3-ink:#0b1b33;--r4-ink:#0b1b33;
+--shadow:0 12px 32px rgba(0,0,0,0.45);
+color-scheme:dark}
+[data-theme="light"]{
+--bg:#f3f4f1;--rail:#fafaf8;--surface:#ffffff;--raised:#e9ebef;
+--text:#101215;--text-label:#2a2e37;--text-2:#444a57;--text-3:#5b6272;--muted:#6b7280;--avatar:#dfe4ee;
+--border:rgba(16,18,21,0.1);--border-strong:rgba(16,18,21,0.16);--hairline:rgba(16,18,21,0.08);--track:rgba(16,18,21,0.07);
+--hover:rgba(16,18,21,0.045);--wash:rgba(16,18,21,0.035);--grid:rgba(16,18,21,0.06);--hover-row:rgba(16,18,21,0.03);
+--accent-text:#1d5fb0;--accent-text-hover:#174c8c;--accent-soft:rgba(42,120,214,0.16);--sel:rgba(42,120,214,0.12);--accent-border:rgba(42,120,214,0.55);--accent-ring:rgba(42,120,214,0.25);--on-accent:#ffffff;
+--good:#16a34a;--good-text:#166534;--good-soft:rgba(22,163,74,0.16);--good-border:rgba(22,163,74,0.5);
+--warn:#d97706;--warn-text:#92400e;--warn-soft:rgba(217,119,6,0.17);--warn-border:rgba(217,119,6,0.5);
+--serious:#ea580c;--serious-text:#9a3412;--serious-soft:rgba(234,88,12,0.16);--serious-border:rgba(234,88,12,0.5);
+--crit:#dc2626;--crit-text:#991b1b;--crit-soft:rgba(220,38,38,0.15);--crit-border:rgba(220,38,38,0.5);
+--neutral:#6b7280;--neutral-text:#374151;--neutral-soft:rgba(16,18,21,0.07);
+--r1:#86b6ef;--r2:#5598e7;--r3:#2a78d6;--r4:#184f95;
+--r1-ink:#0f2a4d;--r2-ink:#0b1b33;--r3-ink:#ffffff;--r4-ink:#ffffff;
+--shadow:0 12px 32px rgba(16,18,21,0.14);
+color-scheme:light}
+
+body{margin:0;font-family:"Manrope",system-ui,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+a{color:var(--accent-text);text-decoration:none}a:hover{color:var(--accent-text-hover)}
+button{font:inherit;cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}
+input,textarea,select{font:inherit;color:inherit}input::placeholder,textarea::placeholder{color:var(--muted)}
+select{background:var(--rail);color:var(--text)}option{background:var(--surface);color:var(--text)}
+.display{font-family:"Bricolage Grotesque","Manrope",sans-serif;letter-spacing:-0.02em}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.nav a{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:8px;color:var(--text-2);font-size:13px;font-weight:500}
+.nav a:hover{background:var(--hover);color:var(--text)}
+.nav a[aria-current="page"]{background:var(--accent-soft);color:var(--text)}
+.nav .g{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:12px 10px 4px;cursor:pointer}
+.nav .g:hover{color:var(--text-2)}
+.nav .g svg{transition:transform .15s}
+.nav .g[aria-expanded="false"] svg{transform:rotate(-90deg)}
+.nav .g .mono{margin-left:0}
+.nav svg{flex-shrink:0}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);padding:10px 16px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:11px 16px;border-bottom:1px solid var(--track);font-size:13px;vertical-align:middle;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--hover-row)}
+tr[aria-selected="true"] td{background:var(--sel)}
+tr.clickable{cursor:pointer}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+table[data-compact="true"] .col-opt{display:none}
+.menu{position:absolute;right:0;top:34px;z-index:5;min-width:200px;padding:6px;border-radius:12px;background:var(--surface);border:1px solid var(--border-strong);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:2px}
+.menu button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.menu button:hover{background:var(--hover)}
+.menu button[data-danger="true"]{color:var(--crit-text)}
+.menu hr{border:0;border-top:1px solid var(--border);margin:4px 0}
+details.card>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::after{content:"Show";font-size:12px;font-weight:600;color:var(--accent-text)}
+details.card[open]>summary::after{content:"Hide"}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text-2);font-size:12px;font-weight:600}
+.chip:hover{background:var(--hover)}
+.chip[aria-pressed="true"]{border-color:var(--accent-border);color:var(--accent-text);background:var(--accent-soft)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.btn{height:36px;padding:0 14px;border-radius:9px;border:1px solid var(--border-strong);background:transparent;color:var(--text);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn-primary{border-color:transparent;color:var(--on-accent)}
+.btn-primary:hover{filter:brightness(1.08)}
+.btn-danger{border-color:var(--crit-border);color:var(--crit-text)}
+.btn-danger:hover{background:var(--crit-soft)}
+.btn-sm{height:30px;padding:0 10px;font-size:12px;border-radius:8px}
+.btn-icon{width:30px;padding:0}
+.seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--surface);border:1px solid var(--border)}
+.seg button{height:30px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--text-3);font-size:12.5px;font-weight:600}
+.seg button[aria-selected="true"],.seg button[aria-pressed="true"]{background:var(--raised);color:var(--text)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label,.lbl{font-size:12.5px;font-weight:600;color:var(--text-label)}
+.input{box-sizing:border-box;height:38px;padding:0 12px;border-radius:9px;background:var(--rail);border:1px solid var(--border-strong);color:var(--text);font-size:13.5px;outline:0;width:100%}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+textarea.input{height:auto;padding:10px 12px;resize:none}
+.card{box-sizing:border-box;padding:18px 20px;border-radius:14px;background:var(--surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:14px}
+.card-flush{padding:0;gap:0;overflow:hidden}
+.h1{margin:0;font-size:30px;font-weight:600;line-height:1.1}
+.sub{margin:0;font-size:13.5px;color:var(--text-3)}
+.h2{margin:0;font-size:14px;font-weight:700}
+.eyebrow{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.tile{box-sizing:border-box;padding:16px 18px;border-radius:14px;background:var(--surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:6px}
+.tile .l{font-size:12px;font-weight:600;color:var(--text-3)}
+.tile .v{font-size:32px;font-weight:600;line-height:1}
+.tile .n{font-size:12px;color:var(--text-3)}
+.tile[data-attn="crit"]{border-color:var(--crit-border)}.tile[data-attn="crit"] .l,.tile[data-attn="crit"] .n{color:var(--crit-text)}
+.tile[data-attn="warn"]{border-color:var(--warn-border)}.tile[data-attn="warn"] .l,.tile[data-attn="warn"] .n{color:var(--warn-text)}
+.notice{box-sizing:border-box;padding:12px 14px;border-radius:10px;font-size:13px;display:flex;gap:10px;align-items:flex-start;border:1px solid}
+.notice[data-tone="crit"]{background:var(--crit-soft);border-color:var(--crit-border);color:var(--crit-text)}
+.notice[data-tone="warn"]{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn-text)}
+.notice[data-tone="good"]{background:var(--good-soft);border-color:var(--good-border);color:var(--good-text)}
+.notice[data-tone="info"]{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-text)}
+.muted{color:var(--text-3)}
+.switch{position:relative;width:38px;height:22px;border-radius:11px;background:var(--border-strong);flex-shrink:0;border:0;padding:0}
+.switch[aria-checked="true"]{background:var(--accent)}
+.switch span{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.switch[aria-checked="true"] span{left:19px}
+.bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden}
+.bar span{display:block;height:100%;border-radius:4px}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.kv dt{color:var(--text-3)}.kv dd{margin:0;font-weight:600}
+.link{background:none;border:0;padding:0;color:var(--accent-text);font-weight:600;font-size:inherit}
+.link:hover{text-decoration:underline}
+details summary{cursor:pointer;list-style:none}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="width: 1440px; height: 960px; box-sizing: border-box; display: grid; grid-template-columns: 240px minmax(0, 1fr); background: var(--bg); color: var(--text); overflow: hidden">
+<nav class="nav" aria-label="Sections" style="box-sizing: border-box; height: 960px; padding: 20px 12px; background: var(--rail); border-right: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 6px 16px"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 9px; background: {{accent}}; display: inline-flex; align-items: center; justify-content: center; color: var(--on-accent)"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><div style="display: flex; flex-direction: column; line-height: 1.15"><span class="display" style="font-size: 15px; font-weight: 600">Dataspace DLP</span><span class="mono" style="font-size: 10.5px; color: var(--muted)">cloud · ap-south-1</span></div></div>
+<a href="Dashboard.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Overview</a>
+<a href="Incidents.dc.html" aria-current="page"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>Incidents<span class="mono" style="margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--crit-soft); color: var(--crit-text)">12</span></a>
+<a href="Approvals.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3h6v3H9z"/><path d="M9 13l2 2 4-4"/></svg>Approvals<span class="mono" style="margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--neutral-soft); color: var(--text-2)">3</span></a>
+<div class="g" aria-expanded="true" title="Click to fold"><span>Fleet</span><span style="display: inline-flex; align-items: center; gap: 6px"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+<a href="Devices.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></svg>Devices<span class="mono" style="margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--warn-soft); color: var(--warn-text)">11</span></a>
+<a href="Enrollment.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M19 8v6"/><path d="M16 11h6"/></svg>Enrollment</a>
+<a href="Events.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Events</a>
+<a href="DataAtRest.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Data at rest</a>
+<div class="g" aria-expanded="true" title="Click to fold"><span>Protection</span><span style="display: inline-flex; align-items: center; gap: 6px"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+<a href="PolicyEditor.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/><circle cx="12" cy="15" r="3"/></svg>Policies</a>
+<a href="Bundles.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="8" height="8" rx="1"/><rect x="13" y="12" width="8" height="8" rx="1"/><rect x="8" y="4" width="8" height="8" rx="1"/></svg>Bundles</a>
+<a href="Rollout.dc.html"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l-2 6 6-2"/><path d="M12 3c4 0 8 4 9 9l-5 5c-5-1-9-5-9-9z"/><circle cx="14" cy="10" r="1.5"/></svg>Rollout<span class="mono" style="margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--crit-soft); color: var(--crit-text)">held</span></a>
+<div class="g" aria-expanded="false" title="Click to unfold"><span>Governance</span><span style="display: inline-flex; align-items: center; gap: 6px"><span class="mono" style="margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--warn-soft); color: var(--warn-text)">3</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+<div class="g" aria-expanded="false" title="Click to unfold"><span>Integrations</span><span style="display: inline-flex; align-items: center; gap: 6px"><span class="mono" style="margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--crit-soft); color: var(--crit-text)">1</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+<div class="g" aria-expanded="false" title="Click to unfold"><span>Organization</span><span style="display: inline-flex; align-items: center; gap: 6px"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+<div class="g" aria-expanded="false" title="Click to unfold"><span>More</span><span style="display: inline-flex; align-items: center; gap: 6px"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+<div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 6px 0; border-top: 1px solid var(--hairline)"><a href="MyActivity.dc.html" style="height: auto; padding: 4px; gap: 10px" title="See what this console has recorded about your own actions"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 50%; background: var(--avatar); color: var(--text-label); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700">SR</span><span style="display: flex; flex-direction: column; line-height: 1.2; min-width: 0"><span style="font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">samiran@acme.in</span><span style="font-size: 11px; color: var(--text-3)">owner · Acme India</span></span></a><a href="Status.dc.html" class="mono" style="height: auto; padding: 2px 4px; font-size: 10.5px; color: var(--text-3); gap: 6px" title="What changed in this release"><span class="dot" style="background: var(--accent); width: 6px; height: 6px"></span>2026.10.1 · 2 new</a></div>
+</nav>
+<main style="box-sizing: border-box; height: 960px; display: flex; flex-direction: column; overflow: hidden; min-width: 0">
+<div style="box-sizing: border-box; height: 56px; padding: 0 32px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--hairline); background: var(--bg); flex-shrink: 0">
+  <a href="Workspaces.dc.html" class="btn" style="height: 34px; gap: 8px; padding: 0 10px 0 8px; font-weight: 600" title="Switch workspace"><span aria-hidden="true" style="width: 20px; height: 20px; border-radius: 6px; background: var(--r3); color: var(--r3-ink); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700">AI</span>Acme India<span class="mono" style="font-size: 10.5px; font-weight: 500; color: var(--text-3)">Team · 142/150</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></a>
+  <label for="gsearch" style="display: flex; align-items: center; gap: 10px; width: 300px; height: 34px; padding: 0 12px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border-strong); color: var(--muted); font-size: 13px">
+    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="gsearch" type="search" placeholder="Search devices, users, incidents…" style="flex-grow: 1; border: 0; outline: 0; background: transparent; font-size: 13px; min-width: 0">
+    <span class="mono" style="font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border-strong)">⌘K</span>
+  </label>
+  <span style="flex-grow: 1"></span>
+  <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2)"><span class="dot" style="background: var(--good)"></span>Bundle <span class="mono" style="color: var(--text)">v41</span> · signed 2 h ago</span>
+  <span class="pill" style="background: var(--warn-soft); color: var(--warn-text); border: 1px solid var(--warn-border)"><span class="dot" style="background: var(--warn)"></span>Monitor only</span>
+  <a href="Notifications.dc.html" class="btn btn-sm btn-icon" aria-label="Notifications, 2 unread" title="Notifications" style="position: relative"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span aria-hidden="true" style="position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--crit); border: 1.5px solid var(--bg)"></span></a>
+  <button type="button" class="btn btn-sm btn-icon" onClick="{{toggleTheme}}" aria-label="{{themeLabel}}" title="{{themeLabel}}"><sc-if value="{{isDark}}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></sc-if><sc-if value="{{isLight}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></sc-if></button>
+  <a href="Main.dc.html" class="btn" style="height: 34px">Sign out</a>
+</div>
+
+<div style="box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) {{panelW}}; flex-grow: 1; overflow: hidden; min-height: 0">
+  <div style="box-sizing: border-box; padding: 28px 24px 24px 32px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; min-width: 0">
+    <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 24px">
+  <div style="display: flex; flex-direction: column; gap: 6px"><h1 class="h1 display">Incidents</h1><p class="sub">Grouped by user, channel and policy within an hour. One burst is one incident.</p></div>
+  <div style="display: flex; gap: 8px; align-items: center"><span class="muted" style="font-size: 12px">Updated {{updatedAgo}}</span><button type="button" class="btn" onClick="{{refresh}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v5h5"/></svg> Refresh</button></div>
+</div>
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+      <div role="tablist" aria-label="Status" class="seg">
+        <button type="button" role="tab" aria-selected="{{tabNew}}" onClick="{{goNew}}">Open <span class="mono muted">{{n.new}}</span></button>
+        <button type="button" role="tab" aria-selected="{{tabInv}}" onClick="{{goInv}}">Investigating <span class="mono muted">{{n.investigating}}</span></button>
+        <button type="button" role="tab" aria-selected="{{tabRes}}" onClick="{{goRes}}">Resolved <span class="mono muted">{{n.resolved}}</span></button>
+        <button type="button" role="tab" aria-selected="{{tabAll}}" onClick="{{goAll}}">All <span class="mono muted">{{n.all}}</span></button>
+      </div>
+      <span aria-hidden="true" style="width: 1px; height: 22px; background: var(--border-strong); margin: 0 4px"></span>
+      <button type="button" class="chip" aria-pressed="{{fWeb}}" onClick="{{toggleWeb}}">Channel · web</button>
+      <button type="button" class="chip" aria-pressed="{{fAi}}" onClick="{{toggleAi}}">Channel · AI prompt</button>
+      <button type="button" class="chip" aria-pressed="{{fHigh}}" onClick="{{toggleHigh}}">Risk ≥ High</button>
+      <button type="button" class="chip" aria-pressed="{{fOverdue}}" onClick="{{toggleOverdue}}">Overdue</button>
+      <sc-if value="{{anyFilter}}" hint-placeholder-val="{{ false }}"><button type="button" class="link" onClick="{{clearFilters}}" style="font-size: 12.5px">clear</button></sc-if>
+      <span class="muted" style="margin-left: auto; font-size: 12.5px">Showing {{shown}}</span>
+    </div>
+    <sc-if value="{{hasChecked}}" hint-placeholder-val="{{ false }}">
+    <div class="notice" data-tone="info" style="align-items: center; padding: 8px 12px"><span style="font-weight: 600">{{checkedCount}} selected</span><span style="flex-grow: 1"></span><button type="button" class="btn btn-sm" onClick="{{bulkFP}}">Resolve as false positive</button><button type="button" class="btn btn-sm" onClick="{{bulkAR}}">Accepted risk</button><button type="button" class="btn btn-sm" onClick="{{bulkInv}}">Investigate</button><button type="button" class="link" onClick="{{clearChecked}}" style="color: inherit; font-size: 12.5px">clear</button></div>
+    </sc-if>
+    <div class="card card-flush" style="flex-grow: 1; overflow: auto">
+      <table>
+        <thead><tr><th style="width: 36px"><input type="checkbox" checked="{{allChecked}}" onChange="{{toggleAll}}" aria-label="Select all shown" style="width: 15px; height: 15px; margin: 0; accent-color: var(--accent)"></th><th style="width: 120px">Risk</th><th>Status</th><th>User</th><th>Channel</th><th>Policy</th><th class="num">Events</th><th>Last seen</th><th></th></tr></thead>
+        <tbody>
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+            <tr class="clickable" aria-selected="{{r.sel}}" onClick="{{r.pick}}">
+              <td onClick="{{stop}}"><input type="checkbox" checked="{{r.checked}}" onChange="{{r.check}}" aria-label="Select {{r.user}}" style="width: 15px; height: 15px; margin: 0; accent-color: var(--accent)"></td>
+              <td><span class="pill" style="background: {{r.risk.bg}}; color: {{r.risk.text}}"><span class="dot" style="background: {{r.risk.dot}}"></span>{{r.risk.label}}</span></td>
+              <td><div style="display: flex; flex-direction: column; gap: 3px"><span class="pill" style="background: {{r.st.bg}}; color: {{r.st.text}}"><span class="dot" style="background: {{r.st.dot}}"></span>{{r.st.label}}</span><sc-if value="{{r.overdue}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; color: var(--crit-text)">overdue · SLA {{r.sla}}</span></sc-if><sc-if value="{{r.hasRes}}" hint-placeholder-val="{{ false }}"><span class="muted" style="font-size: 11px">{{r.resolution}}</span></sc-if></div></td>
+              <td class="mono" style="font-size: 12.5px">{{r.user}}</td>
+              <td class="muted">{{r.channel}}</td>
+              <td>{{r.policy}}</td>
+              <td class="num">{{r.events}}</td>
+              <td class="muted">{{r.seen}}</td>
+              <td class="num"><button type="button" class="btn btn-sm" onClick="{{r.pick}}">{{r.openLabel}}</button></td>
+            </tr>
+          </sc-for>
+        </tbody>
+      </table>
+      <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><div style="padding: 48px; text-align: center; color: var(--text-3); font-size: 13.5px">No incidents match. Widen the status tab or clear a filter.</div></sc-if>
+    </div>
+  </div>
+
+  <sc-if value="{{hasSel}}" hint-placeholder-val="{{ true }}">
+  <aside aria-label="Selected incident" style="box-sizing: border-box; border-left: 1px solid var(--hairline); background: var(--rail); display: flex; flex-direction: column; overflow: hidden; min-width: 0">
+    <div style="box-sizing: border-box; padding: 20px 24px 14px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span class="mono" style="font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{sel.id}} · opened {{sel.first}}</span><span style="display: inline-flex; align-items: center; gap: 4px"><span class="muted" style="font-size: 12px; margin-right: 4px">{{pos}} of {{shownCount}}</span><button type="button" class="btn btn-sm btn-icon" aria-label="Previous incident" onClick="{{prev}}" disabled="{{noPrev}}">‹</button><button type="button" class="btn btn-sm btn-icon" aria-label="Next incident" onClick="{{next}}" disabled="{{noNext}}">›</button><button type="button" class="btn btn-sm btn-icon" aria-label="Close panel" onClick="{{closePanel}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></span></div>
+      <div style="display: flex; align-items: center; gap: 14px">
+        <span class="display" style="font-size: 44px; font-weight: 600; line-height: 1; color: {{sel.risk.text}}">{{sel.score}}</span>
+        <div style="display: flex; flex-direction: column; gap: 4px"><span class="pill" style="background: {{sel.band.bg}}; color: {{sel.band.text}}"><span class="dot" style="background: {{sel.band.dot}}"></span>{{sel.band.label}}</span><span class="muted" style="font-size: 12.5px">{{sel.policy}}</span></div>
+        <span style="margin-left: auto"><span class="pill" style="background: {{sel.st.bg}}; color: {{sel.st.text}}"><span class="dot" style="background: {{sel.st.dot}}"></span>{{sel.st.label}}</span></span>
+      </div>
+      <dl style="margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 12.5px">
+        <div><dt class="eyebrow">User</dt><dd class="mono" style="margin: 2px 0 0">{{sel.user}}</dd></div>
+        <div><dt class="eyebrow">Device</dt><dd class="mono" style="margin: 2px 0 0">{{sel.device}}</dd></div>
+        <div><dt class="eyebrow">Channel</dt><dd style="margin: 2px 0 0">{{sel.channelKind}}</dd></div>
+        <div><dt class="eyebrow">Destination</dt><dd class="mono" style="margin: 2px 0 0">{{sel.dest}}</dd></div>
+      </dl>
+      <div style="display: flex; align-items: center; gap: 8px; font-size: 12.5px">
+        <span class="muted">{{sel.assignedText}}</span>
+        <sc-if value="{{sel.mine}}" hint-placeholder-val="{{ false }}"><button type="button" class="link" onClick="{{release}}">Release</button></sc-if>
+        <sc-if value="{{sel.notMine}}" hint-placeholder-val="{{ true }}"><button type="button" class="link" onClick="{{assignMe}}">{{sel.assignLabel}}</button></sc-if>
+      </div>
+    </div>
+    <div style="box-sizing: border-box; padding: 16px 24px; display: flex; flex-direction: column; gap: 16px; flex-grow: 1; overflow: auto; min-height: 0">
+      <section style="display: flex; flex-direction: column; gap: 8px">
+        <h2 class="eyebrow">Why {{sel.score}}</h2>
+        <sc-for list="{{sel.factors}}" as="f" hint-placeholder-count="4"><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px"><span>{{f.reason}}</span><span class="mono muted">+{{f.points}}</span></div></sc-for>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 8px">
+        <h2 class="eyebrow">Evidence · {{sel.events}} events</h2>
+        <sc-for list="{{sel.timeline}}" as="e" hint-placeholder-count="3">
+          <div style="display: grid; grid-template-columns: 44px 14px minmax(0, 1fr); gap: 10px; padding: 5px 0">
+            <span class="mono" style="font-size: 11.5px; color: var(--muted)">{{e.t}}</span>
+            <span class="dot" style="margin-top: 5px; background: {{e.dot}}"></span>
+            <span style="font-size: 12.5px; white-space: normal"><strong>{{e.what}}</strong> {{e.detail}} · <span style="color: {{e.verdict.text}}">{{e.verdict.label}}</span></span>
+          </div>
+        </sc-for>
+        <sc-if value="{{evidenceHidden}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn btn-sm" style="align-self: flex-start" onClick="{{showEvidence}}">Show matched values (audited)</button></sc-if>
+        <sc-if value="{{evidenceShown}}" hint-placeholder-val="{{ false }}"><div style="display: flex; gap: 6px; flex-wrap: wrap"><span class="pill mono" style="background: var(--neutral-soft); color: var(--neutral-text)">aadhaar 4xxx xxxx 9182 ×12</span><span class="pill mono" style="background: var(--neutral-soft); color: var(--neutral-text)">pan ABxxx1234x ×4</span></div><span class="muted" style="font-size: 11.5px">This reveal was written to the audit log.</span></sc-if>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 8px">
+        <h2 class="eyebrow">Notes · {{sel.noteCount}}</h2>
+        <sc-for list="{{sel.notes}}" as="n" hint-placeholder-count="1"><div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--wash); font-size: 12.5px; white-space: normal"><span class="muted" style="font-size: 11px">{{n.by}} · {{n.when}}</span><span>{{n.body}}</span></div></sc-for>
+        <sc-if value="{{sel.noNotes}}" hint-placeholder-val="{{ false }}"><span class="muted" style="font-size: 12.5px">No notes yet.</span></sc-if>
+        <textarea class="input" rows="2" placeholder="What did you find? Notes are appended to the audit chain." value="{{draft}}" onChange="{{setDraft}}" aria-label="Add a note"></textarea>
+        <button type="button" class="btn btn-sm" style="align-self: flex-end" onClick="{{addNote}}" disabled="{{draftEmpty}}">Add note</button>
+      </section>
+    </div>
+    <div style="box-sizing: border-box; padding: 14px 24px 18px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 10px">
+      <sc-if value="{{resolveOpen}}" hint-placeholder-val="{{ false }}">
+        <span class="eyebrow">Resolve as</span>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+          <button type="button" class="btn btn-sm" onClick="{{resTP}}">True positive</button>
+          <button type="button" class="btn btn-sm" onClick="{{resFP}}">False positive</button>
+          <button type="button" class="btn btn-sm" onClick="{{resAR}}">Accepted risk</button>
+        </div>
+      </sc-if>
+      <sc-if value="{{resolveClosed}}" hint-placeholder-val="{{ true }}">
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+          <sc-if value="{{sel.canInvestigate}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn btn-primary" style="background: {{accent}}" onClick="{{investigate}}">Investigate</button></sc-if>
+          <sc-if value="{{sel.isResolved}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{reopen}}">Reopen</button></sc-if>
+          <sc-if value="{{sel.isInvestigating}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" disabled>Investigating</button></sc-if>
+          <button type="button" class="btn" onClick="{{openResolve}}" disabled="{{sel.isResolved}}">Resolve…</button>
+          <button type="button" class="btn" onClick="{{dismiss}}" disabled="{{sel.isResolved}}">Dismiss</button>
+        </div>
+      </sc-if>
+      <div style="display: flex; gap: 8px; align-items: center">
+        <a href="https://example.invalid/breach-notification" class="btn btn-sm" title="A starting point for the regulator-facing report. Review with counsel before sending anything.">Breach notification draft</a>
+        <button type="button" class="btn btn-sm" onClick="{{sendTicket}}" disabled="{{ticketSent}}">{{ticketLabel}}</button>
+      </div>
+      <sc-if value="{{ticketSent}}" hint-placeholder-val="{{ false }}"><div class="notice" data-tone="good">Ticket sent to <span class="mono">jira</span>.</div></sc-if>
+    </div>
+  </aside>
+  </sc-if>
+</div>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Theme"}, "accent": {"editor": "color", "default": "#5b9cff", "options": ["#5b9cff", "#2a78d6", "#3ecfb2", "#f2a93b"], "section": "Theme"}, "$preview": {"width": 1440, "height": 960}}'>
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const T = (tone, label) => tone === 'info'
+  ? { bg: 'var(--accent-soft)', text: 'var(--accent-text)', dot: 'var(--accent)', label }
+  : { bg: 'var(--' + tone + '-soft)', text: 'var(--' + tone + '-text)', dot: 'var(--' + tone + ')', label };
+const BAND = (score) => score >= 80 ? 'Critical' : score >= 60 ? 'High' : score >= 40 ? 'Medium' : 'Low';
+// Risk is an ordered tier, so it takes the ordinal ramp, not a status tone: a medium-risk
+// chip and an 'Investigating' badge no longer share a colour.
+const RSTEP = (score) => score >= 80 ? 4 : score >= 60 ? 3 : score >= 40 ? 2 : 1;
+const RISK = (score) => ({ bg: 'var(--r' + RSTEP(score) + ')', text: 'var(--r' + RSTEP(score) + '-ink)', dot: 'var(--r' + RSTEP(score) + '-ink)', label: BAND(score) + ' ' + score });
+const RISKBAND = (score) => ({ bg: 'var(--r' + RSTEP(score) + ')', text: 'var(--r' + RSTEP(score) + '-ink)', dot: 'var(--r' + RSTEP(score) + '-ink)', label: BAND(score) });
+const STATUS = (s) => T(s === 'resolved' ? 'good' : s === 'investigating' ? 'warn' : s === 'dismissed' ? 'neutral' : 'info', cap(s));
+const VERDICT = (v, enforced) => {
+  const tone = { block: 'crit', quarantine: 'crit', warn: 'warn', justify: 'warn', approve: 'info', encrypt: 'info', allow: 'good', log: 'neutral' }[v] || 'neutral';
+  return T(tone, cap(v) + (enforced === false && (v === 'block' || v === 'quarantine') ? ' · monitored' : ''));
+};
+const MODE = (m, healthy) => m === 'enforce' ? (healthy ? T('good', 'Enforce') : T('crit', 'Not blocking')) : T('warn', 'Monitor');
+const HEALTH = (tone, label) => ({ dot: 'var(--' + tone + ')', text: 'var(--' + (tone === 'neutral' ? 'text-3' : tone + '-text') + ')', label });
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({ themeOverride: null }, {
+  tab: 'new', fWeb: false, fAi: false, fHigh: false, fOverdue: false, selId: 'inc_4f2a91c7', draft: '', resolveOpen: false, evidence: false, ticket: false, tick: 0, checked: [],
+  incidents: [
+    { id: 'inc_4f2a91c7', score: 84, status: 'new', user: 'priya.n@acme.in', device: 'IN-LT-0417 · Win 11', channel: 'Web upload · drive.google.com', channelKind: 'Web upload', dest: 'drive.google.com', policy: 'PII exfil via web upload', events: 14, seen: '4 min ago', first: '09:14 IST', overdue: false, sla: '', assigned: null, resolution: '', notes: [],
+      factors: [{ reason: 'Policy severity: high', points: 40 }, { reason: 'Aadhaar ×12, PAN ×4 (verified checksums)', points: 24 }, { reason: 'Destination outside approved SaaS', points: 12 }, { reason: 'Repeated within 17 minutes', points: 8 }],
+      timeline: [{ t: '09:14', dot: 'var(--crit)', what: 'Uploaded 3 files', detail: 'to drive.google.com · kyc_batch_q3.xlsx', v: 'block' }, { t: '09:16', dot: 'var(--serious)', what: 'Pasted 2 Aadhaar numbers', detail: 'into chat.openai.com', v: 'block' }, { t: '09:31', dot: 'var(--warn)', what: 'Retried upload after rename', detail: '11 more events collapsed', v: 'warn' }] },
+    { id: 'inc_b81e02aa', score: 67, status: 'new', user: 'arjun.m@acme.in', device: 'IN-LT-0092 · Win 11', channel: 'AI prompt · chat.openai.com', channelKind: 'AI prompt', dest: 'chat.openai.com', policy: 'Customer records in AI prompts', events: 6, seen: '19 min ago', first: '08:52 IST', overdue: false, sla: '', assigned: null, resolution: '', notes: [],
+      factors: [{ reason: 'Policy severity: high', points: 40 }, { reason: 'EDM: 6 customer_master records', points: 20 }, { reason: 'AI assistant destination', points: 7 }],
+      timeline: [{ t: '08:52', dot: 'var(--serious)', what: 'Prompt with 6 customer rows', detail: 'chat.openai.com', v: 'block' }, { t: '09:03', dot: 'var(--warn)', what: 'Prompt rephrased', detail: 'same records, 2 fields', v: 'warn' }] },
+    { id: 'inc_c2d904f1', score: 61, status: 'investigating', user: 'finance-share', device: 'IN-DT-0210 · Win 10', channel: 'USB · SanDisk Ultra', channelKind: 'Removable media', dest: 'SanDisk Ultra 64GB', policy: 'Removable media, unencrypted', events: 3, seen: '1 h ago', first: 'Yesterday 17:40', overdue: true, sla: 'due 4 h ago', assigned: 'arjun.m@acme.in', resolution: '', notes: [{ by: 'arjun.m@acme.in', when: '52 min ago', body: 'Shared finance workstation. Asking the team lead who was logged in.' }],
+      factors: [{ reason: 'Policy severity: high', points: 40 }, { reason: 'PAN ×9, IFSC ×3', points: 15 }, { reason: 'Outside working hours', points: 6 }],
+      timeline: [{ t: '17:40', dot: 'var(--serious)', what: 'Copied 3 files to USB', detail: 'payroll_sep.xlsx and two more', v: 'block' }] },
+    { id: 'inc_7710aa3c', score: 58, status: 'new', user: 'neha.s@acme.in', device: 'IN-LT-0509 · Win 11', channel: 'Web upload · wetransfer.com', channelKind: 'Web upload', dest: 'wetransfer.com', policy: 'PII exfil via web upload', events: 9, seen: '1 h ago', first: '08:10 IST', overdue: false, sla: '', assigned: null, resolution: '', notes: [],
+      factors: [{ reason: 'Policy severity: high', points: 40 }, { reason: 'Aadhaar ×5', points: 12 }, { reason: 'Personal file-transfer destination', points: 6 }],
+      timeline: [{ t: '08:10', dot: 'var(--warn)', what: 'Uploaded 1 archive', detail: 'to wetransfer.com', v: 'block' }] },
+    { id: 'inc_1c9e55d8', score: 38, status: 'new', user: 'devika.r@acme.in', device: 'IN-LT-0331 · macOS', channel: 'Paste · web.whatsapp.com', channelKind: 'Paste', dest: 'web.whatsapp.com', policy: 'PAN numbers outside finance', events: 2, seen: '2 h ago', first: '07:31 IST', overdue: false, sla: '', assigned: null, resolution: '', notes: [],
+      factors: [{ reason: 'Policy severity: medium', points: 25 }, { reason: 'PAN ×2', points: 8 }, { reason: 'Personal messaging destination', points: 5 }],
+      timeline: [{ t: '07:31', dot: 'var(--warn)', what: 'Pasted 2 PAN numbers', detail: 'into web.whatsapp.com', v: 'warn' }] },
+    { id: 'inc_e04d7b21', score: 34, status: 'investigating', user: 'ops-kiosk-03', device: 'ops-kiosk-03 · Win 10 LTSC', channel: 'Cloud sync · OneDrive personal', channelKind: 'Cloud sync', dest: 'OneDrive (personal)', policy: 'Personal cloud sync', events: 5, seen: '2 h ago', first: 'Yesterday 22:05', overdue: true, sla: 'due 1 h ago', assigned: 'samiran@acme.in', resolution: '', notes: [],
+      factors: [{ reason: 'Policy severity: medium', points: 25 }, { reason: 'Personal cloud destination', points: 6 }, { reason: 'Outside working hours', points: 3 }],
+      timeline: [{ t: '22:05', dot: 'var(--warn)', what: 'Synced 5 files', detail: 'OneDrive personal folder', v: 'warn' }] },
+    { id: 'inc_9a3c1f00', score: 29, status: 'new', user: 'kiran.b@acme.in', device: 'IN-LT-0044 · Win 11', channel: 'Email · gmail.com', channelKind: 'Email', dest: 'gmail.com', policy: 'Attachments to personal mail', events: 1, seen: '3 h ago', first: '06:48 IST', overdue: false, sla: '', assigned: null, resolution: '', notes: [],
+      factors: [{ reason: 'Policy severity: low', points: 15 }, { reason: 'Email ×1 attachment', points: 8 }, { reason: 'Personal mail destination', points: 6 }],
+      timeline: [{ t: '06:48', dot: 'var(--good)', what: 'Attached 1 file', detail: 'to a gmail.com draft', v: 'log' }] },
+    { id: 'inc_5f0be9d2', score: 17, status: 'resolved', user: 'rahul.k@acme.in', device: 'IN-LT-0128 · Win 11', channel: 'Print · HP LaserJet 4th floor', channelKind: 'Print', dest: 'HP LaserJet 4th floor', policy: 'Print of labelled documents', events: 1, seen: '3 h ago', first: 'Yesterday 15:12', overdue: false, sla: '', assigned: 'samiran@acme.in', resolution: 'false positive · samiran@acme.in', notes: [{ by: 'samiran@acme.in', when: '2 h ago', body: 'Approved print run for the audit binder.' }],
+      factors: [{ reason: 'Policy severity: low', points: 15 }, { reason: 'Label: CONFIDENTIAL', points: 2 }],
+      timeline: [{ t: '15:12', dot: 'var(--good)', what: 'Printed 1 document', detail: '14 pages', v: 'log' }] },
+    { id: 'inc_2ab77c19', score: 12, status: 'resolved', user: 'maya.t@acme.in', device: 'IN-LT-0271 · Ubuntu', channel: 'Clipboard · local', channelKind: 'Clipboard', dest: 'local', policy: 'Large clipboard of identifiers', events: 1, seen: '5 h ago', first: 'Yesterday 11:00', overdue: false, sla: '', assigned: 'arjun.m@acme.in', resolution: 'accepted risk · arjun.m@acme.in', notes: [],
+      factors: [{ reason: 'Policy severity: low', points: 12 }],
+      timeline: [{ t: '11:00', dot: 'var(--good)', what: 'Copied 40 rows', detail: 'within the CRM', v: 'log' }] },
+  ]
+});
+  }
+  renderVals() {
+    const base = this.props.theme === 'light' ? 'light' : 'dark';
+    const theme = this.state.themeOverride || base;
+    const accent = this.props.accent ?? (theme === 'light' ? '#2a78d6' : '#5b9cff');
+    const s = this.state;
+    const set = (p) => this.setState(p);
+    const toggleTheme = () => this.setState({ themeOverride: theme === 'light' ? 'dark' : 'light' });
+    const common = { theme, accent, toggleTheme, isDark: theme === 'dark', isLight: theme === 'light', themeLabel: theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode' };
+    const vals = (() => { 
+const me = 'samiran@acme.in';
+const inc = s.incidents;
+const n = { new: inc.filter(i => i.status === 'new').length, investigating: inc.filter(i => i.status === 'investigating').length, resolved: inc.filter(i => i.status === 'resolved').length, all: inc.length };
+const isWeb = (i) => /Web upload|Paste/.test(i.channel);
+const isAi = (i) => /AI prompt/.test(i.channel);
+let list = inc.filter(i => s.tab === 'all' ? true : s.tab === 'new' ? i.status === 'new' : i.status === s.tab);
+if (s.fWeb || s.fAi) list = list.filter(i => (s.fWeb && isWeb(i)) || (s.fAi && isAi(i)));
+if (s.fHigh) list = list.filter(i => i.score >= 60);
+if (s.fOverdue) list = list.filter(i => i.overdue);
+const selObj = inc.find(i => i.id === s.selId);
+const idx = list.findIndex(i => i.id === s.selId);
+const nextId = (from) => { const rest = list.slice(from + 1).concat(list.slice(0, Math.max(0, from))); const n = rest.find(i => i.status !== 'resolved' && i.id !== s.selId); return n ? n.id : null; };
+// After a closing action the panel moves on to the next open incident in the list, so a queue is worked without a click back to the table.
+const updSel = (patch) => set({ incidents: inc.map(i => i.id === s.selId ? Object.assign({}, i, patch) : i), resolveOpen: false, selId: patch.status === 'resolved' ? (nextId(idx) || s.selId) : s.selId, evidence: false, ticket: false, draft: '' });
+const bulk = (patch) => set({ incidents: inc.map(i => s.checked.includes(i.id) ? Object.assign({}, i, patch) : i), checked: [] });
+const rows = list.map(i => ({
+  id: i.id, risk: RISK(i.score), st: STATUS(i.status), user: i.user, channel: i.channel, policy: i.policy, events: i.events, seen: i.seen,
+  overdue: i.overdue && i.status !== 'resolved', sla: i.sla, hasRes: !!i.resolution, resolution: i.resolution,
+  sel: i.id === s.selId, openLabel: i.id === s.selId ? 'Open' : 'View', pick: () => set({ selId: i.id, resolveOpen: false, evidence: false, ticket: false, draft: '' }),
+  checked: s.checked.includes(i.id), check: () => set({ checked: s.checked.includes(i.id) ? s.checked.filter(x => x !== i.id) : s.checked.concat([i.id]) }),
+}));
+const sel = selObj ? {
+  id: selObj.id, score: selObj.score, risk: RISK(selObj.score), band: RISKBAND(selObj.score), st: STATUS(selObj.status),
+  user: selObj.user, device: selObj.device, channelKind: selObj.channelKind, dest: selObj.dest, policy: selObj.policy, events: selObj.events, first: selObj.first,
+  factors: selObj.factors, timeline: selObj.timeline.map(e => Object.assign({}, e, { verdict: VERDICT(e.v, false) })),
+  notes: selObj.notes, noteCount: selObj.notes.length, noNotes: selObj.notes.length === 0,
+  assignedText: selObj.assigned ? 'Assigned to ' + selObj.assigned : 'Unassigned', mine: selObj.assigned === me, notMine: selObj.assigned !== me, assignLabel: selObj.assigned ? 'Take over' : 'Assign to me',
+  canInvestigate: selObj.status === 'new', isInvestigating: selObj.status === 'investigating', isResolved: selObj.status === 'resolved',
+} : null;
+return {
+  n, rows, shown: rows.length + ' of ' + inc.length, empty: rows.length === 0,
+  tabNew: s.tab === 'new', tabInv: s.tab === 'investigating', tabRes: s.tab === 'resolved', tabAll: s.tab === 'all',
+  goNew: () => set({ tab: 'new' }), goInv: () => set({ tab: 'investigating' }), goRes: () => set({ tab: 'resolved' }), goAll: () => set({ tab: 'all' }),
+  fWeb: s.fWeb, fAi: s.fAi, fHigh: s.fHigh, fOverdue: s.fOverdue,
+  toggleWeb: () => set({ fWeb: !s.fWeb }), toggleAi: () => set({ fAi: !s.fAi }), toggleHigh: () => set({ fHigh: !s.fHigh }), toggleOverdue: () => set({ fOverdue: !s.fOverdue }),
+  anyFilter: s.fWeb || s.fAi || s.fHigh || s.fOverdue, clearFilters: () => set({ fWeb: false, fAi: false, fHigh: false, fOverdue: false }),
+  refresh: () => set({ tick: s.tick + 1 }),
+  hasSel: !!sel, sel: sel || {}, panelW: sel ? '440px' : '0px', closePanel: () => set({ selId: null }),
+  pos: idx >= 0 ? idx + 1 : '–', shownCount: list.length, noPrev: idx <= 0, noNext: idx < 0 || idx >= list.length - 1,
+  prev: () => { if (idx > 0) set({ selId: list[idx - 1].id, resolveOpen: false, evidence: false, ticket: false, draft: '' }); }, next: () => { if (idx >= 0 && idx < list.length - 1) set({ selId: list[idx + 1].id, resolveOpen: false, evidence: false, ticket: false, draft: '' }); },
+  stop: (e) => e.stopPropagation(), hasChecked: s.checked.length > 0, checkedCount: s.checked.length, allChecked: list.length > 0 && list.every(i => s.checked.includes(i.id)),
+  toggleAll: () => set({ checked: list.every(i => s.checked.includes(i.id)) ? [] : list.map(i => i.id) }), clearChecked: () => set({ checked: [] }),
+  bulkFP: () => bulk({ status: 'resolved', resolution: 'false positive · ' + me }), bulkAR: () => bulk({ status: 'resolved', resolution: 'accepted risk · ' + me }), bulkInv: () => bulk({ status: 'investigating', assigned: me }),
+  updatedAgo: s.tick ? 'just now' : '2 min ago',
+  assignMe: () => updSel({ assigned: me }), release: () => updSel({ assigned: null }),
+  investigate: () => updSel({ status: 'investigating', assigned: selObj.assigned || me }), reopen: () => updSel({ status: 'investigating', resolution: '' }),
+  dismiss: () => updSel({ status: 'resolved', resolution: 'dismissed · ' + me }),
+  openResolve: () => set({ resolveOpen: true }), resolveOpen: s.resolveOpen, resolveClosed: !s.resolveOpen,
+  resTP: () => updSel({ status: 'resolved', resolution: 'true positive · ' + me }), resFP: () => updSel({ status: 'resolved', resolution: 'false positive · ' + me }), resAR: () => updSel({ status: 'resolved', resolution: 'accepted risk · ' + me }),
+  draft: s.draft, setDraft: (e) => set({ draft: e.target.value }), draftEmpty: s.draft.trim().length === 0,
+  addNote: () => { if (!s.draft.trim() || !selObj) return; updSel({ notes: selObj.notes.concat([{ by: me, when: 'just now', body: s.draft.trim() }]) }); set({ draft: '' }); },
+  evidenceHidden: !s.evidence, evidenceShown: s.evidence, showEvidence: () => set({ evidence: true }),
+  ticketSent: s.ticket, ticketLabel: s.ticket ? 'Ticket created' : 'Create ticket', sendTicket: () => set({ ticket: true }),
+};
+ })();
+    return Object.assign(common, vals);
+  }
+}
+</script>
+</body>
+</html>

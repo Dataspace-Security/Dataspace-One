@@ -1,0 +1,1234 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Cover.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1000,
+      "title": "00 · Cover and index",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Main.dc.html": {
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 900,
+      "title": "01 · Sign in",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Dashboard.dc.html": {
+      "x": 1520,
+      "y": 1120,
+      "w": 1440,
+      "h": 1120,
+      "title": "02 · Overview",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Incidents.dc.html": {
+      "x": 3040,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "title": "03 · Incidents + triage",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Devices.dc.html": {
+      "x": 0,
+      "y": 2360,
+      "w": 1440,
+      "h": 1040,
+      "title": "04 · Fleet",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Enrollment.dc.html": {
+      "x": 1520,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "05 · Enrollment",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Software.dc.html": {
+      "x": 3040,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "06 · Software",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Approvals.dc.html": {
+      "x": 0,
+      "y": 3520,
+      "w": 1440,
+      "h": 900,
+      "title": "07 · Approvals",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Events.dc.html": {
+      "x": 1520,
+      "y": 3520,
+      "w": 1440,
+      "h": 1000,
+      "title": "08 · Events",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "DataAtRest.dc.html": {
+      "x": 3040,
+      "y": 3520,
+      "w": 1440,
+      "h": 960,
+      "title": "09 · Data at rest",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "DataFlow.dc.html": {
+      "x": 0,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "10 · Data flow",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "MyActivity.dc.html": {
+      "x": 1520,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "11 · My activity",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "PolicyEditor.dc.html": {
+      "x": 3040,
+      "y": 4640,
+      "w": 1440,
+      "h": 1040,
+      "title": "12 · Policy editor",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Bundles.dc.html": {
+      "x": 0,
+      "y": 5800,
+      "w": 1440,
+      "h": 980,
+      "title": "13 · Bundles",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Datasets.dc.html": {
+      "x": 1520,
+      "y": 5800,
+      "w": 1440,
+      "h": 900,
+      "title": "14 · Datasets",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Rollout.dc.html": {
+      "x": 3040,
+      "y": 5800,
+      "w": 1440,
+      "h": 1000,
+      "title": "15 · Rollout",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Compliance.dc.html": {
+      "x": 0,
+      "y": 6920,
+      "w": 1440,
+      "h": 1100,
+      "title": "16 · Compliance",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Audit.dc.html": {
+      "x": 1520,
+      "y": 6920,
+      "w": 1440,
+      "h": 960,
+      "title": "17 · Audit log",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Siem.dc.html": {
+      "x": 3040,
+      "y": 6920,
+      "w": 1440,
+      "h": 860,
+      "title": "18 · SIEM",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Ticketing.dc.html": {
+      "x": 0,
+      "y": 8140,
+      "w": 1440,
+      "h": 860,
+      "title": "19 · Ticketing",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Settings.dc.html": {
+      "x": 1520,
+      "y": 8140,
+      "w": 1440,
+      "h": 1060,
+      "title": "20 · Sign-in settings",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "DesignSystem.dc.html": {
+      "x": 3040,
+      "y": 8140,
+      "w": 1440,
+      "h": 1340,
+      "title": "21 · Design system",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "States.dc.html": {
+      "x": 0,
+      "y": 9600,
+      "w": 1440,
+      "h": 1100,
+      "title": "22 · States and edge cases",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Onboarding.dc.html": {
+      "x": 1520,
+      "y": 9600,
+      "w": 1440,
+      "h": 960,
+      "title": "23 · First-run setup",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "PhoneOverview.dc.html": {
+      "x": 0,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "24 · Phone · Overview",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "PhoneIncidents.dc.html": {
+      "x": 470,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "25 · Phone · Incidents",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "PhoneApprovals.dc.html": {
+      "x": 940,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "26 · Phone · Approvals",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "PhoneDevices.dc.html": {
+      "x": 1410,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "27 · Phone · Fleet",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "PhoneEvents.dc.html": {
+      "x": 1880,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "28 · Phone · Events",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "PhoneRollout.dc.html": {
+      "x": 2350,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "29 · Phone · Rollout",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "TabletOverview.dc.html": {
+      "x": 2820,
+      "y": 10820,
+      "w": 1024,
+      "h": 768,
+      "title": "30 · Tablet · Overview",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Palette.dc.html": {
+      "x": 0,
+      "y": 11784,
+      "w": 1440,
+      "h": 900,
+      "title": "31 · Command palette",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Endpoint.dc.html": {
+      "x": 1520,
+      "y": 11784,
+      "w": 1440,
+      "h": 900,
+      "title": "32 · Endpoint prompts",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "SidebarVariant.dc.html": {
+      "x": 3040,
+      "y": 11784,
+      "w": 1440,
+      "h": 1000,
+      "title": "33 · Navigation and roles",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Signup.dc.html": {
+      "x": 0,
+      "y": 12904,
+      "w": 1440,
+      "h": 960,
+      "title": "34 · Create a workspace",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Members.dc.html": {
+      "x": 1520,
+      "y": 12904,
+      "w": 1440,
+      "h": 1000,
+      "title": "35 · Members and roles",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Billing.dc.html": {
+      "x": 3040,
+      "y": 12904,
+      "w": 1440,
+      "h": 1060,
+      "title": "36 · Billing and plan",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Developers.dc.html": {
+      "x": 0,
+      "y": 14084,
+      "w": 1440,
+      "h": 1000,
+      "title": "37 · Developers · API and webhooks",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Workspaces.dc.html": {
+      "x": 1520,
+      "y": 14084,
+      "w": 1440,
+      "h": 900,
+      "title": "38 · All workspaces + switcher",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Usage.dc.html": {
+      "x": 3040,
+      "y": 14084,
+      "w": 1440,
+      "h": 1000,
+      "title": "39 · Usage and quotas",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Notifications.dc.html": {
+      "x": 0,
+      "y": 15204,
+      "w": 1440,
+      "h": 1060,
+      "title": "40 · Notifications",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Walkthrough.dc.html": {
+      "x": 1520,
+      "y": 15204,
+      "w": 1440,
+      "h": 1000,
+      "title": "41 · Walkthrough · sign-up to enforcement",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "SaasStates.dc.html": {
+      "x": 3040,
+      "y": 15204,
+      "w": 1440,
+      "h": 1100,
+      "title": "42 · Account states",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Status.dc.html": {
+      "x": 0,
+      "y": 16424,
+      "w": 1440,
+      "h": 1000,
+      "title": "43 · Status page + release notes",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "Patterns.dc.html": {
+      "x": 1520,
+      "y": 16424,
+      "w": 1440,
+      "h": 1180,
+      "title": "44 · Patterns and accessibility",
+      "page": "dark",
+      "is_interactive": true
+    },
+    "CoverLight.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1000,
+      "title": "00 · Cover and index",
+      "page": "light",
+      "is_interactive": true
+    },
+    "MainLight.dc.html": {
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 900,
+      "title": "01 · Sign in",
+      "page": "light",
+      "is_interactive": true
+    },
+    "DashboardLight.dc.html": {
+      "x": 1520,
+      "y": 1120,
+      "w": 1440,
+      "h": 1120,
+      "title": "02 · Overview",
+      "page": "light",
+      "is_interactive": true
+    },
+    "IncidentsLight.dc.html": {
+      "x": 3040,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "title": "03 · Incidents + triage",
+      "page": "light",
+      "is_interactive": true
+    },
+    "DevicesLight.dc.html": {
+      "x": 0,
+      "y": 2360,
+      "w": 1440,
+      "h": 1040,
+      "title": "04 · Fleet",
+      "page": "light",
+      "is_interactive": true
+    },
+    "EnrollmentLight.dc.html": {
+      "x": 1520,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "05 · Enrollment",
+      "page": "light",
+      "is_interactive": true
+    },
+    "SoftwareLight.dc.html": {
+      "x": 3040,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "06 · Software",
+      "page": "light",
+      "is_interactive": true
+    },
+    "ApprovalsLight.dc.html": {
+      "x": 0,
+      "y": 3520,
+      "w": 1440,
+      "h": 900,
+      "title": "07 · Approvals",
+      "page": "light",
+      "is_interactive": true
+    },
+    "EventsLight.dc.html": {
+      "x": 1520,
+      "y": 3520,
+      "w": 1440,
+      "h": 1000,
+      "title": "08 · Events",
+      "page": "light",
+      "is_interactive": true
+    },
+    "DataAtRestLight.dc.html": {
+      "x": 3040,
+      "y": 3520,
+      "w": 1440,
+      "h": 960,
+      "title": "09 · Data at rest",
+      "page": "light",
+      "is_interactive": true
+    },
+    "DataFlowLight.dc.html": {
+      "x": 0,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "10 · Data flow",
+      "page": "light",
+      "is_interactive": true
+    },
+    "MyActivityLight.dc.html": {
+      "x": 1520,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "11 · My activity",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PolicyEditorLight.dc.html": {
+      "x": 3040,
+      "y": 4640,
+      "w": 1440,
+      "h": 1040,
+      "title": "12 · Policy editor",
+      "page": "light",
+      "is_interactive": true
+    },
+    "BundlesLight.dc.html": {
+      "x": 0,
+      "y": 5800,
+      "w": 1440,
+      "h": 980,
+      "title": "13 · Bundles",
+      "page": "light",
+      "is_interactive": true
+    },
+    "DatasetsLight.dc.html": {
+      "x": 1520,
+      "y": 5800,
+      "w": 1440,
+      "h": 900,
+      "title": "14 · Datasets",
+      "page": "light",
+      "is_interactive": true
+    },
+    "RolloutLight.dc.html": {
+      "x": 3040,
+      "y": 5800,
+      "w": 1440,
+      "h": 1000,
+      "title": "15 · Rollout",
+      "page": "light",
+      "is_interactive": true
+    },
+    "ComplianceLight.dc.html": {
+      "x": 0,
+      "y": 6920,
+      "w": 1440,
+      "h": 1100,
+      "title": "16 · Compliance",
+      "page": "light",
+      "is_interactive": true
+    },
+    "AuditLight.dc.html": {
+      "x": 1520,
+      "y": 6920,
+      "w": 1440,
+      "h": 960,
+      "title": "17 · Audit log",
+      "page": "light",
+      "is_interactive": true
+    },
+    "SiemLight.dc.html": {
+      "x": 3040,
+      "y": 6920,
+      "w": 1440,
+      "h": 860,
+      "title": "18 · SIEM",
+      "page": "light",
+      "is_interactive": true
+    },
+    "TicketingLight.dc.html": {
+      "x": 0,
+      "y": 8140,
+      "w": 1440,
+      "h": 860,
+      "title": "19 · Ticketing",
+      "page": "light",
+      "is_interactive": true
+    },
+    "SettingsLight.dc.html": {
+      "x": 1520,
+      "y": 8140,
+      "w": 1440,
+      "h": 1060,
+      "title": "20 · Sign-in settings",
+      "page": "light",
+      "is_interactive": true
+    },
+    "DesignSystemLight.dc.html": {
+      "x": 3040,
+      "y": 8140,
+      "w": 1440,
+      "h": 1340,
+      "title": "21 · Design system",
+      "page": "light",
+      "is_interactive": true
+    },
+    "StatesLight.dc.html": {
+      "x": 0,
+      "y": 9600,
+      "w": 1440,
+      "h": 1100,
+      "title": "22 · States and edge cases",
+      "page": "light",
+      "is_interactive": true
+    },
+    "OnboardingLight.dc.html": {
+      "x": 1520,
+      "y": 9600,
+      "w": 1440,
+      "h": 960,
+      "title": "23 · First-run setup",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PhoneOverviewLight.dc.html": {
+      "x": 0,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "24 · Phone · Overview",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PhoneIncidentsLight.dc.html": {
+      "x": 470,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "25 · Phone · Incidents",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PhoneApprovalsLight.dc.html": {
+      "x": 940,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "26 · Phone · Approvals",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PhoneDevicesLight.dc.html": {
+      "x": 1410,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "27 · Phone · Fleet",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PhoneEventsLight.dc.html": {
+      "x": 1880,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "28 · Phone · Events",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PhoneRolloutLight.dc.html": {
+      "x": 2350,
+      "y": 10820,
+      "w": 390,
+      "h": 844,
+      "title": "29 · Phone · Rollout",
+      "page": "light",
+      "is_interactive": true
+    },
+    "TabletOverviewLight.dc.html": {
+      "x": 2820,
+      "y": 10820,
+      "w": 1024,
+      "h": 768,
+      "title": "30 · Tablet · Overview",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PaletteLight.dc.html": {
+      "x": 0,
+      "y": 11784,
+      "w": 1440,
+      "h": 900,
+      "title": "31 · Command palette",
+      "page": "light",
+      "is_interactive": true
+    },
+    "EndpointLight.dc.html": {
+      "x": 1520,
+      "y": 11784,
+      "w": 1440,
+      "h": 900,
+      "title": "32 · Endpoint prompts",
+      "page": "light",
+      "is_interactive": true
+    },
+    "SidebarVariantLight.dc.html": {
+      "x": 3040,
+      "y": 11784,
+      "w": 1440,
+      "h": 1000,
+      "title": "33 · Navigation and roles",
+      "page": "light",
+      "is_interactive": true
+    },
+    "SignupLight.dc.html": {
+      "x": 0,
+      "y": 12904,
+      "w": 1440,
+      "h": 960,
+      "title": "34 · Create a workspace",
+      "page": "light",
+      "is_interactive": true
+    },
+    "MembersLight.dc.html": {
+      "x": 1520,
+      "y": 12904,
+      "w": 1440,
+      "h": 1000,
+      "title": "35 · Members and roles",
+      "page": "light",
+      "is_interactive": true
+    },
+    "BillingLight.dc.html": {
+      "x": 3040,
+      "y": 12904,
+      "w": 1440,
+      "h": 1060,
+      "title": "36 · Billing and plan",
+      "page": "light",
+      "is_interactive": true
+    },
+    "DevelopersLight.dc.html": {
+      "x": 0,
+      "y": 14084,
+      "w": 1440,
+      "h": 1000,
+      "title": "37 · Developers · API and webhooks",
+      "page": "light",
+      "is_interactive": true
+    },
+    "WorkspacesLight.dc.html": {
+      "x": 1520,
+      "y": 14084,
+      "w": 1440,
+      "h": 900,
+      "title": "38 · All workspaces + switcher",
+      "page": "light",
+      "is_interactive": true
+    },
+    "UsageLight.dc.html": {
+      "x": 3040,
+      "y": 14084,
+      "w": 1440,
+      "h": 1000,
+      "title": "39 · Usage and quotas",
+      "page": "light",
+      "is_interactive": true
+    },
+    "NotificationsLight.dc.html": {
+      "x": 0,
+      "y": 15204,
+      "w": 1440,
+      "h": 1060,
+      "title": "40 · Notifications",
+      "page": "light",
+      "is_interactive": true
+    },
+    "WalkthroughLight.dc.html": {
+      "x": 1520,
+      "y": 15204,
+      "w": 1440,
+      "h": 1000,
+      "title": "41 · Walkthrough · sign-up to enforcement",
+      "page": "light",
+      "is_interactive": true
+    },
+    "SaasStatesLight.dc.html": {
+      "x": 3040,
+      "y": 15204,
+      "w": 1440,
+      "h": 1100,
+      "title": "42 · Account states",
+      "page": "light",
+      "is_interactive": true
+    },
+    "StatusLight.dc.html": {
+      "x": 0,
+      "y": 16424,
+      "w": 1440,
+      "h": 1000,
+      "title": "43 · Status page + release notes",
+      "page": "light",
+      "is_interactive": true
+    },
+    "PatternsLight.dc.html": {
+      "x": 1520,
+      "y": 16424,
+      "w": 1440,
+      "h": 1180,
+      "title": "44 · Patterns and accessibility",
+      "page": "light",
+      "is_interactive": true
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-09-30T17:30:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas",
+    "page": "dark"
+  },
+  "notes": {
+    "t_dark": {
+      "x": 1520,
+      "y": 40,
+      "text": "Dataspace DLP · SaaS console · Dark mode · v1.0 final · start at the Cover, then the Walkthrough",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "dark"
+    },
+    "s_dark_1": {
+      "x": 4640,
+      "y": 0,
+      "w": 380,
+      "page": "dark",
+      "fill": "blue",
+      "text": "Every board is a working prototype: tabs, filters, chips, toggles, forms and row actions change state in place. The sidebar links walk between screens in Play. Each board has a Theme tweak and a sun/moon button in its top bar."
+    },
+    "s_dark_2": {
+      "x": 4640,
+      "y": 560,
+      "w": 380,
+      "page": "dark",
+      "fill": "gray",
+      "text": "Colour rules: semantic tones (good, warning, serious, critical, info, neutral) for badges, verdicts and notices; the single-hue ordinal ramp only for distributions and rollout rings; one accent for primary actions, links and selection. Every tone ships with a text label."
+    },
+    "t3_dark": {
+      "x": 0,
+      "y": 12604,
+      "text": "Workspace, team and account: the SaaS layer",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "dark"
+    },
+    "t2_dark": {
+      "x": 0,
+      "y": 9300,
+      "text": "States, first run, and small screens",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "dark"
+    },
+    "d_login_dark": {
+      "x": 1456,
+      "y": 1120,
+      "w": 300,
+      "page": "dark",
+      "fill": "blue",
+      "text": "Build note: split-screen sign-in. SSO, email code and access token tabs. 'Create a workspace' links to board 34 for self-serve sign-up."
+    },
+    "d_policy_dark": {
+      "x": 4496,
+      "y": 4640,
+      "w": 300,
+      "page": "dark",
+      "fill": "orange",
+      "text": "Build note: the schema already allows several detectors per policy, a destination allowlist, 'any of' groups and a sanitise toggle. The form should expose all of them, as drawn."
+    },
+    "d_inc_dark": {
+      "x": 4496,
+      "y": 1120,
+      "w": 300,
+      "page": "dark",
+      "fill": "green",
+      "text": "Build note: queue flow. Position 'N of M', prev/next, bulk resolve, auto-advance after resolve. Hide the Channel column while the panel is open."
+    },
+    "d_dev_dark": {
+      "x": 1456,
+      "y": 2360,
+      "w": 300,
+      "page": "dark",
+      "fill": "orange",
+      "text": "Build note: one actions menu per row with inline reason confirmations. 'All columns' toggles the Agent and Bundle columns."
+    },
+    "d_dash_dark": {
+      "x": 2976,
+      "y": 1120,
+      "w": 300,
+      "page": "dark",
+      "fill": "orange",
+      "text": "Build note: 'Would block today · monitor mode' while nothing enforces. The 24 h / 7 d / 30 d range needs a range parameter on the summary endpoint."
+    },
+    "d_pal_dark": {
+      "x": 1456,
+      "y": 11784,
+      "w": 300,
+      "page": "dark",
+      "fill": "red",
+      "text": "Build note: needs GET /api/v1/search?q= scoped by role. The top-bar search box on every board is the promise; this is what it opens."
+    },
+    "d_sb_dark": {
+      "x": 4496,
+      "y": 11784,
+      "w": 300,
+      "page": "dark",
+      "fill": "blue",
+      "text": "Applied on every board: grouped, folding sidebar with the Organization group and role-based hiding. Fold state is per person. Flip back to a flat list only if daily users object."
+    },
+    "d_signup_dark": {
+      "x": 1456,
+      "y": 12904,
+      "w": 300,
+      "page": "dark",
+      "fill": "blue",
+      "text": "SaaS layer: self-serve sign-up, region choice fixed at creation, 14-day trial on 25 devices, team invites, then straight into first-run setup (board 23)."
+    },
+    "d_bill_dark": {
+      "x": 4496,
+      "y": 12904,
+      "w": 300,
+      "page": "dark",
+      "fill": "blue",
+      "text": "SaaS layer: seat-based pricing in INR with GST at invoice. Near-cap banner repeats in the top-bar switcher. Downgrades apply at period end and delete nothing."
+    },
+    "d_ws_dark": {
+      "x": 2976,
+      "y": 14084,
+      "w": 300,
+      "page": "dark",
+      "fill": "blue",
+      "text": "SaaS layer: the switcher menu is drawn open. People in one workspace never see it; partners and MSPs land here. Switching re-scopes every page and every API key."
+    },
+    "d_notif_dark": {
+      "x": 1456,
+      "y": 15204,
+      "w": 300,
+      "page": "dark",
+      "fill": "blue",
+      "text": "SaaS layer: personal preferences versus workspace routing. Assigned incidents always notify. Digests carry counts and links, never file names or matches."
+    },
+    "d_saas_dark": {
+      "x": 4496,
+      "y": 15204,
+      "w": 300,
+      "page": "dark",
+      "fill": "blue",
+      "text": "SaaS layer: in every account state the agents keep enforcing the last bundle. Only the console degrades, and it says exactly what still works."
+    },
+    "d_status_dark": {
+      "x": 1456,
+      "y": 16424,
+      "w": 300,
+      "page": "dark",
+      "fill": "blue",
+      "text": "Public page, no sign-in. Left is status.dataspace.app; right is the in-product release-notes panel. Agent releases live on Software instead."
+    },
+    "d_ep_dark": {
+      "x": 2976,
+      "y": 11784,
+      "w": 300,
+      "page": "dark",
+      "fill": "red",
+      "text": "Agent UI, not console. Windows-native collectors are the M2 target alongside the kernel filter."
+    },
+    "t_light": {
+      "x": 1520,
+      "y": 40,
+      "text": "Dataspace DLP · SaaS console · Light mode · v1.0 final · start at the Cover, then the Walkthrough",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "light"
+    },
+    "s_light_1": {
+      "x": 4640,
+      "y": 0,
+      "w": 380,
+      "page": "light",
+      "fill": "blue",
+      "text": "Every board is a working prototype: tabs, filters, chips, toggles, forms and row actions change state in place. The sidebar links walk between screens in Play. Each board has a Theme tweak and a sun/moon button in its top bar."
+    },
+    "s_light_2": {
+      "x": 4640,
+      "y": 560,
+      "w": 380,
+      "page": "light",
+      "fill": "gray",
+      "text": "Colour rules: semantic tones (good, warning, serious, critical, info, neutral) for badges, verdicts and notices; the single-hue ordinal ramp only for distributions and rollout rings; one accent for primary actions, links and selection. Every tone ships with a text label."
+    },
+    "t3_light": {
+      "x": 0,
+      "y": 12604,
+      "text": "Workspace, team and account: the SaaS layer",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "light"
+    },
+    "t2_light": {
+      "x": 0,
+      "y": 9300,
+      "text": "States, first run, and small screens",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "light"
+    },
+    "d_login_light": {
+      "x": 1456,
+      "y": 1120,
+      "w": 300,
+      "page": "light",
+      "fill": "blue",
+      "text": "Build note: split-screen sign-in. SSO, email code and access token tabs. 'Create a workspace' links to board 34 for self-serve sign-up."
+    },
+    "d_policy_light": {
+      "x": 4496,
+      "y": 4640,
+      "w": 300,
+      "page": "light",
+      "fill": "orange",
+      "text": "Build note: the schema already allows several detectors per policy, a destination allowlist, 'any of' groups and a sanitise toggle. The form should expose all of them, as drawn."
+    },
+    "d_inc_light": {
+      "x": 4496,
+      "y": 1120,
+      "w": 300,
+      "page": "light",
+      "fill": "green",
+      "text": "Build note: queue flow. Position 'N of M', prev/next, bulk resolve, auto-advance after resolve. Hide the Channel column while the panel is open."
+    },
+    "d_dev_light": {
+      "x": 1456,
+      "y": 2360,
+      "w": 300,
+      "page": "light",
+      "fill": "orange",
+      "text": "Build note: one actions menu per row with inline reason confirmations. 'All columns' toggles the Agent and Bundle columns."
+    },
+    "d_dash_light": {
+      "x": 2976,
+      "y": 1120,
+      "w": 300,
+      "page": "light",
+      "fill": "orange",
+      "text": "Build note: 'Would block today · monitor mode' while nothing enforces. The 24 h / 7 d / 30 d range needs a range parameter on the summary endpoint."
+    },
+    "d_pal_light": {
+      "x": 1456,
+      "y": 11784,
+      "w": 300,
+      "page": "light",
+      "fill": "red",
+      "text": "Build note: needs GET /api/v1/search?q= scoped by role. The top-bar search box on every board is the promise; this is what it opens."
+    },
+    "d_sb_light": {
+      "x": 4496,
+      "y": 11784,
+      "w": 300,
+      "page": "light",
+      "fill": "blue",
+      "text": "Applied on every board: grouped, folding sidebar with the Organization group and role-based hiding. Fold state is per person. Flip back to a flat list only if daily users object."
+    },
+    "d_signup_light": {
+      "x": 1456,
+      "y": 12904,
+      "w": 300,
+      "page": "light",
+      "fill": "blue",
+      "text": "SaaS layer: self-serve sign-up, region choice fixed at creation, 14-day trial on 25 devices, team invites, then straight into first-run setup (board 23)."
+    },
+    "d_bill_light": {
+      "x": 4496,
+      "y": 12904,
+      "w": 300,
+      "page": "light",
+      "fill": "blue",
+      "text": "SaaS layer: seat-based pricing in INR with GST at invoice. Near-cap banner repeats in the top-bar switcher. Downgrades apply at period end and delete nothing."
+    },
+    "d_ws_light": {
+      "x": 2976,
+      "y": 14084,
+      "w": 300,
+      "page": "light",
+      "fill": "blue",
+      "text": "SaaS layer: the switcher menu is drawn open. People in one workspace never see it; partners and MSPs land here. Switching re-scopes every page and every API key."
+    },
+    "d_notif_light": {
+      "x": 1456,
+      "y": 15204,
+      "w": 300,
+      "page": "light",
+      "fill": "blue",
+      "text": "SaaS layer: personal preferences versus workspace routing. Assigned incidents always notify. Digests carry counts and links, never file names or matches."
+    },
+    "d_saas_light": {
+      "x": 4496,
+      "y": 15204,
+      "w": 300,
+      "page": "light",
+      "fill": "blue",
+      "text": "SaaS layer: in every account state the agents keep enforcing the last bundle. Only the console degrades, and it says exactly what still works."
+    },
+    "d_status_light": {
+      "x": 1456,
+      "y": 16424,
+      "w": 300,
+      "page": "light",
+      "fill": "blue",
+      "text": "Public page, no sign-in. Left is status.dataspace.app; right is the in-product release-notes panel. Agent releases live on Software instead."
+    },
+    "d_ep_light": {
+      "x": 2976,
+      "y": 11784,
+      "w": 300,
+      "page": "light",
+      "fill": "red",
+      "text": "Agent UI, not console. Windows-native collectors are the M2 target alongside the kernel filter."
+    }
+  },
+  "order": [
+    "Cover.dc.html",
+    "Main.dc.html",
+    "Dashboard.dc.html",
+    "Incidents.dc.html",
+    "Devices.dc.html",
+    "Enrollment.dc.html",
+    "Software.dc.html",
+    "Approvals.dc.html",
+    "Events.dc.html",
+    "DataAtRest.dc.html",
+    "DataFlow.dc.html",
+    "MyActivity.dc.html",
+    "PolicyEditor.dc.html",
+    "Bundles.dc.html",
+    "Datasets.dc.html",
+    "Rollout.dc.html",
+    "Compliance.dc.html",
+    "Audit.dc.html",
+    "Siem.dc.html",
+    "Ticketing.dc.html",
+    "Settings.dc.html",
+    "DesignSystem.dc.html",
+    "States.dc.html",
+    "Onboarding.dc.html",
+    "PhoneOverview.dc.html",
+    "PhoneIncidents.dc.html",
+    "PhoneApprovals.dc.html",
+    "PhoneDevices.dc.html",
+    "PhoneEvents.dc.html",
+    "PhoneRollout.dc.html",
+    "TabletOverview.dc.html",
+    "Palette.dc.html",
+    "Endpoint.dc.html",
+    "SidebarVariant.dc.html",
+    "Signup.dc.html",
+    "Members.dc.html",
+    "Billing.dc.html",
+    "Developers.dc.html",
+    "Workspaces.dc.html",
+    "Usage.dc.html",
+    "Notifications.dc.html",
+    "Walkthrough.dc.html",
+    "SaasStates.dc.html",
+    "Status.dc.html",
+    "Patterns.dc.html",
+    "CoverLight.dc.html",
+    "MainLight.dc.html",
+    "DashboardLight.dc.html",
+    "IncidentsLight.dc.html",
+    "DevicesLight.dc.html",
+    "EnrollmentLight.dc.html",
+    "SoftwareLight.dc.html",
+    "ApprovalsLight.dc.html",
+    "EventsLight.dc.html",
+    "DataAtRestLight.dc.html",
+    "DataFlowLight.dc.html",
+    "MyActivityLight.dc.html",
+    "PolicyEditorLight.dc.html",
+    "BundlesLight.dc.html",
+    "DatasetsLight.dc.html",
+    "RolloutLight.dc.html",
+    "ComplianceLight.dc.html",
+    "AuditLight.dc.html",
+    "SiemLight.dc.html",
+    "TicketingLight.dc.html",
+    "SettingsLight.dc.html",
+    "DesignSystemLight.dc.html",
+    "StatesLight.dc.html",
+    "OnboardingLight.dc.html",
+    "PhoneOverviewLight.dc.html",
+    "PhoneIncidentsLight.dc.html",
+    "PhoneApprovalsLight.dc.html",
+    "PhoneDevicesLight.dc.html",
+    "PhoneEventsLight.dc.html",
+    "PhoneRolloutLight.dc.html",
+    "TabletOverviewLight.dc.html",
+    "PaletteLight.dc.html",
+    "EndpointLight.dc.html",
+    "SidebarVariantLight.dc.html",
+    "SignupLight.dc.html",
+    "MembersLight.dc.html",
+    "BillingLight.dc.html",
+    "DevelopersLight.dc.html",
+    "WorkspacesLight.dc.html",
+    "UsageLight.dc.html",
+    "NotificationsLight.dc.html",
+    "WalkthroughLight.dc.html",
+    "SaasStatesLight.dc.html",
+    "StatusLight.dc.html",
+    "PatternsLight.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "dark",
+      "name": "Dark mode"
+    },
+    {
+      "id": "light",
+      "name": "Light mode"
+    }
+  ],
+  "title": "Dataspace DLP Layouts"
+}
