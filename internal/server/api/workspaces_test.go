@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/google/uuid"
 	"net/http"
 	"testing"
 	"time"
@@ -76,6 +77,7 @@ func (f *fixture) addToTenantB(t *testing.T, role string) store.User {
 
 func TestWorkspacesListsEveryTenantTheEmailBelongsTo(t *testing.T) {
 	f := newFixture(t)
+	f.verifyEmail(t, "admin@alpha.example")
 	f.addToTenantB(t, "auditor")
 
 	rows := f.listWorkspaces(t, "token-a")
@@ -107,6 +109,7 @@ func TestWorkspacesListsEveryTenantTheEmailBelongsTo(t *testing.T) {
 
 func TestWorkspacesOmitsDisabledAndServiceAccounts(t *testing.T) {
 	f := newFixture(t)
+	f.verifyEmail(t, "admin@alpha.example")
 	ctx := context.Background()
 
 	disabled := f.addToTenantB(t, "admin")
@@ -139,6 +142,7 @@ func TestWorkspacesOmitsDisabledAndServiceAccounts(t *testing.T) {
 // the row for A, computed under A's RLS, cannot see them.
 func TestWorkspaceCountsAreEachTenantsOwn(t *testing.T) {
 	f := newFixture(t)
+	f.verifyEmail(t, "admin@alpha.example")
 	ctx := context.Background()
 	f.addToTenantB(t, "admin")
 
@@ -178,6 +182,7 @@ func TestWorkspaceCountsAreEachTenantsOwn(t *testing.T) {
 
 func TestSwitchWorkspaceIssuesASessionInTheOtherTenant(t *testing.T) {
 	f := newFixture(t)
+	f.verifyEmail(t, "admin@alpha.example")
 	userB := f.addToTenantB(t, "analyst")
 	cookie := f.signIn(t, "token-a")
 
@@ -244,6 +249,7 @@ func TestSwitchWorkspaceIssuesASessionInTheOtherTenant(t *testing.T) {
 
 func TestSwitchWorkspaceRefusesANonMember(t *testing.T) {
 	f := newFixture(t)
+	f.verifyEmail(t, "admin@alpha.example")
 	cookie := f.signIn(t, "token-a")
 
 	// admin@alpha.example exists only in tenant A.
@@ -266,5 +272,105 @@ func TestSwitchWorkspaceRefusesANonMember(t *testing.T) {
 	}
 	if rec := f.do(t, http.MethodPost, "/api/v1/workspaces/"+f.tenantB.Slug+"/switch", ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("anonymous switch: status %d, want 401", rec.Code)
+	}
+}
+
+// verifyEmail marks the fixture's tenant-A admin as having proven their
+// mailbox, the way one email-code sign-in does. The fixture signs in with
+// development tokens, which prove nothing about an address.
+func (f *fixture) verifyEmail(t *testing.T, email string) {
+	t.Helper()
+	conn := f.env.AdminConn(t)
+	if _, err := conn.Exec(context.Background(),
+		`update users set email_verified_at = now() where tenant_id = $1 and lower(email) = lower($2)`,
+		f.tenantA.ID, email); err != nil {
+		t.Fatalf("verify email: %v", err)
+	}
+}
+
+func TestWorkspacesNeedAVerifiedPerson(t *testing.T) {
+	f := newFixture(t)
+	f.addToTenantB(t, "owner")
+
+	// Unverified: the list is this workspace alone and a switch is refused,
+	// however many tenants carry the same address. This is the whole point
+	// of the check -- a tenant admin can create a users row with any email.
+	rec := f.do(t, http.MethodGet, "/api/v1/workspaces", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: status %d", rec.Code)
+	}
+	body := decode(t, rec.Body)
+	if body["identity_verified"] != false {
+		t.Errorf("identity_verified = %v, want false before any email-code sign-in", body["identity_verified"])
+	}
+	rows := f.listWorkspaces(t, "token-a")
+	if _, leaked := rows[f.tenantB.Slug]; leaked {
+		t.Errorf("an unverified caller was shown tenant B: %+v", rows)
+	}
+	if _, ok := rows[f.tenantA.Slug]; !ok {
+		t.Errorf("the caller's own workspace is missing: %+v", rows)
+	}
+	cookie := f.signIn(t, "token-a")
+	rec = f.withCookie(t, http.MethodPost, "/api/v1/workspaces/"+f.tenantB.Slug+"/switch", cookie, "same-origin")
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("unverified switch: status %d, want 403", rec.Code)
+	}
+	if n := f.countAudit(t, "session.switch"); n != 0 {
+		t.Errorf("a refused switch wrote %d audit rows", n)
+	}
+
+	// A service account named after a victim is never a person, verified or
+	// not: it must not list or switch even once its row is flagged.
+	_, saToken := f.createServiceAccount(t, "Admin@Alpha.example", "admin")
+	conn := f.env.AdminConn(t)
+	if _, err := conn.Exec(context.Background(),
+		`update users set email_verified_at = now() where tenant_id = $1 and is_service_account`, f.tenantA.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows = f.listWorkspaces(t, saToken)
+	if _, leaked := rows[f.tenantB.Slug]; leaked {
+		t.Errorf("a service account was shown tenant B: %+v", rows)
+	}
+	rec = f.do(t, http.MethodPost, "/api/v1/workspaces/"+f.tenantB.Slug+"/switch", saToken)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("service-account switch: status %d, want 403; body %s", rec.Code, rec.Body)
+	}
+
+	// Verified: the same person now sees and reaches tenant B.
+	f.verifyEmail(t, "admin@alpha.example")
+	rows = f.listWorkspaces(t, "token-a")
+	if _, ok := rows[f.tenantB.Slug]; !ok {
+		t.Errorf("a verified caller does not see tenant B: %+v", rows)
+	}
+}
+
+func TestEmailCodeSignInVerifiesTheAddress(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	user, err := f.env.DB.FindUser(ctx, f.tenantA.Slug, "admin@alpha.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := f.env.DB.EmailVerified(ctx, f.tenantA.ID, user.ID); ok {
+		t.Fatal("fixture user is verified before any sign-in")
+	}
+	if err := f.env.DB.MarkEmailVerified(ctx, f.tenantA.ID, user.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := f.env.DB.EmailVerified(ctx, f.tenantA.ID, user.ID)
+	if err != nil || !ok {
+		t.Fatalf("verified = %v, %v; want true after marking", ok, err)
+	}
+	// Idempotent and never for a service account.
+	if err := f.env.DB.MarkEmailVerified(ctx, f.tenantA.ID, user.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := f.createServiceAccount(t, "bot@alpha.example", "analyst")
+	saID := uuid.MustParse(id)
+	if err := f.env.DB.MarkEmailVerified(ctx, f.tenantA.ID, saID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := f.env.DB.EmailVerified(ctx, f.tenantA.ID, saID); ok {
+		t.Error("a service account became verified")
 	}
 }

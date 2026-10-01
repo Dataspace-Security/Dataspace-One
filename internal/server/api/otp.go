@@ -196,6 +196,12 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusForbidden, msg)
 		return
 	}
+	// Typing the code proves the mailbox; that fact outlives the session and
+	// is what lets this person reach their other workspaces (workspaces.go).
+	if err := s.db.MarkEmailVerified(r.Context(), user.TenantID, user.ID, now); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 
 	session, token, err := s.db.CreateSession(r.Context(), user.TenantID, user.ID, r.UserAgent(), clientIP(r), now)
 	if err != nil {

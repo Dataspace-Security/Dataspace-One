@@ -1,0 +1,15 @@
+-- Who has proven they own their email address, as far as this platform
+-- itself can tell.
+--
+-- A users row carries an email, but the row can be created by a tenant
+-- administrator (a service account with any address they like) or by that
+-- tenant's own identity provider (OIDC just-in-time provisioning, trusting
+-- an issuer the tenant chose). Neither proves the person behind the session
+-- can read that mailbox. The workspace switcher resolves a person's other
+-- tenants by email, so it must only trust an email the platform verified:
+-- a sign-in code typed from that mailbox, which is how self-serve sign-up,
+-- invitation acceptance and email-code sign-in all work.
+--
+-- Null means never verified here. Existing rows stay null; one email-code
+-- sign-in sets it.
+alter table users add column if not exists email_verified_at timestamptz;

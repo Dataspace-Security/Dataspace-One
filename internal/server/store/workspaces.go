@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -32,6 +33,35 @@ type Membership struct {
 	// MayViewEvidence is the grant the person holds there, carried so a
 	// switch can answer the console the way sign-in does.
 	MayViewEvidence bool
+}
+
+// MarkEmailVerified records that the person behind this user typed a code
+// sent to their address: the one proof of mailbox ownership this platform
+// can give (migration 0059). Idempotent; the first time stands.
+func (db *DB) MarkEmailVerified(ctx context.Context, tenantID, userID uuid.UUID, now time.Time) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update users set email_verified_at = coalesce(email_verified_at, $2)
+			where id = $1 and not is_service_account`, userID, now)
+		return err
+	})
+}
+
+// EmailVerified reports whether this user's address has been verified here.
+// It is the gate on resolving a person's other workspaces by email: a row
+// an administrator or a tenant's own identity provider created does not
+// prove the person can read the mailbox it names.
+func (db *DB) EmailVerified(ctx context.Context, tenantID, userID uuid.UUID) (bool, error) {
+	var verified bool
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select email_verified_at is not null from users
+			where id = $1 and not is_service_account`, userID).Scan(&verified)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return verified, err
 }
 
 // ListMemberships returns every tenant in which an enabled, human user with
