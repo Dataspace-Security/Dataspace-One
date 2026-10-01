@@ -21,7 +21,8 @@ import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
  *
  * Left column: scoped API keys and the request limit they run under. The
  * right column is the webhooks half of the board, built separately as
- * `Webhooks.tsx` and mounted into the slot below by the integrator.
+ * `Webhooks.tsx` and mounted here for owners and admins; other roles see
+ * why not rather than an empty column.
  *
  * No "API reference" button: the board links one, and the server has no
  * /docs route to point it at yet. A dead link is worse than no button.
@@ -36,6 +37,9 @@ export function Developers({
   const [msg, setMsg] = useState<
     { tone: "success" | "warning" | "error"; text: string } | undefined
   >();
+  // Webhook endpoints receive every event the workspace emits, so the
+  // column is an owner-or-admin control, as the server's routes are.
+  const isAdmin = session.role === "owner" || session.role === "admin";
 
   return (
     <>
@@ -56,7 +60,13 @@ export function Developers({
           <LimitsCard onUnauthenticated={onUnauthenticated} />
         </div>
         <div className="dev-column">
-          <WebhooksSection onUnauthenticated={onUnauthenticated} />
+          {isAdmin ? (
+            <WebhooksSection onUnauthenticated={onUnauthenticated} />
+          ) : (
+            <p className="tile-note attention">
+              Webhook endpoints are managed by owners and admins.
+            </p>
+          )}
         </div>
       </div>
     </>

@@ -73,18 +73,16 @@ export function Dashboard({
     onUnauthenticated,
   });
 
-  // When the numbers on screen were last fetched, and a once-a-second clock
-  // so the stamp counts up between polls. The stamp is the only thing that
-  // re-renders on the tick; the data does not move until the next poll.
+  // When the numbers on screen were last fetched. The stamp that counts up
+  // from it owns its own clock (UpdatedStamp), so the tick re-renders one
+  // span and not the page; the data does not move until the next poll.
   const [updatedAt, setUpdatedAt] = useState<number | undefined>();
-  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (summary.data) setUpdatedAt(Date.now());
   }, [summary.data]);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  // "Now" for the overdue and trend arithmetic: once per render is enough,
+  // and a render happens on every poll.
+  const now = Date.now();
 
   const refresh = () => {
     summary.reload();
@@ -128,9 +126,7 @@ export function Dashboard({
               onChange={setRange}
               options={RANGES}
             />
-            <span className="page-stamp" aria-live="off">
-              {updatedLabel(updatedAt, now, POLL_MS)}
-            </span>
+            <UpdatedStamp updatedAt={updatedAt} pollMs={POLL_MS} />
             <button
               type="button"
               className="button button-small"
@@ -311,6 +307,29 @@ export function Dashboard({
         ) : null}
       </div>
     </>
+  );
+}
+
+/**
+ * "Updated 12 s ago · polls every 30 s": counts up between polls on a clock
+ * of its own, so the tick re-renders this span and nothing else.
+ */
+function UpdatedStamp({
+  updatedAt,
+  pollMs,
+}: {
+  updatedAt: number | undefined;
+  pollMs: number;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span className="page-stamp" aria-live="off">
+      {updatedLabel(updatedAt, now, pollMs)}
+    </span>
   );
 }
 

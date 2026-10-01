@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { OnboardingState, OnboardingStep } from "./api";
 import {
+  POLL_FAST_MS,
+  POLL_SLOW_MS,
   STARTER_POLICIES,
   STEPS,
   doneCount,
   isLocked,
   modeNote,
   nextStep,
+  pollIntervalMs,
   progressPercent,
   shouldOfferWelcome,
   startersToCreate,
@@ -111,6 +114,36 @@ describe("isLocked", () => {
 
   it("never locks a step that is already done", () => {
     expect(isLocked(state({ invite_team: true }), "invite_team")).toBe(false);
+  });
+});
+
+describe("pollIntervalMs", () => {
+  it("waits fast for the first heartbeat only once a token was minted", () => {
+    expect(pollIntervalMs(state({}), "install_agent", false)).toBe(
+      POLL_SLOW_MS,
+    );
+    expect(pollIntervalMs(state({}), "install_agent", true)).toBe(POLL_FAST_MS);
+  });
+
+  it("waits fast for the first event once the bundle is out", () => {
+    const s = state({ install_agent: true, publish_bundle: true });
+    expect(pollIntervalMs(s, "first_event", false)).toBe(POLL_FAST_MS);
+  });
+
+  it("slows down on a done step, on a click-driven step, and when complete", () => {
+    const s = state({ install_agent: true });
+    expect(pollIntervalMs(s, "install_agent", true)).toBe(POLL_SLOW_MS);
+    expect(pollIntervalMs(s, "publish_bundle", true)).toBe(POLL_SLOW_MS);
+    expect(pollIntervalMs(s, "invite_team", true)).toBe(POLL_SLOW_MS);
+    const all = state({
+      install_agent: true,
+      publish_bundle: true,
+      first_event: true,
+      invite_team: true,
+    });
+    expect(all.complete).toBe(true);
+    expect(pollIntervalMs(all, "first_event", true)).toBe(POLL_SLOW_MS);
+    expect(pollIntervalMs(undefined, "first_event", true)).toBe(POLL_SLOW_MS);
   });
 });
 

@@ -140,11 +140,15 @@ transaction over the tables that already hold the fact; there is no progress tab
 timestamp on a repeat, and writes `onboarding.dismiss` to the audit log.
 
 The console's `/welcome` page shows the four non-optional steps as a stepper and polls
-every five seconds; `App.tsx` sends an owner or admin from `/` to it once per browser
-session (a `sessionStorage` flag) when the server says the tenant is neither complete nor
-dismissed by that person. The rules — step order, next-step selection, locking, the
-redirect — are plain functions in `lib/onboarding.ts` with vitest coverage, as are the
-three starter policies the page creates through the ordinary policies API.
+every five seconds while the step in view is waiting on the fleet (the first heartbeat
+after a token was minted there, the first event once the bundle is out) and every thirty
+otherwise; `App.tsx` sends an owner or admin from `/` to it once per browser session (a
+`sessionStorage` flag) when the server says the tenant is neither complete nor dismissed
+by that person, and the same one `GET /api/v1/onboarding` answer tells the sidebar whether
+to list "Get started" at all (`lib/nav.ts`'s `showsItem`: gone once complete or dismissed).
+The rules — step order, next-step selection, locking, the poll interval, the redirect — are
+plain functions in `lib/onboarding.ts` with vitest coverage, as are the three starter
+policies the page creates through the ordinary policies API.
 
 ## Not started
 

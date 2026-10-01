@@ -7,12 +7,14 @@ import {
 } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { Activity, ChevronDown, Menu, ShieldCheck, X } from "lucide-react";
-import { api, type SessionInfo } from "../lib/api";
+import { api, type OnboardingState, type SessionInfo } from "../lib/api";
 import {
   PINNED,
   groupsFor,
   isGroupOpen,
   matches,
+  visibleItems,
+  type NavContext,
   type NavGroup,
   type NavItem,
 } from "../lib/nav";
@@ -46,16 +48,26 @@ import { Avatar } from "./ui";
 export function Sidebar({
   session,
   tenantName,
+  onboarding,
   onSignOut,
 }: {
   session: SessionInfo;
   tenantName?: string;
+  /** The first-run checklist, from the Shell's one call; decides whether
+   *  "Get started" is listed (lib/nav.ts's showsItem). */
+  onboarding?: OnboardingState;
   /** Sign out lives in the phone's More sheet; the top bar has it elsewhere. */
   onSignOut: () => void;
 }) {
   const location = useLocation();
   const layout = useLayout();
-  const groups = groupsFor(session.role);
+  const ctx: NavContext = { onboarding };
+  // Filtered once here, so the three layouts below never disagree about
+  // which pages exist.
+  const groups = groupsFor(session.role).map((g) => ({
+    ...g,
+    items: visibleItems(g, ctx),
+  }));
 
   if (layout === "phone") {
     return (
@@ -63,6 +75,7 @@ export function Sidebar({
         session={session}
         tenantName={tenantName}
         currentPath={location.pathname}
+        nav={ctx}
         onSignOut={onSignOut}
       />
     );
@@ -341,11 +354,13 @@ function PhoneTabs({
   session,
   tenantName,
   currentPath,
+  nav,
   onSignOut,
 }: {
   session: SessionInfo;
   tenantName?: string;
   currentPath: string;
+  nav: NavContext;
   onSignOut: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -394,7 +409,7 @@ function PhoneTabs({
             {moreSheetGroups(session.role).map((group) => (
               <section key={group.id} className="sheet-group">
                 <h2 className="eyebrow">{group.label}</h2>
-                {group.items.map((item) => (
+                {visibleItems(group, nav).map((item) => (
                   <NavLink
                     key={item.to}
                     className="sheet-link"

@@ -158,6 +158,18 @@ export const ROUTE_ICONS: Record<NotificationRouteKind, string> = {
   pagerduty: "!",
 };
 
+/** The feed's count, beside its title. */
+export function unreadLabel(unread: number): string {
+  if (unread <= 0) return "All read";
+  return `${unread} unread`;
+}
+
+/** What "Mark all read" reports back. */
+export function markedReadMessage(marked: number): string {
+  if (marked === 0) return "Nothing was unread.";
+  return `Marked ${marked} notification${marked === 1 ? "" : "s"} read.`;
+}
+
 /** The events a route listens for, as the catalogue labels them. */
 export function describeEvents(
   events: readonly string[],

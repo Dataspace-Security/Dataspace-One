@@ -5,7 +5,7 @@ import {
   ApiError,
   api,
   type AccountState,
-  type RegionStatus,
+  type PlatformStatus,
 } from "../lib/api";
 import {
   accountBanner,
@@ -20,10 +20,11 @@ import {
 /**
  * Account states: when the account, not the fleet, is the problem.
  *
- * Three pieces, all fed by GET /api/v1/account. `useAccountState` loads it
- * and keeps it fresh while the tab is visible. `AccountBanner` is the strip
- * on every page -- a trial countdown, a dunning step, a degraded region --
- * dismissable per day, never per trial. `AccountGate` replaces the page
+ * Three pieces, fed by GET /api/v1/account and, for the platform strip,
+ * GET /api/v1/status. `useAccountState` loads both and keeps them fresh
+ * while the tab is visible: the account every minute, the platform every
+ * five. `AccountBanner` is the strip on every page -- a trial countdown, a
+ * dunning step, a degraded platform -- dismissable per day, never per trial. `AccountGate` replaces the page
  * when the console has gone read-only or the workspace is suspended, and
  * says what still works, what stopped, and the one action that fixes it.
  *
@@ -35,7 +36,8 @@ import {
 
 export interface AccountView {
   state: AccountState | undefined;
-  region: RegionStatus | undefined;
+  /** The platform's own health, as the public status page reports it. */
+  region: PlatformStatus | undefined;
   reload: () => void;
   /** "Continue read-only": the gate stood aside for this page load. */
   browsing: boolean;
@@ -43,10 +45,14 @@ export interface AccountView {
 }
 
 const POLL_MS = 60_000;
+// Platform health moves on the status page's own cadence and the answer is
+// the same for every tenant; once every five minutes is plenty for a strip
+// that only ever says "slow today".
+const STATUS_POLL_MS = 5 * 60_000;
 
 export function useAccountState(onUnauthenticated: () => void): AccountView {
   const [state, setState] = useState<AccountState | undefined>();
-  const [region, setRegion] = useState<RegionStatus | undefined>();
+  const [region, setRegion] = useState<PlatformStatus | undefined>();
   const [nonce, setNonce] = useState(0);
   const [browsing, setBrowsing] = useState(false);
 
@@ -68,14 +74,6 @@ export function useAccountState(onUnauthenticated: () => void): AccountView {
           onUnauthenticated();
         }
       }
-      // Optional: a deployment without a status endpoint simply has no
-      // region strip. Never an error anyone sees.
-      try {
-        const r = await api.regionStatus();
-        if (!cancelled) setRegion(r);
-      } catch {
-        if (!cancelled) setRegion(undefined);
-      }
     };
     void run();
     const timer = setInterval(() => {
@@ -86,6 +84,28 @@ export function useAccountState(onUnauthenticated: () => void): AccountView {
       clearInterval(timer);
     };
   }, [nonce, onUnauthenticated]);
+
+  // Public and unauthenticated, so a failure here says nothing about the
+  // session: the strip simply stays away. Never an error anyone sees.
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const r = await api.status();
+        if (!cancelled) setRegion(r);
+      } catch {
+        if (!cancelled) setRegion(undefined);
+      }
+    };
+    void run();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void run();
+    }, STATUS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   return {
     state,

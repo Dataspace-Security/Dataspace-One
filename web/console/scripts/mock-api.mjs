@@ -73,6 +73,12 @@ const summary = {
   events_block_day: 47,
   policies_enabled: 6,
   bundle_version: 41,
+  // The trend behind the Overview's events card: one count per hour.
+  range: "24h",
+  events_series: [
+    12, 8, 5, 4, 3, 6, 14, 41, 88, 112, 97, 84, 76, 91, 103, 95, 80, 62, 44, 29,
+    18, 11, 7, 4,
+  ],
 };
 
 const capability = { in_enforce: 0, blocking: 0, silent: 0, monitoring: 142 };
@@ -793,6 +799,169 @@ const rollout = {
   enforcement: { disabled: false },
 };
 
+// What the shell itself reads on every page (the workspace switcher, the
+// bell, the account and platform strips, the sidebar's checklist), and the
+// Members page: enough rows to see every state the row menu offers.
+const workspaces = [
+  {
+    id: "t-acme",
+    slug: "acme-india",
+    name: "Acme India",
+    region: "ap-south-1",
+    plan: "team",
+    role: ROLE,
+    seats: { used: 142, max: 200 },
+    reporting: 131,
+    open_incidents: 12,
+    overdue_incidents: 2,
+    enforcement: "monitor",
+    current: true,
+  },
+  {
+    id: "t-acme-eu",
+    slug: "acme-europe",
+    name: "Acme Europe",
+    region: "eu-central-1",
+    plan: "team",
+    role: "admin",
+    seats: { used: 38, max: 50 },
+    reporting: 36,
+    open_incidents: 1,
+    overdue_incidents: 0,
+    enforcement: "enforce",
+    current: false,
+  },
+];
+
+const notifications = [
+  {
+    id: "n-1",
+    kind: "incident.critical",
+    title: "Critical incident opened",
+    body: "priya.n on the usb channel, Aadhaar ×5 in a spreadsheet.",
+    link: "/incidents",
+    created_at: ago(0.4),
+  },
+  {
+    id: "n-2",
+    kind: "approval.requested",
+    title: "Approval requested",
+    body: "arjun.m wants to upload onboarding_batch_12.xlsx to a partner site.",
+    link: "/approvals",
+    created_at: ago(3),
+  },
+  {
+    id: "n-3",
+    kind: "rollout.halted",
+    title: "Rollout of v41 halted",
+    body: "Ring 2 health check: 3 of 40 devices failed to apply the bundle.",
+    link: "/rollout",
+    created_at: ago(27),
+    read_at: ago(20),
+  },
+];
+
+const users = [
+  {
+    id: "u-samiran",
+    email: "samiran@acme.in",
+    display_name: "Samiran Dutta",
+    role: "owner",
+    may_view_evidence: true,
+    disabled: false,
+    auth: "sso",
+    last_seen_at: ago(0.1),
+  },
+  {
+    id: "u-priya",
+    email: "priya.n@acme.in",
+    display_name: "Priya Natarajan",
+    role: "admin",
+    may_view_evidence: true,
+    disabled: false,
+    auth: "sso",
+    last_seen_at: ago(5),
+  },
+  {
+    id: "u-arjun",
+    email: "arjun.m@acme.in",
+    role: "analyst",
+    may_view_evidence: false,
+    disabled: false,
+    auth: "email_code",
+    last_seen_at: ago(50),
+  },
+  {
+    id: "u-neha",
+    email: "neha.s@acme.in",
+    display_name: "Neha Sharma",
+    role: "admin",
+    may_view_evidence: true,
+    disabled: true,
+    auth: "sso",
+    last_seen_at: ago(400),
+  },
+];
+
+const invitations = [
+  {
+    id: "i-rahul",
+    email: "rahul.k@acme.in",
+    role: "analyst",
+    invited_by: "u-samiran",
+    invited_by_email: "samiran@acme.in",
+    created_at: ago(30),
+    expires_at: ahead(138),
+    expired: false,
+  },
+  {
+    id: "i-ey",
+    email: "dlp-audit@ey.example",
+    role: "auditor",
+    invited_by: "u-priya",
+    invited_by_email: "priya.n@acme.in",
+    created_at: ago(300),
+    expires_at: ago(132),
+    expired: true,
+  },
+];
+
+const oidcConfig = {
+  issuer: "https://login.microsoftonline.com/acme/v2.0",
+  provider: "microsoft",
+  client_id: "acme-dlp",
+  allowed_domains: ["acme.in"],
+  provision_users: true,
+  default_role: "analyst",
+  secret_set: true,
+};
+
+const account = {
+  mode: "active",
+  banner: null,
+  write_allowed: true,
+  enroll_allowed: true,
+  plan: "team",
+  dunning_step: 0,
+  tenant: "Acme India",
+  slug: "acme-india",
+};
+
+const platformStatus = {
+  overall: "ok",
+  updated_at: ago(0),
+  region: "India · ap-south-1",
+  components: [],
+  incidents: [],
+};
+
+const onboarding = {
+  complete: true,
+  dismissed: false,
+  mode: "monitor",
+  steps: [],
+};
+
 /* --- Routing ------------------------------------------------------------- */
 
 function api(method, url) {
@@ -853,6 +1022,26 @@ function api(method, url) {
     return [200, { events: page, next_before: next }];
   }
   if (p === "/api/v1/rollouts") return [200, rollout];
+  if (p === "/api/v1/workspaces") return [200, { workspaces }];
+  if (p === "/api/v1/me/notifications") {
+    const rows = q.get("unread")
+      ? notifications.filter((n) => !n.read_at)
+      : notifications;
+    const limit = Number(q.get("limit") ?? 50);
+    return [
+      200,
+      {
+        notifications: rows.slice(0, limit),
+        unread: notifications.filter((n) => !n.read_at).length,
+      },
+    ];
+  }
+  if (p === "/api/v1/users") return [200, { users }];
+  if (p === "/api/v1/invitations") return [200, { invitations }];
+  if (p === "/api/v1/auth/oidc/config") return [200, oidcConfig];
+  if (p === "/api/v1/account") return [200, account];
+  if (p === "/api/v1/status") return [200, platformStatus];
+  if (p === "/api/v1/onboarding") return [200, onboarding];
   return [404, { error: `mock: no fixture for ${method} ${p}` }];
 }
 

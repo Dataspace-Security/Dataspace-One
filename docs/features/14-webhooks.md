@@ -20,7 +20,8 @@ collector every event".
 `internal/server/webhooks` (delivery), `internal/server/store/webhooks.go` (two tables,
 migration `0049_webhooks.sql`), `internal/server/api/webhooks.go` (console API), the
 console's `WebhooksSection` (`web/console/src/pages/Webhooks.tsx`, mounted in the
-Developers page and reachable on its own at `/developers/webhooks`).
+Developers page's right column for owners and admins; other roles see a one-line
+refusal there instead).
 
 **Events.** A closed vocabulary, enforced in code: `incident.created` (also fired when a
 resolved incident reopens), `incident.resolved`, `approval.requested`, `approval.decided`,

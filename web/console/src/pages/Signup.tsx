@@ -62,8 +62,18 @@ const PHASE_STEP: Record<Phase, Step> = {
 
 export function Signup({
   onSignedIn,
+  embedded = false,
 }: {
   onSignedIn: (info: SessionInfo) => void;
+  /**
+   * Rendered inside the console by someone who already has a workspace and
+   * is making another. The page is the same; only the chrome that assumes a
+   * signed-out visitor goes -- the theme toggle the top bar already has, the
+   * "sign in" footnote -- and finishing is left to `onSignedIn`, because the
+   * session cookie now names the new tenant and every page must reload
+   * under it.
+   */
+  embedded?: boolean;
 }) {
   const navigate = useNavigate();
   const [offered, setOffered] = useState<boolean | undefined>();
@@ -208,7 +218,7 @@ export function Signup({
       setBusy(false);
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
-    navigate("/", { replace: true });
+    if (!embedded) navigate("/", { replace: true });
     onSignedIn(session);
   };
 
@@ -217,8 +227,8 @@ export function Signup({
   const inviteCount = validInvites(invites).length;
 
   return (
-    <div className="signup">
-      <SignupHero step={step} />
+    <div className="signup" data-embedded={embedded || undefined}>
+      <SignupHero step={step} embedded={embedded} />
       <section className="signup-form-wrap">
         <div className="signup-form">
           {offered === false ? (
@@ -283,7 +293,13 @@ export function Signup({
                 Continue
               </button>
               <p className="signup-foot">
-                Already have a workspace? <Link to="/">Sign in</Link>
+                {embedded ? (
+                  <Link to="/workspaces">Back to your workspaces</Link>
+                ) : (
+                  <>
+                    Already have a workspace? <Link to="/">Sign in</Link>
+                  </>
+                )}
               </p>
             </form>
           ) : null}
@@ -660,7 +676,7 @@ function StepHead({ n, title, sub }: { n: Step; title: string; sub: string }) {
  * the finished ones ticked, and the residency card -- the one fact a buyer
  * choosing a region in step 2 most wants stated plainly.
  */
-function SignupHero({ step }: { step: Step }) {
+function SignupHero({ step, embedded }: { step: Step; embedded: boolean }) {
   return (
     <section className="signup-hero" aria-label="About creating a workspace">
       <div className="signup-hero-brand">
@@ -668,9 +684,11 @@ function SignupHero({ step }: { step: Step }) {
           <ShieldCheck size={20} strokeWidth={2.25} />
         </span>
         Dataspace DLP
-        <span className="signup-hero-theme">
-          <ThemeToggle />
-        </span>
+        {embedded ? null : (
+          <span className="signup-hero-theme">
+            <ThemeToggle />
+          </span>
+        )}
       </div>
       <div className="signup-hero-body">
         <h1>

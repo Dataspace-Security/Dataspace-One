@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AccountState } from "./api";
+import type { AccountState, PlatformStatus, StatusComponent } from "./api";
 import {
   accountBanner,
   accountGate,
@@ -199,40 +199,58 @@ describe("gate", () => {
 });
 
 describe("degradedNotice", () => {
+  const component = (
+    name: string,
+    status: StatusComponent["status"],
+  ): StatusComponent => ({
+    name,
+    note: "",
+    status,
+    uptime_90d: null,
+    history: [],
+  });
+  const platform = (over: Partial<PlatformStatus> = {}): PlatformStatus => ({
+    overall: "ok",
+    updated_at: "2026-09-30T10:00:00Z",
+    region: "India · ap-south-1",
+    components: [component("Console", "ok"), component("Agent API", "ok")],
+    incidents: [],
+    ...over,
+  });
+
   it("is silent without a status, or with a healthy one", () => {
     expect(degradedNotice(undefined)).toBeNull();
-    expect(degradedNotice({})).toBeNull();
-    expect(
-      degradedNotice({ region: "ap-south-1", degraded: false }),
-    ).toBeNull();
-    expect(degradedNotice({ state: "ok" })).toBeNull();
+    expect(degradedNotice(platform())).toBeNull();
   });
 
-  it("describes a degraded region without claiming a failover", () => {
-    const n = degradedNotice({
-      region: "ap-south-1",
-      degraded: true,
-      replica_lag_seconds: 240,
-      writes_queued: 2140,
-      status_url: "https://status.dataspace.app",
-    });
-    expect(n?.tone).toBe("warning");
-    expect(n?.text).toContain("ap-south-1 is degraded.");
-    expect(n?.text).toContain("read replica");
-    expect(n?.text).toContain("up to 4 min stale");
-    expect(n?.text).toContain("2,140 writes are queued");
-    expect(n?.text).toContain("Agents keep enforcing from their cached bundle");
-    expect(n?.text).not.toMatch(/fail(ed)? over/);
-    expect(n?.action).toEqual({
-      label: "Status page",
-      to: "https://status.dataspace.app",
-    });
-  });
-
-  it("accepts the other spellings of degraded", () => {
-    expect(degradedNotice({ state: "degraded" })).not.toBeNull();
-    expect(degradedNotice({ region_state: "degraded" })?.text).toContain(
-      "This region is degraded.",
+  it("names what is degraded, in the status page's words", () => {
+    const n = degradedNotice(
+      platform({
+        overall: "degraded",
+        components: [
+          component("Console", "ok"),
+          component("Agent API", "degraded"),
+          component("Sign-in", "degraded"),
+        ],
+      }),
     );
+    expect(n?.tone).toBe("warning");
+    expect(n?.text).toContain("Degraded performance in India · ap-south-1.");
+    expect(n?.text).toContain("Affected: Agent API, Sign-in.");
+    expect(n?.text).toContain("agents keep enforcing from their cached bundle");
+    expect(n?.text).not.toMatch(/replica|fail(ed)? over/);
+    expect(n?.action).toEqual({ label: "Status page", to: "/status" });
+  });
+
+  it("escalates the tone for an outage and copes without a region", () => {
+    const n = degradedNotice(
+      platform({
+        overall: "outage",
+        region: "",
+        components: [component("Console", "outage")],
+      }),
+    );
+    expect(n?.tone).toBe("error");
+    expect(n?.text).toContain("Partial outage. Affected: Console.");
   });
 });

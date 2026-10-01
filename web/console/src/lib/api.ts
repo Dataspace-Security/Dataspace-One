@@ -946,21 +946,6 @@ export interface AccountState {
   slug?: string;
 }
 
-/**
- * GET /api/v1/status, which this console only reads if the deployment has
- * it. Every field is optional because the shape is another feature's to
- * define; lib/accountState.ts's degradedNotice reads what it recognises.
- */
-export interface RegionStatus {
-  region?: string;
-  degraded?: boolean;
-  state?: string;
-  region_state?: string;
-  replica_lag_seconds?: number;
-  writes_queued?: number;
-  status_url?: string;
-}
-
 // Declaration merging: the fields the account-lifecycle work adds to two
 // existing responses, without editing their declarations above.
 export interface SessionInfo {
@@ -2112,9 +2097,6 @@ export const api = {
     request<{ otp_fallback_until: string }>("/api/v1/auth/oidc/fallback", {
       method: "POST",
     }),
-
-  // GET /api/v1/status -- optional; callers must tolerate a 404
-  regionStatus: () => request<RegionStatus>("/api/v1/status"),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */

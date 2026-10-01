@@ -119,6 +119,31 @@ export function isLocked(
   return !stepDone(state, STEPS[index - 1]!.id);
 }
 
+export const POLL_FAST_MS = 5_000;
+export const POLL_SLOW_MS = 30_000;
+
+/**
+ * How often the welcome page re-asks the server. Fast only while the step
+ * in view is waiting on something outside the console -- the first
+ * heartbeat after a token was minted here, the first event once the bundle
+ * is out -- and slow otherwise: a finished checklist, a done step, or a
+ * step whose next move is the person's own click has nothing to notice
+ * every five seconds.
+ */
+export function pollIntervalMs(
+  state: OnboardingState | undefined,
+  current: StepID,
+  tokenMinted: boolean,
+): number {
+  if (!state || state.complete) return POLL_SLOW_MS;
+  if (stepDone(state, current)) return POLL_SLOW_MS;
+  if (current === "install_agent") {
+    return tokenMinted ? POLL_FAST_MS : POLL_SLOW_MS;
+  }
+  if (current === "first_event") return POLL_FAST_MS;
+  return POLL_SLOW_MS;
+}
+
 /**
  * The redirect rule: after sign-in, "/" goes to "/welcome" for an owner or
  * admin whose tenant has not finished the checklist and who has not

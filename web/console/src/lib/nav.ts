@@ -27,6 +27,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import type { OnboardingState } from "./api";
 
 /**
  * The navigation model, as data.
@@ -137,6 +138,33 @@ export const GROUPS: readonly NavGroup[] = [
 /** The groups a role may see, in sidebar order. */
 export function groupsFor(role: string): NavGroup[] {
   return GROUPS.filter((g) => !g.roles || g.roles.includes(role));
+}
+
+/** What the sidebar knows beyond the role, for items that come and go. */
+export interface NavContext {
+  /** The first-run checklist, once the Shell has asked for it. */
+  onboarding?: Pick<OnboardingState, "complete" | "dismissed">;
+}
+
+/**
+ * Whether `item` belongs in the navigation right now. Every page is
+ * permanent except "Get started", which is a first-run aid: it leaves once
+ * the tenant is set up or this person said "not now", and it is absent
+ * until the server has said which -- a settled workspace never sees it
+ * appear and vanish on every load. The page stays reachable by its path.
+ */
+export function showsItem(item: NavItem, ctx: NavContext): boolean {
+  if (item.to !== "/welcome") return true;
+  const o = ctx.onboarding;
+  return !!o && !o.complete && !o.dismissed;
+}
+
+/** `group`'s items that `showsItem` keeps, in order. */
+export function visibleItems(
+  group: Pick<NavGroup, "items">,
+  ctx: NavContext,
+): NavItem[] {
+  return group.items.filter((it) => showsItem(it, ctx));
 }
 
 /** Whether `path` is the page `item` links to. Prefix match, so a detail

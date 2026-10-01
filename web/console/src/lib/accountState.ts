@@ -1,4 +1,5 @@
-import type { AccountState, RegionStatus } from "./api";
+import type { AccountState, PlatformStatus } from "./api";
+import { overallLabel } from "./status";
 
 /**
  * Account-state copy, as pure functions of what GET /api/v1/account says.
@@ -226,38 +227,29 @@ function suspendNote(reason: string): string {
 }
 
 /**
- * The degraded-region strip, from GET /api/v1/status when a deployment has
- * one. Null when the region is healthy, or when the status shape is not one
- * this console recognises -- the endpoint is optional and this must never
- * throw because of it.
+ * The degraded-platform strip, from GET /api/v1/status -- the same answer
+ * the public status page draws. Null when everything is ok. It names the
+ * components that are not, in the status page's words, and never claims
+ * more than the server measured: a degraded component is slow or partly
+ * failing, an outage one is down, and agents enforce from their cached
+ * bundle either way.
  */
 export function degradedNotice(
-  status: RegionStatus | undefined,
+  status: PlatformStatus | undefined,
 ): BannerCopy | null {
   if (!status || typeof status !== "object") return null;
-  const degraded =
-    status.degraded === true ||
-    status.state === "degraded" ||
-    status.region_state === "degraded";
-  if (!degraded) return null;
-  const region = status.region
-    ? `${status.region} is degraded.`
-    : "This region is degraded.";
-  const stale =
-    typeof status.replica_lag_seconds === "number" &&
-    status.replica_lag_seconds > 0
-      ? ` Reads are up to ${Math.ceil(status.replica_lag_seconds / 60)} min stale.`
-      : "";
-  const queued =
-    typeof status.writes_queued === "number" && status.writes_queued > 0
-      ? ` ${status.writes_queued.toLocaleString()} writes are queued at the edge and will post in order when writes recover.`
-      : " Writes are queued at the edge and will post in order when writes recover.";
+  if (status.overall !== "degraded" && status.overall !== "outage") {
+    return null;
+  }
+  const affected = (status.components ?? [])
+    .filter((c) => c.status !== "ok")
+    .map((c) => c.name);
+  const which =
+    affected.length === 0 ? "" : ` Affected: ${affected.join(", ")}.`;
   return {
-    tone: "warning",
-    text: `${region} The console is serving from a read replica.${stale}${queued} Agents keep enforcing from their cached bundle.`,
-    action: status.status_url
-      ? { label: "Status page", to: status.status_url }
-      : undefined,
+    tone: status.overall === "outage" ? "error" : "warning",
+    text: `${overallLabel(status.overall, status.region ?? "")}.${which} Some console requests may be slow or fail; agents keep enforcing from their cached bundle.`,
+    action: { label: "Status page", to: "/status" },
   };
 }
 

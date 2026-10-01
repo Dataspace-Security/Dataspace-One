@@ -43,7 +43,9 @@ and none of the call sites read `object_path`, `matches` or `evidence`.
 `Emit` writes one `notifications` row per recipient. The bell in the console's
 Topbar polls `GET /api/v1/me/notifications?unread=1&limit=1` every 60 seconds
 while the tab is visible and shows the unread count; clicking it opens
-`/notifications`. A person who saved a preference as *off* for a kind gets no
+`/notifications`, whose "Recent" card lists the newest thirty rows (`?limit=30`:
+title, body, link, time, an unread dot) with a "Mark all read" button that calls
+`POST /api/v1/me/notifications/read` with `"all"`. A person who saved a preference as *off* for a kind gets no
 row for it; a kind that is merely off by default (high incidents) still
 reaches the feed, just not email.
 

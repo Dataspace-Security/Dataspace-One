@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Navigate,
   Route,
@@ -6,7 +6,12 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { ApiError, api, type SessionInfo } from "./lib/api";
+import {
+  ApiError,
+  api,
+  type OnboardingState,
+  type SessionInfo,
+} from "./lib/api";
 import { WELCOME_OFFERED_KEY, shouldOfferWelcome } from "./lib/onboarding";
 import { LicenseBanner } from "./components/LicenseBanner";
 import {
@@ -30,7 +35,6 @@ import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
 import { Inventory } from "./pages/Inventory";
 import { Notifications } from "./pages/Notifications";
-import { WebhooksPage } from "./pages/WebhooksPage";
 import { Status } from "./pages/Status";
 import { Billing } from "./pages/Billing";
 import { Members } from "./pages/Members";
@@ -116,27 +120,41 @@ function Shell({
   const location = useLocation();
   const navigate = useNavigate();
 
-  // First run: an owner or admin landing on "/" whose tenant has not finished
-  // the welcome checklist, and who has not dismissed it, is sent to /welcome
-  // -- once per browser session, so a reload never bounces them back, and
-  // never from any other page. The rule itself is lib/onboarding.ts's
-  // shouldOfferWelcome; this only asks the server and remembers the offer.
+  // The first-run checklist's standing, asked once for the roles that can
+  // act on it and kept for two readers. The sidebar drops "Get started" when
+  // the tenant is set up or this person said "not now" (lib/nav.ts's
+  // showsItem). And on arrival: an owner or admin landing on "/" whose
+  // tenant has not finished the checklist, and who has not dismissed it, is
+  // sent to /welcome -- once per browser session, so a reload never bounces
+  // them back, and never from any other page (lib/onboarding.ts's
+  // shouldOfferWelcome). The welcome page polls on its own, so this never
+  // asks while it is open, and asks again when the person leaves it: that
+  // is the one place the answer changes.
+  const [onboarding, setOnboarding] = useState<OnboardingState | undefined>();
+  const onWelcome = location.pathname === "/welcome";
+  const welcomeConsidered = useRef(false);
   useEffect(() => {
-    if (location.pathname !== "/") return;
-    let offered = false;
-    try {
-      offered = sessionStorage.getItem(WELCOME_OFFERED_KEY) === "1";
-    } catch {
-      // Storage unavailable: offer at most once per mount instead.
-    }
-    // Cheap checks first, so analysts and repeat visits never make the call.
-    if (offered) return;
     if (session.role !== "owner" && session.role !== "admin") return;
+    if (onWelcome) {
+      // Being there is as good as having been offered it.
+      welcomeConsidered.current = true;
+      return;
+    }
     let cancelled = false;
     api
       .onboarding()
       .then((state) => {
         if (cancelled) return;
+        setOnboarding(state);
+        if (welcomeConsidered.current) return;
+        welcomeConsidered.current = true;
+        if (location.pathname !== "/") return;
+        let offered = false;
+        try {
+          offered = sessionStorage.getItem(WELCOME_OFFERED_KEY) === "1";
+        } catch {
+          // Storage unavailable: offer at most once per mount instead.
+        }
         if (!shouldOfferWelcome(session, state, offered)) return;
         try {
           sessionStorage.setItem(WELCOME_OFFERED_KEY, "1");
@@ -149,9 +167,9 @@ function Shell({
     return () => {
       cancelled = true;
     };
-    // Once, on arrival. The path check above keeps this to the dashboard.
+    // On arrival and on leaving the welcome page; the path is read inside.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [onWelcome, session.role]);
 
   // The account's standing (trial, dunning, suspension), polled while the
   // tab is visible; the banner and the gate below both read it.
@@ -216,7 +234,12 @@ function Shell({
         Skip to content
       </a>
 
-      <Sidebar session={session} tenantName={tenantName} onSignOut={signOut} />
+      <Sidebar
+        session={session}
+        tenantName={tenantName}
+        onboarding={onboarding}
+        onSignOut={signOut}
+      />
 
       <div className="main-col">
         <Topbar
@@ -421,12 +444,16 @@ function Shell({
                   <Billing session={session} onUnauthenticated={onSignedOut} />
                 }
               />
+              {/* Another workspace, from inside this one. The sign-up flow
+                creates the tenant and signs this browser into it, so when it
+                finishes the cookie names the new tenant and the whole console
+                reloads under it, the same as a workspace switch. */}
               <Route
-                path="/developers/webhooks"
+                path="/signup"
                 element={
-                  <WebhooksPage
-                    session={session}
-                    onUnauthenticated={onSignedOut}
+                  <Signup
+                    embedded
+                    onSignedIn={() => window.location.assign("/")}
                   />
                 }
               />

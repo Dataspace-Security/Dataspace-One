@@ -70,7 +70,6 @@ export function Topbar({
     api
       .workspaces()
       .then((w) => {
-        <NotificationBell />;
         if (!cancelled) setWorkspaces(w.workspaces);
       })
       // Likewise: with no list the chip is a link, which is the right
@@ -131,6 +130,7 @@ export function Topbar({
           {shortcutHint(navigator.platform)}
         </kbd>
       </label>
+      <NotificationBell />
       <ThemeToggle />
       {layout !== "phone" ? (
         <button className="button button-small" onClick={onSignOut}>
@@ -209,7 +209,7 @@ function WorkspaceSwitcher({
         title={title}
         aria-label={`${title}. Switch workspace`}
         aria-expanded={open}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         onClick={() => setOpen((v) => !v)}
       >
         {current ? (
@@ -225,7 +225,10 @@ function WorkspaceSwitcher({
       </button>
 
       {open ? (
-        <div className="ws-menu" role="menu" aria-label="Workspaces">
+        // A dialog, not a menu: it holds a text field, and a menu's
+        // arrow-key contract would fight the caret in it. Rows are plain
+        // buttons and links, reached with Tab like any other.
+        <div className="ws-menu" role="dialog" aria-label="Workspaces">
           <label className="ws-menu-search">
             <Search size={14} strokeWidth={2} aria-hidden="true" />
             <input
@@ -245,7 +248,6 @@ function WorkspaceSwitcher({
               <button
                 key={w.id}
                 type="button"
-                role="menuitem"
                 className="ws-menu-row"
                 aria-current={w.current ? "true" : undefined}
                 disabled={switching !== null}
@@ -273,14 +275,17 @@ function WorkspaceSwitcher({
             ))
           )}
           <hr />
-          <Link className="ws-menu-link" to="/signup" role="menuitem">
+          <Link
+            className="ws-menu-link"
+            to="/signup"
+            onClick={() => setOpen(false)}
+          >
             <Plus size={14} strokeWidth={2.25} aria-hidden="true" /> Create a
             workspace
           </Link>
           <Link
             className="ws-menu-link"
             to="/workspaces"
-            role="menuitem"
             onClick={() => setOpen(false)}
           >
             Manage all workspaces
