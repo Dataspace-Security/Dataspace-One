@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
 )
 
 // A third way to sign in, alongside SSO and the development token: a code
 // emailed to an address that is already a user's, for a deployment that
-// wants a fallback when SSO is unavailable or not yet configured. It never
-// creates an account -- see sendOTPIfEligible.
+// wants a fallback when SSO is unavailable or not yet configured. The one
+// account it creates is an invited one -- see sendOTPIfEligible and
+// invitations.go.
 
 const (
 	otpRequestRateLimitWindow = 5 * time.Minute
@@ -77,12 +79,24 @@ func (s *Server) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // sendOTPIfEligible looks the address up and, only if it resolves to a real,
-// enabled user, issues and emails a code. Every failure here -- no such
-// user, mail could not be sent -- is swallowed rather than surfaced to the
-// caller, by design: see handleRequestOTP.
+// enabled user -- or to an open, unexpired invitation, the one case where
+// an address with no account may sign in -- issues and emails a code. Every
+// failure here -- no such user, mail could not be sent -- is swallowed
+// rather than surfaced to the caller, by design: see handleRequestOTP.
 func (s *Server) sendOTPIfEligible(ctx context.Context, slug, email string) {
-	user, err := s.db.FindUser(ctx, slug, email)
-	if err != nil {
+	now := time.Now()
+	var tenantID uuid.UUID
+	// issue stores the hash against whichever of the two the address
+	// resolved to; the rest of the path is the same for both.
+	var issue func(hash []byte) error
+
+	if user, err := s.db.FindUser(ctx, slug, email); err == nil {
+		tenantID = user.TenantID
+		issue = func(hash []byte) error { return s.db.CreateOTP(ctx, user.TenantID, user.ID, hash, now) }
+	} else if inv, err := s.db.FindOpenInvitation(ctx, slug, email, now); err == nil {
+		tenantID = inv.TenantID
+		issue = func(hash []byte) error { return s.db.CreateInvitationOTP(ctx, inv.TenantID, inv.ID, hash, now) }
+	} else {
 		return
 	}
 
@@ -91,8 +105,8 @@ func (s *Server) sendOTPIfEligible(ctx context.Context, slug, email string) {
 		s.log.Error("could not generate a one-time code", "err", err)
 		return
 	}
-	if err := s.db.CreateOTP(ctx, user.TenantID, user.ID, hashOTPCode(code), time.Now()); err != nil {
-		s.log.Error("could not store a one-time code", "err", err, "tenant", user.TenantID)
+	if err := issue(hashOTPCode(code)); err != nil {
+		s.log.Error("could not store a one-time code", "err", err, "tenant", tenantID)
 		return
 	}
 
@@ -101,7 +115,7 @@ func (s *Server) sendOTPIfEligible(ctx context.Context, slug, email string) {
 			"It expires in %d minutes. If you did not request this, you can ignore this email.",
 		code, int(store.OTPLifetime.Minutes()))
 	if err := s.mailer.Send(ctx, email, "Your Dataspace DLP sign-in code", body); err != nil {
-		s.log.Warn("could not send a one-time code", "err", err, "tenant", user.TenantID)
+		s.log.Warn("could not send a one-time code", "err", err, "tenant", tenantID)
 	}
 }
 
@@ -140,16 +154,37 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	now := time.Now()
 	user, err := s.db.FindUser(r.Context(), slug, email)
 	if err != nil {
-		// The same outcome a wrong code gets. An attacker probing emails
-		// against this endpoint must not be able to tell an unknown address
-		// from a known one with the wrong code typed in.
-		writeError(w, r, http.StatusUnauthorized, "invalid code")
-		return
-	}
-
-	if err := s.db.VerifyOTP(r.Context(), user.TenantID, user.ID, hashOTPCode(code), time.Now()); err != nil {
+		// No account: an open invitation is the one other thing a code can
+		// have been issued against. Verifying it creates the account.
+		inv, invErr := s.db.FindOpenInvitation(r.Context(), slug, email, now)
+		if invErr != nil {
+			// The same outcome a wrong code gets. An attacker probing emails
+			// against this endpoint must not be able to tell an unknown
+			// address from a known one with the wrong code typed in.
+			writeError(w, r, http.StatusUnauthorized, "invalid code")
+			return
+		}
+		if err := s.db.VerifyInvitationOTP(r.Context(), inv.TenantID, inv.ID, hashOTPCode(code), now); err != nil {
+			if !errors.Is(err, store.ErrOTPInvalid) {
+				s.fail(w, r, err)
+				return
+			}
+			writeError(w, r, http.StatusUnauthorized, "invalid code")
+			return
+		}
+		user, err = s.acceptInvitation(r, inv, now)
+		if err != nil {
+			if errors.Is(err, store.ErrInvitationNotOpen) {
+				writeError(w, r, http.StatusUnauthorized, "invalid code")
+				return
+			}
+			s.fail(w, r, err)
+			return
+		}
+	} else if err := s.db.VerifyOTP(r.Context(), user.TenantID, user.ID, hashOTPCode(code), now); err != nil {
 		if !errors.Is(err, store.ErrOTPInvalid) {
 			s.fail(w, r, err)
 			return
@@ -158,7 +193,6 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := time.Now()
 	session, token, err := s.db.CreateSession(r.Context(), user.TenantID, user.ID, r.UserAgent(), clientIP(r), now)
 	if err != nil {
 		s.fail(w, r, err)

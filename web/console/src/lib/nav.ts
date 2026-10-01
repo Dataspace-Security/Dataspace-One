@@ -19,6 +19,7 @@ import {
   Ticket,
   UserCircle,
   UserPlus,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -105,7 +106,10 @@ export const GROUPS: readonly NavGroup[] = [
     label: "Organization",
     defaultOpen: false,
     roles: ["owner", "admin"],
-    items: [{ to: "/settings", label: "Sign-in settings", icon: SettingsIcon }],
+    items: [
+      { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
+      { to: "/members", label: "Members", icon: Users },
+    ],
   },
   {
     id: "more",

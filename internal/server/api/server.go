@@ -386,6 +386,19 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/escalation-contacts", s.authenticated(s.handleGetEscalationContacts))
 	s.mux.Handle("PUT /api/v1/escalation-contacts", s.authenticated(s.handleSetEscalationContacts))
 
+	// Members and roles: the write side of GET /api/v1/users, and the
+	// invitations that bring a new member in through the email-code sign-in.
+	// See members.go for the four rules every one of these shares.
+	s.mux.Handle("PATCH /api/v1/users/{id}", s.authenticated(s.handleChangeRole))
+	s.mux.Handle("POST /api/v1/users/{id}/suspend", s.authenticated(s.handleSuspendUser))
+	s.mux.Handle("POST /api/v1/users/{id}/reinstate", s.authenticated(s.handleReinstateUser))
+	s.mux.Handle("DELETE /api/v1/users/{id}", s.authenticated(s.handleRemoveUser))
+	s.mux.Handle("POST /api/v1/users/{id}/sessions/revoke", s.authenticated(s.handleRevokeUserSessions))
+	s.mux.Handle("POST /api/v1/invitations", s.authenticated(s.handleCreateInvitations))
+	s.mux.Handle("GET /api/v1/invitations", s.authenticated(s.handleListInvitations))
+	s.mux.Handle("POST /api/v1/invitations/{id}/resend", s.authenticated(s.handleResendInvitation))
+	s.mux.Handle("DELETE /api/v1/invitations/{id}", s.authenticated(s.handleRevokeInvitation))
+
 	s.mux.Handle("GET /api/v1/siem", s.authenticated(s.handleListSIEMDestinations))
 	s.mux.Handle("PUT /api/v1/siem", s.authenticated(s.handlePutSIEMDestination))
 	s.mux.Handle("POST /api/v1/siem/{name}/test", s.authenticated(s.handleTestSIEMDestination))

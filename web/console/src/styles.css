@@ -2190,3 +2190,224 @@ tbody tr[aria-selected="true"]:hover {
 .split-aside .card td:last-child {
   padding-right: 0;
 }
+
+/* --- Members -------------------------------------------------------------- */
+
+/* The table lives in a flush card: the tab row and search sit on its top
+   edge, the rows scroll inside it, and an inline confirmation attaches to
+   its bottom edge -- the board's layout. */
+.members-card {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.members-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.members-toolbar .seg {
+  margin: 0;
+}
+.members-search {
+  margin-left: auto;
+  width: 240px;
+  height: 32px;
+  font-size: 13px;
+}
+.members-card .table-wrap {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.members-card .confirm-inline {
+  margin: 0;
+  border-top: 1px solid var(--critical-border);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.members-empty {
+  padding: 36px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.member-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.member-cell > span:last-child {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+}
+.member-name {
+  font-weight: 600;
+}
+.member-email {
+  font-size: 12px;
+}
+.member-role {
+  height: 32px;
+  width: 120px;
+  font-size: 12.5px;
+  padding: 0 8px;
+}
+.member-role:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* A row's action menu. One open at a time; the cell is the positioning
+   context so the menu hangs off its own button rather than the table. */
+.row-actions {
+  text-align: right;
+  position: relative;
+  white-space: nowrap;
+}
+.row-actions .button {
+  height: 28px;
+  width: 28px;
+  padding: 0;
+}
+.row-menu {
+  position: absolute;
+  right: 8px;
+  top: calc(100% - 6px);
+  z-index: 5;
+  min-width: 220px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+.row-menu button {
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.row-menu button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.row-menu button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.row-menu button[data-danger="true"] {
+  color: var(--critical-text);
+}
+.row-menu hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 4px 0;
+}
+
+/* The invite card: a textarea that takes a pasted list, a role, the send
+   button whose label counts what parsed. */
+.invite-card {
+  border-color: var(--accent-ring);
+}
+.invite-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.invite-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px auto auto;
+  gap: 10px;
+  align-items: end;
+}
+.invite-grid .field {
+  margin: 0;
+}
+.invite-grid textarea.input {
+  min-height: 38px;
+  resize: vertical;
+}
+@media (max-width: 900px) {
+  .invite-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The role matrix: a dot where a role may, a dash where it may not. */
+.role-matrix {
+  font-size: 12.5px;
+}
+.role-matrix th,
+.role-matrix td {
+  padding: 6px 8px;
+}
+.role-matrix td.yes {
+  color: var(--good-text);
+}
+.role-matrix td.no {
+  color: var(--text-muted);
+}
+.members-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.members-aside .card {
+  margin: 0;
+}
+.members-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.members-kv div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.members-kv dt {
+  color: var(--text-muted);
+}
+.members-kv dd {
+  margin: 0;
+  text-align: right;
+}
+.invite-grid .field > span {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-label);
+  margin-bottom: 6px;
+}
+/* A label for assistive technology only -- the actions column has no
+   visible heading, as on the board. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
