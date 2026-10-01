@@ -159,6 +159,58 @@ with an uncaught exception the moment an admin opened it for the first time. Fix
 sides: the handler now always returns `[]`, and the client no longer trusts it not to
 regress.
 
+#### API keys and scopes
+A service-account token carried exactly what its account's role carried, and the role
+vocabulary is shaped for people: an analyst-role token behind a SIEM pull could read every
+incident and resolve them, when all the script ever does is page through events. Migration
+`0048_service_account_token_scopes.sql` adds `scopes text[]` and a display `prefix` to
+`service_account_tokens` so a token can say what it is for. The vocabulary is six scopes —
+`events:read`, `incidents:read`, `incidents:write`, `devices:read`, `policies:read`,
+`policies:write` — and `requiredScope(method, path)` in `internal/server/api/api_keys.go`
+maps a request to the one it needs by path segment and verb (`/api/v1/events*` → `events:read`
+on GET only; `/api/v1/incidents*` GET → `incidents:read`, otherwise `incidents:write`;
+`/api/v1/devices*` GET → `devices:read`; `/api/v1/policies*` and `/api/v1/bundles*` GET →
+`policies:read`, otherwise `policies:write`; anything else, `/api/v1/tenant` and the audit log
+included, has no scope at all). `authenticate` refuses a scoped token with 403 "token scope
+does not allow this" before the handler runs, after the rate-limit check so a key probing for
+what it can reach spends its own budget. A scope only ever subtracts: the handler's own role
+check still runs after it, so `policies:write` on an analyst-role account creates nothing.
+Empty scopes is every token minted before the migration, and means everything the role
+allows — they keep working unchanged, and the keys list labels them "all (analyst role)"
+rather than pretending they are scoped.
+
+"API keys" (`POST`/`GET /api/v1/api-keys`, `DELETE /api/v1/api-keys/{id}`, all admin-only,
+audited `api_key.create` with the scopes and `api_key.revoke`) are built on those rows, not
+beside them: one service account per key *name* (`<name>@api-keys.invalid`, created on first
+use and reused after, refused with 409 if the name's account holds a different role or was
+disabled — widening it silently would widen every other key it holds), one token with the
+scopes asked for, the smallest role that covers them (`admin` only when `policies:write` is
+among them, `analyst` otherwise), and the plaintext returned once. `expires_in_days` is capped
+at the same 400 days every service-account token is; `0` means never and is refused with 403
+for anyone but an owner, which is why `expires_at` is nullable from 0048 on and
+`LookupServiceAccountToken` treats null as never expiring. `GET /api/v1/api-keys/limits`
+reports `checkAPIRateLimit`'s configured ceiling (600 per rolling minute) and an honest
+`observed: null`: the limiter's fixed-window counter is per calling principal and exposes no
+read that does not also count, so the page shows the ceiling and says the live figure is not
+kept rather than showing the admin's own bucket as the workspace's.
+
+The Developers page (`web/console/src/pages/Developers.tsx`, `/developers`, Organization
+group) is the board's left column: a flush keys card with the create form (name, expiry
+select with "Never (owners only)" disabled for non-owners, scopes as checkboxes with the
+board's notes), the one-time secret panel with a clipboard Copy that says "Could not copy"
+when the browser refuses rather than claiming it did, the table (prefix as `dsdlp_sat_7f3a91bc…`,
+scopes, last used, expiry badge — amber inside 30 days or never, critical once past, neutral
+when revoked) with an inline "Scripts using it fail at once." Revoke/Keep confirm, and a
+Limits card with the one tile the server can back. The right column is a `#webhooks-slot`
+placeholder for the webhooks half. Pure helpers in `src/lib/apiKeys.ts` with vitest. Tested at
+the store layer (scopes travel with the lookup, null expiry never expires and the legacy token
+list still reads, account reuse and the role-change refusal, cross-tenant separation) and the
+API layer (plaintext once, audit detail carries the scopes and a redacted token, input
+validation, owner-only never, role gating, tenant isolation on revoke, and the end-to-end
+statement: an `events:read` key gets 200 on `GET /api/v1/events` and 403 with that exact
+message on `POST /api/v1/incidents/{id}/resolve`, `GET /api/v1/incidents`, `/devices`,
+`/policies`, `/tenant` and `/api-keys`, while an `incidents:write` key reaches the handler).
+
 ### Console user list
 `GET /api/v1/users` (`internal/server/api/users.go`), the Settings page's "Users" card.
 Every human console account on the tenant and the role each holds — `ListUsers` itself has

@@ -1429,6 +1429,32 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ emails }),
     }),
+
+  // GET /api/v1/api-keys -- every programmatic credential the tenant holds,
+  // with the scope vocabulary the server accepts. Admin-only.
+  apiKeys: () => request<APIKeyList>("/api/v1/api-keys"),
+
+  // POST /api/v1/api-keys -- mints a scoped key. The secret comes back here
+  // and never again. expires_in_days 0 is "never", owners only.
+  createAPIKey: (body: {
+    name: string;
+    scopes: string[];
+    expires_in_days: number;
+  }) =>
+    request<CreatedAPIKey>("/api/v1/api-keys", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // DELETE /api/v1/api-keys/{id} -- revokes one key. Scripts using it fail at once.
+  revokeAPIKey: (id: string) =>
+    request<{ revoked: boolean }>(
+      `/api/v1/api-keys/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
+
+  // GET /api/v1/api-keys/limits -- the throttle every authenticated call is under.
+  apiKeyLimits: () => request<APIKeyLimits>("/api/v1/api-keys/limits"),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -1980,4 +2006,53 @@ export interface EnforcementCapability {
   monitoring: number;
   /** Hostnames that cannot block, capped. Present only when silent > 0. */
   not_blocking?: string[];
+}
+
+/**
+ * One API key, from GET /api/v1/api-keys: a scoped service-account token
+ * joined with the account it belongs to. `scopes` is empty for a token
+ * minted before scopes existed, which means everything its role allows.
+ * `prefix` is the eight characters after dsdlp_sat_, "" for a key from
+ * before that was stored. `expires_at` null is a never-expiring key.
+ */
+export interface APIKey {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  role: string;
+  service_account_id: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  usable: boolean;
+}
+
+export interface APIKeyList {
+  keys: APIKey[];
+  /** The vocabulary the server accepts, in display order. */
+  scopes: string[];
+}
+
+/** POST /api/v1/api-keys. `token` is shown once and never returned again. */
+export interface CreatedAPIKey {
+  token: string;
+  key: APIKey;
+}
+
+/**
+ * GET /api/v1/api-keys/limits. `observed` is null when the limiter keeps no
+ * readable running total, and `note` says so; the page shows the ceiling
+ * either way.
+ */
+export interface APIKeyLimits {
+  requests: {
+    limit: number;
+    window_seconds: number;
+    scope: string;
+    observed: number | null;
+    note?: string;
+  };
 }
