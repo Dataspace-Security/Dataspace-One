@@ -108,6 +108,10 @@ type IngestResult struct {
 	// Reopened is true when this event revived an incident an analyst had
 	// already resolved -- which is worth surfacing loudly.
 	Reopened bool
+	// Opened is true when this event started a new incident or reopened a
+	// resolved one -- the moment internal/server/notify announces it. A
+	// further event on an already-open incident leaves it false.
+	Opened bool
 }
 
 // IngestEvent stores one event and correlates it into an incident.
@@ -185,6 +189,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			return err
 		}
 		res.IncidentID, res.Reopened = &incidentID, reopened
+		res.Opened = reopened || count == 1
 
 		factors := json.RawMessage("[]")
 		if score != nil {

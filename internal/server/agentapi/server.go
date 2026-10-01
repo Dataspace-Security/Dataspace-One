@@ -18,6 +18,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/enrollment"
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dlp/internal/server/notify"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -71,6 +72,8 @@ type Server struct {
 	mux      *http.ServeMux
 	handle   http.Handler
 	reg      *metrics.Registry
+	// notifier announces a new approval request; nil-safe, see SetNotifier.
+	notifier *notify.Service
 
 	// pollTimeout overrides longPollTimeout when set; see SetPollTimeout.
 	pollTimeout time.Duration

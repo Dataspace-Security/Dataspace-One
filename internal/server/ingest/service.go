@@ -19,6 +19,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dlp/internal/server/notify"
 	"github.com/dataspace-security/dlp/internal/server/risk"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -97,6 +98,9 @@ type Service struct {
 	db  *store.DB
 	now Clock
 	reg *metrics.Registry
+	// notifier announces an incident that opens at high or critical risk;
+	// nil-safe, see WithNotifier.
+	notifier *notify.Service
 
 	// ingestRateLimitWindow and ingestRateLimitMaxEvents override the
 	// per-tenant ingest throttle; zero means the package's defaults. See
@@ -296,6 +300,10 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
 			return ack, fmt.Errorf("ingest: store event %s: %w", id, err)
+		}
+
+		if res.Opened && res.RiskScore >= 60 {
+			s.announceIncident(ctx, device.TenantID, incoming, res)
 		}
 
 		switch {

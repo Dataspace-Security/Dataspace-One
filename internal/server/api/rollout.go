@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/notify"
 	"github.com/dataspace-security/dlp/internal/server/rollout"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -230,6 +231,12 @@ func (s *Server) handleHaltRollout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.notify.Emit(r.Context(), p.TenantID, notify.RolloutHalted, notify.Payload{
+		Title: "Rollout halted",
+		Body:  "Halted by " + p.Email + ": " + reason,
+		Link:  "/rollout",
+	})
+
 	s.auditOn(r, p, "rollout.halt", "rollout", id.String(), map[string]any{"reason": reason})
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": "halted", "reason": reason})
 }
@@ -283,6 +290,15 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.SetEnforcement(r.Context(), p.TenantID, req.Disabled, req.Reason, time.Now()); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+
+	if req.Disabled {
+		s.notify.Emit(r.Context(), p.TenantID, notify.EnforcementDisabled, notify.Payload{
+			Title: "Enforcement turned off",
+			Body: p.Email + " turned the tenant-wide kill switch off: " + req.Reason +
+				". Agents stop blocking on their next heartbeat.",
+			Link: "/rollout",
+		})
 	}
 
 	action := "enforcement.enable"

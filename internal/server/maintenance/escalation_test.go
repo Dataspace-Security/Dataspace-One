@@ -95,7 +95,7 @@ func TestEscalationSweepMarksOverdueIncidentsAndRecordsTheWorkerMetric(t *testin
 	// No mailer configured -- the "no SMTP relay" state every optional
 	// service in this codebase already uses -- must not stop the sweep
 	// itself from marking the incident.
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic, nil)
 
 	incidents, err := db.ListIncidents(ctx, tenant.ID, "", 0)
 	if err != nil {
@@ -145,7 +145,7 @@ func TestEscalationSweepEmailsTheAssignee(t *testing.T) {
 	}
 
 	mail := &stubMailer{}
-	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPublic)
+	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPublic, nil)
 
 	if got := len(mail.sent); got != 1 {
 		t.Fatalf("sent %d email(s), want exactly 1: %v", got, mail.sent)
@@ -189,7 +189,7 @@ func TestEscalationSweepWithAnAssignedIncidentAndNoMailerConfigured(t *testing.T
 		t.Fatalf("assign: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic, nil)
 
 	incidents, err := db.ListIncidents(ctx, tenant.ID, "", 0)
 	if err != nil {
@@ -213,7 +213,7 @@ func TestEscalationSweepSendsNoEmailWhenUnassigned(t *testing.T) {
 	incidentID := seedOverdueIncident(t, env, tenant, "ESC-3")
 
 	mail := &stubMailer{}
-	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPublic)
+	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPublic, nil)
 
 	if got := len(mail.sent); got != 0 {
 		t.Errorf("sent %d email(s) for an unassigned incident, want 0: %v", got, mail.sent)
@@ -255,7 +255,7 @@ func TestEscalationSweepNotifiesConfiguredContactsOnSLABreach(t *testing.T) {
 	}
 
 	mail := &stubMailer{}
-	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPublic)
+	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPublic, nil)
 
 	if got := len(mail.sent); got != 2 {
 		t.Fatalf("sent %d email(s) for an unassigned incident with two contacts configured, want 2: %v", got, mail.sent)
@@ -301,7 +301,7 @@ func TestEscalationSweepEmailsBothTheAssigneeAndContacts(t *testing.T) {
 	}
 
 	mail := &stubMailer{}
-	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPublic)
+	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPublic, nil)
 
 	if got := len(mail.sent); got != 2 {
 		t.Fatalf("sent %d email(s), want 2 (assignee + one contact): %v", got, mail.sent)
@@ -336,7 +336,7 @@ func TestEscalationSweepWithContactsConfiguredAndNoMailerDoesNotPanic(t *testing
 		t.Fatalf("set escalation contacts: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic, nil)
 }
 
 // --- Auto-filed tickets: the first SOAR-playbook slice
@@ -368,7 +368,7 @@ func TestEscalationSweepAutoFilesATicketToAnOptedInDestination(t *testing.T) {
 		t.Fatalf("configure destination: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	select {
 	case payload := <-hit:
@@ -419,7 +419,7 @@ func TestEscalationSweepDoesNotAutoFileToADestinationWithoutTheFlag(t *testing.T
 		t.Fatalf("configure destination: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	// Give any wrongly-fired request a moment to land before asserting its
 	// absence.
@@ -466,7 +466,7 @@ func TestEscalationSweepAutoFileFailsClosedWithNoSealerConfigured(t *testing.T) 
 	}
 
 	// sealer: nil -- the sweep must refuse to unseal rather than send unsigned.
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	time.Sleep(200 * time.Millisecond)
 	if hit {

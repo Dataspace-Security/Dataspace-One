@@ -33,6 +33,7 @@ var tenantScopedTables = []string{
 	"device_software", "device_commands", "approval_requests", "login_otps",
 	"service_account_tokens", "ticketing_destinations", "fingerprints",
 	"tenant_labels",
+	"notification_preferences", "notification_quiet_hours", "notifications", "notification_routes",
 }
 
 func pgCode(err error) string {

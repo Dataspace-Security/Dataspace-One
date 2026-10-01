@@ -656,6 +656,97 @@ export interface PublishResult {
 
 /* --- Endpoints ------------------------------------------------------------ */
 
+/* --- Notifications -------------------------------------------------------- */
+
+export type NotificationTiming = "instant" | "hourly" | "daily";
+
+/** A delivery channel on this deployment. Only email exists today. */
+export interface NotificationChannel {
+  available: boolean;
+  detail?: string;
+}
+
+export interface NotificationPreference {
+  kind: string;
+  label: string;
+  note: string;
+  email: boolean;
+  push: boolean;
+  slack_dm: boolean;
+  timing: NotificationTiming;
+  /** Cannot be turned off, only routed: incidents assigned to you. */
+  locked: boolean;
+}
+
+export interface NotificationPreferences {
+  email: string;
+  channels: {
+    email: NotificationChannel;
+    push: NotificationChannel;
+    slack_dm: NotificationChannel;
+  };
+  preferences: NotificationPreference[];
+}
+
+export type NotificationPreferenceInput = Pick<
+  NotificationPreference,
+  "kind" | "email" | "push" | "slack_dm" | "timing"
+>;
+
+/** Minutes since local midnight; from after to is an overnight window. */
+export interface QuietHours {
+  enabled: boolean;
+  from_minute: number;
+  to_minute: number;
+  timezone: string;
+  critical_override: boolean;
+}
+
+export interface NotificationRow {
+  id: string;
+  kind: string;
+  title: string;
+  body?: string;
+  link?: string;
+  created_at: string;
+  read_at?: string;
+}
+
+export interface NotificationFeed {
+  notifications: NotificationRow[];
+  /** Total unread, regardless of the page size asked for. */
+  unread: number;
+}
+
+export type NotificationRouteKind =
+  | "slack"
+  | "teams"
+  | "email"
+  | "webhook"
+  | "pagerduty";
+
+export interface NotificationRoute {
+  id: string;
+  kind: NotificationRouteKind;
+  destination: string;
+  events: string[];
+  enabled: boolean;
+  failing: boolean;
+  last_delivery_at?: string;
+  last_error?: string;
+  last_error_at?: string;
+  signed: boolean;
+  created_at: string;
+}
+
+export interface NotificationRouteInput {
+  kind: NotificationRouteKind;
+  destination: string;
+  events: string[];
+  secret?: string;
+  routing_key?: string;
+}
+
 export const api = {
   authMethods: (tenant?: string) =>
     request<AuthMethods>(
@@ -1429,6 +1520,90 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ emails }),
     }),
+
+  // GET /api/v1/me/notification-preferences
+  notificationPreferences: () =>
+    request<NotificationPreferences>("/api/v1/me/notification-preferences"),
+
+  // PUT /api/v1/me/notification-preferences -- rows not sent are left as they were
+  setNotificationPreferences: (preferences: NotificationPreferenceInput[]) =>
+    request<NotificationPreferences>("/api/v1/me/notification-preferences", {
+      method: "PUT",
+      body: JSON.stringify({ preferences }),
+    }),
+
+  // GET /api/v1/me/quiet-hours
+  quietHours: () => request<QuietHours>("/api/v1/me/quiet-hours"),
+
+  // PUT /api/v1/me/quiet-hours
+  setQuietHours: (hours: QuietHours) =>
+    request<QuietHours>("/api/v1/me/quiet-hours", {
+      method: "PUT",
+      body: JSON.stringify(hours),
+    }),
+
+  // POST /api/v1/me/notifications/test -- one email to the caller
+  sendTestNotification: () =>
+    request<{ sent: boolean; to: string }>("/api/v1/me/notifications/test", {
+      method: "POST",
+    }),
+
+  // GET /api/v1/me/notifications?unread=1&limit= -- what the bell reads
+  notifications: (opts: { unread?: boolean; limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.unread) params.set("unread", "1");
+    if (opts.limit) params.set("limit", String(opts.limit));
+    const query = params.toString();
+    return request<NotificationFeed>(
+      `/api/v1/me/notifications${query ? `?${query}` : ""}`,
+    );
+  },
+
+  // POST /api/v1/me/notifications/read -- ids, or "all"
+  markNotificationsRead: (ids: string[] | "all") =>
+    request<{ marked: number }>("/api/v1/me/notifications/read", {
+      method: "POST",
+      body: JSON.stringify(ids === "all" ? { all: true } : { ids }),
+    }),
+
+  // GET /api/v1/notification-routes (admin)
+  notificationRoutes: () =>
+    request<{ routes: NotificationRoute[] }>("/api/v1/notification-routes"),
+
+  // POST /api/v1/notification-routes (admin)
+  createNotificationRoute: (input: NotificationRouteInput) =>
+    request<NotificationRoute>("/api/v1/notification-routes", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  // DELETE /api/v1/notification-routes/{id} (admin, reason audited)
+  deleteNotificationRoute: (id: string, reason: string) =>
+    request<void>(`/api/v1/notification-routes/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      body: JSON.stringify({ reason }),
+    }),
+
+  // POST /api/v1/notification-routes/{id}/test (admin)
+  testNotificationRoute: (id: string) =>
+    request<{ delivered: boolean }>(
+      `/api/v1/notification-routes/${encodeURIComponent(id)}/test`,
+      { method: "POST" },
+    ),
+
+  // POST /api/v1/notification-routes/{id}/pause (admin)
+  pauseNotificationRoute: (id: string) =>
+    request<NotificationRoute>(
+      `/api/v1/notification-routes/${encodeURIComponent(id)}/pause`,
+      { method: "POST" },
+    ),
+
+  // POST /api/v1/notification-routes/{id}/resume (admin)
+  resumeNotificationRoute: (id: string) =>
+    request<NotificationRoute>(
+      `/api/v1/notification-routes/${encodeURIComponent(id)}/resume`,
+      { method: "POST" },
+    ),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Building2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Bell, Building2 } from "lucide-react";
 import { api, type LicenseState, type SessionInfo } from "../lib/api";
 import { workspaceSummary } from "../lib/workspace";
+import { useAsync } from "../lib/useAsync";
 import { ThemeToggle } from "./ui";
 
 /**
@@ -57,10 +59,43 @@ export function Topbar({
         ) : null}
       </span>
       <span className="topbar-spacer" />
+      <NotificationBell />
       <ThemeToggle />
       <button className="button button-small" onClick={onSignOut}>
         Sign out
       </button>
     </div>
+  );
+}
+
+/**
+ * The bell: how many notices are waiting, on every page, refreshed each
+ * minute while the tab is visible. The count comes from the same endpoint
+ * the Notifications page reads, so the two never disagree. Click lands on
+ * the page rather than opening a dropdown: the page already lists the feed
+ * and the controls that decide what reaches it.
+ */
+function NotificationBell() {
+  const feed = useAsync(
+    () => api.notifications({ unread: true, limit: 1 }),
+    [],
+    { refreshMs: 60_000 },
+  );
+  const unread = feed.data?.unread ?? 0;
+  const label = `Notifications, ${unread} unread`;
+  return (
+    <Link
+      to="/notifications"
+      className="button button-small topbar-bell"
+      aria-label={label}
+      title={label}
+    >
+      <Bell size={14} strokeWidth={2.25} aria-hidden="true" />
+      {unread > 0 ? (
+        <span className="topbar-bell-badge" aria-hidden="true">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      ) : null}
+    </Link>
   );
 }

@@ -90,7 +90,7 @@ func TestRiskBreachedAutoFilesATicketWhenThresholdIsConfigured(t *testing.T) {
 		t.Fatalf("configure destination: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	select {
 	case payload := <-hit:
@@ -145,7 +145,7 @@ func TestRiskBreachedNotifiesConfiguredContacts(t *testing.T) {
 	incidentID := seedIncidentWithRiskScore(t, env, tenant, "RISKSWEEP-CONTACTS-1", 90)
 
 	mail := &stubMailer{}
-	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPrivate, nil)
 
 	if got := len(mail.sent); got != 1 {
 		t.Fatalf("sent %d email(s), want exactly 1: %v", got, mail.sent)
@@ -181,7 +181,7 @@ func TestRiskBreachedSendsNoEmailWithNoContactsConfigured(t *testing.T) {
 	seedIncidentWithRiskScore(t, env, tenant, "RISKSWEEP-CONTACTS-2", 90)
 
 	mail := &stubMailer{}
-	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPrivate, nil)
 
 	if got := len(mail.sent); got != 0 {
 		t.Errorf("sent %d email(s) with no contacts configured, want 0: %v", got, mail.sent)
@@ -215,7 +215,7 @@ func TestRiskBreachedDoesNotFireBelowTheConfiguredThreshold(t *testing.T) {
 		t.Fatalf("configure destination: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	time.Sleep(200 * time.Millisecond)
 	if hit {
@@ -246,7 +246,7 @@ func TestRiskBreachedDoesNotFireWithoutAConfiguredThreshold(t *testing.T) {
 		t.Fatalf("configure destination: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	time.Sleep(200 * time.Millisecond)
 	if hit {
@@ -285,9 +285,9 @@ func TestRiskBreachedFiresOnceAcrossRepeatedSweeps(t *testing.T) {
 		t.Fatalf("configure destination: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	time.Sleep(200 * time.Millisecond)
 	if hits != 1 {
@@ -333,7 +333,7 @@ func TestRiskBreachedFailsClosedWithNoSealerConfigured(t *testing.T) {
 	}
 
 	// sealer: nil -- the sweep must refuse to unseal rather than send unsigned.
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	time.Sleep(200 * time.Millisecond)
 	if hit {
@@ -401,7 +401,7 @@ func TestAnIncidentThatBreachesBothTriggersInOnePassStillGetsExactlyOneTicket(t 
 		t.Fatalf("configure destination: %v", err)
 	}
 
-	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate)
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPrivate, nil)
 
 	time.Sleep(300 * time.Millisecond)
 	if hits != 1 {

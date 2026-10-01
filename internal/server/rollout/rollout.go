@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/notify"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -78,8 +79,10 @@ const (
 type Clock func() time.Time
 
 type Service struct {
-	db  *store.DB
-	now Clock
+	// notifier announces an automatic halt; nil-safe, see WithNotifier.
+	notifier *notify.Service
+	db       *store.DB
+	now      Clock
 }
 
 func New(db *store.DB, now Clock) *Service {
@@ -195,6 +198,12 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 			if err := s.db.HaltRollout(ctx, r.TenantID, r.ID, a.Reason); err != nil {
 				return a, fmt.Errorf("rollout: halt: %w", err)
 			}
+			s.notifier.Emit(ctx, r.TenantID, notify.RolloutHalted, notify.Payload{
+				Title: "Rollout halted",
+				Body: fmt.Sprintf("Bundle v%d failed its gate at the %s ring: %s",
+					r.BundleVersion, RingName(r.Ring), a.Reason),
+				Link: "/rollout",
+			})
 		}
 		return a, nil
 	}
@@ -285,4 +294,12 @@ func (s *Service) AssignRings(ctx context.Context, tenantID uuid.UUID) (int, err
 		assigned++
 	}
 	return assigned, nil
+}
+
+// WithNotifier makes an automatic halt announce itself through the
+// notification fan-out, the same event the console's own halt button
+// emits. Returns the service for chaining at construction.
+func (s *Service) WithNotifier(n *notify.Service) *Service {
+	s.notifier = n
+	return s
 }

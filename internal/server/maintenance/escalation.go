@@ -8,6 +8,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/mailer"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dlp/internal/server/notify"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/store"
@@ -32,7 +33,7 @@ const EscalationSweepInterval = 5 * time.Minute
 // sealer is nil-safe the same way: a deployment with no KEK configured skips
 // auto-filing to any destination with a signed secret (fail closed, the same
 // as handleCreateTicket) rather than sending a ticket unsigned.
-func RunEscalationSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach) {
+func RunEscalationSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach, notifier *notify.Service) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -41,19 +42,19 @@ func RunEscalationSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg
 
 	// Run once at startup rather than waiting out the first interval, so a
 	// restart does not delay the signal.
-	escalationSweepOnce(ctx, db, log, reg, mail, baseURL, sealer, reach)
+	escalationSweepOnce(ctx, db, log, reg, mail, baseURL, sealer, reach, notifier)
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			escalationSweepOnce(ctx, db, log, reg, mail, baseURL, sealer, reach)
+			escalationSweepOnce(ctx, db, log, reg, mail, baseURL, sealer, reach, notifier)
 		}
 	}
 }
 
-func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach) {
+func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach, notifier *notify.Service) {
 	now := time.Now()
 
 	// filedThisPass dedupes across the two triggers below, not within
@@ -92,6 +93,7 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 			}
 		}
 		notifyEscalationContacts(ctx, db, mail, log, inc.TenantID, inc.ID, subject, body)
+		notifyOverdue(ctx, notifier, inc)
 		fileTicketOnce(ctx, db, log, filedThisPass, inc.TenantID, inc.ID, sealer, reach)
 	}
 
@@ -315,4 +317,23 @@ func riskBreachEmail(full store.Incident, baseURL string) (subject, body string)
 	}
 	body += "\nThis is an automated notice from Dataspace DLP's risk-threshold sweep."
 	return subject, body
+}
+
+// notifyOverdue is the SLA-breach trigger's notification: incident.overdue
+// to everyone whose preference is on, through the same fan-out every other
+// event uses (internal/server/notify). The assignee's own email above
+// predates this and stays -- it is the one notice that goes regardless of
+// preference, since the incident is theirs to answer for. notifier is
+// nil-safe, the same convention mail follows here.
+func notifyOverdue(ctx context.Context, notifier *notify.Service, inc store.EscalatedIncident) {
+	assignee := inc.AssignedEmail
+	if assignee == "" {
+		assignee = "nobody"
+	}
+	notifier.Emit(ctx, inc.TenantID, notify.IncidentOverdue, notify.Payload{
+		Title: "Incident past SLA",
+		Body: fmt.Sprintf("A %s-severity incident is open past its response deadline: %s. Assigned to %s.",
+			inc.Severity, notify.DescribeSubject(inc.UserRef, inc.Channel, ""), assignee),
+		Link: "/incidents",
+	})
 }
