@@ -61,7 +61,9 @@ DPDP/RBI auditor wants.
 ### `redact_content` as a composable modifier
 Covered in full in [03-ai-native-dlp.md](03-ai-native-dlp.md) and
 [docs/POLICY_MODEL.md](../POLICY_MODEL.md), section 7. Composes with an existing verdict
-rather than adding a seventh one.
+rather than adding a seventh one. Like `sanitize_attachment` below, scoping it to a channel
+with no rewrite machinery is refused at publish time (`redactSafeChannels`,
+`internal/server/api/policies.go`) rather than left to evaluate and silently do nothing.
 
 ### Kernel enforcement shim
 `internal/agent/verdict`, designed in ADR-0004. Fail-open by design: the shim knows how to
@@ -310,16 +312,24 @@ through instead.
 Narrower than `redact_content` in one respect and for the same underlying reason: only the
 `browser_upload` channel can act on it, refused at publish time
 (`conditionIsChannelSafe`, `internal/server/api/policies.go` -- the same tree-walk
-`approve`'s own channel check already needed, now shared by both) rather than left silently
-inert the way `redact_content` still is on every channel but its own. Rewriting what leaves
+`approve`'s own channel check already needed, now shared by all three). Rewriting what leaves
 the endpoint needs a synchronous caller to hand the rewritten bytes back to before the
 request continues, and browser_upload is the only channel where that caller is also the one
 carrying a whole file rather than typed or pasted text -- `ai_prompt` shares the same
 synchronous machinery but the browser extension only ever classifies a file picker or drop
 zone as browser_upload, never as ai_prompt, so a macro-bearing document never actually
 arrives on that channel. A file already on a USB drive, in an email, or synced to cloud
-storage has nowhere synchronous to send a disarmed copy back to, the same limitation that
-has kept `redact_content` browser-only since it shipped.
+storage has nowhere synchronous to send a disarmed copy back to -- the same limitation that
+confines `redact_content` to `ai_prompt` and `browser_upload` (`redactSafeChannels`, the same
+file), the two channels where the browser extension's synchronous host actually answers:
+`ai_prompt` for a typed prompt, `browser_upload` for a paste, since
+`web/extension/content.js`'s own paste listener reports every paste as kind `"paste"`
+regardless of which editable field received it -- an AI chat box included -- and
+`internal/agent/browser/server.go`'s `observe()` maps that kind to channel `browser_upload`,
+not `ai_prompt`. Scoping `redact_content` to any other channel (`usb`, `email`, `cloud_sync`,
+`print`, or an unrestricted condition that could still match one of them) is now refused the
+same way an unsafe `sanitize_attachment` or `approve` scope already was, closing the one gap
+this paragraph used to name `redact_content` as still having.
 
 Caught by review before this shipped: the first version wired the agent and the native
 `browser.Server.Handle` correctly, but never touched `web/extension/content.js` -- the
@@ -344,7 +354,12 @@ proving the gate is `stripped` and not merely "no error"), at the browser-channe
 suppressing the rewrite the same way it already suppresses redaction), at the extension
 layer against a real DOM (the disarmed file, not the original, ends up on the input; an
 unrelated `"allowed"` verdict leaves the original file untouched), and at the publish-time
-channel check across every unsafe channel and every shape a condition tree can take. A
+channel check across every unsafe channel and every shape a condition tree can take --
+`redact_content`'s own channel check alongside it (`policy_redact_channel_test.go`), refused
+on `usb`/`email`/`cloud_sync`/`print`/no-channel/a mixed safe-and-unsafe condition/a negated
+safe channel, accepted confined to `ai_prompt` alone, `browser_upload` alone, or both, and
+confirmed by reverting the check to reproduce every refused case silently publishing instead.
+A
 macro project's own dependent parts (an ActiveX control, a UserForm's binary resources,
 `word/vbaData.xml`) are not traced and removed — the same "fixed part names, not exhaustive"
 scope the detector's own comment already states, carried into sanitising. PDF JavaScript
@@ -379,7 +394,7 @@ back to the control plane.
 
 - [01-detection-classification.md](01-detection-classification.md) — what a policy
   condition matches against
-- [03-ai-native-dlp.md](03-ai-native-dlp.md) — the one channel `redact_content` currently
-  has an observable effect on
+- [03-ai-native-dlp.md](03-ai-native-dlp.md) — the AI-prompt channel `redact_content`
+  currently has an observable effect on
 - [05-incident-response-risk.md](05-incident-response-risk.md) — what a policy's verdict
   and `create_incident` flag feed into

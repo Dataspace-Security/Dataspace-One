@@ -93,12 +93,17 @@ type Action struct {
 	// which is about what an *incident* retains for an analyst, not about
 	// what leaves the endpoint for its original destination.
 	//
-	// Only the browser channel (ai_prompt, browser paste) can currently act on
-	// it, because acting on it means answering a request with different
-	// content than was sent, and that channel is the only one that talks back
-	// to its caller synchronously. Set on any other channel's policy, it is
-	// evaluated and has no observable effect -- the same position Message and
-	// NotifyUser are already in outside a synchronous consumer, not a new one.
+	// Only the ai_prompt and browser_upload channels have the synchronous
+	// machinery to act on it, because acting on it means answering a request
+	// with different content than was sent, and those are the only channels
+	// internal/agent/browser.Server.Handle serves (ai_prompt for a typed
+	// prompt, browser_upload for a paste -- see redactSafeChannels in
+	// internal/server/api/policies.go for why a paste lands on that channel
+	// rather than its own). Refused at publish time on any other channel
+	// (conditionIsChannelSafe, same check approve and sanitize_attachment
+	// already use) rather than left to evaluate and silently do nothing --
+	// the same position Message and NotifyUser are already in outside a
+	// synchronous consumer, not a new one.
 	RedactContent bool `json:"redact_content"`
 
 	// SanitizeAttachment asks the endpoint to strip embedded macros from an
@@ -108,17 +113,16 @@ type Action struct {
 	// nothing that disarming alone cannot make safe.
 	//
 	// Only the browser_upload channel can currently act on it, and for the
-	// same reason RedactContent is browser-only: rewriting what leaves the
-	// endpoint needs a synchronous caller to hand the rewritten bytes back
-	// to. A file already on disk (USB, email, cloud_sync) has nowhere
-	// synchronous to send a disarmed copy back to -- see
+	// same reason RedactContent needs a synchronous channel: rewriting what
+	// leaves the endpoint needs a synchronous caller to hand the rewritten
+	// bytes back to. A file already on disk (USB, email, cloud_sync) has
+	// nowhere synchronous to send a disarmed copy back to -- see
 	// docs/features/04-policy-enforcement.md's CDR entry. ai_prompt is
 	// excluded even though it shares the same synchronous machinery: the
 	// browser extension only classifies a file picker or drop zone as
 	// browser_upload, never as ai_prompt, so a macro-bearing document never
-	// actually arrives on that channel. Set on any other channel's policy,
-	// it is evaluated and has no observable effect, the same position
-	// RedactContent is already in.
+	// actually arrives on that channel. Refused at publish time on any other
+	// channel, the same check RedactContent's own doc comment describes.
 	SanitizeAttachment bool `json:"sanitize_attachment"`
 }
 

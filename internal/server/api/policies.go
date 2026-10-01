@@ -81,6 +81,13 @@ func (r policyRequest) validate() error {
 			"to send a disarmed copy back to, so it is evaluated and has no observable effect. " +
 			"Scope this rule's condition to that channel, or turn sanitize_attachment off")
 	}
+	if r.Document.Action.RedactContent && !conditionIsChannelSafe(r.Document.Match, redactSafeChannels) {
+		return errors.New("action.redact_content: only has synchronous rewrite machinery on the " +
+			"ai_prompt and browser_upload channels; on every other channel the endpoint has " +
+			"nowhere synchronous to send the masked content back to, so it is evaluated and has " +
+			"no observable effect. Scope this rule's condition to those channels, or turn " +
+			"redact_content off")
+	}
 	if r.Document.Action.RedactContent && r.Document.Action.SanitizeAttachment {
 		// The decision loop checks RedactedContent before SanitizedContent and
 		// returns on the first hit (internal/agent/browser/server.go's Handle),
@@ -191,10 +198,28 @@ var sanitizeSafeChannels = map[policy.Channel]bool{
 	policy.BrowserUpload: true,
 }
 
+// redactSafeChannels is every channel the browser extension's synchronous
+// host (internal/agent/browser.Server.Handle) actually serves -- see
+// Action.RedactContent's own doc comment in internal/policy/model.go.
+// ai_prompt covers a typed prompt; browser_upload covers a paste, since
+// web/extension/content.js's own paste listener reports every paste as
+// kind "paste" regardless of which editable field received it (an AI chat
+// box included) and internal/agent/browser/server.go's observe() maps that
+// kind to channel browser_upload, not ai_prompt. Wider than
+// sanitizeSafeChannels for the opposite reason that one is narrower than
+// approvalSafeChannels: a file upload on browser_upload carries binary
+// bytes redaction was never meant to mask, but a paste on that same
+// channel carries exactly the typed or pasted text this field exists for.
+var redactSafeChannels = map[policy.Channel]bool{
+	policy.AIPrompt:      true,
+	policy.BrowserUpload: true,
+}
+
 // conditionIsChannelSafe reports whether c can only ever match on a channel
 // in safe -- shared by any verdict or modifier whose effect depends on
 // synchronous machinery a subset of channels has, currently approve
-// (approvalSafeChannels) and sanitize_attachment (sanitizeSafeChannels).
+// (approvalSafeChannels), sanitize_attachment (sanitizeSafeChannels), and
+// redact_content (redactSafeChannels).
 //
 // A Condition node evaluates exactly one of its fields (see policy.Condition's
 // own doc comment and policy.Condition.eval's priority switch), never several
