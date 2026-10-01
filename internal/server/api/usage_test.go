@@ -165,10 +165,10 @@ func TestUsageCountsByChannelAndStandingFigures(t *testing.T) {
 	if seats["used"] != float64(1) {
 		t.Errorf("seats.used = %v, want 1 (the fixture's one live device)", seats["used"])
 	}
-	// The fixture is unlicensed and the schema has no tenant seat column, so
-	// there is no cap to report -- and none is invented.
-	if seats["max"] != nil || seats["left"] != nil {
-		t.Errorf("seats.max/left = %v/%v, want null on an unlicensed deployment", seats["max"], seats["left"])
+	// The fixture is unlicensed, so the cap comes from tenants.seat_limit,
+	// which self-serve sign-up gave every tenant with a default of 25.
+	if seats["max"] != float64(25) || seats["left"] != float64(24) || seats["source"] != "tenant" {
+		t.Errorf("seats = %v, want max 25, left 24 from the tenant's seat limit", seats)
 	}
 
 	ret := body["retention"].(map[string]any)
