@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/agent/client"
+	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/protocol"
 )
 
@@ -70,6 +72,8 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 	switch cmd.Kind {
 	case protocol.CommandKindQuery:
 		result = a.answerQuery(cmd.Payload)
+	case protocol.CommandKindLabel:
+		result = a.answerLabel(cmd.Payload)
 	default:
 		result.Error = "unsupported command kind: " + cmd.Kind
 	}
@@ -112,6 +116,46 @@ func (a *Agent) answerDeviceInfo() protocol.CommandResult {
 		// Nothing above can fail to marshal; if it somehow did, the operator
 		// gets a clear reason rather than a silently empty answer.
 		return protocol.CommandResult{Error: "could not encode device_info"}
+	}
+	return protocol.CommandResult{Result: body}
+}
+
+// answerLabel writes or clears a label floor on this device's own
+// filesystem -- the same write dsctl label set/clear performs from a
+// terminal here, dispatched from the console instead. Trusts Path the way
+// it trusts any operator-issued command: the control plane that can push a
+// policy bundle this agent blocks or redacts on can already do far more
+// than write a ten-byte sidecar file next to one path it names.
+func (a *Agent) answerLabel(payload json.RawMessage) protocol.CommandResult {
+	var p protocol.LabelPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return protocol.CommandResult{Error: "malformed label payload"}
+	}
+	if p.Path == "" {
+		return protocol.CommandResult{Error: "path is required"}
+	}
+
+	res := protocol.LabelResult{Path: p.Path}
+	if p.Label == "" {
+		if err := detection.ClearLabelFloor(p.Path); err != nil {
+			return protocol.CommandResult{Error: err.Error()}
+		}
+		res.Cleared = true
+	} else {
+		label, ok := detection.ParseLabelName(p.Label)
+		if !ok {
+			return protocol.CommandResult{Error: fmt.Sprintf(
+				"%q is not one of PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED", p.Label)}
+		}
+		if err := detection.SetLabelFloor(p.Path, label); err != nil {
+			return protocol.CommandResult{Error: err.Error()}
+		}
+		res.Label = label.Name
+	}
+
+	body, err := json.Marshal(res)
+	if err != nil {
+		return protocol.CommandResult{Error: "could not encode label result"}
 	}
 	return protocol.CommandResult{Result: body}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -137,6 +138,112 @@ func (s *Server) handleQueryDevice(w http.ResponseWriter, r *http.Request) {
 	})
 
 	resp := queryDeviceResponse{CommandID: final.ID, Result: final.Result, Error: final.Error}
+	switch {
+	case final.CompletedAt == nil:
+		resp.Status = "pending"
+	case final.Error != "":
+		resp.Status = "error"
+	default:
+		resp.Status = "completed"
+	}
+	writeJSON(w, r, http.StatusOK, resp)
+}
+
+type setLabelRequest struct {
+	// Path is a file path on the device's own filesystem, exactly as an
+	// earlier scan or event already reported it for this device -- the
+	// console has no other way to know one.
+	Path string `json:"path"`
+	// Label names the floor to set, one of detection's four built-in
+	// names. Empty clears any existing floor instead of setting one.
+	Label string `json:"label"`
+}
+
+type setLabelResponse struct {
+	CommandID uuid.UUID       `json:"command_id"`
+	Status    string          `json:"status"`
+	Result    json.RawMessage `json:"result,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}
+
+// handleSetLabelFloor dispatches a label-floor write (or clear, when Label
+// is empty) to a device and waits for its answer, up to queryWaitTimeout --
+// the console-dispatched side of dsctl label set/clear
+// (docs/features/01-detection-classification.md, "User-applied
+// classification").
+//
+// Admin-gated, unlike handleQueryDevice's investigatorOr403: this changes
+// what the device's own decision loop and discovery scanner do with a file
+// afterward, the same "fleet-changing, not read-only" line RevokeUserSession
+// and RetireDevice already draw against their own endpoint-facing actions.
+func (s *Server) handleSetLabelFloor(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	deviceID, ok := s.deviceIDOr400(w, r)
+	if !ok {
+		return
+	}
+	if s.commands == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "live commands are not configured")
+		return
+	}
+
+	var req setLabelRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if req.Path == "" {
+		writeError(w, r, http.StatusBadRequest, "path is required")
+		return
+	}
+	if req.Label != "" {
+		if _, ok := detection.ParseLabelName(req.Label); !ok {
+			writeError(w, r, http.StatusBadRequest,
+				"label must be one of PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED")
+			return
+		}
+	}
+
+	if _, err := s.db.DeviceByID(r.Context(), p.TenantID, deviceID); err != nil {
+		if errors.Is(err, store.ErrDeviceNotFound) {
+			writeError(w, r, http.StatusNotFound, "no such device")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	payload, err := json.Marshal(protocol.LabelPayload{Path: req.Path, Label: req.Label})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	cmd, err := s.db.CreateCommand(r.Context(), p.TenantID, deviceID, protocol.CommandKindLabel, payload, &p.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.commands.Pending().Notify(p.TenantID, deviceID)
+	s.commands.Results().Wait(r.Context(), cmd.ID, s.queryWaitFor())
+
+	final, err := s.db.GetCommand(r.Context(), p.TenantID, cmd.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "device.label", "device", deviceID.String(), map[string]any{
+		"command_id": final.ID,
+		"path":       req.Path,
+		"label":      req.Label,
+		"answered":   final.CompletedAt != nil,
+	})
+
+	resp := setLabelResponse{CommandID: final.ID, Result: final.Result, Error: final.Error}
 	switch {
 	case final.CompletedAt == nil:
 		resp.Status = "pending"

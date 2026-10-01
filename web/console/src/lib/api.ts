@@ -1044,6 +1044,26 @@ export const api = {
       body: JSON.stringify({ table }),
     }),
 
+  /**
+   * Remote label-floor write: the console-dispatched side of
+   * `dsctl label set`/`clear`, for a file an earlier scan already reported
+   * for this device. An empty `label` clears any existing floor instead of
+   * setting one. Admin-only, unlike queryDevice — this changes what the
+   * device's own decision loop and discovery scanner do with the file
+   * afterward. Same async shape: a device that is offline comes back
+   * "pending" rather than an error.
+   */
+  setDeviceLabel: (deviceID: string, path: string, label: string) =>
+    request<{
+      command_id: string;
+      status: "pending" | "completed" | "error";
+      result?: { path: string; label?: string; cleared?: boolean };
+      error?: string;
+    }>(`/api/v1/devices/${deviceID}/label`, {
+      method: "POST",
+      body: JSON.stringify({ path, label }),
+    }),
+
   inventory: () =>
     request<{ inventory: InventoryRow[] | null }>("/api/v1/inventory").then(
       (r) => r.inventory ?? [],

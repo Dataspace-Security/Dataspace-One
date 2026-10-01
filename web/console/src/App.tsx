@@ -319,7 +319,9 @@ function Shell({
             />
             <Route
               path="/inventory"
-              element={<Inventory onUnauthenticated={onSignedOut} />}
+              element={
+                <Inventory session={session} onUnauthenticated={onSignedOut} />
+              }
             />
             <Route
               path="/data-flow"

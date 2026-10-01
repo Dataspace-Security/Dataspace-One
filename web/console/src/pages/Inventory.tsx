@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { api, type FindingRow } from "../lib/api";
+import { api, type FindingRow, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 
 const LABELS = ["RESTRICTED", "CONFIDENTIAL"];
+
+// The four built-in floors a sidecar can name, same set detection.ParseLabelName
+// recognises -- this is not a tenant's own hierarchy, just these four.
+const FLOOR_OPTIONS = ["RESTRICTED", "CONFIDENTIAL", "INTERNAL", "PUBLIC"];
 
 /** Bytes as something a person reads. */
 function size(bytes: number): string {
@@ -31,11 +35,18 @@ function describe(matches: Record<string, number>): string {
  * the forty gigabytes of customer exports nobody knew about.
  */
 export function Inventory({
+  session,
   onUnauthenticated,
 }: {
+  session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
   const [label, setLabel] = useState("RESTRICTED");
+  const [floorBusy, setFloorBusy] = useState<string | undefined>();
+  const [floorNote, setFloorNote] = useState<string | undefined>();
+  const [floorError, setFloorError] = useState<string | undefined>();
+
+  const isAdmin = session.role === "owner" || session.role === "admin";
 
   const inventory = useAsync(() => api.inventory(), [], { onUnauthenticated });
   const findings = useAsync(
@@ -49,6 +60,43 @@ export function Inventory({
   const rollup = inventory.data ?? [];
   const rows = findings.data ?? [];
 
+  /**
+   * Remote label-floor write for one file: the console-dispatched side of
+   * `dsctl label set`/`clear`. A device that is offline is not an error —
+   * the command stays queued and is answered whenever it next checks in, the
+   * same "pending" shape Devices.tsx's own live query already reports.
+   */
+  const setFloor = async (f: FindingRow, floor: string) => {
+    setFloorBusy(f.id);
+    setFloorError(undefined);
+    setFloorNote(undefined);
+    try {
+      const result = await api.setDeviceLabel(f.device_id, f.path, floor);
+      const subject = f.hostname
+        ? `${f.hostname}: ${shortPath(f.path)}`
+        : shortPath(f.path);
+      if (result.status === "pending") {
+        setFloorNote(
+          `${subject} — the device did not answer in time; it may be ` +
+            "offline. The command stays queued and will be answered next " +
+            "time it checks in.",
+        );
+      } else if (result.status === "error") {
+        setFloorError(`${subject}: ${result.error}`);
+      } else if (floor === "") {
+        setFloorNote(`${subject}: floor cleared.`);
+      } else {
+        setFloorNote(`${subject}: floor set to ${floor}.`);
+      }
+    } catch (err) {
+      setFloorError(
+        err instanceof Error ? err.message : "Could not set the label floor",
+      );
+    } finally {
+      setFloorBusy(undefined);
+    }
+  };
+
   return (
     <>
       <PageHead
@@ -57,6 +105,8 @@ export function Inventory({
       />
 
       {inventory.error ? <Notice>{inventory.error}</Notice> : null}
+      {floorError ? <Notice>{floorError}</Notice> : null}
+      {floorNote ? <Notice tone="success">{floorNote}</Notice> : null}
 
       <div className="tile-row">
         {rollup.length === 0 ? (
@@ -119,6 +169,7 @@ export function Inventory({
                   <th>Contains</th>
                   <th>Last modified</th>
                   <th>First seen</th>
+                  {isAdmin ? <th>Label floor</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -169,6 +220,31 @@ export function Inventory({
                     <td className="muted" title={absoluteTime(f.first_seen)}>
                       {relativeTime(f.first_seen)}
                     </td>
+                    {isAdmin ? (
+                      <td>
+                        <select
+                          className="input"
+                          disabled={floorBusy === f.id}
+                          defaultValue=""
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            e.target.value = "";
+                            if (value)
+                              void setFloor(f, value === "clear" ? "" : value);
+                          }}
+                        >
+                          <option value="" disabled>
+                            {floorBusy === f.id ? "Setting…" : "Set floor…"}
+                          </option>
+                          {FLOOR_OPTIONS.map((l) => (
+                            <option key={l} value={l}>
+                              {l}
+                            </option>
+                          ))}
+                          <option value="clear">Clear floor</option>
+                        </select>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

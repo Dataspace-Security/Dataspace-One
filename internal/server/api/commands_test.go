@@ -190,3 +190,207 @@ func TestQueryDeviceIsAudited(t *testing.T) {
 		t.Errorf("the audit entry does not carry the table asked for: %v", detail)
 	}
 }
+
+// Remote label-floor write from the console: the console-dispatched side of
+// dsctl label set/clear. Unlike the read-only query above, this is
+// admin-only -- see handleSetLabelFloor.
+
+func TestSetLabelFloorRequiresAdmin(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetQueryWaitTimeout(50 * time.Millisecond)
+	id := f.firstDevice(t).String()
+	body := map[string]any{"path": "/tmp/memo.docx", "label": "RESTRICTED"}
+
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{
+		{"", http.StatusUnauthorized},
+		{"token-a-auditor", http.StatusForbidden},
+		{"token-a-analyst", http.StatusForbidden},
+		{"token-a", http.StatusOK},
+	} {
+		rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+id+"/label", tc.token, body)
+		if rec.Code != tc.want {
+			t.Errorf("token %q got %d, want %d: %s", tc.token, rec.Code, tc.want, rec.Body)
+		}
+	}
+}
+
+func TestSetLabelFloorRequiresAPath(t *testing.T) {
+	f := newFixture(t)
+	id := f.firstDevice(t).String()
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+id+"/label", "token-a",
+		map[string]any{"label": "RESTRICTED"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSetLabelFloorRejectsAnUnknownLabelName(t *testing.T) {
+	f := newFixture(t)
+	id := f.firstDevice(t).String()
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+id+"/label", "token-a",
+		map[string]any{"path": "/tmp/memo.docx", "label": "TOP SECRET"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSetLabelFloorAllowsAnEmptyLabelAsAClear(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetQueryWaitTimeout(50 * time.Millisecond)
+	id := f.firstDevice(t).String()
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+id+"/label", "token-a",
+		map[string]any{"path": "/tmp/memo.docx", "label": ""})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSetLabelFloorMalformedIDIsRejected(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/not-a-uuid/label", "token-a",
+		map[string]any{"path": "/tmp/memo.docx", "label": "RESTRICTED"})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400: %s", rec.Code, rec.Body)
+	}
+}
+
+// TestSetLabelFloorOtherTenantsDeviceIsNotFound: the same 404-not-403 rule
+// TestQueryDeviceOtherTenantsDeviceIsNotFound follows, for the same reason.
+func TestSetLabelFloorOtherTenantsDeviceIsNotFound(t *testing.T) {
+	f := newFixture(t)
+
+	devices, err := f.env.DB.ListDevices(context.Background(), f.tenantB.ID)
+	if err != nil || len(devices) == 0 {
+		t.Fatalf("tenant B has no device: %v", err)
+	}
+	betaID := devices[0].ID.String()
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+betaID+"/label", "token-a",
+		map[string]any{"path": "/tmp/memo.docx", "label": "RESTRICTED"})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body)
+	}
+}
+
+// TestSetLabelFloorReportsPendingWhenTheDeviceNeverAnswers: a timeout is not
+// an error, the same as the live query's.
+func TestSetLabelFloorReportsPendingWhenTheDeviceNeverAnswers(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetQueryWaitTimeout(100 * time.Millisecond)
+	id := f.firstDevice(t).String()
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+id+"/label", "token-a",
+		map[string]any{"path": "/tmp/memo.docx", "label": "RESTRICTED"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	if body["status"] != "pending" {
+		t.Errorf("status field = %v, want pending", body["status"])
+	}
+	if _, ok := body["command_id"]; !ok {
+		t.Error("no command_id in the response -- the console has nothing to poll for later")
+	}
+}
+
+// TestSetLabelFloorWaitsForAndReturnsTheAnswer: the wait is real, and the
+// command actually queued is CommandKindLabel carrying the path and label
+// this request asked for -- not just any pending command.
+func TestSetLabelFloorWaitsForAndReturnsTheAnswer(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetQueryWaitTimeout(2 * time.Second)
+	deviceID := f.firstDevice(t)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var cmdID string
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			cmds, err := f.env.DB.PendingCommands(context.Background(), f.tenantA.ID, deviceID, time.Time{})
+			if err == nil && len(cmds) == 1 {
+				cmdID = cmds[0].ID.String()
+				if cmds[0].Kind != protocol.CommandKindLabel {
+					t.Errorf("command kind = %q, want %q", cmds[0].Kind, protocol.CommandKindLabel)
+				}
+				var payload protocol.LabelPayload
+				if err := json.Unmarshal(cmds[0].Payload, &payload); err != nil {
+					t.Error(err)
+				} else if payload.Path != "/tmp/memo.docx" || payload.Label != "RESTRICTED" {
+					t.Errorf("payload = %+v, want path /tmp/memo.docx, label RESTRICTED", payload)
+				}
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if cmdID == "" {
+			t.Error("agent side: no command appeared for the device to answer")
+			return
+		}
+
+		result, err := json.Marshal(protocol.LabelResult{Path: "/tmp/memo.docx", Label: "RESTRICTED"})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		id, err := uuid.Parse(cmdID)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if err := f.env.DB.CompleteCommand(context.Background(), f.tenantA.ID, deviceID, id, result, ""); err != nil {
+			t.Errorf("agent side: complete command: %v", err)
+			return
+		}
+		f.cmds.Results().Notify(id)
+	}()
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+deviceID.String()+"/label", "token-a",
+		map[string]any{"path": "/tmp/memo.docx", "label": "RESTRICTED"})
+	<-done
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
+	}
+
+	body := decode(t, rec.Body)
+	if body["status"] != "completed" {
+		t.Fatalf("status field = %v, want completed: %s", body["status"], rec.Body)
+	}
+	result, ok := body["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("no result object in the response: %s", rec.Body)
+	}
+	if result["label"] != "RESTRICTED" {
+		t.Errorf("label = %v, want RESTRICTED", result["label"])
+	}
+}
+
+// TestSetLabelFloorIsAudited: writing a floor onto someone's endpoint,
+// remotely, is exactly the kind of action the audit trail exists for.
+func TestSetLabelFloorIsAudited(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetQueryWaitTimeout(50 * time.Millisecond)
+	id := f.firstDevice(t).String()
+
+	before := f.countAudit(t, "device.label")
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+id+"/label", "token-a",
+		map[string]any{"path": "/tmp/memo.docx", "label": "RESTRICTED"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	if got := f.countAudit(t, "device.label") - before; got != 1 {
+		t.Fatalf("wrote %d audit entries, want 1", got)
+	}
+
+	detail := f.lastAuditDetail(t, "device.label")
+	if detail["path"] != "/tmp/memo.docx" || detail["label"] != "RESTRICTED" {
+		t.Errorf("the audit entry does not carry the path/label asked for: %v", detail)
+	}
+}

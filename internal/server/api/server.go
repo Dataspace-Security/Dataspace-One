@@ -268,6 +268,11 @@ func (s *Server) routes() {
 	// admin-only -- see investigatorOr403.
 	s.mux.Handle("POST /api/v1/devices/{id}/query", s.authenticated(s.handleQueryDevice))
 
+	// Remote label-floor write: the console-dispatched side of dsctl label
+	// set/clear. Admin-only, unlike the read-only query above -- see
+	// handleSetLabelFloor.
+	s.mux.Handle("POST /api/v1/devices/{id}/label", s.authenticated(s.handleSetLabelFloor))
+
 	// Remote approvals for the browser/AI-prompt channel's `approve` verdict:
 	// the queue an approve policy files into, and the decision that lets a
 	// device's later retry through. Same roles as the live query and triage.

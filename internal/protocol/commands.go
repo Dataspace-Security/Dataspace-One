@@ -5,13 +5,23 @@ import (
 	"time"
 )
 
-// CommandKindQuery is the only kind this agent answers today. The others
-// docs/AGENT_PROTOCOL.md has named since it was written -- scan now, collect
-// diagnostics, update, uninstall -- are not implemented; naming the constant
-// here rather than leaving "query" as a bare string is what makes that
-// honestly checkable later, the same reason detection.Restricted is a named
-// value and not just the string "RESTRICTED" scattered through call sites.
+// CommandKindQuery and CommandKindLabel are the two kinds this agent
+// answers today. The others docs/AGENT_PROTOCOL.md has named since it was
+// written -- scan now, collect diagnostics, update, uninstall -- are not
+// implemented; naming each constant here rather than leaving a bare string
+// scattered through call sites is what makes that honestly checkable later,
+// the same reason detection.Restricted is a named value and not just the
+// string "RESTRICTED".
 const CommandKindQuery = "query"
+
+// CommandKindLabel asks the agent to set or clear a <path>.dlplabel
+// sidecar -- the console-dispatched side of the same floor dsctl label
+// set/clear writes from a terminal on the endpoint. Unlike
+// CommandKindQuery, which only answers a question, this changes what the
+// device's own decision loop and discovery scanner do with the file
+// afterward. See docs/features/01-detection-classification.md ("User-applied
+// classification").
+const CommandKindLabel = "label"
 
 // Command is one operator command, as the agent's long-poll receives it.
 type Command struct {
@@ -71,4 +81,29 @@ type DeviceInfoResult struct {
 	Mode          string `json:"mode"`
 	BundleVersion int64  `json:"bundle_version"`
 	UptimeSeconds int64  `json:"uptime_seconds"`
+}
+
+// LabelPayload is a Command's payload when Kind is CommandKindLabel.
+type LabelPayload struct {
+	// Path is the file the floor applies to, exactly as it exists on the
+	// device's own filesystem -- the console only ever has this path
+	// because an earlier scan or event already reported it for this
+	// device, the same trust boundary the query command already extends to
+	// an operator-chosen table name.
+	Path string `json:"path"`
+	// Label names the floor to set, one of detection's four built-in names
+	// (case-insensitive, same as dsctl label set). Empty clears any
+	// existing floor instead of setting one -- the same two operations
+	// dsctl label exposes as set/clear, chosen by whether this field is
+	// empty rather than a second command kind, since the agent-side effect
+	// is one code path either way.
+	Label string `json:"label,omitempty"`
+}
+
+// LabelResult is the answer to a label command.
+type LabelResult struct {
+	Path string `json:"path"`
+	// Label is the floor that was set, empty when this answer is a clear.
+	Label   string `json:"label,omitempty"`
+	Cleared bool   `json:"cleared,omitempty"`
 }

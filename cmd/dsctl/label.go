@@ -61,20 +61,8 @@ func runLabelSet(args []string) error {
 	if !ok {
 		return fmt.Errorf("set: %q is not one of PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED", name)
 	}
-	if _, err := os.Stat(path); err != nil {
+	if err := detection.SetLabelFloor(path, label); err != nil {
 		return fmt.Errorf("set: %w", err)
-	}
-
-	sidecar := path + detection.LabelFloorExt
-	if err := os.WriteFile(sidecar, []byte(label.Name+"\n"), 0o644); err != nil {
-		return fmt.Errorf("set: %w", err)
-	}
-
-	// Read it back through the exact reader the agent uses rather than
-	// trusting the write: a sidecar this command cannot itself read back as
-	// the label it just wrote is not one any agent will honour either.
-	if got, ok := detection.LabelFloor(path); !ok || got != label {
-		return fmt.Errorf("set: wrote %s but it did not read back as %s", sidecar, label.Name)
 	}
 	fmt.Printf("%s: floor set to %s\n", path, label.Name)
 	return nil
@@ -101,14 +89,14 @@ func runLabelClear(args []string) error {
 	}
 	path := args[0]
 
-	sidecar := path + detection.LabelFloorExt
-	if err := os.Remove(sidecar); err != nil {
-		if os.IsNotExist(err) {
-			fmt.Printf("%s: no label floor set\n", path)
-			return nil
-		}
+	_, existed := detection.LabelFloor(path)
+	if err := detection.ClearLabelFloor(path); err != nil {
 		return fmt.Errorf("clear: %w", err)
 	}
-	fmt.Printf("%s: floor cleared\n", path)
+	if existed {
+		fmt.Printf("%s: floor cleared\n", path)
+	} else {
+		fmt.Printf("%s: no label floor set\n", path)
+	}
 	return nil
 }

@@ -198,18 +198,33 @@ same name the wire protocol already uses for the identical fact. A floor that do
 outrank detection has no effect either way, the same as everywhere else this rule is
 enforced.
 
-Still `[~]`, not `[x]`: it is a CLI command, not a console UI or a right-click shell action
--- an analyst still needs a terminal, not a button, to apply a floor. Closing that needs more
-than a single wiring fix: `LabelFloor` reads a sidecar on the endpoint's own disk, and the
-console runs centrally, so a button would need a new dispatchable command
-(`internal/protocol.CommandKind` currently answers only a device query,
-`internal/server/api/commands.go`'s `handleQueryDevice`), an agent-side handler to write the
-sidecar the way `dsctl label set` does, a permission decision (query-like or an
-admin-only write, the same question `RevokeUserSession` and `RetireDevice` already had to
-answer for their own endpoint-facing actions), and asynchronous command UX in the console --
-a distinct, larger piece of work, not attempted here. Only the four built-in label names are
-recognised, not a tenant's own hierarchy (`Label`'s own doc comment says tenants can define
-one for policy purposes, but nothing carries it down to the agent).
+There is now a console path too, closing what this entry used to name as the remaining gap: a
+new operator command kind, `internal/protocol.CommandKindLabel`, alongside the existing
+`CommandKindQuery`, carrying a `LabelPayload{Path, Label}` (empty `Label` means clear, not
+set). `internal/agent/commands.go`'s `answerLabel` writes or clears the sidecar through the
+same `detection.SetLabelFloor`/`ClearLabelFloor` functions `dsctl label set`/`clear` now
+share rather than duplicate -- `SetLabelFloor` carries over the write-then-read-back check
+`dsctl label set` always did, so a write the agent cannot itself read back as the label it
+just wrote is reported as an error, not silently accepted. `handleSetLabelFloor`
+(`internal/server/api/commands.go`) dispatches it the same asynchronous way
+`handleQueryDevice` already does -- creates the command row, waits up to `queryWaitTimeout`
+for an answer, reports "pending" rather than an error if the device is offline -- but answers
+the permission question the original gap note raised in the admin direction: admin-only
+(`adminOr403`), not open to the same roles as the read-only query, because this changes what
+the device's own decision loop and discovery scanner do with the file afterward, the same
+"fleet-changing, not read-only" line `RevokeUserSession` and `RetireDevice` already draw
+against their own endpoint-facing actions. Inventory.tsx carries the button: a "Set floor…"
+select per file row, visible to admins only, next to the path an earlier scan already
+reported for that device -- the console's only source for a path, since it has no filesystem
+of its own to browse. A device that is offline reports the same "stays queued, answered next
+time it checks in" note the live query already uses, not an error. Mutation-tested at the
+detection, agent-command, and API layers; `TestEveryDeviceRouteIsAccountedFor`
+(`internal/server/api/console_reach_test.go`) now lists `label` among the device routes the
+console is expected to reach.
+
+Still `[~]`, not `[x]`: only the four built-in label names are recognised, not a tenant's own
+hierarchy (`Label`'s own doc comment says tenants can define one for policy purposes, but
+nothing carries it down to the agent).
 
 ## Not started
 

@@ -1,6 +1,7 @@
 package detection
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -87,4 +88,35 @@ func LabelFloor(path string) (Label, bool) {
 func ParseLabelName(name string) (Label, bool) {
 	label, ok := labelsByName[strings.ToLower(strings.TrimSpace(name))]
 	return label, ok
+}
+
+// SetLabelFloor writes path+LabelFloorExt so it reads back as label -- the
+// one write path for a floor, shared by dsctl label set (run from a
+// terminal on the endpoint) and the "label" operator command
+// (internal/protocol.CommandKindLabel, dispatched from the console). Reads
+// its own write back through LabelFloor before returning success: a sidecar
+// this function cannot read back as the label it just wrote is not one any
+// agent will honour either.
+func SetLabelFloor(path string, label Label) error {
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	sidecar := path + LabelFloorExt
+	if err := os.WriteFile(sidecar, []byte(label.Name+"\n"), 0o644); err != nil {
+		return err
+	}
+	if got, ok := LabelFloor(path); !ok || got != label {
+		return fmt.Errorf("detection: wrote %s but it did not read back as %s", sidecar, label.Name)
+	}
+	return nil
+}
+
+// ClearLabelFloor removes path+LabelFloorExt. A sidecar that does not exist
+// is not an error -- "no floor" is the state this leaves either way, the
+// same as a cleared one.
+func ClearLabelFloor(path string) error {
+	if err := os.Remove(path + LabelFloorExt); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }

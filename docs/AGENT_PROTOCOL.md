@@ -402,9 +402,9 @@ nothing installed, or whose lister found nothing, is reporting the truth.
 `GET /commands?since=<time>` and `POST /commands/{id}/result` are generic operator-command
 plumbing: a console request queues a row, the agent's long-poll picks it up, and the answer
 comes back over the second endpoint. Live ad-hoc query is the first thing built on it —
-fleet visibility's third slice — and the shape exists so scan-now, collect-diagnostics,
-update, and uninstall can reuse the same wire path rather than each growing their own
-long-poll and result channel.
+fleet visibility's third slice — and the label-floor write below is the second; the shape
+exists so scan-now, collect-diagnostics, update, and uninstall can reuse the same wire path
+rather than each growing their own long-poll and result channel.
 
 ```text
 Console                          Server                           Agent
@@ -469,3 +469,31 @@ Console-side authorization is triage work, not fleet administration: `investigat
 opens live query to every role but auditor, the same boundary triaging an incident already
 draws, because reaching out and asking a device a bounded question is an investigative
 action, not a change to what the fleet enforces.
+
+The second kind built on this plumbing, `kind: "label"`, is a write rather than a question:
+it sets or clears a `<path>.dlplabel` floor on the device's own disk, the console-dispatched
+side of `dsctl label set`/`clear` (§"User-applied classification" in
+`docs/features/01-detection-classification.md`). Its payload:
+
+```json
+{ "path": "/Users/alice/Documents/q3-plan.docx", "label": "RESTRICTED" }
+```
+
+`path` is a file an earlier scan or event already reported for this device — the console has
+no other way to know one, the same constraint `table` places on query. `label` names one of
+the four built-in labels (case-insensitive); omitting it (or sending `""`) clears any
+existing floor instead of setting one, rather than this being a second command kind. The
+agent answers with the same `CommandResult` shape query does — exactly one of `result` or
+`error` — and `result` echoes back what happened:
+
+```json
+{ "path": "/Users/alice/Documents/q3-plan.docx", "label": "RESTRICTED" }
+```
+
+or, for a clear, `{ "path": "...", "cleared": true }`.
+
+Unlike query, this is admin-only: `POST /api/v1/devices/{id}/label` is gated by
+`adminOr403`, not `investigatorOr403`, because setting a floor changes what the device's own
+decision loop and discovery scanner do with the file afterward — the same "fleet-changing,
+not read-only" line `RetireDevice` and `RevokeUserSession` already draw against their own
+endpoint-facing actions, not the lighter bar a read-only question clears.
