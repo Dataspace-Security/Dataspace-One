@@ -82,8 +82,10 @@ func TestUsageForFillsEveryDayAndBucketsBlocks(t *testing.T) {
 	if u.OldestEvent == nil || !u.OldestEvent.Equal(since.Add(-time.Second)) {
 		t.Errorf("oldest = %v, want the out-of-window event (retention is measured over everything held)", u.OldestEvent)
 	}
-	if u.DevicesLive != 1 || u.SeatLimit != nil {
-		t.Errorf("devices/seat limit = %d/%v, want 1 and no seat_limit column", u.DevicesLive, u.SeatLimit)
+	// tenants.seat_limit arrived with self-serve sign-up (0053) and defaults
+	// to the trial's 25 seats, so a fresh tenant reports that, not nil.
+	if u.DevicesLive != 1 || u.SeatLimit == nil || *u.SeatLimit != 25 {
+		t.Errorf("devices/seat limit = %d/%v, want 1 and the default seat_limit of 25", u.DevicesLive, u.SeatLimit)
 	}
 }
 
