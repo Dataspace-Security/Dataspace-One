@@ -1429,6 +1429,17 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ emails }),
     }),
+
+  // GET /api/v1/workspaces: every tenant the signed-in email belongs to.
+  workspaces: () => request<WorkspaceList>("/api/v1/workspaces"),
+
+  // POST /api/v1/workspaces/{slug}/switch: a new session in that tenant; the
+  // old one is revoked, so the caller reloads the app afterwards.
+  switchWorkspace: (slug: string) =>
+    request<SessionInfo>(
+      `/api/v1/workspaces/${encodeURIComponent(slug)}/switch`,
+      { method: "POST" },
+    ),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -1980,4 +1991,30 @@ export interface EnforcementCapability {
   monitoring: number;
   /** Hostnames that cannot block, capped. Present only when silent > 0. */
   not_blocking?: string[];
+}
+
+/**
+ * One tenant the signed-in person belongs to, from GET /api/v1/workspaces.
+ *
+ * `role` is the role held *there*, not here. Every count is computed inside
+ * that tenant; `seats.max` is null where nothing caps the fleet (the
+ * multi-tenant service, every development build).
+ */
+export interface WorkspaceRow {
+  id: string;
+  slug: string;
+  name: string;
+  region: string;
+  plan: string;
+  role: string;
+  seats: { used: number; max: number | null };
+  reporting: number;
+  open_incidents: number;
+  overdue_incidents: number;
+  enforcement: "enforce" | "monitor" | "off";
+  current: boolean;
+}
+
+export interface WorkspaceList {
+  workspaces: WorkspaceRow[];
 }

@@ -23,6 +23,7 @@ import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
 import { Settings } from "./pages/Settings";
+import { Workspaces } from "./pages/Workspaces";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 
@@ -255,6 +256,10 @@ function Shell({
                 element={
                   <Settings session={session} onUnauthenticated={onSignedOut} />
                 }
+              />
+              <Route
+                path="/workspaces"
+                element={<Workspaces onUnauthenticated={onSignedOut} />}
               />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

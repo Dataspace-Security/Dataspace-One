@@ -326,6 +326,12 @@ func (s *Server) routes() {
 	// and the two read as a single fact until the shim health was stored.
 	s.mux.Handle("GET /api/v1/enforcement/capability",
 		s.authenticated(s.handleEnforcementCapability))
+
+	// The person's workspaces across tenants, and the switch between them.
+	// Any role: it is a fact about the person, resolved by email, and every
+	// number on it is computed inside the tenant it describes.
+	s.mux.Handle("GET /api/v1/workspaces", s.authenticated(s.handleListWorkspaces))
+	s.mux.Handle("POST /api/v1/workspaces/{slug}/switch", s.authenticated(s.handleSwitchWorkspace))
 	s.mux.Handle("PUT /api/v1/devices/{id}/ring", s.authenticated(s.handlePinDeviceRing))
 	s.mux.Handle("DELETE /api/v1/devices/{id}/ring", s.authenticated(s.handleUnpinDeviceRing))
 

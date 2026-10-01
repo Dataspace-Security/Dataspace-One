@@ -2190,3 +2190,272 @@ tbody tr[aria-selected="true"]:hover {
 .split-aside .card td:last-child {
   padding-right: 0;
 }
+
+/* --- Workspaces ---------------------------------------------------------- */
+
+/* The switcher: the chip becomes a button, and the menu hangs off it. */
+.workspace-switcher {
+  position: relative;
+}
+button.workspace-chip {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.workspace-chip:hover {
+  background: var(--hover);
+}
+a.workspace-chip {
+  text-decoration: none;
+}
+a.workspace-chip:hover {
+  background: var(--hover);
+}
+.ws-menu {
+  position: absolute;
+  left: 0;
+  top: 40px;
+  z-index: 6;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ws-menu-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--page);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+.ws-menu-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.ws-menu-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.ws-menu-row {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-menu-row:hover,
+.ws-menu-row:focus-visible {
+  background: var(--hover);
+}
+.ws-menu-row-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+}
+.ws-menu-row-name {
+  font-weight: 600;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-menu-row-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-menu-row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-text);
+}
+.ws-menu-open {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--critical-soft);
+  color: var(--critical-text);
+}
+.ws-menu hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 4px 0;
+}
+.ws-menu-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ws-menu-link:hover {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+.ws-menu-empty {
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* A workspace's mark: two letters on one of four hues. The hues are the
+   ordinal ramp borrowed for identity, not for rank -- any four
+   well-separated fills would do, and these are the four the theme already
+   guarantees contrast for. Ink flips with the hue's lightness. */
+.ws-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.ws-avatar[data-size="small"] {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.ws-avatar[data-size="chip"] {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.ws-avatar[data-hue="1"] {
+  background: var(--band-low);
+  color: var(--text-primary);
+}
+.ws-avatar[data-hue="2"] {
+  background: var(--band-medium);
+  color: var(--text-primary);
+}
+.ws-avatar[data-hue="3"] {
+  background: var(--band-high);
+  color: var(--page);
+}
+.ws-avatar[data-hue="4"] {
+  background: var(--band-critical);
+  color: var(--page);
+}
+
+/* The page's table. */
+.ws-table-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.ws-table-note {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ws-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ws-name-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.ws-name-text strong {
+  font-weight: 600;
+}
+.ws-name-text .ws-host {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ws-seats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+  font-size: 12.5px;
+}
+.ws-seats .mono {
+  font-family: var(--mono);
+}
+.ws-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--gridline);
+  overflow: hidden;
+}
+.ws-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.ws-bar[data-tone="warn"] span {
+  background: var(--status-warning);
+}
+.ws-region {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ws-fleet {
+  font-size: 12.5px;
+}
+.ws-fleet .muted {
+  color: var(--text-muted);
+}
+.ws-role {
+  color: var(--text-muted);
+}
+.ws-action {
+  text-align: right;
+}
+tr[aria-selected="true"] td {
+  background: var(--accent-soft);
+}
