@@ -598,11 +598,19 @@ document.addEventListener(
  * can still flag or warn on it; it can no longer be withheld.
  */
 
-// Non-null once a prompt we helped send is back on the wire, holding the
-// page's visible text at that moment. Diffed against on every settled burst
-// of mutations, and advanced each time rather than cleared, so a watch once
-// armed stays armed for the rest of the conversation -- the next prompt's own
-// resend() call is what moves the baseline forward, not an unarm step.
+// Non-null while a watch is armed, holding the page's visible text as of the
+// most recent thing this file has already accounted for -- either the
+// moment a prompt went back out, or the moment a reply was last actually
+// captured. Advanced on every settled burst that turns out to be noise (a
+// timestamp tick, a sidebar reorder), so the watch rides through those
+// without re-arming; set back to null once a real capture is sent. Perpetual
+// re-arming was tried first and reverted: a watch that stays armed for the
+// rest of the conversation keeps diffing against whatever the page happens
+// to do next -- a route change to an unrelated existing conversation, a
+// sidebar update minutes later -- and reports that unrelated text as though
+// it were a reply to a prompt that was answered and done with long ago. One
+// armed watch is good for at most one captured reply; the next prompt's own
+// resend() call is what arms the next one.
 let responseBaseline = null;
 
 // Debounce handle for the pending capture, reset on every mutation so a
@@ -658,10 +666,6 @@ async function captureResponse() {
   try {
     const baseline = responseBaseline;
     const current = document.body ? document.body.innerText : "";
-    // Advanced now, before the request even goes out: a mutation that lands
-    // while this check is in flight must diff against the text just captured,
-    // not re-send it again once its own debounce fires.
-    responseBaseline = current;
 
     let prefixLength = 0;
     const max = Math.min(baseline.length, current.length);
@@ -676,8 +680,21 @@ async function captureResponse() {
     // Mirrors the paste handler's own 32-character floor above: a
     // "Regenerate" button appearing or a timestamp ticking over is DOM noise,
     // not a reply, and a round trip for every such tick would make the page
-    // feel slow for nothing.
-    if (added.trim().length < 32) return;
+    // feel slow for nothing. Advance the baseline past it and stay armed --
+    // the real reply has not arrived yet.
+    if (added.trim().length < 32) {
+      responseBaseline = current;
+      return;
+    }
+
+    // A real capture: disarm rather than advance. Advancing here (the same
+    // way the noise branch above does) is what would let this watch run
+    // indefinitely -- every later, unrelated mutation on the host (a route
+    // change, a sidebar update, minutes on) would keep diffing against
+    // whatever this capture just saw and reporting it as though it were
+    // still answering this same prompt. The next resend() is what arms the
+    // next one.
+    responseBaseline = null;
 
     const answer = await check({
       kind: "response",
@@ -693,14 +710,6 @@ async function captureResponse() {
       answer.message
     ) {
       notice(answer.message);
-      // notice() just inserted this file's own banner into the page, which
-      // is itself a mutation this observer will see. Folding its text into
-      // the baseline now, rather than waiting for the next settle cycle to
-      // do it, stops that banner from being read back as more of the
-      // assistant's reply and re-reported on the very next capture.
-      responseBaseline = document.body
-        ? document.body.innerText
-        : responseBaseline;
     }
   } catch (e) {
     // Fail open; see the comment above this function.
