@@ -9,9 +9,58 @@ the claim was checked.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 0 |
+| Shipped | 1 |
 | Partial | 5 |
 | Not started | 2 |
+
+## Shipped
+
+### Usage and quotas
+What a workspace consumes against what the server allows, on one page, with every limit
+read from the constant that enforces it rather than restated by hand.
+
+- **`GET /api/v1/usage?days=7|30|90`** (`internal/server/api/usage.go`, any authenticated
+  role, auditors included -- the same reasoning `GET /api/v1/license` gives for seats).
+  `seats` is live devices against the licence's `seats_max`, or against `tenants.seat_limit`
+  when that column exists (checked through `information_schema`, since this schema does not
+  carry it), else null. `retention` is the configured event window with the same `is_default`
+  flag `GET /api/v1/retention` carries, next to the measured age of the oldest event held.
+  `edm` is dataset and fingerprint counts and rows, with a null limit because none exists
+  beyond `dataset.MaxRows` per upload. `events_per_day` buckets the window in UTC with a row
+  for every calendar day, quiet or not, and counts `would_block` by the dashboard's own rule
+  (`verdict in ('block','quarantine')`, enforced or not). `by_channel` is counts per channel.
+  `api` is the per-caller throttle `checkAPIRateLimit` applies, with a null peak: the counter
+  behind it keeps one window per user and no history. `quotas` is the table below.
+- **Which quota limits are real.** Evidence bytes per event (`ingest.MaxEvidenceLen`, 16 KiB),
+  events per workspace per minute (`ingest.IngestRateLimitMaxEvents`, 250,000), policy
+  bundle size (`bundle.MaxBundleBytes`, 5 MiB) and webhook deliveries per minute per
+  destination (`siem.MaxBatchesPerPass` batches every `siem.Interval`, 48/min) are enforced
+  and reported from their constants. Events per device per hour, concurrent event cursors
+  (one per enabled SIEM destination) and members have no server-side limit; they are
+  measured and shown with `limit: null`, `real: false` and state `ok` rather than given a
+  number an operator would plan against. A row is `near` from 80 % of its limit and `over`
+  at it.
+- **What a limit does.** The response says so (`ingest.throttle_drops_events: false`) so the
+  page states the true sentence rather than assuming one: a throttled batch is refused with
+  `Retry-After` and stays spooled on the endpoint (`internal/server/agentapi/events.go`);
+  nothing is acknowledged, so nothing is dropped on the server. The one place events are
+  lost is an endpoint whose spool overflows, which Devices reports per machine.
+- **`GET /api/v1/usage/export?days=`** returns `events_per_day` as `text/csv`
+  (`day,total,would_block`), filename `usage-<N>d.csv`.
+- **Store:** `store.UsageFor` (`internal/server/store/usage.go`) is one `InTenant` call over
+  tables ingest, enrollment, the indexers and the bundle compiler already write; nothing new
+  is collected and there is no migration.
+- **Console:** `web/console/src/pages/Usage.tsx` at `/usage`, in the Organization group.
+  Range tabs (7 d / 30 d / 90 d), four meters whose bar and border turn amber at 80 % and
+  red at 95 %, a stacked daily chart (blue total, red would-block share, axis labels and a
+  dashed midline, a title per bar), channel bars on the ordinal ramp, the quota table with
+  state badges, and a "Usage report" link to the CSV. Thresholds, axis rounding, bar
+  scaling, ramp steps and the filename live in `web/console/src/lib/usage.ts` with tests.
+- **Tests:** `internal/server/api/usage_test.go` seeds events across days in both tenants and
+  asserts the window, the per-channel counts, the quota limits against the server's
+  constants, every role's access, 400 on other ranges, 401 without credentials, and the CSV;
+  `internal/server/store/usage_test.go` covers day filling, the per-minute and per-device-
+  hour peaks, and tenant isolation.
 
 ## Partial
 

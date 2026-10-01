@@ -7,6 +7,7 @@ import {
   Database,
   FileCog,
   FingerprintPattern,
+  Gauge,
   GitBranch,
   History,
   Laptop,
@@ -111,6 +112,7 @@ export const GROUPS: readonly NavGroup[] = [
       { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
       { to: "/developers", label: "Developers", icon: Code2 },
       { to: "/welcome", label: "Get started", icon: ListChecks },
+      { to: "/usage", label: "Usage", icon: Gauge },
     ],
   },
   {

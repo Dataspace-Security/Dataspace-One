@@ -394,6 +394,11 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/dsar/export", s.authenticated(s.handleDSARExport))
 	s.mux.Handle("POST /api/v1/dsar/erase", s.authenticated(s.handleDSARErase))
 
+	// Usage and quotas. Readable by every role, auditors included: how much
+	// of the installation is in use is a fact about it, not about any one
+	// tenant's data (see handleGetUsage).
+	s.mux.Handle("GET /api/v1/usage", s.authenticated(s.handleGetUsage))
+	s.mux.Handle("GET /api/v1/usage/export", s.authenticated(s.handleExportUsage))
 	// First-run onboarding: the welcome checklist, derived from state the
 	// tenant already has, and a per-user "not now". Readable by every role;
 	// see the handler.
