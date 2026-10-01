@@ -227,7 +227,13 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 // and guessing one are different risks (mailbombing an address versus
 // brute-forcing a 6-digit code) and get independent budgets.
 func (s *Server) checkOTPRateLimit(w http.ResponseWriter, r *http.Request, prefix string, window time.Duration, max int) bool {
-	key := prefix + clientIP(r)
+	return s.checkAttemptBudget(w, r, prefix+clientIP(r), window, max)
+}
+
+// checkAttemptBudget is checkOTPRateLimit for a key the caller has built
+// itself -- a sign-up id, a (tenant, email) pair -- so a throttle can be
+// counted against something a caller cannot rotate as freely as a header.
+func (s *Server) checkAttemptBudget(w http.ResponseWriter, r *http.Request, key string, window time.Duration, max int) bool {
 	attempts, err := s.db.RecordLoginAttempt(r.Context(), key, window, time.Now())
 	if err != nil {
 		s.log.Warn("otp rate limit check failed; allowing the request", "err", err)

@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,6 +121,16 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) statusAdminOr401(w http.ResponseWriter, r *http.Request) bool {
 	if s.statusAdminToken == "" {
 		writeError(w, r, http.StatusServiceUnavailable, "status incidents are not configured: set -status-admin-token")
+		return false
+	}
+	// Throttled per source before the compare, exactly as platformAuthorized
+	// is and on the same budget: a platform-level secret that can be guessed
+	// at line rate is weaker than the one that was generated, and a
+	// deployment-wide incident banner is what a correct guess buys.
+	key := "status:" + clientIP(r)
+	if attempts, err := s.db.RecordLoginAttempt(r.Context(), key, platformRateLimitWindow, time.Now()); err == nil && attempts > platformRateLimitMax {
+		w.Header().Set("Retry-After", strconv.Itoa(int(platformRateLimitWindow.Seconds())))
+		writeError(w, r, http.StatusTooManyRequests, "too many attempts; try again later")
 		return false
 	}
 	token, ok := bearerToken(r)

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -190,6 +191,11 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 		// here for the reason siem_test.go gives.
 		Webhooks: webhooks.New(env.DB, sealer, siem.ReachPrivate, "https://console.example", nil),
 		Log:      slog.New(slog.DiscardHandler),
+		// httptest.NewRequest's peer is always 192.0.2.1. Trusting it is
+		// what lets a test name its source in X-Forwarded-For, which the
+		// per-source throttles' tests rely on for isolation from each
+		// other; the rule itself is covered by clientip_test.go.
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")},
 	}
 	if customize != nil {
 		customize(&opts)

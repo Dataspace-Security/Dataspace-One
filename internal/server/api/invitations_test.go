@@ -171,6 +171,51 @@ func TestOnlyAnOwnerCanInviteAnOwner(t *testing.T) {
 	f.invite(t, "token-a-owner", "owner", "co-owner@alpha.example")
 }
 
+// The owner rule follows the invitation: an admin who may not invite an
+// owner may not give an owner's invitation another seven days, nor withdraw
+// the one an owner sent.
+func TestOnlyAnOwnerCanResendOrRevokeAnOwnerInvitation(t *testing.T) {
+	f, _ := newMembersFixture(t)
+	body := f.invite(t, "token-a-owner", "owner", "co-owner@alpha.example")
+	id := body["invitations"].([]any)[0].(map[string]any)["id"].(string)
+	sent := f.mailer.count()
+
+	rec := f.postJSON(t, "/api/v1/invitations/"+id+"/resend", "token-a", map[string]any{})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("admin resending an owner invitation = %d, want 403 (body %s)", rec.Code, rec.Body)
+	}
+	rec = f.do(t, http.MethodDelete, "/api/v1/invitations/"+id, "token-a")
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("admin revoking an owner invitation = %d, want 403 (body %s)", rec.Code, rec.Body)
+	}
+	if f.mailer.count() != sent {
+		t.Error("a refused resend was emailed")
+	}
+	if f.countAudit(t, "invitation.resend")+f.countAudit(t, "invitation.revoke") != 0 {
+		t.Error("a refused resend or revoke was audited")
+	}
+	if open := f.openInvitations(t, "token-a-owner"); len(open) != 1 || open[0]["id"] != id {
+		t.Errorf("open invitations after the refusals = %v, want the owner invitation still open", open)
+	}
+
+	// The owner may do both.
+	rec = f.postJSON(t, "/api/v1/invitations/"+id+"/resend", "token-a-owner", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Errorf("owner resend = %d (body %s)", rec.Code, rec.Body)
+	}
+	rec = f.do(t, http.MethodDelete, "/api/v1/invitations/"+id, "token-a-owner")
+	if rec.Code != http.StatusOK {
+		t.Errorf("owner revoke = %d (body %s)", rec.Code, rec.Body)
+	}
+
+	// An admin still manages every other invitation.
+	body = f.invite(t, "token-a", "analyst", "analyst2@alpha.example")
+	id = body["invitations"].([]any)[0].(map[string]any)["id"].(string)
+	if rec := f.do(t, http.MethodDelete, "/api/v1/invitations/"+id, "token-a"); rec.Code != http.StatusOK {
+		t.Errorf("admin revoking an analyst invitation = %d, want 200", rec.Code)
+	}
+}
+
 func TestCreateInvitationsValidation(t *testing.T) {
 	f := newFixture(t)
 

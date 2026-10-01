@@ -211,17 +211,35 @@ func TestSuspendedWorkspaceIsOwnersOnly(t *testing.T) {
 	f := uncachedFixture(t, nil)
 	ctx := context.Background()
 	owner := f.addOwner(t)
+	adminCookie := f.signIn(t, "token-a")
 	if _, err := f.env.DB.SuspendTenant(ctx, f.tenantA.Slug, "terms", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	// An existing non-owner credential is refused on its next request.
-	rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	// An existing non-owner credential is refused on its next request...
+	rec := f.do(t, http.MethodGet, "/api/v1/devices", "token-a")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("admin in a suspended workspace = %d, want 403 (body %s)", rec.Code, rec.Body)
 	}
 	if msg := decode(t, rec.Body)["error"]; !strings.Contains(msg.(string), "Only owners can sign in") {
 		t.Errorf("error = %v", msg)
+	}
+	// ...but keeps the door out: reading why, reading their own session,
+	// leaving for another workspace, and signing out all still work.
+	rec = f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	if rec.Code != http.StatusOK || decode(t, rec.Body)["mode"] != "suspended" {
+		t.Errorf("admin GET /account while suspended = %d %s, want 200 and mode suspended", rec.Code, rec.Body)
+	}
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/session", adminCookie, ""); rec.Code != http.StatusOK {
+		t.Errorf("admin GET /session while suspended = %d, want 200", rec.Code)
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/workspaces/"+f.tenantB.Slug+"/switch", "", nil,
+		map[string]string{"Cookie": adminCookie.String(), "Sec-Fetch-Site": "same-origin"})
+	if msg, _ := decode(t, rec.Body)["error"].(string); strings.Contains(msg, "Only owners can sign in") {
+		t.Errorf("the workspace switch was refused by the suspension gate: %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.withCookie(t, http.MethodDelete, "/api/v1/session", adminCookie, "same-origin"); rec.Code != http.StatusOK {
+		t.Errorf("admin sign-out while suspended = %d, want 200 (body %s)", rec.Code, rec.Body)
 	}
 
 	// A non-owner cannot sign in with the development token...
@@ -319,7 +337,7 @@ func TestPlatformOperationsNeedTheToken(t *testing.T) {
 	if detail := f.lastAuditDetail(t, "account.suspend"); detail["reason"] != "legal_hold" {
 		t.Errorf("audit detail = %v", detail)
 	}
-	if rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a"); rec.Code != http.StatusForbidden {
+	if rec := f.do(t, http.MethodGet, "/api/v1/devices", "token-a"); rec.Code != http.StatusForbidden {
 		t.Errorf("admin after platform suspend = %d, want 403", rec.Code)
 	}
 
@@ -341,7 +359,7 @@ func TestPlatformOperationsNeedTheToken(t *testing.T) {
 	if f.countAudit(t, "account.unsuspend") != 1 {
 		t.Error("unsuspension not audited")
 	}
-	if rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a"); rec.Code != http.StatusOK {
+	if rec := f.do(t, http.MethodGet, "/api/v1/devices", "token-a"); rec.Code != http.StatusOK {
 		t.Errorf("admin after unsuspend = %d, want 200", rec.Code)
 	}
 
@@ -527,4 +545,127 @@ func TestBreakGlassRefusalsAndLockout(t *testing.T) {
 func sha256Of(code string) []byte {
 	sum := sha256.Sum256([]byte(code))
 	return sum[:]
+}
+
+// A read-only workspace still lets a person record their own console state
+// and leave: those writes touch nothing the tenant's standing has a claim
+// on. The gate is an explicit list now, so a write is refused unless it is
+// named -- "/export" somewhere in the path is not a name.
+func TestReadOnlyKeepsPersonalStateAndTheDoorOut(t *testing.T) {
+	f := uncachedFixture(t, nil)
+	ended := time.Now().Add(-time.Hour)
+	if err := f.env.DB.SetTenantPlan(context.Background(), f.tenantA.ID, "trial", &ended); err != nil {
+		t.Fatal(err)
+	}
+	cookie := f.signIn(t, "token-a")
+	same := map[string]string{"Cookie": cookie.String(), "Sec-Fetch-Site": "same-origin"}
+
+	for _, path := range []string{
+		"/api/v1/me/notifications/read",
+		"/api/v1/me/releases/seen",
+		"/api/v1/onboarding/dismiss",
+		"/api/v1/workspaces/" + f.tenantB.Slug + "/switch",
+	} {
+		rec := f.accountJSON(t, http.MethodPost, path, "", map[string]any{}, same)
+		if rec.Code == http.StatusLocked {
+			t.Errorf("POST %s while read-only = 423; personal state and the door out must stay open", path)
+		}
+	}
+
+	// A write is still a write.
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/policies", "", map[string]any{"name": "x"}, same)
+	if rec.Code != http.StatusLocked {
+		t.Errorf("POST /policies while read-only = %d, want 423", rec.Code)
+	}
+}
+
+// The break-glass code opens the door once. Using it spends it in the same
+// transaction that issues the session; the next save of the SSO
+// configuration mints another.
+func TestRecoveryCodeIsSingleUse(t *testing.T) {
+	f := newFixture(t)
+	f.addOwner(t)
+	code := f.configureSSO(t)
+	body := map[string]string{"tenant": f.tenantA.Slug, "email": "owner@alpha.example", "code": code}
+
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", body, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("first use = %d (body %s)", rec.Code, rec.Body)
+	}
+	first := decode(t, rec.Body)
+	if first["recovery_code_consumed"] != true {
+		t.Errorf("response does not say the code is spent: %v", first)
+	}
+	if next, _ := first["next"].(string); !strings.Contains(next, "mints a new code") {
+		t.Errorf("next = %q, want the instruction to save the SSO fix", next)
+	}
+	if detail := f.lastAuditDetail(t, "session.break_glass"); detail["recovery_code_consumed"] != true {
+		t.Errorf("audit detail = %v, want recovery_code_consumed", detail)
+	}
+
+	// The same code again, from another source: refused like a wrong one,
+	// with no session issued.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", body, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("second use = %d, want 401 (body %s)", rec.Code, rec.Body)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Error("a second use of the code set a cookie")
+	}
+	if f.countAudit(t, "session.break_glass") != 1 {
+		t.Errorf("session.break_glass audited %d times, want 1", f.countAudit(t, "session.break_glass"))
+	}
+
+	// Saving the fix mints a fresh code, and that one works.
+	fresh := f.configureSSO(t)
+	if fresh == code {
+		t.Fatal("re-saving SSO returned the spent code")
+	}
+	body["code"] = fresh
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", body, nil)
+	if rec.Code != http.StatusCreated {
+		t.Errorf("fresh code = %d, want 201 (body %s)", rec.Code, rec.Body)
+	}
+}
+
+// The lockout is also counted per (tenant, email): a caller who can pick a
+// new source address on every request -- which anyone not behind a trusted
+// proxy can -- still gets three tries at one owner, not three per address.
+func TestRecoveryLockoutSurvivesSourceRotation(t *testing.T) {
+	f := newFixture(t)
+	f.addOwner(t)
+	code := f.configureSSO(t)
+
+	for i := 1; i <= 3; i++ {
+		rec := f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+			"tenant": f.tenantA.Slug, "email": "owner@alpha.example", "code": "AAAA-AAAA-AAAA",
+		}, map[string]string{"X-Forwarded-For": "rotate-" + uuid.NewString()})
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d = %d, want 401 (body %s)", i, rec.Code, rec.Body)
+		}
+		if left := decode(t, rec.Body)["attempts_left"]; left != float64(3-i) {
+			t.Errorf("attempt %d from a fresh source: attempts_left = %v, want %d", i, left, 3-i)
+		}
+	}
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+		"tenant": f.tenantA.Slug, "email": "owner@alpha.example", "code": code,
+	}, map[string]string{"X-Forwarded-For": "rotate-" + uuid.NewString()})
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("fourth attempt from a fourth source, right code = %d, want 429 (body %s)", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("lockout carries no Retry-After")
+	}
+	if len(rec.Result().Cookies()) != 0 || f.countAudit(t, "session.break_glass") != 0 {
+		t.Error("a locked-out attempt signed someone in")
+	}
+
+	// Per identity, not per tenant: another address in the same tenant is
+	// not locked by the owner's attempts.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+		"tenant": f.tenantA.Slug, "email": "admin@alpha.example", "code": "AAAA-AAAA-AAAA",
+	}, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("another identity = %d, want 401", rec.Code)
+	}
 }

@@ -273,6 +273,33 @@ func TestSignupVerifyRejectsTheWrongCodeAndBurnsAfterFive(t *testing.T) {
 	}
 }
 
+// The verify budget is also counted per sign-up: a caller who names a new
+// source on every request still gets ten tries at one code, not ten per
+// address. otpPost picks a fresh source each call, so the per-source
+// counter never trips here and the 429 can only be the per-sign-up one.
+func TestSignupVerifyIsThrottledPerSignupNotOnlyPerSource(t *testing.T) {
+	f := newSignupFixture(t)
+	id, code := f.startSignup(t, freshSlug())
+
+	wrong := "000000"
+	if wrong == code {
+		wrong = "000001"
+	}
+	for i := 1; i <= 10; i++ {
+		rec := f.otpPost(t, "/api/v1/signup/verify", map[string]any{"signup_id": id, "code": wrong})
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong code %d from a fresh source: status = %d, want 401: %s", i, rec.Code, rec.Body)
+		}
+	}
+	rec := f.otpPost(t, "/api/v1/signup/verify", map[string]any{"signup_id": id, "code": code})
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("eleventh attempt from an eleventh source: status = %d, want 429: %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("429 carries no Retry-After")
+	}
+}
+
 func TestSignupCodeCannotMakeTwoWorkspaces(t *testing.T) {
 	f := newSignupFixture(t)
 	id, code := f.startSignup(t, freshSlug())

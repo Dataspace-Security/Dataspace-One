@@ -134,9 +134,12 @@ func (s *Server) serveAuthenticated(w http.ResponseWriter, r *http.Request, p te
 	}
 	ctx := tenancy.WithAccountState(tenancy.WithPrincipal(r.Context(), p), state)
 
-	if !state.SignInAllowed(p.Role) {
+	if !state.SignInAllowed(p.Role) && !suspensionExempt(r.Method, r.URL.Path) {
 		// A session or token issued before the suspension. Owners keep
-		// theirs; everyone else is refused here, not only at sign-in.
+		// theirs; everyone else is refused here, not only at sign-in --
+		// except for the door out (suspensionExempt): a person who is
+		// refused still gets to read why, sign out, and leave for a
+		// workspace that is not suspended.
 		writeError(w, r, http.StatusForbidden, "This workspace is suspended. Only owners can sign in.")
 		return
 	}
@@ -176,27 +179,73 @@ func modeText(m tenancy.Mode) string {
 	}
 }
 
-// writeExempt is what a read-only console still lets through: reads, sign
-// out, anything under billing (the way out of read-only is paying), the
-// exports owners are promised in every state, and the break-glass fallback.
+// suspensionExempt is what every member of a suspended workspace may still
+// do, owner or not: read their own session and the account's standing (so
+// the console can say what happened), sign out, and switch to another
+// workspace they belong to. None of these touches the suspended tenant's
+// data; refusing them traps a person in a workspace they cannot use.
+func suspensionExempt(method, path string) bool {
+	switch {
+	case method == http.MethodGet && (path == "/api/v1/session" || path == "/api/v1/account"):
+		return true
+	case method == http.MethodDelete && path == "/api/v1/session":
+		return true
+	case method == http.MethodPost && isWorkspaceSwitch(path):
+		return true
+	}
+	return false
+}
+
+// isWorkspaceSwitch matches POST /api/v1/workspaces/{slug}/switch and
+// nothing else under /api/v1/workspaces.
+func isWorkspaceSwitch(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/api/v1/workspaces/")
+	if !ok {
+		return false
+	}
+	slug, ok := strings.CutSuffix(rest, "/switch")
+	return ok && slug != "" && !strings.Contains(slug, "/")
+}
+
+// writeExempt is what a read-only console still lets through, as an
+// explicit list rather than a shape: every read; the door out
+// (suspensionExempt: sign-out and the workspace switch); anything under
+// billing and account, since paying is the way out of read-only; the one
+// export that is a POST (DSAR); the break-glass fallback; and the writes
+// that record only the person's own console state -- dismissing the
+// onboarding card, marking notifications or release notes seen -- which a
+// tenant's standing has no claim on. A path that merely contains "/export"
+// is not on the list: DELETE /api/v1/datasets/export is a write like any
+// other and is refused with 423 like any other.
 func writeExempt(method, path string) bool {
 	switch method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return true
 	}
-	switch {
-	case method == http.MethodDelete && path == "/api/v1/session":
+	if suspensionExempt(method, path) {
 		return true
-	case strings.HasPrefix(path, "/api/v1/billing"):
+	}
+	if underPath(path, "/api/v1/billing") || underPath(path, "/api/v1/account") {
 		return true
-	case strings.HasPrefix(path, "/api/v1/account"):
-		return true
-	case strings.Contains(path, "/export"):
-		return true
-	case path == "/api/v1/auth/oidc/fallback":
+	}
+	if method != http.MethodPost {
+		return false
+	}
+	switch path {
+	case "/api/v1/dsar/export",
+		"/api/v1/auth/oidc/fallback",
+		"/api/v1/me/notifications/read",
+		"/api/v1/me/releases/seen",
+		"/api/v1/onboarding/dismiss":
 		return true
 	}
 	return false
+}
+
+// underPath is prefix matching at a path boundary: /api/v1/account and
+// /api/v1/account/suspend, not /api/v1/accounting.
+func underPath(path, prefix string) bool {
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
 func isEnrollmentWrite(r *http.Request) bool {
@@ -448,20 +497,41 @@ type recoveryRequest struct {
 // handleRecovery: POST /api/v1/auth/recovery {tenant, email, code}.
 //
 // One answer for every failure -- unknown tenant, no SSO, no code minted,
-// wrong code, not an owner -- the same discipline handleVerifyOTP keeps:
-// this endpoint is unauthenticated, and it must not say which of those it
-// was. The count of attempts left is reported because the lockout is per
-// source and the board promises the user that number.
+// wrong code, code already used, not an owner -- the same discipline
+// handleVerifyOTP keeps: this endpoint is unauthenticated, and it must not
+// say which of those it was. The count of attempts left is reported because
+// the board promises the user that number.
+//
+// The lockout is counted twice, and either count locks: once per source,
+// and once per (tenant, email) being recovered. The first alone is only as
+// good as clientIP, which a caller not behind a trusted proxy can rotate
+// at will; the second cannot be rotated without also changing which owner
+// is being attacked, and twelve characters from a 32-letter alphabet are
+// not guessable in three tries per fifteen minutes.
+//
+// A code that signs someone in is spent in the same transaction that
+// issues their session (store.RedeemRecoveryCode): a break-glass code is a
+// bypass of the identity provider, and one that kept working after it had
+// been used would be a standing bypass. Saving the SSO fix mints the next
+// one, and the response says so.
 func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
-	key := "recovery:" + clientIP(r)
-	attempts, err := s.db.RecordLoginAttempt(r.Context(), key, recoveryRateLimitWindow, time.Now())
-	if err != nil {
-		s.log.Warn("recovery rate limit check failed; allowing the request", "err", err)
-		attempts = 1
-	}
-	if attempts > recoveryRateLimitMax {
+	now := time.Now()
+	locked := func() {
 		w.Header().Set("Retry-After", strconv.Itoa(int(recoveryRateLimitWindow.Seconds())))
 		writeError(w, r, http.StatusTooManyRequests, "Too many attempts. Try again in 15 minutes.")
+	}
+	count := func(key string) int {
+		attempts, err := s.db.RecordLoginAttempt(r.Context(), key, recoveryRateLimitWindow, now)
+		if err != nil {
+			s.log.Warn("recovery rate limit check failed; allowing the request", "err", err)
+			return 1
+		}
+		return attempts
+	}
+
+	attempts := count("recovery:" + clientIP(r))
+	if attempts > recoveryRateLimitMax {
+		locked()
 		return
 	}
 	left := recoveryRateLimitMax - attempts
@@ -481,6 +551,15 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 	if email == "" || slug == "" || strings.TrimSpace(req.Code) == "" {
 		writeError(w, r, http.StatusBadRequest, "tenant, email and code are required")
 		return
+	}
+
+	// The per-identity count. "|" cannot appear in a slug, so the key
+	// cannot be made to collide with another tenant's by a crafted email.
+	if identity := count("recovery:" + slug + "|" + email); identity > recoveryRateLimitMax {
+		locked()
+		return
+	} else if identityLeft := recoveryRateLimitMax - identity; identityLeft < left {
+		left = identityLeft
 	}
 
 	refuse := func() {
@@ -513,18 +592,23 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := time.Now()
-	session, token, err := s.db.CreateBreakGlassSession(r.Context(), user.TenantID, user.ID, r.UserAgent(), clientIP(r), now)
+	session, token, err := s.db.RedeemRecoveryCode(r.Context(), user.TenantID, user.ID, hash, r.UserAgent(), clientIP(r), now)
 	if err != nil {
+		if errors.Is(err, store.ErrRecoveryCodeSpent) {
+			// Redeemed by a racing request, or rotated by a save, between
+			// the compare above and here. The same answer as a wrong code.
+			refuse()
+			return
+		}
 		s.fail(w, r, err)
 		return
 	}
 
 	p := tenancy.Principal{UserID: user.ID, TenantID: user.TenantID, Email: user.Email, Role: user.Role, SessionID: session.ID}
 	s.auditOn(r, p, "session.break_glass", "session", session.ID.String(), map[string]any{
-		"expires_at": session.ExpiresAt, "ip": clientIP(r),
+		"expires_at": session.ExpiresAt, "ip": clientIP(r), "recovery_code_consumed": true,
 	})
-	s.log.Warn("signed in via break-glass recovery code", "email", user.Email, "tenant", user.TenantID)
+	s.log.Warn("signed in via break-glass recovery code; the code is spent", "email", user.Email, "tenant", user.TenantID)
 
 	http.SetCookie(w, &http.Cookie{
 		Name: SessionCookie, Value: token, Path: "/", Expires: session.ExpiresAt,
@@ -534,6 +618,8 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 		UserID: user.ID.String(), TenantID: user.TenantID.String(),
 		Email: user.Email, Role: user.Role, MayViewEvidence: user.MayViewEvidence,
 		ExpiresAt: session.ExpiresAt, BreakGlass: true,
+		RecoveryCodeConsumed: true,
+		Next:                 "Save the SSO fix, which mints a new code",
 	})
 }
 
