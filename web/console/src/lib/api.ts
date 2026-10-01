@@ -1414,6 +1414,21 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ threshold }),
     }),
+
+  /**
+   * Who gets copied on an escalation notice beyond an incident's own
+   * assignee -- a manager or an on-call rotation, named directly since it
+   * is frequently not a console user at all. Readable by every role for
+   * the same reason working hours is: it explains who would be notified.
+   */
+  escalationContacts: () =>
+    request<EscalationContacts>("/api/v1/escalation-contacts"),
+
+  setEscalationContacts: (emails: string[]) =>
+    request<EscalationContacts>("/api/v1/escalation-contacts", {
+      method: "PUT",
+      body: JSON.stringify({ emails }),
+    }),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -1681,6 +1696,10 @@ export interface PrivilegedUsers {
 export interface RiskTicketThreshold {
   /** null when the tenant has not opted in. */
   threshold: number | null;
+}
+
+export interface EscalationContacts {
+  emails: string[];
 }
 
 /* --- Event search --------------------------------------------------------- */

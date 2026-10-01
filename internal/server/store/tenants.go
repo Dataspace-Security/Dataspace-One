@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -299,6 +300,67 @@ func (db *DB) SetPrivilegedUsers(ctx context.Context, tenantID uuid.UUID, identi
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			update tenants set privileged_users = $2 where id = $1`,
+			tenantID, cleaned)
+		return err
+	})
+}
+
+// EscalationContacts reads the tenant's configured notification list -- a
+// manager or an on-call rotation to copy on an escalation email, beyond the
+// incident's own assignee. docs/features/05-incident-response-risk.md's own
+// SOAR-playbooks gap named this as unbuilt.
+//
+// System-scoped, the same reasoning WorkingHours already gives: the sweep
+// that reads this (internal/server/maintenance) has no console-session
+// tenant context of its own.
+func (db *DB) EscalationContacts(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	var emails []string
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select escalation_contact_emails from tenants where id = $1`, tenantID).
+			Scan(&emails)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: escalation contacts: %w", err)
+	}
+	return emails, nil
+}
+
+// SetEscalationContacts replaces the tenant's list wholesale -- a console
+// settings form always submits the full list it is showing, not a delta,
+// the same reasoning SetPrivilegedUsers already gives for the identical
+// shape.
+//
+// Validated with net/mail.ParseAddress rather than a hand-rolled pattern:
+// an address a mail client would refuse to send to is not a setting worth
+// storing, and the standard library already knows the shape better than a
+// regex this codebase would have to maintain.
+func (db *DB) SetEscalationContacts(ctx context.Context, tenantID uuid.UUID, emails []string) error {
+	if len(emails) > 50 {
+		return fmt.Errorf("store: at most 50 escalation contacts")
+	}
+	cleaned := make([]string, 0, len(emails))
+	seen := make(map[string]bool, len(emails))
+	for _, e := range emails {
+		e = strings.TrimSpace(e)
+		if e == "" {
+			continue
+		}
+		addr, err := mail.ParseAddress(e)
+		if err != nil {
+			return fmt.Errorf("store: invalid escalation contact email %q", e)
+		}
+		key := strings.ToLower(addr.Address)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		cleaned = append(cleaned, addr.Address)
+	}
+
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update tenants set escalation_contact_emails = $2 where id = $1`,
 			tenantID, cleaned)
 		return err
 	})

@@ -383,6 +383,8 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/risk-ticket-threshold", s.authenticated(s.handleSetRiskTicketThreshold))
 	s.mux.Handle("GET /api/v1/privileged-users", s.authenticated(s.handleGetPrivilegedUsers))
 	s.mux.Handle("PUT /api/v1/privileged-users", s.authenticated(s.handleSetPrivilegedUsers))
+	s.mux.Handle("GET /api/v1/escalation-contacts", s.authenticated(s.handleGetEscalationContacts))
+	s.mux.Handle("PUT /api/v1/escalation-contacts", s.authenticated(s.handleSetEscalationContacts))
 
 	s.mux.Handle("GET /api/v1/siem", s.authenticated(s.handleListSIEMDestinations))
 	s.mux.Handle("PUT /api/v1/siem", s.authenticated(s.handlePutSIEMDestination))

@@ -182,10 +182,22 @@ already had, and mutation-tested directly (`ReopeningClearsRiskThresholdBreach` 
 permanently-disarmed trigger on reopen, confirming the test depends on the fix rather than
 passing regardless.
 
-Still `[~]`, not `[x]`: two triggers, one action. Everything else this gap named —
-auto-quarantine, auto-notify beyond the assignee (a manager, an on-call rotation), and a
-rules engine general enough to compose triggers and actions rather than two hard-wired pairs
-— is still unbuilt.
+Two triggers, two actions now: `0046_escalation_contacts.sql` added
+`tenants.escalation_contact_emails`, a tenant-named list (`EscalationContacts`/
+`SetEscalationContacts`, `GET`/`PUT /api/v1/escalation-contacts`, admin-gated write and
+audited the same way `privileged-users` already is) rather than a lookup against `users` --
+a manager or an on-call rotation is frequently not a console user at all, the same reasoning
+`0041_privileged_users.sql` gives for the identical shape. Both triggers notify it now:
+`notifyEscalationContacts` (`internal/server/maintenance/escalation.go`) emails every
+configured address on an SLA breach, alongside the assignee's own copy `notifyAssignee`
+already sent, and on a risk-threshold breach, where it is the *only* recipient -- that
+trigger has no per-incident assignee to fall back on, and a tenant-configured contact is not
+the invented recipient `riskBreached`'s own comment used to refuse; it is named by the tenant
+for exactly this purpose. The Ticketing page carries an "Escalation contacts" card (add/remove,
+one email per row) next to the risk-threshold config it already had.
+
+Still `[~]`, not `[x]`: auto-quarantine and a rules engine general enough to compose triggers
+and actions rather than two hard-wired pairs are still unbuilt.
 
 ## Not started
 

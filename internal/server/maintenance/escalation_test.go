@@ -232,6 +232,113 @@ func TestEscalationSweepSendsNoEmailWhenUnassigned(t *testing.T) {
 	}
 }
 
+// --- Escalation contacts: the SOAR-playbooks gap's "auto-notify beyond the
+// assignee" slice, docs/features/05-incident-response-risk.md's own comment
+// named this as unbuilt. 0046_escalation_contacts.sql's own store-level
+// tests (internal/server/store/escalation_contacts_test.go) prove
+// EscalationContacts/SetEscalationContacts round-trip correctly; this file
+// is the thinner proof the sweep actually emails them. ---
+
+func TestEscalationSweepNotifiesConfiguredContactsOnSLABreach(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "escalationcontacts")
+	db := env.DB
+	reg := metrics.New()
+	log := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-escalation-contacts")
+	incidentID := seedOverdueIncident(t, env, tenant, "ESC-CONTACTS-1")
+
+	if err := db.SetEscalationContacts(ctx, tenant.ID,
+		[]string{"oncall@alpha-escalation-contacts.example", "manager@alpha-escalation-contacts.example"}); err != nil {
+		t.Fatalf("set escalation contacts: %v", err)
+	}
+
+	mail := &stubMailer{}
+	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPublic)
+
+	if got := len(mail.sent); got != 2 {
+		t.Fatalf("sent %d email(s) for an unassigned incident with two contacts configured, want 2: %v", got, mail.sent)
+	}
+	to := map[string]bool{}
+	for _, m := range mail.sent {
+		to[m.To] = true
+		if !strings.Contains(m.Body, incidentID.String()) {
+			t.Errorf("contact email body does not name the incident id: %s", m.Body)
+		}
+	}
+	if !to["oncall@alpha-escalation-contacts.example"] || !to["manager@alpha-escalation-contacts.example"] {
+		t.Errorf("sent to %v, want both configured contacts", to)
+	}
+}
+
+// TestEscalationSweepEmailsBothTheAssigneeAndContacts proves the two
+// recipients compose rather than one replacing the other -- the assignee
+// still gets their own notice, and every configured contact gets a copy on
+// top of it.
+func TestEscalationSweepEmailsBothTheAssigneeAndContacts(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "escalationbothrecipients")
+	db := env.DB
+	reg := metrics.New()
+	log := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-escalation-both-recipients")
+	incidentID := seedOverdueIncident(t, env, tenant, "ESC-CONTACTS-2")
+
+	analyst, err := db.CreateUser(ctx, store.User{
+		TenantID: tenant.ID, Email: "owner@alpha-escalation-both-recipients.example", Role: "analyst",
+	})
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if err := db.AssignIncident(ctx, tenant.ID, incidentID, &analyst.ID); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	if err := db.SetEscalationContacts(ctx, tenant.ID,
+		[]string{"oncall@alpha-escalation-both-recipients.example"}); err != nil {
+		t.Fatalf("set escalation contacts: %v", err)
+	}
+
+	mail := &stubMailer{}
+	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPublic)
+
+	if got := len(mail.sent); got != 2 {
+		t.Fatalf("sent %d email(s), want 2 (assignee + one contact): %v", got, mail.sent)
+	}
+	to := map[string]bool{}
+	for _, m := range mail.sent {
+		to[m.To] = true
+	}
+	if !to[analyst.Email] {
+		t.Errorf("the assignee %q did not receive their own notice: %v", analyst.Email, to)
+	}
+	if !to["oncall@alpha-escalation-both-recipients.example"] {
+		t.Errorf("the configured contact did not receive a notice: %v", to)
+	}
+}
+
+// TestEscalationSweepWithContactsConfiguredAndNoMailerDoesNotPanic -- the
+// same nil-mailer discipline every other optional notification in this
+// sweep already proves for itself.
+func TestEscalationSweepWithContactsConfiguredAndNoMailerDoesNotPanic(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "escalationcontactsnilmailer")
+	db := env.DB
+	reg := metrics.New()
+	log := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-escalation-contacts-nilmailer")
+	seedOverdueIncident(t, env, tenant, "ESC-CONTACTS-3")
+
+	if err := db.SetEscalationContacts(ctx, tenant.ID,
+		[]string{"oncall@alpha-escalation-contacts-nilmailer.example"}); err != nil {
+		t.Fatalf("set escalation contacts: %v", err)
+	}
+
+	escalationSweepOnce(ctx, db, log, reg, nil, "", nil, siem.ReachPublic)
+}
+
 // --- Auto-filed tickets: the first SOAR-playbook slice
 // docs/features/05-incident-response-risk.md's own gap names -- riding this
 // sweep's exactly-once escalation event rather than a new rules engine. ---

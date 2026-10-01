@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +120,71 @@ func TestRiskBreachedAutoFilesATicketWhenThresholdIsConfigured(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("seeded incident not found")
+	}
+}
+
+// TestRiskBreachedNotifiesConfiguredContacts: the risk-threshold trigger's
+// own half of the escalation-contacts gap -- it has no per-incident
+// assignee to fall back on, so a tenant-configured contact is the only
+// recipient riskBreached can ever notify.
+func TestRiskBreachedNotifiesConfiguredContacts(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "riskbreachcontacts")
+	db := env.DB
+	reg := metrics.New()
+	log := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-risk-contacts")
+	seventy := 70
+	if err := db.SetRiskTicketThreshold(ctx, tenant.ID, &seventy); err != nil {
+		t.Fatalf("set threshold: %v", err)
+	}
+	if err := db.SetEscalationContacts(ctx, tenant.ID, []string{"oncall@alpha-risk-contacts.example"}); err != nil {
+		t.Fatalf("set escalation contacts: %v", err)
+	}
+	incidentID := seedIncidentWithRiskScore(t, env, tenant, "RISKSWEEP-CONTACTS-1", 90)
+
+	mail := &stubMailer{}
+	escalationSweepOnce(ctx, db, log, reg, mail, "https://dlp.alpha.example", nil, siem.ReachPrivate)
+
+	if got := len(mail.sent); got != 1 {
+		t.Fatalf("sent %d email(s), want exactly 1: %v", got, mail.sent)
+	}
+	m := mail.sent[0]
+	if m.To != "oncall@alpha-risk-contacts.example" {
+		t.Errorf("sent to %q, want the configured contact", m.To)
+	}
+	if !strings.Contains(m.Subject, "Risk threshold") {
+		t.Errorf("subject %q does not name the trigger", m.Subject)
+	}
+	if !strings.Contains(m.Body, incidentID.String()) {
+		t.Errorf("body does not name the incident id: %s", m.Body)
+	}
+}
+
+// TestRiskBreachedSendsNoEmailWithNoContactsConfigured: the common case,
+// proven so the loop above is not the only thing standing between this
+// trigger and a nil-pointer surprise when EscalationContacts returns an
+// empty slice.
+func TestRiskBreachedSendsNoEmailWithNoContactsConfigured(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "riskbreachnocontacts")
+	db := env.DB
+	reg := metrics.New()
+	log := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-risk-nocontacts")
+	seventy := 70
+	if err := db.SetRiskTicketThreshold(ctx, tenant.ID, &seventy); err != nil {
+		t.Fatalf("set threshold: %v", err)
+	}
+	seedIncidentWithRiskScore(t, env, tenant, "RISKSWEEP-CONTACTS-2", 90)
+
+	mail := &stubMailer{}
+	escalationSweepOnce(ctx, db, log, reg, mail, "", nil, siem.ReachPrivate)
+
+	if got := len(mail.sent); got != 0 {
+		t.Errorf("sent %d email(s) with no contacts configured, want 0: %v", got, mail.sent)
 	}
 }
 

@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { api, type SessionInfo, type TicketingDestination } from "../lib/api";
+import {
+  api,
+  type EscalationContacts,
+  type SessionInfo,
+  type TicketingDestination,
+} from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -40,6 +45,9 @@ export function Ticketing({
   const [flippingID, setFlippingID] = useState<string | undefined>();
 
   const threshold = useAsync(() => api.riskTicketThreshold(), [], {
+    onUnauthenticated,
+  });
+  const contacts = useAsync(() => api.escalationContacts(), [], {
     onUnauthenticated,
   });
 
@@ -203,6 +211,14 @@ export function Ticketing({
         error={threshold.error}
         value={threshold.data?.threshold ?? null}
         onSaved={threshold.reload}
+      />
+
+      <EscalationContactsCard
+        isAdmin={isAdmin}
+        loading={contacts.loading && !contacts.data}
+        error={contacts.error}
+        value={contacts.data ?? { emails: [] }}
+        onSaved={contacts.reload}
       />
 
       {feed.loading && !feed.data ? (
@@ -407,6 +423,141 @@ function RiskThresholdCard({
             </button>
           ) : null}
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Who gets emailed about an escalation beyond an incident's own assignee --
+ * the SOAR-playbooks gap's "auto-notify beyond the assignee" slice,
+ * docs/features/05-incident-response-risk.md's own comment named as
+ * unbuilt. Covers both triggers above: an SLA breach (where the assignee
+ * also gets their own copy) and a risk-threshold breach (where a
+ * tenant-configured contact is the only recipient, since that trigger has
+ * no per-incident owner).
+ */
+function EscalationContactsCard({
+  isAdmin,
+  loading,
+  error,
+  value,
+  onSaved,
+}: {
+  isAdmin: boolean;
+  loading: boolean;
+  error: string | undefined;
+  value: EscalationContacts;
+  onSaved: () => void;
+}) {
+  const [newEmail, setNewEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | undefined>();
+
+  const addContact = async () => {
+    const email = newEmail.trim();
+    if (!email) {
+      setSaveError("an email address is required");
+      return;
+    }
+    setBusy(true);
+    setSaveError(undefined);
+    try {
+      await api.setEscalationContacts([...value.emails, email]);
+      setNewEmail("");
+      onSaved();
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Could not add the contact",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeContact = async (email: string) => {
+    setBusy(true);
+    setSaveError(undefined);
+    try {
+      await api.setEscalationContacts(value.emails.filter((e) => e !== email));
+      onSaved();
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Could not remove the contact",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h2 className="card-title">Escalation contacts</h2>
+      <p className="tile-note" style={{ marginTop: -6, marginBottom: 12 }}>
+        A manager or an on-call rotation to notify in addition to whoever an
+        overdue incident is assigned to — and, for a risk-threshold breach
+        above, the only recipient, since that trigger has no per-incident owner
+        of its own.
+      </p>
+
+      {error ? <Notice>{error}</Notice> : null}
+      {saveError ? <Notice>{saveError}</Notice> : null}
+
+      {loading ? (
+        <Loading />
+      ) : (
+        <>
+          {value.emails.length === 0 ? (
+            <p className="tile-note">No escalation contacts configured.</p>
+          ) : (
+            <table style={{ marginBottom: isAdmin ? 12 : 0 }}>
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  {isAdmin ? <th /> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {value.emails.map((email) => (
+                  <tr key={email}>
+                    <td>{email}</td>
+                    {isAdmin ? (
+                      <td>
+                        <button
+                          className="button button-small"
+                          disabled={busy}
+                          onClick={() => void removeContact(email)}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {isAdmin ? (
+            <div className="inline-form">
+              <input
+                className="input"
+                type="email"
+                placeholder="oncall@example.com"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                disabled={busy}
+              />
+              <button
+                className="button button-primary"
+                onClick={() => void addContact()}
+                disabled={busy}
+              >
+                {busy ? "Saving…" : "Add contact"}
+              </button>
+            </div>
+          ) : null}
+        </>
       )}
     </div>
   );

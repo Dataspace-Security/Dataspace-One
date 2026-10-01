@@ -80,8 +80,9 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 	}
 
 	for _, inc := range escalated {
+		subject, body := slaBreachEmail(inc, baseURL)
 		if mail != nil && inc.AssignedEmail != "" {
-			if err := notifyAssignee(ctx, mail, baseURL, inc); err != nil {
+			if err := mail.Send(ctx, inc.AssignedEmail, subject, body); err != nil {
 				// Best-effort, the same as every other notification this
 				// codebase sends: a relay outage must not stop the sweep from
 				// marking the next incident, and the escalation itself already
@@ -90,24 +91,28 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 				log.Warn("escalation email failed", "incident", inc.ID, "err", err)
 			}
 		}
+		notifyEscalationContacts(ctx, db, mail, log, inc.TenantID, inc.ID, subject, body)
 		fileTicketOnce(ctx, db, log, filedThisPass, inc.TenantID, inc.ID, sealer, reach)
 	}
 
-	riskBreached(ctx, db, log, reg, filedThisPass, sealer, reach)
+	riskBreached(ctx, db, log, reg, filedThisPass, mail, baseURL, sealer, reach)
 }
 
 // riskBreached is the SOAR-playbooks gap's second trigger, next to SLA
-// breach, for the one action this product already takes: file a ticket.
-// docs/features/05-incident-response-risk.md's own comment names this as
-// the remaining, previously-unbuilt half of that gap.
+// breach, for the two actions this product takes: file a ticket, and -- since
+// 0046_escalation_contacts.sql -- notify a tenant's configured escalation
+// contacts. docs/features/05-incident-response-risk.md's own comment named
+// both as the remaining, previously-unbuilt half of this gap.
 //
-// No email here, unlike the SLA path above: EscalatedIncident carries an
-// assignee to notify because SLA breach is per-incident-owner news; a risk
-// score crossing a tenant-wide threshold is not that kind of "yours to
-// answer for" event, and inventing a recipient for it would be exactly the
-// overclaim this codebase's own compliance-probe discipline exists to
-// refuse elsewhere.
-func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, sealer pki.Sealer, reach siem.Reach) {
+// Still no per-assignee email here, unlike the SLA path above:
+// EscalatedIncident carries an assignee to notify because SLA breach is
+// per-incident-owner news; a risk score crossing a tenant-wide threshold is
+// not that kind of "yours to answer for" event, and inventing an assignee
+// for it would be exactly the overclaim this codebase's own
+// compliance-probe discipline exists to refuse elsewhere. A tenant-configured
+// contact is not invented, though -- it is named by the tenant for exactly
+// this purpose, so it gets the notice an assignee would have.
+func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach) {
 	breached, err := db.MarkRiskThresholdBreached(ctx)
 	reg.WorkerPass("risk_threshold", err)
 	if err != nil {
@@ -118,7 +123,37 @@ func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 		log.Info("incidents crossed their tenant's risk ticket threshold", "count", len(breached))
 	}
 	for _, b := range breached {
+		if mail != nil {
+			if full, err := db.GetIncident(ctx, b.TenantID, b.ID); err != nil {
+				log.Warn("risk threshold email: load incident failed", "incident", b.ID, "err", err)
+			} else {
+				subject, body := riskBreachEmail(full, baseURL)
+				notifyEscalationContacts(ctx, db, mail, log, b.TenantID, b.ID, subject, body)
+			}
+		}
 		fileTicketOnce(ctx, db, log, filedThisPass, b.TenantID, b.ID, sealer, reach)
+	}
+}
+
+// notifyEscalationContacts emails every address a tenant has configured for
+// escalation notices, beyond whatever assignee-specific email a trigger
+// already sent. Best-effort per address, the same reasoning
+// autoFileTickets' own per-destination handling already gives: one bad
+// address or a relay outage must not stop the sweep, or stop this tenant's
+// other contacts from being notified.
+func notifyEscalationContacts(ctx context.Context, db *store.DB, mail mailer.Sender, log *slog.Logger, tenantID, incidentID uuid.UUID, subject, body string) {
+	if mail == nil {
+		return
+	}
+	contacts, err := db.EscalationContacts(ctx, tenantID)
+	if err != nil {
+		log.Warn("escalation contacts: load failed", "incident", incidentID, "err", err)
+		return
+	}
+	for _, to := range contacts {
+		if err := mail.Send(ctx, to, subject, body); err != nil {
+			log.Warn("escalation contact email failed", "incident", incidentID, "to", to, "err", err)
+		}
 	}
 }
 
@@ -215,8 +250,12 @@ func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, tenant
 	}
 }
 
-func notifyAssignee(ctx context.Context, mail mailer.Sender, baseURL string, inc store.EscalatedIncident) error {
-	subject := fmt.Sprintf("SLA breached: %s incident assigned to you", inc.Severity)
+// slaBreachEmail builds the SLA-breach notice sent both to an incident's own
+// assignee and to the tenant's configured escalation contacts -- one body,
+// shared, since the fact being reported ("this incident missed its response
+// deadline") is the same regardless of who reads it.
+func slaBreachEmail(inc store.EscalatedIncident, baseURL string) (subject, body string) {
+	subject = fmt.Sprintf("SLA breached: %s incident", inc.Severity)
 
 	who := inc.UserRef
 	if who == "" {
@@ -226,18 +265,54 @@ func notifyAssignee(ctx context.Context, mail mailer.Sender, baseURL string, inc
 	if channel == "" {
 		channel = "an unspecified channel"
 	}
+	assignee := inc.AssignedEmail
+	if assignee == "" {
+		assignee = "nobody"
+	}
 
-	body := fmt.Sprintf(
-		"An incident assigned to you has passed its response deadline.\n\n"+
+	body = fmt.Sprintf(
+		"An incident has passed its response deadline.\n\n"+
 			"Severity: %s\n"+
 			"Channel: %s\n"+
 			"User: %s\n"+
+			"Assigned to: %s\n"+
 			"Incident ID: %s\n",
-		inc.Severity, channel, who, inc.ID)
+		inc.Severity, channel, who, assignee, inc.ID)
 	if baseURL != "" {
 		body += fmt.Sprintf("\nReview it: %s/incidents\n", baseURL)
 	}
 	body += "\nThis is an automated notice from Dataspace DLP's SLA escalation sweep."
+	return subject, body
+}
 
-	return mail.Send(ctx, inc.AssignedEmail, subject, body)
+// riskBreachEmail builds the notice sent to a tenant's configured
+// escalation contacts when an incident crosses the tenant's own
+// risk_ticket_threshold -- the risk-threshold trigger's counterpart to
+// slaBreachEmail, built from the full incident since RiskThresholdBreach
+// itself carries only an id.
+func riskBreachEmail(full store.Incident, baseURL string) (subject, body string) {
+	subject = fmt.Sprintf("Risk threshold crossed: %s incident", full.Severity)
+
+	who := full.UserRef
+	if who == "" {
+		who = "an unnamed user"
+	}
+	channel := full.Channel
+	if channel == "" {
+		channel = "an unspecified channel"
+	}
+
+	body = fmt.Sprintf(
+		"An incident's risk score has crossed this tenant's configured threshold.\n\n"+
+			"Severity: %s\n"+
+			"Risk score: %d\n"+
+			"Channel: %s\n"+
+			"User: %s\n"+
+			"Incident ID: %s\n",
+		full.Severity, full.RiskScore, channel, who, full.ID)
+	if baseURL != "" {
+		body += fmt.Sprintf("\nReview it: %s/incidents\n", baseURL)
+	}
+	body += "\nThis is an automated notice from Dataspace DLP's risk-threshold sweep."
+	return subject, body
 }

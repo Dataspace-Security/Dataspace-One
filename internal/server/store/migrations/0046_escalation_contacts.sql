@@ -1,0 +1,14 @@
+-- docs/features/05-incident-response-risk.md's own SOAR-playbooks gap:
+-- "auto-notify beyond the assignee (a manager, an on-call rotation)" was
+-- named explicitly as unbuilt. notifyAssignee (internal/server/maintenance/
+-- escalation.go) already emails an incident's own assignee on SLA breach;
+-- this is the tenant-configured list it notifies in addition, and the
+-- recipient riskBreached's own comment declined to invent for the
+-- risk-threshold trigger, which has no per-incident owner to fall back on.
+--
+-- A tenant-configured list rather than a lookup against `users`, the same
+-- reasoning 0041_privileged_users.sql already gives for the identical
+-- shape: a manager or an on-call rotation is frequently not a console user
+-- at all, so this names recipients directly rather than joining against a
+-- table of logins.
+alter table tenants add column escalation_contact_emails text[] not null default '{}';
