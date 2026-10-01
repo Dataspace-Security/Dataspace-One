@@ -1429,6 +1429,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ emails }),
     }),
+
+  // GET /api/v1/summary?range=24h|7d|30d — the dashboard over a chosen window.
+  summaryRange: (range: SummaryRange) =>
+    request<RangedSummary>(`/api/v1/summary?range=${range}`),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -1980,4 +1984,21 @@ export interface EnforcementCapability {
   monitoring: number;
   /** Hostnames that cannot block, capped. Present only when silent > 0. */
   not_blocking?: string[];
+}
+
+/** The windows the dashboard can be viewed over. */
+export type SummaryRange = "24h" | "7d" | "30d";
+
+/**
+ * Summary over one window, from GET /api/v1/summary?range=.
+ *
+ * `events_day` and `events_block_day` keep their names whatever the range
+ * and cover the echoed `range`; everything that is not an event count is
+ * the same figure the plain summary gives. `events_series` is one count per
+ * bucket, oldest first: 24 hourly points over a day, 7 or 30 daily ones.
+ */
+export interface RangedSummary extends Summary {
+  range: SummaryRange;
+  incidents_opened: number;
+  events_series: number[];
 }

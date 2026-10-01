@@ -143,6 +143,66 @@ Shipped shape, one device at a time:
   agent answering `device_info` and reporting errors for an unknown table or an
   unimplemented command kind.
 
+### Overview dashboard: a time range and a "needs you" strip
+The dashboard's headline numbers were a fixed last-24-hours view, which answers "is today
+unusual" only if yesterday was normal. `GET /api/v1/summary` now takes
+`?range=24h|7d|30d`:
+
+- **Windowed figures move with the range:** `events_day` and `events_block_day` keep
+  their names and JSON keys (the console reads them whatever the window) and cover the
+  echoed `range`. Two fields exist only on a ranged response: `incidents_opened`,
+  incidents first seen inside the window — the rate work arrives at, as opposed to
+  `incidents_open`, the backlog — and `events_series`, one event count per bucket oldest
+  first: 24 hourly points over a day, 7 or 30 daily ones otherwise, zeros where nothing
+  happened, the last bucket partial because it ends now.
+- **Fleet-health figures do not:** `devices_seen_today` stays a 24-hour fact and
+  `incidents_resolved_week` a 7-day one. A 30-day view of events is not a request to call
+  a laptop that last spoke three weeks ago "reporting".
+- **Without the parameter the response is byte-for-byte what it was** — no `range`, no
+  series — so a wall display or a script that reads the old shape keeps working. An
+  unrecognised value is a 400, not a silent fall-back to a day.
+- Every role reads it, as before: the dashboard is the first page after sign-in.
+- Tests: an event three days old is outside the default day and inside the week and lands
+  in the right bucket of the series; the default response carries none of the new keys;
+  bad values are rejected; tenant B sees none of tenant A's events over any window.
+
+The console (`web/console/src/pages/Dashboard.tsx`, pure logic in
+`src/lib/dashboard.ts`) puts a 24 h / 7 d / 30 d segmented control in the page head beside
+an "Updated … · polls every 30 s" stamp and a Refresh button, draws `events_series` as a
+line with a labelled y-axis (a round number at or above the peak, its half, zero) and
+gridlines, and names the peak bucket. Above the tiles, a **Needs you** strip lists what
+wants a decision, worst first, each row linking to its page: overdue incidents (from the
+summary, naming the longest-overdue ones the page has already loaded), a failing SIEM
+destination (last error newer than last success, from `GET /api/v1/siem`), a halted
+rollout (`GET /api/v1/rollouts`), devices that have not checked in today, and enrollment
+tokens still usable with seats open (`GET /api/v1/enrollment-tokens`). All of those are
+lists the console already fetches for their own pages; a feed that fails to load drops its
+row rather than the strip.
+
+### Devices page: a row actions menu and a detail drawer
+Three service buttons per row made that column the widest thing on the page and put
+"Retire" one slip away from "Query" on every line. Each row now has one ⋯ button
+(`aria-haspopup="menu"`, `aria-expanded`) opening a `role="menu"` of real buttons:
+**View details**, **Copy device id**, **Query device info** (every role but auditor, live
+machines only), **Make a pilot machine** / **Remove from pilot** (administrators; the pin
+control left the ring column for the same width reason), then behind a rule **Revoke
+certificates…** and **Retire…** in the critical colour, which open the existing inline
+reason prompt; a retired machine offers **Reinstate** instead. Which items a role gets on
+which device state is decided in `src/lib/deviceActions.ts`, with tests per role and state.
+Arrow keys, Home and End move focus and wrap; Esc closes and returns focus to the trigger;
+Tab or a click anywhere else closes. There is deliberately no Quarantine or Release item:
+quarantine is a derived state (sixty days of silence) that lifts by itself on the next
+check-in, and the server has no endpoint that would make such an item do anything.
+
+An **All columns** chip restores the Agent and Bundle columns, hidden by default
+(`table[data-compact]`) so the health badges fit a laptop screen. Clicking a hostname or
+**View details** opens a drawer beside the table — the same sticky, scrolling panel the
+incident list uses — with every field the row has plus the full device and machine ids
+(with a copy control), the spool in bytes, who retired the machine and why, and the live
+certificate count read fresh from `GET /api/v1/devices/{id}`. No check-in history: the
+server keeps one last-seen timestamp per device, not a log of heartbeats, so there is
+nothing to draw until it does.
+
 ## Not started
 
 ### YARA/IoC-based malware detection, continuous scanning

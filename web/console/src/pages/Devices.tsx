@@ -1,5 +1,19 @@
-import { Fragment, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
+import { Copy, MoreHorizontal, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
+import {
+  deviceActions,
+  nextMenuIndex,
+  type DeviceActionId,
+  type DeviceActionItem,
+} from "../lib/deviceActions";
 import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -60,13 +74,15 @@ export function Devices({
   const [query_, setQuery] = useState("");
   const [activeOnly, setActiveOnly] = useState(false);
   const [attentionOnly, setAttentionOnly] = useState(false);
+  // Agent version and bundle are the two columns an operator working the
+  // exceptions rarely reads; hidden by default so the row's health badges
+  // fit a laptop screen, one chip away when a rollout question comes up.
+  const [allCols, setAllCols] = useState(false);
+  // The device open in the drawer beside the table.
+  const [selectedId, setSelectedId] = useState<string | undefined>();
 
-  const isAdmin = session.role === "owner" || session.role === "admin";
-  // Live query is triage work, open to the same roles that can assign or
-  // note an incident — not admin-only like retiring or revoking a device.
-  // An auditor reads what already happened and does not reach out and ask a
-  // device something new.
-  const canQuery = session.role !== "auditor";
+  // Which actions each role gets, and on which device states, is decided in
+  // lib/deviceActions.ts; the page only dispatches.
 
   /**
    * Retiring a device.
@@ -244,10 +260,28 @@ export function Devices({
     }
   };
 
+  /**
+   * The device id is what every other page keys on -- an incident's device
+   * column, an audit row's target -- and nobody retypes a UUID from a table.
+   */
+  const copyId = async (deviceID: string, hostname: string) => {
+    setError(undefined);
+    setNote(undefined);
+    try {
+      await navigator.clipboard.writeText(deviceID);
+      setNote(`${hostname}: device id ${deviceID} copied.`);
+    } catch {
+      setError(`Could not copy. The device id is ${deviceID}.`);
+    }
+  };
+
   if (devices.loading && !devices.data) return <Loading />;
   if (devices.error) return <Notice>{devices.error}</Notice>;
 
   const all = devices.data ?? [];
+  const selected = selectedId
+    ? all.find((d) => d.ID === selectedId)
+    : undefined;
   const quarantinedIds = new Set((quarantined.data ?? []).map((d) => d.ID));
   const retiredCount = all.filter((d) => d.RetiredAt).length;
   // Retired machines are excluded: one that was insecure when it was taken out
@@ -299,6 +333,34 @@ export function Devices({
       );
     } finally {
       setPinning(undefined);
+    }
+  };
+
+  // One place that turns a menu item into a call, so the menu itself knows
+  // nothing about devices beyond what to list (see lib/deviceActions.ts).
+  const act = (device: Device, id: DeviceActionId) => {
+    switch (id) {
+      case "details":
+        setSelectedId(device.ID);
+        break;
+      case "copy-id":
+        void copyId(device.ID, device.Hostname);
+        break;
+      case "pilot":
+        void setRing(device.ID, device.RolloutRing !== RING_INTERNAL);
+        break;
+      case "query":
+        void query(device.ID, device.Hostname);
+        break;
+      case "revoke":
+        revokeCertificates(device.ID, device.Hostname);
+        break;
+      case "retire":
+        void retire(device.ID, device.Hostname);
+        break;
+      case "reinstate":
+        void reinstate(device.ID, device.Hostname);
+        break;
     }
   };
 
@@ -420,6 +482,13 @@ export function Devices({
         >
           Needs attention
         </Chip>
+        <Chip
+          on={allCols}
+          onClick={() => setAllCols(!allCols)}
+          title="Agent version and bundle"
+        >
+          All columns
+        </Chip>
         {anyFilter ? (
           <button
             type="button"
@@ -438,231 +507,183 @@ export function Devices({
         </span>
       </div>
 
-      <div className="table-wrap">
-        {all.length === 0 ? (
-          <EmptyState>
-            No devices yet. Create an enrollment token to add one.
-          </EmptyState>
-        ) : rows.length === 0 ? (
-          <EmptyState>No devices match. Clear a filter.</EmptyState>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Hostname</th>
-                <th>OS</th>
-                <th>Agent</th>
-                <th>Mode</th>
-                <th>Web channel</th>
-                <th>Detection</th>
-                <th>Delivery</th>
-                <th className="num">Bundle</th>
-                <th>Rollout ring</th>
-                <th>Last seen</th>
-                <th>Enrolled</th>
-                {canQuery ? <th>Service</th> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((device) => (
-                <Fragment key={device.ID}>
-                  <tr data-retired={!!device.RetiredAt}>
-                    <td>
-                      {device.Hostname}
-                      {device.RetiredAt ? (
-                        <div className="tile-note attention">
-                          retired {relativeTime(device.RetiredAt)}
-                          {device.RetirementReason
-                            ? ` — ${device.RetirementReason}`
-                            : ""}
-                          {device.RetiredByEmail
-                            ? ` — by ${device.RetiredByEmail}`
-                            : ""}
-                        </div>
-                      ) : quarantinedIds.has(device.ID) ? (
-                        <div className="tile-note attention">quarantined</div>
-                      ) : null}
-                    </td>
-                    <td className="muted">
-                      {device.OS}
-                      {device.OSVersion ? ` ${device.OSVersion}` : ""}
-                    </td>
-                    <td className="muted">{device.AgentVersion || "—"}</td>
-                    <td>
-                      <ModeCell device={device} />
-                    </td>
-                    <td>
-                      {device.ExtensionOK ? (
-                        <span className="badge" data-tone="good">
-                          <span className="badge-dot" aria-hidden="true" />
-                          watched
-                        </span>
-                      ) : (
-                        <>
-                          <span className="badge" data-tone="warning">
-                            <span className="badge-dot" aria-hidden="true" />
-                            no extension
-                          </span>
-                          <div className="tile-note" style={{ margin: 0 }}>
-                            uploads and pastes are not inspected
-                          </div>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      <ContentCell
-                        device={device}
-                        distributing={content.data?.distributing.version ?? 0}
-                      />
-                    </td>
-                    <td>
-                      <DeliveryCell device={device} />
-                    </td>
-                    <td className="num">
-                      {device.BundleVersion > 0
-                        ? `v${device.BundleVersion}`
-                        : "—"}
-                    </td>
-                    <td>
-                      {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
-                      {device.RingPinned ? (
-                        <span className="muted"> · pinned</span>
-                      ) : null}
-                      {/* No ring control on a retired machine: it is out of the
-                        rollout counts and will never receive another bundle, so
-                        offering to nominate it as a pilot is an action with no
-                        effect. */}
-                      {isAdmin && !device.RetiredAt ? (
-                        <div style={{ marginTop: 4 }}>
-                          <button
-                            className="button button-small"
-                            disabled={pinning === device.ID}
-                            onClick={() =>
-                              setRing(
-                                device.ID,
-                                device.RolloutRing !== RING_INTERNAL,
-                              )
-                            }
-                          >
-                            {device.RolloutRing === RING_INTERNAL
-                              ? "Remove from pilot"
-                              : "Make a pilot machine"}
-                          </button>
-                        </div>
-                      ) : null}
-                    </td>
-                    <td
-                      className="muted"
-                      title={absoluteTime(device.LastSeenAt)}
+      <div className="devices-layout" data-open={selected ? "true" : "false"}>
+        <div className="table-wrap">
+          {all.length === 0 ? (
+            <EmptyState>
+              No devices yet. Create an enrollment token to add one.
+            </EmptyState>
+          ) : rows.length === 0 ? (
+            <EmptyState>No devices match. Clear a filter.</EmptyState>
+          ) : (
+            <table data-compact={allCols ? "false" : "true"}>
+              <thead>
+                <tr>
+                  <th>Hostname</th>
+                  <th>OS</th>
+                  <th className="col-opt">Agent</th>
+                  <th>Mode</th>
+                  <th>Web channel</th>
+                  <th>Detection</th>
+                  <th>Delivery</th>
+                  <th className="num col-opt">Bundle</th>
+                  <th>Rollout ring</th>
+                  <th>Last seen</th>
+                  <th className="col-aside">Enrolled</th>
+                  <th>
+                    <span className="visually-hidden">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((device) => (
+                  <Fragment key={device.ID}>
+                    <tr
+                      data-retired={!!device.RetiredAt}
+                      aria-selected={selectedId === device.ID}
                     >
-                      {relativeTime(device.LastSeenAt)}
-                    </td>
-                    <td
-                      className="muted"
-                      title={absoluteTime(device.EnrolledAt)}
-                    >
-                      {relativeTime(device.EnrolledAt)}
-                    </td>
-                    {canQuery ? (
                       <td>
-                        {isAdmin ? (
-                          device.RetiredAt ? (
-                            <button
-                              className="button button-small"
-                              disabled={busy === device.ID}
-                              onClick={() =>
-                                reinstate(device.ID, device.Hostname)
-                              }
-                            >
-                              Reinstate
-                            </button>
-                          ) : (
-                            <>
-                              {/* Two operations, not one. The protocol documents
-                              three ways to take a device out of service and the
-                              console offered two, so an administrator who
-                              suspected a stolen key on a laptop they still owned
-                              had only the permanent option — and the audit log
-                              would then say the machine was retired, which is a
-                              different thing from what they believed. */}
-                              <button
-                                className="button button-small"
-                                disabled={busy === device.ID}
-                                onClick={() =>
-                                  revokeCertificates(device.ID, device.Hostname)
-                                }
-                                title="Revoke this device's certificates without retiring it. The agent re-enrols with the same machine id and keeps its history."
-                              >
-                                Revoke certs
-                              </button>{" "}
-                              <button
-                                className="button button-small"
-                                disabled={busy === device.ID}
-                                onClick={() =>
-                                  retire(device.ID, device.Hostname)
-                                }
-                              >
-                                Retire
-                              </button>
-                            </>
-                          )
-                        ) : null}
-                        {/* Open to any role that can triage, not just admins:
-                        asking a live device a bounded question is an
-                        investigative action, the same class as assigning or
-                        noting an incident. */}
-                        {!device.RetiredAt ? (
-                          <div style={{ marginTop: isAdmin ? 4 : 0 }}>
-                            <button
-                              className="button button-small"
-                              disabled={busy === device.ID}
-                              onClick={() => query(device.ID, device.Hostname)}
-                              title="Ask this device a live, bounded question. It answers only if online now or the next time it checks in."
-                            >
-                              Query
-                            </button>
+                        <button
+                          type="button"
+                          className="linklike"
+                          onClick={() => setSelectedId(device.ID)}
+                          title="Open this device's details"
+                        >
+                          {device.Hostname}
+                        </button>
+                        {device.RetiredAt ? (
+                          <div className="tile-note attention">
+                            retired {relativeTime(device.RetiredAt)}
+                            {device.RetirementReason
+                              ? ` — ${device.RetirementReason}`
+                              : ""}
+                            {device.RetiredByEmail
+                              ? ` — by ${device.RetiredByEmail}`
+                              : ""}
                           </div>
+                        ) : quarantinedIds.has(device.ID) ? (
+                          <div className="tile-note attention">quarantined</div>
                         ) : null}
                       </td>
-                    ) : null}
-                  </tr>
-                  {pending && pending.deviceID === device.ID ? (
-                    <tr>
-                      <td colSpan={canQuery ? 12 : 11}>
-                        <ConfirmReason
-                          title={
-                            pending.kind === "retire"
-                              ? `Retire ${pending.hostname}?`
-                              : `Revoke ${pending.hostname}'s certificates?`
-                          }
-                          body={pending.body}
-                          confirmLabel={
-                            pending.kind === "retire" ? "Retire" : "Revoke"
-                          }
-                          busy={busy === device.ID}
-                          onCancel={() => setPending(undefined)}
-                          onConfirm={(reason) =>
-                            pending.kind === "retire"
-                              ? confirmRetire(
-                                  device.ID,
-                                  device.Hostname,
-                                  reason,
-                                )
-                              : confirmRevoke(
-                                  device.ID,
-                                  device.Hostname,
-                                  reason,
-                                )
-                          }
+                      <td className="muted">
+                        {device.OS}
+                        {device.OSVersion ? ` ${device.OSVersion}` : ""}
+                      </td>
+                      <td className="muted col-opt">
+                        {device.AgentVersion || "—"}
+                      </td>
+                      <td>
+                        <ModeCell device={device} />
+                      </td>
+                      <td>
+                        {device.ExtensionOK ? (
+                          <span className="badge" data-tone="good">
+                            <span className="badge-dot" aria-hidden="true" />
+                            watched
+                          </span>
+                        ) : (
+                          <>
+                            <span className="badge" data-tone="warning">
+                              <span className="badge-dot" aria-hidden="true" />
+                              no extension
+                            </span>
+                            <div className="tile-note" style={{ margin: 0 }}>
+                              uploads and pastes are not inspected
+                            </div>
+                          </>
+                        )}
+                      </td>
+                      <td>
+                        <ContentCell
+                          device={device}
+                          distributing={content.data?.distributing.version ?? 0}
                         />
                       </td>
+                      <td>
+                        <DeliveryCell device={device} />
+                      </td>
+                      <td className="num col-opt">
+                        {device.BundleVersion > 0
+                          ? `v${device.BundleVersion}`
+                          : "—"}
+                      </td>
+                      <td>
+                        {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
+                        {device.RingPinned ? (
+                          <span className="muted"> · pinned</span>
+                        ) : null}
+                        {/* The pilot control lives in the row's menu: it was the
+                        one button that made this column the widest in the
+                        table, for an action taken a few times a year. */}
+                      </td>
+                      <td
+                        className="muted"
+                        title={absoluteTime(device.LastSeenAt)}
+                      >
+                        {relativeTime(device.LastSeenAt)}
+                      </td>
+                      <td
+                        className="muted col-aside"
+                        title={absoluteTime(device.EnrolledAt)}
+                      >
+                        {relativeTime(device.EnrolledAt)}
+                      </td>
+                      <RowMenu
+                        hostname={device.Hostname}
+                        items={deviceActions(device, session.role)}
+                        busy={busy === device.ID || pinning === device.ID}
+                        onAction={(id) => act(device, id)}
+                      />
                     </tr>
-                  ) : null}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        )}
+                    {pending && pending.deviceID === device.ID ? (
+                      <tr>
+                        <td colSpan={12}>
+                          <ConfirmReason
+                            title={
+                              pending.kind === "retire"
+                                ? `Retire ${pending.hostname}?`
+                                : `Revoke ${pending.hostname}'s certificates?`
+                            }
+                            body={pending.body}
+                            confirmLabel={
+                              pending.kind === "retire" ? "Retire" : "Revoke"
+                            }
+                            busy={busy === device.ID}
+                            onCancel={() => setPending(undefined)}
+                            onConfirm={(reason) =>
+                              pending.kind === "retire"
+                                ? confirmRetire(
+                                    device.ID,
+                                    device.Hostname,
+                                    reason,
+                                  )
+                                : confirmRevoke(
+                                    device.ID,
+                                    device.Hostname,
+                                    reason,
+                                  )
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {selected ? (
+          <DeviceDrawer
+            key={selected.ID}
+            device={selected}
+            quarantined={quarantinedIds.has(selected.ID)}
+            distributing={content.data?.distributing.version ?? 0}
+            onCopy={() => copyId(selected.ID, selected.Hostname)}
+            onClose={() => setSelectedId(undefined)}
+          />
+        ) : null}
       </div>
 
       <p className="tile-note" style={{ marginTop: 16 }}>
@@ -825,5 +846,340 @@ function DeliveryCell({ device }: { device: Device }) {
       <span className="badge-dot" aria-hidden="true" />
       delivered
     </span>
+  );
+}
+
+/**
+ * The row's actions, behind one ⋯ button.
+ *
+ * Three buttons per row made the service column the widest thing on the
+ * page and put "Retire" one slip away from "Query" on every line. A menu
+ * puts the destructive items behind a rule, in the critical colour, and
+ * every item is still a real button: focus moves with the arrow keys, Esc
+ * closes and returns to the trigger, a click anywhere else closes.
+ */
+function RowMenu({
+  hostname,
+  items,
+  busy,
+  onAction,
+}: {
+  hostname: string;
+  items: DeviceActionItem[];
+  busy: boolean;
+  onAction: (id: DeviceActionId) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<CSSProperties>({});
+  const cell = useRef<HTMLTableCellElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) trigger.current?.focus();
+  };
+
+  // Fixed to the viewport, under the trigger's right edge: the table
+  // scrolls sideways inside its card, and a menu placed inside that box
+  // would be clipped on the last rows. Opens upward from a trigger near the
+  // bottom of the window, so it never hangs below the viewport.
+  const place_ = () => {
+    const rect = trigger.current?.getBoundingClientRect();
+    if (!rect) return;
+    const estimated = items.length * 36 + 24;
+    const below = rect.bottom + 4 + estimated <= window.innerHeight;
+    setPlace({
+      ...(below
+        ? { top: rect.bottom + 4 }
+        : { bottom: window.innerHeight - rect.top + 4 }),
+      right: Math.max(8, window.innerWidth - rect.right),
+    });
+  };
+
+  const toggle = () => {
+    if (open) {
+      close(false);
+      return;
+    }
+    place_();
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    menu.current
+      ?.querySelector<HTMLButtonElement>("[role=menuitem]")
+      ?.focus({ preventScroll: true });
+    const onPointer = (e: MouseEvent) => {
+      if (cell.current && !cell.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    // Anything that moves the trigger -- the page or the table scrolling,
+    // the window resizing -- moves the menu with it.
+    document.addEventListener("mousedown", onPointer);
+    window.addEventListener("scroll", place_, true);
+    window.addEventListener("resize", place_);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      window.removeEventListener("scroll", place_, true);
+      window.removeEventListener("resize", place_);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close(true);
+      return;
+    }
+    if (e.key === "Tab") {
+      close(false);
+      return;
+    }
+    const buttons = Array.from(
+      menu.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ??
+        [],
+    );
+    const current = buttons.findIndex((b) => b === document.activeElement);
+    const next = nextMenuIndex(e.key, current, buttons.length);
+    if (next !== undefined) {
+      e.preventDefault();
+      buttons[next]?.focus({ preventScroll: true });
+    }
+  };
+
+  return (
+    <td className="row-actions" ref={cell}>
+      <button
+        ref={trigger}
+        type="button"
+        className="button button-small button-icon"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Actions for ${hostname}`}
+        title="Actions"
+        disabled={busy}
+        onClick={toggle}
+        onKeyDown={(e) => {
+          if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            toggle();
+          }
+        }}
+      >
+        <MoreHorizontal size={14} strokeWidth={2.25} aria-hidden="true" />
+      </button>
+      {open ? (
+        <div
+          ref={menu}
+          className="menu"
+          role="menu"
+          aria-label={`Actions for ${hostname}`}
+          style={place}
+          onKeyDown={onKeyDown}
+        >
+          {items.map((item) => (
+            <Fragment key={item.id}>
+              {item.dividerBefore ? <hr /> : null}
+              <button
+                type="button"
+                role="menuitem"
+                data-danger={item.danger ? "true" : undefined}
+                title={item.title}
+                onClick={() => {
+                  close(true);
+                  onAction(item.id);
+                }}
+              >
+                {item.label}
+              </button>
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
+    </td>
+  );
+}
+
+/**
+ * One device, beside the table.
+ *
+ * Everything the row shows plus what the row has no room for: the full
+ * identifiers, the spool in bytes, who retired it and why, and the live
+ * certificate count read fresh from the server. No check-in history: the
+ * server keeps one last-seen timestamp per device, not a log of heartbeats,
+ * so there is nothing to draw yet.
+ */
+function DeviceDrawer({
+  device,
+  quarantined,
+  distributing,
+  onCopy,
+  onClose,
+}: {
+  device: Device;
+  quarantined: boolean;
+  distributing: number;
+  onCopy: () => void;
+  onClose: () => void;
+}) {
+  const detail = useAsync(() => api.getDevice(device.ID), [device.ID]);
+
+  return (
+    <aside className="triage-aside" aria-label="Selected device">
+      <div className="triage-aside-head">
+        <div className="triage-aside-topline">
+          <span className="mono">
+            {device.ID.slice(0, 12)} · enrolled{" "}
+            <span title={absoluteTime(device.EnrolledAt)}>
+              {relativeTime(device.EnrolledAt)}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="button button-small button-icon"
+            onClick={onClose}
+            aria-label="Close device panel"
+          >
+            <X size={14} strokeWidth={2.25} aria-hidden="true" />
+          </button>
+        </div>
+        <h2 className="device-title">{device.Hostname}</h2>
+        <div className="device-badges">
+          <ModeCell device={device} />
+          {device.RetiredAt ? (
+            <span className="badge" data-tone="neutral">
+              <span className="badge-dot" aria-hidden="true" />
+              retired
+            </span>
+          ) : quarantined ? (
+            <span className="badge" data-tone="warning">
+              <span className="badge-dot" aria-hidden="true" />
+              quarantined
+            </span>
+          ) : null}
+          {device.InsecureTransport && !device.RetiredAt ? (
+            <span className="badge" data-tone="critical">
+              <span className="badge-dot" aria-hidden="true" />
+              insecure transport
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="triage-aside-body">
+        <dl className="device-fields">
+          <div className="full">
+            <dt>Device id</dt>
+            <dd className="mono wrap">
+              {device.ID}{" "}
+              <button
+                type="button"
+                className="linklike"
+                onClick={onCopy}
+                title="Copy the device id"
+                aria-label="Copy device id"
+              >
+                <Copy size={12} strokeWidth={2.25} aria-hidden="true" /> copy
+              </button>
+            </dd>
+          </div>
+          <div className="full">
+            <dt>Machine id</dt>
+            <dd className="mono wrap">{device.MachineID || "—"}</dd>
+          </div>
+          <div>
+            <dt>OS</dt>
+            <dd>
+              {device.OS}
+              {device.OSVersion ? ` ${device.OSVersion}` : ""}
+            </dd>
+          </div>
+          <div>
+            <dt>Agent</dt>
+            <dd className="mono">{device.AgentVersion || "—"}</dd>
+          </div>
+          <div>
+            <dt>Web channel</dt>
+            <dd>{device.ExtensionOK ? "watched" : "no extension"}</dd>
+          </div>
+          <div>
+            <dt>Detection</dt>
+            <dd>
+              {device.ContentRejected
+                ? "refused, running built-in"
+                : distributing === 0
+                  ? "built-in"
+                  : device.ContentVersion === distributing
+                    ? `v${distributing}`
+                    : `${device.ContentVersion > 0 ? `v${device.ContentVersion}` : "built-in"}, behind v${distributing}`}
+            </dd>
+          </div>
+          <div>
+            <dt>Delivery</dt>
+            <dd>
+              {device.EventsDropped > 0
+                ? `${device.EventsDropped.toLocaleString()} lost`
+                : device.SpoolDepth > 0
+                  ? `${device.SpoolDepth.toLocaleString()} queued · ${formatBytes(device.SpoolBytes)}`
+                  : "delivered"}
+            </dd>
+          </div>
+          <div>
+            <dt>Bundle</dt>
+            <dd className="mono">
+              {device.BundleVersion > 0 ? `v${device.BundleVersion}` : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>Rollout ring</dt>
+            <dd>
+              {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
+              {device.RingPinned ? " · pinned" : ""}
+            </dd>
+          </div>
+          <div>
+            <dt>Live certificates</dt>
+            <dd>
+              {detail.data
+                ? detail.data.live_certificates
+                : detail.error
+                  ? "—"
+                  : "…"}
+            </dd>
+          </div>
+          <div>
+            <dt>Last seen</dt>
+            <dd title={absoluteTime(device.LastSeenAt)}>
+              {relativeTime(device.LastSeenAt)}
+            </dd>
+          </div>
+          <div>
+            <dt>Enrolled</dt>
+            <dd title={absoluteTime(device.EnrolledAt)}>
+              {relativeTime(device.EnrolledAt)}
+            </dd>
+          </div>
+          {device.RetiredAt ? (
+            <div className="full">
+              <dt>Retired</dt>
+              <dd className="wrap">
+                {relativeTime(device.RetiredAt)}
+                {device.RetirementReason ? ` — ${device.RetirementReason}` : ""}
+                {device.RetiredByEmail ? ` — by ${device.RetiredByEmail}` : ""}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+        {detail.error ? (
+          <p className="tile-note attention" style={{ margin: 0 }}>
+            {detail.error}
+          </p>
+        ) : null}
+      </div>
+    </aside>
   );
 }

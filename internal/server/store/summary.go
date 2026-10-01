@@ -41,10 +41,20 @@ type Summary struct {
 // sign-in and the page that gets left open on a wall display, so it is the
 // query that runs most often in the whole product.
 func (db *DB) GetSummary(ctx context.Context, tenantID uuid.UUID, now time.Time) (Summary, error) {
+	return db.summaryOver(ctx, tenantID, now, 24*time.Hour)
+}
+
+// summaryOver is GetSummary with the event window as a parameter. Only the
+// event counts move with it: "devices seen today" and "resolved this week"
+// are fleet-health and throughput facts with their own natural periods, and
+// a 30-day view of events is not a request to call a laptop that last spoke
+// three weeks ago "reporting".
+func (db *DB) summaryOver(ctx context.Context, tenantID uuid.UUID, now time.Time, window time.Duration) (Summary, error) {
 	s := Summary{RiskBands: map[string]int{"low": 0, "medium": 0, "high": 0, "critical": 0}}
 
 	dayAgo := now.Add(-24 * time.Hour)
 	weekAgo := now.Add(-7 * 24 * time.Hour)
+	since := now.Add(-window)
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
@@ -61,11 +71,11 @@ func (db *DB) GetSummary(ctx context.Context, tenantID uuid.UUID, now time.Time)
 			  (select count(*) from incidents where status = 'investigating'),
 			  (select count(*) from incidents where status = 'resolved' and updated_at > $2),
 			  (select count(*) from incidents where status <> 'resolved' and sla_due_at < $3),
-			  (select count(*) from events where occurred_at > $1),
-			  (select count(*) from events where occurred_at > $1 and verdict in ('block','quarantine')),
+			  (select count(*) from events where occurred_at > $4),
+			  (select count(*) from events where occurred_at > $4 and verdict in ('block','quarantine')),
 			  (select count(*) from policies where enabled),
 			  (select coalesce(max(version), 0) from policy_bundles)`,
-			dayAgo, weekAgo, now,
+			dayAgo, weekAgo, now, since,
 		).Scan(&s.Devices, &s.DevicesQuarantined, &s.DevicesSeenToday,
 			&s.IncidentsOpen, &s.IncidentsInvestigating, &s.IncidentsResolvedWeek, &s.IncidentsOverdue,
 			&s.EventsDay, &s.EventsBlockDay, &s.PoliciesEnabled, &s.BundleVersion)
@@ -105,4 +115,124 @@ func (db *DB) GetSummary(ctx context.Context, tenantID uuid.UUID, now time.Time)
 		return Summary{}, fmt.Errorf("store: summary: %w", err)
 	}
 	return s, nil
+}
+
+// SummaryRange is the window the dashboard asks for. Three fixed choices
+// rather than a free duration: every one of them maps to a bucket size the
+// trend can be drawn at, and a range nobody can type cannot be mistyped.
+type SummaryRange string
+
+const (
+	SummaryRangeDay   SummaryRange = "24h"
+	SummaryRangeWeek  SummaryRange = "7d"
+	SummaryRangeMonth SummaryRange = "30d"
+)
+
+// ParseSummaryRange accepts exactly the three documented values.
+func ParseSummaryRange(raw string) (SummaryRange, bool) {
+	switch SummaryRange(raw) {
+	case SummaryRangeDay, SummaryRangeWeek, SummaryRangeMonth:
+		return SummaryRange(raw), true
+	}
+	return "", false
+}
+
+// Window is the range's length.
+func (r SummaryRange) Window() time.Duration {
+	switch r {
+	case SummaryRangeWeek:
+		return 7 * 24 * time.Hour
+	case SummaryRangeMonth:
+		return 30 * 24 * time.Hour
+	default:
+		return 24 * time.Hour
+	}
+}
+
+// Bucket is the width of one point on the range's trend: hourly over a day,
+// daily otherwise. 24, 7 and 30 points -- enough to see a shape, few enough
+// that one row per bucket is a trivial group-by.
+func (r SummaryRange) Bucket() time.Duration {
+	if r == SummaryRangeDay {
+		return time.Hour
+	}
+	return 24 * time.Hour
+}
+
+// Buckets is how many points the trend has.
+func (r SummaryRange) Buckets() int {
+	return int(r.Window() / r.Bucket())
+}
+
+// RangedSummary is Summary over a chosen window, plus the figures that only
+// make sense once there is a window to speak of.
+//
+// EventsDay and EventsBlockDay keep their names and their JSON keys: the
+// console reads them whatever the range, and the echoed Range says what
+// period they cover. Everything in the embedded Summary that is not an
+// event count is unchanged by the range (see summaryOver).
+type RangedSummary struct {
+	Summary
+	Range SummaryRange `json:"range"`
+
+	// IncidentsOpened is incidents first seen inside the window -- the rate
+	// at which work is arriving, as opposed to IncidentsOpen, the backlog.
+	IncidentsOpened int `json:"incidents_opened"`
+
+	// EventsSeries is the event count per bucket, oldest first, exactly
+	// Buckets() long with zeros where nothing happened; the console draws it
+	// as the trend. The last bucket is the one ending now and so is partial.
+	EventsSeries []int `json:"events_series"`
+}
+
+// GetSummaryRange computes the dashboard over one of the fixed windows.
+//
+// A second round trip on top of summaryOver rather than one bigger query:
+// the trend is a group-by over the same rows the headline count scans, and
+// keeping it separate keeps GetSummary -- the query the wall display runs
+// every thirty seconds -- exactly what it was.
+func (db *DB) GetSummaryRange(ctx context.Context, tenantID uuid.UUID, now time.Time, r SummaryRange) (RangedSummary, error) {
+	base, err := db.summaryOver(ctx, tenantID, now, r.Window())
+	if err != nil {
+		return RangedSummary{}, err
+	}
+	out := RangedSummary{Summary: base, Range: r, EventsSeries: make([]int, r.Buckets())}
+	since := now.Add(-r.Window())
+
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx,
+			`select count(*) from incidents where first_seen > $1`, since,
+		).Scan(&out.IncidentsOpened); err != nil {
+			return err
+		}
+
+		// Buckets are counted back from now, so the last point is always
+		// "the most recent hour/day" however the window lines up with the
+		// clock; occurred_at > since keeps every age strictly inside the
+		// window and so every index inside the slice.
+		rows, err := tx.Query(ctx, `
+			select floor(extract(epoch from ($2::timestamptz - occurred_at)) / $3)::int as age, count(*)
+			from events
+			where occurred_at > $1 and occurred_at <= $2
+			group by age`,
+			since, now, r.Bucket().Seconds())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var age, count int
+			if err := rows.Scan(&age, &count); err != nil {
+				return err
+			}
+			if idx := len(out.EventsSeries) - 1 - age; idx >= 0 && idx < len(out.EventsSeries) {
+				out.EventsSeries[idx] += count
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return RangedSummary{}, fmt.Errorf("store: summary range: %w", err)
+	}
+	return out, nil
 }
