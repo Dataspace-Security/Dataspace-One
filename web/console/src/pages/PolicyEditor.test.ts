@@ -2,30 +2,33 @@ import { describe, expect, it } from "vitest";
 import {
   buildDocument,
   editorCanRepresent,
+  emptyEditorState,
   stateFromDetail,
   type PolicyDetail,
 } from "./PolicyEditor";
 import type { PolicyDocument } from "../lib/api";
 
 /**
- * Whether this form can hold the whole of a rule before it offers to edit it.
+ * Whether this form can hold the whole of a rule.
  *
- * The defect: `stateFromDetail` reads four things out of a policy document —
- * channel, and the detector, count and label parts of a data condition — and
- * `buildDocument` rebuilds the rule from the form and nothing else. A
- * `Condition` in the Go model has nine fields. So a policy carrying a
- * destination, subject, device or application clause, an `any`/`not`, or an
- * exact-match dataset was published as **a different rule** the moment anyone
- * opened it here and pressed save, with no message anywhere — and usually a
- * broader one, because the clauses sit under an `all` and dropping one removes
- * a restriction.
+ * The defect this file was first written after: `stateFromDetail` read four
+ * things out of a policy document — channel, and the detector, count and
+ * label parts of a data condition — and `buildDocument` rebuilt the rule from
+ * the form and nothing else. A `Condition` in the Go model has ten fields. So
+ * a policy carrying a destination, subject, device or application clause, an
+ * `any`/`not`, or an exact-match dataset was published as **a different
+ * rule** the moment anyone opened it here and pressed save, with no message
+ * anywhere — and usually a broader one, because the clauses sit under an
+ * `all` and dropping one removes a restriction. The editor's own placeholder
+ * policy name is "Block Aadhaar to removable media", which was a policy it
+ * could not represent.
  *
- * The editor's own placeholder policy name is "Block Aadhaar to removable
- * media", which is a policy it cannot represent.
- *
- * And until the enable/disable endpoint existed, switching a policy off went
- * through this form — so an administrator whose entire intent was "stop this
- * firing" could quietly rewrite what it matched.
+ * The first fix refused to open such a policy. This one opens it: every
+ * selector the evaluator acts on is now a control, and whatever remains is
+ * carried through unchanged and named (lib/policyForm.ts, with the detailed
+ * tests in policyForm.test.ts). So the documents this file used to assert
+ * were *refused* are now asserted to *round-trip*; the invariant is the
+ * same one, held the useful way round.
  */
 
 function detail(document: PolicyDocument, over: Partial<PolicyDetail> = {}) {
@@ -109,110 +112,116 @@ describe("editorCanRepresent", () => {
     ).toBe(true);
   });
 
-  // The form has no control for any of these fields, so a policy that
-  // actually set one away from its default must still be refused --
-  // silently dropping a real redaction, sanitization, or evidence-capture
-  // setting on save would be exactly the kind of quiet rewrite this check
-  // exists to prevent.
-  it("refuses a stored redact_content, sanitize_attachment, or capture_evidence setting the form cannot show", () => {
+  // These used to be refused because the form had no control for them. It
+  // has one for each now, so a stored setting must come back as it went.
+  it("round-trips a stored redact_content, sanitize_attachment or capture_evidence setting", () => {
     for (const override of [
       { redact_content: true },
       { sanitize_attachment: true },
-      { capture_evidence: "full" },
+      { capture_evidence: "redacted" },
     ]) {
-      expect(
-        editorCanRepresent(
-          detail({
-            match: { channel: ["usb"] },
-            action: {
-              verdict: "log",
-              notify_user: false,
-              message: "",
-              create_incident: false,
-              capture_evidence: "",
-              redact_content: false,
-              sanitize_attachment: false,
-              ...override,
-            },
-          } as PolicyDocument),
-        ),
-      ).toBe(false);
+      const document = {
+        match: { channel: ["browser_upload"] },
+        action: {
+          verdict: "log",
+          notify_user: false,
+          message: "",
+          create_incident: false,
+          capture_evidence: "",
+          redact_content: false,
+          sanitize_attachment: false,
+          ...override,
+        },
+      } as PolicyDocument;
+      expect(editorCanRepresent(detail(document))).toBe(true);
+      expect(buildDocument(stateFromDetail(detail(document)))).toEqual(
+        document,
+      );
     }
   });
 
-  // The clause the product's own example policy needs, and the one whose loss
-  // turns "block Aadhaar going to a USB stick" into "block Aadhaar".
-  it("refuses a destination clause", () => {
+  // The clause the product's own example policy needs, and the one whose
+  // loss turned "block Aadhaar going to a USB stick" into "block Aadhaar".
+  it("round-trips a destination clause", () => {
     const withDestination = {
       match: {
         all: [
           { channel: ["usb"] },
           { data: { detector: "aadhaar", min_count: 1, min_confidence: 0.8 } },
-          { destination: { kind: ["removable"] } },
+          { destination: { kinds: ["removable"] } },
         ],
       },
       action: formAuthored.action,
     } as unknown as PolicyDocument;
 
-    expect(editorCanRepresent(detail(withDestination))).toBe(false);
-
-    // And this is what would have been published in its place.
-    const rebuilt = buildDocument(stateFromDetail(detail(withDestination)));
-    expect(JSON.stringify(rebuilt)).not.toContain("destination");
+    expect(editorCanRepresent(detail(withDestination))).toBe(true);
+    const state = stateFromDetail(detail(withDestination));
+    expect(state.destinationKinds).toEqual(["removable"]);
+    expect(state.destinationMode).toBe("deny");
+    expect(buildDocument(state)).toEqual(withDestination);
   });
 
   it.each([
-    ["subject", { subject: { groups: ["contractors"] } }],
-    ["device", { device: { tags: ["kiosk"] } }],
-    ["application", { application: { signed: false } }],
+    ["users", { subject: { users: ["priya.n@acme.in"] } }],
+    ["a device", { device: { ids: ["dev-1"], os: ["windows"] } }],
+    ["an application", { application: { processes: ["winword.exe"] } }],
     ["an exact-match dataset", { data: { dataset: "customers" } }],
-  ])("refuses %s", (_name, clause) => {
-    expect(
-      editorCanRepresent(
-        detail({
-          match: { all: [{ channel: ["usb"] }, clause] },
-          action: formAuthored.action,
-        } as unknown as PolicyDocument),
-      ),
-    ).toBe(false);
+    ["a fingerprint", { data: { fingerprint: "memo", min_similarity: 0.6 } }],
+    [
+      "a destination allowlist",
+      { not: { destination: { domains: ["*.acme.in"] } } },
+    ],
+  ])("round-trips %s as a control, keeping nothing aside", (_name, clause) => {
+    const document = {
+      match: { all: [{ channel: ["usb"] }, clause] },
+      action: formAuthored.action,
+    } as unknown as PolicyDocument;
+    const state = stateFromDetail(detail(document));
+    expect(state.passthrough.kept).toEqual([]);
+    expect(buildDocument(state)).toEqual(document);
   });
 
-  it("refuses any and not, which the form has no way to express", () => {
-    for (const match of [
+  // Selectors the server has since stopped accepting, or shapes the form has
+  // no control for, are carried through rather than dropped or refused.
+  it.each([
+    ["subject groups", { subject: { groups: ["contractors"] } }],
+    ["device tags", { device: { tags: ["kiosk"] } }],
+    ["a signed-application selector", { application: { signed: false } }],
+    [
+      "an any of mixed conditions",
       { any: [{ channel: ["usb"] }, { channel: ["print"] }] },
-      { not: { channel: ["usb"] } },
-    ]) {
-      expect(
-        editorCanRepresent(
-          detail({
-            match,
-            action: formAuthored.action,
-          } as unknown as PolicyDocument),
-        ),
-      ).toBe(false);
-    }
+    ],
+    ["a not around a channel", { not: { channel: ["usb"] } }],
+  ])("carries %s through unchanged and names it", (_name, clause) => {
+    const document = {
+      match: { all: [{ channel: ["usb"] }, clause] },
+      action: formAuthored.action,
+    } as unknown as PolicyDocument;
+    const state = stateFromDetail(detail(document));
+    expect(state.passthrough.kept).toHaveLength(1);
+    expect(editorCanRepresent(detail(document))).toBe(true);
+    expect(buildDocument(state)).toEqual(document);
   });
 
   // The action is part of the rule. A hand-written policy that blocks without
-  // notifying the user is not the same policy as one that blocks and notifies,
-  // and the form derives both flags from the verdict.
-  it("refuses an action the form would rewrite", () => {
-    expect(
-      editorCanRepresent(
-        detail({
-          match: { channel: ["usb"] },
-          action: {
-            verdict: "block",
-            notify_user: false,
-            message: "",
-            create_incident: true,
-            capture_evidence: "",
-            redact_content: false,
-            sanitize_attachment: false,
-          },
-        } as PolicyDocument),
-      ),
-    ).toBe(false);
+  // notifying the user is not the same policy as one that blocks and
+  // notifies; the form used to derive both flags from the verdict and so
+  // refused this. Both are controls now.
+  it("round-trips an action whose flags disagree with the verdict's defaults", () => {
+    const document = {
+      match: { channel: ["usb"] },
+      action: {
+        verdict: "block",
+        notify_user: false,
+        message: "",
+        create_incident: true,
+        capture_evidence: "",
+        redact_content: false,
+        sanitize_attachment: false,
+      },
+    } as PolicyDocument;
+    expect(editorCanRepresent(detail(document))).toBe(true);
+    expect(stateFromDetail(detail(document)).notifyUser).toBe(false);
   });
 
   // Key order is not a difference. Without this the check would refuse almost
@@ -230,12 +239,10 @@ describe("editorCanRepresent", () => {
     expect(editorCanRepresent(detail(reordered))).toBe(true);
   });
 
-  // Clause *order* is treated as a difference, and that is the deliberate
-  // choice rather than an oversight: `all` is order-insensitive to the
-  // evaluator, but the form emits clauses in a fixed order, so it would rewrite
-  // this document. Refusing to edit a rule it would reorder is the safe
-  // direction to be wrong in.
-  it("refuses a document whose clauses it would reorder", () => {
+  // Clause *order* used to be treated as a difference and refused. The form
+  // now remembers the stored order and writes it back, so a version history
+  // is not littered with reorderings.
+  it("writes clauses back in the order they were stored", () => {
     const swapped = {
       match: {
         all: [
@@ -245,7 +252,8 @@ describe("editorCanRepresent", () => {
       },
       action: formAuthored.action,
     } as PolicyDocument;
-    expect(editorCanRepresent(detail(swapped))).toBe(false);
+    expect(editorCanRepresent(detail(swapped))).toBe(true);
+    expect(buildDocument(stateFromDetail(detail(swapped)))).toEqual(swapped);
   });
 });
 
@@ -321,7 +329,9 @@ describe("stateFromDetail", () => {
     expect(state.evalOrder).toBe(10);
     expect(state.enabled).toBe(true);
     expect(state.channels).toEqual(["usb"]);
-    expect(state.detector).toBe("aadhaar");
+    expect(state.detectors).toEqual([
+      { detector: "aadhaar", minCount: 1, minConfidence: 0.8 },
+    ]);
     expect(state.verdict).toBe("block");
   });
 
@@ -329,5 +339,14 @@ describe("stateFromDetail", () => {
     expect(buildDocument(stateFromDetail(detail(formAuthored)))).toEqual(
       formAuthored,
     );
+  });
+
+  it("starts a new policy with the flags a warn verdict wants", () => {
+    const state = emptyEditorState();
+    expect(state.verdict).toBe("warn");
+    expect(state.notifyUser).toBe(true);
+    expect(state.createIncident).toBe(true);
+    expect(state.detectors).toEqual([]);
+    expect(state.passthrough.kept).toEqual([]);
   });
 });

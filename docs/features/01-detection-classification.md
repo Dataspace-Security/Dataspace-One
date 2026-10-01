@@ -127,10 +127,11 @@ unconditional Restricted raise above — the two compose, they do not replace ea
 same way `Dataset`'s own condition composes with EDM's unconditional raise. `matchFingerprints`
 reads the most permissive (lowest) `MinSimilarity` any policy asks of a given fingerprint,
 mirroring `lowestMinFields` for datasets, so one scan serves every policy naming it and each
-applies its own floor to the result. No console change: the guided policy editor does not
-represent `dataset` conditions either (`docs/POLICY_MODEL.md`'s own "editor can only represent
-part of this model" section) — `fingerprint` conditions are reachable the same way, through the
-raw-JSON power-user path, consistent with its sibling rather than inconsistently ahead of it.
+applies its own floor to the result. When this landed the guided policy editor represented
+neither `dataset` nor `fingerprint` conditions, and both were reachable only through the
+raw-JSON path; the editor's "Exact match" group now holds both (`dataset` with
+`min_records`/`min_fields`, `fingerprint` with `min_similarity`), see
+[04-policy-enforcement.md](04-policy-enforcement.md)'s "Guided policy editor" entry.
 
 A real latent bug surfaced while wiring this: `policy.Input.CacheFingerprint()` hashes
 everything about an evaluation except the content-derived fields, which a decision cache

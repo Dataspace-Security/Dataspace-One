@@ -196,29 +196,33 @@ Enabling and disabling therefore has its own endpoint —
 `POST /api/v1/policies/{id}/enabled` with `{"enabled": false}` — which touches the flag and
 nothing else. Three reasons, and the first is the one that matters:
 
-- **The console's editor can only represent part of this model.** It covers `channel`,
-  `operation`, and the detector, count and label parts of `data`; a `Condition` has ten
-  fields. Loading a rule with a `destination`, `subject`, `device` or `application`
-  clause, an `any`/`not`, or an exact-match `dataset` into that form and saving it
-  dropped what the form could not show. Routing "switch this off" through the editor
-  could therefore publish a rule
-  matching **different traffic** — usually *more* of it, since the clauses sit under an
-  `all` and dropping one removes a restriction. "Block Aadhaar to removable media" saved
-  through the form becomes "block Aadhaar over USB", which stops work that was always
-  allowed. The console now round-trips a policy through the form before offering to edit
-  it and refuses when the result would differ; the round-trip is used instead of a list of
-  unsupported clauses precisely so it keeps working as this model grows.
+- **The console's editor used to represent only part of this model.** It covered
+  `channel`, `operation`, and the detector, count and label parts of `data`; a `Condition`
+  has ten fields. Loading a rule with a `destination`, `subject`, `device` or
+  `application` clause, an `any`/`not`, or an exact-match `dataset` into that form and
+  saving it dropped what the form could not show. Routing "switch this off" through the
+  editor could therefore publish a rule matching **different traffic** — usually *more* of
+  it, since the clauses sit under an `all` and dropping one removes a restriction. "Block
+  Aadhaar to removable media" saved through the form becomes "block Aadhaar over USB",
+  which stops work that was always allowed. The first fix round-tripped a policy through
+  the form before offering to edit it and refused when the result would differ.
 
-  The round-trip itself has to match the server's actual wire shape, not a convenient
-  guess at it: `Action`'s json tags carry no `omitempty` but on `Exceptions`, so a real
-  server always echoes every field of it — `capture_evidence: ""` and
-  `redact_content: false` included, on every policy, not only ones that set them. The
-  form builds an action object that leaves those two fields out and, until the operation
-  clause's own save-then-reopen round trip was verified against a live server rather than
-  synthetic test fixtures, wrote an empty message as `undefined` instead of `""`. Either
-  gap made the round-trip disagree with itself for every single saved policy, so the
-  guided editor refused to reopen anything it had just created. Fixed by having the form
-  emit the same zero values the server emits for the fields it has no control for.
+  The editor now holds the whole model (`web/console/src/lib/policyForm.ts`;
+  [04-policy-enforcement.md](features/04-policy-enforcement.md)'s "Guided policy editor"
+  entry lists every control): several detectors under *all* or *any*, every field of
+  `destination` as a denylist or a `not`-wrapped allowlist, `subject.users`, `device.ids`
+  and `.os`, `application.processes`, `dataset` and `fingerprint`, every verdict, and
+  every action field including `redact_content`, `sanitize_attachment` and
+  `capture_evidence`. Anything it still has no control for — a `not` around something
+  other than a destination, a `data` clause combining selectors, a selector the API has
+  since refused, `exceptions`, an action key a newer server added — is carried through a
+  save verbatim and named in a notice, never dropped. Clause order is written back as it
+  was stored. The round-trip check survives as the invariant the tests hold rather than a
+  gate the console applies, and it still has to match the server's actual wire shape:
+  `Action`'s json tags carry no `omitempty` but on `Exceptions`, so a real server always
+  echoes every field of it — `capture_evidence: ""` and `redact_content: false` included —
+  and the form writes the same zero values. This endpoint keeps its reasons regardless:
+  the next two are about history and audit, not about what the form can hold.
 - **Version history stays readable.** Two consecutive versions with byte-identical
   documents, differing only in a flag that is not part of the document, leave an
   investigator comparing them with nothing to see.

@@ -5,7 +5,6 @@ import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 import {
   PolicyEditor,
-  editorCanRepresent,
   emptyEditorState,
   stateFromDetail,
   type EditorState,
@@ -87,20 +86,12 @@ export function Policies({
     setError(undefined);
     try {
       const detail = await policyApi.get(policy.ID);
-      // Refused rather than opened. This form rebuilds the rule from its own
-      // fields, so a clause it cannot show is a clause it would delete on save
-      // — and the administrator would be told nothing. Refusing is the wrong
-      // kind of inconvenient and silent rewriting is the wrong kind of
-      // dangerous, and only one of those a bank finds out about.
-      if (!editorCanRepresent(detail)) {
-        setError(
-          `"${detail.Name}" uses conditions this editor cannot show. Saving it here ` +
-            `would drop them and publish a rule that matches different traffic — ` +
-            `usually more of it, since dropping a condition removes a restriction. ` +
-            `Edit it through the API, or use Disable if you need it to stop firing now.`,
-        );
-        return;
-      }
+      // This used to refuse any policy the form could not round-trip, because
+      // the form rebuilt the rule from its own fields and a clause it could
+      // not show was a clause it would delete on save. The form now renders
+      // every selector the evaluator acts on and carries anything else
+      // through untouched, naming it in a notice (lib/policyForm.ts), so
+      // opening is always safe.
       setEditing({
         mode: "edit",
         id: policy.ID,
