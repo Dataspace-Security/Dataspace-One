@@ -60,11 +60,64 @@ func newHarness(t *testing.T, label string) *harness {
 	env := storetest.NewIsolatedEnv(t, label)
 	h := &harness{env: env, tenant: env.NewTenant(t, "alpha-"+label), mail: &stubMailer{}}
 	h.clock = time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+	// SyncDelivery: these tests read the mailbox and the route's receiver
+	// the moment Emit returns. The off-path delivery a server gets is
+	// covered by TestEmitDeliversOffTheCallersPath.
 	h.svc = New(env.DB, Options{
 		Mailer: h.mail, Reach: siem.ReachPrivate, BaseURL: "https://dlp.alpha.example",
 		Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return h.clock },
+		SyncDelivery: true,
 	})
 	return h
+}
+
+// route adds an enabled route for the tenant pointed at srv, listening for
+// the given kinds.
+func (h *harness) route(t *testing.T, kind, destination string, kinds ...Kind) store.NotificationRoute {
+	t.Helper()
+	events := make([]string, 0, len(kinds))
+	for _, k := range kinds {
+		events = append(events, string(k))
+	}
+	r, err := h.env.DB.CreateNotificationRoute(context.Background(), store.NotificationRoute{
+		TenantID: h.tenant.ID, Kind: kind, Destination: destination, Events: events, Enabled: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("create route: %v", err)
+	}
+	return r
+}
+
+// counter is an HTTP receiver that counts what it was sent.
+type counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *counter) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
+}
+
+func (c *counter) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+// eventually polls cond for up to two seconds, for the asynchronous path.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s: not within two seconds", what)
 }
 
 func (h *harness) user(t *testing.T, email, role string) store.User {
@@ -111,6 +164,40 @@ func TestEmitWritesAFeedRowPerPersonAndEmailsInstantly(t *testing.T) {
 	if !strings.Contains(m.Subject, "Critical incident opened") || !strings.Contains(m.Body, "https://dlp.alpha.example/incidents") {
 		t.Errorf("email = %+v", m)
 	}
+}
+
+func TestEmitDeliversOffTheCallersPath(t *testing.T) {
+	h := newHarness(t, "notifyasync")
+	ctx := context.Background()
+	a := h.user(t, "a@alpha.example", "admin")
+	rx := &counter{}
+	srv := httptest.NewServer(rx)
+	defer srv.Close()
+	h.route(t, RouteSlack, srv.URL, IncidentCritical)
+
+	// A server's service: delivery is not on the caller's path.
+	svc := New(h.env.DB, Options{
+		Mailer: h.mail, Reach: siem.ReachPrivate, BaseURL: "https://dlp.alpha.example",
+		Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return h.clock },
+	})
+
+	// A context that is already cancelled, as a handler's is the moment it
+	// returns: the feed row and the deliveries must not be lost to it.
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	svc.Emit(cancelled, h.tenant.ID, IncidentCritical, Payload{Title: "Critical incident opened", Link: "/incidents"})
+
+	// The feed row is there when Emit returns.
+	if rows, _ := h.feed(t, a.ID); len(rows) != 1 {
+		t.Fatalf("feed = %d rows the moment Emit returned, want 1", len(rows))
+	}
+	// The email and the route follow.
+	eventually(t, "instant email", func() bool { return h.mail.count() == 1 })
+	eventually(t, "route delivery", func() bool { return rx.count() == 1 })
+	eventually(t, "row marked emailed", func() bool {
+		rows, _ := h.feed(t, a.ID)
+		return len(rows) == 1 && rows[0].EmailedAt != nil
+	})
 }
 
 func TestEmitToANamedRecipientReachesOnlyThem(t *testing.T) {
@@ -300,6 +387,69 @@ func TestWeeklySummaryIsEmittedOncePerWeek(t *testing.T) {
 	}
 	if rows, _ := h.feed(t, u.ID); len(rows) != 2 {
 		t.Fatalf("next week's summary missing: %d rows", len(rows))
+	}
+}
+
+func TestWeeklySummaryReachesARouteOncePerWeekWithNoRecipients(t *testing.T) {
+	h := newHarness(t, "notifyweeklyroute")
+	ctx := context.Background()
+	// No members at all: nothing will ever be written to the feed, so a
+	// once-per-week rule keyed off feed rows would re-send every tick.
+	rx := &counter{}
+	srv := httptest.NewServer(rx)
+	defer srv.Close()
+	h.route(t, RouteSlack, srv.URL, WeeklySummary)
+
+	// Thursday: due, and never sent.
+	h.clock = time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+	for i := range 3 {
+		if err := h.svc.WeeklySummaries(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if rx.count() != 1 {
+			t.Fatalf("after tick %d the route had %d summaries, want 1", i+1, rx.count())
+		}
+	}
+	tenants, err := h.env.DB.TenantsForWeeklySummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tenants) != 1 || tenants[0].SummarySentAt == nil || !tenants[0].SummarySentAt.Equal(h.clock) {
+		t.Fatalf("weekly_summary_sent_at = %+v, want %v", tenants, h.clock)
+	}
+
+	// Friday: still this week.
+	h.clock = h.clock.Add(24 * time.Hour)
+	if err := h.svc.WeeklySummaries(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rx.count() != 1 {
+		t.Fatalf("route got %d summaries within one week", rx.count())
+	}
+
+	// Next Monday 08:05: once more.
+	h.clock = time.Date(2026, 10, 5, 8, 5, 0, 0, time.UTC)
+	if err := h.svc.WeeklySummaries(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rx.count() != 2 {
+		t.Fatalf("route got %d summaries after a new week began, want 2", rx.count())
+	}
+
+	// A deleted workspace gets no summary.
+	conn := h.env.AdminConn(t)
+	if _, err := conn.Exec(ctx, `update tenants set deleted_at = now() where id = $1`, h.tenant.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.clock = time.Date(2026, 10, 12, 8, 5, 0, 0, time.UTC)
+	if err := h.svc.WeeklySummaries(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rx.count() != 2 {
+		t.Fatalf("a deleted workspace was sent a summary (%d deliveries)", rx.count())
+	}
+	if tenants, _ := h.env.DB.TenantsForWeeklySummary(ctx); len(tenants) != 0 {
+		t.Errorf("a deleted tenant is still listed for the weekly summary: %+v", tenants)
 	}
 }
 

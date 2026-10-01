@@ -31,7 +31,7 @@ hours and routes decide who hears about it and how.
 | `incident.overdue` | the escalation sweep's SLA-breach detection (`internal/server/maintenance/escalation.go`) | on, daily |
 | `rollout.halted` | the console's halt button and the promoter's automatic halt (`internal/server/rollout`) | on, instant |
 | `enforcement.disabled` | `PUT /api/v1/enforcement` with `disabled: true` | on, instant |
-| `weekly.summary` | the notification tick, Monday 08:00 in the tenant's working-hours timezone, once per tenant per week | on, daily |
+| `weekly.summary` | the notification tick, Monday 08:00 in the tenant's working-hours timezone, once per tenant per week: the tick claims `tenants.weekly_summary_sent_at` (0058) before emitting, so the summary goes once whether or not anyone receives it in their feed, and a deleted workspace gets none | on, daily |
 
 What a notification contains: who, which device, which channel, the risk band
 and a link into the console. Never a file name, a matched value or evidence —
@@ -50,7 +50,12 @@ reaches the feed, just not email.
 ### Email timing, digests and quiet hours
 
 Each row carries the email timing the person's preference had when it was
-written. Instant rows are sent as part of `Emit`. Hourly and daily rows wait
+written. Instant rows are sent by `Emit`, but off the caller's path: `Emit`
+writes the feed rows before it returns and hands email and route delivery to
+a goroutine detached from the caller's context and bounded to twenty seconds,
+so an ingest batch is never held open behind a relay or a Slack endpoint
+(`notify.Options.SyncDelivery` keeps delivery inline, for tests). Hourly and
+daily rows wait
 for the maintenance tick (`maintenance.RunNotificationTicks`, every five
 minutes), which groups a person's pending rows and sends one digest once the
 oldest row has waited its interval — at most one hourly email per hour, and
@@ -74,7 +79,10 @@ matching `Emit` regardless of anyone's personal settings:
 - `slack`, `teams` — an incoming-webhook URL; the body is `{"text": ...}`,
   the shape both accept. `webhook` — the same POST with the fields broken out
   as JSON. All three are HTTPS only (HTTP only on a private-reach deployment),
-  SSRF-guarded through `siem.Reach`, refuse redirects, and are HMAC-signed over
+  checked at save time by the webhooks' `ValidateURL` -- the hostname is
+  resolved, and one that points into a private range or loopback is refused
+  with a 400 at the form -- SSRF-guarded again at dial time through
+  `siem.Reach`, refuse redirects, and are HMAC-signed over
   timestamp and body when a secret is given (`X-Dataspace-Timestamp`,
   `X-Dataspace-Signature`), the same scheme ticketing uses.
 - `pagerduty` — Events API v2 `trigger` with the routing key the admin gave,

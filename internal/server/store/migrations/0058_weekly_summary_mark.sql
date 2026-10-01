@@ -1,0 +1,16 @@
+-- When the weekly summary last went out, per tenant.
+--
+-- The notification tick used to decide "already sent this week" by looking
+-- for a weekly.summary row in notifications. That is the wrong table to
+-- ask: a feed row exists only when someone in the workspace receives the
+-- summary in their feed, and a workspace whose people have all switched
+-- the kind off -- or which has routes but no members -- has none, so the
+-- tick saw nothing, emitted again, and the Slack channel got the same
+-- summary every five minutes until the following Monday.
+--
+-- The mark lives on tenants because it is a fact about the tenant's
+-- schedule, not about any recipient. The tick claims it with a guarded
+-- UPDATE (set it where it is null or older than this week's Monday 08:00)
+-- before emitting, so two replicas racing on the same tick emit once
+-- between them, the same way a webhook delivery is claimed.
+alter table tenants add column if not exists weekly_summary_sent_at timestamptz;

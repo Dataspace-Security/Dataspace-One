@@ -132,6 +132,12 @@ type Options struct {
 	BaseURL string
 	Log     *slog.Logger
 	Now     func() time.Time
+	// SyncDelivery makes Emit send email and deliver to routes before it
+	// returns, rather than on a goroutine of its own. For tests, which
+	// want to assert on a mailbox the moment Emit comes back; a server
+	// leaves it false so an ingest batch is never held behind a relay or
+	// a Slack endpoint.
+	SyncDelivery bool
 }
 
 // Service fans events out. A nil *Service is safe to call: every method
@@ -145,6 +151,7 @@ type Service struct {
 	baseURL string
 	log     *slog.Logger
 	now     func() time.Time
+	sync    bool
 }
 
 // New builds a Service.
@@ -152,6 +159,7 @@ func New(db *store.DB, opt Options) *Service {
 	s := &Service{
 		db: db, mail: opt.Mailer, sealer: opt.Sealer, reach: opt.Reach,
 		baseURL: strings.TrimRight(opt.BaseURL, "/"), log: opt.Log, now: opt.Now,
+		sync: opt.SyncDelivery,
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -173,10 +181,16 @@ func (s *Service) Mailer() mailer.Sender {
 
 // Emit records an event for everyone it concerns and delivers it.
 //
-// Synchronous and best-effort: the feed rows are written first and are the
-// one part that must land; email and route deliveries after that are each
-// logged on failure and never stop the next recipient. The whole call is
-// bounded by emitTimeout so a slow webhook cannot hold an ingest batch open.
+// Best-effort in two parts. The feed rows are written before Emit returns:
+// they are the one part that must land, and they are a single insert.
+// Email and route deliveries then go on a goroutine of their own, detached
+// from the caller's context and bounded by emitTimeout, so a handler
+// returning (and cancelling its context) does not lose them and an ingest
+// batch is never held open behind a slow relay or a dead Slack endpoint --
+// the agent listener gives a batch sixty seconds in all. Each delivery is
+// logged on failure and never stops the next; an instant email that fails
+// is picked up by the digest tick as a pending row. Options.SyncDelivery
+// keeps the second part on the caller's path, for tests.
 func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, kind Kind, p Payload) {
 	if s == nil || s.db == nil {
 		return
@@ -186,7 +200,10 @@ func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, kind Kind, p Pay
 		s.log.Warn("notify: unknown kind", "kind", kind)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), emitTimeout)
+	// Detached from the request: a handler returning must not lose the
+	// rows, and the delivery goroutine below outlives it by design.
+	base := context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(base, feedWriteTimeout)
 	defer cancel()
 	now := s.now().UTC()
 
@@ -222,6 +239,23 @@ func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, kind Kind, p Pay
 		return
 	}
 
+	deliver := func() {
+		ctx, cancel := context.WithTimeout(base, emitTimeout)
+		defer cancel()
+		s.deliverInstant(ctx, tenantID, kind, rows, instant, recipients)
+		s.deliverToRoutes(ctx, tenantID, kind, p)
+	}
+	if s.sync {
+		deliver()
+		return
+	}
+	go deliver()
+}
+
+// deliverInstant sends the emails Emit decided go right now and marks each
+// row emailed as it lands.
+func (s *Service) deliverInstant(ctx context.Context, tenantID uuid.UUID, kind Kind,
+	rows []store.Notification, instant []int, recipients []store.NotificationRecipient) {
 	for _, i := range instant {
 		n := rows[i]
 		to := recipientEmail(recipients, n.UserID)
@@ -236,13 +270,15 @@ func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, kind Kind, p Pay
 			s.log.Warn("notify: mark emailed failed", "err", err)
 		}
 	}
-
-	s.deliverToRoutes(ctx, tenantID, kind, p)
 }
 
-// emitTimeout bounds one Emit end to end. Generous enough for a relay and a
-// couple of webhooks, short enough that an agent's batch is not held for
-// minutes behind a dead Slack endpoint.
+// feedWriteTimeout bounds the part of Emit the caller waits for: resolving
+// recipients and one insert.
+const feedWriteTimeout = 5 * time.Second
+
+// emitTimeout bounds the delivery of one event end to end. Generous enough
+// for a relay and a couple of webhooks, short enough that a dead Slack
+// endpoint does not pile up goroutines for minutes behind it.
 const emitTimeout = 20 * time.Second
 
 func recipientEmail(rs []store.NotificationRecipient, id uuid.UUID) string {
@@ -476,8 +512,13 @@ func (s *Service) DeliverPending(ctx context.Context) error {
 // WeeklySummaries emits weekly.summary for every tenant whose local time
 // has passed Monday 08:00 this week and which has not had one since. The
 // tick that calls this runs every few minutes, so "08:00" lands within one
-// interval; the existence check keeps it to once a week per tenant across
-// every replica.
+// interval.
+//
+// "Had one since" is tenants.weekly_summary_sent_at, claimed before the
+// summary is emitted and regardless of who receives it. It is not the
+// feed: a workspace whose people have all switched the kind off, or which
+// has a Slack route and no members, writes no feed row, and keying off
+// the feed re-sent its summary to the route on every tick all week.
 func (s *Service) WeeklySummaries(ctx context.Context) error {
 	if s == nil || s.db == nil {
 		return nil
@@ -493,15 +534,18 @@ func (s *Service) WeeklySummaries(ctx context.Context) error {
 		if !ok {
 			continue
 		}
-		sent, err := s.db.NotificationKindSentSince(ctx, t.ID, string(WeeklySummary), due)
+		if t.SummarySentAt != nil && !t.SummarySentAt.Before(due) {
+			continue
+		}
+		claimed, err := s.db.ClaimWeeklySummary(ctx, t.ID, due, now.UTC())
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		if sent {
-			continue
+		if !claimed {
+			continue // another replica got there between the list and the claim
 		}
 		counts, err := s.db.IncidentWeekCountsSince(ctx, t.ID, due.AddDate(0, 0, -7))
 		if err != nil {

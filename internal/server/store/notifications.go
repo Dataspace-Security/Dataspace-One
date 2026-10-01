@@ -550,25 +550,31 @@ func (db *DB) DeviceHostname(ctx context.Context, tenantID, deviceID uuid.UUID) 
 
 // WeeklySummaryTenant is one tenant the weekly tick considers, with the
 // timezone its "Monday 08:00" is read in -- the working-hours timezone,
-// the only one a tenant has.
+// the only one a tenant has -- and when its last summary went out.
 type WeeklySummaryTenant struct {
 	ID       uuid.UUID
 	Timezone string
+	// SummarySentAt is nil for a tenant that has never had one. See
+	// 0058_weekly_summary_mark.sql for why this is a tenant column rather
+	// than a lookup in notifications.
+	SummarySentAt *time.Time
 }
 
-// TenantsForWeeklySummary lists every tenant. System-scoped: the tick has
-// no tenant of its own.
+// TenantsForWeeklySummary lists every live tenant. System-scoped: the tick
+// has no tenant of its own.
 func (db *DB) TenantsForWeeklySummary(ctx context.Context) ([]WeeklySummaryTenant, error) {
 	var out []WeeklySummaryTenant
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select id, work_timezone from tenants order by created_at`)
+		rows, err := tx.Query(ctx, `
+			select id, work_timezone, weekly_summary_sent_at
+			from tenants where deleted_at is null order by created_at`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var t WeeklySummaryTenant
-			if err := rows.Scan(&t.ID, &t.Timezone); err != nil {
+			if err := rows.Scan(&t.ID, &t.Timezone, &t.SummarySentAt); err != nil {
 				return err
 			}
 			out = append(out, t)
@@ -581,21 +587,30 @@ func (db *DB) TenantsForWeeklySummary(ctx context.Context) ([]WeeklySummaryTenan
 	return out, nil
 }
 
-// NotificationKindSentSince reports whether any row of a kind was written
-// for the tenant at or after since -- how the weekly tick stays idempotent
-// across replicas and restarts without a run table of its own.
-func (db *DB) NotificationKindSentSince(ctx context.Context, tenantID uuid.UUID, kind string, since time.Time) (bool, error) {
-	var sent bool
-	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
-			select exists (
-				select 1 from notifications where kind = $1 and created_at >= $2)`,
-			kind, since).Scan(&sent)
+// ClaimWeeklySummary marks the tenant's summary as sent at now, provided
+// none has gone out since `due` (this week's Monday 08:00), and reports
+// whether this caller won the mark. One guarded UPDATE, so replicas
+// racing on the same tick emit once between them -- the same shape as
+// claiming a webhook delivery. System-scoped because the tick has no
+// tenant context of its own.
+func (db *DB) ClaimWeeklySummary(ctx context.Context, tenantID uuid.UUID, due, now time.Time) (bool, error) {
+	var claimed bool
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update tenants set weekly_summary_sent_at = $3
+			where id = $1 and deleted_at is null
+			  and (weekly_summary_sent_at is null or weekly_summary_sent_at < $2)`,
+			tenantID, due, now)
+		if err != nil {
+			return err
+		}
+		claimed = tag.RowsAffected() == 1
+		return nil
 	})
 	if err != nil {
-		return false, fmt.Errorf("store: notification kind sent since: %w", err)
+		return false, fmt.Errorf("store: claim weekly summary: %w", err)
 	}
-	return sent, nil
+	return claimed, nil
 }
 
 // IncidentWeekCounts are the numbers a weekly summary carries: counts and

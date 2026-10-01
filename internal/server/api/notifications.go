@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -433,7 +434,7 @@ func (s *Server) handleListNotificationRoutes(w http.ResponseWriter, r *http.Req
 // validateRoute checks a route before it is stored -- in the form, not
 // from a last-error field ten minutes later, the same reasoning
 // validateTicketing gives. Returns the route and the secret to seal.
-func (s *Server) validateRoute(req routeRequest) (store.NotificationRoute, []byte, error) {
+func (s *Server) validateRoute(ctx context.Context, req routeRequest) (store.NotificationRoute, []byte, error) {
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))
 	if !notify.ValidRouteKind(kind) {
 		return store.NotificationRoute{}, nil, errors.New("kind must be slack, teams, email, webhook or pagerduty")
@@ -492,7 +493,10 @@ func (s *Server) validateRoute(req routeRequest) (store.NotificationRoute, []byt
 	if u.Scheme != "https" && !(u.Scheme == "http" && s.siemReach == siem.ReachPrivate) {
 		return store.NotificationRoute{}, nil, errors.New("destination must be https")
 	}
-	if err := s.siemAddrOK(u.Hostname()); err != nil {
+	// The same check an outbound webhook gets, resolution included: a
+	// hostname that points into a private range is refused here, at the
+	// form, not discovered by the dialer's guard on the first delivery.
+	if err := s.webhooks.ValidateURL(ctx, dest); err != nil {
 		return store.NotificationRoute{}, nil, err
 	}
 	route.Destination = dest
@@ -514,7 +518,7 @@ func (s *Server) handleCreateNotificationRoute(w http.ResponseWriter, r *http.Re
 		writeError(w, r, http.StatusBadRequest, "malformed body")
 		return
 	}
-	route, secret, err := s.validateRoute(req)
+	route, secret, err := s.validateRoute(r.Context(), req)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
