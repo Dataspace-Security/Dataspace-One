@@ -654,6 +654,75 @@ export interface PublishResult {
   size_bytes: number;
 }
 
+/** The ranges GET /api/v1/usage accepts; anything else is a 400. */
+export type UsageDays = 7 | 30 | 90;
+
+export interface UsageDay {
+  /** YYYY-MM-DD, UTC. */
+  day: string;
+  total: number;
+  /** block + quarantine verdicts, enforced or not -- the dashboard's rule. */
+  would_block: number;
+}
+
+/**
+ * One row of the quota table. `limit` is null where this server enforces no
+ * such limit, and `real` says the same thing the other way round; `peak` is
+ * null where nothing records a high-water mark. The page shows a null limit
+ * as "no cap", never as a number.
+ */
+export interface UsageQuota {
+  id: string;
+  name: string;
+  limit: number | null;
+  real: boolean;
+  peak: number | null;
+  unit: string;
+  state: "ok" | "near" | "over";
+  note?: string;
+}
+
+/**
+ * What the workspace consumes, from GET /api/v1/usage.
+ *
+ * Every limit is the server's own constant; every count is a read of the
+ * tables the other pages already show one row at a time.
+ */
+export interface UsageReport {
+  days: UsageDays;
+  since: string;
+  generated_at: string;
+  seats: {
+    used: number;
+    max: number | null;
+    left: number | null;
+    source?: "licence" | "tenant";
+  };
+  retention: {
+    event_days: number;
+    is_default: boolean;
+    oldest_event_days: number | null;
+    oldest_event_at?: string;
+  };
+  edm: {
+    datasets: number;
+    dataset_records: number;
+    fingerprints: number;
+    fingerprint_shingles: number;
+    limit: number | null;
+    max_rows_per_dataset: number;
+  };
+  events_per_day: UsageDay[];
+  by_channel: { channel: string; events: number }[];
+  api: {
+    limit_per_minute: number;
+    window_seconds: number;
+    peak_per_minute: number | null;
+  };
+  quotas: UsageQuota[];
+  ingest: { throttle_drops_events: boolean; retry_after_seconds: number };
+}
+
 /* --- Endpoints ------------------------------------------------------------ */
 
 export const api = {
@@ -1429,6 +1498,14 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ emails }),
     }),
+
+  // GET /api/v1/usage?days=7|30|90 -- consumption, peaks and quotas.
+  usage: (days: UsageDays) =>
+    request<UsageReport>(`/api/v1/usage?days=${days}`),
+
+  // GET /api/v1/usage/export?days= -- events_per_day as CSV; a plain link,
+  // so the browser handles the download and the filename the server sets.
+  usageExportURL: (days: UsageDays) => `/api/v1/usage/export?days=${days}`,
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */

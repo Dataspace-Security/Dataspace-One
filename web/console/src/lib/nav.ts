@@ -6,6 +6,7 @@ import {
   Database,
   FileCog,
   FingerprintPattern,
+  Gauge,
   GitBranch,
   History,
   Laptop,
@@ -105,7 +106,10 @@ export const GROUPS: readonly NavGroup[] = [
     label: "Organization",
     defaultOpen: false,
     roles: ["owner", "admin"],
-    items: [{ to: "/settings", label: "Sign-in settings", icon: SettingsIcon }],
+    items: [
+      { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
+      { to: "/usage", label: "Usage", icon: Gauge },
+    ],
   },
   {
     id: "more",

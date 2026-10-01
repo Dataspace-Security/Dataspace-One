@@ -2190,3 +2190,249 @@ tbody tr[aria-selected="true"]:hover {
 .split-aside .card td:last-child {
   padding-right: 0;
 }
+
+/* --- Usage & quotas ------------------------------------------------------- */
+
+/* Four meters, a daily chart and two side cards. The meters are stat tiles
+   with a bar: value against limit, the bar's tone moving blue -> amber -> red
+   at 80 % and 95 % (lib/usage.ts owns the thresholds), and the tile's own
+   border following along through data-attn so the row scans without reading
+   every percentage. */
+.usage-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.usage-meter .tile-label,
+.usage-meter .tile-note {
+  margin: 0;
+}
+.usage-meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.usage-meter-value {
+  font-size: 26px;
+}
+.usage-meter-limit {
+  font-size: 12px;
+  font-family: var(--font);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+.usage-meter[data-attn="warn"] {
+  border-color: var(--warning-border);
+}
+.usage-meter[data-attn="crit"] {
+  border-color: var(--critical-border);
+}
+
+/* One track, two uses: the meter's fill (toned by threshold) and the channel
+   bars (stepped on the ordinal ramp, since channel volume is a rank, not a
+   status -- the busiest channel is not "critical", it is just busiest). */
+.usage-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.usage-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.usage-bar > span[data-tone="warn"] {
+  background: var(--status-warning);
+}
+.usage-bar > span[data-tone="crit"] {
+  background: var(--status-critical);
+}
+.usage-bar > span[data-step="1"] {
+  background: var(--band-low);
+}
+.usage-bar > span[data-step="2"] {
+  background: var(--band-medium);
+}
+.usage-bar > span[data-step="3"] {
+  background: var(--band-high);
+}
+.usage-bar > span[data-step="4"] {
+  background: var(--band-critical);
+}
+
+.usage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.usage-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .usage-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.usage-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.usage-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+}
+.usage-chart-head .card-title {
+  margin: 0;
+}
+
+/* The plot: a 44px axis column and the bar area, which draws its own
+   baseline and left axis and a dashed midline at half the axis top. Bars
+   are stacked columns, red "would block" on top of blue "the rest", each
+   a plain div sized in percent of the axis so no measuring happens in JS. */
+.usage-plot {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 8px;
+  min-height: 220px;
+}
+.usage-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: right;
+  padding-bottom: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-bars {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 4px;
+  border-left: 1px solid var(--baseline);
+  border-bottom: 1px solid var(--baseline);
+  min-height: 220px;
+}
+.usage-midline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px dashed var(--gridline);
+  pointer-events: none;
+}
+.usage-bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(100% - 18px);
+  gap: 1px;
+  min-width: 2px;
+}
+.usage-seg-block {
+  display: block;
+  background: var(--status-critical);
+  border-radius: 2px 2px 0 0;
+}
+.usage-seg-rest {
+  display: block;
+  background: var(--accent);
+  opacity: 0.75;
+}
+
+.usage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.usage-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.usage-legend-totals {
+  margin-left: auto;
+}
+.usage-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.usage-swatch[data-seg="rest"] {
+  background: var(--accent);
+}
+.usage-swatch[data-seg="block"] {
+  background: var(--status-critical);
+}
+
+.usage-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.usage-channels .card-title {
+  margin: 0;
+}
+.usage-channel {
+  display: grid;
+  grid-template-columns: 110px 1fr 56px;
+  gap: 10px;
+  align-items: center;
+  font-size: 12.5px;
+}
+.usage-channel .usage-bar {
+  height: 8px;
+}
+.usage-channel .num {
+  text-align: right;
+  font-size: 12px;
+}
+
+.usage-quotas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-x: auto;
+}
+.usage-quotas table {
+  font-size: 12.5px;
+}
+.usage-quotas th,
+.usage-quotas td {
+  padding: 7px 8px;
+}
+.usage-quotas th:first-child,
+.usage-quotas td:first-child {
+  padding-left: 0;
+  white-space: normal;
+}
+.usage-quotas th:last-child,
+.usage-quotas td:last-child {
+  padding-right: 0;
+}
