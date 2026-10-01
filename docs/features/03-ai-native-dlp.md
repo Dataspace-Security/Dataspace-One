@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 2 |
+| Shipped | 3 |
 | Partial | 1 |
-| Not started | 14 |
+| Not started | 13 |
 
 ## Shipped
 
@@ -36,6 +36,51 @@ through, instead of stopping the whole operation. Only the browser channel can a
 today, because answering with different content than was sent needs a synchronous caller.
 Full detail in [docs/POLICY_MODEL.md](../POLICY_MODEL.md), section 7. Tested end to end,
 including the extension side via a real DOM.
+
+### AI response inspection
+`internal/policy/model.go` (`Channel.AIResponse`), `internal/agent/collector/collector.go`
+(`ChannelAIResponse`, `OpResponse`), `internal/agent/browser/protocol.go` (`KindResponse`),
+`internal/agent/browser/server.go` (`Handle`'s response branch), `internal/server/ingest`
+and `internal/server/risk/score.go` (weighted the same as `ai_prompt`), `web/extension/content.js`.
+A new channel for an AI assistant's reply, the direction opposite `ai_prompt` — the case
+this closes is an internal RAG-backed assistant whose answer to one user surfaces another
+user's confidential document, where the prompt itself was entirely clean and only the
+response is the leak. `content.js` watches an assistant tab for the reply settling (a
+debounced `MutationObserver`, armed after a prompt this same extension helped send) and
+reports it through the new `KindResponse` protocol request, sent after the reply has
+already rendered on the user's screen. Full content inspection runs on it — the same
+detector, exact-match and fingerprint pipeline every other channel shares — so it is not a
+dumb "did anything change" signal the way `fim` is; only the enforcement side is limited.
+Policy-author detail, including the `block`/`warn` verdict table and the YAML example, is
+in [docs/POLICY_MODEL.md](../POLICY_MODEL.md), section 9.
+
+Detective, not preventive, and deliberately so rather than by oversight:
+
+- **No pre-render blocking.** There is no interception point before render the way there
+  is for a prompt, paste or upload — the extension sees the reply only once the page has
+  already shown it to the user. `Handle`'s response branch sets `Allow` to `true`
+  unconditionally; `Reason` is `allowed` / `warn` (message shown, nothing enforced) /
+  `flagged` (recorded, and opens an incident if the policy asks for one, but could not be
+  withheld) / `suppressed` (kill switch). A `block` or `quarantine` verdict is recorded,
+  never enforced, the same shape file-integrity monitoring's own channel already has.
+- **No `approve`, `sanitize_attachment`, `redact_content`, or `justify` on this channel.**
+  The first three need a caller still waiting on an answer to act on it; this channel's
+  request completes after the content it describes has already been shown, so there is no
+  answer left to send back that the page would still honor. `internal/server/api/policies.go`'s
+  `approvalSafeChannels`, `sanitizeSafeChannels` and `redactSafeChannels` all omit it, and
+  a policy naming it with any of those three is refused at publish time rather than stored
+  and silently inert. `justify` is refused for a sharper reason: there is no user action
+  left to hold behind a business-reason prompt, and `internal/agent/shim.go`'s
+  `browserDecider` defers recording a justify verdict until an answer that never comes --
+  so a `justify` rule on this channel would not just be unenforced, it would silently lose
+  the event. `conditionCanReachChannel` refuses it at publish time instead.
+- **Best-effort text diffing, not DOM-structure-aware.** Different chat UIs render
+  completely differently, so `content.js` captures the settled reply as text rather than
+  parsing each vendor's markup.
+- **Armed only right after a prompt sent through this same extension.** A response
+  triggered some other way — clicking a suggested-follow-up chip, regenerating an answer,
+  a reply to a prompt typed before the extension loaded — may not be watched for and so may
+  be missed.
 
 ## Partial
 
@@ -106,15 +151,6 @@ network-DLP product. Needs: an explicit-proxy or transparent-proxy component the
 or the endpoint is configured to route through, TLS interception scoped narrowly to a
 named set of AI-vendor destinations (not a general MITM capability), and the same
 detection/policy pipeline every other channel already shares.
-
-### AI response inspection, not only the prompt
-Everything shipped so far governs what goes *into* an assistant. Nothing inspects what
-comes back — the sharper case being an internal RAG-backed assistant whose answer to one
-user surfaces another user's confidential document, where the prompt itself was entirely
-clean and only the response is the leak. Needs the response body on the same synchronous
-path the prompt already has (`browser.Response` would need to carry the assistant's own
-reply back through for inspection before it renders, which is a materially harder
-integration than intercepting a request the extension controls).
 
 ### Local and self-hosted model runtimes
 Ollama, LM Studio, an on-prem inference server. A different shape of risk from a cloud
@@ -196,14 +232,14 @@ the vendor's own admin/audit API rather than local interception.
 
 Desktop AI clients (above) was this list's own smallest-lift item and is now partial — a
 clipboard-copy signal for standalone clients, not the file-collector or Office-embedded-
-Copilot half of the same gap.
+Copilot half of the same gap. AI response inspection (above) was this list's own top-ranked
+item and has now shipped — detective only, not the pre-render blocking this pillar would
+still need to withhold a leaking response rather than just record it.
 
-1. **AI response inspection** — high value, contained to the existing browser channel's
-   protocol, no new subsystem.
-2. **Egress proxy** — the one piece almost everything else in this pillar depends on
+1. **Egress proxy** — the one piece almost everything else in this pillar depends on
    (shadow-AI discovery, destination risk-tiering, local/self-hosted runtimes, IDE traffic,
    MCP/plugin visibility for anything not routed through the browser).
-3. **MCP/plugin policy, agent-as-actor model** — the largest, most architecturally novel
+2. **MCP/plugin policy, agent-as-actor model** — the largest, most architecturally novel
    item; deserves its own design pass once the egress proxy exists to feed it real traffic.
 
 ## Related pillars

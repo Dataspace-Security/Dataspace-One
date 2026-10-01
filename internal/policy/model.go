@@ -50,9 +50,12 @@ const (
 	// admin turns on independently, even though both ride the same browser
 	// channel. By the time this fires the reply is already rendered on the
 	// user's screen -- see Action's own doc comments on RedactContent and
-	// SanitizeAttachment for why neither can act on this channel, and
+	// SanitizeAttachment for why neither can act on this channel,
+	// internal/server/api/policies.go's validate() for why Justify is
+	// refused here too (its answer has nowhere to come back to, and the
+	// event would be lost rather than merely unenforced), and
 	// docs/features/03-ai-native-dlp.md for the detective-only scope this
-	// implies for every verdict here, not only those two.
+	// implies for every verdict here, not only those three.
 	AIResponse Channel = "ai_response"
 	// FIM is a change to a security-critical file the agent tripwires. Carries
 	// no destination -- nothing left the machine -- so a policy matching this

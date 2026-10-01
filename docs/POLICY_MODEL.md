@@ -390,13 +390,25 @@ unrelated reason:
   with `create_incident: true`, opens an incident the same way a `fim` block does — `warn`
   with `create_incident` is the verdict this channel is for, the same recommendation section
   8 makes.
-- **`approve`, `sanitize_attachment` and `redact_content` are refused at publish time.**
-  All three need a caller still waiting on an answer to act on (section 4 and section 7
-  above); `ai_response`'s own synchronous request completes *after* the content it describes
-  has already been shown, so there is no answer left to send back that the page would still
-  honor. `approvalSafeChannels`, `sanitizeSafeChannels` and `redactSafeChannels`
-  (`internal/server/api/policies.go`) all omit it for this reason, and a policy naming it with
-  any of those three is refused rather than stored and silently inert.
+- **`approve`, `sanitize_attachment`, `redact_content` and `justify` are all refused at
+  publish time.** The first three need a caller still waiting on an answer to act on
+  (section 4 and section 7 above); `ai_response`'s own synchronous request completes
+  *after* the content it describes has already been shown, so there is no answer left to
+  send back that the page would still honor. `approvalSafeChannels`, `sanitizeSafeChannels`
+  and `redactSafeChannels` (`internal/server/api/policies.go`) all omit it for this reason,
+  and a policy naming it with any of those three is refused rather than stored and silently
+  inert.
+
+  `justify` fails differently, and worse: `internal/agent/shim.go`'s `browserDecider`
+  defers *recording* a justify verdict until a second message answers the prompt it raised
+  — the same connection `ai_prompt`/`browser_upload` hold open while asking. Nothing ever
+  asks on `ai_response` (there is no user action left to hold a prompt behind; the reply
+  already rendered), so that deferred event is never recorded at all — not merely
+  unenforced the way `approve` on an unsafe channel is, but silently gone. Refused via
+  `conditionCanReachChannel`, a one-channel check rather than a short safe-list: unlike the
+  other three, `justify` still works (weakly, but without losing anything) on every other
+  channel, so this is the one place the refusal has to name a single unsafe channel instead
+  of a small safe set.
 - **Content inspection runs in full**, unlike `fim`: the reply's text is inspected by the
   same detector, exact-match and fingerprint pipeline every other channel shares, so `data`
   conditions work exactly as they do on `ai_prompt`.

@@ -41,6 +41,7 @@ const OTHER_OPERATIONS = [
   "upload",
   "prompt",
   "paste_out",
+  "response",
   "integrity_changed",
   "integrity_deleted",
 ] as const;
@@ -63,6 +64,7 @@ const OPERATION_LABELS: Record<string, string> = {
   upload: "Upload",
   prompt: "AI prompt",
   paste_out: "Paste out",
+  response: "AI response",
   integrity_changed: "File changed",
   integrity_deleted: "File deleted",
 };

@@ -30,11 +30,11 @@ exhaustively; the device-stack walk that obtains the string it parses
 `internal/agent/collectors/portable.go`, `*_windows.go`. Clipboard copy-out and print
 job observation. Same verification-status caveat as above for the Windows-native halves.
 
-### Browser upload, browser paste, AI-assistant prompt
+### Browser upload, browser paste, AI-assistant prompt, AI-assistant response
 `internal/agent/browser`, `web/extension`. Covered in full detail in
-[03-ai-native-dlp.md](03-ai-native-dlp.md) for the AI-prompt case specifically; the upload
-and paste paths are the general web-channel interception ADR-0005 chose an extension for
-over TLS interception.
+[03-ai-native-dlp.md](03-ai-native-dlp.md) for the AI-prompt and AI-response cases
+specifically; the upload and paste paths are the general web-channel interception
+ADR-0005 chose an extension for over TLS interception.
 
 ### Disk-at-rest discovery scan
 `internal/agent/discovery`. Checkpointed, resumable, idle-aware. An unfinished scan

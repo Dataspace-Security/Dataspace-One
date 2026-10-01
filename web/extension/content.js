@@ -531,6 +531,10 @@ async function interceptSubmission(event, composer) {
 function resend(composer, text, event) {
   restoreComposer(composer, text);
   cleared.add(composer);
+  // Taken right before the replay, not after: the baseline has to predate
+  // both the user's own message re-rendering and the first token of the
+  // reply, or that text would be read as already having been inspected.
+  armResponseWatch();
   if (event.type === "keydown") {
     composer.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -579,4 +583,135 @@ document.addEventListener(
     void interceptSubmission(event, composer);
   },
   true,
+);
+
+// --- AI responses -----------------------------------------------------------
+
+/**
+ * Response inspection.
+ *
+ * Unlike a prompt, a reply has no synchronous, cancellable moment: there is no
+ * submit event for a streamed answer, and by the time any DOM exists to read,
+ * it is already on the user's screen. So this cannot hold anything back the
+ * way interceptSubmission does -- it watches the page settle after a prompt
+ * this file already helped send, and reports what showed up. The server side
+ * can still flag or warn on it; it can no longer be withheld.
+ */
+
+// Non-null once a prompt we helped send is back on the wire, holding the
+// page's visible text at that moment. Diffed against on every settled burst
+// of mutations, and advanced each time rather than cleared, so a watch once
+// armed stays armed for the rest of the conversation -- the next prompt's own
+// resend() call is what moves the baseline forward, not an unarm step.
+let responseBaseline = null;
+
+// Debounce handle for the pending capture, reset on every mutation so a
+// streamed reply is read once it stops changing rather than once per token.
+let responseCaptureTimer = null;
+
+/**
+ * armResponseWatch records where the page's text stood the moment a prompt
+ * went back out, so the next settled burst of mutations has something to be
+ * diffed against.
+ *
+ * Called from resend(), the one place the allowed and the redacted outcomes
+ * converge on actually replaying the submission -- the only point a reply
+ * becomes possible at all, whichever of the two outcomes got the text there.
+ */
+function armResponseWatch() {
+  if (!onAssistant()) return;
+  responseBaseline = document.body ? document.body.innerText : "";
+}
+
+/**
+ * handleResponseMutation re-arms the debounce on every mutation while a watch
+ * is armed (responseBaseline set).
+ *
+ * A streamed reply can mutate the DOM dozens of times a second; capturing on
+ * each one would be a round trip per token, against a sentence that is not
+ * yet finished. Resetting the timer on every mutation instead waits for the
+ * page to actually stop changing.
+ */
+function handleResponseMutation() {
+  if (responseBaseline === null || !onAssistant()) return;
+  clearTimeout(responseCaptureTimer);
+  responseCaptureTimer = setTimeout(captureResponse, 1200);
+}
+
+/**
+ * captureResponse diffs the page's current text against the baseline taken
+ * when the prompt went out, and reports whatever text is new.
+ *
+ * The diff is a plain longest-common-prefix over innerText, not anything
+ * aware of the page's own DOM structure. Every assistant renders a reply with
+ * different markup -- a structural diff would need a special case per site,
+ * where a baseline/current text diff is the one thing that holds across all
+ * of them.
+ */
+async function captureResponse() {
+  if (responseBaseline === null || !onAssistant()) return;
+
+  // Errors caught broadly and silently, same as every other handler in this
+  // file: inspecting a reply after it has already rendered is never load
+  // -bearing for the page, so a disconnected native host -- or a stray
+  // encoding error from diffing arbitrary page text -- must not surface.
+  try {
+    const baseline = responseBaseline;
+    const current = document.body ? document.body.innerText : "";
+    // Advanced now, before the request even goes out: a mutation that lands
+    // while this check is in flight must diff against the text just captured,
+    // not re-send it again once its own debounce fires.
+    responseBaseline = current;
+
+    let prefixLength = 0;
+    const max = Math.min(baseline.length, current.length);
+    while (
+      prefixLength < max &&
+      baseline[prefixLength] === current[prefixLength]
+    ) {
+      prefixLength++;
+    }
+    const added = current.slice(prefixLength);
+
+    // Mirrors the paste handler's own 32-character floor above: a
+    // "Regenerate" button appearing or a timestamp ticking over is DOM noise,
+    // not a reply, and a round trip for every such tick would make the page
+    // feel slow for nothing.
+    if (added.trim().length < 32) return;
+
+    const answer = await check({
+      kind: "response",
+      targetURL: location.href,
+      content: btoa(
+        unescape(encodeURIComponent(added.slice(0, MAX_CONTENT_BYTES))),
+      ),
+      truncated: added.length > MAX_CONTENT_BYTES,
+    });
+
+    if (
+      (answer.reason === "warn" || answer.reason === "flagged") &&
+      answer.message
+    ) {
+      notice(answer.message);
+      // notice() just inserted this file's own banner into the page, which
+      // is itself a mutation this observer will see. Folding its text into
+      // the baseline now, rather than waiting for the next settle cycle to
+      // do it, stops that banner from being read back as more of the
+      // assistant's reply and re-reported on the very next capture.
+      responseBaseline = document.body
+        ? document.body.innerText
+        : responseBaseline;
+    }
+  } catch (e) {
+    // Fail open; see the comment above this function.
+  }
+}
+
+// Installed once, like the listeners above. Falls back to the document
+// element the same way `notice` does, because this file loads at
+// document_start and document.body is not guaranteed to exist yet -- the
+// observer still catches everything once body is attached beneath it.
+new MutationObserver(handleResponseMutation).observe(
+  document.body || document.documentElement,
+  { childList: true, subtree: true, characterData: true },
 );

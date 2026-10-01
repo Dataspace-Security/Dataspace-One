@@ -69,6 +69,15 @@ func (r policyRequest) validate() error {
 	if err := conditionIsFeedable(r.Document.Match); err != nil {
 		return err
 	}
+	if r.Document.Action.Verdict == policy.Justify && conditionCanReachChannel(r.Document.Match, policy.AIResponse) {
+		return errors.New("action.verdict: justify has nowhere to hold the operation open on the " +
+			"ai_response channel -- the reply has already rendered by the time a KindResponse " +
+			"request reaches the browser host, so there is nothing left to ask the user to " +
+			"justify, and internal/agent/shim.go's browserDecider defers recording the event " +
+			"until an answer that never arrives, losing it rather than merely leaving it " +
+			"unenforced. Scope this rule's condition away from ai_response, or use a different " +
+			"verdict")
+	}
 	if r.Document.Action.Verdict == policy.Approve && !conditionIsChannelSafe(r.Document.Match, approvalSafeChannels) {
 		return errors.New("action.verdict: approve only has synchronous approval machinery on " +
 			"the browser_upload and ai_prompt channels; on every other channel it silently " +
@@ -269,6 +278,62 @@ func conditionIsChannelSafe(c policy.Condition, safe map[policy.Channel]bool) bo
 		return true
 	default:
 		return false
+	}
+}
+
+// conditionCanReachChannel reports whether c could ever match on ch -- the
+// question justify's publish-time check needs, which runs the opposite way
+// from conditionIsChannelSafe's "confined to a short safe list": every
+// channel is fine for justify except ai_response specifically (unlike
+// approve/sanitize_attachment/redact_content, which are each safe on only a
+// short list and unsafe everywhere else), so this asks about one channel
+// directly rather than requiring confinement to an enumerated set that would
+// have to be kept in sync with every channel this package will ever add.
+//
+// Same node-by-node dispatch as conditionIsChannelSafe, with the AND/OR
+// duality flipped to match the inverted question:
+//
+//   - All (AND): can reach ch only if every branch individually can reach ch
+//     -- a branch that is a Channel leaf excluding ch rules the whole
+//     conjunction out, however permissive the other branches are.
+//   - Any (OR): can reach ch if any one branch can reach ch, since the
+//     disjunction fires through whichever branch matches.
+//   - Not: conservatively can reach ch. Negating a condition that excludes ch
+//     does not produce one that is confined away from it either ("not usb"
+//     still reaches ai_response), so this stays on the side of refusing
+//     rather than assuming a negated clause is safe, the same stance
+//     conditionIsChannelSafe's own doc comment already takes.
+//   - A leaf Channel selector can reach ch only if ch is literally named.
+//   - Every other leaf (Data, Subject, Device, Destination, Application,
+//     Operation), and an empty condition, carries no channel restriction at
+//     all, so it can reach ch along with every other channel.
+func conditionCanReachChannel(c policy.Condition, ch policy.Channel) bool {
+	switch {
+	case len(c.All) > 0:
+		for _, sub := range c.All {
+			if !conditionCanReachChannel(sub, ch) {
+				return false
+			}
+		}
+		return true
+	case len(c.Any) > 0:
+		for _, sub := range c.Any {
+			if conditionCanReachChannel(sub, ch) {
+				return true
+			}
+		}
+		return false
+	case c.Not != nil:
+		return true
+	case len(c.Channel) > 0:
+		for _, x := range c.Channel {
+			if x == ch {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
 	}
 }
 
