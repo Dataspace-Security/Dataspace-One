@@ -8,7 +8,7 @@ import {
   type SimulationResult,
 } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
-import { Notice } from "../components/ui";
+import { Notice, Segmented } from "../components/ui";
 
 const CHANNELS = [
   "usb",
@@ -472,19 +472,18 @@ export function PolicyEditor({
         </div>
 
         <div className="field">
-          <label htmlFor="pseverity">Severity</label>
-          <select
-            id="pseverity"
-            className="select"
+          <label id="pseverity-label">Severity</label>
+          <Segmented
+            label="Severity"
             value={state.severity}
-            onChange={(e) => set("severity", e.target.value)}
-          >
-            {["low", "medium", "high", "critical"].map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => set("severity", v)}
+            options={[
+              { value: "low", label: "Low" },
+              { value: "medium", label: "Medium" },
+              { value: "high", label: "High" },
+              { value: "critical", label: "Critical" },
+            ]}
+          />
         </div>
 
         <div className="field">
@@ -688,20 +687,14 @@ export function PolicyEditor({
         <legend>Then</legend>
 
         <div className="editor-grid">
-          <div className="field">
-            <label htmlFor="pverdict">Action</label>
-            <select
-              id="pverdict"
-              className="select"
+          <div className="field" style={{ gridColumn: "1 / -1" }}>
+            <label id="pverdict-label">Action</label>
+            <Segmented
+              label="Action"
               value={state.verdict}
-              onChange={(e) => set("verdict", e.target.value)}
-            >
-              {VERDICTS.map((v) => (
-                <option key={v.value} value={v.value}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => set("verdict", v)}
+              options={VERDICTS}
+            />
           </div>
 
           <div className="field" style={{ gridColumn: "span 2" }}>
