@@ -32,12 +32,21 @@ export function Dashboard({
     refreshMs: 30_000,
     onUnauthenticated,
   });
+  // Whether anything in the fleet can block at all. While every device is in
+  // monitor mode a "blocked" count is a count of verdicts nobody enforced, and
+  // the tile should say so rather than imply data was stopped.
+  const enforcement = useAsync(() => api.enforcementCapability(), [], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
 
   if (summary.loading && !summary.data) return <Loading />;
   if (summary.error) return <Notice>{summary.error}</Notice>;
   if (!summary.data) return null;
 
   const s = summary.data;
+  const monitorOnly =
+    enforcement.data !== undefined && enforcement.data.in_enforce === 0;
   const top = (incidents.data ?? []).slice(0, 8);
   const staleFleet = s.devices > 0 && s.devices_seen_today < s.devices;
 
@@ -59,9 +68,12 @@ export function Dashboard({
           }
         />
         <StatTile
-          label="Blocked today"
+          label={monitorOnly ? "Would block today" : "Blocked today"}
           value={s.events_block_day}
-          note={`of ${s.events_day} ${pluralize(s.events_day, "event")}`}
+          note={
+            `of ${s.events_day} ${pluralize(s.events_day, "event")}` +
+            (monitorOnly ? " · monitor mode" : "")
+          }
         />
         <StatTile
           label="Overdue"

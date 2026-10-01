@@ -75,24 +75,35 @@ export function Settings({
         subtitle="Single sign-on for this organisation — who it trusts, and who it lets in."
       />
 
-      {!isAdmin ? (
-        <Notice tone="warning">Only an administrator can change this.</Notice>
-      ) : config.loading && !config.data ? (
-        <Loading />
-      ) : config.error ? (
-        <Notice>{config.error}</Notice>
-      ) : (
-        <SSOCard data={config.data} onSaved={config.reload} />
-      )}
+      <div className="split-layout split-layout-wide-aside">
+        <div className="split-main">
+          {!isAdmin ? (
+            <Notice tone="warning">
+              Only an administrator can change this.
+            </Notice>
+          ) : config.loading && !config.data ? (
+            <Loading />
+          ) : config.error ? (
+            <Notice>{config.error}</Notice>
+          ) : (
+            <SSOCard data={config.data} onSaved={config.reload} />
+          )}
+        </div>
 
-      <UsersCard tenant={tenant.data} onUnauthenticated={onUnauthenticated} />
+        <div className="split-aside">
+          <UsersCard
+            tenant={tenant.data}
+            onUnauthenticated={onUnauthenticated}
+          />
 
-      <SessionsCard onUnauthenticated={onUnauthenticated} />
+          <SessionsCard onUnauthenticated={onUnauthenticated} />
 
-      <ServiceAccountsCard
-        isAdmin={isAdmin}
-        onUnauthenticated={onUnauthenticated}
-      />
+          <ServiceAccountsCard
+            isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+          />
+        </div>
+      </div>
     </>
   );
 }

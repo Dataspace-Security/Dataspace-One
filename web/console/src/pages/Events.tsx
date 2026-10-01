@@ -59,9 +59,15 @@ export function Events({
     return () => clearTimeout(t);
   }, [pathDraft]);
 
+  // Anchored to the minute, not the millisecond. Computed from a raw
+  // Date.now() this changed on every render, which changed the query key,
+  // which refetched, which re-rendered: the page sat in a request loop for as
+  // long as it was open. A window that slides once a minute is what an analyst
+  // expects anyway, and the 20-second poll keeps the rows themselves fresh.
+  const minute = Math.floor(Date.now() / 60_000) * 60_000;
   const since =
     windowHours > 0
-      ? new Date(Date.now() - windowHours * 3600_000).toISOString()
+      ? new Date(minute - windowHours * 3600_000).toISOString()
       : undefined;
 
   const query: EventQuery = { ...filters, since, limit: PAGE };
@@ -118,150 +124,159 @@ export function Events({
         }
       />
 
-      <Filters
-        filters={filters}
-        onChange={setFilters}
-        pathDraft={pathDraft}
-        onPathChange={setPathDraft}
-        windowHours={windowHours}
-        onWindowChange={setWindowHours}
-        showing={rows.length}
-        more={more}
-      />
+      <div className="rail-layout">
+        <aside className="filter-rail" aria-label="Event filters">
+          <Filters
+            filters={filters}
+            onChange={setFilters}
+            pathDraft={pathDraft}
+            onPathChange={setPathDraft}
+            windowHours={windowHours}
+            onWindowChange={setWindowHours}
+            showing={rows.length}
+            more={more}
+          />
 
-      <RemovableEstate
-        activeVID={filters.destination_vid}
-        onPickVendor={(vid) =>
-          setFilters((f) => ({
-            ...f,
-            destination_vid: f.destination_vid === vid ? undefined : vid,
-            // Vendor and kind are two ways of asking the same narrower
-            // question, and leaving a stale kind alongside a vendor is how a
-            // filter returns nothing and looks like an empty estate.
-            destination_kind: undefined,
-          }))
-        }
-      />
+          <RemovableEstate
+            activeVID={filters.destination_vid}
+            onPickVendor={(vid) =>
+              setFilters((f) => ({
+                ...f,
+                destination_vid: f.destination_vid === vid ? undefined : vid,
+                // Vendor and kind are two ways of asking the same narrower
+                // question, and leaving a stale kind alongside a vendor is how a
+                // filter returns nothing and looks like an empty estate.
+                destination_kind: undefined,
+              }))
+            }
+          />
+        </aside>
 
-      {moreError ? <Notice>{moreError}</Notice> : null}
+        <div className="rail-main">
+          {moreError ? <Notice>{moreError}</Notice> : null}
 
-      <div className="table-wrap">
-        {rows.length === 0 ? (
-          <EmptyState>
-            {filtered
-              ? // "No events" and "no events matching this" are different
-                // sentences, and telling an analyst the first when the second is
-                // true is how they conclude nothing happened.
-                "No events match these filters. Widen the time window or clear a filter."
-              : "No events yet. Enrol an agent and it will start reporting."}
-          </EmptyState>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Channel</th>
-                <th>Object</th>
-                <th>Destination</th>
-                <th>Label</th>
-                <th>Detected</th>
-                <th>Verdict</th>
-                <th>Risk</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((event) => (
-                <tr key={event.id}>
-                  <td className="muted" title={absoluteTime(event.occurred_at)}>
-                    {relativeTime(event.occurred_at)}
-                  </td>
-                  <td className="muted">{event.channel}</td>
-                  <td>
-                    <span className="path" title={event.object_path}>
-                      {shortPath(event.object_path) || "—"}
-                    </span>
-                  </td>
-                  <td className="muted">
-                    <Destination
-                      event={event}
-                      onSelectDevice={(q) =>
-                        setFilters((f) => ({
-                          ...f,
-                          destination_vid: q.vid,
-                          destination_detail: q.detail,
-                        }))
-                      }
-                    />
-                  </td>
-                  <td>
-                    {event.label || "—"}
-                    {event.user_applied ? (
-                      <div
-                        className="tile-note"
-                        style={{ margin: 0 }}
-                        title="This label came from an operator's own sidecar label (dsctl label set), not from a detector match or a dataset hit."
+          <div className="table-wrap">
+            {rows.length === 0 ? (
+              <EmptyState>
+                {filtered
+                  ? // "No events" and "no events matching this" are different
+                    // sentences, and telling an analyst the first when the second is
+                    // true is how they conclude nothing happened.
+                    "No events match these filters. Widen the time window or clear a filter."
+                  : "No events yet. Enrol an agent and it will start reporting."}
+              </EmptyState>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Channel</th>
+                    <th>Object</th>
+                    <th>Destination</th>
+                    <th>Label</th>
+                    <th>Detected</th>
+                    <th>Verdict</th>
+                    <th>Risk</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((event) => (
+                    <tr key={event.id}>
+                      <td
+                        className="muted"
+                        title={absoluteTime(event.occurred_at)}
                       >
-                        via label floor
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="muted">
-                    {describeMatches(event.matches) || "—"}
-                    {event.datasets && event.datasets.length > 0 ? (
-                      <div
-                        className="tile-note attention"
-                        style={{ margin: 0 }}
-                      >
-                        {exactSummary(event.datasets)}
-                      </div>
-                    ) : null}
-                    {event.fingerprints && event.fingerprints.length > 0 ? (
-                      <div
-                        className="tile-note attention"
-                        style={{ margin: 0 }}
-                      >
-                        {fingerprintSummary(event.fingerprints)}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td>
-                    {event.verdict}
-                    {event.enforced ? "" : " (monitored)"}
-                    <Justification event={event} />
-                    <Approval event={event} />
-                  </td>
-                  <td>
-                    {event.risk_score > 0 ? (
-                      <>
-                        <RiskBadge score={event.risk_score} />
-                        <RiskFactors factors={event.risk_factors} />
-                      </>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+                        {relativeTime(event.occurred_at)}
+                      </td>
+                      <td className="muted">{event.channel}</td>
+                      <td>
+                        <span className="path" title={event.object_path}>
+                          {shortPath(event.object_path) || "—"}
+                        </span>
+                      </td>
+                      <td className="muted">
+                        <Destination
+                          event={event}
+                          onSelectDevice={(q) =>
+                            setFilters((f) => ({
+                              ...f,
+                              destination_vid: q.vid,
+                              destination_detail: q.detail,
+                            }))
+                          }
+                        />
+                      </td>
+                      <td>
+                        {event.label || "—"}
+                        {event.user_applied ? (
+                          <div
+                            className="tile-note"
+                            style={{ margin: 0 }}
+                            title="This label came from an operator's own sidecar label (dsctl label set), not from a detector match or a dataset hit."
+                          >
+                            via label floor
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="muted">
+                        {describeMatches(event.matches) || "—"}
+                        {event.datasets && event.datasets.length > 0 ? (
+                          <div
+                            className="tile-note attention"
+                            style={{ margin: 0 }}
+                          >
+                            {exactSummary(event.datasets)}
+                          </div>
+                        ) : null}
+                        {event.fingerprints && event.fingerprints.length > 0 ? (
+                          <div
+                            className="tile-note attention"
+                            style={{ margin: 0 }}
+                          >
+                            {fingerprintSummary(event.fingerprints)}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td>
+                        {event.verdict}
+                        {event.enforced ? "" : " (monitored)"}
+                        <Justification event={event} />
+                        <Approval event={event} />
+                      </td>
+                      <td>
+                        {event.risk_score > 0 ? (
+                          <>
+                            <RiskBadge score={event.risk_score} />
+                            <RiskFactors factors={event.risk_factors} />
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {more ? (
+            <p>
+              <button
+                className="button button-small"
+                onClick={loadMore}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Loading…" : `Load ${PAGE} more`}
+              </button>{" "}
+              <span className="tile-note">
+                Paged by timestamp, not by offset, so rows arriving while you
+                read cannot shuffle the page under you.
+              </span>
+            </p>
+          ) : null}
+        </div>
       </div>
-
-      {more ? (
-        <p>
-          <button
-            className="button button-small"
-            onClick={loadMore}
-            disabled={loadingMore}
-          >
-            {loadingMore ? "Loading…" : `Load ${PAGE} more`}
-          </button>{" "}
-          <span className="tile-note">
-            Paged by timestamp, not by offset, so rows arriving while you read
-            cannot shuffle the page under you.
-          </span>
-        </p>
-      ) : null}
     </>
   );
 }

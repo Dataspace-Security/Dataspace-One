@@ -22,6 +22,7 @@ import {
   Loading,
   Notice,
   PageHead,
+  Segmented,
   StatTile,
 } from "../components/ui";
 
@@ -55,6 +56,7 @@ export function Compliance({
   const privilegedUsers = useAsync(() => api.privilegedUsers(), [], {
     onUnauthenticated,
   });
+  const [fwId, setFwId] = useState<string | undefined>();
   const [recording, setRecording] = useState(false);
   const [note, setNote] = useState<string | undefined>();
 
@@ -77,6 +79,11 @@ export function Compliance({
 
   const frameworks = status.data?.frameworks ?? [];
   const totals = status.data?.totals;
+
+  // Owners outrank admins everywhere else in this console; the admin-only
+  // check here left them unable to change retention or working hours.
+  const canEdit = session.role === "owner" || session.role === "admin";
+  const current = frameworks.find((fw) => fw.id === fwId) ?? frameworks[0];
 
   return (
     <>
@@ -122,42 +129,62 @@ export function Compliance({
 
       {totals ? <Totals totals={totals} /> : null}
 
-      <History
-        rows={history.data ?? []}
-        onUnauthenticated={onUnauthenticated}
-      />
+      <div className="split-layout">
+        <div className="split-main">
+          {frameworks.length > 1 ? (
+            <div className="filters">
+              <Segmented
+                kind="tabs"
+                label="Framework"
+                value={current?.id ?? ""}
+                onChange={setFwId}
+                options={frameworks.map((fw) => ({
+                  value: fw.id,
+                  label: fw.name,
+                  count: fw.summary.satisfied,
+                }))}
+              />
+            </div>
+          ) : null}
 
-      <Retention
-        data={retention.data}
-        canEdit={session.role === "admin"}
-        onSaved={() => {
-          retention.reload();
-          // The retention probe reads these windows, so the control status is
-          // stale the moment they change.
-          status.reload();
-          gaps.reload();
-        }}
-      />
+          {current ? <FrameworkCard fw={current} /> : null}
 
-      <WorkingHoursCard
-        data={workingHours.data}
-        canEdit={session.role === "admin"}
-        onSaved={workingHours.reload}
-      />
+          <Remediation gaps={gaps.data ?? []} loading={gaps.loading} />
+        </div>
 
-      <PrivilegedUsersCard
-        data={privilegedUsers.data}
-        canEdit={session.role === "admin"}
-        onSaved={privilegedUsers.reload}
-      />
+        <div className="split-aside">
+          <History
+            rows={history.data ?? []}
+            onUnauthenticated={onUnauthenticated}
+          />
 
-      {session.role === "admin" ? <DataSubjectRequests /> : null}
+          <Retention
+            data={retention.data}
+            canEdit={canEdit}
+            onSaved={() => {
+              retention.reload();
+              // The retention probe reads these windows, so the control status is
+              // stale the moment they change.
+              status.reload();
+              gaps.reload();
+            }}
+          />
 
-      <Remediation gaps={gaps.data ?? []} loading={gaps.loading} />
+          <WorkingHoursCard
+            data={workingHours.data}
+            canEdit={canEdit}
+            onSaved={workingHours.reload}
+          />
 
-      {frameworks.map((fw) => (
-        <FrameworkCard key={fw.id} fw={fw} />
-      ))}
+          <PrivilegedUsersCard
+            data={privilegedUsers.data}
+            canEdit={canEdit}
+            onSaved={privilegedUsers.reload}
+          />
+
+          {canEdit ? <DataSubjectRequests /> : null}
+        </div>
+      </div>
     </>
   );
 }

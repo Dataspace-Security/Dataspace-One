@@ -60,41 +60,48 @@ export function Rollout({
       {error ? <Notice>{error}</Notice> : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
 
-      <KillSwitch
-        state={data.enforcement}
-        isAdmin={isAdmin}
-        busy={busy === "enforcement"}
-        onChange={(disabled, reason) =>
-          act("enforcement", async () => {
-            await api.setEnforcement(disabled, reason);
-            return disabled
-              ? "Enforcement is off across this tenant. Agents keep inspecting and reporting."
-              : "Enforcement is back on. Agents apply verdicts again from their next heartbeat.";
-          })
-        }
-      />
-
-      <RingLadder data={data} />
-
-      {data.active ? (
-        <ActiveRollout
-          data={data}
-          isAdmin={isAdmin}
-          busy={busy}
-          onPromote={(force) =>
-            act("promote", async () => {
-              const result = await api.promoteRollout(data.active!.id, force);
-              return `Bundle v${data.active!.bundle_version} is now at the ${result.ring_name} ring.`;
-            })
-          }
-          onHalt={(reason) =>
-            act("halt", async () => {
-              await api.haltRollout(data.active!.id, reason);
-              return `Rollout halted. Rings that already have v${data.active!.bundle_version} keep it.`;
-            })
-          }
-        />
-      ) : null}
+      <div className="split-layout">
+        <div className="split-main">
+          {data.active ? (
+            <ActiveRollout
+              data={data}
+              isAdmin={isAdmin}
+              busy={busy}
+              onPromote={(force) =>
+                act("promote", async () => {
+                  const result = await api.promoteRollout(
+                    data.active!.id,
+                    force,
+                  );
+                  return `Bundle v${data.active!.bundle_version} is now at the ${result.ring_name} ring.`;
+                })
+              }
+              onHalt={(reason) =>
+                act("halt", async () => {
+                  await api.haltRollout(data.active!.id, reason);
+                  return `Rollout halted. Rings that already have v${data.active!.bundle_version} keep it.`;
+                })
+              }
+            />
+          ) : null}
+          <RingLadder data={data} />
+        </div>
+        <div className="split-aside">
+          <KillSwitch
+            state={data.enforcement}
+            isAdmin={isAdmin}
+            busy={busy === "enforcement"}
+            onChange={(disabled, reason) =>
+              act("enforcement", async () => {
+                await api.setEnforcement(disabled, reason);
+                return disabled
+                  ? "Enforcement is off across this tenant. Agents keep inspecting and reporting."
+                  : "Enforcement is back on. Agents apply verdicts again from their next heartbeat.";
+              })
+            }
+          />
+        </div>
+      </div>
 
       <RolloutHistory data={data} />
     </>
