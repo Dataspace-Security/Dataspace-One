@@ -1739,6 +1739,49 @@ export const api = {
     request<{ revoked: boolean }>(`/api/v1/invitations/${id}`, {
       method: "DELETE",
     }),
+
+  // GET /api/v1/billing -- owners, admins and auditors.
+  billing: () => request<BillingSummary>("/api/v1/billing"),
+
+  // POST /api/v1/billing/plan -- owner only. Upgrades apply now; downgrades
+  // are scheduled for period end; Enterprise answers ContactSales.
+  changePlan: (body: { plan: string; cycle: string }) =>
+    request<BillingSummary | ContactSales>("/api/v1/billing/plan", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // POST /api/v1/billing/seats -- admin.
+  addSeats: (add: number) =>
+    request<BillingSummary>("/api/v1/billing/seats", {
+      method: "POST",
+      body: JSON.stringify({ add }),
+    }),
+
+  // POST /api/v1/billing/cancel -- owner only; the reason is required and
+  // written to the audit log.
+  cancelSubscription: (reason: string) =>
+    request<{ billing: BillingSummary; notified: string }>(
+      "/api/v1/billing/cancel",
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  // POST /api/v1/billing/keep -- owner only; undoes a cancellation.
+  keepSubscription: () =>
+    request<BillingSummary>("/api/v1/billing/keep", { method: "POST" }),
+
+  // PUT /api/v1/billing/details -- admin.
+  putBillingDetails: (body: BillingDetails & { payment_method_kind: string }) =>
+    request<{ details: BillingDetails; payment_method: BillingPaymentMethod }>(
+      "/api/v1/billing/details",
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+
+  // GET /api/v1/billing/invoices -- owners, admins and auditors.
+  billingInvoices: () =>
+    request<{ invoices: BillingInvoice[] | null }>(
+      "/api/v1/billing/invoices",
+    ).then((r) => r.invoices ?? []),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -2401,4 +2444,82 @@ export interface RangedSummary extends Summary {
   range: SummaryRange;
   incidents_opened: number;
   events_series: number[];
+}
+
+/* --- Billing -------------------------------------------------------------- */
+
+/** One row of the plan catalogue, from GET /api/v1/billing. Prices are per
+ *  device per month in paise; `custom` marks Enterprise, which has none. */
+export interface BillingPlan {
+  key: string;
+  name: string;
+  monthly_paise: number;
+  yearly_paise: number;
+  /** Seat ceiling, 0 for unlimited. */
+  max_devices: number;
+  custom: boolean;
+  features: string[];
+}
+
+export interface BillingInvoice {
+  id: string;
+  number: string;
+  period_start: string;
+  period_end: string;
+  seats: number;
+  amount_paise: number;
+  currency: string;
+  status: "paid" | "open" | "refunded" | "trial";
+  /** Always null today: nothing generates the document yet. */
+  pdf_url: string | null;
+  created_at: string;
+}
+
+export interface BillingDetails {
+  legal_name: string;
+  gstin: string;
+  invoice_email: string;
+  po_number: string;
+}
+
+export interface BillingPaymentMethod {
+  kind: "card" | "invoice" | "none";
+  card_last4: string | null;
+  card_expiry: string | null;
+  /** "manual" until a payment processor is connected. */
+  provider: string;
+}
+
+/**
+ * The workspace's subscription, from GET /api/v1/billing.
+ *
+ * There is no payment processor behind this. The ledger is real -- plan,
+ * seats, invoices -- and `payment_method.provider` says who collects, which
+ * today is nobody automatically.
+ */
+export interface BillingSummary {
+  plan: string;
+  cycle: "monthly" | "yearly";
+  region: string;
+  seats: { used: number; limit: number; left: number; near_cap: boolean };
+  pending_plan: string | null;
+  period_ends_at: string | null;
+  trial_ends_at: string | null;
+  cancel_at_period_end: boolean;
+  totals: {
+    per_seat_paise: number;
+    monthly_paise: number;
+    period_paise: number;
+    currency: string;
+    custom: boolean;
+  };
+  details: BillingDetails;
+  payment_method: BillingPaymentMethod;
+  plans: BillingPlan[];
+}
+
+/** POST /api/v1/billing/plan with Enterprise answers this, not a change. */
+export interface ContactSales {
+  result: "contact_sales";
+  message: string;
 }

@@ -394,6 +394,18 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/dsar/export", s.authenticated(s.handleDSARExport))
 	s.mux.Handle("POST /api/v1/dsar/erase", s.authenticated(s.handleDSARErase))
 
+	// Billing and plan. Reads are open to the auditor role the same way the
+	// Compliance Center is: what the workspace pays for is a governance
+	// fact. Changing the plan or cancelling is the owner's alone; seats and
+	// invoice details are an admin's. See billing.go.
+	s.mux.Handle("GET /api/v1/billing", s.authenticated(s.handleGetBilling))
+	s.mux.Handle("POST /api/v1/billing/plan", s.authenticated(s.handleChangePlan))
+	s.mux.Handle("POST /api/v1/billing/seats", s.authenticated(s.handleAddSeats))
+	s.mux.Handle("POST /api/v1/billing/cancel", s.authenticated(s.handleCancel))
+	s.mux.Handle("POST /api/v1/billing/keep", s.authenticated(s.handleKeep))
+	s.mux.Handle("PUT /api/v1/billing/details", s.authenticated(s.handlePutBillingDetails))
+	s.mux.Handle("GET /api/v1/billing/invoices", s.authenticated(s.handleListInvoices))
+	s.mux.Handle("GET /api/v1/billing/invoices.csv", s.authenticated(s.handleInvoicesCSV))
 	// Usage and quotas. Readable by every role, auditors included: how much
 	// of the installation is in use is a fact about it, not about any one
 	// tenant's data (see handleGetUsage).

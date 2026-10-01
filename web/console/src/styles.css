@@ -4430,3 +4430,152 @@ table[data-compact="true"] .col-opt {
   white-space: nowrap;
   border: 0;
 }
+
+/* --- Billing ------------------------------------------------------------- */
+
+/* The current-plan card's head: name and renewal on the left, the monthly
+   total on the right, both in the display face so the two numbers that
+   matter -- what you are on and what it costs -- read first. */
+.billing-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.billing-head .eyebrow {
+  margin-bottom: 4px;
+}
+.billing-plan-name,
+.billing-total {
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.billing-total-col {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.billing-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* Seat usage: one bar, full width, amber within ten seats of the cap. The
+   number beside it carries the meaning; the colour only confirms it. */
+.billing-usage {
+  margin: 18px 0 16px;
+}
+.billing-usage-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.billing-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--wash);
+  overflow: hidden;
+}
+.billing-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.billing-bar-fill.near-cap {
+  background: var(--status-warning);
+}
+
+.billing-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 16px;
+}
+.billing-actions .billing-spacer {
+  flex: 1;
+}
+
+/* Plan cards: three across, the current one washed in the accent. The CTA
+   sits at the bottom whatever the feature list's length. */
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin: 14px 0 12px;
+}
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+}
+.plan-card.current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.plan-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+}
+.plan-price {
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.plan-price .muted {
+  font-family: var(--font);
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+.plan-features {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  flex: 1;
+}
+.plan-features li + li {
+  margin-top: 4px;
+}
+
+/* Payment method: the method's name as a badge beside the heading, and the
+   explanation of who actually collects beneath it. */
+.billing-pm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.billing-pm-head .card-title {
+  margin: 0;
+}
+.billing-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.billing-card-head .card-title {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .billing-total-col {
+    text-align: left;
+  }
+}

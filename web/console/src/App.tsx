@@ -23,6 +23,7 @@ import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
 import { Inventory } from "./pages/Inventory";
+import { Billing } from "./pages/Billing";
 import { Members } from "./pages/Members";
 import { Usage } from "./pages/Usage";
 import { Siem } from "./pages/Siem";
@@ -380,6 +381,12 @@ function Shell({
                 path="/members"
                 element={
                   <Members session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/billing"
+                element={
+                  <Billing session={session} onUnauthenticated={onSignedOut} />
                 }
               />
               <Route path="*" element={<Navigate to="/" replace />} />

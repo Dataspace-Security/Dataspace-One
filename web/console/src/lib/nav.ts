@@ -3,6 +3,7 @@ import {
   Boxes,
   ClipboardCheck,
   ClipboardList,
+  CreditCard,
   Code2,
   Database,
   FileCog,
@@ -111,6 +112,7 @@ export const GROUPS: readonly NavGroup[] = [
     roles: ["owner", "admin"],
     items: [
       { to: "/members", label: "Members", icon: Users },
+      { to: "/billing", label: "Billing & plan", icon: CreditCard },
       { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
       { to: "/developers", label: "Developers", icon: Code2 },
       { to: "/welcome", label: "Get started", icon: ListChecks },
