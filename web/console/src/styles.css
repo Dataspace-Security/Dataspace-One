@@ -2459,3 +2459,151 @@ a.workspace-chip:hover {
 tr[aria-selected="true"] td {
   background: var(--accent-soft);
 }
+/* --- Developers ---------------------------------------------------------- */
+
+/* Two equal columns: keys and limits on the left, webhooks on the right.
+   Each column stacks its cards; below 1100px they stack as one. */
+.dev-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.dev-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .dev-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A flush card: the header, the create form, the secret panel and the table
+   each run edge to edge with their own padding, so the table's rules line
+   up with the card's border rather than floating inside it. */
+.dev-card-flush {
+  padding: 0;
+  overflow: hidden;
+}
+.dev-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.dev-card-head .card-title {
+  margin: 0;
+}
+.dev-pad {
+  padding: 14px 16px 0;
+}
+
+.dev-create {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--wash);
+}
+.dev-create-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 10px;
+}
+.dev-create-row .select {
+  width: 100%;
+}
+.dev-scopes {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.dev-scopes-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+}
+.dev-scopes-grid .mono {
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+.dev-scopes-grid .muted {
+  font-size: 12px;
+}
+.dev-create-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* The one-time reveal takes the success tone: the key was made, and the
+   urgency is in the words, not a warning colour. */
+.dev-secret {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--good-border);
+  background: var(--good-soft);
+  color: var(--good-text);
+  font-size: 13px;
+}
+.dev-secret-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.dev-secret-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.dev-table {
+  border: 0;
+  border-radius: 0;
+}
+.dev-scope-list {
+  font-size: 11.5px;
+}
+.dev-confirm {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+.dev-confirm-text {
+  font-size: 12px;
+  color: var(--critical-text);
+}
+
+.dev-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dev-limits-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.dev-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  background: var(--wash);
+}
+.dev-tile-max {
+  font-size: 12px;
+  color: var(--text-muted);
+}

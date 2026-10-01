@@ -3,6 +3,7 @@ import {
   Boxes,
   ClipboardCheck,
   ClipboardList,
+  Code2,
   Database,
   FileCog,
   FingerprintPattern,
@@ -105,7 +106,10 @@ export const GROUPS: readonly NavGroup[] = [
     label: "Organization",
     defaultOpen: false,
     roles: ["owner", "admin"],
-    items: [{ to: "/settings", label: "Sign-in settings", icon: SettingsIcon }],
+    items: [
+      { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
+      { to: "/developers", label: "Developers", icon: Code2 },
+    ],
   },
   {
     id: "more",
