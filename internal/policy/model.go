@@ -42,6 +42,18 @@ const (
 	Archive       Channel = "archive"
 	Screenshot    Channel = "screenshot"
 	AIPrompt      Channel = "ai_prompt"
+	// AIResponse is an AI assistant's reply flowing back to the user, the
+	// opposite direction from AIPrompt. Distinct for the same reason
+	// AIPrompt is distinct from BrowserUpload: "block a prompt containing a
+	// secret" and "flag a response that surfaces another user's confidential
+	// document" are different incidents for an analyst and different rows an
+	// admin turns on independently, even though both ride the same browser
+	// channel. By the time this fires the reply is already rendered on the
+	// user's screen -- see Action's own doc comments on RedactContent and
+	// SanitizeAttachment for why neither can act on this channel, and
+	// docs/features/03-ai-native-dlp.md for the detective-only scope this
+	// implies for every verdict here, not only those two.
+	AIResponse Channel = "ai_response"
 	// FIM is a change to a security-critical file the agent tripwires. Carries
 	// no destination -- nothing left the machine -- so a policy matching this
 	// channel is asking about file integrity, not data movement.

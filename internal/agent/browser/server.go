@@ -300,6 +300,41 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return resp
 	}
 
+	// A response has already rendered by the time this runs, so none of the
+	// branches below apply to it: there is no content left to redact or
+	// sanitize, no user to hold a connection open and ask for a reason, and
+	// no approver whose answer this request could still wait on -- every one
+	// of those assumes an operation still in flight. Answered on its own,
+	// separately from the switch that follows, rather than threading a kind
+	// check through each of those branches: policy publish-time validation
+	// (redactSafeChannels, sanitizeSafeChannels, approvalSafeChannels in
+	// internal/server/api/policies.go) already refuses redact_content,
+	// sanitize_attachment and approve on the ai_response channel, so
+	// RedactedContent and SanitizedContent are never populated here in
+	// practice -- this branch is what makes that refusal load-bearing
+	// instead of merely documented.
+	//
+	// Allow stays true and s.denied is never incremented in any branch here:
+	// that counter means an operation was actually refused, and nothing
+	// about a response already on the user's screen was.
+	if req.Kind == KindResponse {
+		resp.Allow = true
+		switch {
+		case result.Suppressed:
+			resp.Reason = ReasonSuppressed
+		case result.Verdict == policy.Warn && result.NotifyUser:
+			resp.Reason = ReasonWarn
+			resp.Message = messageOr(result.Message,
+				"This response contains sensitive data. Your organisation permits it and has recorded it.")
+		case result.Verdict.Blocks():
+			resp.Reason = ReasonFlagged
+			resp.Message = messageOr(result.Message,
+				"This response contained data your organisation restricts. It has been recorded for review; "+
+					"it could not be withheld because it had already rendered.")
+		}
+		return resp
+	}
+
 	// Redaction, ahead of every other outcome including a hold for
 	// justification: a policy that asked to mask sensitive spans wants the
 	// masked content sent, not a second question put to the user about
@@ -528,6 +563,8 @@ func (s *Server) observe(req Request) (collector.Observation, bool) {
 		op = collector.OpPasteOut
 	case KindPrompt:
 		channel, op = collector.ChannelAIPrompt, collector.OpPrompt
+	case KindResponse:
+		channel, op = collector.ChannelAIResponse, collector.OpResponse
 	default:
 		return collector.Observation{}, false
 	}

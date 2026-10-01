@@ -224,6 +224,29 @@ func TestInvalidEventsAreRejectedIndividually(t *testing.T) {
 	}
 }
 
+// ai_response is this session's own addition to validChannels -- the AI
+// assistant's reply, the direction opposite ai_prompt. Accepted the same way
+// any other recognised channel is, with no special-casing in the ingest path
+// itself: the channel-specific behaviour (detective-only enforcement,
+// publish-time refusal of approve/sanitize/redact) all lives upstream of
+// here, in the browser host and the policy API.
+func TestAIResponseIsAnAcceptedChannel(t *testing.T) {
+	h := newHarness(t)
+	id := newEventID()
+	ev := h.event(id)
+	ev.Channel = "ai_response"
+	ev.Operation = "response"
+	ev.Destination = protocol.Destination{Kind: "external", Domain: "rag-assistant.internal.example"}
+
+	ack := h.ingest(t, ev)
+	if len(ack.Accepted) != 1 || ack.Accepted[0] != id {
+		t.Fatalf("accepted = %v, want [%s]: ai_response must be a recognised channel", ack.Accepted, id)
+	}
+	if reason, rejected := ack.Rejected[id]; rejected {
+		t.Fatalf("ai_response was rejected: %s", reason)
+	}
+}
+
 func TestBatchLimits(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

@@ -78,6 +78,20 @@ const (
 	// extension was disabled" a detectable event rather than silence; ADR-0005
 	// is explicit that detection, not prevention, is the goal there.
 	KindHello = "hello"
+
+	// KindResponse is an AI assistant's reply, sent back through for
+	// inspection after it has already rendered on the user's screen.
+	//
+	// Every other kind here stops something in flight: a paste, an upload, a
+	// prompt, all cancelled synchronously before the data leaves. A response
+	// has no equivalent moment -- the extension sees it only once the page has
+	// already shown it to the user, so there is nothing left to hold or
+	// rewrite. Handle's response branch reflects that: Allow is always true
+	// for this kind, and Reason carries a finding (ReasonFlagged, ReasonWarn)
+	// for the extension to surface as a notice, not a decision to enforce.
+	// See docs/features/03-ai-native-dlp.md for why this is scoped as
+	// detective rather than preventive.
+	KindResponse = "response"
 )
 
 // Request is one question from the extension.
@@ -201,6 +215,15 @@ const (
 	// ReasonApprovalDenied refuses the operation: a remote approver reviewed
 	// this exact content on an earlier attempt and declined it.
 	ReasonApprovalDenied = "approval_denied"
+
+	// ReasonFlagged answers a KindResponse request whose content matched a
+	// policy severe enough to Block or Quarantine an ordinary channel. Allow
+	// is still true alongside it -- unlike ReasonPolicyDeny, which refuses an
+	// operation still in flight, there is nothing left here to refuse. The
+	// event is recorded and, if the policy asked for one, an incident is
+	// opened; this code only tells the extension there is something to show
+	// the user, not that anything was stopped.
+	ReasonFlagged = "flagged"
 )
 
 var (

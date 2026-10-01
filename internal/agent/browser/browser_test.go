@@ -1104,3 +1104,134 @@ func TestOnlyTheHelloCarriesTheAssistantList(t *testing.T) {
 		t.Errorf("a verdict response carried the assistant list: %v", resp.AssistantHosts)
 	}
 }
+
+// --- AI response inspection --------------------------------------------------
+
+func responseRequest(text, page string) browser.Request {
+	return browser.Request{
+		ID: 1, Kind: browser.KindResponse,
+		PageURL: page,
+		Content: base64.StdEncoding.EncodeToString([]byte(text)),
+		Browser: "chrome", ExtensionVersion: "1.0.0",
+	}
+}
+
+// A response is its own channel, the mirror of TestAPromptIsItsOwnChannel: the
+// direction, not just the presence of content, is what a policy author and the
+// risk model both need to tell apart.
+func TestAResponseIsItsOwnChannel(t *testing.T) {
+	d := &stubDecider{}
+	newServer(d).Handle(context.Background(),
+		responseRequest("here is another customer's file", "https://rag-assistant.internal.example/c/1"))
+
+	obs, ok := d.last()
+	if !ok {
+		t.Fatal("nothing was evaluated")
+	}
+	if obs.Channel != collector.ChannelAIResponse {
+		t.Errorf("channel = %q, want ai_response", obs.Channel)
+	}
+	if obs.Operation != collector.OpResponse {
+		t.Errorf("operation = %q, want response", obs.Operation)
+	}
+}
+
+// The defining property of this kind: unlike a prompt, a response has already
+// rendered by the time this fires, so there is nothing left to hold. A block
+// verdict is recorded as a finding, not enforced as a denial -- Allow stays
+// true, and the reason tells the extension there is something to show, not
+// that anything was stopped.
+func TestABlockedResponseIsAllowedButFlagged(t *testing.T) {
+	resp := newServer(blockingDecider()).Handle(context.Background(),
+		responseRequest("aadhaar 2234 5678 9012", "https://rag-assistant.internal.example/"))
+
+	if !resp.Allow {
+		t.Fatal("a response verdict refused the request; there was nothing left to prevent")
+	}
+	if resp.Reason != browser.ReasonFlagged {
+		t.Errorf("reason = %q, want flagged", resp.Reason)
+	}
+	if resp.Message == "" {
+		t.Error("a flagged response carried no message")
+	}
+}
+
+// Quarantine blocks the same way Block does (policy.Verdict.Blocks), so it
+// must be flagged, not refused, for the same reason.
+func TestAQuarantinedResponseIsAllowedButFlagged(t *testing.T) {
+	d := &stubDecider{result: browser.Result{Verdict: policy.Quarantine, Applied: true}}
+	resp := newServer(d).Handle(context.Background(), responseRequest("x", "https://rag.example/"))
+
+	if !resp.Allow {
+		t.Fatal("a quarantined response refused the request")
+	}
+	if resp.Reason != browser.ReasonFlagged {
+		t.Errorf("reason = %q, want flagged", resp.Reason)
+	}
+}
+
+// Warn on a response behaves exactly as it does on a prompt: the user is told
+// and nothing waits for them, because nothing here was ever going to wait.
+func TestAWarnedResponseDeliversTheMessage(t *testing.T) {
+	d := &stubDecider{result: browser.Result{
+		Verdict: policy.Warn, NotifyUser: true, Message: "This response touches a customer record.",
+	}}
+	resp := newServer(d).Handle(context.Background(), responseRequest("x", "https://rag.example/"))
+
+	if !resp.Allow {
+		t.Fatal("a warn verdict refused the request")
+	}
+	if resp.Reason != browser.ReasonWarn {
+		t.Errorf("reason = %q, want warn", resp.Reason)
+	}
+	if resp.Message != "This response touches a customer record." {
+		t.Errorf("message = %q, want the policy author's message", resp.Message)
+	}
+}
+
+// An allow or log verdict is unremarkable: no reason beyond the default, no
+// message, nothing for the extension to show.
+func TestAnUnremarkableResponseIsPlainlyAllowed(t *testing.T) {
+	resp := newServer(&stubDecider{}).Handle(context.Background(),
+		responseRequest("nothing sensitive here", "https://rag.example/"))
+
+	if !resp.Allow {
+		t.Fatal("an unremarkable response was refused")
+	}
+	if resp.Reason != browser.ReasonAllowed {
+		t.Errorf("reason = %q, want allowed", resp.Reason)
+	}
+	if resp.Message != "" {
+		t.Errorf("message = %q, want none", resp.Message)
+	}
+}
+
+// The kill switch outranks a flagged finding the same way it outranks
+// redaction: "suppressed" means this tenant's policies do not act today, and a
+// response channel has no enforcement to suspend in the first place, only the
+// flagged-vs-plain distinction this reports as suppressed instead of silently
+// picking one.
+func TestASuppressedResponseIsReportedAsSuppressed(t *testing.T) {
+	d := &stubDecider{result: browser.Result{Verdict: policy.Block, Applied: false, Suppressed: true}}
+	resp := newServer(d).Handle(context.Background(), responseRequest("x", "https://rag.example/"))
+
+	if !resp.Allow {
+		t.Fatal("a suppressed response was refused")
+	}
+	if resp.Reason != browser.ReasonSuppressed {
+		t.Errorf("reason = %q, want suppressed", resp.Reason)
+	}
+}
+
+// A flagged response must never be counted as a denial: nothing about content
+// already on the user's screen was actually refused, and the heartbeat's
+// Denied counter would otherwise tell an operator that uploads are being
+// stopped when none were.
+func TestAFlaggedResponseIsNotCountedAsDenied(t *testing.T) {
+	s := newServer(blockingDecider())
+	s.Handle(context.Background(), responseRequest("aadhaar 2234 5678 9012", "https://rag.example/"))
+
+	if got := s.Stats().Denied; got != 0 {
+		t.Errorf("Denied = %d, want 0 -- a flagged response was not an actual denial", got)
+	}
+}

@@ -14,7 +14,7 @@ a file is copied, pasted, uploaded, or printed
   │
   ▼
 COLLECTOR observes it                                    internal/agent/collector*
-  channel (usb/clipboard/print/browser_upload/ai_prompt/fim/...) + what happened
+  channel (usb/clipboard/print/browser_upload/ai_prompt/ai_response/fim/...) + what happened
   │
   ▼
 DETECTION & CLASSIFICATION inspects the content           internal/detection

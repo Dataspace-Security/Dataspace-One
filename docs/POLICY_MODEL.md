@@ -40,8 +40,8 @@ exceptions:
 
 | Dimension | Examples |
 | --- | --- |
-| `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt, fim |
-| `operation` | create, modify, file_copy, rename, delete, read, clipboard_copy, print_job, volume_mount, upload, prompt, paste_out, integrity_changed, integrity_deleted |
+| `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt, ai_response, fim |
+| `operation` | create, modify, file_copy, rename, delete, read, clipboard_copy, print_job, volume_mount, upload, prompt, paste_out, response, integrity_changed, integrity_deleted |
 | `data` | detector id, label, min count, min confidence, exact-match set, fingerprint id, min similarity |
 | `subject` | user, group (from AD/IdP), department, risk tier |
 | `device` | device id, tag, OS, posture (encrypted, compliant), on/off corporate network |
@@ -371,4 +371,43 @@ action:
   verdict: warn
   create_incident: true
   message: "A security-critical file changed unexpectedly."
+```
+
+## 9. The `ai_response` channel
+
+`ai_response` is an AI assistant's reply, the direction opposite `ai_prompt` — what an
+internal RAG-backed assistant sends back, not what a user typed into it. The sharper case
+than a leaky prompt: the prompt itself can be entirely clean and the *response* is what
+surfaces another user's confidential document, because the assistant's own retrieval did
+the leaking, not anything the person at the keyboard wrote. It shares `fim`'s shape, for an
+unrelated reason:
+
+- **`block` and `quarantine` are recorded, not enforced.** Every other channel the browser
+  extension serves — `ai_prompt`, the paste and upload paths that land on `browser_upload`
+  — stops its content in flight, before the page ever sees it go anywhere. A response has
+  no equivalent moment: the extension captures it only after the page has already rendered
+  it on the user's screen, so a `block` verdict has nothing left to hold. It is recorded and,
+  with `create_incident: true`, opens an incident the same way a `fim` block does — `warn`
+  with `create_incident` is the verdict this channel is for, the same recommendation section
+  8 makes.
+- **`approve`, `sanitize_attachment` and `redact_content` are refused at publish time.**
+  All three need a caller still waiting on an answer to act on (section 4 and section 7
+  above); `ai_response`'s own synchronous request completes *after* the content it describes
+  has already been shown, so there is no answer left to send back that the page would still
+  honor. `approvalSafeChannels`, `sanitizeSafeChannels` and `redactSafeChannels`
+  (`internal/server/api/policies.go`) all omit it for this reason, and a policy naming it with
+  any of those three is refused rather than stored and silently inert.
+- **Content inspection runs in full**, unlike `fim`: the reply's text is inspected by the
+  same detector, exact-match and fingerprint pipeline every other channel shares, so `data`
+  conditions work exactly as they do on `ai_prompt`.
+
+```yaml
+match:
+  all:
+    - channel: [ai_response]
+    - data: {detector: aadhaar, min_count: 1}
+action:
+  verdict: block
+  create_incident: true
+  message: "This assistant's response contained data your organisation restricts."
 ```

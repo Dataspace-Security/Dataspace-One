@@ -103,11 +103,16 @@ var channelPoints = map[string]int{
 	"browser_upload": 18,
 	"email":          16,
 	"ai_prompt":      16,
-	"print":          12,
-	"archive":        10,
-	"network_share":  8,
-	"clipboard":      8,
-	"screenshot":     6,
+	// ai_response carries the same weight as ai_prompt -- the data left the
+	// organisation's control the moment it rendered in the user's browser,
+	// same as a prompt leaving it the moment it was sent, even though
+	// nothing here could have stopped either one after the fact.
+	"ai_response":   16,
+	"print":         12,
+	"archive":       10,
+	"network_share": 8,
+	"clipboard":     8,
+	"screenshot":    6,
 	// fim does not fit the "how hard to undo or observe" framing above --
 	// nothing moved, so there is no destination to weigh it against. It is
 	// weighted on its own terms instead: an unexpected change to a file this

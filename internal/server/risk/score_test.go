@@ -61,6 +61,22 @@ func TestPublicDataOverALowRiskChannelIsLow(t *testing.T) {
 	}
 }
 
+// ai_response carries the same weight as ai_prompt (score.go's own comment
+// explains why: the data left the organisation's control the moment it
+// rendered, same as a prompt leaving it the moment it was sent). Scored
+// identically here is what makes that comment true rather than aspirational.
+func TestAIResponseWeighsTheSameAsAIPrompt(t *testing.T) {
+	prompt := risk.Score(risk.Input{
+		Label: "CONFIDENTIAL", Channel: "ai_prompt", Destination: "external", Verdict: "block",
+	})
+	response := risk.Score(risk.Input{
+		Label: "CONFIDENTIAL", Channel: "ai_response", Destination: "external", Verdict: "block",
+	})
+	if response.Score != prompt.Score {
+		t.Errorf("ai_response scored %d, ai_prompt scored %d -- want them equal", response.Score, prompt.Score)
+	}
+}
+
 func TestScoreIsCapped(t *testing.T) {
 	got := risk.Score(risk.Input{
 		Label: "RESTRICTED", Channel: "usb", Destination: "removable", Verdict: "block",

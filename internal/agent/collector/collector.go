@@ -28,7 +28,13 @@ const (
 	// "somebody pasted the customer table into ChatGPT" are not the same
 	// incident, even though both leave through a browser.
 	ChannelAIPrompt = "ai_prompt"
-	ChannelArchive  = "archive"
+	// ChannelAIResponse is an AI assistant's reply arriving back through the
+	// browser, the opposite direction from ChannelAIPrompt. By the time this
+	// is observed the reply has already rendered on the user's screen -- see
+	// OpResponse below and internal/agent/browser.Server.Handle's response
+	// branch for what that means for enforcement.
+	ChannelAIResponse = "ai_response"
+	ChannelArchive    = "archive"
 	// ChannelFIM is a change to one of a small, explicitly configured set of
 	// security-critical files -- a system binary, a hosts file, a driver.
 	// Distinct from ChannelFile, which reports every write on a much broader
@@ -60,6 +66,13 @@ const (
 	// exfiltration with no file involved -- a customer list pasted into a
 	// webmail compose window never touches the disk.
 	OpPasteOut = "paste_out"
+	// OpResponse is an AI assistant's reply, captured after it has already
+	// rendered -- there is no interception point before the user sees it,
+	// unlike OpPrompt and OpPasteOut which both stop a send in flight. A
+	// block or quarantine verdict on this operation is recorded as a finding,
+	// not enforced, the same detective-only shape the desktop AI client
+	// collector's own doc comment already describes for a different reason.
+	OpResponse = "response"
 
 	// OpIntegrityChanged is a watched file's content changing since it was
 	// last checked -- the baseline hash no longer matches.

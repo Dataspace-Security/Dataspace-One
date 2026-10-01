@@ -1881,6 +1881,7 @@ export interface EventQuery {
  */
 export const EVENT_CHANNELS = [
   "ai_prompt",
+  "ai_response",
   "archive",
   "browser_upload",
   "clipboard",
