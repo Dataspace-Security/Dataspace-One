@@ -1,0 +1,320 @@
+import type { SearchResults } from "./api";
+import { bandLabel, bandOf, toneOf } from "./format";
+import { PINNED, groupsFor, type NavItem } from "./nav";
+
+/**
+ * The command palette's rules, as plain functions.
+ *
+ * What the palette shows for a query is decided here and rendered by
+ * components/CommandPalette.tsx: which pages match, how server results turn
+ * into rows, where Enter goes, how the arrow keys wrap, which scope Tab lands
+ * on. None of it needs a DOM, so all of it is tested without one.
+ */
+
+export type PaletteGroupId =
+  | "pages"
+  | "devices"
+  | "users"
+  | "incidents"
+  | "policies"
+  | "datasets"
+  | "actions";
+
+/** A chip above the results. "all" is every group at once. */
+export type Scope = "all" | PaletteGroupId;
+
+export type Tone =
+  | "good"
+  | "warning"
+  | "serious"
+  | "critical"
+  | "neutral"
+  | "info";
+
+export type PaletteAction = "goto" | "theme" | "signout";
+
+export interface PaletteItem {
+  /** Unique within one render; the DOM id of the row derives from it. */
+  key: string;
+  group: PaletteGroupId;
+  title: string;
+  sub: string;
+  badge?: { label: string; tone: Tone };
+  /** Where Enter navigates. Exactly one of `to` and `action` is set. */
+  to?: string;
+  action?: PaletteAction;
+}
+
+export interface PaletteGroup {
+  id: PaletteGroupId;
+  label: string;
+  items: PaletteItem[];
+}
+
+export const GROUP_LABELS: Record<PaletteGroupId, string> = {
+  pages: "Pages",
+  devices: "Devices",
+  users: "Users",
+  incidents: "Incidents",
+  policies: "Policies",
+  datasets: "Datasets",
+  actions: "Actions",
+};
+
+/** Group order on screen. Pages first: they are instant, the rest arrive
+ *  150 ms later and must not push a row the person is about to press
+ *  Enter on. */
+export const GROUP_ORDER: readonly PaletteGroupId[] = [
+  "pages",
+  "devices",
+  "users",
+  "incidents",
+  "policies",
+  "datasets",
+  "actions",
+];
+
+export const SCOPES: readonly { id: Scope; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "pages", label: "Pages" },
+  { id: "devices", label: "Devices" },
+  { id: "users", label: "Users" },
+  { id: "incidents", label: "Incidents" },
+  { id: "policies", label: "Policies" },
+  { id: "actions", label: "Actions" },
+];
+
+/** The server refuses longer queries; the client never sends one. */
+export const MAX_QUERY = 200;
+
+/** Trim, fold runs of whitespace, cap the length. Case is left alone so the
+ *  echo in "Nothing matches “…”" reads back what was typed. */
+export function normaliseQuery(raw: string): string {
+  return raw.trim().replace(/\s+/g, " ").slice(0, MAX_QUERY);
+}
+
+/**
+ * How well `label` answers `q`: 3 exact, 2 prefix, 1 somewhere inside, 0 no.
+ * Word starts count as prefixes, so "log" finds "Audit log".
+ */
+export function matchScore(label: string, q: string): number {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return 1;
+  const hay = label.toLowerCase();
+  if (hay === needle) return 3;
+  if (hay.startsWith(needle)) return 2;
+  const at = hay.indexOf(needle);
+  if (at < 0) return 0;
+  return hay[at - 1] === " " ? 2 : 1;
+}
+
+/** Keep the items that match, best first, ties in their given order. */
+function rank<T>(items: readonly T[], q: string, label: (t: T) => string): T[] {
+  return items
+    .map((item, order) => ({ item, order, score: matchScore(label(item), q) }))
+    .filter((r) => r.score > 0)
+    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .map((r) => r.item);
+}
+
+/** Every page this role may see, pinned first then in sidebar order. */
+export function pagesFor(role: string): NavItem[] {
+  return [...PINNED, ...groupsFor(role).flatMap((g) => g.items)];
+}
+
+/** The Pages group: console pages whose label matches, as rows. */
+export function pageItems(role: string, q: string): PaletteItem[] {
+  return rank(pagesFor(role), q, (p) => p.label).map((p) => ({
+    key: `page:${p.to}`,
+    group: "pages",
+    title: p.label,
+    sub: p.to === "/" ? "Home" : p.to,
+    to: p.to,
+  }));
+}
+
+const ACTIONS: readonly {
+  action: PaletteAction;
+  title: string;
+  sub: string;
+}[] = [
+  { action: "goto", title: "Go to…", sub: "Jump to a page by name" },
+  { action: "theme", title: "Toggle theme", sub: "" },
+  { action: "signout", title: "Sign out", sub: "End this session" },
+];
+
+/** The Actions group. `themeLabel` is what the theme toggle would say. */
+export function actionItems(q: string, themeLabel: string): PaletteItem[] {
+  return rank(ACTIONS, q, (a) => a.title).map((a) => ({
+    key: `action:${a.action}`,
+    group: "actions",
+    title: a.title,
+    sub: a.action === "theme" ? themeLabel : a.sub,
+    action: a.action,
+  }));
+}
+
+/** Where a server result opens. Pages take a filter or a selection in the
+ *  URL so the row lands on the thing, not on the list it is in. */
+export function deviceHref(hostname: string): string {
+  return `/devices?q=${encodeURIComponent(hostname)}`;
+}
+export function incidentHref(id: string): string {
+  return `/incidents?id=${encodeURIComponent(id)}`;
+}
+
+function deviceTone(status: string): Tone {
+  if (status === "retired") return "neutral";
+  if (status === "enforce") return "good";
+  return "warning";
+}
+
+function cap(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+/** Server results as groups, in GROUP_ORDER, empty groups dropped. */
+export function resultGroups(res: SearchResults): PaletteGroup[] {
+  const groups: PaletteGroup[] = [
+    {
+      id: "devices",
+      label: GROUP_LABELS.devices,
+      items: res.devices.map((d) => ({
+        key: `device:${d.id}`,
+        group: "devices",
+        title: d.hostname,
+        sub: d.user ? d.user : "No one seen on it yet",
+        badge: { label: cap(d.status), tone: deviceTone(d.status) },
+        to: deviceHref(d.hostname),
+      })),
+    },
+    {
+      id: "users",
+      label: GROUP_LABELS.users,
+      items: res.users.map((u) => ({
+        key: `user:${u.id}`,
+        group: "users",
+        title: u.email,
+        sub: u.display_name ? `${u.display_name} · ${u.role}` : u.role,
+        to: "/settings",
+      })),
+    },
+    {
+      id: "incidents",
+      label: GROUP_LABELS.incidents,
+      items: res.incidents.map((i) => {
+        const band = bandOf(i.risk_score);
+        return {
+          key: `incident:${i.id}`,
+          group: "incidents",
+          title: `${i.id.slice(0, 8)} · ${i.user || "unknown actor"}`,
+          sub: `${i.summary} · ${cap(i.status)}`,
+          badge: {
+            label: `${bandLabel(band)} ${i.risk_score}`,
+            tone: toneOf(band),
+          },
+          to: incidentHref(i.id),
+        };
+      }),
+    },
+    {
+      id: "policies",
+      label: GROUP_LABELS.policies,
+      items: res.policies.map((p) => ({
+        key: `policy:${p.id}`,
+        group: "policies",
+        title: p.name,
+        sub: cap(p.severity),
+        badge: p.enabled
+          ? { label: "Enabled", tone: "good" }
+          : { label: "Disabled", tone: "neutral" },
+        to: "/policies",
+      })),
+    },
+    {
+      id: "datasets",
+      label: GROUP_LABELS.datasets,
+      items: res.datasets.map((d) => ({
+        key: `dataset:${d.id}`,
+        group: "datasets",
+        title: d.name,
+        sub: `${d.records.toLocaleString()} record${d.records === 1 ? "" : "s"}`,
+        to: "/datasets",
+      })),
+    },
+  ];
+  return groups.filter((g) => g.items.length > 0);
+}
+
+/**
+ * Everything the palette lists for one state: pages and actions computed
+ * here, server results passed in (or null while there are none), narrowed
+ * to the scope. An exact server hit is the whole answer and hides the rest.
+ */
+export function buildGroups(opts: {
+  role: string;
+  query: string;
+  results: SearchResults | null;
+  scope: Scope;
+  themeLabel: string;
+}): PaletteGroup[] {
+  const q = normaliseQuery(opts.query);
+  const remote = opts.results ? resultGroups(opts.results) : [];
+  if (opts.results?.exact && remote.length > 0) return remote;
+
+  const local: PaletteGroup[] = [
+    { id: "pages", label: GROUP_LABELS.pages, items: pageItems(opts.role, q) },
+    {
+      id: "actions",
+      label: GROUP_LABELS.actions,
+      items: actionItems(q, opts.themeLabel),
+    },
+  ];
+  const all = [...local, ...remote]
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => GROUP_ORDER.indexOf(a.id) - GROUP_ORDER.indexOf(b.id));
+  return opts.scope === "all" ? all : all.filter((g) => g.id === opts.scope);
+}
+
+export function flatten(groups: readonly PaletteGroup[]): PaletteItem[] {
+  return groups.flatMap((g) => g.items);
+}
+
+/** The next selected index after moving `delta` rows, wrapping at both ends.
+ *  -1 when there is nothing to select. */
+export function moveIndex(
+  current: number,
+  delta: number,
+  length: number,
+): number {
+  if (length <= 0) return -1;
+  const from =
+    current < 0 || current >= length ? (delta > 0 ? -1 : 0) : current;
+  return (((from + delta) % length) + length) % length;
+}
+
+/** The scope Tab (delta 1) or Shift+Tab (delta -1) lands on. */
+export function nextScope(current: Scope, delta: 1 | -1): Scope {
+  const at = SCOPES.findIndex((s) => s.id === current);
+  const n = SCOPES.length;
+  return SCOPES[((((at < 0 ? 0 : at) + delta) % n) + n) % n]!.id;
+}
+
+/** ⌘K on a Mac, Ctrl+K elsewhere. Both are accepted on either platform;
+ *  this only decides which the hint shows. */
+export function shortcutHint(platform: string): string {
+  return /mac|iphone|ipad/i.test(platform) ? "⌘K" : "Ctrl K";
+}
+
+/** Whether a keydown is the open-the-palette chord. Alt is excluded so
+ *  Ctrl+Alt+K (AltGr on some layouts) still types a character. */
+export function isPaletteShortcut(e: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+}): boolean {
+  return (
+    (e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey) && !e.altKey
+  );
+}

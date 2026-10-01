@@ -25,6 +25,8 @@ import { Software } from "./pages/Software";
 import { Settings } from "./pages/Settings";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
+import { CommandPalette } from "./components/CommandPalette";
+import { isPaletteShortcut } from "./lib/palette";
 
 type SessionState =
   | { status: "loading" }
@@ -90,6 +92,31 @@ function Shell({
     };
   }, []);
 
+  // The command palette: closed, or open with the text that opened it.
+  // ⌘K / Ctrl+K toggles it from anywhere; the top bar's box opens it with
+  // whatever was typed there. Mounted only while open (see the component).
+  const [palette, setPalette] = useState<{ open: boolean; query: string }>({
+    open: false,
+    query: "",
+  });
+  const openPalette = useCallback(
+    (query: string) => setPalette({ open: true, query }),
+    [],
+  );
+  const closePalette = useCallback(
+    () => setPalette({ open: false, query: "" }),
+    [],
+  );
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isPaletteShortcut(e)) return;
+      e.preventDefault();
+      setPalette((p) => ({ open: !p.open, query: "" }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const signOut = async () => {
     try {
       await api.signOut();
@@ -110,7 +137,12 @@ function Shell({
       <Sidebar session={session} tenantName={tenantName} />
 
       <div className="main-col">
-        <Topbar session={session} tenantName={tenantName} onSignOut={signOut} />
+        <Topbar
+          session={session}
+          tenantName={tenantName}
+          onSignOut={signOut}
+          onSearch={openPalette}
+        />
 
         <main className="main" id="main">
           {/* Outside the keyed wrapper below, so navigating does not remount it
@@ -261,6 +293,15 @@ function Shell({
           </div>
         </main>
       </div>
+
+      {palette.open ? (
+        <CommandPalette
+          session={session}
+          initialQuery={palette.query}
+          onClose={closePalette}
+          onSignOut={signOut}
+        />
+      ) : null}
     </div>
   );
 }

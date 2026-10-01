@@ -394,6 +394,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+
+	// The console's command palette: one lookup across devices, users,
+	// incidents, policies and datasets. Every role, scoped inside the handler.
+	s.mux.Handle("GET /api/v1/search", s.authenticated(s.handleSearch))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
