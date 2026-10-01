@@ -474,13 +474,12 @@ export function Devices({
 
       <div className="filters">
         <input
-          className="input"
+          className="input input-search"
           type="search"
           value={query_}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Filter by hostname or OS"
           aria-label="Filter devices by hostname or OS"
-          style={{ width: 280 }}
         />
         <Chip on={activeOnly} onClick={() => setActiveOnly(!activeOnly)}>
           Active only
@@ -526,7 +525,10 @@ export function Devices({
           ) : rows.length === 0 ? (
             <EmptyState>No devices match. Clear a filter.</EmptyState>
           ) : (
-            <table data-compact={allCols ? "false" : "true"}>
+            <table
+              className="table-cards"
+              data-compact={allCols ? "false" : "true"}
+            >
               <thead>
                 <tr>
                   <th>Hostname</th>
@@ -552,7 +554,7 @@ export function Devices({
                       data-retired={!!device.RetiredAt}
                       aria-selected={selectedId === device.ID}
                     >
-                      <td>
+                      <td data-label="Hostname" data-wide>
                         <button
                           type="button"
                           className="linklike"
@@ -575,17 +577,17 @@ export function Devices({
                           <div className="tile-note attention">quarantined</div>
                         ) : null}
                       </td>
-                      <td className="muted">
+                      <td data-label="OS" className="muted">
                         {device.OS}
                         {device.OSVersion ? ` ${device.OSVersion}` : ""}
                       </td>
-                      <td className="muted col-opt">
+                      <td data-label="Agent" className="muted col-opt">
                         {device.AgentVersion || "—"}
                       </td>
-                      <td>
+                      <td data-label="Mode">
                         <ModeCell device={device} />
                       </td>
-                      <td>
+                      <td data-label="Web channel">
                         {device.ExtensionOK ? (
                           <span className="badge" data-tone="good">
                             <span className="badge-dot" aria-hidden="true" />
@@ -603,21 +605,21 @@ export function Devices({
                           </>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Detection">
                         <ContentCell
                           device={device}
                           distributing={content.data?.distributing.version ?? 0}
                         />
                       </td>
-                      <td>
+                      <td data-label="Delivery">
                         <DeliveryCell device={device} />
                       </td>
-                      <td className="num col-opt">
+                      <td data-label="Bundle" className="num col-opt">
                         {device.BundleVersion > 0
                           ? `v${device.BundleVersion}`
                           : "—"}
                       </td>
-                      <td>
+                      <td data-label="Rollout ring">
                         {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
                         {device.RingPinned ? (
                           <span className="muted"> · pinned</span>
@@ -627,12 +629,14 @@ export function Devices({
                         table, for an action taken a few times a year. */}
                       </td>
                       <td
+                        data-label="Last seen"
                         className="muted"
                         title={absoluteTime(device.LastSeenAt)}
                       >
                         {relativeTime(device.LastSeenAt)}
                       </td>
                       <td
+                        data-label="Enrolled"
                         className="muted col-aside"
                         title={absoluteTime(device.EnrolledAt)}
                       >
@@ -962,7 +966,7 @@ function RowMenu({
   };
 
   return (
-    <td className="row-actions" ref={cell}>
+    <td className="row-actions" data-wide ref={cell}>
       <button
         ref={trigger}
         type="button"

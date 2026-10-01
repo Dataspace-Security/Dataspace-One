@@ -16,6 +16,7 @@ import {
 } from "../lib/api";
 import { shortcutHint } from "../lib/palette";
 import { useAsync } from "../lib/useAsync";
+import { useLayout } from "../lib/useMediaQuery";
 import { workspaceSummary } from "../lib/workspace";
 import { filterByQuery, switcherMeta } from "../lib/workspaces";
 import { WorkspaceMark } from "../pages/Workspaces";
@@ -52,6 +53,10 @@ export function Topbar({
 }) {
   const [license, setLicense] = useState<LicenseState | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([]);
+  // On a phone the sign-out button moves into the More sheet (Sidebar.tsx):
+  // the chip, the theme toggle and a third control do not fit in 390px at a
+  // tappable size, and signing out is the rarest of the three.
+  const layout = useLayout();
 
   useEffect(() => {
     let cancelled = false;
@@ -127,9 +132,11 @@ export function Topbar({
         </kbd>
       </label>
       <ThemeToggle />
-      <button className="button button-small" onClick={onSignOut}>
-        Sign out
-      </button>
+      {layout !== "phone" ? (
+        <button className="button button-small" onClick={onSignOut}>
+          Sign out
+        </button>
+      ) : null}
     </div>
   );
 }

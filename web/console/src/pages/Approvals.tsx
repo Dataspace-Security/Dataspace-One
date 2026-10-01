@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { useLayout } from "../lib/useMediaQuery";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 
 /**
@@ -24,6 +25,10 @@ export function Approvals({
 }) {
   const [error, setError] = useState<string | undefined>();
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  // A phone card has room for the whole message; a table cell does not, and
+  // the leading ellipsis that keeps the destination readable in a cell hides
+  // what was asked for when the card is all there is.
+  const phone = useLayout() === "phone";
 
   // Ten seconds: this is a queue a person is expected to act on, not a
   // dashboard left open on a wall. A device waiting on a decision retries on
@@ -83,7 +88,7 @@ export function Approvals({
           {rows.length === 0 ? (
             <EmptyState>Nothing is waiting on a decision.</EmptyState>
           ) : (
-            <table>
+            <table className="table-cards">
               <thead>
                 <tr>
                   <th>Requested</th>
@@ -99,6 +104,7 @@ export function Approvals({
                     key={request.id}
                     request={request}
                     canDecide={canDecide}
+                    full={phone}
                     note={noteDrafts[request.id] ?? ""}
                     onNoteChange={(note) =>
                       setNoteDrafts((prev) => ({ ...prev, [request.id]: note }))
@@ -126,7 +132,7 @@ export function Approvals({
           <EmptyState>Nothing has been decided yet.</EmptyState>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="table-cards">
               <thead>
                 <tr>
                   <th>Decided</th>
@@ -142,6 +148,7 @@ export function Approvals({
                 {(decided.data ?? []).map((request) => (
                   <tr key={request.id}>
                     <td
+                      data-label="Decided"
                       className="muted"
                       title={
                         request.decided_at
@@ -153,18 +160,22 @@ export function Approvals({
                         ? relativeTime(request.decided_at)
                         : "—"}
                     </td>
-                    <td>{request.status}</td>
-                    <td className="muted">{request.channel}</td>
-                    <td>
+                    <td data-label="Outcome">{request.status}</td>
+                    <td data-label="Channel" className="muted">
+                      {request.channel}
+                    </td>
+                    <td data-label="User">
                       <span className="path">
                         {shortPath(request.actor_user ?? "—", 28)}
                       </span>
                     </td>
-                    <td title={request.message}>
-                      {shortPath(request.message, 60)}
+                    <td data-label="Message" data-wide title={request.message}>
+                      {phone ? request.message : shortPath(request.message, 60)}
                     </td>
-                    <td className="muted">{request.decided_by_email || "—"}</td>
-                    <td title={request.note}>
+                    <td data-label="By" className="muted">
+                      {request.decided_by_email || "—"}
+                    </td>
+                    <td data-label="Note" title={request.note}>
                       {request.note ? shortPath(request.note, 48) : "—"}
                     </td>
                   </tr>
@@ -181,45 +192,57 @@ export function Approvals({
 function ApprovalRow({
   request,
   canDecide,
+  full,
   note,
   onNoteChange,
   onDecide,
 }: {
   request: ApprovalRequest;
   canDecide: boolean;
+  /** Show the whole message rather than its tail (phone cards). */
+  full?: boolean;
   note: string;
   onNoteChange: (note: string) => void;
   onDecide: (id: string, approve: boolean) => void;
 }) {
   return (
     <tr>
-      <td className="muted" title={absoluteTime(request.requested_at)}>
+      <td
+        data-label="Requested"
+        className="muted"
+        title={absoluteTime(request.requested_at)}
+      >
         {relativeTime(request.requested_at)}
       </td>
-      <td className="muted">{request.channel}</td>
-      <td>
+      <td data-label="Channel" className="muted">
+        {request.channel}
+      </td>
+      <td data-label="User">
         <span className="path">{shortPath(request.actor_user ?? "—", 28)}</span>
       </td>
-      <td title={request.message}>{shortPath(request.message, 72)}</td>
+      <td data-label="Message" data-wide title={request.message}>
+        {full ? request.message : shortPath(request.message, 72)}
+      </td>
       {canDecide ? (
-        <td>
-          <div className="filters" style={{ flexWrap: "nowrap" }}>
+        <td data-wide>
+          <div className="approval-actions">
             <input
               className="input"
               type="text"
               placeholder="Note (optional)"
               value={note}
               onChange={(e) => onNoteChange(e.target.value)}
-              style={{ width: 180 }}
             />
             <button
               className="button button-small"
+              data-decision="approve"
               onClick={() => onDecide(request.id, true)}
             >
               Approve
             </button>
             <button
               className="button button-small"
+              data-decision="deny"
               onClick={() => onDecide(request.id, false)}
             >
               Deny
