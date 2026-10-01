@@ -29,6 +29,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/simulate"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 )
 
 // TokenVerifier turns a bearer credential into a principal.
@@ -106,6 +107,9 @@ type Server struct {
 	agentURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
+	// webhooks may be nil (no sealer to sign with); its methods are nil-safe
+	// and Emit is then a no-op, so emission points call it unconditionally.
+	webhooks *webhooks.Service
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -150,6 +154,8 @@ type Options struct {
 	AgentURL string
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
+	// Webhooks delivers outbound notices; nil disables them.
+	Webhooks *webhooks.Service
 	// Metrics may be nil. It wraps the mux directly rather than being applied by
 	// the caller, because requestID clones the request and http.ServeMux writes
 	// r.Pattern onto whatever it was handed -- so an outer wrapper reads a stale
@@ -178,6 +184,7 @@ func New(db *store.DB, opt Options) *Server {
 		siemHost:        cmp.Or(opt.SIEMHost, "dlp"),
 		agentURL:        opt.AgentURL,
 		devTokenEnabled: opt.DevTokenEnabled,
+		webhooks:        opt.Webhooks,
 		log:             log, mux: http.NewServeMux(),
 	}
 	s.routes()
@@ -394,6 +401,19 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+
+	// Outbound webhooks. Admin-only throughout, reads included: see
+	// webhooks.go. The deliveries routes sit under /webhooks/deliveries, which
+	// the mux keeps apart from /webhooks/{id} by the fixed segment.
+	s.mux.Handle("GET /api/v1/webhooks", s.authenticated(s.handleListWebhooks))
+	s.mux.Handle("POST /api/v1/webhooks", s.authenticated(s.handleCreateWebhook))
+	s.mux.Handle("GET /api/v1/webhooks/deliveries", s.authenticated(s.handleListWebhookDeliveries))
+	s.mux.Handle("POST /api/v1/webhooks/deliveries/{id}/retry", s.authenticated(s.handleRetryWebhookDelivery))
+	s.mux.Handle("DELETE /api/v1/webhooks/{id}", s.authenticated(s.handleDeleteWebhook))
+	s.mux.Handle("POST /api/v1/webhooks/{id}/test", s.authenticated(s.handleTestWebhook))
+	s.mux.Handle("POST /api/v1/webhooks/{id}/rotate", s.authenticated(s.handleRotateWebhookSecret))
+	s.mux.Handle("POST /api/v1/webhooks/{id}/pause", s.authenticated(s.handlePauseWebhook))
+	s.mux.Handle("POST /api/v1/webhooks/{id}/resume", s.authenticated(s.handleResumeWebhook))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

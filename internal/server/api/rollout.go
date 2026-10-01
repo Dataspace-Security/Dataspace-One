@@ -9,6 +9,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/rollout"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -231,6 +232,10 @@ func (s *Server) handleHaltRollout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.auditOn(r, p, "rollout.halt", "rollout", id.String(), map[string]any{"reason": reason})
+	s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventRolloutHalted, map[string]any{
+		"rollout_id": id.String(), "reason": reason, "halted_by": p.Email,
+		"link": s.webhooks.Link("/rollout"),
+	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": "halted", "reason": reason})
 }
 
@@ -293,6 +298,13 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 
 	s.log.Warn("enforcement switch changed",
 		"tenant", p.TenantID, "disabled", req.Disabled, "by", p.Email, "reason", req.Reason)
+	if req.Disabled {
+		// Turning it back on is not announced: the notice is for the state
+		// somebody outside the console needs to know about at once.
+		s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventEnforcementDisabled, map[string]any{
+			"reason": req.Reason, "disabled_by": p.Email, "link": s.webhooks.Link("/rollout"),
+		})
+	}
 
 	state, err := s.db.Enforcement(r.Context(), p.TenantID)
 	if err != nil {

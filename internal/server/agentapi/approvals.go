@@ -8,6 +8,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 
@@ -54,6 +55,19 @@ func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("create approval request", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
+	}
+
+	// Once per request, not once per retry of the prompt that filed it. The
+	// message is left out: it is written for the approver's screen and may
+	// name the file.
+	if !approval.Deduped {
+		s.webhooks.Emit(r.Context(), device.TenantID, webhooks.EventApprovalRequested, map[string]any{
+			"approval_id": approval.ID.String(),
+			"device_id":   device.DeviceID.String(),
+			"channel":     approval.Channel,
+			"actor_user":  approval.ActorUser,
+			"link":        s.webhooks.Link("/approvals"),
+		})
 	}
 
 	writeJSON(w, http.StatusOK, protocol.ApprovalStatusResponse{

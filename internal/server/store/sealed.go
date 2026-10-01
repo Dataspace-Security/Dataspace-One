@@ -111,6 +111,24 @@ var sealedColumns = []struct {
 			where client_secret is not null and ($1::uuid is null or tenant_id = $1)`,
 		reseal: `update tenant_oidc set client_secret = $2 where tenant_id = $1`,
 	},
+	{
+		kind: "webhook signing secret",
+		list: `
+			select tenant_id, url, secret_sealed, false, id from webhook_endpoints
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update webhook_endpoints set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "webhook previous signing secret",
+		// Retired once previous_valid_until passes: nothing signs with it
+		// after that, so one that no longer opens must not block a rekey.
+		list: `
+			select tenant_id, url, previous_secret_sealed,
+			       coalesce(previous_valid_until < now(), true), id
+			from webhook_endpoints
+			where previous_secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update webhook_endpoints set previous_secret_sealed = $2 where id = $1`,
+	},
 }
 
 func (db *DB) sealedValues(ctx context.Context, only uuid.UUID) ([]SealedValue, error) {

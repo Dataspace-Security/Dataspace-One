@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 
@@ -80,7 +81,15 @@ type Clock func() time.Time
 type Service struct {
 	db  *store.DB
 	now Clock
+
+	// webhooks announces a halt the health check decided on; nil means no
+	// subscribers. See SetWebhooks.
+	webhooks *webhooks.Service
 }
+
+// SetWebhooks wires outbound notices for halts the promoter decides on. Set
+// once at startup; nil-safe at every call site.
+func (s *Service) SetWebhooks(w *webhooks.Service) { s.webhooks = w }
 
 func New(db *store.DB, now Clock) *Service {
 	if now == nil {
@@ -195,6 +204,10 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 			if err := s.db.HaltRollout(ctx, r.TenantID, r.ID, a.Reason); err != nil {
 				return a, fmt.Errorf("rollout: halt: %w", err)
 			}
+			s.webhooks.Emit(ctx, r.TenantID, webhooks.EventRolloutHalted, map[string]any{
+				"rollout_id": r.ID.String(), "reason": a.Reason, "halted_by": "health check",
+				"link": s.webhooks.Link("/rollout"),
+			})
 		}
 		return a, nil
 	}

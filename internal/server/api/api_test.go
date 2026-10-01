@@ -21,9 +21,11 @@ import (
 	fingerprintsvc "github.com/dataspace-security/dlp/internal/server/fingerprint"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 )
 
 // stubVerifier stands in for the IdP. Tokens map to principals; anything else is
@@ -182,7 +184,12 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 		Mailer:          mail,
 		DevTokenEnabled: true,
 		AgentURL:        testAgentURL,
-		Log:             slog.New(slog.DiscardHandler),
+		// ReachPrivate so a webhook test can receive on a loopback httptest
+		// server; the public-reach refusals are covered in the webhooks
+		// package's own tests. Independent of SIEMReach, which stays public
+		// here for the reason siem_test.go gives.
+		Webhooks: webhooks.New(env.DB, sealer, siem.ReachPrivate, "https://console.example", nil),
+		Log:      slog.New(slog.DiscardHandler),
 	}
 	if customize != nil {
 		customize(&opts)

@@ -19,6 +19,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 
@@ -82,7 +83,15 @@ type Server struct {
 	// throttle when set; see SetEnrollRateLimit.
 	enrollRateLimitWindow time.Duration
 	enrollRateLimitMax    int
+
+	// webhooks announces approval requests the fleet files; nil means no
+	// subscribers. See SetWebhooks.
+	webhooks *webhooks.Service
 }
+
+// SetWebhooks wires outbound notices for requests this listener files. Set
+// once at startup, like SetPollTimeout; nil-safe at every call site.
+func (s *Server) SetWebhooks(w *webhooks.Service) { s.webhooks = w }
 
 func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Service,
 	cmds *commands.Service, db *store.DB, log *slog.Logger, reg *metrics.Registry) *Server {

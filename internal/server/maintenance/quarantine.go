@@ -8,6 +8,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/metrics"
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 )
 
 // StaleAfter is how long a device may go unseen before it is quarantined.
@@ -33,7 +34,10 @@ const QuarantineReason = "no contact for 60 days"
 // a rollout that broke the agent, a site that lost egress, machines
 // decommissioned without being retired -- otherwise shows up only as devices
 // gradually missing from reports nobody reads.
-func RunQuarantineSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
+//
+// hooks is nil-safe, like the escalation sweep's mailer: a deployment with
+// no webhook service still quarantines, it just tells nobody outside.
+func RunQuarantineSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, hooks *webhooks.Service) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -42,29 +46,42 @@ func RunQuarantineSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg
 
 	// Run once at startup rather than waiting out the first interval, so a
 	// restart does not delay the signal by an hour.
-	sweepOnce(ctx, db, log, reg)
+	sweepOnce(ctx, db, log, reg, hooks)
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			sweepOnce(ctx, db, log, reg)
+			sweepOnce(ctx, db, log, reg, hooks)
 		}
 	}
 }
 
-func sweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
+func sweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, hooks *webhooks.Service) {
 	cutoff := time.Now().Add(-StaleAfter)
 
-	n, err := db.QuarantineStaleDevices(ctx, cutoff, QuarantineReason)
+	quarantined, err := db.QuarantineStaleDevicesReturning(ctx, cutoff, QuarantineReason)
 	reg.WorkerPass("quarantine", err)
 	if err != nil {
 		log.Warn("quarantine sweep failed", "err", err)
 		return
 	}
-	if n > 0 {
+	if len(quarantined) > 0 {
 		// Worth a log line at info: a large number here is itself the incident.
-		log.Info("devices quarantined", "count", n, "unseen_since", cutoff)
+		log.Info("devices quarantined", "count", len(quarantined), "unseen_since", cutoff)
+	}
+
+	// One notice per device. The hostname is the one piece of a device an
+	// on-call person can act on; nothing about what it was doing is here.
+	for _, d := range quarantined {
+		notice := map[string]any{
+			"device_id": d.ID.String(), "hostname": d.Hostname,
+			"reason": QuarantineReason, "link": hooks.Link("/devices"),
+		}
+		if d.LastSeenAt != nil {
+			notice["last_seen_at"] = d.LastSeenAt.UTC().Format(time.RFC3339)
+		}
+		hooks.Emit(ctx, d.TenantID, webhooks.EventDeviceOffline, notice)
 	}
 }

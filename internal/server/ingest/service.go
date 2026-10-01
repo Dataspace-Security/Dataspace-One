@@ -22,6 +22,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/risk"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 
@@ -103,7 +104,15 @@ type Service struct {
 	// SetIngestRateLimit.
 	ingestRateLimitWindow    time.Duration
 	ingestRateLimitMaxEvents int
+
+	// webhooks announces incidents this path opens; nil (the default) means
+	// nobody has subscribed to anything. See SetWebhooks.
+	webhooks *webhooks.Service
 }
+
+// SetWebhooks wires outbound notices for incidents opened by ingest. Set
+// once at startup, like SetIngestRateLimit; nil-safe at every call site.
+func (s *Service) SetWebhooks(w *webhooks.Service) { s.webhooks = w }
 
 // New builds the ingest service.
 //
@@ -305,6 +314,28 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		default:
 			ack.Accepted = append(ack.Accepted, id)
 			s.countEvent("accepted")
+		}
+
+		// Once per incident, not once per event: a burst that adds its
+		// hundredth event to an open incident is not news to a chat room.
+		// The notice carries what the incident list shows about the row --
+		// never the path, the matches or the evidence.
+		if res.IncidentID != nil && (res.NewIncident || res.Reopened) {
+			severity := incoming.Severity
+			if severity == "" {
+				severity = "medium"
+			}
+			s.webhooks.Emit(ctx, device.TenantID, webhooks.EventIncidentCreated, map[string]any{
+				"incident_id": res.IncidentID.String(),
+				"device_id":   device.DeviceID.String(),
+				"channel":     incoming.Channel,
+				"severity":    severity,
+				"risk_score":  res.RiskScore,
+				"risk_band":   string(risk.BandOf(res.RiskScore)),
+				"actor_user":  incoming.ActorUser,
+				"reopened":    res.Reopened,
+				"link":        s.webhooks.Link("/incidents"),
+			})
 		}
 	}
 
