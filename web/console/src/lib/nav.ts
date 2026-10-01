@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bell,
   Boxes,
   ClipboardCheck,
   ClipboardList,
@@ -117,6 +118,7 @@ export const GROUPS: readonly NavGroup[] = [
       { to: "/developers", label: "Developers", icon: Code2 },
       { to: "/welcome", label: "Get started", icon: ListChecks },
       { to: "/usage", label: "Usage", icon: Gauge },
+      { to: "/notifications", label: "Notifications", icon: Bell },
     ],
   },
   {

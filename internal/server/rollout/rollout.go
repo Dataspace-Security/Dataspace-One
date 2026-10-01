@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/notify"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
@@ -79,8 +80,10 @@ const (
 type Clock func() time.Time
 
 type Service struct {
-	db  *store.DB
-	now Clock
+	// notifier announces an automatic halt; nil-safe, see WithNotifier.
+	notifier *notify.Service
+	db       *store.DB
+	now      Clock
 
 	// webhooks announces a halt the health check decided on; nil means no
 	// subscribers. See SetWebhooks.
@@ -256,6 +259,12 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 				log.Warn("rollout halted",
 					"tenant", r.TenantID, "bundle_version", r.BundleVersion,
 					"ring", r.Ring, "reason", assessment.Reason)
+				s.notifier.Emit(ctx, r.TenantID, notify.RolloutHalted, notify.Payload{
+					Title: "Rollout halted",
+					Body: fmt.Sprintf("Bundle v%d failed its gate at the %s ring: %s",
+						r.BundleVersion, RingName(r.Ring), assessment.Reason),
+					Link: "/rollout",
+				})
 			}
 		}
 	}
@@ -298,4 +307,12 @@ func (s *Service) AssignRings(ctx context.Context, tenantID uuid.UUID) (int, err
 		assigned++
 	}
 	return assigned, nil
+}
+
+// WithNotifier makes an automatic halt announce itself through the
+// notification fan-out, the same event the console's own halt button
+// emits. Returns the service for chaining at construction.
+func (s *Service) WithNotifier(n *notify.Service) *Service {
+	s.notifier = n
+	return s
 }

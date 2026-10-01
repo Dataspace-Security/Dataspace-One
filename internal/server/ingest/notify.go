@@ -1,0 +1,51 @@
+package ingest
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/dataspace-security/dlp/internal/server/notify"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+)
+
+// WithNotifier makes an incident that opens at high or critical risk
+// announce itself through the notification fan-out. Returns the service
+// for chaining at construction; nil leaves ingest silent, the same
+// "not configured" state every optional dependency here has.
+func (s *Service) WithNotifier(n *notify.Service) *Service {
+	s.notifier = n
+	return s
+}
+
+// announceIncident emits incident.critical (risk 80 or above) or
+// incident.high (60 to 79) for an incident this event opened or reopened.
+// Only on open: a further event on an already-open incident is the same
+// investigation and does not re-page anyone.
+//
+// What goes in the notice is the rule internal/server/notify states: who,
+// which device, which channel, the risk band. The event's object path,
+// matches and evidence are deliberately not read here.
+func (s *Service) announceIncident(ctx context.Context, tenantID uuid.UUID, ev store.IncomingEvent, res store.IngestResult) {
+	if s.notifier == nil {
+		return
+	}
+	kind, title := notify.IncidentHigh, "High incident opened"
+	if res.RiskScore >= 80 {
+		kind, title = notify.IncidentCritical, "Critical incident opened"
+	}
+	if res.Reopened {
+		title = title[:len(title)-len("opened")] + "reopened"
+	}
+	host := s.db.DeviceHostname(ctx, tenantID, ev.DeviceID)
+	severity := ev.Severity
+	if severity == "" {
+		severity = "medium"
+	}
+	s.notifier.Emit(ctx, tenantID, kind, notify.Payload{
+		Title: title,
+		Body: fmt.Sprintf("%s. Risk %s (%d), %s severity.",
+			notify.DescribeSubject(ev.ActorUser, ev.Channel, host), notify.RiskBand(res.RiskScore), res.RiskScore, severity),
+		Link: "/incidents",
+	})
+}

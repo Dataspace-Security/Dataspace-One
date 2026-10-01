@@ -45,6 +45,11 @@ type ApprovalRequest struct {
 	// been deleted.
 	DecidedByEmail string `json:"decided_by_email,omitempty"`
 	Note           string `json:"note,omitempty"`
+	// Created is true when CreateApprovalRequest filed a new row rather
+	// than returning the already-pending one -- what decides whether an
+	// approver is notified. Never serialised: it describes one call, not
+	// the request.
+	Created bool `json:"-"`
 
 	// Deduped is true when CreateApprovalRequest returned an already-pending
 	// request instead of filing a new one. Not part of the wire shape: it
@@ -74,9 +79,9 @@ func (db *DB) CreateApprovalRequest(ctx context.Context, tenantID, deviceID uuid
 			values ($1, $2, $3, $4, $5, $6, $7, $8)
 			on conflict (tenant_id, device_id, dedupe_key) where status = 'pending'
 			do update set requested_at = excluded.requested_at
-			returning id, requested_at`,
+			returning id, requested_at, (xmax = 0)`,
 			req.ID, tenantID, deviceID, dedupeKey, channel, nullable(actorUser), message, req.RequestedAt,
-		).Scan(&req.ID, &req.RequestedAt)
+		).Scan(&req.ID, &req.RequestedAt, &req.Created)
 	})
 	if err != nil {
 		return ApprovalRequest{}, fmt.Errorf("store: create approval request: %w", err)

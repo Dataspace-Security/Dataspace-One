@@ -1,0 +1,542 @@
+// Package notify is the one place an event becomes a notification: a row in
+// each recipient's feed (what the console's bell reads), an email on the
+// person's own schedule, and a delivery to every workspace route that
+// listens for the event kind.
+//
+// Callers -- the console API, ingest, the rollout promoter, the escalation
+// sweep -- call Emit with a kind and a short payload and nothing else. They
+// do not decide who hears about it or how; preferences, quiet hours and
+// routes decide that here, so the rule for what a notification may contain
+// is enforced in one file rather than at every call site.
+//
+// That rule: who, which device, which channel, the risk band and a link
+// into the console. Never a file name, a matched value or evidence. A
+// notification is read outside sign-in -- in a mail client, a Slack
+// channel, a pager -- and the audit log already records that this product
+// does not hand match evidence to anyone it has not authenticated.
+package notify
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/mailer"
+	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/siem"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+)
+
+// Kind names an event a person or a route can subscribe to. The string is
+// what notification_preferences.kind and notification_routes.events store,
+// so the check constraint in 0051_notifications.sql lists the same values.
+type Kind string
+
+const (
+	IncidentAssigned    Kind = "incident.assigned"
+	IncidentCritical    Kind = "incident.critical"
+	IncidentHigh        Kind = "incident.high"
+	ApprovalRequested   Kind = "approval.requested"
+	IncidentOverdue     Kind = "incident.overdue"
+	RolloutHalted       Kind = "rollout.halted"
+	EnforcementDisabled Kind = "enforcement.disabled"
+	WeeklySummary       Kind = "weekly.summary"
+)
+
+// Timing is how often a person wants email for a kind.
+const (
+	TimingInstant = "instant"
+	TimingHourly  = "hourly"
+	TimingDaily   = "daily"
+)
+
+// Definition is one row of the catalogue: the label and note the console
+// shows, and the defaults a person starts with.
+type Definition struct {
+	Kind  Kind
+	Label string
+	Note  string
+	// DefaultEmail and DefaultTiming are what a person who never saved a
+	// preference gets.
+	DefaultEmail  bool
+	DefaultTiming string
+	// Locked means the kind cannot be turned off, only routed: an incident
+	// assigned to you always reaches you somewhere.
+	Locked bool
+	// Critical kinds wake a person through quiet hours when they asked for
+	// that ("still wake me for critical incidents and enforcement changes").
+	Critical bool
+}
+
+// Catalog is every kind in the order the console lists them.
+var Catalog = []Definition{
+	{Kind: IncidentAssigned, Label: "Incident assigned to me", Note: "Always on. You can only change where.",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true},
+	{Kind: IncidentCritical, Label: "Critical incident opened", Note: "Risk 80 or above, any owner",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: IncidentHigh, Label: "High incident opened", Note: "Risk 60 to 79",
+		DefaultEmail: false, DefaultTiming: TimingHourly},
+	{Kind: ApprovalRequested, Label: "Approval requested", Note: "An employee asked to proceed",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: IncidentOverdue, Label: "Incident past SLA", Note: "Open longer than the policy allows",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: RolloutHalted, Label: "Rollout held or halted", Note: "A ring failed its gate",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: EnforcementDisabled, Label: "Enforcement turned off", Note: "The tenant-wide kill switch",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: WeeklySummary, Label: "Weekly summary", Note: "Monday 08:00, counts and trends",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
+}
+
+// Lookup finds a kind's definition.
+func Lookup(kind string) (Definition, bool) {
+	for _, d := range Catalog {
+		if string(d.Kind) == kind {
+			return d, true
+		}
+	}
+	return Definition{}, false
+}
+
+// ValidTiming reports whether a timing value is one the schema accepts.
+func ValidTiming(t string) bool {
+	return t == TimingInstant || t == TimingHourly || t == TimingDaily
+}
+
+// Payload is what a caller knows about the event. Title and Body are
+// already written for a reader; Link is a console path ("/incidents").
+type Payload struct {
+	Title string
+	Body  string
+	Link  string
+	// Recipient narrows the event to one person -- an incident assigned to
+	// them. Nil means everyone in the tenant whose preference is on.
+	Recipient *uuid.UUID
+}
+
+// Options configure a Service. Every field is optional; a nil Mailer means
+// feed rows are written and email is skipped, the same "not configured"
+// state api.Options.Mailer already has.
+type Options struct {
+	Mailer mailer.Sender
+	// Sealer opens a route's sealed secret or routing key. Nil fails those
+	// routes closed, the same as auto-filed tickets.
+	Sealer pki.Sealer
+	// Reach is the SSRF policy a route URL is dialled under.
+	Reach siem.Reach
+	// BaseURL makes links absolute in email and route deliveries. Empty
+	// leaves them as console paths.
+	BaseURL string
+	Log     *slog.Logger
+	Now     func() time.Time
+}
+
+// Service fans events out. A nil *Service is safe to call: every method
+// returns immediately, so a caller built without notifications wired up
+// needs no guard of its own.
+type Service struct {
+	db      *store.DB
+	mail    mailer.Sender
+	sealer  pki.Sealer
+	reach   siem.Reach
+	baseURL string
+	log     *slog.Logger
+	now     func() time.Time
+}
+
+// New builds a Service.
+func New(db *store.DB, opt Options) *Service {
+	s := &Service{
+		db: db, mail: opt.Mailer, sealer: opt.Sealer, reach: opt.Reach,
+		baseURL: strings.TrimRight(opt.BaseURL, "/"), log: opt.Log, now: opt.Now,
+	}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	return s
+}
+
+// Mailer reports whether email is configured at all, for a handler that
+// wants to say so before trying.
+func (s *Service) Mailer() mailer.Sender {
+	if s == nil {
+		return nil
+	}
+	return s.mail
+}
+
+// Emit records an event for everyone it concerns and delivers it.
+//
+// Synchronous and best-effort: the feed rows are written first and are the
+// one part that must land; email and route deliveries after that are each
+// logged on failure and never stop the next recipient. The whole call is
+// bounded by emitTimeout so a slow webhook cannot hold an ingest batch open.
+func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, kind Kind, p Payload) {
+	if s == nil || s.db == nil {
+		return
+	}
+	def, ok := Lookup(string(kind))
+	if !ok {
+		s.log.Warn("notify: unknown kind", "kind", kind)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), emitTimeout)
+	defer cancel()
+	now := s.now().UTC()
+
+	recipients, err := s.recipients(ctx, tenantID, def, p)
+	if err != nil {
+		s.log.Warn("notify: resolve recipients failed", "kind", kind, "err", err)
+		return
+	}
+
+	rows := make([]store.Notification, 0, len(recipients))
+	var instant []int // indexes into rows whose email goes right now
+	for _, r := range recipients {
+		n := store.Notification{
+			UserID: r.UserID, Kind: string(kind), Title: p.Title, Body: p.Body, Link: p.Link,
+			CreatedAt: now, EmailTiming: "none", EmailAfter: now,
+		}
+		pref := effectivePreference(def, r)
+		if pref.Email && s.mail != nil {
+			n.EmailTiming = pref.Timing
+			if r.HasQuietHours {
+				if inside, until := QuietWindow(r.QuietHours, now); inside && !(def.Critical && r.QuietHours.CriticalOverride) {
+					n.EmailAfter = until
+				}
+			}
+			if n.EmailTiming == TimingInstant && !n.EmailAfter.After(now) {
+				instant = append(instant, len(rows))
+			}
+		}
+		rows = append(rows, n)
+	}
+	if err := s.db.InsertNotifications(ctx, tenantID, rows); err != nil {
+		s.log.Warn("notify: write feed failed", "kind", kind, "err", err)
+		return
+	}
+
+	for _, i := range instant {
+		n := rows[i]
+		to := recipientEmail(recipients, n.UserID)
+		subject, body := s.singleEmail(n)
+		if err := s.mail.Send(ctx, to, subject, body); err != nil {
+			// Left unmarked: the digest tick retries it as a pending instant
+			// row, so a relay blip delays the notice rather than losing it.
+			s.log.Warn("notify: email failed", "kind", kind, "to", to, "err", err)
+			continue
+		}
+		if err := s.db.MarkNotificationsEmailed(ctx, tenantID, []uuid.UUID{n.ID}, s.now().UTC()); err != nil {
+			s.log.Warn("notify: mark emailed failed", "err", err)
+		}
+	}
+
+	s.deliverToRoutes(ctx, tenantID, kind, p)
+}
+
+// emitTimeout bounds one Emit end to end. Generous enough for a relay and a
+// couple of webhooks, short enough that an agent's batch is not held for
+// minutes behind a dead Slack endpoint.
+const emitTimeout = 20 * time.Second
+
+func recipientEmail(rs []store.NotificationRecipient, id uuid.UUID) string {
+	for _, r := range rs {
+		if r.UserID == id {
+			return r.Email
+		}
+	}
+	return ""
+}
+
+// recipients resolves who hears about an event: the named person for an
+// assignment, otherwise everyone in the tenant. Preference filtering is
+// applied by the caller per row, since a person with email off still gets
+// the feed row -- "off" means "do not email me", not "hide it".
+//
+// That is also why a locked kind ignores the saved preference: the row
+// cannot be turned off, so it is not consulted.
+func (s *Service) recipients(ctx context.Context, tenantID uuid.UUID, def Definition, p Payload) ([]store.NotificationRecipient, error) {
+	all, err := s.db.NotificationRecipients(ctx, tenantID, string(def.Kind))
+	if err != nil {
+		return nil, err
+	}
+	if p.Recipient == nil {
+		var out []store.NotificationRecipient
+		for _, r := range all {
+			if effectivePreference(def, r).Email || !r.HasPreference {
+				out = append(out, r)
+				continue
+			}
+			// Saved and switched off: no feed row either. A person who said
+			// "not high incidents" should not find eighty of them in the
+			// bell on Monday.
+		}
+		return out, nil
+	}
+	for _, r := range all {
+		if r.UserID == *p.Recipient {
+			return []store.NotificationRecipient{r}, nil
+		}
+	}
+	return nil, nil
+}
+
+// effectivePreference is the saved preference or the catalogue default,
+// with the locked rule applied: a locked kind is always on.
+func effectivePreference(def Definition, r store.NotificationRecipient) store.NotificationPreference {
+	pref := store.NotificationPreference{
+		UserID: r.UserID, Kind: string(def.Kind), Email: def.DefaultEmail, Timing: def.DefaultTiming,
+	}
+	if r.HasPreference {
+		pref = r.Preference
+	}
+	if def.Locked {
+		pref.Email = true
+		pref.Timing = TimingInstant
+	}
+	if !ValidTiming(pref.Timing) {
+		pref.Timing = TimingInstant
+	}
+	return pref
+}
+
+// QuietWindow reports whether now falls inside a person's quiet hours and,
+// if so, when the window ends -- the earliest a delayed email may go.
+//
+// Overnight windows (from 22:00 until 07:30) are the common case and the
+// one worth getting right: inside means "after from today" or "before to
+// today", and the end is tomorrow's to when we are past from, today's
+// when we are before to. A window with from == to is empty, never inside.
+// An unknown timezone is read as UTC rather than failing: a bad timezone
+// should delay nothing, not everything.
+func QuietWindow(q store.QuietHours, now time.Time) (inside bool, until time.Time) {
+	if !q.Enabled || q.FromMinute == q.ToMinute {
+		return false, time.Time{}
+	}
+	loc, err := time.LoadLocation(q.Timezone)
+	if err != nil || loc == nil {
+		loc = time.UTC
+	}
+	local := now.In(loc)
+	minute := local.Hour()*60 + local.Minute()
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	endToday := midnight.Add(time.Duration(q.ToMinute) * time.Minute)
+
+	if q.FromMinute < q.ToMinute {
+		if minute >= q.FromMinute && minute < q.ToMinute {
+			return true, endToday.UTC()
+		}
+		return false, time.Time{}
+	}
+	// Overnight.
+	switch {
+	case minute >= q.FromMinute:
+		return true, endToday.AddDate(0, 0, 1).UTC()
+	case minute < q.ToMinute:
+		return true, endToday.UTC()
+	}
+	return false, time.Time{}
+}
+
+// --- Email ------------------------------------------------------------------
+
+func (s *Service) absolute(link string) string {
+	if link == "" {
+		return ""
+	}
+	if s.baseURL == "" || strings.HasPrefix(link, "http") {
+		return link
+	}
+	return s.baseURL + link
+}
+
+// singleEmail is one notification as an email: the title is the subject,
+// the body is the body, and the link comes last.
+func (s *Service) singleEmail(n store.Notification) (subject, body string) {
+	subject = "[Dataspace DLP] " + n.Title
+	body = n.Body
+	if link := s.absolute(n.Link); link != "" {
+		body += "\n\nOpen it: " + link
+	}
+	body += "\n\n" + emailFooter
+	return subject, body
+}
+
+// digestEmail is several notifications as one email: a line each, counts
+// and titles only, which is all a feed row holds anyway.
+func (s *Service) digestEmail(rows []store.PendingNotificationEmail, timing string) (subject, body string) {
+	what := "Hourly digest"
+	switch timing {
+	case TimingDaily:
+		what = "Daily digest"
+	case TimingInstant:
+		what = "While you were away"
+	}
+	subject = fmt.Sprintf("[Dataspace DLP] %s: %d notifications", what, len(rows))
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d notifications since your last digest.\n\n", len(rows))
+	for _, r := range rows {
+		fmt.Fprintf(&b, "- %s  (%s)\n", r.Title, r.CreatedAt.UTC().Format("Mon 02 Jan 15:04 UTC"))
+		if r.Body != "" {
+			fmt.Fprintf(&b, "  %s\n", r.Body)
+		}
+	}
+	if s.baseURL != "" {
+		fmt.Fprintf(&b, "\nOpen the console: %s/notifications\n", s.baseURL)
+	}
+	b.WriteString("\n" + emailFooter)
+	return subject, b.String()
+}
+
+const emailFooter = "This is an automated notice from Dataspace DLP. " +
+	"It names who, which device and which channel, and never a file name, " +
+	"a matched value or evidence -- those stay behind sign-in. " +
+	"Change what reaches you under Notifications in the console."
+
+// DeliverPending sends every email that is now due: instant rows a quiet
+// window or a relay failure held back, and hourly or daily digests whose
+// oldest row has waited its interval. Called by the maintenance tick.
+//
+// A digest goes when its oldest row is old enough, not on the hour: a
+// person gets at most one hourly email per hour and never waits more than
+// an hour for the first notice in it, without this tick needing a schedule
+// of its own that two replicas would have to agree on.
+func (s *Service) DeliverPending(ctx context.Context) error {
+	if s == nil || s.db == nil || s.mail == nil {
+		return nil
+	}
+	now := s.now().UTC()
+	pending, err := s.db.PendingNotificationEmails(ctx, now)
+	if err != nil {
+		return err
+	}
+
+	type key struct {
+		tenant, user uuid.UUID
+		timing       string
+	}
+	groups := map[key][]store.PendingNotificationEmail{}
+	var order []key
+	for _, p := range pending {
+		k := key{p.TenantID, p.UserID, p.EmailTiming}
+		if _, seen := groups[k]; !seen {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], p)
+	}
+
+	var firstErr error
+	for _, k := range order {
+		rows := groups[k]
+		oldest := rows[0].CreatedAt
+		switch k.timing {
+		case TimingHourly:
+			if now.Sub(oldest) < time.Hour {
+				continue
+			}
+		case TimingDaily:
+			if now.Sub(oldest) < 24*time.Hour {
+				continue
+			}
+		}
+
+		var subject, body string
+		if len(rows) == 1 {
+			subject, body = s.singleEmail(rows[0].Notification)
+		} else {
+			subject, body = s.digestEmail(rows, k.timing)
+		}
+		if err := s.mail.Send(ctx, rows[0].UserEmail, subject, body); err != nil {
+			s.log.Warn("notify: digest email failed", "to", rows[0].UserEmail, "err", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		ids := make([]uuid.UUID, 0, len(rows))
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		if err := s.db.MarkNotificationsEmailed(ctx, k.tenant, ids, s.now().UTC()); err != nil {
+			s.log.Warn("notify: mark emailed failed", "err", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+// WeeklySummaries emits weekly.summary for every tenant whose local time
+// has passed Monday 08:00 this week and which has not had one since. The
+// tick that calls this runs every few minutes, so "08:00" lands within one
+// interval; the existence check keeps it to once a week per tenant across
+// every replica.
+func (s *Service) WeeklySummaries(ctx context.Context) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	tenants, err := s.db.TenantsForWeeklySummary(ctx)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	var firstErr error
+	for _, t := range tenants {
+		due, ok := WeeklyDue(t.Timezone, now)
+		if !ok {
+			continue
+		}
+		sent, err := s.db.NotificationKindSentSince(ctx, t.ID, string(WeeklySummary), due)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if sent {
+			continue
+		}
+		counts, err := s.db.IncidentWeekCountsSince(ctx, t.ID, due.AddDate(0, 0, -7))
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		s.Emit(ctx, t.ID, WeeklySummary, Payload{
+			Title: "Weekly summary",
+			Body: fmt.Sprintf("Last week: %d incidents opened, %d of them critical, %d resolved. %d still open.",
+				counts.Opened, counts.Critical, counts.Resolved, counts.OpenNow),
+			Link: "/incidents",
+		})
+	}
+	return firstErr
+}
+
+// WeeklyDue is the most recent Monday 08:00 in tz at or before now, and
+// whether now has reached it this week -- true from Monday 08:00 local
+// through to the following Monday 07:59. Pure, so the schedule is testable
+// without a clock.
+func WeeklyDue(tz string, now time.Time) (time.Time, bool) {
+	loc, err := time.LoadLocation(tz)
+	if err != nil || loc == nil {
+		loc = time.UTC
+	}
+	local := now.In(loc)
+	// Days back to this week's Monday.
+	back := (int(local.Weekday()) + 6) % 7
+	monday := time.Date(local.Year(), local.Month(), local.Day()-back, 8, 0, 0, 0, loc)
+	if local.Before(monday) {
+		// Monday before 08:00: the due moment is last week's, already
+		// handled; nothing is due until later today.
+		return monday.AddDate(0, 0, -7).UTC(), false
+	}
+	return monday.UTC(), true
+}

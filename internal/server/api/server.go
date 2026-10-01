@@ -22,6 +22,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/licensing"
 	"github.com/dataspace-security/dlp/internal/server/mailer"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dlp/internal/server/notify"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/rollout"
@@ -81,6 +82,10 @@ type Server struct {
 	// follows.
 	mailer   mailer.Sender
 	simulate *simulate.Service
+	// notify fans events out to each person's feed, their email and the
+	// workspace routes. Never nil: New builds one from the store and the
+	// mailer when none is given, so handlers call it unguarded.
+	notify *notify.Service
 	// rollouts is nil when staged rollout is not configured; the status endpoint
 	// then reports rings and history without a promotion assessment.
 	rollouts *rollout.Service
@@ -137,8 +142,12 @@ type Options struct {
 	OIDC       *oidc.Service
 	// Mailer is nil when no SMTP relay is configured, disabling the email-code
 	// sign-in endpoints.
-	Mailer       mailer.Sender
-	Simulate     *simulate.Service
+	Mailer   mailer.Sender
+	Simulate *simulate.Service
+	// Notify is the shared notification fan-out. Nil builds a private one
+	// over the same store and mailer -- right for tests, while main.go
+	// passes the one the sweeps and ingest also use.
+	Notify       *notify.Service
 	Rollouts     *rollout.Service
 	Datasets     *dataset.Service
 	Fingerprints *fingerprintsvc.Service
@@ -219,6 +228,12 @@ func New(db *store.DB, opt Options) *Server {
 			statusOpt.Discover = opt.OIDC.CheckIssuer
 		}
 		s.status = status.New(db, statusOpt)
+	}
+	s.notify = opt.Notify
+	if s.notify == nil {
+		s.notify = notify.New(db, notify.Options{
+			Mailer: opt.Mailer, Sealer: opt.Sealer, Reach: opt.SIEMReach, Log: log,
+		})
 	}
 	s.routes()
 
@@ -434,6 +449,23 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/compliance/snapshots/{date}", s.authenticated(s.handleComplianceSnapshot))
 	s.mux.Handle("POST /api/v1/compliance/snapshots", s.authenticated(s.handleTakeComplianceSnapshot))
 	// A data-subject access request: everything the tenant's database holds
+
+	// Notifications. The /me/ routes are every role's own settings and
+	// feed; workspace routing reaches channels other people read, so it is
+	// admin-only inside the handlers.
+	s.mux.Handle("GET /api/v1/me/notification-preferences", s.authenticated(s.handleGetNotificationPreferences))
+	s.mux.Handle("PUT /api/v1/me/notification-preferences", s.authenticated(s.handleSetNotificationPreferences))
+	s.mux.Handle("GET /api/v1/me/quiet-hours", s.authenticated(s.handleGetQuietHours))
+	s.mux.Handle("PUT /api/v1/me/quiet-hours", s.authenticated(s.handleSetQuietHours))
+	s.mux.Handle("POST /api/v1/me/notifications/test", s.authenticated(s.handleTestNotificationEmail))
+	s.mux.Handle("GET /api/v1/me/notifications", s.authenticated(s.handleListNotifications))
+	s.mux.Handle("POST /api/v1/me/notifications/read", s.authenticated(s.handleMarkNotificationsRead))
+	s.mux.Handle("GET /api/v1/notification-routes", s.authenticated(s.handleListNotificationRoutes))
+	s.mux.Handle("POST /api/v1/notification-routes", s.authenticated(s.handleCreateNotificationRoute))
+	s.mux.Handle("DELETE /api/v1/notification-routes/{id}", s.authenticated(s.handleDeleteNotificationRoute))
+	s.mux.Handle("POST /api/v1/notification-routes/{id}/test", s.authenticated(s.handleTestNotificationRoute))
+	s.mux.Handle("POST /api/v1/notification-routes/{id}/pause", s.authenticated(s.handlePauseNotificationRoute))
+	s.mux.Handle("POST /api/v1/notification-routes/{id}/resume", s.authenticated(s.handleResumeNotificationRoute))
 	// about one person. POST because the identifier is PII that does not
 	// belong in a URL -- see the handler.
 	s.mux.Handle("POST /api/v1/dsar/export", s.authenticated(s.handleDSARExport))

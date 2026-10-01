@@ -70,6 +70,10 @@ func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	if approval.Created {
+		s.announceApproval(r.Context(), device, approval)
+	}
+
 	writeJSON(w, http.StatusOK, protocol.ApprovalStatusResponse{
 		ID: approval.ID.String(), Status: approval.Status, Note: approval.Note,
 	})

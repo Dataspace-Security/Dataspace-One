@@ -52,6 +52,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/mailer"
 	"github.com/dataspace-security/dlp/internal/server/maintenance"
 	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dlp/internal/server/notify"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/pki"
 	"github.com/dataspace-security/dlp/internal/server/preflight"
@@ -334,8 +335,19 @@ func run(cfg config, log *slog.Logger) error {
 	webhooksSvc := webhooks.New(db, sealer, siem.ReachFor(cfg.tenancy), cfg.baseURL, time.Now)
 	go webhooksSvc.Run(ctx, log)
 
+	// Notifications: each person's feed, their email on their own schedule,
+	// and the workspace routes. One service, shared by the console API,
+	// ingest, the rollout promoter and the escalation sweep, so every event
+	// goes through the same preferences and the same content rule. The
+	// tick below drains queued digests and emits the weekly summary; safe
+	// on every replica for the reasons its own comment gives.
+	notifySvc := notify.New(db, notify.Options{
+		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: cfg.baseURL, Log: log,
+	})
+	go maintenance.RunNotificationTicks(ctx, notifySvc, log, reg)
+
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
-	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy))
+	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
 	// Period ends: pending downgrades take effect, cancellations complete,
 	// renewals are invoiced -- through the manual provider, which records
@@ -346,7 +358,7 @@ func run(cfg config, log *slog.Logger) error {
 	// The promoter walks rollouts through the rings. Also safe on every
 	// replica: AdvanceRollout takes a row lock, so two promoters cannot skip a
 	// ring between them.
-	rolloutSvc := rollout.New(db, time.Now)
+	rolloutSvc := rollout.New(db, time.Now).WithNotifier(notifySvc)
 	rolloutSvc.SetWebhooks(webhooksSvc)
 	go rolloutSvc.Run(ctx, log)
 
@@ -446,6 +458,7 @@ func run(cfg config, log *slog.Logger) error {
 		Commands:        commandsSvc,
 		OIDC:            oidcSvc,
 		Mailer:          mailSvc,
+		Notify:          notifySvc,
 		Simulate:        simulateSvc,
 		Rollouts:        rolloutSvc,
 		Datasets:        datasetSvc,
@@ -494,10 +507,10 @@ func run(cfg config, log *slog.Logger) error {
 		IdleTimeout:       2 * time.Minute,
 	}}
 
-	ingestSvc := ingest.New(db, time.Now, reg)
+	ingestSvc := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
 	ingestSvc.SetWebhooks(webhooksSvc)
 
-	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, log, reg)
+	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, log, reg, notifySvc)
 	if err != nil {
 		return err
 	}
@@ -901,7 +914,7 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
-	hooks *webhooks.Service, log *slog.Logger, reg *metrics.Registry) (*http.Server, error) {
+	hooks *webhooks.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -919,6 +932,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 
 	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
 	handler.SetWebhooks(hooks)
+	handler.SetNotifier(notifier)
 	return &http.Server{
 		Addr:              cfg.agentAddr,
 		Handler:           handler,

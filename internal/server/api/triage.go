@@ -73,6 +73,11 @@ func (s *Server) handleAssignIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Tell the new owner, unless they assigned it to themselves.
+	if req.AssignedTo != nil && *req.AssignedTo != p.UserID {
+		s.notifyAssigned(r, p, incidentID, *req.AssignedTo)
+	}
+
 	s.auditOn(r, p, "incident.assign", "incident", incidentID.String(),
 		map[string]any{"assigned_to": req.AssignedTo})
 	writeJSON(w, r, http.StatusOK, map[string]any{"assigned_to": req.AssignedTo})

@@ -23,6 +23,7 @@ import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
 import { Inventory } from "./pages/Inventory";
+import { Notifications } from "./pages/Notifications";
 import { WebhooksPage } from "./pages/WebhooksPage";
 import { Status } from "./pages/Status";
 import { Billing } from "./pages/Billing";
@@ -409,6 +410,18 @@ function Shell({
                 }
               />
               <Route path="*" element={<Navigate to="/" replace />} />
+              {/* Every role: the bell in the Topbar lands here, and personal
+                preferences are each person's own. Only the sidebar entry is
+                admin-gated, through the Organization group. */}
+              <Route
+                path="/notifications"
+                element={
+                  <Notifications
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
             </Routes>
           </div>
         </main>

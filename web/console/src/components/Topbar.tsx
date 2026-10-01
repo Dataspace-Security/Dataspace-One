@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Building2, Check, ChevronDown, Plus, Search } from "lucide-react";
+import {
+  Bell,
+  Building2,
+  Check,
+  ChevronDown,
+  Plus,
+  Search,
+} from "lucide-react";
 import {
   api,
   type LicenseState,
@@ -8,6 +15,7 @@ import {
   type WorkspaceRow,
 } from "../lib/api";
 import { shortcutHint } from "../lib/palette";
+import { useAsync } from "../lib/useAsync";
 import { workspaceSummary } from "../lib/workspace";
 import { filterByQuery, switcherMeta } from "../lib/workspaces";
 import { WorkspaceMark } from "../pages/Workspaces";
@@ -57,6 +65,7 @@ export function Topbar({
     api
       .workspaces()
       .then((w) => {
+        <NotificationBell />;
         if (!cancelled) setWorkspaces(w.workspaces);
       })
       // Likewise: with no list the chip is a link, which is the right
@@ -272,5 +281,37 @@ function WorkspaceSwitcher({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The bell: how many notices are waiting, on every page, refreshed each
+ * minute while the tab is visible. The count comes from the same endpoint
+ * the Notifications page reads, so the two never disagree. Click lands on
+ * the page rather than opening a dropdown: the page already lists the feed
+ * and the controls that decide what reaches it.
+ */
+function NotificationBell() {
+  const feed = useAsync(
+    () => api.notifications({ unread: true, limit: 1 }),
+    [],
+    { refreshMs: 60_000 },
+  );
+  const unread = feed.data?.unread ?? 0;
+  const label = `Notifications, ${unread} unread`;
+  return (
+    <Link
+      to="/notifications"
+      className="button button-small topbar-bell"
+      aria-label={label}
+      title={label}
+    >
+      <Bell size={14} strokeWidth={2.25} aria-hidden="true" />
+      {unread > 0 ? (
+        <span className="topbar-bell-badge" aria-hidden="true">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      ) : null}
+    </Link>
   );
 }

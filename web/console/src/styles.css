@@ -5145,3 +5145,221 @@ table[data-compact="true"] .col-opt {
 .hooks .empty {
   padding: 24px 16px;
 }
+
+/* --- Notifications ------ */
+
+/* The bell sits left of the theme toggle. The badge is a count, not a dot,
+   because "2" and "40" ask for different mornings. */
+.topbar-bell {
+  position: relative;
+  width: 34px;
+  padding: 0;
+}
+.topbar-bell-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--critical);
+  color: #ffffff;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  border: 2px solid var(--page);
+}
+
+.notif-layout {
+  align-items: start;
+}
+.notif-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.notif-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.notif-card-head .card-title {
+  margin: 0;
+}
+.notif-card-head-plain {
+  padding: 0;
+  border-bottom: 0;
+  margin-bottom: 12px;
+}
+.notif-small {
+  font-size: 12px;
+}
+.notif-center {
+  text-align: center;
+}
+.notif-event {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  gap: 2px;
+}
+.notif-event .muted {
+  white-space: normal;
+}
+.notif-table-wrap {
+  border: 0;
+  border-radius: 0;
+}
+.notif-prefs table th:first-child,
+.notif-prefs table td:first-child {
+  padding-left: 16px;
+}
+.notif-prefs table th:last-child,
+.notif-prefs table td:last-child {
+  padding-right: 16px;
+}
+.notif-switch {
+  display: inline-flex;
+}
+.notif-switch .switch {
+  gap: 0;
+}
+/* A label the switch keeps for assistive technology and nobody else: the
+   column header already says which channel this is. */
+.notif-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.notif-timing {
+  height: 32px;
+  width: 140px;
+  font-size: 12.5px;
+}
+.notif-quiet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.notif-quiet-grid .field {
+  margin: 0;
+}
+.notif-quiet .switch {
+  margin: 12px 0;
+}
+.notif-body-text {
+  color: var(--text-primary);
+}
+.notif-kv {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+.notif-kv dt {
+  color: var(--text-muted);
+}
+.notif-kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.notif-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.notif-pad {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notif-route {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  align-items: center;
+}
+.notif-route-dest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notif-route-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.notif-route-events,
+.notif-route .notif-actions,
+.notif-route-confirm {
+  grid-column: 1 / -1;
+}
+.notif-route-events {
+  white-space: normal;
+}
+.notif-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notif-add-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 8px;
+}
+.notif-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.notif-contains {
+  gap: 8px;
+}
+.notif-eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.notif-contains ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+@media (max-width: 1100px) {
+  .notif-quiet-grid,
+  .notif-add-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
