@@ -1,0 +1,11 @@
+-- A fingerprint match raises a finding's label the same unconditional way an
+-- exact-data-match does (see internal/agent/discovery/scanner.go's
+-- matchFingerprints), so discovery_findings needs the same shape of
+-- evidence column 0042_fingerprints.sql gave `events`: counts and a
+-- similarity fraction an analyst can read, never the document.
+--
+-- This closes the gap docs/features/01-detection-classification.md's
+-- fingerprinting entry named explicitly: v1 wired document fingerprinting
+-- into the real-time decision loop only, not into the discovery scanner
+-- that inventories files already at rest.
+alter table discovery_findings add column fingerprints jsonb not null default '[]'::jsonb;

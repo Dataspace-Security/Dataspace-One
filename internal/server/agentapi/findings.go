@@ -46,15 +46,16 @@ func (s *Server) handleFindings(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		incoming = append(incoming, store.IncomingFinding{
-			DeviceID:    device.DeviceID,
-			Path:        f.Path,
-			SizeBytes:   f.Size,
-			ModifiedAt:  nullableTime(f.ModifiedAt),
-			Label:       f.Label,
-			Matches:     countsOf(f.Matches),
-			Datasets:    jsonOf(f.Datasets),
-			Truncated:   f.Truncated,
-			UserApplied: f.UserApplied,
+			DeviceID:     device.DeviceID,
+			Path:         f.Path,
+			SizeBytes:    f.Size,
+			ModifiedAt:   nullableTime(f.ModifiedAt),
+			Label:        f.Label,
+			Matches:      countsOf(f.Matches),
+			Datasets:     jsonOf(f.Datasets),
+			Fingerprints: fingerprintsOf(f.Fingerprints),
+			Truncated:    f.Truncated,
+			UserApplied:  f.UserApplied,
 		})
 	}
 
@@ -109,6 +110,17 @@ func countsOf(matches []protocol.MatchSummary) json.RawMessage {
 }
 
 func jsonOf(hits []protocol.DatasetHit) json.RawMessage {
+	if len(hits) == 0 {
+		return json.RawMessage(`[]`)
+	}
+	body, err := json.Marshal(hits)
+	if err != nil {
+		return json.RawMessage(`[]`)
+	}
+	return body
+}
+
+func fingerprintsOf(hits []protocol.FingerprintHit) json.RawMessage {
 	if len(hits) == 0 {
 		return json.RawMessage(`[]`)
 	}

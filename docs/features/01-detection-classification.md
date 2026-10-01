@@ -105,13 +105,18 @@ a Bloom filter and a shingle count, nothing that can be read back into words
 (`internal/server/fingerprint`, `internal/server/api/fingerprints.go`, the console's
 Fingerprints page).
 
-Wired into the real-time decision loop only (`internal/agent/decision/fingerprints.go`): a
-bundle carries every fingerprint the tenant has configured, and any match raises the file's
-label to Restricted unconditionally, the same "restricted by definition" reasoning EDM's own
-dataset match already applies — matching a known-sensitive document is itself the whole
-signal. Match evidence (which document, how many shingles, the similarity fraction) reaches
-the console the same way a dataset hit does, on the event (`protocol.FingerprintHit`,
-`events.fingerprints`), counts only.
+Wired into both paths that produce a finding: the real-time decision loop
+(`internal/agent/decision/fingerprints.go`) and the at-rest discovery scanner
+(`internal/agent/discovery/scanner.go`'s own `matchFingerprints`). A bundle carries every
+fingerprint the tenant has configured, and any match raises the file's label to Restricted
+unconditionally, the same "restricted by definition" reasoning EDM's own dataset match
+already applies — matching a known-sensitive document is itself the whole signal, in motion
+or already sitting on disk. Match evidence (which document, how many shingles, the
+similarity fraction) reaches the console the same way a dataset hit does: on the event
+(`protocol.FingerprintHit`, `events.fingerprints`) and, since
+`0045_finding_fingerprints.sql`, on the finding too (`discovery_findings.fingerprints`,
+the Inventory page's own fingerprint-hit line) — counts only in both places, never the
+document itself.
 
 Still `[~]`, not `[x]`:
 - **No policy condition selects a fingerprint by name.** EDM's own `Condition.Data` lets a
@@ -119,16 +124,13 @@ Still `[~]`, not `[x]`:
   always raises the label and nothing finer — a tenant cannot yet write "block only if this
   specific memo leaves via ai_prompt". The unconditional raise is real and enforced; the
   composability is not built.
-- **Not wired into the at-rest discovery scanner**
-  (`internal/agent/discovery/scanner.go`), only the real-time path. A file already sitting on
-  a device when a fingerprint is uploaded is not retroactively found; only a future write,
-  copy, or upload of it is.
 - Mutation-tested at the algorithm level (exact match, reformatting, an excerpt buried in
-  unrelated text, a false-positive floor against unrelated content) and at the decision-loop,
-  ingest, and API layers, but not yet live-verified against a real agent over mTLS — the
-  upload → bundle-compile → label-raise path was verified end to end against a real server
-  and a real Postgres instance instead, including reading the compiled bundle's own signed
-  payload back to confirm the filter is actually embedded in it.
+  unrelated text, a false-positive floor against unrelated content), at the decision-loop,
+  ingest, and API layers for the real-time path, and at the scanner, store, and agentapi
+  ingest layers for the at-rest path, but not yet live-verified against a real agent over
+  mTLS — both upload → bundle-compile → label-raise paths were verified end to end against a
+  real server and a real Postgres instance instead, including reading the compiled bundle's
+  own signed payload back to confirm the filter is actually embedded in it.
 
 ### OCR / ML classification
 Named as v3+. No code. Needed for scanned documents, photos of screens, and unstructured

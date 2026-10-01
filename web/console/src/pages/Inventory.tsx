@@ -30,6 +30,26 @@ function describe(matches: Record<string, number>): string {
 }
 
 /**
+ * Document-fingerprint hits on a file at rest -- Events.tsx's own
+ * fingerprintSummary, same phrasing: not "this looks like" one of our
+ * documents, this is one, or a verbatim excerpt of one.
+ */
+function fingerprintSummary(
+  fingerprints: {
+    name: string;
+    matched: number;
+    total: number;
+    similarity: number;
+  }[],
+): string {
+  const best = fingerprints.reduce((a, b) =>
+    b.similarity > a.similarity ? b : a,
+  );
+  const names = fingerprints.map((f) => f.name).join(", ");
+  return `${Math.round(best.similarity * 100)}% match to a known document (${names})`;
+}
+
+/**
  * The data map: sensitive data at rest.
  *
  * The events page answers "where is it going". This answers "where is it",
@@ -332,6 +352,11 @@ export function Inventory({
                                 `${d.records} record${d.records === 1 ? "" : "s"} from ${d.dataset}`,
                             )
                             .join(", ")}
+                        </div>
+                      ) : null}
+                      {f.fingerprints && f.fingerprints.length > 0 ? (
+                        <div className="tile-note attention">
+                          {fingerprintSummary(f.fingerprints)}
                         </div>
                       ) : null}
                     </td>

@@ -515,6 +515,15 @@ export interface FindingRow {
   label: string;
   matches: Record<string, number>;
   datasets: { dataset: string; records: number; fields: number }[];
+  /** Document-fingerprint hits: the at-rest counterpart of Event.fingerprints
+   *  -- "this is one of our own known-sensitive documents", not "this looks
+   *  like one". Counts and a similarity fraction only. */
+  fingerprints?: {
+    name: string;
+    matched: number;
+    total: number;
+    similarity: number;
+  }[];
   truncated: boolean;
   first_seen: string;
   last_seen: string;

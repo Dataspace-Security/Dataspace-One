@@ -45,6 +45,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/edm"
+	"github.com/dataspace-security/dlp/internal/fingerprint"
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/protocol"
 )
@@ -432,6 +433,11 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 		found.Label = detection.Restricted
 	}
 
+	fingerprints := s.matchFingerprints(content)
+	if len(fingerprints) > 0 && found.Label.Rank < detection.Restricted.Rank {
+		found.Label = detection.Restricted
+	}
+
 	// User-applied classification floor, the one case neither detection nor
 	// EDM can reach on its own: a file sensitive purely by context, with no
 	// regulated identifier and no indexed record in it. Checked before the
@@ -452,7 +458,7 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 
 	// Nothing interesting. An inventory of every file on the disk is not an
 	// inventory, it is a second filesystem.
-	if found.Label.Rank <= detection.Internal.Rank && len(datasets) == 0 {
+	if found.Label.Rank <= detection.Internal.Rank && len(datasets) == 0 && len(fingerprints) == 0 {
 		return protocol.Finding{}, false
 	}
 
@@ -466,15 +472,16 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	}
 
 	return protocol.Finding{
-		Path:        path,
-		Size:        info.Size(),
-		ModifiedAt:  info.ModTime().UTC(),
-		ScannedAt:   s.opt.Now(),
-		Label:       found.Label.Name,
-		Matches:     matches,
-		Datasets:    datasets,
-		Truncated:   truncated,
-		UserApplied: userFloored,
+		Path:         path,
+		Size:         info.Size(),
+		ModifiedAt:   info.ModTime().UTC(),
+		ScannedAt:    s.opt.Now(),
+		Label:        found.Label.Name,
+		Matches:      matches,
+		Datasets:     datasets,
+		Fingerprints: fingerprints,
+		Truncated:    truncated,
+		UserApplied:  userFloored,
 	}, true
 }
 
@@ -499,6 +506,36 @@ func (s *Scanner) matchDatasets(content string) []protocol.DatasetHit {
 		}
 		hits = append(hits, protocol.DatasetHit{
 			Dataset: got.Dataset, Records: got.Records, Fields: got.Fields,
+		})
+	}
+	return hits
+}
+
+// matchFingerprints runs the bundle's document fingerprints over the
+// content, the at-rest counterpart of
+// internal/agent/decision.Loop.matchFingerprints. Same discipline as
+// matchDatasets: nil when the bundle carries none, and the document itself
+// never leaves the endpoint -- only counts and a similarity fraction.
+func (s *Scanner) matchFingerprints(content string) []protocol.FingerprintHit {
+	if s.opt.Bundles == nil {
+		return nil
+	}
+	bundle := s.opt.Bundles.Bundle()
+	if bundle == nil || len(bundle.Fingerprints) == 0 {
+		return nil
+	}
+
+	opt := fingerprint.DefaultOptions()
+	opt.MaxBytes = int(s.opt.MaxFileBytes)
+
+	var hits []protocol.FingerprintHit
+	for i := range bundle.Fingerprints {
+		res := bundle.Fingerprints[i].Scan(content, opt)
+		if !res.IsMatch {
+			continue
+		}
+		hits = append(hits, protocol.FingerprintHit{
+			Name: res.Name, Matched: res.Matched, Total: res.Total, Similarity: res.Similarity,
 		})
 	}
 	return hits

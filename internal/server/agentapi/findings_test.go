@@ -305,3 +305,44 @@ func TestFindingsCarryUserApplied(t *testing.T) {
 		t.Errorf("the detection-labelled finding persisted user_applied = true")
 	}
 }
+
+// TestFindingsCarryFingerprints: docs/features/01-detection-classification.md's
+// fingerprinting gap -- document fingerprinting was wired into the real-time
+// decision loop only, not the discovery scanner. protocol.Finding.Fingerprints
+// has to survive the trip from the wire into discovery_findings the same way
+// Datasets already does.
+func TestFindingsCarryFingerprints(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	matched := finding(`C:\Users\priya\forwarded.txt`, "RESTRICTED")
+	matched.Fingerprints = []protocol.FingerprintHit{
+		{Name: "merger-memo", Matched: 40, Total: 40, Similarity: 1},
+	}
+	unmatched := finding(`C:\Users\priya\unrelated.txt`, "CONFIDENTIAL")
+
+	f.sendFindings(t, cert, protocol.FindingBatch{
+		Generation: "gen-1", Final: true,
+		Findings: []protocol.Finding{matched, unmatched},
+	})
+
+	found, err := f.env.DB.ListFindings(t.Context(), f.tenant.ID, store.FindingFilter{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	byPath := map[string]string{}
+	for _, x := range found {
+		byPath[x.Path] = string(x.Fingerprints)
+	}
+
+	var hits []protocol.FingerprintHit
+	if err := json.Unmarshal([]byte(byPath[matched.Path]), &hits); err != nil {
+		t.Fatalf("decode fingerprints for the matched file: %v (%s)", err, byPath[matched.Path])
+	}
+	if len(hits) != 1 || hits[0].Name != "merger-memo" {
+		t.Errorf("fingerprints for the matched file = %v, want one merger-memo hit", hits)
+	}
+	if byPath[unmatched.Path] != "[]" {
+		t.Errorf("fingerprints for the unmatched file = %s, want []", byPath[unmatched.Path])
+	}
+}

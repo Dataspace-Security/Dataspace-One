@@ -304,6 +304,11 @@ type Finding struct {
 	// Datasets are exact-match hits: not "this looks like customer data" but
 	// "these are our customers".
 	Datasets []DatasetHit `json:"datasets,omitempty"`
+	// Fingerprints are document-fingerprint hits, the at-rest counterpart of
+	// Event.Fingerprints: a file already sitting on the device matched one of
+	// the tenant's own known-sensitive documents. Counts and a similarity
+	// fraction only, the file itself never leaves the endpoint.
+	Fingerprints []FingerprintHit `json:"fingerprints,omitempty"`
 	// Truncated is true when the file was larger than the inspection budget, so
 	// the counts are a floor rather than a total.
 	Truncated bool `json:"truncated,omitempty"`
@@ -320,12 +325,8 @@ type DatasetHit struct {
 	Fields  int    `json:"fields"`
 }
 
-// FingerprintHit is a document-fingerprint match carried on an event.
-//
-// Not yet carried on a Finding: v1 wires document fingerprinting into the
-// real-time decision loop only, not into the discovery/inventory scanner
-// that produces findings for files already at rest -- see
-// docs/features/01-detection-classification.md's own fingerprinting entry.
+// FingerprintHit is a document-fingerprint match carried on an event or a
+// finding.
 type FingerprintHit struct {
 	Name string `json:"name"`
 	// Matched and Total are the shingle counts internal/fingerprint.Result

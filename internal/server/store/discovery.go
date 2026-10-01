@@ -21,11 +21,14 @@ type Finding struct {
 	Label      string     `json:"label"`
 	// Matches is detector name to count. No values, ever -- the same rule as
 	// events: what was found and how much, never what it was.
-	Matches   json.RawMessage `json:"matches"`
-	Datasets  json.RawMessage `json:"datasets"`
-	Truncated bool            `json:"truncated"`
-	FirstSeen time.Time       `json:"first_seen"`
-	LastSeen  time.Time       `json:"last_seen"`
+	Matches  json.RawMessage `json:"matches"`
+	Datasets json.RawMessage `json:"datasets"`
+	// Fingerprints is the at-rest counterpart of Matches/Datasets: document-
+	// fingerprint hits, as [{name, matched, total, similarity}].
+	Fingerprints json.RawMessage `json:"fingerprints"`
+	Truncated    bool            `json:"truncated"`
+	FirstSeen    time.Time       `json:"first_seen"`
+	LastSeen     time.Time       `json:"last_seen"`
 	// UserApplied is true when Label came from an operator's own sidecar
 	// label (internal/detection.LabelFloor) rather than from Matches or
 	// Datasets -- protocol.Finding's own field, carried on the wire since
@@ -35,15 +38,16 @@ type Finding struct {
 
 // IncomingFinding is one row from a scan.
 type IncomingFinding struct {
-	DeviceID    uuid.UUID
-	Path        string
-	SizeBytes   int64
-	ModifiedAt  *time.Time
-	Label       string
-	Matches     json.RawMessage
-	Datasets    json.RawMessage
-	Truncated   bool
-	UserApplied bool
+	DeviceID     uuid.UUID
+	Path         string
+	SizeBytes    int64
+	ModifiedAt   *time.Time
+	Label        string
+	Matches      json.RawMessage
+	Datasets     json.RawMessage
+	Fingerprints json.RawMessage
+	Truncated    bool
+	UserApplied  bool
 }
 
 // UpsertFindings records what a scan found.
@@ -61,23 +65,31 @@ func (db *DB) UpsertFindings(ctx context.Context, tenantID uuid.UUID, generation
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		batch := &pgx.Batch{}
 		for _, f := range findings {
+			// Fingerprints is additive: a caller built before this field
+			// existed leaves it nil, and the column is `not null` the same way
+			// datasets has been since 0011 -- coalesced here rather than
+			// pushed onto every caller.
+			if f.Fingerprints == nil {
+				f.Fingerprints = json.RawMessage(`[]`)
+			}
 			batch.Queue(`
 				insert into discovery_findings
 					(id, tenant_id, device_id, path, size_bytes, modified_at,
-					 label, matches, datasets, truncated, generation, user_applied)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+					 label, matches, datasets, fingerprints, truncated, generation, user_applied)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 				on conflict (tenant_id, device_id, path) do update
 				set size_bytes   = excluded.size_bytes,
 				    modified_at  = excluded.modified_at,
 				    label        = excluded.label,
 				    matches      = excluded.matches,
 				    datasets     = excluded.datasets,
+				    fingerprints = excluded.fingerprints,
 				    truncated    = excluded.truncated,
 				    generation   = excluded.generation,
 				    user_applied = excluded.user_applied,
 				    last_seen    = now()`,
 				NewID(), tenantID, f.DeviceID, f.Path, f.SizeBytes, f.ModifiedAt,
-				f.Label, f.Matches, f.Datasets, f.Truncated, generation, f.UserApplied)
+				f.Label, f.Matches, f.Datasets, f.Fingerprints, f.Truncated, generation, f.UserApplied)
 		}
 
 		results := tx.SendBatch(ctx, batch)
@@ -149,7 +161,7 @@ func (db *DB) ListFindings(ctx context.Context, tenantID uuid.UUID, f FindingFil
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select f.id, f.device_id, coalesce(d.hostname, ''), f.path, f.size_bytes,
-			       f.modified_at, f.label, f.matches, f.datasets, f.truncated,
+			       f.modified_at, f.label, f.matches, f.datasets, f.fingerprints, f.truncated,
 			       f.first_seen, f.last_seen, f.user_applied
 			from discovery_findings f
 			left join devices d on d.id = f.device_id
@@ -166,7 +178,7 @@ func (db *DB) ListFindings(ctx context.Context, tenantID uuid.UUID, f FindingFil
 		for rows.Next() {
 			var x Finding
 			if err := rows.Scan(&x.ID, &x.DeviceID, &x.Hostname, &x.Path, &x.SizeBytes,
-				&x.ModifiedAt, &x.Label, &x.Matches, &x.Datasets, &x.Truncated,
+				&x.ModifiedAt, &x.Label, &x.Matches, &x.Datasets, &x.Fingerprints, &x.Truncated,
 				&x.FirstSeen, &x.LastSeen, &x.UserApplied); err != nil {
 				return err
 			}
