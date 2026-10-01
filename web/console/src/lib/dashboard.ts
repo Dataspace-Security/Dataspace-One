@@ -1,0 +1,339 @@
+import type {
+  EnrollmentToken,
+  Incident,
+  RolloutRow,
+  SIEMDestination,
+  Summary,
+  SummaryRange,
+} from "./api";
+
+/* --- Time range ----------------------------------------------------------- */
+
+export const RANGES: readonly { value: SummaryRange; label: string }[] = [
+  { value: "24h", label: "24 h" },
+  { value: "7d", label: "7 d" },
+  { value: "30d", label: "30 d" },
+];
+
+/** "last 24 hours", for a card title. */
+export function rangeLabel(range: SummaryRange): string {
+  switch (range) {
+    case "7d":
+      return "last 7 days";
+    case "30d":
+      return "last 30 days";
+    default:
+      return "last 24 hours";
+  }
+}
+
+/**
+ * The block tile's label. The day keeps the wording it always had; a wider
+ * window names itself, because "would block today" over a month is a lie.
+ */
+export function blockTileLabel(
+  range: SummaryRange,
+  monitorOnly: boolean,
+): string {
+  const verb = monitorOnly ? "Would block" : "Blocked";
+  switch (range) {
+    case "7d":
+      return `${verb}, 7 d`;
+    case "30d":
+      return `${verb}, 30 d`;
+    default:
+      return `${verb} today`;
+  }
+}
+
+/** "Updated 12 s ago · polls every 30 s" -- the page's freshness stamp. */
+export function updatedLabel(
+  updatedAt: number | undefined,
+  now: number,
+  pollMs: number,
+): string {
+  const polls = `polls every ${Math.round(pollMs / 1000)} s`;
+  if (updatedAt === undefined) return `Loading · ${polls}`;
+  const seconds = Math.max(0, Math.round((now - updatedAt) / 1000));
+  if (seconds < 5) return `Updated just now · ${polls}`;
+  if (seconds < 60) return `Updated ${seconds} s ago · ${polls}`;
+  return `Updated ${Math.round(seconds / 60)} min ago · ${polls}`;
+}
+
+/* --- Events trend --------------------------------------------------------- */
+
+/**
+ * The y-axis of the trend: a round number at or above the series' peak, and
+ * its half, so the labels read as "200, 100, 0" rather than "212, 106, 0".
+ * An empty or silent series still gets a scale, because the baseline and
+ * gridline are drawn either way.
+ */
+export function seriesScale(series: readonly number[]): {
+  max: number;
+  half: number;
+} {
+  const peak = series.reduce((m, v) => (v > m ? v : m), 0);
+  if (peak <= 0) return { max: 1, half: 0.5 };
+  const magnitude = 10 ** Math.floor(Math.log10(peak));
+  const unit = peak / magnitude;
+  const nice = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((n) => unit <= n) ?? 10;
+  const max = nice * magnitude;
+  return { max, half: max / 2 };
+}
+
+/** SVG path for the series' line in a width × height box, y down. */
+export function seriesPath(
+  series: readonly number[],
+  max: number,
+  width: number,
+  height: number,
+): string {
+  if (series.length === 0) return "";
+  const step = series.length > 1 ? width / (series.length - 1) : 0;
+  return series
+    .map((v, i) => {
+      const x = (i * step).toFixed(1);
+      const y = (height - (Math.max(0, v) / max) * height).toFixed(1);
+      return `${i === 0 ? "M" : "L"}${x} ${y}`;
+    })
+    .join(" ");
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function bucketMs(range: SummaryRange): number {
+  return range === "24h" ? 3_600_000 : 86_400_000;
+}
+
+/** When bucket `index` of a `count`-long series started, counting back from now. */
+function bucketStart(
+  range: SummaryRange,
+  count: number,
+  index: number,
+  now: Date,
+): Date {
+  return new Date(now.getTime() - (count - index) * bucketMs(range));
+}
+
+function bucketLabel(range: SummaryRange, at: Date): string {
+  if (range === "24h") return `${String(at.getHours()).padStart(2, "0")}:00`;
+  if (range === "7d") return WEEKDAYS[at.getDay()] ?? "";
+  return `${at.getDate()} ${MONTHS[at.getMonth()] ?? ""}`;
+}
+
+/**
+ * Four labels along the x-axis, at the start, quarter, half and three-quarter
+ * marks; the caller prints "now" at the right-hand end. Hours over a day,
+ * weekdays over a week, dates over a month.
+ */
+export function seriesTicks(
+  range: SummaryRange,
+  count: number,
+  now: Date,
+): string[] {
+  if (count <= 0) return [];
+  return [0, 0.25, 0.5, 0.75].map((f) =>
+    bucketLabel(range, bucketStart(range, count, Math.floor(count * f), now)),
+  );
+}
+
+/** "peak 09:00 · 212 events", or "no events" for a silent window. */
+export function peakLabel(
+  series: readonly number[],
+  range: SummaryRange,
+  now: Date,
+): string {
+  let best = -1;
+  let at = 0;
+  series.forEach((v, i) => {
+    if (v > best) {
+      best = v;
+      at = i;
+    }
+  });
+  if (best <= 0) return "no events";
+  const when = bucketLabel(range, bucketStart(range, series.length, at, now));
+  return `peak ${when} · ${best.toLocaleString()} ${best === 1 ? "event" : "events"}`;
+}
+
+/** The chart's text alternative. */
+export function seriesAlt(
+  series: readonly number[],
+  range: SummaryRange,
+  now: Date,
+): string {
+  const unit = range === "24h" ? "Hourly" : "Daily";
+  const total = series.reduce((s, v) => s + v, 0);
+  return `${unit} events over the ${rangeLabel(range).replace(/^last /, "")}: ${total.toLocaleString()} in all, ${peakLabel(series, range, now)}`;
+}
+
+/* --- Needs you ------------------------------------------------------------ */
+
+export type NeedTone = "critical" | "serious" | "warning" | "info";
+
+export interface NeedRow {
+  key: string;
+  tone: NeedTone;
+  /** The pill: one or two words naming the state. */
+  label: string;
+  title: string;
+  sub: string;
+  href: string;
+  action: string;
+}
+
+const TONE_ORDER: Record<NeedTone, number> = {
+  critical: 0,
+  serious: 1,
+  warning: 2,
+  info: 3,
+};
+
+function lateFor(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${Math.max(minutes, 1)} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h`;
+  return `${Math.round(hours / 24)} d`;
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** A destination is failing when its last error is newer than its last success. */
+export function siemFailing(d: SIEMDestination): boolean {
+  if (!d.enabled || !d.last_error) return false;
+  if (!d.last_ok_at) return true;
+  if (!d.last_error_at) return false;
+  return new Date(d.last_error_at).getTime() > new Date(d.last_ok_at).getTime();
+}
+
+/**
+ * The strip at the top of the overview: everything that wants a decision,
+ * worst first. Each row is derived only from what the page has already
+ * loaded, so a feed that is missing (still loading, or refused) simply
+ * contributes no row rather than a loading state of its own.
+ */
+export function needsYou(input: {
+  summary: Pick<
+    Summary,
+    "incidents_overdue" | "devices" | "devices_seen_today"
+  >;
+  incidents?: readonly Incident[];
+  tokens?: readonly EnrollmentToken[];
+  rollout?: RolloutRow;
+  siem?: readonly SIEMDestination[];
+  now: Date;
+}): NeedRow[] {
+  const rows: NeedRow[] = [];
+  const nowMs = input.now.getTime();
+
+  if (input.summary.incidents_overdue > 0) {
+    const late = (input.incidents ?? [])
+      .filter(
+        (i) =>
+          i.status !== "resolved" &&
+          i.sla_due_at &&
+          new Date(i.sla_due_at).getTime() < nowMs,
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.sla_due_at!).getTime() - new Date(b.sla_due_at!).getTime(),
+      )
+      .slice(0, 2)
+      .map(
+        (i) =>
+          `${i.user_ref || i.id.slice(0, 8)} (${lateFor(nowMs - new Date(i.sla_due_at!).getTime())})`,
+      );
+    rows.push({
+      key: "overdue",
+      tone: "critical",
+      label: "Overdue",
+      title: `${plural(input.summary.incidents_overdue, "incident", "incidents")} past SLA`,
+      sub:
+        late.length > 0
+          ? late.join(", ")
+          : "open past their SLA, still unresolved",
+      href: "/incidents",
+      action: "Triage",
+    });
+  }
+
+  for (const d of input.siem ?? []) {
+    if (!siemFailing(d)) continue;
+    rows.push({
+      key: `siem:${d.name}`,
+      tone: "critical",
+      label: "Failing",
+      title: `SIEM destination ${d.name}`,
+      sub:
+        (d.last_error ?? "failing") +
+        (d.last_error_at
+          ? ` · ${lateFor(nowMs - new Date(d.last_error_at).getTime())} ago`
+          : ""),
+      href: "/siem",
+      action: "Fix",
+    });
+  }
+
+  if (input.rollout && input.rollout.status === "halted") {
+    rows.push({
+      key: "rollout",
+      tone: "warning",
+      label: "Held back",
+      title: `Rollout v${input.rollout.bundle_version} at the ${input.rollout.ring_name} ring`,
+      sub: input.rollout.halt_reason || "halted, waiting on a decision",
+      href: "/rollout",
+      action: "Decide",
+    });
+  }
+
+  const silent = input.summary.devices - input.summary.devices_seen_today;
+  if (input.summary.devices > 0 && silent > 0) {
+    rows.push({
+      key: "devices",
+      tone: "warning",
+      label: "Not reporting",
+      title: `${plural(silent, "device has", "devices have")} not checked in today`,
+      sub: "they keep enforcing the policy they last received",
+      href: "/devices",
+      action: "Inspect",
+    });
+  }
+
+  const pending = (input.tokens ?? []).filter(
+    (t) => t.usable && t.uses < t.max_uses,
+  );
+  if (pending.length > 0) {
+    const seats = pending.reduce((s, t) => s + (t.max_uses - t.uses), 0);
+    rows.push({
+      key: "enrollment",
+      tone: "info",
+      label: "Pending",
+      title: `${plural(pending.length, "enrollment token", "enrollment tokens")} waiting to be used`,
+      sub: `${plural(seats, "seat", "seats")} still open · ${pending
+        .slice(0, 2)
+        .map((t) => t.label)
+        .join(", ")}`,
+      href: "/enrollment",
+      action: "Review",
+    });
+  }
+
+  return rows.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
+}

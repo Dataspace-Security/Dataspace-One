@@ -1,0 +1,288 @@
+import { describe, expect, it } from "vitest";
+import type { EnrollmentToken, Incident, SIEMDestination } from "./api";
+import {
+  blockTileLabel,
+  needsYou,
+  peakLabel,
+  rangeLabel,
+  seriesPath,
+  seriesScale,
+  seriesTicks,
+  siemFailing,
+  updatedLabel,
+} from "./dashboard";
+
+// Local-time construction, so the hour labels do not depend on the zone the
+// test runs in.
+const NOW = new Date(2026, 8, 30, 14, 20, 0);
+
+describe("range labels", () => {
+  it("names the window", () => {
+    expect(rangeLabel("24h")).toBe("last 24 hours");
+    expect(rangeLabel("7d")).toBe("last 7 days");
+    expect(rangeLabel("30d")).toBe("last 30 days");
+  });
+
+  it("keeps the day's wording and names a wider window", () => {
+    expect(blockTileLabel("24h", true)).toBe("Would block today");
+    expect(blockTileLabel("24h", false)).toBe("Blocked today");
+    expect(blockTileLabel("7d", true)).toBe("Would block, 7 d");
+    expect(blockTileLabel("30d", false)).toBe("Blocked, 30 d");
+  });
+});
+
+describe("updatedLabel", () => {
+  const t0 = NOW.getTime();
+  it("counts seconds, then minutes", () => {
+    expect(updatedLabel(undefined, t0, 30_000)).toBe(
+      "Loading · polls every 30 s",
+    );
+    expect(updatedLabel(t0 - 1_000, t0, 30_000)).toBe(
+      "Updated just now · polls every 30 s",
+    );
+    expect(updatedLabel(t0 - 12_000, t0, 30_000)).toBe(
+      "Updated 12 s ago · polls every 30 s",
+    );
+    expect(updatedLabel(t0 - 190_000, t0, 30_000)).toBe(
+      "Updated 3 min ago · polls every 30 s",
+    );
+  });
+});
+
+describe("series", () => {
+  it("rounds the axis up to a readable number", () => {
+    expect(seriesScale([3, 212, 80])).toEqual({ max: 250, half: 125 });
+    expect(seriesScale([3, 180, 80])).toEqual({ max: 200, half: 100 });
+    expect(seriesScale([1640])).toEqual({ max: 2000, half: 1000 });
+    expect(seriesScale([7])).toEqual({ max: 8, half: 4 });
+    expect(seriesScale([])).toEqual({ max: 1, half: 0.5 });
+    expect(seriesScale([0, 0])).toEqual({ max: 1, half: 0.5 });
+  });
+
+  it("draws a path across the full width, y down", () => {
+    expect(seriesPath([0, 50, 100], 100, 400, 96)).toBe(
+      "M0.0 96.0 L200.0 48.0 L400.0 0.0",
+    );
+    expect(seriesPath([], 1, 400, 96)).toBe("");
+    expect(seriesPath([5], 10, 400, 96)).toBe("M0.0 48.0");
+  });
+
+  it("labels hours over a day and days over a week or month", () => {
+    // 24 hourly buckets ending now (14:20): the first started 24 h ago.
+    expect(seriesTicks("24h", 24, NOW)).toEqual([
+      "14:00",
+      "20:00",
+      "02:00",
+      "08:00",
+    ]);
+    // 30 Sep 2026 is a Wednesday; the week started on Wednesday.
+    expect(seriesTicks("7d", 7, NOW)).toEqual(["Wed", "Thu", "Sat", "Mon"]);
+    expect(seriesTicks("30d", 30, NOW)).toEqual([
+      "31 Aug",
+      "7 Sep",
+      "15 Sep",
+      "22 Sep",
+    ]);
+    expect(seriesTicks("24h", 0, NOW)).toEqual([]);
+  });
+
+  it("names the peak bucket", () => {
+    const series = new Array(24).fill(0);
+    series[19] = 212; // 5 buckets before now: started 5 h ago, at 09:00
+    expect(peakLabel(series, "24h", NOW)).toBe("peak 09:00 · 212 events");
+    expect(peakLabel([0, 0, 1], "7d", NOW)).toBe("peak Tue · 1 event");
+    expect(peakLabel([0, 0, 0], "24h", NOW)).toBe("no events");
+    expect(peakLabel([], "24h", NOW)).toBe("no events");
+  });
+});
+
+function incident(over: Partial<Incident>): Incident {
+  return {
+    id: "01HZX0000000000000000000",
+    status: "new",
+    severity: "high",
+    risk_score: 70,
+    first_seen: NOW.toISOString(),
+    last_seen: NOW.toISOString(),
+    event_count: 1,
+    ...over,
+  };
+}
+
+function siem(over: Partial<SIEMDestination>): SIEMDestination {
+  return {
+    id: "s1",
+    name: "splunk-hec",
+    kind: "splunk_hec" as SIEMDestination["kind"],
+    url: "https://splunk.example/hec",
+    min_risk: 0,
+    enabled: true,
+    sent_total: 10,
+    created_at: NOW.toISOString(),
+    ...over,
+  };
+}
+
+function token(over: Partial<EnrollmentToken>): EnrollmentToken {
+  return {
+    id: "t1",
+    label: "finance laptops",
+    max_uses: 10,
+    uses: 4,
+    expires_at: NOW.toISOString(),
+    usable: true,
+    ...over,
+  };
+}
+
+describe("siemFailing", () => {
+  it("is an error newer than the last success, on an enabled destination", () => {
+    const ok = "2026-09-30T08:00:00Z";
+    const err = "2026-09-30T09:00:00Z";
+    expect(
+      siemFailing(
+        siem({ last_error: "tls", last_error_at: err, last_ok_at: ok }),
+      ),
+    ).toBe(true);
+    expect(
+      siemFailing(
+        siem({ last_error: "tls", last_error_at: ok, last_ok_at: err }),
+      ),
+    ).toBe(false);
+    expect(siemFailing(siem({ last_error: "tls" }))).toBe(true);
+    expect(
+      siemFailing(
+        siem({ last_error: "tls", last_error_at: err, enabled: false }),
+      ),
+    ).toBe(false);
+    expect(siemFailing(siem({}))).toBe(false);
+  });
+});
+
+describe("needsYou", () => {
+  const quiet = { incidents_overdue: 0, devices: 10, devices_seen_today: 10 };
+
+  it("is empty when nothing wants a decision", () => {
+    expect(needsYou({ summary: quiet, now: NOW })).toEqual([]);
+  });
+
+  it("names the overdue incidents it can see, longest overdue first", () => {
+    const rows = needsYou({
+      summary: { ...quiet, incidents_overdue: 2 },
+      incidents: [
+        incident({
+          id: "a",
+          user_ref: "ops-kiosk-03",
+          sla_due_at: new Date(NOW.getTime() - 3_600_000).toISOString(),
+        }),
+        incident({
+          id: "b",
+          user_ref: "finance-share",
+          sla_due_at: new Date(NOW.getTime() - 4 * 3_600_000).toISOString(),
+        }),
+        incident({
+          id: "c",
+          user_ref: "fresh",
+          sla_due_at: new Date(NOW.getTime() + 3_600_000).toISOString(),
+        }),
+      ],
+      now: NOW,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      key: "overdue",
+      tone: "critical",
+      title: "2 incidents past SLA",
+      sub: "finance-share (4 h), ops-kiosk-03 (1 h)",
+      href: "/incidents",
+    });
+  });
+
+  it("falls back to a generic line when the overdue ones are not in the list", () => {
+    const [row] = needsYou({
+      summary: { ...quiet, incidents_overdue: 1 },
+      incidents: [],
+      now: NOW,
+    });
+    expect(row?.title).toBe("1 incident past SLA");
+    expect(row?.sub).toBe("open past their SLA, still unresolved");
+  });
+
+  it("orders worst first across feeds", () => {
+    const rows = needsYou({
+      summary: { incidents_overdue: 1, devices: 142, devices_seen_today: 131 },
+      tokens: [token({}), token({ id: "t2", label: "kiosks", usable: false })],
+      rollout: {
+        id: "r1",
+        bundle_id: "b",
+        bundle_version: 41,
+        ring: 2,
+        ring_name: "early",
+        status: "halted",
+        halt_reason: "2 agents crashed since the bundle arrived",
+        started_at: NOW.toISOString(),
+        ring_entered_at: NOW.toISOString(),
+        auto_promote: true,
+      },
+      siem: [
+        siem({
+          last_error: "TLS handshake failed",
+          last_error_at: NOW.toISOString(),
+        }),
+        siem({ id: "s2", name: "healthy", last_ok_at: NOW.toISOString() }),
+      ],
+      now: NOW,
+    });
+    expect(rows.map((r) => r.key)).toEqual([
+      "overdue",
+      "siem:splunk-hec",
+      "rollout",
+      "devices",
+      "enrollment",
+    ]);
+    expect(rows[1]).toMatchObject({
+      tone: "critical",
+      label: "Failing",
+      title: "SIEM destination splunk-hec",
+      sub: "TLS handshake failed · 1 min ago",
+      href: "/siem",
+    });
+    expect(rows[2]).toMatchObject({
+      tone: "warning",
+      title: "Rollout v41 at the early ring",
+      sub: "2 agents crashed since the bundle arrived",
+      href: "/rollout",
+    });
+    expect(rows[3]).toMatchObject({
+      tone: "warning",
+      title: "11 devices have not checked in today",
+      href: "/devices",
+    });
+    expect(rows[4]).toMatchObject({
+      tone: "info",
+      title: "1 enrollment token waiting to be used",
+      sub: "6 seats still open · finance laptops",
+      href: "/enrollment",
+    });
+  });
+
+  it("does not report a rolling or complete rollout, or a used-up token", () => {
+    const rows = needsYou({
+      summary: quiet,
+      rollout: {
+        id: "r1",
+        bundle_id: "b",
+        bundle_version: 41,
+        ring: 2,
+        ring_name: "early",
+        status: "rolling",
+        started_at: NOW.toISOString(),
+        ring_entered_at: NOW.toISOString(),
+        auto_promote: true,
+      },
+      tokens: [token({ uses: 10 })],
+      now: NOW,
+    });
+    expect(rows).toEqual([]);
+  });
+});

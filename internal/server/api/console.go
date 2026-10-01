@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 )
 
@@ -15,6 +16,24 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := tenancy.TenantID(r.Context())
 	if err != nil {
 		writeError(w, r, http.StatusUnauthorized, "not signed in")
+		return
+	}
+
+	// ?range=24h|7d|30d widens the event figures and adds the trend. Without
+	// it the response is exactly what it always was, field for field: the
+	// wall display and anything scripted against this endpoint keep working.
+	if raw := r.URL.Query().Get("range"); raw != "" {
+		rng, ok := store.ParseSummaryRange(raw)
+		if !ok {
+			writeError(w, r, http.StatusBadRequest, "range must be one of 24h, 7d, 30d")
+			return
+		}
+		summary, err := s.db.GetSummaryRange(r.Context(), tenantID, time.Now(), rng)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusOK, summary)
 		return
 	}
 

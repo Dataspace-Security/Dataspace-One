@@ -1,11 +1,25 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../lib/api";
+import { RefreshCw } from "lucide-react";
+import { api, type SummaryRange } from "../lib/api";
 import {
   relativeTime,
   absoluteTime,
   pluralize,
   shortPath,
 } from "../lib/format";
+import {
+  RANGES,
+  blockTileLabel,
+  needsYou,
+  peakLabel,
+  rangeLabel,
+  seriesAlt,
+  seriesPath,
+  seriesScale,
+  seriesTicks,
+  updatedLabel,
+} from "../lib/dashboard";
 import { useAsync } from "../lib/useAsync";
 import {
   EmptyState,
@@ -14,31 +28,72 @@ import {
   PageHead,
   RiskBadge,
   RiskDistribution,
+  Segmented,
   StatTile,
 } from "../components/ui";
+
+const POLL_MS = 30_000;
 
 export function Dashboard({
   onUnauthenticated,
 }: {
   onUnauthenticated: () => void;
 }) {
+  const [range, setRange] = useState<SummaryRange>("24h");
   // A dashboard is the page people leave open, so it refreshes itself -- but
   // only while the tab is visible (see useAsync).
-  const summary = useAsync(() => api.summary(), [], {
-    refreshMs: 30_000,
+  const summary = useAsync(() => api.summaryRange(range), [range], {
+    refreshMs: POLL_MS,
     onUnauthenticated,
   });
   const incidents = useAsync(() => api.incidents("new"), [], {
-    refreshMs: 30_000,
+    refreshMs: POLL_MS,
     onUnauthenticated,
   });
   // Whether anything in the fleet can block at all. While every device is in
   // monitor mode a "blocked" count is a count of verdicts nobody enforced, and
   // the tile should say so rather than imply data was stopped.
   const enforcement = useAsync(() => api.enforcementCapability(), [], {
-    refreshMs: 30_000,
+    refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // The feeds behind "Needs you". Each is a page's own list, read here only
+  // to say whether that page wants a decision; one failing to load drops
+  // its row rather than the strip.
+  const rollout = useAsync(() => api.rolloutStatus(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  const siem = useAsync(() => api.siem(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  const tokens = useAsync(() => api.enrollmentTokens(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+
+  // When the numbers on screen were last fetched, and a once-a-second clock
+  // so the stamp counts up between polls. The stamp is the only thing that
+  // re-renders on the tick; the data does not move until the next poll.
+  const [updatedAt, setUpdatedAt] = useState<number | undefined>();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (summary.data) setUpdatedAt(Date.now());
+  }, [summary.data]);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const refresh = () => {
+    summary.reload();
+    incidents.reload();
+    enforcement.reload();
+    rollout.reload();
+    siem.reload();
+    tokens.reload();
+  };
 
   if (summary.loading && !summary.data) return <Loading />;
   if (summary.error) return <Notice>{summary.error}</Notice>;
@@ -49,29 +104,84 @@ export function Dashboard({
     enforcement.data !== undefined && enforcement.data.in_enforce === 0;
   const top = (incidents.data ?? []).slice(0, 8);
   const staleFleet = s.devices > 0 && s.devices_seen_today < s.devices;
+  const needs = needsYou({
+    summary: s,
+    incidents: incidents.data,
+    tokens: tokens.data,
+    rollout: rollout.data?.active,
+    siem: siem.data?.destinations,
+    now: new Date(now),
+  });
+  const killSwitch = rollout.data?.enforcement;
 
   return (
     <>
       <PageHead
         title="Overview"
         subtitle={`${s.devices} ${pluralize(s.devices, "device")} enrolled · policy bundle v${s.bundle_version}`}
+        actions={
+          <div className="page-tools">
+            <Segmented
+              kind="tabs"
+              label="Time range"
+              value={range}
+              onChange={setRange}
+              options={RANGES}
+            />
+            <span className="page-stamp" aria-live="off">
+              {updatedLabel(updatedAt, now, POLL_MS)}
+            </span>
+            <button
+              type="button"
+              className="button button-small"
+              onClick={refresh}
+            >
+              <RefreshCw size={14} strokeWidth={2.25} aria-hidden="true" />{" "}
+              Refresh
+            </button>
+          </div>
+        }
       />
+
+      <div className="card needs">
+        <div className="needs-head">
+          <h2 className="card-title">Needs you</h2>
+          <span className="muted" style={{ fontSize: 12 }}>
+            {needs.length === 0
+              ? "nothing waiting on a decision"
+              : `${needs.length} ${pluralize(needs.length, "item")} · worst first`}
+          </span>
+        </div>
+        {needs.map((n) => (
+          <Link key={n.key} to={n.href} className="needs-row">
+            <span className="badge" data-tone={n.tone}>
+              <span className="badge-dot" aria-hidden="true" />
+              {n.label}
+            </span>
+            <span>
+              <strong>{n.title}</strong> <span className="muted">{n.sub}</span>
+            </span>
+            <span className="needs-row-action">{n.action} →</span>
+          </Link>
+        ))}
+      </div>
 
       <div className="tile-row">
         <StatTile
           label="Open incidents"
           value={s.incidents_open}
           note={
-            s.incidents_investigating > 0
-              ? `${s.incidents_investigating} under investigation`
-              : undefined
+            `${s.incidents_opened} opened ${rangeLabel(s.range)}` +
+            (s.incidents_investigating > 0
+              ? ` · ${s.incidents_investigating} under investigation`
+              : "")
           }
         />
         <StatTile
-          label={monitorOnly ? "Would block today" : "Blocked today"}
+          label={blockTileLabel(s.range, monitorOnly)}
           value={s.events_block_day}
           note={
-            `of ${s.events_day} ${pluralize(s.events_day, "event")}` +
+            `of ${s.events_day.toLocaleString()} ${pluralize(s.events_day, "event")}` +
             (monitorOnly ? " · monitor mode" : "")
           }
         />
@@ -97,7 +207,13 @@ export function Dashboard({
         />
       </div>
 
-      <div className="grid-2">
+      <div className="grid-3">
+        <EventsTrend
+          series={s.events_series}
+          range={s.range}
+          now={new Date(now)}
+        />
+
         <RiskDistribution counts={s.risk_bands} />
 
         <div className="card">
@@ -114,13 +230,24 @@ export function Dashboard({
               label="Resolved this week"
               value={String(s.incidents_resolved_week)}
             />
+            {killSwitch ? (
+              <Row
+                label="Kill switch"
+                value={killSwitch.disabled ? "engaged" : "not engaged"}
+                attention={killSwitch.disabled}
+              />
+            ) : null}
           </dl>
           {s.policies_enabled === 0 ? (
             <p className="tile-note" style={{ marginTop: 14 }}>
               No policies are enabled, so agents are reporting but nothing is
               being evaluated. <Link to="/policies">Publish a bundle</Link>.
             </p>
-          ) : null}
+          ) : (
+            <p style={{ margin: "14px 0 0", fontSize: 12.5, fontWeight: 600 }}>
+              <Link to="/policies">Review policies →</Link>
+            </p>
+          )}
         </div>
       </div>
 
@@ -182,7 +309,94 @@ export function Dashboard({
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+/**
+ * Events over the chosen window: one line, labelled axes, two gridlines.
+ *
+ * A line rather than bars because the question it answers is "is today
+ * unusual", which is a shape, and the y-axis is labelled because a sparkline
+ * with no scale cannot tell twelve events from twelve hundred.
+ */
+function EventsTrend({
+  series,
+  range,
+  now,
+}: {
+  series: number[];
+  range: SummaryRange;
+  now: Date;
+}) {
+  const W = 400;
+  const H = 96;
+  const scale = seriesScale(series);
+  const line = seriesPath(series, scale.max, W, H);
+  const ticks = seriesTicks(range, series.length, now);
+  return (
+    <div className="card">
+      <div className="trend-head">
+        <h2 className="card-title">Events, {rangeLabel(range)}</h2>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {peakLabel(series, range, now)}
+        </span>
+      </div>
+      <div className="trend">
+        <div className="trend-axis" aria-hidden="true">
+          <span>{scale.max.toLocaleString()}</span>
+          <span>{scale.half.toLocaleString()}</span>
+          <span>0</span>
+        </div>
+        <svg
+          role="img"
+          aria-label={seriesAlt(series, range, now)}
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+        >
+          <line
+            className="trend-grid"
+            x1="0"
+            y1={H / 2}
+            x2={W}
+            y2={H / 2}
+            vectorEffect="non-scaling-stroke"
+          />
+          <line
+            className="trend-base"
+            x1="0"
+            y1={H - 0.5}
+            x2={W}
+            y2={H - 0.5}
+            vectorEffect="non-scaling-stroke"
+          />
+          {line ? (
+            <>
+              <path className="trend-area" d={`${line} L${W} ${H} L0 ${H} Z`} />
+              <path
+                className="trend-line"
+                d={line}
+                vectorEffect="non-scaling-stroke"
+              />
+            </>
+          ) : null}
+        </svg>
+      </div>
+      <div className="trend-ticks" aria-hidden="true">
+        {ticks.map((t, i) => (
+          <span key={i}>{t}</span>
+        ))}
+        <span>now</span>
+      </div>
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  attention,
+}: {
+  label: string;
+  value: string;
+  attention?: boolean;
+}) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
       <dt style={{ color: "var(--text-secondary)" }}>{label}</dt>
@@ -191,6 +405,7 @@ function Row({ label, value }: { label: string; value: string }) {
           margin: 0,
           fontWeight: 550,
           fontVariantNumeric: "tabular-nums",
+          color: attention ? "var(--critical-text)" : undefined,
         }}
       >
         {value}
