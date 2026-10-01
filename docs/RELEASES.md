@@ -1,0 +1,109 @@
+# Release notes
+
+What changed in the control plane and the console, newest first. This file is
+embedded in the server binary and served as `GET /api/v1/releases`, which is
+what the console's "What changed" panel reads -- so an entry here describes the
+build it ships in, and nothing else.
+
+Format, which `internal/server/releases` parses:
+
+- `## <version> — <YYYY-MM-DD>` opens a release. Versions are calendar-based:
+  year, month, and a counter within the month.
+- `### [<kind>] <title>` opens an entry. Kind is one of `feature`, `fix`,
+  `security`, `deprecation`.
+- The lines after it, up to the next heading, are the body. A final line of
+  the form `Link: </console/path> | <label>` points at the page to try it on.
+
+Agent releases are not listed here. They roll out per ring, a fleet is often on
+several versions at once, and the Software page already reports which.
+
+## 2026.10.1 — 2026-10-01
+
+### [feature] Grouped sidebar, workspace chip and a split sign-in
+Fleet and Protection stay open; Governance, Integrations, Organization and More
+fold, and the fold state is remembered per person. The workspace chip names the
+tenant on every page, and the sign-in page is a split screen with the three
+methods the deployment actually offers.
+
+### [feature] AI response inspection
+A new `ai_response` channel: what an AI assistant sends back is captured by the
+browser extension and run through detection the same way a prompt is. A policy
+on this channel cannot use the `justify` verdict, since there is nobody to ask.
+Link: /policies | Review your policies
+
+### [feature] Policy conditions can name a document fingerprint
+A condition can now select a fingerprint by name rather than matching any
+fingerprinted document, so one policy can treat the board pack differently from
+the price list.
+Link: /fingerprints | Open Fingerprints
+
+### [feature] A tenant can define its own label hierarchy
+Custom labels beyond the four built-in ones, ordered, so a policy can say
+"anything at Confidential or above" in the tenant's own vocabulary.
+Link: /settings | Open Sign-in settings
+
+### [feature] Escalation contacts
+An SLA breach now notifies a tenant-configured list -- a manager, an on-call
+rotation -- in addition to the incident's assignee.
+Link: /settings | Set escalation contacts
+
+### [feature] Document fingerprints reach the at-rest scanner
+Discovery findings now say which fingerprinted document a file matched, not
+only that it matched something.
+Link: /inventory | Open Data at rest
+
+### [feature] Redaction and sanitization are reported back
+When an endpoint rewrites content or strips macros, the event records that it
+did, so the console can show what actually left the machine.
+
+### [security] Every authenticated console endpoint is rate limited
+A per-principal limit on the console API, alongside the existing throttle on
+sign-in. Ordinary use never meets it; a script in a tight loop does.
+
+### [fix] `redact_content` is refused where nothing can rewrite
+A policy that asked for redaction on a channel with no rewrite machinery used
+to save and silently do nothing. It is now refused at save time.
+
+## 2026.9.30 — 2026-09-30
+
+### [feature] Document fingerprinting
+Upload a document and the fleet recognises it, and documents derived from it,
+wherever it moves -- without the document itself ever leaving the control
+plane in the clear.
+Link: /fingerprints | Open Fingerprints
+
+### [security] Sign-in endpoints are rate limited
+The unauthenticated single sign-on start and callback endpoints are throttled
+per client address.
+
+## 2026.9.24 — 2026-09-24
+
+### [feature] Active sessions and per-session revoke
+See every console session you hold and end any one of them, without ending
+them all.
+Link: /settings | Review your sessions
+
+### [feature] Attachment sanitization as a policy verdict
+`sanitize_attachment` strips macros and active content from an outbound
+document rather than blocking it outright.
+
+### [fix] `sanitize_attachment` reaches the browser extension
+The verdict was computed and never delivered to the browser channel. It is now.
+
+### [feature] Decided approvals
+The Approvals page keeps the history: who decided each request, when, and why.
+Auditors can read it.
+Link: /approvals | Open Approvals
+
+### [feature] Policy version history
+Every save of a policy is kept and listed, with who made it and when.
+Link: /policies | Open Policies
+
+### [feature] Auto-filed tickets are visible on Incidents
+When the risk threshold files a ticket on its own, the incident says so and
+links to it.
+Link: /incidents | Open Incidents
+
+### [fix] Reopening an incident clears its risk-threshold mark
+An incident reopened after a risk breach kept the breach timestamp, so the
+threshold could not fire for it again.

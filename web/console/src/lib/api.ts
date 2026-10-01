@@ -1782,6 +1782,22 @@ export const api = {
     request<{ invoices: BillingInvoice[] | null }>(
       "/api/v1/billing/invoices",
     ).then((r) => r.invoices ?? []),
+
+  // GET /api/v1/status -- public, no sign-in, no tenant data.
+  status: () => request<PlatformStatus>("/api/v1/status"),
+
+  // GET /api/v1/releases -- the embedded release notes, newest first.
+  releases: () => request<Releases>("/api/v1/releases"),
+
+  // GET /api/v1/me/releases/seen -- how far this person has read.
+  releasesSeen: () => request<ReleasesSeen>("/api/v1/me/releases/seen"),
+
+  // POST /api/v1/me/releases/seen -- "mark all read" up to a version.
+  markReleasesSeen: (version: string) =>
+    request<ReleasesSeen>("/api/v1/me/releases/seen", {
+      method: "POST",
+      body: JSON.stringify({ version }),
+    }),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -2522,4 +2538,77 @@ export interface BillingSummary {
 export interface ContactSales {
   result: "contact_sales";
   message: string;
+}
+
+/* --- Status page and release notes --------------------------------------- */
+
+export type StatusLevel = "ok" | "degraded" | "outage";
+
+/** One row of the public status page, from GET /api/v1/status. */
+export interface StatusComponent {
+  name: string;
+  note: string;
+  status: StatusLevel;
+  /** Share of sampling ticks that answered ok over 90 days; null before the
+   *  first tick has been recorded. */
+  uptime_90d: number | null;
+  /** One cell per day, oldest first, 90 long. "none" is a day with no
+   *  samples -- drawn as unknown, never as healthy. */
+  history: (StatusLevel | "none")[];
+}
+
+export type StatusIncidentState =
+  | "investigating"
+  | "identified"
+  | "monitoring"
+  | "resolved";
+
+export interface StatusUpdate {
+  state: StatusIncidentState;
+  text: string;
+  created_at: string;
+}
+
+/** An operator-written incident. Updates are newest first. */
+export interface StatusIncident {
+  id: string;
+  title: string;
+  region: string;
+  state: StatusIncidentState;
+  created_at: string;
+  updated_at: string;
+  updates: StatusUpdate[];
+}
+
+export interface PlatformStatus {
+  overall: StatusLevel;
+  updated_at: string;
+  /** The deployment's static region label; "" when the operator set none. */
+  region: string;
+  components: StatusComponent[];
+  incidents: StatusIncident[];
+}
+
+export type ReleaseKind = "feature" | "fix" | "security" | "deprecation";
+
+/** One entry of docs/RELEASES.md, from GET /api/v1/releases. */
+export interface ReleaseEntry {
+  version: string;
+  /** YYYY-MM-DD */
+  date: string;
+  kind: ReleaseKind;
+  title: string;
+  body: string;
+  link?: { path: string; label: string };
+}
+
+export interface Releases {
+  /** The newest version: what the sidebar's version link prints. */
+  current: string;
+  releases: ReleaseEntry[];
+}
+
+export interface ReleasesSeen {
+  /** "" when this person never marked the notes read. */
+  last_seen_release: string;
 }

@@ -23,6 +23,7 @@ import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
 import { Inventory } from "./pages/Inventory";
+import { Status } from "./pages/Status";
 import { Billing } from "./pages/Billing";
 import { Members } from "./pages/Members";
 import { Usage } from "./pages/Usage";
@@ -48,8 +49,8 @@ type SessionState =
   | { status: "in"; info: SessionInfo };
 
 export function App() {
-  const [session, setSession] = useState<SessionState>({ status: "loading" });
   const location = useLocation();
+  const [session, setSession] = useState<SessionState>({ status: "loading" });
 
   // Ask the server who we are rather than trusting anything stored locally.
   // The cookie is httpOnly, so this is the only way to know, and it means a
@@ -70,6 +71,14 @@ export function App() {
   }, []);
 
   const signedOut = useCallback(() => setSession({ status: "out" }), []);
+
+  // The status page is public and stands outside the shell: it renders
+  // whether or not there is a session, and before the session check has
+  // answered, because the person reading it may be here precisely because
+  // sign-in is not working.
+  if (location.pathname === "/status") {
+    return <Status />;
+  }
 
   if (session.status === "loading") {
     return <div className="empty">Loading…</div>;

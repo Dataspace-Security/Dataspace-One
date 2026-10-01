@@ -354,9 +354,69 @@ the SaaS edition has no per-region deployment story for a customer whose regulat
 requires data to stay in a specific jurisdiction.
 
 ### SLA, support tiers, and an incident-communication process
-A status page, a defined response time by severity, a postmortem practice, for the SaaS
-edition specifically. Entirely an operational and commercial commitment, not code, and
-listed here rather than silently assumed so it is a known gap instead of a discovered one.
+A defined response time by severity and a postmortem practice, for the SaaS edition
+specifically. An operational and commercial commitment, not code, and listed here rather
+than silently assumed so it is a known gap instead of a discovered one. The status page
+that communication would be posted on now exists -- see "Status page" below -- and is the
+one part of this that is code.
+
+## Status page
+
+`GET /api/v1/status` is served without sign-in and carries no tenant data: six components,
+each probed live and cached for 30 seconds (`internal/server/status`), with 90 days of
+history and the incidents an operator has written. The console renders it at `/status`,
+reachable signed out, and links to it from the sidebar footer. The same footer shows the
+build's version, from `docs/RELEASES.md` embedded in the binary (`GET /api/v1/releases`);
+clicking it opens the "What changed" panel, and the unread dot is driven by
+`users.last_seen_release` (`GET`/`POST /api/v1/me/releases/seen`).
+
+| Component | Probe | Degraded / outage |
+| --- | --- | --- |
+| Console | `index.html` under `-console-dir` is readable | missing build is an outage; an API-only replica reports ok with a note |
+| Agent API | database ping | > 250 ms degraded, > 2 s or error outage |
+| Event ingestion | an insert into `status_samples`, rolled back | same bands as the ping |
+| Bundle signing | the bundle service is configured (a sealer is loaded) | not loaded is an outage: nothing can be published |
+| Webhooks & SIEM | enabled SIEM and ticketing destinations whose last error is newer than their last success, across every tenant | some failing degraded, all failing outage |
+| Sign-in | each configured OIDC issuer's discovery document, through sign-in's own hourly cache | some unreachable degraded, all unreachable outage; email codes keep working either way |
+
+History comes from `status_samples`, written every five minutes by the status service's own
+tick (safe on every replica: the key is the minute) and kept 90 days. A day with no samples
+is drawn as unknown, never as healthy, and uptime is null until the first sample exists.
+Overall is the worst component. One deployment serves one region; `-region "India ·
+ap-south-1"` sets the label the page prints, and the page says so rather than offering
+tabs for regions this deployment does not run.
+
+**Posting an incident.** Incidents are written by people and are platform-level -- an
+incident is a message to every tenant -- so the write endpoints are guarded by
+`-status-admin-token` (or `DLP_STATUS_ADMIN_TOKEN`), not by a console role. Unset, they
+answer 503 and the server logs that posting is off at start-up. States are
+`investigating`, `identified`, `monitoring`, `resolved`; the incident's own state is its
+latest update's. Writes are logged at Info with the request id; there is no tenant audit
+row because there is no tenant.
+
+```sh
+# Open an incident. region defaults to -region; state defaults to investigating.
+curl -sS -X POST https://dlp.example.com/api/v1/status/incidents \
+  -H "Authorization: Bearer $DLP_STATUS_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Delayed event writes","state":"investigating",
+       "text":"Elevated write latency on the event path. Console may show stale counts."}'
+# -> 201 {"id":"<incident id>", ...}
+
+# Add to its timeline and move its state.
+curl -sS -X POST https://dlp.example.com/api/v1/status/incidents/<incident id>/updates \
+  -H "Authorization: Bearer $DLP_STATUS_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"state":"resolved","text":"Backlog drained. Every delivery was retried in order; no event was dropped."}'
+```
+
+Incidents are kept two years and then pruned by the same tick. Email subscriptions are not
+built; the page's Subscribe button is disabled and says so.
+
+**Release notes.** Add entries at the top of `docs/RELEASES.md` in the format its own header
+documents; `internal/server/releases` refuses an unknown kind or a malformed heading at
+test time, so a typo fails `go test ./internal/server/releases/` rather than hiding an
+entry from the panel.
 
 ## Related pillars
 

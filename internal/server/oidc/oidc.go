@@ -430,6 +430,15 @@ func SealSecret(ctx context.Context, sealer pki.Sealer, secret string) ([]byte, 
 	return sealer.Seal(ctx, []byte(secret))
 }
 
+// CheckIssuer reports whether an issuer's discovery document can be fetched,
+// through the same hourly cache sign-in uses -- so the status page's probe
+// costs the identity provider nothing sign-in would not have cost anyway,
+// and a document that was reachable within the hour counts as reachable.
+func (s *Service) CheckIssuer(ctx context.Context, issuer string) error {
+	_, err := s.provider(ctx, issuer)
+	return err
+}
+
 // fingerprintIssuer is used in logs so a misconfigured issuer is identifiable
 // without printing a full URL that may carry a tenant identifier.
 func fingerprintIssuer(issuer string) string {

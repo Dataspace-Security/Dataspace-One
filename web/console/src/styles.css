@@ -4579,3 +4579,425 @@ table[data-compact="true"] .col-opt {
     text-align: left;
   }
 }
+
+/* --- Status page and What changed ---------------------------------------- */
+
+/* A public page outside the shell: its own header bar, a single column. */
+.status-page {
+  min-height: 100vh;
+  background: var(--page);
+  color: var(--text-primary);
+}
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 40px;
+  border-bottom: 1px solid var(--border);
+}
+.status-brand {
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.status-bar-note {
+  font-size: 11.5px;
+}
+.status-bar-grow {
+  flex: 1;
+}
+.status-body {
+  max-width: 1000px;
+  padding: 28px 40px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* The banner is a status, so it takes the status tones -- fill, border and
+   text share one hue, and the words carry the meaning. */
+.status-overall {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  font-size: 15px;
+  font-weight: 600;
+}
+.status-overall[data-tone="good"] {
+  background: var(--good-soft);
+  border-color: var(--good-border);
+  color: var(--good-text);
+}
+.status-overall[data-tone="warning"] {
+  background: var(--warning-soft);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+.status-overall[data-tone="critical"] {
+  background: var(--critical-soft);
+  border-color: var(--critical-border);
+  color: var(--critical-text);
+}
+.status-overall-text {
+  flex: 1;
+}
+.status-updated {
+  font-size: 12px;
+  font-weight: 500;
+}
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  background: currentColor;
+}
+.status-dot-small {
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+}
+.status-dot-small[data-tone="good"] {
+  background: var(--status-good);
+}
+.status-dot-small[data-tone="warning"] {
+  background: var(--status-warning);
+}
+.status-dot-small[data-tone="critical"] {
+  background: var(--status-critical);
+}
+
+.status-region {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.status-region-note {
+  font-size: 12px;
+}
+
+/* Component rows: name, the 90-day strip, the pill. The card is flush so
+   the rows' own hairlines do the dividing. */
+.status-components {
+  padding: 0;
+}
+.status-row {
+  display: grid;
+  grid-template-columns: 220px 1fr auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.status-row:last-child {
+  border-bottom: 0;
+}
+.status-row-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  font-size: 13.5px;
+}
+.status-row-name .muted {
+  font-size: 12px;
+}
+.status-row-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.status-uptime {
+  font-size: 11px;
+}
+
+/* The strip: one cell per day, oldest on the left. A day with no samples
+   takes the track colour, which is the one colour that means nothing. */
+.hist {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+  min-width: 0;
+}
+.hist i {
+  flex: 1;
+  border-radius: 2px;
+  background: var(--status-good);
+}
+.hist i[data-s="degraded"] {
+  background: var(--status-warning);
+}
+.hist i[data-s="outage"] {
+  background: var(--status-critical);
+}
+.hist i[data-s="none"] {
+  background: var(--border);
+}
+
+.status-incidents {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.status-incidents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.status-incidents-head .card-title {
+  margin: 0;
+}
+.status-incidents-head .muted {
+  font-size: 12px;
+}
+.status-incidents .empty {
+  padding: 12px 0;
+}
+.status-incident {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+.status-incident > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.status-incident > summary::-webkit-details-marker {
+  display: none;
+}
+.status-incident-title {
+  flex: 1;
+}
+.status-incident-when {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.status-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-left: 4px;
+  border-left: 2px solid var(--border);
+}
+.status-update {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 10px;
+  padding-left: 12px;
+  font-size: 12.5px;
+}
+.status-update .mono {
+  font-size: 11.5px;
+}
+.status-update-text {
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.status-footnote {
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .status-bar,
+  .status-body {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .status-bar-note {
+    display: none;
+  }
+  .status-row {
+    grid-template-columns: 1fr auto;
+  }
+  .status-row .hist {
+    grid-column: 1 / -1;
+  }
+  .status-update {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* The version link in the sidebar footer, and the unread dot beside it. */
+.sidebar-version-row {
+  justify-content: space-between;
+  padding: 0 4px 10px;
+}
+.sidebar-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 11.5px;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.sidebar-version:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+.sidebar-version:disabled {
+  cursor: default;
+}
+.sidebar-unread {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+}
+.sidebar-footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.sidebar-footer-link:hover,
+.sidebar-footer-link[aria-current="page"] {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+/* The What changed panel: a slide-over on the right, over a backdrop. */
+.release-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.3);
+}
+.release-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 41;
+  width: min(420px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--rail);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  overflow: auto;
+}
+.release-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  background: var(--rail);
+}
+.release-head-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  flex: 1;
+  min-width: 0;
+}
+.release-head-text strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+.release-head-text .muted {
+  font-size: 11.5px;
+}
+.release-close {
+  width: 30px;
+  padding: 0;
+}
+.release-filters {
+  display: flex;
+  gap: 6px;
+  padding: 16px 20px 6px;
+  flex-wrap: wrap;
+}
+.release-filters .chip {
+  height: 26px;
+  font-size: 11.5px;
+}
+.release-panel .notice {
+  margin: 10px 20px 0;
+}
+.release-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 20px;
+}
+.release-list .empty {
+  padding: 24px 0;
+}
+.release-row {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.release-row:first-child {
+  border-top: 0;
+}
+.release-when {
+  width: 62px;
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.release-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.release-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.release-unread {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+}
+.release-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.release-link {
+  font-size: 12px;
+  font-weight: 600;
+}
+.release-foot {
+  display: block;
+  padding: 12px 20px 20px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
