@@ -107,7 +107,7 @@ function Shell({
         Skip to content
       </a>
 
-      <Sidebar session={session} tenantName={tenantName} />
+      <Sidebar session={session} tenantName={tenantName} onSignOut={signOut} />
 
       <div className="main-col">
         <Topbar session={session} tenantName={tenantName} onSignOut={signOut} />

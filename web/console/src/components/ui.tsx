@@ -319,7 +319,10 @@ export function ThemeToggle() {
       title={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
       aria-label={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
     >
-      {THEME_ICON[theme]} {THEME_LABEL[theme]}
+      {THEME_ICON[theme]}{" "}
+      {/* Wrapped so the phone top bar can keep the icon and drop the words;
+          the title and aria-label above still carry them. */}
+      <span className="theme-toggle-label">{THEME_LABEL[theme]}</span>
     </button>
   );
 }

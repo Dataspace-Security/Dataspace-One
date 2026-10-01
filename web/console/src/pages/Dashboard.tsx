@@ -137,7 +137,7 @@ export function Dashboard({
             — check that a bundle is published.
           </EmptyState>
         ) : (
-          <table>
+          <table className="table-cards">
             <thead>
               <tr>
                 <th>Risk</th>
@@ -150,17 +150,22 @@ export function Dashboard({
             <tbody>
               {top.map((incident) => (
                 <tr key={incident.id}>
-                  <td>
+                  <td data-label="Risk">
                     <RiskBadge score={incident.risk_score} />
                   </td>
-                  <td>
+                  <td data-label="User">
                     <span className="path">
                       {shortPath(incident.user_ref, 28)}
                     </span>
                   </td>
-                  <td className="muted">{incident.channel ?? "—"}</td>
-                  <td className="num">{incident.event_count}</td>
+                  <td data-label="Channel" className="muted">
+                    {incident.channel ?? "—"}
+                  </td>
+                  <td data-label="Events" className="num">
+                    {incident.event_count}
+                  </td>
                   <td
+                    data-label="Last seen"
                     className="muted"
                     title={absoluteTime(incident.last_seen)}
                   >

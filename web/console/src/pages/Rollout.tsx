@@ -224,7 +224,7 @@ function RingLadder({ data }: { data: RolloutStatus }) {
   return (
     <div className="card">
       <h2 className="card-title">Rings</h2>
-      <table className="ring-table">
+      <table className="ring-table table-cards">
         <thead>
           <tr>
             <th>Ring</th>
@@ -239,14 +239,16 @@ function RingLadder({ data }: { data: RolloutStatus }) {
             const share = total === 0 ? 0 : (ring.devices / total) * 100;
             return (
               <tr key={ring.ring}>
-                <td>
+                <td data-label="Ring" data-wide>
                   {ring.name}
                   {ring.pinned > 0 ? (
                     <span className="muted"> · {ring.pinned} pinned</span>
                   ) : null}
                 </td>
-                <td className="num">{ring.devices}</td>
-                <td>
+                <td data-label="Devices" className="num">
+                  {ring.devices}
+                </td>
+                <td data-label="Share of fleet">
                   <span className="ring-track" aria-hidden="true">
                     <span
                       className="ring-fill"
@@ -257,7 +259,7 @@ function RingLadder({ data }: { data: RolloutStatus }) {
                   </span>
                   <span className="muted"> {share.toFixed(0)}%</span>
                 </td>
-                <td>
+                <td data-label="Current bundle">
                   <span
                     className="badge"
                     data-tone={reached ? "good" : "neutral"}
@@ -402,7 +404,7 @@ function RolloutControls({
 
   return (
     <div style={{ marginTop: 16 }}>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div className="rollout-actions">
         <button
           className="button button-primary"
           onClick={() => onPromote(false)}
@@ -482,7 +484,7 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
           No bundle has been published yet, so nothing is rolling out.
         </EmptyState>
       ) : (
-        <table>
+        <table className="table-cards">
           <thead>
             <tr>
               <th className="num">Bundle</th>
@@ -495,8 +497,10 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td className="num">v{row.bundle_version}</td>
-                <td>
+                <td data-label="Bundle" className="num">
+                  v{row.bundle_version}
+                </td>
+                <td data-label="Status">
                   <span
                     className="badge"
                     data-tone={
@@ -511,13 +515,19 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                     {row.status}
                   </span>
                 </td>
-                <td className="muted">
+                <td data-label="Reached" className="muted">
                   {row.status === "complete" ? "every ring" : row.ring_name}
                 </td>
-                <td className="muted" title={absoluteTime(row.started_at)}>
+                <td
+                  data-label="Started"
+                  className="muted"
+                  title={absoluteTime(row.started_at)}
+                >
                   {relativeTime(row.started_at)}
                 </td>
-                <td className="muted">{row.halt_reason ?? "—"}</td>
+                <td data-label="Note" data-wide className="muted">
+                  {row.halt_reason ?? "—"}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -17,7 +17,9 @@ import {
   shortPath,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { useLayout } from "../lib/useMediaQuery";
 import {
+  Chip,
   Destination,
   EmptyState,
   Loading,
@@ -27,14 +29,17 @@ import {
 } from "../components/ui";
 
 const PAGE = 100;
+/** A phone pages in fives, as the board does: a screen holds about that
+ *  many cards, and "Load 5 more" is a thumb's worth of reading at a time. */
+const PHONE_PAGE = 5;
 
 /** The windows an analyst actually asks for, rather than a date picker. */
-const WINDOWS: { label: string; hours: number }[] = [
-  { label: "Last hour", hours: 1 },
-  { label: "Last 24 hours", hours: 24 },
-  { label: "Last 7 days", hours: 24 * 7 },
-  { label: "Last 30 days", hours: 24 * 30 },
-  { label: "All time", hours: 0 },
+const WINDOWS: { label: string; short: string; hours: number }[] = [
+  { label: "Last hour", short: "1 h", hours: 1 },
+  { label: "Last 24 hours", short: "24 h", hours: 24 },
+  { label: "Last 7 days", short: "7 d", hours: 24 * 7 },
+  { label: "Last 30 days", short: "30 d", hours: 24 * 30 },
+  { label: "All time", short: "All time", hours: 0 },
 ];
 
 export function Events({
@@ -50,6 +55,12 @@ export function Events({
   const [extraPages, setExtraPages] = useState<EventRow[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | undefined>();
+  // On a phone the filter rail becomes two rows of chips and the risk
+  // derivation folds behind a "Why" disclosure (see PhoneFilters below and
+  // the Risk cell). Both are DOM differences, so they come from the viewport
+  // rather than from CSS hiding one of two copies.
+  const phone = useLayout() === "phone";
+  const pageSize = phone ? PHONE_PAGE : PAGE;
 
   useEffect(() => {
     const t = setTimeout(
@@ -70,7 +81,7 @@ export function Events({
       ? new Date(minute - windowHours * 3600_000).toISOString()
       : undefined;
 
-  const query: EventQuery = { ...filters, since, limit: PAGE };
+  const query: EventQuery = { ...filters, since, limit: pageSize };
   const key = JSON.stringify(query);
 
   const events = useAsync(() => api.events(query), [key], {
@@ -94,7 +105,7 @@ export function Events({
     try {
       const next = await api.events({ ...query, before: cursor });
       setExtraPages((pages) => [...pages, ...next.events]);
-      if (next.events.length < PAGE) setExhausted(true);
+      if (next.events.length < pageSize) setExhausted(true);
     } catch (err) {
       setMoreError(err instanceof Error ? err.message : "Could not load more");
     } finally {
@@ -125,32 +136,44 @@ export function Events({
       />
 
       <div className="rail-layout">
-        <aside className="filter-rail" aria-label="Event filters">
-          <Filters
+        {phone ? (
+          <PhoneFilters
             filters={filters}
             onChange={setFilters}
-            pathDraft={pathDraft}
             onPathChange={setPathDraft}
             windowHours={windowHours}
             onWindowChange={setWindowHours}
             showing={rows.length}
             more={more}
           />
+        ) : (
+          <aside className="filter-rail" aria-label="Event filters">
+            <Filters
+              filters={filters}
+              onChange={setFilters}
+              pathDraft={pathDraft}
+              onPathChange={setPathDraft}
+              windowHours={windowHours}
+              onWindowChange={setWindowHours}
+              showing={rows.length}
+              more={more}
+            />
 
-          <RemovableEstate
-            activeVID={filters.destination_vid}
-            onPickVendor={(vid) =>
-              setFilters((f) => ({
-                ...f,
-                destination_vid: f.destination_vid === vid ? undefined : vid,
-                // Vendor and kind are two ways of asking the same narrower
-                // question, and leaving a stale kind alongside a vendor is how a
-                // filter returns nothing and looks like an empty estate.
-                destination_kind: undefined,
-              }))
-            }
-          />
-        </aside>
+            <RemovableEstate
+              activeVID={filters.destination_vid}
+              onPickVendor={(vid) =>
+                setFilters((f) => ({
+                  ...f,
+                  destination_vid: f.destination_vid === vid ? undefined : vid,
+                  // Vendor and kind are two ways of asking the same narrower
+                  // question, and leaving a stale kind alongside a vendor is how a
+                  // filter returns nothing and looks like an empty estate.
+                  destination_kind: undefined,
+                }))
+              }
+            />
+          </aside>
+        )}
 
         <div className="rail-main">
           {moreError ? <Notice>{moreError}</Notice> : null}
@@ -166,7 +189,7 @@ export function Events({
                   : "No events yet. Enrol an agent and it will start reporting."}
               </EmptyState>
             ) : (
-              <table>
+              <table className="table-cards">
                 <thead>
                   <tr>
                     <th>When</th>
@@ -183,18 +206,21 @@ export function Events({
                   {rows.map((event) => (
                     <tr key={event.id}>
                       <td
+                        data-label="When"
                         className="muted"
                         title={absoluteTime(event.occurred_at)}
                       >
                         {relativeTime(event.occurred_at)}
                       </td>
-                      <td className="muted">{event.channel}</td>
-                      <td>
+                      <td data-label="Channel" className="muted">
+                        {event.channel}
+                      </td>
+                      <td data-label="Object" data-wide>
                         <span className="path" title={event.object_path}>
                           {shortPath(event.object_path) || "—"}
                         </span>
                       </td>
-                      <td className="muted">
+                      <td data-label="Destination" className="muted">
                         <Destination
                           event={event}
                           onSelectDevice={(q) =>
@@ -206,7 +232,7 @@ export function Events({
                           }
                         />
                       </td>
-                      <td>
+                      <td data-label="Label">
                         {event.label || "—"}
                         {event.user_applied ? (
                           <div
@@ -218,7 +244,7 @@ export function Events({
                           </div>
                         ) : null}
                       </td>
-                      <td className="muted">
+                      <td data-label="Detected" data-wide className="muted">
                         {describeMatches(event.matches) || "—"}
                         {event.datasets && event.datasets.length > 0 ? (
                           <div
@@ -237,7 +263,7 @@ export function Events({
                           </div>
                         ) : null}
                       </td>
-                      <td>
+                      <td data-label="Verdict">
                         {event.verdict}
                         {event.enforced ? "" : " (monitored)"}
                         {event.redacted || event.sanitized ? (
@@ -257,11 +283,21 @@ export function Events({
                         <Justification event={event} />
                         <Approval event={event} />
                       </td>
-                      <td>
+                      <td data-label="Risk" data-wide>
                         {event.risk_score > 0 ? (
                           <>
                             <RiskBadge score={event.risk_score} />
-                            <RiskFactors factors={event.risk_factors} />
+                            {phone ? (
+                              // The derivation stays one tap away on a phone,
+                              // where inline it would double every card's
+                              // height; the score itself is never hidden.
+                              <details className="risk-why">
+                                <summary>Why {event.risk_score}</summary>
+                                <WhyList factors={event.risk_factors} />
+                              </details>
+                            ) : (
+                              <RiskFactors factors={event.risk_factors} />
+                            )}
                           </>
                         ) : (
                           "—"
@@ -275,13 +311,13 @@ export function Events({
           </div>
 
           {more ? (
-            <p>
+            <p className="load-more">
               <button
                 className="button button-small"
                 onClick={loadMore}
                 disabled={loadingMore}
               >
-                {loadingMore ? "Loading…" : `Load ${PAGE} more`}
+                {loadingMore ? "Loading…" : `Load ${pageSize} more`}
               </button>{" "}
               <span className="tile-note">
                 Paged by timestamp, not by offset, so rows arriving while you
@@ -621,6 +657,112 @@ function Filters({
 }
 
 /**
+ * The phone's filters: the same `filters` state as the rail above, as two
+ * rows of chips that scroll sideways.
+ *
+ * The first row is the time window. The second is what the board offers at
+ * a thumb's reach -- the block verdict, a high-risk floor, and one chip per
+ * channel -- which covers the questions somebody asks from a phone ("what
+ * just left on USB?") without a form of seven dropdowns. The text filters
+ * (path, user) and the destination kind stay on the desktop rail; if one is
+ * carried over from a wider window it still counts here and "clear" drops
+ * it, so a narrowed list is never silently narrowed.
+ */
+function PhoneFilters({
+  filters,
+  onChange,
+  onPathChange,
+  windowHours,
+  onWindowChange,
+  showing,
+  more,
+}: {
+  filters: EventQuery;
+  onChange: (f: EventQuery) => void;
+  onPathChange: (v: string) => void;
+  windowHours: number;
+  onWindowChange: (h: number) => void;
+  showing: number;
+  more: boolean;
+}) {
+  const active =
+    Object.values(filters).filter(Boolean).length + (windowHours > 0 ? 1 : 0);
+  const blockOnly = filters.verdict === "block";
+  const highOnly = filters.min_risk === 60;
+
+  return (
+    <div className="phone-filters">
+      <div className="chip-scroll" role="group" aria-label="Time window">
+        {WINDOWS.map((w) => (
+          <Chip
+            key={w.hours}
+            on={windowHours === w.hours}
+            onClick={() => onWindowChange(w.hours)}
+            title={w.label}
+          >
+            {w.short}
+          </Chip>
+        ))}
+      </div>
+      <div className="chip-scroll" role="group" aria-label="Narrow the list">
+        <Chip
+          on={blockOnly}
+          onClick={() =>
+            onChange({ ...filters, verdict: blockOnly ? undefined : "block" })
+          }
+        >
+          Would block
+        </Chip>
+        <Chip
+          on={highOnly}
+          onClick={() =>
+            onChange({ ...filters, min_risk: highOnly ? undefined : 60 })
+          }
+        >
+          Risk ≥ 60
+        </Chip>
+        {EVENT_CHANNELS.map((c) => (
+          <Chip
+            key={c}
+            on={filters.channel === c}
+            onClick={() =>
+              onChange({
+                ...filters,
+                channel: filters.channel === c ? undefined : c,
+              })
+            }
+          >
+            {c}
+          </Chip>
+        ))}
+      </div>
+      <p className="tile-note" style={{ margin: 0 }}>
+        Showing {showing.toLocaleString()} event{showing === 1 ? "" : "s"}
+        {more ? " so far" : ""}
+        {active > 0
+          ? ` · ${active} filter${active === 1 ? "" : "s"} active`
+          : ""}
+        {active > 0 ? (
+          <>
+            {" · "}
+            <button
+              className="link-button"
+              onClick={() => {
+                onChange({});
+                onPathChange("");
+                onWindowChange(0);
+              }}
+            >
+              clear
+            </button>
+          </>
+        ) : null}
+      </p>
+    </div>
+  );
+}
+
+/**
  * The arithmetic behind a risk score.
  *
  * The scoring package opens by saying an analyst has to be able to look at a
@@ -659,6 +801,33 @@ function RiskFactors({ factors }: { factors?: RiskFactor[] }) {
       {factors.map((f) => `${f.reason} +${f.points}`).join(" · ")}
       {sum > 100 ? ` = ${sum}, capped at 100` : ""}
     </div>
+  );
+}
+
+/**
+ * RiskFactors as a list, for the phone's "Why N" disclosure: one reason per
+ * line with its points on the right, the way the board lays it out. The same
+ * arithmetic and the same cap note as the inline form above.
+ */
+function WhyList({ factors }: { factors?: RiskFactor[] }) {
+  if (!factors || factors.length === 0) {
+    return <RiskFactors factors={factors} />;
+  }
+  const sum = factors.reduce((total, f) => total + f.points, 0);
+  return (
+    <ul className="why-list">
+      {factors.map((f) => (
+        <li key={f.name + f.reason}>
+          <span>{f.reason}</span>
+          <span className="mono muted">+{f.points}</span>
+        </li>
+      ))}
+      {sum > 100 ? (
+        <li className="muted">
+          <span>= {sum}, capped at 100</span>
+        </li>
+      ) : null}
+    </ul>
   );
 }
 

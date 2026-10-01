@@ -174,7 +174,7 @@ export function Incidents({
                   : "No incidents with this status."}
               </EmptyState>
             ) : (
-              <table>
+              <table className="table-cards">
                 <thead>
                   <tr>
                     <th>Risk</th>
@@ -228,10 +228,10 @@ function IncidentRow({
 }) {
   return (
     <tr className="clickable" aria-selected={selected} onClick={onSelect}>
-      <td>
+      <td data-label="Risk">
         <RiskBadge score={incident.risk_score} />
       </td>
-      <td>
+      <td data-label="Status">
         <StatusBadge status={incident.status} />
         {incident.resolution ? (
           <div className="tile-note">
@@ -267,15 +267,23 @@ function IncidentRow({
           </div>
         ) : null}
       </td>
-      <td>
+      <td data-label="User">
         <span className="path">{shortPath(incident.user_ref, 28)}</span>
       </td>
-      <td className="muted">{incident.channel ?? "—"}</td>
-      <td className="num">{incident.event_count}</td>
-      <td className="muted" title={absoluteTime(incident.last_seen)}>
+      <td data-label="Channel" className="muted">
+        {incident.channel ?? "—"}
+      </td>
+      <td data-label="Events" className="num">
+        {incident.event_count}
+      </td>
+      <td
+        data-label="Last seen"
+        className="muted"
+        title={absoluteTime(incident.last_seen)}
+      >
         {relativeTime(incident.last_seen)}
       </td>
-      <td>
+      <td data-wide>
         {/* The whole row selects, but a real button is what the keyboard and
             a screen reader reach. */}
         <button

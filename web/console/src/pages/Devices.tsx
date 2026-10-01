@@ -402,13 +402,12 @@ export function Devices({
 
       <div className="filters">
         <input
-          className="input"
+          className="input input-search"
           type="search"
           value={query_}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Filter by hostname or OS"
           aria-label="Filter devices by hostname or OS"
-          style={{ width: 280 }}
         />
         <Chip on={activeOnly} onClick={() => setActiveOnly(!activeOnly)}>
           Active only
@@ -446,7 +445,7 @@ export function Devices({
         ) : rows.length === 0 ? (
           <EmptyState>No devices match. Clear a filter.</EmptyState>
         ) : (
-          <table>
+          <table className="table-cards">
             <thead>
               <tr>
                 <th>Hostname</th>
@@ -467,7 +466,7 @@ export function Devices({
               {rows.map((device) => (
                 <Fragment key={device.ID}>
                   <tr data-retired={!!device.RetiredAt}>
-                    <td>
+                    <td data-label="Hostname" data-wide>
                       {device.Hostname}
                       {device.RetiredAt ? (
                         <div className="tile-note attention">
@@ -483,15 +482,17 @@ export function Devices({
                         <div className="tile-note attention">quarantined</div>
                       ) : null}
                     </td>
-                    <td className="muted">
+                    <td data-label="OS" className="muted">
                       {device.OS}
                       {device.OSVersion ? ` ${device.OSVersion}` : ""}
                     </td>
-                    <td className="muted">{device.AgentVersion || "—"}</td>
-                    <td>
+                    <td data-label="Agent" className="muted">
+                      {device.AgentVersion || "—"}
+                    </td>
+                    <td data-label="Mode">
                       <ModeCell device={device} />
                     </td>
-                    <td>
+                    <td data-label="Web channel">
                       {device.ExtensionOK ? (
                         <span className="badge" data-tone="good">
                           <span className="badge-dot" aria-hidden="true" />
@@ -509,21 +510,21 @@ export function Devices({
                         </>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Detection">
                       <ContentCell
                         device={device}
                         distributing={content.data?.distributing.version ?? 0}
                       />
                     </td>
-                    <td>
+                    <td data-label="Delivery">
                       <DeliveryCell device={device} />
                     </td>
-                    <td className="num">
+                    <td data-label="Bundle" className="num">
                       {device.BundleVersion > 0
                         ? `v${device.BundleVersion}`
                         : "—"}
                     </td>
-                    <td>
+                    <td data-label="Rollout ring">
                       {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
                       {device.RingPinned ? (
                         <span className="muted"> · pinned</span>
@@ -552,19 +553,21 @@ export function Devices({
                       ) : null}
                     </td>
                     <td
+                      data-label="Last seen"
                       className="muted"
                       title={absoluteTime(device.LastSeenAt)}
                     >
                       {relativeTime(device.LastSeenAt)}
                     </td>
                     <td
+                      data-label="Enrolled"
                       className="muted"
                       title={absoluteTime(device.EnrolledAt)}
                     >
                       {relativeTime(device.EnrolledAt)}
                     </td>
                     {canQuery ? (
-                      <td>
+                      <td data-wide>
                         {isAdmin ? (
                           device.RetiredAt ? (
                             <button

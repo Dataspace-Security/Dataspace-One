@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
 import { api, type LicenseState, type SessionInfo } from "../lib/api";
 import { workspaceSummary } from "../lib/workspace";
+import { useLayout } from "../lib/useMediaQuery";
 import { ThemeToggle } from "./ui";
 
 /**
@@ -39,6 +40,10 @@ export function Topbar({
   }, []);
 
   const ws = workspaceSummary(session, license, tenantName);
+  // On a phone the sign-out button moves into the More sheet (Sidebar.tsx):
+  // the chip, the theme toggle and a third control do not fit in 390px at a
+  // tappable size, and signing out is the rarest of the three.
+  const layout = useLayout();
 
   return (
     <div className="topbar">
@@ -58,9 +63,11 @@ export function Topbar({
       </span>
       <span className="topbar-spacer" />
       <ThemeToggle />
-      <button className="button button-small" onClick={onSignOut}>
-        Sign out
-      </button>
+      {layout !== "phone" ? (
+        <button className="button button-small" onClick={onSignOut}>
+          Sign out
+        </button>
+      ) : null}
     </div>
   );
 }
