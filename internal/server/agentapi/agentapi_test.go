@@ -343,12 +343,11 @@ func TestHeartbeatSucceedsWithTheEnrolledCertificate(t *testing.T) {
 // TestUnknownClientCANeverAuthenticates covers an attacker who runs their own
 // CA and signs a certificate naming a real device.
 //
-// There are two acceptable outcomes and which one occurs is not under our
-// control: the server advertises its acceptable CA names in the certificate
-// request, and Go's TLS client declines to send a certificate that matches none
-// of them — so the handshake may succeed with no client certificate at all and
-// the request is then refused by the handler. If the client does send it, the
-// handshake fails. What must never happen is an authenticated request.
+// The server advertises no acceptable CA names (TLSConfig), so Go's TLS client
+// sends the certificate and the handshake fails on it; the stricter assertion
+// lives in TestListenerVerifiesAgainstTheIssuingTenantCA. This one keeps the
+// weaker property that holds whatever the client decides to send: what must
+// never happen is an authenticated request.
 func TestUnknownClientCANeverAuthenticates(t *testing.T) {
 	f := newFixture(t)
 	// Ensure at least one real tenant CA exists, so the rejection is about this
@@ -809,5 +808,163 @@ func TestTheFlagClearsWhenTheEndpointStartsVerifying(t *testing.T) {
 	if devices[0].InsecureTransport {
 		t.Fatal("the flag latched on: a device that was fixed still reports as " +
 			"unverifying, so the alarm can never be cleared")
+	}
+}
+
+// --- Client certificate verification without a client-CA pool ------------
+
+// The listener used to hand crypto/tls a pool of every tenant CA, and
+// crypto/tls named each of them in the CertificateRequest. The protocol caps
+// that list at 65535 bytes; past roughly 700 tenants every handshake failed
+// with "cryptobyte: pending child length 65596 exceeds 2-byte length prefix",
+// which on a shared control plane is every agent of every tenant going dark
+// at once. The listener now verifies against the one tenant CA the presented
+// certificate's issuer names and advertises nothing.
+//
+// Three properties, over a real handshake, with two tenants' CAs in the
+// database: a certificate from one tenant verifies, a certificate from a CA
+// the database has never seen is refused at the handshake, and a connection
+// with no certificate at all still reaches the enrollment handler.
+func TestListenerVerifiesAgainstTheIssuingTenantCA(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	tenantB := f.env.NewTenant(t, "beta-nbfc")
+	tokenB, _, err := f.service(t).CreateToken(ctx, store.EnrollmentToken{
+		TenantID: tenantB.ID, MaxUses: 1, ExpiresAt: time.Now().Add(time.Hour),
+	}, "tests@example.invalid")
+	if err != nil {
+		t.Fatalf("create token for tenant B: %v", err)
+	}
+	certA, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-A")
+	certB, _ := f.enroll(t, tokenB, "MACHINE-B")
+
+	// Tenant A's certificate verifies, with tenant B's CA also trusted.
+	resp, body := f.post(t, f.client(certA), "/api/agent/v1/heartbeat", protocol.Heartbeat{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat with tenant A's certificate = %d, body %s", resp.StatusCode, body)
+	}
+	resp, body = f.post(t, f.client(certB), "/api/agent/v1/heartbeat", protocol.Heartbeat{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat with tenant B's certificate = %d, body %s", resp.StatusCode, body)
+	}
+
+	// A certificate from a CA that is not any tenant's fails the handshake,
+	// not the request: the client never gets an HTTP response.
+	rogueCA, err := pki.NewCA("rogue", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, csrDER := newCSR(t)
+	csr, err := pki.ParseCSR(csrDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged, err := rogueCA.IssueDeviceCert(csr, pki.DeviceIdentity{
+		TenantID: f.tenant.ID, DeviceID: store.NewID(),
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rogue := f.client(tls.Certificate{
+		Certificate: [][]byte{forged.DER}, PrivateKey: key, Leaf: forged.Certificate,
+	})
+	if resp, err := rogue.Post(f.httpsrv.URL+"/api/agent/v1/heartbeat", "application/json",
+		bytes.NewReader([]byte("{}"))); err == nil {
+		resp.Body.Close()
+		t.Fatalf("the handshake completed with a certificate from an unknown CA "+
+			"(status %d); it must be refused before any handler runs", resp.StatusCode)
+	} else if !strings.Contains(err.Error(), "bad certificate") {
+		t.Fatalf("handshake error = %v, want the server's bad_certificate alert", err)
+	}
+
+	// No certificate: the handshake completes and enrollment answers. A bad
+	// token is the cheapest proof that the handler, not the listener, decided.
+	resp, body = f.post(t, f.client(), "/api/agent/v1/enroll", protocol.EnrollRequest{
+		EnrollmentToken: "dlp_not-a-token", MachineID: "MACHINE-C", CSR: csrDER,
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("enroll without a certificate = %d, body %s: want the handler's 403, "+
+			"which proves the listener let a certificate-less connection through",
+			resp.StatusCode, body)
+	}
+}
+
+// TestCertificateRequestAdvertisesNoCAs pins the mechanism behind the test
+// above: the server's CertificateRequest carries no certificate_authorities.
+// The list is what overflowed, and a future change that sets ClientCAs again
+// -- in any ClientAuth mode -- reintroduces the overflow at the same tenant
+// count while every other test in this file keeps passing.
+func TestCertificateRequestAdvertisesNoCAs(t *testing.T) {
+	f := newFixture(t)
+	// At least one tenant CA exists, so an advertised list would be non-empty.
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	var (
+		asked        bool
+		acceptableCA [][]byte
+	)
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				RootCAs: f.rootPool,
+				GetClientCertificate: func(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+					asked = true
+					acceptableCA = cri.AcceptableCAs
+					return &cert, nil
+				},
+			},
+		},
+	}
+
+	resp, body := f.post(t, client, "/api/agent/v1/heartbeat", protocol.Heartbeat{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat = %d, body %s", resp.StatusCode, body)
+	}
+	if !asked {
+		t.Fatal("the server never requested a client certificate")
+	}
+	if len(acceptableCA) != 0 {
+		t.Fatalf("the CertificateRequest names %d acceptable CAs; it must name none, "+
+			"because the list is capped at 65535 bytes and overflows at a few "+
+			"hundred tenants", len(acceptableCA))
+	}
+}
+
+// TestHandshakeSurvivesMoreTenantCAsThanACertificateRequestCanName is the
+// overflow itself, reproduced: enough tenant CAs that their subject names
+// alone exceed the 65535-byte certificate_authorities field. With the old pool
+// this fails at the first handshake; it does not depend on the database being
+// one that many test runs have filled.
+func TestHandshakeSurvivesMoreTenantCAsThanACertificateRequestCanName(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	// Each subject is "CN=Dataspace DLP Issuing CA <uuid>, O=Dataspace
+	// Security", about 110 bytes encoded; 700 of them is past the cap.
+	var subjectBytes int
+	for i := 0; i < 700; i++ {
+		tenant := f.env.NewTenant(t, "crowd")
+		ca, err := f.service(t).EnsureCA(ctx, tenant.ID)
+		if err != nil {
+			t.Fatalf("ensure ca for tenant %d: %v", i, err)
+		}
+		parsed, err := x509.ParseCertificate(ca.Certificate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		subjectBytes += len(parsed.RawSubject)
+	}
+	if subjectBytes <= 65535 {
+		t.Fatalf("the CA subjects total %d bytes, which fits the 65535-byte field; "+
+			"the test no longer reproduces the overflow", subjectBytes)
+	}
+	f.server.RefreshCAPool()
+
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	resp, body := f.post(t, f.client(cert), "/api/agent/v1/heartbeat", protocol.Heartbeat{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat with %d tenant CAs trusted = %d, body %s", 701, resp.StatusCode, body)
 	}
 }

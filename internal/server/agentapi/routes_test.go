@@ -85,8 +85,7 @@ func TestUnauthenticatedCallsToEveryGuardedRouteAreRefused(t *testing.T) {
 
 			req := httptest.NewRequest(method, path, strings.NewReader("{}"))
 			// A TLS connection with no peer certificate: the handshake succeeded
-			// (VerifyClientCertIfGiven allows it) and the caller presented
-			// nothing.
+			// (RequestClientCert allows it) and the caller presented nothing.
 			req.TLS = &tls.ConnectionState{}
 
 			rec := httptest.NewRecorder()
