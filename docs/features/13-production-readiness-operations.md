@@ -329,6 +329,23 @@ The concurrency suite (`internal/server/store/concurrency_test.go`,
 [11-platform-deployment.md](11-platform-deployment.md)) remains the answer to a different
 question, correctness under contention, not throughput.
 
+### End-to-end smoke test
+`make e2e` (`e2e/run.sh`, documented in `e2e/README.md`) runs the real `dlp-server` against
+a local PostgreSQL seeded through the store package, serves the real console build, and
+drives it in a headless Chromium: sign-in through the development token, every sidebar
+route in both colour schemes with a screenshot each, and three write-through flows
+(resolve an incident with a note, retire a device and find it in the audit log, create and
+disable a service account), each confirmed against the API afterwards. A 404 from the API
+is reported as a warning rather than a failure, so a page merged ahead of its endpoint is
+visible without blocking the run. This is the check the unit suites cannot make -- that
+`web/console/src/lib/api.ts` and `internal/server/api/server.go` agree -- and it is the
+step to run before and after merging a wave of branches.
+
+Still `[~]`: it is not in CI. It needs a PostgreSQL cluster it may create a database on
+and run `deploy/bootstrap.sql` against as a superuser, a Chromium binary and the console
+toolchain, and a run takes several minutes, most of it pacing under the per-user API rate
+limit. When it does go into CI it should be its own job, not part of `make test-ci`.
+
 ## Not started
 
 ### Data residency / multi-region hosting

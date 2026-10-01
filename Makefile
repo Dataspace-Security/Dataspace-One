@@ -1,4 +1,4 @@
-.PHONY: airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom
+.PHONY: e2e airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -157,3 +157,9 @@ db-down:
 
 clean:
 	rm -rf bin dist
+
+# End-to-end smoke test: real server, real PostgreSQL, real console in
+# Chromium. Not in CI yet -- it needs a local Postgres superuser and a
+# Chromium binary; see e2e/README.md.
+e2e:
+	e2e/run.sh
