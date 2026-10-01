@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import type { BillingPlan } from "./api";
+import {
+  classifyChange,
+  ctaLabel,
+  formatINR,
+  groupIndian,
+  invoiceBillingAllowed,
+  isNearCap,
+  periodLabel,
+  periodMonths,
+  perSeatPaise,
+  renewalLine,
+  seatsLeft,
+  shortDate,
+  usedPercent,
+} from "./billing";
+
+const PLANS: BillingPlan[] = [
+  {
+    key: "starter",
+    name: "Starter",
+    monthly_paise: 6000,
+    yearly_paise: 5000,
+    max_devices: 50,
+    custom: false,
+    features: [],
+  },
+  {
+    key: "team",
+    name: "Team",
+    monthly_paise: 11000,
+    yearly_paise: 9200,
+    max_devices: 0,
+    custom: false,
+    features: [],
+  },
+  {
+    key: "enterprise",
+    name: "Enterprise",
+    monthly_paise: 0,
+    yearly_paise: 0,
+    max_devices: 0,
+    custom: true,
+    features: [],
+  },
+];
+
+describe("groupIndian", () => {
+  it("groups the last three digits, then pairs", () => {
+    expect(groupIndian(0)).toBe("0");
+    expect(groupIndian(999)).toBe("999");
+    expect(groupIndian(1000)).toBe("1,000");
+    expect(groupIndian(13800)).toBe("13,800");
+    expect(groupIndian(138000)).toBe("1,38,000");
+    expect(groupIndian(1380000)).toBe("13,80,000");
+    expect(groupIndian(16560000)).toBe("1,65,60,000");
+  });
+  it("keeps the sign", () => {
+    expect(groupIndian(-138000)).toBe("-1,38,000");
+  });
+});
+
+describe("formatINR", () => {
+  it("renders paise as whole rupees by default", () => {
+    expect(formatINR(9200)).toBe("₹92");
+    expect(formatINR(13_800_00)).toBe("₹13,800");
+    // The board's yearly Team invoice: 150 seats x Rs 92 x 12.
+    expect(formatINR(9200 * 150 * 12)).toBe("₹1,65,600");
+    expect(formatINR(1_65_60_000_00)).toBe("₹1,65,60,000");
+  });
+  it("shows two decimals when asked", () => {
+    expect(formatINR(275050, { decimals: true })).toBe("₹2,750.50");
+    expect(formatINR(0, { decimals: true })).toBe("₹0.00");
+  });
+});
+
+describe("near-cap rule", () => {
+  it("warns within ten seats, counting a workspace over its cap", () => {
+    expect(seatsLeft(150, 142)).toBe(8);
+    expect(isNearCap(150, 142)).toBe(true);
+    expect(isNearCap(150, 140)).toBe(true);
+    expect(isNearCap(150, 139)).toBe(false);
+    expect(seatsLeft(25, 30)).toBe(0);
+    expect(isNearCap(25, 30)).toBe(true);
+  });
+  it("gives a whole percent and survives a zero limit", () => {
+    expect(usedPercent(142, 150)).toBe(95);
+    expect(usedPercent(30, 25)).toBe(100);
+    expect(usedPercent(1, 0)).toBe(0);
+  });
+});
+
+describe("classifyChange", () => {
+  const plan = (key: string) => PLANS.find((p) => p.key === key)!;
+  it("ranks plans by catalogue order", () => {
+    expect(classifyChange("trial", plan("starter"), PLANS)).toBe("upgrade");
+    expect(classifyChange("starter", plan("team"), PLANS)).toBe("upgrade");
+    expect(classifyChange("team", plan("starter"), PLANS)).toBe("downgrade");
+    expect(classifyChange("team", plan("team"), PLANS)).toBe("current");
+    expect(classifyChange("cancelled", plan("team"), PLANS)).toBe("upgrade");
+  });
+  it("sends Enterprise to sales from anywhere but itself", () => {
+    expect(classifyChange("team", plan("enterprise"), PLANS)).toBe("contact");
+    expect(classifyChange("enterprise", plan("enterprise"), PLANS)).toBe(
+      "current",
+    );
+    expect(classifyChange("enterprise", plan("team"), PLANS)).toBe("downgrade");
+  });
+  it("labels each kind the way the board does", () => {
+    expect(ctaLabel("current")).toBe("Current plan");
+    expect(ctaLabel("upgrade")).toBe("Upgrade now");
+    expect(ctaLabel("downgrade")).toBe("Downgrade at period end");
+    expect(ctaLabel("contact")).toBe("Talk to sales");
+  });
+});
+
+describe("perSeatPaise", () => {
+  it("picks the cycle's price and zero for a custom plan", () => {
+    const team = PLANS.find((p) => p.key === "team")!;
+    const enterprise = PLANS.find((p) => p.key === "enterprise")!;
+    expect(perSeatPaise(team, "monthly")).toBe(11000);
+    expect(perSeatPaise(team, "yearly")).toBe(9200);
+    expect(perSeatPaise(enterprise, "yearly")).toBe(0);
+  });
+});
+
+describe("dates", () => {
+  it("formats a short date without a locale", () => {
+    expect(shortDate("2027-09-30T00:00:00Z")).toMatch(
+      /^30 Sep 2027$|^1 Oct 2027$/,
+    );
+    expect(shortDate(null)).toBe("");
+    expect(shortDate("garbage")).toBe("");
+  });
+  it("labels an invoice period and measures it in months", () => {
+    expect(periodLabel("2026-10-15T00:00:00Z", "yearly")).toBe(
+      "Oct 2026 · yearly",
+    );
+    expect(periodMonths("2026-10-15T00:00:00Z", "2027-10-15T00:00:00Z")).toBe(
+      12,
+    );
+    expect(periodMonths("2026-10-15T00:00:00Z", "2026-11-15T00:00:00Z")).toBe(
+      1,
+    );
+  });
+});
+
+describe("renewalLine", () => {
+  const base = {
+    plan: "team",
+    pending_plan: null,
+    cancel_at_period_end: false,
+    period_ends_at: "2027-09-30T12:00:00Z",
+    trial_ends_at: null,
+    plans: PLANS,
+  };
+  it("says renews, moves, or cancels -- cancel wins", () => {
+    expect(renewalLine(base)).toMatch(/^Renews /);
+    expect(renewalLine({ ...base, pending_plan: "starter" })).toMatch(
+      /^Moves to Starter on /,
+    );
+    expect(
+      renewalLine({
+        ...base,
+        pending_plan: "starter",
+        cancel_at_period_end: true,
+      }),
+    ).toMatch(/^Cancels /);
+  });
+  it("describes a trial and an ended subscription", () => {
+    expect(renewalLine({ ...base, plan: "trial", period_ends_at: null })).toBe(
+      "Trial. No period, nothing invoiced.",
+    );
+    expect(
+      renewalLine({
+        ...base,
+        plan: "trial",
+        period_ends_at: null,
+        trial_ends_at: "2026-11-01T00:00:00Z",
+      }),
+    ).toMatch(/^Trial ends /);
+    expect(renewalLine({ ...base, plan: "cancelled" })).toBe(
+      "Subscription ended.",
+    );
+  });
+});
+
+describe("invoiceBillingAllowed", () => {
+  it("is yearly Team or Enterprise", () => {
+    expect(invoiceBillingAllowed("team", "yearly")).toBe(true);
+    expect(invoiceBillingAllowed("team", "monthly")).toBe(false);
+    expect(invoiceBillingAllowed("enterprise", "monthly")).toBe(true);
+    expect(invoiceBillingAllowed("starter", "yearly")).toBe(false);
+  });
+});

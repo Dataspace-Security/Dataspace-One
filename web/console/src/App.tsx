@@ -23,6 +23,7 @@ import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
 import { Settings } from "./pages/Settings";
+import { Billing } from "./pages/Billing";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 
@@ -254,6 +255,12 @@ function Shell({
                 path="/settings"
                 element={
                   <Settings session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/billing"
+                element={
+                  <Billing session={session} onUnauthenticated={onSignedOut} />
                 }
               />
               <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,0 +1,93 @@
+# Plans & billing
+
+What a workspace pays for, how much of it is in use, and every invoice so far. A ledger
+with a plan catalogue in front of it and a seam behind it for a payment processor.
+
+**There is no payment processor.** Nothing here charges a card, and nothing stores one.
+The provider interface in `internal/server/billing/provider.go` has one implementation,
+`Manual`, which records every invoice as *open* -- owed, to be settled by finance against
+the invoice number -- and collects nothing. The console says so on the payment-method
+card; this page says so here. A gateway, when one is contracted, attaches behind that
+interface; the ledger does not change shape for it.
+
+## Status
+
+| Status | Items |
+| --- | --- |
+| Shipped | 5 |
+| Partial | 1 |
+| Not started | 3 |
+
+## Shipped
+
+### Plan catalogue and arithmetic
+`internal/server/billing/plans.go`. Three plans as data -- Starter (₹60/device/month,
+₹50 billed yearly, up to 50 devices), Team (₹110 / ₹92, unlimited), Enterprise (priced
+per contract) -- and the pure functions over them: `MonthlyTotal(plan, cycle, seats)`,
+`Classify(from, to)` for upgrade-versus-downgrade, the near-cap rule (ten seats or fewer
+left). Prices are paise, as `int64`; the tests pin the board's numbers so a price edit is
+a deliberate change to a test.
+
+### The ledger
+Migration `0054_billing.sql`. Five plan columns on `tenants` (`region`, `plan`,
+`trial_ends_at`, `seat_limit`, `billing_cycle`; shared with the workspaces work, added
+`if not exists`) plus `pending_plan`, `period_ends_at`, `cancel_at_period_end`. Three
+tenant-scoped, RLS-forced tables: `invoices` (numbered `INV-<year>-<nnnn>` per tenant per
+year, under a row lock so two issued in the same instant cannot collide), `billing_details`
+(legal name, GSTIN, invoice address, PO number, payment method), `plan_changes` (every move
+between plans, by whom and why, including the ones the sweep makes). Store methods are in
+`internal/server/store/billing.go`.
+
+### The API
+`internal/server/api/billing.go`. Reads are open to owners, admins and auditors -- what
+the workspace pays for is a governance fact. Changing the plan and cancelling are the
+owner's alone (an admin gets 403); adding seats and saving details are an admin's.
+
+| Method & path | Role | Does |
+| --- | --- | --- |
+| `GET /api/v1/billing` | owner, admin, auditor | Plan, cycle, seats `{used, limit, left, near_cap}`, pending plan, period and trial ends, totals in paise, details, payment method (with the provider's name), the catalogue |
+| `POST /api/v1/billing/plan` `{plan, cycle}` | owner | Upgrade: applies now, starts a new period today, issues its invoice through the provider, audits `billing.plan_change`. Downgrade: sets `pending_plan`, audits `billing.plan_schedule`. Enterprise: answers `contact_sales`, audits `billing.contact_sales`. |
+| `POST /api/v1/billing/seats` `{add}` | admin | Raises `seat_limit`; refuses past Starter's 50. Audits `billing.seats_add`. Not invoiced: the seats go on the next period's invoice. |
+| `POST /api/v1/billing/cancel` `{reason}` | owner | Reason required (400 without). Sets `cancel_at_period_end`, audits `billing.cancel` with the reason, emails every owner; says "email not configured" when there is no relay. |
+| `POST /api/v1/billing/keep` | owner | Undoes a cancellation. Audits `billing.keep`. |
+| `PUT /api/v1/billing/details` | admin | Legal name, GSTIN, invoice email, PO number, payment method. `card` is refused (no provider); `invoice` only on yearly Team or Enterprise. Audits `billing.details_update`. |
+| `GET /api/v1/billing/invoices` | owner, admin, auditor | The ledger, newest first |
+| `GET /api/v1/billing/invoices.csv` | owner, admin, auditor | The same as a file; amounts in rupees with two decimals. Audits `billing.invoices_export`. |
+
+### Period-end sweep
+`internal/server/billing/transition.go` is the rule -- at period end a cancellation wins
+over a pending plan, a pending plan takes effect, otherwise the plan renews; the period
+rolls forward from the boundary, not from when the sweep noticed -- proven without a
+database in `transition_test.go`. `sweep.go` applies it hourly to every tenant whose
+`period_ends_at` has passed, records the plan change and issues the new period's invoice
+through the provider. Started from `cmd/dlp-server/main.go`; safe on every replica.
+
+### Console page
+`web/console/src/pages/Billing.tsx` at `/billing`, under Organization as "Billing & plan".
+Near-cap warning with a one-click "Add 50 seats"; the current-plan card with the usage bar
+and four tiles (seats, retention from `/api/v1/retention`, region, period end); the
+change-plan panel with a monthly/yearly segmented control and three plan cards whose
+buttons say what the server will do (Upgrade now / Downgrade at period end / Talk to
+sales); an inline cancel confirmation that demands a reason; the invoice table with CSV
+export; the payment-method card and billing-details form. Pure rules -- Indian digit
+grouping (₹13,80,000), the near-cap rule, upgrade-versus-downgrade -- live in
+`src/lib/billing.ts` with tests.
+
+## Partial
+
+### Invoice documents
+`invoices.pdf_url` exists and is always null: nothing renders an invoice. The table's PDF
+button is disabled and says "PDF not generated yet" rather than linking to nothing.
+
+## Not started
+
+- **A payment processor.** See the top of this page. `billing.Provider` is the seam.
+- **Proration.** An upgrade starts a new period today and invoices the whole of it; seats
+  added mid-period are billed from the next invoice. Nothing computes a partial period.
+- **Scheduled cycle changes.** There is no `pending_cycle` column, so a paid year cannot be
+  shortened to monthly ahead of time; the API answers 409 with the date to ask again.
+  Monthly to yearly applies now.
+- **Enforcement at the seat cap, trial expiry, and what "cancelled" does to agents.** The
+  ledger records the plan; nothing else in the product reads it yet. The board's copy about
+  enrollment queueing past the cap and agents stopping at cancellation was left out of the
+  page rather than claimed.

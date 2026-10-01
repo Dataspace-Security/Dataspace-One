@@ -394,6 +394,19 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+
+	// Billing and plan. Reads are open to the auditor role the same way the
+	// Compliance Center is: what the workspace pays for is a governance
+	// fact. Changing the plan or cancelling is the owner's alone; seats and
+	// invoice details are an admin's. See billing.go.
+	s.mux.Handle("GET /api/v1/billing", s.authenticated(s.handleGetBilling))
+	s.mux.Handle("POST /api/v1/billing/plan", s.authenticated(s.handleChangePlan))
+	s.mux.Handle("POST /api/v1/billing/seats", s.authenticated(s.handleAddSeats))
+	s.mux.Handle("POST /api/v1/billing/cancel", s.authenticated(s.handleCancel))
+	s.mux.Handle("POST /api/v1/billing/keep", s.authenticated(s.handleKeep))
+	s.mux.Handle("PUT /api/v1/billing/details", s.authenticated(s.handlePutBillingDetails))
+	s.mux.Handle("GET /api/v1/billing/invoices", s.authenticated(s.handleListInvoices))
+	s.mux.Handle("GET /api/v1/billing/invoices.csv", s.authenticated(s.handleInvoicesCSV))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

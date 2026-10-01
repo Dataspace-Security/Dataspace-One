@@ -38,6 +38,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/agentapi"
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/auth"
+	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/commands"
 	"github.com/dataspace-security/dlp/internal/server/compliance"
@@ -308,6 +309,11 @@ func run(cfg config, log *slog.Logger) error {
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg)
 	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy))
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
+	// Period ends: pending downgrades take effect, cancellations complete,
+	// renewals are invoiced -- through the manual provider, which records
+	// what is owed and charges nothing. Also safe on every replica: a tenant
+	// rolled by one is no longer due for the next.
+	go billing.RunPeriodSweep(ctx, db, log, billing.Manual{})
 
 	// The promoter walks rollouts through the rings. Also safe on every
 	// replica: AdvanceRollout takes a row lock, so two promoters cannot skip a

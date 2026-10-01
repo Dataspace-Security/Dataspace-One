@@ -1,0 +1,653 @@
+package api
+
+import (
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/mail"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/billing"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+)
+
+// Billing and plan: what this workspace pays for, how much of it is in use,
+// and every invoice so far.
+//
+// There is no payment processor behind these handlers. billingProvider is
+// billing.Manual: an invoice is recorded as owed and nothing is charged. The
+// console says so, docs/features/14-plans-and-billing.md says so, and the
+// response carries the provider's name so a client can say so too.
+//
+// Reads are open to the auditor role as well as owners and admins -- what
+// the workspace is paying for and the invoices behind it are governance
+// facts. Changing the plan, or cancelling, is the owner's alone: an admin
+// runs the fleet, the owner signs the cheque. Adding seats and keeping the
+// invoice details current are an admin's job.
+
+func (s *Server) billingProvider() billing.Provider { return billing.Manual{} }
+
+// ownerOr403 resolves the principal and allows only the owner role.
+func (s *Server) ownerOr403(w http.ResponseWriter, r *http.Request) (tenancy.Principal, bool) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "not signed in")
+		return tenancy.Principal{}, false
+	}
+	if p.Role != "owner" {
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can do this")
+		return tenancy.Principal{}, false
+	}
+	return p, true
+}
+
+type billingSeatsJSON struct {
+	Used    int  `json:"used"`
+	Limit   int  `json:"limit"`
+	Left    int  `json:"left"`
+	NearCap bool `json:"near_cap"`
+}
+
+type billingTotalsJSON struct {
+	// Per seat per month, and the workspace's monthly and per-period totals,
+	// all in paise. Custom marks a plan with no list price, where every
+	// figure is zero and must not be read as free.
+	PerSeatPaise int64  `json:"per_seat_paise"`
+	MonthlyPaise int64  `json:"monthly_paise"`
+	PeriodPaise  int64  `json:"period_paise"`
+	Currency     string `json:"currency"`
+	Custom       bool   `json:"custom"`
+}
+
+type billingDetailsJSON struct {
+	LegalName    string `json:"legal_name"`
+	GSTIN        string `json:"gstin"`
+	InvoiceEmail string `json:"invoice_email"`
+	PONumber     string `json:"po_number"`
+}
+
+type billingPaymentMethodJSON struct {
+	Kind       string  `json:"kind"`
+	CardLast4  *string `json:"card_last4"`
+	CardExpiry *string `json:"card_expiry"`
+	Provider   string  `json:"provider"`
+}
+
+type billingPlanJSON struct {
+	Key          string   `json:"key"`
+	Name         string   `json:"name"`
+	MonthlyPaise int64    `json:"monthly_paise"`
+	YearlyPaise  int64    `json:"yearly_paise"`
+	MaxDevices   int      `json:"max_devices"`
+	Custom       bool     `json:"custom"`
+	Features     []string `json:"features"`
+}
+
+type billingResponse struct {
+	Plan              string                   `json:"plan"`
+	Cycle             string                   `json:"cycle"`
+	Region            string                   `json:"region"`
+	Seats             billingSeatsJSON         `json:"seats"`
+	PendingPlan       *string                  `json:"pending_plan"`
+	PeriodEndsAt      *time.Time               `json:"period_ends_at"`
+	TrialEndsAt       *time.Time               `json:"trial_ends_at"`
+	CancelAtPeriodEnd bool                     `json:"cancel_at_period_end"`
+	Totals            billingTotalsJSON        `json:"totals"`
+	Details           billingDetailsJSON       `json:"details"`
+	PaymentMethod     billingPaymentMethodJSON `json:"payment_method"`
+	Plans             []billingPlanJSON        `json:"plans"`
+}
+
+type invoiceJSON struct {
+	ID          string    `json:"id"`
+	Number      string    `json:"number"`
+	PeriodStart time.Time `json:"period_start"`
+	PeriodEnd   time.Time `json:"period_end"`
+	Seats       int       `json:"seats"`
+	AmountPaise int64     `json:"amount_paise"`
+	Currency    string    `json:"currency"`
+	Status      string    `json:"status"`
+	PDFURL      *string   `json:"pdf_url"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func invoiceToJSON(inv store.Invoice) invoiceJSON {
+	return invoiceJSON{
+		ID: inv.ID.String(), Number: inv.Number, PeriodStart: inv.PeriodStart, PeriodEnd: inv.PeriodEnd,
+		Seats: inv.Seats, AmountPaise: inv.AmountPaise, Currency: inv.Currency, Status: inv.Status,
+		PDFURL: inv.PDFURL, CreatedAt: inv.CreatedAt,
+	}
+}
+
+func planCatalogueJSON() []billingPlanJSON {
+	out := make([]billingPlanJSON, 0, len(billing.Plans))
+	for _, p := range billing.Plans {
+		out = append(out, billingPlanJSON{
+			Key: p.Key, Name: p.Name, MonthlyPaise: p.MonthlyPaise, YearlyPaise: p.YearlyPaise,
+			MaxDevices: p.MaxDevices, Custom: p.Custom, Features: p.Features,
+		})
+	}
+	return out
+}
+
+func detailsToJSON(d store.BillingDetails) billingDetailsJSON {
+	return billingDetailsJSON{LegalName: d.LegalName, GSTIN: d.GSTIN, InvoiceEmail: d.InvoiceEmail, PONumber: d.PONumber}
+}
+
+// billingSummary assembles the GET body. Shared by every write handler, so
+// a change answers with the same shape the page already holds.
+func (s *Server) billingSummary(r *http.Request, p tenancy.Principal) (billingResponse, error) {
+	state, err := s.db.BillingState(r.Context(), p.TenantID)
+	if err != nil {
+		return billingResponse{}, err
+	}
+	used, err := s.db.SeatsInUse(r.Context(), p.TenantID)
+	if err != nil {
+		return billingResponse{}, err
+	}
+	details, err := s.db.BillingDetails(r.Context(), p.TenantID)
+	if err != nil {
+		return billingResponse{}, err
+	}
+
+	totals := billingTotalsJSON{Currency: "INR"}
+	if per, err := billing.PerSeat(state.Plan, state.Cycle); err == nil {
+		totals.PerSeatPaise = per
+		totals.MonthlyPaise = per * int64(state.SeatLimit)
+		totals.PeriodPaise = totals.MonthlyPaise * int64(billing.PeriodMonths(state.Cycle))
+	} else if errors.Is(err, billing.ErrCustomPlan) {
+		totals.Custom = true
+	}
+
+	return billingResponse{
+		Plan: state.Plan, Cycle: state.Cycle, Region: state.Region,
+		Seats: billingSeatsJSON{
+			Used: used, Limit: state.SeatLimit,
+			Left: billing.SeatsLeft(state.SeatLimit, used), NearCap: billing.NearCap(state.SeatLimit, used),
+		},
+		PendingPlan: state.PendingPlan, PeriodEndsAt: state.PeriodEndsAt, TrialEndsAt: state.TrialEndsAt,
+		CancelAtPeriodEnd: state.CancelAtPeriodEnd,
+		Totals:            totals,
+		Details:           detailsToJSON(details),
+		PaymentMethod: billingPaymentMethodJSON{
+			Kind: details.PaymentMethodKind, CardLast4: details.CardLast4, CardExpiry: details.CardExpiry,
+			Provider: s.billingProvider().Name(),
+		},
+		Plans: planCatalogueJSON(),
+	}, nil
+}
+
+// handleGetBilling is the page.
+func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
+		return
+	}
+	body, err := s.billingSummary(r, p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, body)
+}
+
+type changePlanRequest struct {
+	Plan  string `json:"plan"`
+	Cycle string `json:"cycle"`
+}
+
+// handleChangePlan moves the workspace between plans.
+//
+// An upgrade applies now: the plan changes, a new period starts today, and
+// one invoice for it is issued through the provider. A downgrade is
+// scheduled: pending_plan is set and the sweep in internal/server/billing
+// applies it when the paid period ends, so nothing above the lower plan's
+// limits is lost before it was paid for. Enterprise has no list price, so
+// asking for it records the interest and answers "contact sales" rather
+// than inventing a number.
+func (s *Server) handleChangePlan(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.ownerOr403(w, r)
+	if !ok {
+		return
+	}
+	var req changePlanRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	plan, known := billing.Find(req.Plan)
+	if !known {
+		writeError(w, r, http.StatusBadRequest, "unknown plan")
+		return
+	}
+	if req.Cycle == "" {
+		req.Cycle = billing.CycleMonthly
+	}
+	if !billing.ValidCycle(req.Cycle) {
+		writeError(w, r, http.StatusBadRequest, "cycle must be monthly or yearly")
+		return
+	}
+
+	cur, err := s.db.BillingState(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	used, err := s.db.SeatsInUse(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	if plan.Custom {
+		s.auditOn(r, p, "billing.contact_sales", "tenant", p.TenantID.String(), map[string]any{
+			"from": cur.Plan, "to": plan.Key, "cycle": req.Cycle,
+		})
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"result":  "contact_sales",
+			"message": "Enterprise is priced per contract. Sales will email the workspace owners within one business day.",
+		})
+		return
+	}
+	if plan.MaxDevices > 0 && used > plan.MaxDevices {
+		writeError(w, r, http.StatusConflict, fmt.Sprintf(
+			"%s allows %d devices and this workspace has %d enrolled; retire devices first",
+			plan.Name, plan.MaxDevices, used))
+		return
+	}
+
+	now := time.Now()
+	change := billing.Classify(cur.Plan, plan.Key)
+	if change == billing.ChangeSame {
+		switch {
+		case req.Cycle == cur.Cycle:
+			writeError(w, r, http.StatusConflict, "already on that plan and cycle")
+			return
+		case req.Cycle == billing.CycleMonthly && cur.PeriodEndsAt != nil:
+			// A paid year cannot be shortened. There is no pending_cycle
+			// column to schedule this on, so the answer is the honest one:
+			// ask again when the year is up.
+			writeError(w, r, http.StatusConflict, fmt.Sprintf(
+				"a yearly period cannot be shortened; switch to monthly once it renews on %s",
+				cur.PeriodEndsAt.Format("2 Jan 2006")))
+			return
+		default:
+			change = billing.ChangeUpgrade
+		}
+	}
+
+	if change == billing.ChangeDowngrade && cur.PeriodEndsAt != nil {
+		next := cur
+		next.PendingPlan = &plan.Key
+		next.CancelAtPeriodEnd = false
+		if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.auditOn(r, p, "billing.plan_schedule", "tenant", p.TenantID.String(), map[string]any{
+			"from": cur.Plan, "to": plan.Key, "effective_at": cur.PeriodEndsAt,
+		})
+		body, err := s.billingSummary(r, p)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusOK, body)
+		return
+	}
+
+	// Applies now. A downgrade with no period to wait for (a workspace
+	// with no paid period cannot be on a plan it has not paid for) takes
+	// this path too.
+	periodEnd := billing.NextPeriodEnd(now, req.Cycle)
+	seats := cur.SeatLimit
+	if plan.MaxDevices > 0 && seats > plan.MaxDevices {
+		seats = plan.MaxDevices
+	}
+	next := cur
+	next.Plan = plan.Key
+	next.Cycle = req.Cycle
+	next.SeatLimit = seats
+	next.PendingPlan = nil
+	next.PeriodEndsAt = &periodEnd
+	next.CancelAtPeriodEnd = false
+	if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if _, err := s.db.RecordPlanChange(r.Context(), p.TenantID, store.PlanChange{
+		FromPlan: cur.Plan, ToPlan: plan.Key, EffectiveAt: now, Actor: p.Email, Reason: "owner request",
+	}); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	inv, err := billing.IssuePeriodInvoice(r.Context(), s.db, s.billingProvider(), p.TenantID,
+		plan.Key, req.Cycle, seats, now, periodEnd, now)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "billing.plan_change", "tenant", p.TenantID.String(), map[string]any{
+		"from": cur.Plan, "to": plan.Key, "from_cycle": cur.Cycle, "cycle": req.Cycle,
+		"seats": seats, "invoice": inv.Number, "amount_paise": inv.AmountPaise,
+	})
+	body, err := s.billingSummary(r, p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, body)
+}
+
+type addSeatsRequest struct {
+	Add int `json:"add"`
+}
+
+// handleAddSeats raises the seat limit. Not invoiced here: the seats go on
+// the next period's invoice at the plan's rate, which is what the response
+// says. Proration within a period is not computed by this ledger.
+func (s *Server) handleAddSeats(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req addSeatsRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	if req.Add <= 0 || req.Add > 10_000 {
+		writeError(w, r, http.StatusBadRequest, "add must be between 1 and 10000 seats")
+		return
+	}
+	cur, err := s.db.BillingState(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if cur.Plan == billing.PlanCancelled {
+		writeError(w, r, http.StatusConflict, "the subscription has ended; choose a plan first")
+		return
+	}
+	if plan, known := billing.Find(cur.Plan); known && plan.MaxDevices > 0 && cur.SeatLimit+req.Add > plan.MaxDevices {
+		writeError(w, r, http.StatusConflict, fmt.Sprintf(
+			"%s allows at most %d devices; upgrade to add more", plan.Name, plan.MaxDevices))
+		return
+	}
+	next := cur
+	next.SeatLimit = cur.SeatLimit + req.Add
+	if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "billing.seats_add", "tenant", p.TenantID.String(), map[string]any{
+		"add": req.Add, "before": cur.SeatLimit, "after": next.SeatLimit,
+	})
+	body, err := s.billingSummary(r, p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, body)
+}
+
+type cancelRequest struct {
+	Reason string `json:"reason"`
+}
+
+// handleCancel ends the subscription at period end, and tells the owners.
+func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.ownerOr403(w, r)
+	if !ok {
+		return
+	}
+	var req cancelRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if req.Reason == "" {
+		writeError(w, r, http.StatusBadRequest, "a reason is required")
+		return
+	}
+	if len(req.Reason) > 500 {
+		writeError(w, r, http.StatusBadRequest, "reason must be 500 characters or fewer")
+		return
+	}
+	cur, err := s.db.BillingState(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if cur.PeriodEndsAt == nil || cur.Plan == billing.PlanCancelled {
+		writeError(w, r, http.StatusConflict, "there is no paid subscription to cancel")
+		return
+	}
+	next := cur
+	next.CancelAtPeriodEnd = true
+	next.PendingPlan = nil
+	if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "billing.cancel", "tenant", p.TenantID.String(), map[string]any{
+		"reason": req.Reason, "period_ends_at": cur.PeriodEndsAt,
+	})
+
+	notified := s.notifyOwners(r, p, "Subscription cancelled at period end", fmt.Sprintf(
+		"%s cancelled this workspace's %s subscription. It stays on that plan until %s and is marked cancelled then.\n\n"+
+			"Reason given: %s\n\n"+
+			"Any owner can undo this from Billing & plan until the period ends.\n",
+		p.Email, cur.Plan, cur.PeriodEndsAt.Format("2 Jan 2006"), req.Reason))
+
+	body, err := s.billingSummary(r, p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"billing": body, "notified": notified})
+}
+
+// notifyOwners emails every owner of the workspace, and says what it did.
+// "not configured" when there is no relay, never a failure: the change
+// itself has already been made.
+func (s *Server) notifyOwners(r *http.Request, p tenancy.Principal, subject, body string) string {
+	if s.mailer == nil {
+		return "email not configured"
+	}
+	users, err := s.db.ListUsers(r.Context(), p.TenantID)
+	if err != nil {
+		s.log.Warn("could not list owners to notify", "err", err)
+		return "owners could not be listed"
+	}
+	sent := 0
+	for _, u := range users {
+		if u.Role != "owner" || u.Disabled {
+			continue
+		}
+		if err := s.mailer.Send(r.Context(), u.Email, subject, body); err != nil {
+			s.log.Warn("owner notice not sent", "to", u.Email, "err", err)
+			continue
+		}
+		sent++
+	}
+	return fmt.Sprintf("%d owner(s) emailed", sent)
+}
+
+// handleKeep undoes a cancellation.
+func (s *Server) handleKeep(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.ownerOr403(w, r)
+	if !ok {
+		return
+	}
+	cur, err := s.db.BillingState(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !cur.CancelAtPeriodEnd {
+		writeError(w, r, http.StatusConflict, "the subscription is not cancelling")
+		return
+	}
+	next := cur
+	next.CancelAtPeriodEnd = false
+	if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "billing.keep", "tenant", p.TenantID.String(), nil)
+	body, err := s.billingSummary(r, p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, body)
+}
+
+type billingDetailsRequest struct {
+	LegalName         string `json:"legal_name"`
+	GSTIN             string `json:"gstin"`
+	InvoiceEmail      string `json:"invoice_email"`
+	PONumber          string `json:"po_number"`
+	PaymentMethodKind string `json:"payment_method_kind"`
+}
+
+// handlePutBillingDetails saves what prints on the invoice and how the
+// workspace pays. 'card' is refused outright: there is no provider to
+// tokenise one, and recording four digits somebody typed would be a lie
+// about where the money comes from. 'invoice' (NEFT, net 30) is a real
+// choice today -- finance collects against the open invoice -- and the
+// board limits it to yearly Team and Enterprise.
+func (s *Server) handlePutBillingDetails(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req billingDetailsRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	for name, v := range map[string]string{"legal_name": req.LegalName, "gstin": req.GSTIN, "po_number": req.PONumber} {
+		if len(v) > 200 {
+			writeError(w, r, http.StatusBadRequest, name+" must be 200 characters or fewer")
+			return
+		}
+	}
+	if e := strings.TrimSpace(req.InvoiceEmail); e != "" {
+		if _, err := mail.ParseAddress(e); err != nil {
+			writeError(w, r, http.StatusBadRequest, "invoice_email is not a valid address")
+			return
+		}
+	}
+	if req.PaymentMethodKind == "" {
+		req.PaymentMethodKind = "none"
+	}
+	cur, err := s.db.BillingState(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch req.PaymentMethodKind {
+	case "none":
+	case "card":
+		writeError(w, r, http.StatusBadRequest, "no payment provider is connected, so a card cannot be stored yet")
+		return
+	case "invoice":
+		yearlyTeam := cur.Plan == billing.PlanTeam && cur.Cycle == billing.CycleYearly
+		if !yearlyTeam && cur.Plan != billing.PlanEnterprise {
+			writeError(w, r, http.StatusConflict, "invoice billing is available on yearly Team and on Enterprise")
+			return
+		}
+	default:
+		writeError(w, r, http.StatusBadRequest, "payment_method_kind must be card, invoice or none")
+		return
+	}
+
+	before, err := s.db.BillingDetails(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	after, err := s.db.SetBillingDetails(r.Context(), p.TenantID, store.BillingDetails{
+		LegalName: req.LegalName, GSTIN: req.GSTIN, InvoiceEmail: req.InvoiceEmail, PONumber: req.PONumber,
+		PaymentMethodKind: req.PaymentMethodKind,
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "billing.details_update", "tenant", p.TenantID.String(), map[string]any{
+		"before": map[string]any{"details": detailsToJSON(before), "payment_method": before.PaymentMethodKind},
+		"after":  map[string]any{"details": detailsToJSON(after), "payment_method": after.PaymentMethodKind},
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"details": detailsToJSON(after),
+		"payment_method": billingPaymentMethodJSON{
+			Kind: after.PaymentMethodKind, CardLast4: after.CardLast4, CardExpiry: after.CardExpiry,
+			Provider: s.billingProvider().Name(),
+		},
+	})
+}
+
+// handleListInvoices is the ledger, newest first.
+func (s *Server) handleListInvoices(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
+		return
+	}
+	invoices, err := s.db.ListInvoices(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rows := make([]invoiceJSON, 0, len(invoices))
+	for _, inv := range invoices {
+		rows = append(rows, invoiceToJSON(inv))
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"invoices": rows})
+}
+
+// handleInvoicesCSV is the ledger as a file finance can reconcile against.
+// Amounts are written in rupees with two decimals, not paise: the reader is
+// a spreadsheet, and the integer-paise discipline is this product's, not
+// theirs.
+func (s *Server) handleInvoicesCSV(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
+		return
+	}
+	invoices, err := s.db.ListInvoices(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "billing.invoices_export", "tenant", p.TenantID.String(), map[string]any{"rows": len(invoices)})
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(
+		`attachment; filename="invoices-%s.csv"`, time.Now().UTC().Format(time.DateOnly)))
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"number", "period_start", "period_end", "seats", "amount", "currency", "status", "issued_at"})
+	for _, inv := range invoices {
+		_ = cw.Write([]string{
+			inv.Number,
+			inv.PeriodStart.UTC().Format(time.DateOnly),
+			inv.PeriodEnd.UTC().Format(time.DateOnly),
+			strconv.Itoa(inv.Seats),
+			fmt.Sprintf("%d.%02d", inv.AmountPaise/100, inv.AmountPaise%100),
+			inv.Currency,
+			inv.Status,
+			inv.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		s.log.Error("invoice export failed mid-write", "err", err)
+	}
+}
