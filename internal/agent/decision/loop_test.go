@@ -374,6 +374,9 @@ func TestRedactContentMasksAnAIPrompt(t *testing.T) {
 	if !strings.Contains(got.RedactedContent, "summarise this") {
 		t.Errorf("RedactedContent = %q, lost text outside the matched span", got.RedactedContent)
 	}
+	if !got.Event.Verdict.Redacted {
+		t.Error("Event.Verdict.Redacted = false, want true -- the wire event must say content was actually rewritten")
+	}
 }
 
 // TestRedactContentIsInertWithoutInlineContent confirms a file-channel policy
@@ -405,6 +408,9 @@ func TestRedactContentIsInertWithoutInlineContent(t *testing.T) {
 	}
 	if got.RedactedContent != "" {
 		t.Errorf("RedactedContent = %q, want empty for a file-based observation", got.RedactedContent)
+	}
+	if got.Event.Verdict.Redacted {
+		t.Error("Event.Verdict.Redacted = true, want false -- nothing was actually rewritten")
 	}
 }
 
@@ -485,6 +491,9 @@ func TestSanitizeAttachmentDisarmsABrowserUpload(t *testing.T) {
 			t.Errorf("SanitizedContent still carries the macro project part")
 		}
 	}
+	if !got.Event.Verdict.Sanitized {
+		t.Error("Event.Verdict.Sanitized = false, want true -- the wire event must say the attachment was actually disarmed")
+	}
 }
 
 // TestSanitizeAttachmentIsInertWithoutInlineContent is
@@ -517,6 +526,9 @@ func TestSanitizeAttachmentIsInertWithoutInlineContent(t *testing.T) {
 	}
 	if len(got.SanitizedContent) != 0 {
 		t.Errorf("SanitizedContent = %q, want empty for a file-based observation", got.SanitizedContent)
+	}
+	if got.Event.Verdict.Sanitized {
+		t.Error("Event.Verdict.Sanitized = true, want false -- nothing was actually disarmed")
 	}
 }
 
@@ -562,6 +574,9 @@ func TestSanitizeAttachmentDoesNothingWithoutAMacro(t *testing.T) {
 	}
 	if len(got.SanitizedContent) != 0 {
 		t.Errorf("SanitizedContent = %q, want empty for a document with nothing to strip", got.SanitizedContent)
+	}
+	if got.Event.Verdict.Sanitized {
+		t.Error("Event.Verdict.Sanitized = true, want false -- the policy asked for sanitize_attachment but there was no macro to strip")
 	}
 }
 

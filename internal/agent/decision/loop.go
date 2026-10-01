@@ -516,6 +516,14 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Declined:      obs.Declined,
 				Approved:      obs.Approved,
 				Enforced:      applied,
+				// The same gates redactedContent/sanitizedContent above were
+				// just computed from, not verdict.RedactContent/SanitizeAttachment
+				// alone: a policy can ask for either and still have nothing to
+				// rewrite (no detector match, no macro part), and reporting the
+				// policy's intent rather than what actually happened would tell
+				// a reviewer the opposite of the truth.
+				Redacted:  redactedContent != "",
+				Sanitized: sanitizedContent != nil,
 			},
 			Agent: protocol.AgentInfo{
 				Version: l.opt.AgentVersion,

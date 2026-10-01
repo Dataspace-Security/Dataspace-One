@@ -402,6 +402,8 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		Fingerprints:      fingerprints,
 		Verdict:           verdict,
 		Enforced:          ev.Verdict.Enforced,
+		Redacted:          ev.Verdict.Redacted,
+		Sanitized:         ev.Verdict.Sanitized,
 		AgentVersion:      truncate(ev.Agent.Version, 64),
 		Evidence:          ev.Evidence,
 		Justification:     truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),

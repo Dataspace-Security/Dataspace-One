@@ -240,6 +240,20 @@ export function Events({
                       <td>
                         {event.verdict}
                         {event.enforced ? "" : " (monitored)"}
+                        {event.redacted || event.sanitized ? (
+                          <div
+                            className="tile-note"
+                            title={
+                              event.redacted
+                                ? "The matched spans were masked before this content left the endpoint."
+                                : "A macro part was stripped from this attachment before it left the endpoint."
+                            }
+                          >
+                            {event.redacted
+                              ? "content redacted"
+                              : "attachment sanitized"}
+                          </div>
+                        ) : null}
                         <Justification event={event} />
                         <Approval event={event} />
                       </td>

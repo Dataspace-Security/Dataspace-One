@@ -351,9 +351,17 @@ scope the detector's own comment already states, carried into sanitising. PDF Ja
 removal is not attempted; PDF and archive content remain out of scope of the whole pipeline
 the same way they are for detection — there is no text-extraction step yet for any format,
 so a `.docm` inside a `.zip` is invisible to both the detector and this sanitiser today.
-Server-side visibility is the one thing this does not add: like a redaction, a sanitized
-upload is never reported back to the control plane as such -- the console's audit trail
-shows the verdict the policy matched, not that the file it acted on was rewritten first.
+Server-side visibility, the gap this paragraph used to name, is now closed: `VerdictSummary`
+(`internal/protocol/event.go`) carries `Redacted` and `Sanitized`, set in the decision loop's
+`result()` (`internal/agent/decision/loop.go`) from the same gates that decide whether
+`redactedContent`/`sanitizedContent` are non-empty -- never from the policy's
+`RedactContent`/`SanitizeAttachment` fields alone, which stay true even when there was
+nothing to mask or no macro part to strip. Migration 0043 adds both columns to `events`;
+`ingest.Service` copies them into `store.IncomingEvent` the same way `Enforced` already is,
+and `ListEvents` selects them back out. The console shows it: Events.tsx and Incidents.tsx's
+event timeline print "content redacted" / "attachment sanitized" next to the verdict, so an
+auditor sees not just that `redact_content` or `sanitize_attachment` matched but whether the
+content that actually left the endpoint was rewritten first.
 
 ## Not started
 

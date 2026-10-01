@@ -168,6 +168,17 @@ type VerdictSummary struct {
 	// argued for it, someone else with the authority to decide signed off.
 	Approved bool `json:"approved,omitempty"`
 	Enforced bool `json:"enforced"` // false in monitor mode
+	// Redacted and Sanitized say what actually left the endpoint when a
+	// policy's redact_content or sanitize_attachment action fired, distinct
+	// from Action naming which verdict matched: a policy pairs either with
+	// block, and the event still records that, so without these a reviewer
+	// cannot tell whether the content that moved was rewritten first or
+	// passed through unchanged. Set from the same gate the decision loop
+	// already used to decide whether to rewrite anything -- never from
+	// Action alone, which is true even when there was nothing to redact or
+	// no macro part to strip.
+	Redacted  bool `json:"redacted,omitempty"`
+	Sanitized bool `json:"sanitized,omitempty"`
 }
 
 type AgentInfo struct {

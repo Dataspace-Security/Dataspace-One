@@ -921,6 +921,40 @@ func TestADeclinedPromptIsDistinguishable(t *testing.T) {
 	}
 }
 
+// TestRedactedAndSanitizedReachTheServer: docs/features/04-policy-enforcement.md's
+// CDR entry named this gap explicitly -- a sanitized upload or a redacted
+// paste was reported back identically to one the policy matched but had
+// nothing to actually rewrite. Both booleans are independent facts, set
+// from the decision loop's own rewrite gate, not from Verdict.Action alone.
+func TestRedactedAndSanitizedReachTheServer(t *testing.T) {
+	h := newHarness(t)
+
+	redacted, sanitized, neither := newEventID(), newEventID(), newEventID()
+
+	ev := h.event(redacted)
+	ev.Verdict = protocol.VerdictSummary{Action: "block", Enforced: true, Redacted: true}
+	h.ingest(t, ev)
+
+	ev = h.event(sanitized)
+	ev.Verdict = protocol.VerdictSummary{Action: "block", Enforced: true, Sanitized: true}
+	h.ingest(t, ev)
+
+	h.ingest(t, h.event(neither))
+
+	if got := h.storedEvent(t, redacted); !got.Redacted || got.Sanitized {
+		t.Errorf("redacted event stored redacted=%v sanitized=%v, want true, false",
+			got.Redacted, got.Sanitized)
+	}
+	if got := h.storedEvent(t, sanitized); got.Redacted || !got.Sanitized {
+		t.Errorf("sanitized event stored redacted=%v sanitized=%v, want false, true",
+			got.Redacted, got.Sanitized)
+	}
+	if got := h.storedEvent(t, neither); got.Redacted || got.Sanitized {
+		t.Errorf("an ordinary event stored redacted=%v sanitized=%v, want false, false",
+			got.Redacted, got.Sanitized)
+	}
+}
+
 // The field is free text a user types. It is the one place a caller can push
 // arbitrary content into the event store through a path built to keep content
 // out of it, so the ceiling is enforced at ingest and not only at the endpoint.

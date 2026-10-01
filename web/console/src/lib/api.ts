@@ -218,6 +218,13 @@ export interface EventRow {
   }[];
   verdict: string;
   enforced: boolean;
+  /** A redact_content or sanitize_attachment action actually rewrote the
+   *  content that left the endpoint -- not merely that the policy asked for
+   *  it. A policy can pair either with block and still have nothing to
+   *  redact (no detector match) or no macro part to strip, in which case
+   *  these stay false even though verdict names the action. */
+  redacted?: boolean;
+  sanitized?: boolean;
   risk_score: number;
   /** The arithmetic behind risk_score. A score an analyst cannot interrogate is
    *  a score they learn to ignore. */

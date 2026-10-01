@@ -561,6 +561,8 @@ function IncidentDetail({
                 {describeMatches(event.matches) || "nothing specific"} ·{" "}
                 {event.verdict}
                 {event.enforced ? "" : " (monitored)"}
+                {event.redacted ? " · content redacted" : ""}
+                {event.sanitized ? " · attachment sanitized" : ""}
               </div>
               <EvidencePanel eventID={event.id} session={session} />
             </div>
