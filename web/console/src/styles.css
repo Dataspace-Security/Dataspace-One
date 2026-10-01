@@ -2190,3 +2190,149 @@ tbody tr[aria-selected="true"]:hover {
 .split-aside .card td:last-child {
   padding-right: 0;
 }
+
+/* --- Account state ------------------------------------------------------- */
+
+/* The account banner is the licence banner's shape with an action on the
+   right: the one thing that fixes the state, never a menu of them. */
+.account-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.account-banner > span {
+  flex: 1;
+}
+.account-banner .button,
+.account-banner a.button {
+  flex-shrink: 0;
+  color: inherit;
+  border-color: currentColor;
+  text-decoration: none;
+}
+.account-banner .account-banner-dismiss {
+  background: none;
+  border: 0;
+  padding: 2px 6px;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+  font-size: 16px;
+  line-height: 1;
+}
+.account-banner .account-banner-dismiss:hover {
+  opacity: 1;
+}
+
+/* The gate replaces the page: one card, centred, with the three-row table
+   from the States board and the one primary action. */
+.account-gate {
+  max-width: 560px;
+  margin: 48px auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 24px;
+  border: 1px dashed var(--border-strong);
+}
+.account-gate[data-tone="critical"] {
+  border: 1px solid var(--critical-border);
+  background: var(--critical-soft);
+}
+.account-gate-icon {
+  display: inline-flex;
+  color: var(--warning-text);
+}
+.account-gate[data-tone="critical"] .account-gate-icon,
+.account-gate[data-tone="critical"] h2 {
+  color: var(--critical-text);
+}
+.account-gate h2 {
+  margin: 0;
+  font-size: 20px;
+  font-family: var(--display);
+}
+.account-gate p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.account-gate-rows {
+  width: 100%;
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.account-gate-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.account-gate-rows dt {
+  color: var(--text-muted);
+}
+.account-gate-rows dd {
+  margin: 0;
+  font-weight: 600;
+}
+.account-gate-rows dd[data-tone="good"] {
+  color: var(--good-text);
+}
+.account-gate-rows dd[data-tone="warning"] {
+  color: var(--warning-text);
+}
+.account-gate-rows dd[data-tone="critical"] {
+  color: var(--critical-text);
+}
+.account-gate .button-primary {
+  width: 100%;
+  height: 40px;
+  margin-top: 6px;
+}
+.account-gate-links {
+  display: flex;
+  gap: 16px;
+  font-size: 12.5px;
+}
+.account-gate-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* The one-time recovery code on the SSO card, and the break-glass form on
+   the sign-in page. */
+.account-recovery-code {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.account-recovery-code .secret {
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: var(--text-primary);
+}
+.account-recovery-code .button {
+  align-self: flex-start;
+}
+.login-recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.login-recovery .eyebrow {
+  margin: 0;
+}
+.login-recovery-done {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.login-recovery-done .button {
+  width: 100%;
+}

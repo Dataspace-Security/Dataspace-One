@@ -1,0 +1,154 @@
+# Account lifecycle
+
+What happens when the account, not the fleet, is the problem: a trial that ended, a card
+that was declined, a workspace Dataspace suspended, an identity provider that stopped
+signing people in. Each state says what still works, what stopped, and the one action that
+fixes it. Agents keep protecting throughout; only the console degrades.
+
+The target screen is `design/console/boards/SaasStates.dc.html`.
+
+## Status
+
+| Status | Items |
+| --- | --- |
+| Shipped | 4 |
+| Partial | 2 |
+| Not started | 1 |
+
+## The rule in one place
+
+`internal/server/tenancy/account.go` holds the whole policy as a pure function:
+`AccountState(t Tenant, now) State`. The tenant's billing facts go in (`plan`, `trial_ends_at`,
+`payment_failed_at`, `dunning_step`, `suspended_at`, `suspended_reason`, `read_only_since`,
+all on `tenants`, migration `0056_account_state.sql`) and a mode comes out with two
+permissions and a banner:
+
+| Mode | When | Console | Enrollment | Banner |
+| --- | --- | --- | --- | --- |
+| `active` | paid plan, nothing wrong | read/write | yes | none |
+| `trial` | `plan = 'trial'`, before `trial_ends_at` | read/write | yes | countdown from 4 days out (day 10 of 14) |
+| `trial_ended` | `trial_ends_at` passed | read-only | stopped | "Trial ended. Console is read-only." |
+| `dunning` | `payment_failed_at` set, steps 1–3 (day 0, 3, 7) | read/write | yes | step 1–2 owners only, step 3 owners and admins |
+| `read_only` | dunning step 4 (day 14) | read-only | stopped | everyone |
+| `suspended` | `suspended_at` set, or dunning step 5 (day 30) | read-only, owners only | stopped | everyone |
+
+A trial with no `trial_ends_at` never degrades; the sign-up flow is what sets the clock. The
+dunning step is the later of what the maintenance sweep recorded and what the clock implies,
+so the state is never softer than one already announced and never stale between sweeps. Data
+is kept for 30 days after the console stops (`data_kept_until` in the response), and nothing in
+this feature deletes anything.
+
+Suspension is a platform act. `suspended_reason` is one of `non_payment`, `terms`,
+`legal_hold`; the gate shows it to owners in words and the board's footnote for each.
+
+## Shipped
+
+### Enforcement on every console request
+`internal/server/api/account.go`, applied from `authenticate` once the principal is known
+(`serveAuthenticated`). The tenant's row is cached for 30 seconds per tenant; a platform
+operation drops the cache on the replica that served it, and other replicas wait out the TTL.
+With the state attached to the request context:
+
+- a non-owner in a `suspended` workspace gets 403 on every request, and is refused at session
+  creation (dev token, email-code verify, OIDC callback) with "This workspace is suspended.
+  Only owners can sign in.";
+- when `write_allowed` is false, every non-GET call is refused with
+  `423 Locked {"error": "...", "state": "read_only"}` except sign-out (`DELETE /api/v1/session`),
+  anything under `/api/v1/billing` and `/api/v1/account`, any export path (`/api/v1/dsar/export`,
+  the compliance exports) and the break-glass fallback below;
+- when `enroll_allowed` is false, `POST /api/v1/enrollment-tokens` is refused the same way with
+  its own message.
+
+The agent path is untouched by design. Device check-in and ingest live in
+`internal/server/agentapi` behind device certificates and never read these columns, so a
+declined card does not stop enforcement.
+
+`GET /api/v1/account` (every role) returns the state, the banner already narrowed to the
+caller's role, the tenant name and slug. `GET /api/v1/session` carries the same state as
+`account_state`, from what the middleware already loaded, so a reloaded console learns the
+account's standing in the round trip it learns who it is.
+
+### Platform operations
+Four unauthenticated routes guarded by `-platform-admin-token` (`Options.PlatformAdminToken`),
+sent as `X-Platform-Token`, compared constant-time behind a per-source throttle (20 per 5
+minutes). Empty token: the endpoints answer 503, "platform operations are not configured". The
+tenant is named by slug in the body, since the operator is not a user of it -- the one write path
+that takes a tenant identifier from a request, and the platform secret is what justifies it.
+
+| Endpoint | Body | Effect |
+| --- | --- | --- |
+| `POST /api/v1/account/suspend` | `{tenant, reason}` | sets `suspended_at` (idempotent, keeps the first timestamp) and the reason |
+| `POST /api/v1/account/unsuspend` | `{tenant}` | clears the suspension; leaves the dunning clock alone |
+| `POST /api/v1/account/payment-failed` | `{tenant}` | starts the dunning clock; a second failure does not restart it |
+| `POST /api/v1/account/payment-recovered` | `{tenant}` | clears the clock, the step, the read-only mark and a `non_payment` suspension -- only that one |
+
+Each is audited into the tenant's own log as actor `platform` (`account.suspend`,
+`account.unsuspend`, `account.payment_failed`, `account.payment_recovered`), because the owner
+reading the log needs to see "suspended by Dataspace on 1 Oct".
+
+**Nothing else sets `payment_failed_at` today.** No payment processor is wired in; the
+payment-failed endpoint is how a failed charge is recorded until one is.
+
+### The maintenance sweep
+`internal/server/maintenance/account.go`, every 5 minutes on every replica, three idempotent
+UPDATEs (`store.AdvanceAccountStates`): record the dunning step the clock implies, set
+`read_only_since` when a trial ends or dunning reaches day 14, suspend for `non_payment` at
+day 30. The request path does not depend on it having run; what it persists is the record a
+transition happened once, which is what a future email per step keys off.
+
+### SSO break-glass
+When `PUT /api/v1/auth/oidc/config` saves an identity provider it mints a recovery code
+(`XXXX-XXXX-XXXX`, from an alphabet without 0/O and 1/I), returns it once as `recovery_code`,
+and stores only its hash in `tenant_oidc.recovery_code_hash`. Every save rotates it and is
+audited as `oidc.configure`. The Settings page shows the code once with "I have stored it".
+
+`POST /api/v1/auth/recovery {tenant, email, code}`: when the code matches and the email is an
+owner in that tenant, issues a 60-minute session flagged `break_glass` (`sessions.break_glass`)
+and audits `session.break_glass`. Every failure -- unknown tenant, no SSO, no code minted,
+wrong code, not an owner -- gets the same 401, with `attempts_left`; three attempts from one
+source lock it for 15 minutes (429) on the same fixed-window counter the OTP endpoints use.
+
+`POST /api/v1/auth/oidc/fallback` (break-glass session only, 403 otherwise; 503 without SMTP)
+sets `tenants.otp_fallback_until` seven days out and audits `auth.otp_fallback`.
+`GET /api/v1/auth/methods` reports it while it is in the future, and the sign-in page then
+leads with the email-code tab and says SSO is being repaired. Saving a fixed SSO configuration
+clears it: the fix is what ends the fallback.
+
+Honest note: email codes are available to every user whenever SMTP is configured, and were
+before this. The fallback flag today changes what the sign-in page leads with and announces;
+when email codes become gated per tenant, this flag is the override.
+
+The sign-in page (`Login.tsx`) gains "Can't sign in with SSO? Owner recovery" under the SSO
+tab, a form for the owner email and code (case, spaces and dashes forgiven), and after success
+the three actions from the board: open Sign-in settings, fall back to email codes for everyone,
+continue to the console.
+
+### Console
+`web/console/src/components/AccountState.tsx`, mounted in the Shell. `AccountBanner` sits above
+the licence banner and polls `GET /api/v1/account` every minute while the tab is visible:
+the trial countdown, the dunning message for the step, and -- only when a deployment has
+`GET /api/v1/status` and it reports the region degraded -- the read-replica notice. Dismissable
+per day and per step, never per trial (`localStorage`, best effort). `AccountGate` replaces the
+page content for `trial_ended`, `read_only` and `suspended` with the board's copy, the still
+works / read-only / stopped table, the primary action to `/billing` (or support, when
+suspended) and "Export my data instead" to the audit log; `/billing` and `/settings` stay
+reachable through it, and "Continue read-only" lets a reader past it for the page load. The
+wording is pure functions in `src/lib/accountState.ts`, tested in `accountState.test.ts`.
+
+## Partial
+
+### Emails at each step
+The board has owners emailed at 7, 3 and 1 day before a trial ends, and owners and the billing
+contact at each dunning step. The sweep records each transition exactly once so these can be
+sent exactly once; nothing sends them yet.
+
+### Region degradation
+The banner is built and guarded; it only appears if a `GET /api/v1/status` exists after merge
+and reports `degraded`. There is no such endpoint in this change.
+
+## Not started
+
+### Payment processor
+`payment_failed_at` and `payment_recovered` are set by hand through the platform endpoints.
+The board's card-ending-4242 detail and "Update card" leading to a real card form wait on a
+billing integration and the `/billing` page.

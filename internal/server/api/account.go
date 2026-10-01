@@ -1,0 +1,572 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Account lifecycle: trial, payment failure, suspension, and the SSO
+// break-glass path. The rules are internal/server/tenancy/account.go; this
+// file loads the facts, applies the answer to every authenticated request,
+// and exposes the handful of endpoints that change them.
+//
+// What is deliberately not here: anything on the agent path. Device
+// check-in and ingest live in internal/server/agentapi behind device
+// certificates and never consult the account state -- a tenant whose card
+// was declined is still a tenant whose laptops are leaking data, and the
+// agents keep enforcing the last published bundle in every state below.
+
+// accountStateCacheTTL bounds how stale a tenant's state may be on the
+// request path. Thirty seconds: the state changes on the order of days, a
+// suspension lifted by the platform should be felt within a minute (the
+// board's promise), and reading the tenant row on every request would be
+// one more query on the hottest path in the process for a fact that almost
+// never changes.
+const accountStateCacheTTL = 30 * time.Second
+
+type cachedAccountState struct {
+	facts   store.TenantAccount
+	loaded  time.Time
+	missing bool
+}
+
+// SetAccountStateCacheTTL overrides the cache, the same override pattern
+// SetLoginRateLimit gives tests. A negative value disables caching, so a test
+// that changes a tenant's state through the store sees it on the next call.
+func (s *Server) SetAccountStateCacheTTL(d time.Duration) {
+	s.accountCacheTTL = d
+}
+
+func (s *Server) accountStateCacheTTLFor() time.Duration {
+	if s.accountCacheTTL != 0 {
+		return s.accountCacheTTL
+	}
+	return accountStateCacheTTL
+}
+
+// accountFacts reads the tenant's billing row, from the cache when fresh.
+func (s *Server) accountFacts(ctx context.Context, tenantID uuid.UUID) (store.TenantAccount, error) {
+	ttl := s.accountStateCacheTTLFor()
+	now := time.Now()
+	if ttl > 0 {
+		s.accountCacheMu.Lock()
+		c, ok := s.accountCache[tenantID]
+		s.accountCacheMu.Unlock()
+		if ok && now.Sub(c.loaded) < ttl {
+			if c.missing {
+				return store.TenantAccount{}, pgx.ErrNoRows
+			}
+			return c.facts, nil
+		}
+	}
+
+	facts, err := s.db.TenantAccount(ctx, tenantID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return store.TenantAccount{}, err
+	}
+	if ttl > 0 {
+		s.accountCacheMu.Lock()
+		if s.accountCache == nil {
+			s.accountCache = map[uuid.UUID]cachedAccountState{}
+		}
+		s.accountCache[tenantID] = cachedAccountState{facts: facts, loaded: now, missing: err != nil}
+		s.accountCacheMu.Unlock()
+	}
+	return facts, err
+}
+
+// forgetAccountState drops one tenant from the cache, so a platform
+// operation is felt by the next request on this replica rather than up to
+// thirty seconds later. Other replicas wait out the TTL.
+func (s *Server) forgetAccountState(tenantID uuid.UUID) {
+	s.accountCacheMu.Lock()
+	delete(s.accountCache, tenantID)
+	s.accountCacheMu.Unlock()
+}
+
+func accountStateOf(a store.TenantAccount, now time.Time) tenancy.State {
+	return tenancy.AccountState(tenancy.Tenant{
+		Plan: a.Plan, TrialEndsAt: a.TrialEndsAt,
+		SuspendedAt: a.SuspendedAt, SuspendedReason: a.SuspendedReason,
+		PaymentFailedAt: a.PaymentFailedAt, DunningStep: a.DunningStep,
+		ReadOnlySince: a.ReadOnlySince,
+	}, now)
+}
+
+// accountStateFor is the state as the given principal should see it.
+func (s *Server) accountStateFor(ctx context.Context, p tenancy.Principal) (tenancy.State, error) {
+	facts, err := s.accountFacts(ctx, p.TenantID)
+	if err != nil {
+		return tenancy.State{}, err
+	}
+	return accountStateOf(facts, time.Now()).ForRole(p.Role), nil
+}
+
+// serveAuthenticated is the last step of authenticate: with the principal
+// resolved, apply the account state and run the handler.
+//
+// Fails open on a store error, the same choice every rate limiter here
+// makes and for the same reason: a billing gate that fails closed on a
+// database hiccup locks every tenant out of a console that would otherwise
+// still work for reads, and the handler's own query will report the outage
+// honestly if it is a real one.
+func (s *Server) serveAuthenticated(w http.ResponseWriter, r *http.Request, p tenancy.Principal, next http.HandlerFunc) {
+	state, err := s.accountStateFor(r.Context(), p)
+	if err != nil {
+		s.log.Warn("account state unavailable; allowing the request",
+			"err", err, "tenant", p.TenantID, "request_id", RequestIDFrom(r.Context()))
+		next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), p)))
+		return
+	}
+	ctx := tenancy.WithAccountState(tenancy.WithPrincipal(r.Context(), p), state)
+
+	if !state.SignInAllowed(p.Role) {
+		// A session or token issued before the suspension. Owners keep
+		// theirs; everyone else is refused here, not only at sign-in.
+		writeError(w, r, http.StatusForbidden, "This workspace is suspended. Only owners can sign in.")
+		return
+	}
+
+	if !state.EnrollAllowed && isEnrollmentWrite(r) {
+		writeLocked(w, r, state, "Enrollment is paused while the account is "+modeText(state.Mode)+".")
+		return
+	}
+
+	if !state.WriteAllowed && !writeExempt(r.Method, r.URL.Path) {
+		writeLocked(w, r, state, "The console is read-only while the account is "+modeText(state.Mode)+".")
+		return
+	}
+
+	next(w, r.WithContext(ctx))
+}
+
+// writeLocked is the refusal a read-only console gives a write: 423 Locked,
+// which is neither "you may not" (403) nor "sign in" (401) -- the caller is
+// who they say and allowed to do this, and the resource is held shut.
+func writeLocked(w http.ResponseWriter, r *http.Request, state tenancy.State, msg string) {
+	writeJSON(w, r, http.StatusLocked, map[string]any{
+		"error":      msg,
+		"state":      state.Mode,
+		"request_id": RequestIDFrom(r.Context()),
+	})
+}
+
+func modeText(m tenancy.Mode) string {
+	switch m {
+	case tenancy.ModeTrialEnded:
+		return "waiting for a plan"
+	case tenancy.ModeSuspended:
+		return "suspended"
+	default:
+		return "overdue"
+	}
+}
+
+// writeExempt is what a read-only console still lets through: reads, sign
+// out, anything under billing (the way out of read-only is paying), the
+// exports owners are promised in every state, and the break-glass fallback.
+func writeExempt(method, path string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+	switch {
+	case method == http.MethodDelete && path == "/api/v1/session":
+		return true
+	case strings.HasPrefix(path, "/api/v1/billing"):
+		return true
+	case strings.HasPrefix(path, "/api/v1/account"):
+		return true
+	case strings.Contains(path, "/export"):
+		return true
+	case path == "/api/v1/auth/oidc/fallback":
+		return true
+	}
+	return false
+}
+
+func isEnrollmentWrite(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/enrollment-tokens")
+}
+
+// signInRefused is the check every session-issuing endpoint makes
+// before minting a cookie: a non-owner of a suspended workspace is told so
+// in words, rather than signed in and refused on the next request.
+func (s *Server) signInRefused(ctx context.Context, tenantID uuid.UUID, role string) (string, bool) {
+	facts, err := s.accountFacts(ctx, tenantID)
+	if err != nil {
+		return "", false
+	}
+	if accountStateOf(facts, time.Now()).SignInAllowed(role) {
+		return "", false
+	}
+	return "This workspace is suspended. Only owners can sign in.", true
+}
+
+// --- GET /api/v1/account --------------------------------------------------
+
+type accountResponse struct {
+	tenancy.State
+	Tenant string `json:"tenant"`
+	Slug   string `json:"slug"`
+}
+
+// handleGetAccount reports the account's standing and the banner to show.
+// Every role: the state decides what the console does for everyone, and
+// the banner is already narrowed to its audience by ForRole.
+func (s *Server) handleGetAccount(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "not signed in")
+		return
+	}
+	facts, err := s.accountFacts(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, accountResponse{
+		State: accountStateOf(facts, time.Now()).ForRole(p.Role), Tenant: facts.Name, Slug: facts.Slug,
+	})
+}
+
+// --- Platform operations --------------------------------------------------
+
+// Suspension and the dunning clock are platform acts, not a tenant's own:
+// no console role can set them, and they are reached with the platform
+// token (-platform-admin-token) rather than a session. By slug in the body,
+// since the operator naming the tenant is not a user of it -- the one write
+// path here that takes a tenant identifier from a request, guarded by a
+// secret that only the operator holds.
+//
+// Nothing else sets payment_failed_at today: there is no payment processor
+// wired in, so POST /api/v1/account/payment-failed (and its inverse) are
+// how a failed or recovered charge is recorded until one is.
+
+const (
+	platformRateLimitWindow = 5 * time.Minute
+	platformRateLimitMax    = 20
+)
+
+type platformRequest struct {
+	Tenant string `json:"tenant"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// platformAuthorized checks the token, constant-time, after a per-source
+// throttle so the token cannot be guessed at line rate. An unconfigured
+// deployment answers 503 rather than 404: "this server has no such
+// endpoint" and "this server has not been given a token" are different
+// answers, and the second is the one an operator needs.
+func (s *Server) platformAuthorized(w http.ResponseWriter, r *http.Request) bool {
+	if s.platformAdminToken == "" {
+		writeError(w, r, http.StatusServiceUnavailable, "platform operations are not configured")
+		return false
+	}
+	key := "platform:" + clientIP(r)
+	if attempts, err := s.db.RecordLoginAttempt(r.Context(), key, platformRateLimitWindow, time.Now()); err == nil && attempts > platformRateLimitMax {
+		w.Header().Set("Retry-After", strconv.Itoa(int(platformRateLimitWindow.Seconds())))
+		writeError(w, r, http.StatusTooManyRequests, "too many attempts; try again later")
+		return false
+	}
+	got := r.Header.Get("X-Platform-Token")
+	if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.platformAdminToken)) != 1 {
+		writeError(w, r, http.StatusUnauthorized, "invalid platform token")
+		return false
+	}
+	return true
+}
+
+func (s *Server) platformOp(w http.ResponseWriter, r *http.Request, action string,
+	apply func(ctx context.Context, req platformRequest) (uuid.UUID, error)) {
+	if !s.platformAuthorized(w, r) {
+		return
+	}
+	var req platformRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	req.Tenant = strings.TrimSpace(req.Tenant)
+	if req.Tenant == "" {
+		writeError(w, r, http.StatusBadRequest, "tenant is required")
+		return
+	}
+
+	tenantID, err := apply(r.Context(), req)
+	if err != nil {
+		if errors.Is(err, store.ErrSuspendReason) {
+			writeError(w, r, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	s.forgetAccountState(tenantID)
+
+	// Audited into the tenant's own log, as the platform rather than a user:
+	// the owner reading the log needs to see "suspended by Dataspace on 1
+	// Oct", and there is no user row to attribute it to.
+	detail := map[string]any{"tenant": req.Tenant}
+	if req.Reason != "" {
+		detail["reason"] = req.Reason
+	}
+	s.auditAsPlatform(r, tenantID, action, detail)
+
+	facts, err := s.accountFacts(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, accountResponse{
+		State: accountStateOf(facts, time.Now()), Tenant: facts.Name, Slug: facts.Slug,
+	})
+}
+
+func (s *Server) auditAsPlatform(r *http.Request, tenantID uuid.UUID, action string, detail map[string]any) {
+	body := []byte("{}")
+	if detail != nil {
+		if marshalled, err := json.Marshal(detail); err == nil {
+			body = marshalled
+		}
+	}
+	if _, err := s.db.AppendAudit(r.Context(), store.AuditEntry{
+		TenantID: tenantID, ActorEmail: "platform", Action: action,
+		TargetType: "tenant", TargetID: tenantID.String(), Detail: body,
+	}); err != nil {
+		s.log.Warn("could not write audit entry", "action", action, "err", err)
+	}
+}
+
+// handlePlatformSuspend: POST /api/v1/account/suspend {tenant, reason}.
+func (s *Server) handlePlatformSuspend(w http.ResponseWriter, r *http.Request) {
+	s.platformOp(w, r, "account.suspend", func(ctx context.Context, req platformRequest) (uuid.UUID, error) {
+		return s.db.SuspendTenant(ctx, req.Tenant, strings.TrimSpace(req.Reason), time.Now())
+	})
+}
+
+// handlePlatformUnsuspend: POST /api/v1/account/unsuspend {tenant}.
+func (s *Server) handlePlatformUnsuspend(w http.ResponseWriter, r *http.Request) {
+	s.platformOp(w, r, "account.unsuspend", func(ctx context.Context, req platformRequest) (uuid.UUID, error) {
+		return s.db.UnsuspendTenant(ctx, req.Tenant)
+	})
+}
+
+// handlePlatformPaymentFailed: POST /api/v1/account/payment-failed {tenant}.
+// Starts the dunning clock; the maintenance sweep advances it from here.
+func (s *Server) handlePlatformPaymentFailed(w http.ResponseWriter, r *http.Request) {
+	s.platformOp(w, r, "account.payment_failed", func(ctx context.Context, req platformRequest) (uuid.UUID, error) {
+		return s.db.MarkPaymentFailed(ctx, req.Tenant, time.Now())
+	})
+}
+
+// handlePlatformPaymentRecovered: POST /api/v1/account/payment-recovered
+// {tenant}. The successful charge: clears dunning and a non-payment
+// suspension, and nothing else.
+func (s *Server) handlePlatformPaymentRecovered(w http.ResponseWriter, r *http.Request) {
+	s.platformOp(w, r, "account.payment_recovered", func(ctx context.Context, req platformRequest) (uuid.UUID, error) {
+		return s.db.MarkPaymentRecovered(ctx, req.Tenant)
+	})
+}
+
+// --- SSO break-glass ------------------------------------------------------
+
+// A recovery code is minted when SSO is configured and shown once. When the
+// identity provider breaks -- a rotated certificate is the usual way -- an
+// owner can trade the code for a sixty-minute session, fix the
+// configuration, and optionally open email-code sign-in to everyone until
+// it is fixed. Owners only: this is the one path around the IdP, and the
+// people it is for are the people who configured the IdP.
+
+const (
+	recoveryCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	// recoveryRateLimitMax failures in recoveryRateLimitWindow lock the
+	// source out: "3 failures lock for 15 min", on the same fixed-window
+	// counter the OTP endpoints use.
+	recoveryRateLimitWindow = 15 * time.Minute
+	recoveryRateLimitMax    = 3
+	// otpFallbackLifetime caps how long the fallback stays open if nobody
+	// ever saves a fixed SSO configuration (which closes it sooner).
+	otpFallbackLifetime = 7 * 24 * time.Hour
+)
+
+// mintRecoveryCode returns a code in the form XXXX-XXXX-XXXX from an
+// alphabet without 0/O and 1/I: it will be read off a screen and typed
+// under stress.
+func mintRecoveryCode() (string, error) {
+	raw := make([]byte, 12)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("recovery code: %w", err)
+	}
+	var b strings.Builder
+	for i, c := range raw {
+		if i > 0 && i%4 == 0 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(recoveryCodeAlphabet[int(c)%len(recoveryCodeAlphabet)])
+	}
+	return b.String(), nil
+}
+
+// normalizeRecoveryCode makes typing forgiving: case, spaces and dashes do
+// not matter, the twelve characters do.
+func normalizeRecoveryCode(code string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(code) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func hashRecoveryCode(code string) []byte {
+	sum := sha256.Sum256([]byte("dlp-recovery:" + normalizeRecoveryCode(code)))
+	return sum[:]
+}
+
+type recoveryRequest struct {
+	Tenant string `json:"tenant"`
+	Email  string `json:"email"`
+	Code   string `json:"code"`
+}
+
+// handleRecovery: POST /api/v1/auth/recovery {tenant, email, code}.
+//
+// One answer for every failure -- unknown tenant, no SSO, no code minted,
+// wrong code, not an owner -- the same discipline handleVerifyOTP keeps:
+// this endpoint is unauthenticated, and it must not say which of those it
+// was. The count of attempts left is reported because the lockout is per
+// source and the board promises the user that number.
+func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
+	key := "recovery:" + clientIP(r)
+	attempts, err := s.db.RecordLoginAttempt(r.Context(), key, recoveryRateLimitWindow, time.Now())
+	if err != nil {
+		s.log.Warn("recovery rate limit check failed; allowing the request", "err", err)
+		attempts = 1
+	}
+	if attempts > recoveryRateLimitMax {
+		w.Header().Set("Retry-After", strconv.Itoa(int(recoveryRateLimitWindow.Seconds())))
+		writeError(w, r, http.StatusTooManyRequests, "Too many attempts. Try again in 15 minutes.")
+		return
+	}
+	left := recoveryRateLimitMax - attempts
+
+	var req recoveryRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	slug := strings.TrimSpace(req.Tenant)
+	if slug == "" {
+		if sole, err := s.db.SoleTenantSlug(r.Context()); err == nil {
+			slug = sole
+		}
+	}
+	if email == "" || slug == "" || strings.TrimSpace(req.Code) == "" {
+		writeError(w, r, http.StatusBadRequest, "tenant, email and code are required")
+		return
+	}
+
+	refuse := func() {
+		writeJSON(w, r, http.StatusUnauthorized, map[string]any{
+			"error": fmt.Sprintf("Not a valid code. %d %s left before a 15-minute lock.",
+				left, plural(left, "attempt", "attempts")),
+			"attempts_left": left,
+			"request_id":    RequestIDFrom(r.Context()),
+		})
+	}
+
+	tenantID, hash, err := s.db.OIDCRecoveryCodeHash(r.Context(), slug)
+	if err != nil {
+		if !errors.Is(err, store.ErrNoOIDCConfig) {
+			s.fail(w, r, err)
+			return
+		}
+		refuse()
+		return
+	}
+	if subtle.ConstantTimeCompare(hash, hashRecoveryCode(req.Code)) != 1 {
+		refuse()
+		return
+	}
+
+	user, err := s.db.FindUser(r.Context(), slug, email)
+	if err != nil || user.TenantID != tenantID || user.Role != "owner" {
+		s.log.Warn("break-glass refused for a non-owner", "tenant", tenantID, "email", email)
+		refuse()
+		return
+	}
+
+	now := time.Now()
+	session, token, err := s.db.CreateBreakGlassSession(r.Context(), user.TenantID, user.ID, r.UserAgent(), clientIP(r), now)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	p := tenancy.Principal{UserID: user.ID, TenantID: user.TenantID, Email: user.Email, Role: user.Role, SessionID: session.ID}
+	s.auditOn(r, p, "session.break_glass", "session", session.ID.String(), map[string]any{
+		"expires_at": session.ExpiresAt, "ip": clientIP(r),
+	})
+	s.log.Warn("signed in via break-glass recovery code", "email", user.Email, "tenant", user.TenantID)
+
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: token, Path: "/", Expires: session.ExpiresAt,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil,
+	})
+	writeJSON(w, r, http.StatusCreated, sessionResponse{
+		UserID: user.ID.String(), TenantID: user.TenantID.String(),
+		Email: user.Email, Role: user.Role, MayViewEvidence: user.MayViewEvidence,
+		ExpiresAt: session.ExpiresAt, BreakGlass: true,
+	})
+}
+
+// handleOIDCFallback: POST /api/v1/auth/oidc/fallback, break-glass session
+// only. Opens email-code sign-in to everyone in the tenant until a fixed
+// SSO configuration is saved, or seven days, whichever is first.
+func (s *Server) handleOIDCFallback(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "not signed in")
+		return
+	}
+	if !p.BreakGlass || p.Role != "owner" {
+		writeError(w, r, http.StatusForbidden, "only a break-glass session can open the email-code fallback")
+		return
+	}
+	if s.mailer == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "email sign-in is not configured")
+		return
+	}
+
+	until := time.Now().Add(otpFallbackLifetime)
+	if err := s.db.SetOTPFallback(r.Context(), p.TenantID, &until); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "auth.otp_fallback", "tenant", p.TenantID.String(), map[string]any{"until": until})
+	writeJSON(w, r, http.StatusOK, map[string]any{"otp_fallback_until": until})
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}

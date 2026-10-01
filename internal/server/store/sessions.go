@@ -89,6 +89,9 @@ type SessionPrincipal struct {
 	Role            string
 	MayViewEvidence bool
 	ExpiresAt       time.Time
+	// BreakGlass marks a session issued through the SSO recovery code --
+	// see CreateBreakGlassSession.
+	BreakGlass bool
 }
 
 // LookupSession resolves a cookie value to a principal.
@@ -106,7 +109,8 @@ func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (S
 
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			select s.id, s.tenant_id, s.user_id, u.email, u.role, u.may_view_evidence, s.expires_at
+			select s.id, s.tenant_id, s.user_id, u.email, u.role, u.may_view_evidence, s.expires_at,
+			       s.break_glass
 			from sessions s
 			join users u on u.tenant_id = s.tenant_id and u.id = s.user_id
 			join tenants t on t.id = s.tenant_id
@@ -117,7 +121,7 @@ func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (S
 			  and t.deleted_at is null`,
 			HashSessionToken(token), now,
 		).Scan(&p.SessionID, &p.TenantID, &p.UserID, &p.Email, &p.Role,
-			&p.MayViewEvidence, &p.ExpiresAt)
+			&p.MayViewEvidence, &p.ExpiresAt, &p.BreakGlass)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SessionPrincipal{}, ErrSessionInvalid

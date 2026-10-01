@@ -114,6 +114,10 @@ type config struct {
 	// email_otp: false and the two endpoints answer 503. Credentials are not
 	// flags: see DLP_SMTP_USERNAME and DLP_SMTP_PASSWORD.
 	smtpHost, smtpPort, smtpFrom string
+	// platformAdminToken guards the platform operations on an account
+	// (suspend, unsuspend, record a failed or recovered charge). Empty
+	// disables them; see internal/server/api/account.go.
+	platformAdminToken string
 }
 
 func main() {
@@ -155,6 +159,8 @@ func main() {
 		"start even though the configured key does not match what sealed this database; "+
 			"everything sealed under the previous key becomes permanently unreadable. "+
 			"Refused when the key manager simply did not answer: that is an outage, not a lost key")
+	flag.StringVar(&cfg.platformAdminToken, "platform-admin-token", "",
+		"shared secret for the platform account operations (POST /api/v1/account/suspend and friends); empty disables them")
 	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
 		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
 	flag.Parse()
@@ -308,6 +314,7 @@ func run(cfg config, log *slog.Logger) error {
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg)
 	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy))
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
+	go maintenance.RunAccountSweep(ctx, db, log, reg)
 
 	// The promoter walks rollouts through the rings. Also safe on every
 	// replica: AdvanceRollout takes a row lock, so two promoters cannot skip a
@@ -387,7 +394,7 @@ func run(cfg config, log *slog.Logger) error {
 	// the same batch twice.
 	go siem.NewForwarder(db, siemHost, siemReach, sealer).Run(ctx, log)
 
-	consoleAPI := api.New(db, api.Options{
+	consoleOpts := api.Options{
 		Auth:            verifier,
 		Enrollment:      enrollSvc,
 		Bundles:         bundleSvc,
@@ -409,7 +416,10 @@ func run(cfg config, log *slog.Logger) error {
 		DevTokenEnabled: cfg.devPrincipal != "",
 		Metrics:         reg,
 		Log:             log,
-	})
+	}
+	// Set outside the literal so the aligned block above stays as it was.
+	consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+	consoleAPI := api.New(db, consoleOpts)
 
 	var handler http.Handler = consoleAPI
 	if cfg.consoleDir != "" {

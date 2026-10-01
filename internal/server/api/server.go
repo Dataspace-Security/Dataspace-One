@@ -11,6 +11,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/bundle"
@@ -29,6 +30,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/simulate"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/google/uuid"
 )
 
 // TokenVerifier turns a bearer credential into a principal.
@@ -106,6 +108,14 @@ type Server struct {
 	agentURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
+	// platformAdminToken guards the platform operations on an account
+	// (suspend, unsuspend, record a failed charge); empty disables them.
+	platformAdminToken string
+	// accountCache holds each tenant's billing row for accountStateCacheTTL;
+	// accountCacheTTL overrides that for tests. See account.go.
+	accountCacheMu  sync.Mutex
+	accountCache    map[uuid.UUID]cachedAccountState
+	accountCacheTTL time.Duration
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -150,6 +160,10 @@ type Options struct {
 	AgentURL string
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
+	// PlatformAdminToken is the shared secret behind the platform operations
+	// on an account -- suspend, unsuspend, record a failed charge. Empty on
+	// a deployment that has none, where those endpoints answer 503.
+	PlatformAdminToken string
 	// Metrics may be nil. It wraps the mux directly rather than being applied by
 	// the caller, because requestID clones the request and http.ServeMux writes
 	// r.Pattern onto whatever it was handed -- so an outer wrapper reads a stale
@@ -180,6 +194,7 @@ func New(db *store.DB, opt Options) *Server {
 		devTokenEnabled: opt.DevTokenEnabled,
 		log:             log, mux: http.NewServeMux(),
 	}
+	s.platformAdminToken = opt.PlatformAdminToken
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
@@ -394,6 +409,20 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+
+	// Account lifecycle (account.go). The state every role may read; the
+	// platform operations, unauthenticated routes guarded by the platform
+	// token rather than a principal; and the SSO break-glass path, whose
+	// recovery endpoint is a sign-in and whose fallback needs the session it
+	// issued. Agent check-in and ingest are in internal/server/agentapi and
+	// never consult any of this.
+	s.mux.Handle("GET /api/v1/account", s.authenticated(s.handleGetAccount))
+	s.mux.HandleFunc("POST /api/v1/account/suspend", s.handlePlatformSuspend)
+	s.mux.HandleFunc("POST /api/v1/account/unsuspend", s.handlePlatformUnsuspend)
+	s.mux.HandleFunc("POST /api/v1/account/payment-failed", s.handlePlatformPaymentFailed)
+	s.mux.HandleFunc("POST /api/v1/account/payment-recovered", s.handlePlatformPaymentRecovered)
+	s.mux.HandleFunc("POST /api/v1/auth/recovery", s.handleRecovery)
+	s.mux.Handle("POST /api/v1/auth/oidc/fallback", s.authenticated(s.handleOIDCFallback))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

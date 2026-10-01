@@ -80,11 +80,12 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 				Email: session.Email, Role: session.Role,
 				MayViewEvidence: session.MayViewEvidence,
 				SessionID:       session.SessionID,
+				BreakGlass:      session.BreakGlass,
 			}
 			if !s.checkAPIRateLimit(w, r, principal) {
 				return
 			}
-			next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), principal)))
+			s.serveAuthenticated(w, r, principal, next)
 			return
 		}
 
@@ -119,7 +120,7 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			if !s.checkAPIRateLimit(w, r, principal) {
 				return
 			}
-			next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), principal)))
+			s.serveAuthenticated(w, r, principal, next)
 			return
 		}
 
@@ -136,7 +137,9 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			return
 		}
 
-		next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), principal)))
+		// The account state (trial, dunning, suspension) is applied last,
+		// once the principal is known -- see serveAuthenticated.
+		s.serveAuthenticated(w, r, principal, next)
 	})
 }
 

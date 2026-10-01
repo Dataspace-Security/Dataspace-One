@@ -654,6 +654,74 @@ export interface PublishResult {
   size_bytes: number;
 }
 
+/**
+ * The account's standing, from GET /api/v1/account (and attached to
+ * GET /api/v1/session as `account_state`). The server decides the mode and
+ * the permissions; the console's own wording lives in lib/accountState.ts.
+ */
+export type AccountMode =
+  | "active"
+  | "trial"
+  | "trial_ended"
+  | "dunning"
+  | "read_only"
+  | "suspended";
+
+export interface AccountBanner {
+  tone: "info" | "warn" | "crit";
+  text: string;
+  action?: string;
+  audience: "owner" | "admin" | "all";
+}
+
+export interface AccountState {
+  mode: AccountMode;
+  /** Already narrowed to the caller's role by the server; null when silent. */
+  banner: AccountBanner | null;
+  write_allowed: boolean;
+  enroll_allowed: boolean;
+  plan: string;
+  trial_ends_at?: string;
+  trial_days_left?: number;
+  payment_failed_at?: string;
+  dunning_step: number;
+  read_only_since?: string;
+  suspended_at?: string;
+  suspended_reason?: "non_payment" | "terms" | "legal_hold";
+  data_kept_until?: string;
+  /** Present on GET /api/v1/account only. */
+  tenant?: string;
+  slug?: string;
+}
+
+/**
+ * GET /api/v1/status, which this console only reads if the deployment has
+ * it. Every field is optional because the shape is another feature's to
+ * define; lib/accountState.ts's degradedNotice reads what it recognises.
+ */
+export interface RegionStatus {
+  region?: string;
+  degraded?: boolean;
+  state?: string;
+  region_state?: string;
+  replica_lag_seconds?: number;
+  writes_queued?: number;
+  status_url?: string;
+}
+
+// Declaration merging: the fields the account-lifecycle work adds to two
+// existing responses, without editing their declarations above.
+export interface SessionInfo {
+  account_state?: AccountState;
+  /** Issued through the SSO recovery code; lasts 60 minutes. */
+  break_glass?: boolean;
+}
+
+export interface AuthMethods {
+  /** Set while a break-glass owner has opened email codes to everyone. */
+  otp_fallback_until?: string;
+}
+
 /* --- Endpoints ------------------------------------------------------------ */
 
 export const api = {
@@ -1429,6 +1497,25 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ emails }),
     }),
+
+  // GET /api/v1/account
+  account: () => request<AccountState>("/api/v1/account"),
+
+  // POST /api/v1/auth/recovery -- the SSO break-glass sign-in, owners only
+  recovery: (tenant: string, email: string, code: string) =>
+    request<SessionInfo>("/api/v1/auth/recovery", {
+      method: "POST",
+      body: JSON.stringify({ tenant, email, code }),
+    }),
+
+  // POST /api/v1/auth/oidc/fallback -- break-glass session only
+  oidcFallback: () =>
+    request<{ otp_fallback_until: string }>("/api/v1/auth/oidc/fallback", {
+      method: "POST",
+    }),
+
+  // GET /api/v1/status -- optional; callers must tolerate a 404
+  regionStatus: () => request<RegionStatus>("/api/v1/status"),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */

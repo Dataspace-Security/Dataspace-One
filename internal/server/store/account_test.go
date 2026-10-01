@@ -1,0 +1,343 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+func TestTenantAccountDefaultsToAnOpenEndedTrial(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-default")
+	ctx := context.Background()
+
+	a, err := env.DB.TenantAccount(ctx, tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Plan != "trial" || a.TrialEndsAt != nil || a.SuspendedAt != nil ||
+		a.PaymentFailedAt != nil || a.DunningStep != 0 || a.ReadOnlySince != nil {
+		t.Errorf("new tenant account = %+v, want an untouched trial", a)
+	}
+	if a.Slug != tenant.Slug {
+		t.Errorf("slug = %q, want %q", a.Slug, tenant.Slug)
+	}
+
+	bySlug, err := env.DB.TenantAccountBySlug(ctx, tenant.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bySlug.ID != tenant.ID {
+		t.Errorf("by slug resolved %s, want %s", bySlug.ID, tenant.ID)
+	}
+	if _, err := env.DB.TenantAccountBySlug(ctx, "no-such-tenant-"+uuid.NewString()); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("unknown slug: err = %v, want ErrNoRows", err)
+	}
+}
+
+func TestSetTenantPlanClearsTheTrialClockOnAPaidPlan(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-plan")
+	ctx := context.Background()
+	ends := time.Now().Add(14 * 24 * time.Hour)
+
+	if err := env.DB.SetTenantPlan(ctx, tenant.ID, "trial", &ends); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := env.DB.TenantAccount(ctx, tenant.ID)
+	if a.TrialEndsAt == nil || !a.TrialEndsAt.Equal(ends.Truncate(time.Microsecond)) {
+		t.Errorf("trial_ends_at = %v, want %v", a.TrialEndsAt, ends)
+	}
+
+	if err := env.DB.SetTenantPlan(ctx, tenant.ID, "team", &ends); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = env.DB.TenantAccount(ctx, tenant.ID)
+	if a.Plan != "team" || a.TrialEndsAt != nil {
+		t.Errorf("after choosing a plan: plan=%q trial_ends_at=%v, want team and nil", a.Plan, a.TrialEndsAt)
+	}
+
+	// Another tenant's id does not resolve under RLS.
+	other := env.NewTenant(t, "acct-plan-other")
+	if err := env.DB.InTenant(ctx, other.ID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `update tenants set plan = 'stolen' where id = $1`, tenant.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 0 {
+			t.Error("tenant B updated tenant A's plan through RLS")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSuspendAndUnsuspendTenant(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-suspend")
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Microsecond)
+
+	if _, err := env.DB.SuspendTenant(ctx, tenant.Slug, "arbitrary", now); !errors.Is(err, store.ErrSuspendReason) {
+		t.Errorf("free-text reason accepted: %v", err)
+	}
+	id, err := env.DB.SuspendTenant(ctx, tenant.Slug, "terms", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != tenant.ID {
+		t.Errorf("suspend returned %s, want %s", id, tenant.ID)
+	}
+	a, _ := env.DB.TenantAccount(ctx, tenant.ID)
+	if a.SuspendedAt == nil || !a.SuspendedAt.Equal(now) || a.SuspendedReason != "terms" {
+		t.Errorf("after suspend: %+v", a)
+	}
+
+	// Suspending again keeps the first timestamp.
+	if _, err := env.DB.SuspendTenant(ctx, tenant.Slug, "legal_hold", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = env.DB.TenantAccount(ctx, tenant.ID)
+	if !a.SuspendedAt.Equal(now) || a.SuspendedReason != "legal_hold" {
+		t.Errorf("second suspend: at=%v reason=%q", a.SuspendedAt, a.SuspendedReason)
+	}
+
+	if _, err := env.DB.UnsuspendTenant(ctx, tenant.Slug); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = env.DB.TenantAccount(ctx, tenant.ID)
+	if a.SuspendedAt != nil || a.SuspendedReason != "" || a.ReadOnlySince != nil {
+		t.Errorf("after unsuspend: %+v", a)
+	}
+
+	if _, err := env.DB.SuspendTenant(ctx, "no-such-"+uuid.NewString(), "terms", now); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("unknown slug: err = %v, want ErrNoRows", err)
+	}
+}
+
+func TestDunningSweepAdvancesStepsAndStops(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-dunning")
+	ctx := context.Background()
+	day := 24 * time.Hour
+	failed := time.Now().Truncate(time.Microsecond)
+
+	if _, err := env.DB.MarkPaymentFailed(ctx, tenant.Slug, failed); err != nil {
+		t.Fatal(err)
+	}
+	// A second failure does not restart the clock.
+	if _, err := env.DB.MarkPaymentFailed(ctx, tenant.Slug, failed.Add(day)); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := env.DB.TenantAccount(ctx, tenant.ID)
+	if a.PaymentFailedAt == nil || !a.PaymentFailedAt.Equal(failed) || a.DunningStep != 1 {
+		t.Fatalf("after failure: at=%v step=%d", a.PaymentFailedAt, a.DunningStep)
+	}
+
+	for _, tc := range []struct {
+		at                        time.Duration
+		step                      int
+		readOnly, suspended, adv  bool
+		readOnlyCount, suspCount  int64
+		expectAdvancedAtLeastOnce bool
+	}{
+		{2 * day, 1, false, false, false, 0, 0, false},
+		{3 * day, 2, false, false, true, 0, 0, true},
+		{7 * day, 3, false, false, true, 0, 0, true},
+		{14 * day, 4, true, false, true, 1, 0, true},
+		{20 * day, 4, true, false, false, 0, 0, false},
+		{30 * day, 5, true, true, true, 0, 1, true},
+		{45 * day, 5, true, true, false, 0, 0, false},
+	} {
+		res, err := env.DB.AdvanceAccountStates(ctx, failed.Add(tc.at))
+		if err != nil {
+			t.Fatalf("sweep at +%s: %v", tc.at, err)
+		}
+		a, _ := env.DB.TenantAccount(ctx, tenant.ID)
+		if a.DunningStep != tc.step {
+			t.Errorf("at +%s: step = %d, want %d", tc.at, a.DunningStep, tc.step)
+		}
+		if (a.ReadOnlySince != nil) != tc.readOnly {
+			t.Errorf("at +%s: read_only_since = %v, want set=%v", tc.at, a.ReadOnlySince, tc.readOnly)
+		}
+		if (a.SuspendedAt != nil) != tc.suspended {
+			t.Errorf("at +%s: suspended_at = %v, want set=%v", tc.at, a.SuspendedAt, tc.suspended)
+		}
+		if tc.suspended && a.SuspendedReason != "non_payment" {
+			t.Errorf("at +%s: reason = %q, want non_payment", tc.at, a.SuspendedReason)
+		}
+		// Other tenants in the shared database may move too, so only this
+		// tenant's own transitions are asserted on exactly; the counters are
+		// checked for being at least what this tenant contributed.
+		if res.ReadOnly < tc.readOnlyCount || res.Suspended < tc.suspCount {
+			t.Errorf("at +%s: result = %+v, want at least read_only=%d suspended=%d",
+				tc.at, res, tc.readOnlyCount, tc.suspCount)
+		}
+	}
+
+	// A successful charge resets everything, including the non-payment
+	// suspension -- and only that one.
+	if _, err := env.DB.MarkPaymentRecovered(ctx, tenant.Slug); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = env.DB.TenantAccount(ctx, tenant.ID)
+	if a.PaymentFailedAt != nil || a.DunningStep != 0 || a.ReadOnlySince != nil || a.SuspendedAt != nil {
+		t.Errorf("after recovery: %+v", a)
+	}
+
+	held := env.NewTenant(t, "acct-held")
+	if _, err := env.DB.SuspendTenant(ctx, held.Slug, "legal_hold", failed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.DB.MarkPaymentRecovered(ctx, held.Slug); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := env.DB.TenantAccount(ctx, held.ID); a.SuspendedAt == nil || a.SuspendedReason != "legal_hold" {
+		t.Errorf("a card working lifted a legal hold: %+v", a)
+	}
+}
+
+func TestSweepMarksAnEndedTrialReadOnly(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-trial")
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Microsecond)
+	ends := now.Add(-time.Minute)
+
+	if err := env.DB.SetTenantPlan(ctx, tenant.ID, "trial", &ends); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.DB.AdvanceAccountStates(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := env.DB.TenantAccount(ctx, tenant.ID)
+	if a.ReadOnlySince == nil || !a.ReadOnlySince.Equal(now) {
+		t.Errorf("read_only_since = %v, want %v", a.ReadOnlySince, now)
+	}
+	if a.SuspendedAt != nil {
+		t.Error("an ended trial was suspended; it is read-only, not closed")
+	}
+
+	// Choosing a plan is what lifts it; the sweep leaves the mark alone and
+	// the state function ignores it once the plan is paid.
+	if _, err := env.DB.AdvanceAccountStates(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = env.DB.TenantAccount(ctx, tenant.ID)
+	if !a.ReadOnlySince.Equal(now) {
+		t.Errorf("second sweep moved read_only_since to %v", a.ReadOnlySince)
+	}
+}
+
+func TestOIDCRecoveryCodeHash(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-recovery")
+	ctx := context.Background()
+
+	if err := env.DB.SetOIDCRecoveryCode(ctx, tenant.ID, []byte("hash")); !errors.Is(err, store.ErrNoOIDCConfig) {
+		t.Errorf("set with no SSO: err = %v, want ErrNoOIDCConfig", err)
+	}
+	if _, _, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoOIDCConfig) {
+		t.Errorf("read with no SSO: err = %v, want ErrNoOIDCConfig", err)
+	}
+
+	if err := env.DB.PutOIDCConfig(ctx, store.OIDCConfig{
+		TenantID: tenant.ID, Issuer: "https://idp.example", ClientID: "c", ClientSecret: []byte("sealed"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// SSO configured, no code minted yet (a row from before this shipped).
+	if _, _, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoOIDCConfig) {
+		t.Errorf("read with SSO but no code: err = %v, want ErrNoOIDCConfig", err)
+	}
+
+	if err := env.DB.SetOIDCRecoveryCode(ctx, tenant.ID, []byte("hash")); err != nil {
+		t.Fatal(err)
+	}
+	id, hash, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != tenant.ID || string(hash) != "hash" {
+		t.Errorf("got %s %q", id, hash)
+	}
+
+	// Re-saving the SSO configuration keeps the code: PutOIDCConfig does not
+	// touch the column, so the handler decides when to mint a new one.
+	if err := env.DB.PutOIDCConfig(ctx, store.OIDCConfig{
+		TenantID: tenant.ID, Issuer: "https://idp.example", ClientID: "c2", ClientSecret: []byte("sealed"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, hash, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash" {
+		t.Errorf("after re-save: hash=%q err=%v", hash, err)
+	}
+}
+
+func TestBreakGlassSessionIsShortAndMarked(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-bg")
+	ctx := context.Background()
+	owner, err := env.DB.CreateUser(ctx, store.User{TenantID: tenant.ID, Email: "owner@bg.example", Role: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+
+	sess, token, err := env.DB.CreateBreakGlassSession(ctx, tenant.ID, owner.ID, "ua", "127.0.0.1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sess.ExpiresAt.Sub(now); got != store.BreakGlassSessionLifetime {
+		t.Errorf("lifetime = %s, want %s", got, store.BreakGlassSessionLifetime)
+	}
+
+	p, err := env.DB.LookupSession(ctx, token, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.BreakGlass {
+		t.Error("break-glass session resolved without the mark")
+	}
+	if _, err := env.DB.LookupSession(ctx, token, now.Add(61*time.Minute)); !errors.Is(err, store.ErrSessionInvalid) {
+		t.Errorf("after 61 minutes: err = %v, want ErrSessionInvalid", err)
+	}
+
+	_, ordinary, err := env.DB.CreateSession(ctx, tenant.ID, owner.ID, "ua", "127.0.0.1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := env.DB.LookupSession(ctx, ordinary, now); err != nil || p.BreakGlass {
+		t.Errorf("ordinary session: break_glass=%v err=%v", p.BreakGlass, err)
+	}
+}
+
+func TestOTPFallbackWindow(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-fallback")
+	ctx := context.Background()
+	until := time.Now().Add(7 * 24 * time.Hour).Truncate(time.Microsecond)
+
+	if err := env.DB.SetOTPFallback(ctx, tenant.ID, &until); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := env.DB.TenantAccountBySlug(ctx, tenant.Slug); a.OTPFallbackUntil == nil || !a.OTPFallbackUntil.Equal(until) {
+		t.Errorf("otp_fallback_until = %v, want %v", a.OTPFallbackUntil, until)
+	}
+	if err := env.DB.SetOTPFallback(ctx, tenant.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := env.DB.TenantAccountBySlug(ctx, tenant.Slug); a.OTPFallbackUntil != nil {
+		t.Errorf("otp_fallback_until = %v after clearing", a.OTPFallbackUntil)
+	}
+	if err := env.DB.SetOTPFallback(ctx, uuid.New(), &until); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("unknown tenant: err = %v, want ErrNoRows", err)
+	}
+}

@@ -33,6 +33,12 @@ type sessionResponse struct {
 	Role            string    `json:"role"`
 	MayViewEvidence bool      `json:"may_view_evidence"`
 	ExpiresAt       time.Time `json:"expires_at"`
+	// AccountState is attached on GET /api/v1/session only, from what the
+	// middleware already loaded, so a reloaded console learns the account's
+	// standing in the same round trip it learns who it is.
+	AccountState *tenancy.State `json:"account_state,omitempty"`
+	// BreakGlass marks a session issued through the SSO recovery code.
+	BreakGlass bool `json:"break_glass,omitempty"`
 }
 
 // handleCreateSession exchanges a verified credential for a session cookie.
@@ -55,6 +61,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !principal.Valid() {
 		s.log.Debug("session creation failed", "err", err, "request_id", RequestIDFrom(r.Context()))
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if msg, refused := s.signInRefused(r.Context(), principal.TenantID, principal.Role); refused {
+		writeError(w, r, http.StatusForbidden, msg)
 		return
 	}
 
@@ -94,10 +104,15 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "not signed in")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, sessionResponse{
+	resp := sessionResponse{
 		UserID: p.UserID.String(), TenantID: p.TenantID.String(),
 		Email: p.Email, Role: p.Role, MayViewEvidence: p.MayViewEvidence,
-	})
+		BreakGlass: p.BreakGlass,
+	}
+	if state, ok := tenancy.AccountStateFromContext(r.Context()); ok {
+		resp.AccountState = &state
+	}
+	writeJSON(w, r, http.StatusOK, resp)
 }
 
 // handleDeleteSession signs the caller out.

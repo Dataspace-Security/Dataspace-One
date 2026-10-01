@@ -157,6 +157,10 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "invalid code")
 		return
 	}
+	if msg, refused := s.signInRefused(r.Context(), user.TenantID, user.Role); refused {
+		writeError(w, r, http.StatusForbidden, msg)
+		return
+	}
 
 	now := time.Now()
 	session, token, err := s.db.CreateSession(r.Context(), user.TenantID, user.ID, r.UserAgent(), clientIP(r), now)

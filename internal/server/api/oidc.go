@@ -80,6 +80,11 @@ type authMethods struct {
 	// that has real authentication.
 	DevToken bool   `json:"dev_token"`
 	Tenant   string `json:"tenant,omitempty"`
+	// OTPFallbackUntil is set while a break-glass owner has opened
+	// email-code sign-in to everyone because SSO is broken -- see
+	// handleOIDCFallback. The sign-in page leads with the email code and
+	// says why while it is set.
+	OTPFallbackUntil *time.Time `json:"otp_fallback_until,omitempty"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -103,6 +108,12 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 		if cfg, err := s.db.OIDCConfigBySlug(r.Context(), slug); err == nil {
 			methods.OIDC = true
 			methods.OIDCProvider = oidcProviderFor(cfg.Issuer)
+		}
+	}
+	if slug != "" && methods.EmailOTP {
+		if a, err := s.db.TenantAccountBySlug(r.Context(), slug); err == nil &&
+			a.OTPFallbackUntil != nil && a.OTPFallbackUntil.After(time.Now()) {
+			methods.OTPFallbackUntil = a.OTPFallbackUntil
 		}
 	}
 
@@ -208,6 +219,10 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("no console account for a verified identity",
 			"email", identity.Email, "tenant", identity.TenantID, "err", err)
 		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
+		return
+	}
+	if msg, refused := s.signInRefused(r.Context(), user.TenantID, user.Role); refused {
+		s.failSignIn(w, r, msg)
 		return
 	}
 
@@ -396,6 +411,28 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Every save mints a fresh break-glass code and shows it this once. A
+	// new code on every save rather than only the first: the person saving
+	// is the person who will need it, and the one minted two admins ago is
+	// in nobody's drawer. Saving also closes any email-code fallback a
+	// break-glass session opened -- the fix is what ends the fallback.
+	recovery, err := mintRecoveryCode()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.db.SetOIDCRecoveryCode(r.Context(), p.TenantID, hashRecoveryCode(recovery)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.db.SetOTPFallback(r.Context(), p.TenantID, nil); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "oidc.configure", "tenant", p.TenantID.String(), map[string]any{
+		"issuer": issuer, "recovery_code_rotated": true,
+	})
+
 	s.log.Info("identity provider configured", "tenant", p.TenantID, "issuer", issuer)
-	writeJSON(w, r, http.StatusOK, map[string]any{"configured": true})
+	writeJSON(w, r, http.StatusOK, map[string]any{"configured": true, "recovery_code": recovery})
 }
