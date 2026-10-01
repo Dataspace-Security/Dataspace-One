@@ -1520,6 +1520,12 @@ export const api = {
 
   // GET /api/v1/api-keys/limits -- the throttle every authenticated call is under.
   apiKeyLimits: () => request<APIKeyLimits>("/api/v1/api-keys/limits"),
+
+  // GET /api/v1/search?q=&limit= -- the command palette's lookup, every role.
+  search: (q: string, limit = 5) =>
+    request<SearchResults>(
+      `/api/v1/search?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -2146,4 +2152,23 @@ export interface APIKeyLimits {
     observed: number | null;
     note?: string;
   };
+}
+
+/** One lookup for the command palette, from GET /api/v1/search. Every group
+ *  is always present; `exact` means the text named one thing outright and
+ *  only its group is filled. */
+export interface SearchResults {
+  query: string;
+  exact: boolean;
+  devices: { id: string; hostname: string; user: string; status: string }[];
+  users: { id: string; email: string; display_name: string; role: string }[];
+  incidents: {
+    id: string;
+    summary: string;
+    risk_score: number;
+    status: string;
+    user: string;
+  }[];
+  policies: { id: string; name: string; severity: string; enabled: boolean }[];
+  datasets: { id: string; name: string; records: number }[];
 }

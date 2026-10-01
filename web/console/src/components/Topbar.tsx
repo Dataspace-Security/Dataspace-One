@@ -7,6 +7,7 @@ import {
   type SessionInfo,
   type WorkspaceRow,
 } from "../lib/api";
+import { shortcutHint } from "../lib/palette";
 import { workspaceSummary } from "../lib/workspace";
 import { filterByQuery, switcherMeta } from "../lib/workspaces";
 import { WorkspaceMark } from "../pages/Workspaces";
@@ -24,15 +25,22 @@ import { ThemeToggle } from "./ui";
  * With more than one workspace the chip is also the way to another: it
  * opens a switcher listing every tenant the person's email belongs to.
  * With one it is a plain link to the page that would list it.
+ *
+ * The search box is a doorway, not a field: clicking it or typing into it
+ * opens the command palette with whatever was typed, and the palette takes
+ * the focus from there. The box itself never holds text.
  */
 export function Topbar({
   session,
   tenantName,
   onSignOut,
+  onSearch,
 }: {
   session: SessionInfo;
   tenantName?: string;
   onSignOut: () => void;
+  /** Open the command palette, with this text already in it. */
+  onSearch: (text: string) => void;
 }) {
   const [license, setLicense] = useState<LicenseState | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([]);
@@ -91,6 +99,24 @@ export function Topbar({
         </Link>
       )}
       <span className="topbar-spacer" />
+      <label className="topbar-search" title="Search, or press the shortcut">
+        <Search size={14} strokeWidth={2} aria-hidden="true" />
+        <input
+          type="text"
+          value=""
+          placeholder="Search devices, users, incidents…"
+          aria-label="Search devices, users, incidents"
+          autoComplete="off"
+          onChange={(e) => onSearch(e.target.value)}
+          onClick={() => onSearch("")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onSearch("");
+          }}
+        />
+        <kbd className="kbd" aria-hidden="true">
+          {shortcutHint(navigator.platform)}
+        </kbd>
+      </label>
       <ThemeToggle />
       <button className="button button-small" onClick={onSignOut}>
         Sign out

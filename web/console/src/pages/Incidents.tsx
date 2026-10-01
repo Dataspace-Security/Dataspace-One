@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { X } from "lucide-react";
 import { api, type Incident, type SessionInfo } from "../lib/api";
 import {
@@ -70,6 +71,15 @@ export function Incidents({
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
+
+  // ?id= selects an incident on arrival -- how the command palette opens
+  // one. An effect rather than the initial state, because the page is keyed
+  // on the path alone and does not remount for a new query string.
+  const [params] = useSearchParams();
+  const linkedId = params.get("id");
+  useEffect(() => {
+    if (linkedId) setSelectedId(linkedId);
+  }, [linkedId]);
 
   const incidents = useAsync(() => api.incidents(""), [], {
     onUnauthenticated,

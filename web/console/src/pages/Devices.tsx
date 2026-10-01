@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
 import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -60,6 +61,15 @@ export function Devices({
   const [query_, setQuery] = useState("");
   const [activeOnly, setActiveOnly] = useState(false);
   const [attentionOnly, setAttentionOnly] = useState(false);
+
+  // ?q= pre-fills the filter -- how the command palette lands on one
+  // hostname. An effect, not initial state: the page does not remount for a
+  // new query string on the same path.
+  const [params] = useSearchParams();
+  const linkedQuery = params.get("q");
+  useEffect(() => {
+    if (linkedQuery !== null) setQuery(linkedQuery);
+  }, [linkedQuery]);
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   // Live query is triage work, open to the same roles that can assign or
