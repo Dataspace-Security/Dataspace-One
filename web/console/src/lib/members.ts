@@ -375,3 +375,75 @@ export const ROLE_MATRIX: readonly MatrixRow[] = [
     auditor: false,
   },
 ];
+
+/* --- The row menu ------------------------------------------------------------ */
+
+export type MemberActionId =
+  | "resend"
+  | "revoke"
+  | "sessions"
+  | "reinstate"
+  | "suspend"
+  | "remove";
+
+export interface MemberActionItem {
+  id: MemberActionId;
+  label: string;
+  danger?: boolean;
+  dividerBefore?: boolean;
+  disabled?: boolean;
+  /** The refusal's reason, for the tooltip, when disabled. */
+  title?: string;
+}
+
+/**
+ * What the ⋯ menu on a member row offers `actor`. An invitation can be
+ * re-sent or revoked; a member can have their sessions ended, be suspended
+ * or reinstated, and be removed. Refused items stay in the list, disabled,
+ * with the refusal as their tooltip -- the same rule the role select
+ * follows, so an admin learns why rather than wondering where the item went.
+ */
+export function memberActions(
+  actor: Actor,
+  row: MemberRow,
+): MemberActionItem[] {
+  if (row.kind === "invited") {
+    return [
+      { id: "resend", label: "Resend invite" },
+      {
+        id: "revoke",
+        label: "Revoke invitation",
+        danger: true,
+        dividerBefore: true,
+      },
+    ];
+  }
+  const suspendable = canSuspend(actor, row);
+  const removable = canRemove(actor, row);
+  return [
+    { id: "sessions", label: "End all sessions" },
+    row.disabled
+      ? {
+          id: "reinstate",
+          label: "Reinstate",
+          dividerBefore: true,
+          disabled: !suspendable.ok,
+          title: suspendable.reason,
+        }
+      : {
+          id: "suspend",
+          label: "Suspend…",
+          danger: true,
+          dividerBefore: true,
+          disabled: !suspendable.ok,
+          title: suspendable.reason,
+        },
+    {
+      id: "remove",
+      label: "Remove from workspace…",
+      danger: true,
+      disabled: !removable.ok,
+      title: removable.reason,
+    },
+  ];
+}

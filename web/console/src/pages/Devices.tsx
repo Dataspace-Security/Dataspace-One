@@ -1,20 +1,8 @@
-import {
-  Fragment,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Copy, MoreHorizontal, X } from "lucide-react";
+import { Copy, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
-import {
-  deviceActions,
-  nextMenuIndex,
-  type DeviceActionId,
-  type DeviceActionItem,
-} from "../lib/deviceActions";
+import { deviceActions, type DeviceActionId } from "../lib/deviceActions";
 import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -25,6 +13,7 @@ import {
   Notice,
   PageHead,
 } from "../components/ui";
+import { RowMenu } from "../components/RowMenu";
 
 const RING_NAMES = [
   "internal",
@@ -543,7 +532,7 @@ export function Devices({
                   <th>Last seen</th>
                   <th className="col-aside">Enrolled</th>
                   <th>
-                    <span className="visually-hidden">Actions</span>
+                    <span className="sr-only">Actions</span>
                   </th>
                 </tr>
               </thead>
@@ -643,7 +632,7 @@ export function Devices({
                         {relativeTime(device.EnrolledAt)}
                       </td>
                       <RowMenu
-                        hostname={device.Hostname}
+                        subject={device.Hostname}
                         items={deviceActions(device, session.role)}
                         busy={busy === device.ID || pinning === device.ID}
                         onAction={(id) => act(device, id)}
@@ -860,161 +849,6 @@ function DeliveryCell({ device }: { device: Device }) {
       <span className="badge-dot" aria-hidden="true" />
       delivered
     </span>
-  );
-}
-
-/**
- * The row's actions, behind one ⋯ button.
- *
- * Three buttons per row made the service column the widest thing on the
- * page and put "Retire" one slip away from "Query" on every line. A menu
- * puts the destructive items behind a rule, in the critical colour, and
- * every item is still a real button: focus moves with the arrow keys, Esc
- * closes and returns to the trigger, a click anywhere else closes.
- */
-function RowMenu({
-  hostname,
-  items,
-  busy,
-  onAction,
-}: {
-  hostname: string;
-  items: DeviceActionItem[];
-  busy: boolean;
-  onAction: (id: DeviceActionId) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<CSSProperties>({});
-  const cell = useRef<HTMLTableCellElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-
-  const close = (refocus: boolean) => {
-    setOpen(false);
-    if (refocus) trigger.current?.focus();
-  };
-
-  // Fixed to the viewport, under the trigger's right edge: the table
-  // scrolls sideways inside its card, and a menu placed inside that box
-  // would be clipped on the last rows. Opens upward from a trigger near the
-  // bottom of the window, so it never hangs below the viewport.
-  const place_ = () => {
-    const rect = trigger.current?.getBoundingClientRect();
-    if (!rect) return;
-    const estimated = items.length * 36 + 24;
-    const below = rect.bottom + 4 + estimated <= window.innerHeight;
-    setPlace({
-      ...(below
-        ? { top: rect.bottom + 4 }
-        : { bottom: window.innerHeight - rect.top + 4 }),
-      right: Math.max(8, window.innerWidth - rect.right),
-    });
-  };
-
-  const toggle = () => {
-    if (open) {
-      close(false);
-      return;
-    }
-    place_();
-    setOpen(true);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    menu.current
-      ?.querySelector<HTMLButtonElement>("[role=menuitem]")
-      ?.focus({ preventScroll: true });
-    const onPointer = (e: MouseEvent) => {
-      if (cell.current && !cell.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    // Anything that moves the trigger -- the page or the table scrolling,
-    // the window resizing -- moves the menu with it.
-    document.addEventListener("mousedown", onPointer);
-    window.addEventListener("scroll", place_, true);
-    window.addEventListener("resize", place_);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      window.removeEventListener("scroll", place_, true);
-      window.removeEventListener("resize", place_);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      close(true);
-      return;
-    }
-    if (e.key === "Tab") {
-      close(false);
-      return;
-    }
-    const buttons = Array.from(
-      menu.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ??
-        [],
-    );
-    const current = buttons.findIndex((b) => b === document.activeElement);
-    const next = nextMenuIndex(e.key, current, buttons.length);
-    if (next !== undefined) {
-      e.preventDefault();
-      buttons[next]?.focus({ preventScroll: true });
-    }
-  };
-
-  return (
-    <td className="row-actions" data-wide ref={cell}>
-      <button
-        ref={trigger}
-        type="button"
-        className="button button-small button-icon"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Actions for ${hostname}`}
-        title="Actions"
-        disabled={busy}
-        onClick={toggle}
-        onKeyDown={(e) => {
-          if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-            e.preventDefault();
-            toggle();
-          }
-        }}
-      >
-        <MoreHorizontal size={14} strokeWidth={2.25} aria-hidden="true" />
-      </button>
-      {open ? (
-        <div
-          ref={menu}
-          className="menu"
-          role="menu"
-          aria-label={`Actions for ${hostname}`}
-          style={place}
-          onKeyDown={onKeyDown}
-        >
-          {items.map((item) => (
-            <Fragment key={item.id}>
-              {item.dividerBefore ? <hr /> : null}
-              <button
-                type="button"
-                role="menuitem"
-                data-danger={item.danger ? "true" : undefined}
-                title={item.title}
-                onClick={() => {
-                  close(true);
-                  onAction(item.id);
-                }}
-              >
-                {item.label}
-              </button>
-            </Fragment>
-          ))}
-        </div>
-      ) : null}
-    </td>
   );
 }
 

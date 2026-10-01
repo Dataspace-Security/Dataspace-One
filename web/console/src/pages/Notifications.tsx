@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Mail, Plus } from "lucide-react";
 import {
   api,
@@ -18,12 +19,14 @@ import {
   TIMING_OPTIONS,
   canToggleChannel,
   describeEvents,
+  markedReadMessage,
   minutesToTime,
   routeStatus,
   timeToMinutes,
+  unreadLabel,
   type Channel,
 } from "../lib/notifications";
-import { relativeTime } from "../lib/format";
+import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
   ConfirmReason,
@@ -116,6 +119,10 @@ export function Notifications({
 
       <div className="split-layout notif-layout">
         <div className="split-main notif-column">
+          <RecentCard
+            onUnauthenticated={onUnauthenticated}
+            onMessage={setMsg}
+          />
           {prefs.loading && !prefs.data ? (
             <Loading />
           ) : prefs.error ? (
@@ -175,6 +182,107 @@ export function Notifications({
         </div>
       </div>
     </>
+  );
+}
+
+/* --- Recent -------------------------------------------------------------- */
+
+/**
+ * The feed the bell counts: the newest thirty notices, unread ones marked
+ * with a dot, each linking into the console where the server gave a path.
+ * "Mark all read" clears the count; the bell catches up on its next poll.
+ */
+function RecentCard({
+  onUnauthenticated,
+  onMessage,
+}: {
+  onUnauthenticated: () => void;
+  onMessage: (m: Message | undefined) => void;
+}) {
+  const feed = useAsync(() => api.notifications({ limit: 30 }), [], {
+    onUnauthenticated,
+  });
+  const [busy, setBusy] = useState(false);
+  const rows = feed.data?.notifications ?? [];
+  const unread = feed.data?.unread ?? 0;
+
+  const markAll = async () => {
+    setBusy(true);
+    onMessage(undefined);
+    try {
+      const r = await api.markNotificationsRead("all");
+      onMessage({ tone: "success", text: markedReadMessage(r.marked) });
+      feed.reload();
+    } catch (err) {
+      onMessage({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not mark them read",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card card-flush">
+      <div className="notif-card-head">
+        <h2 className="card-title">Recent</h2>
+        <span className="muted notif-small notif-grow">
+          {feed.data ? unreadLabel(unread) : ""}
+        </span>
+        <button
+          type="button"
+          className="button button-small"
+          disabled={busy || unread === 0}
+          onClick={() => void markAll()}
+        >
+          Mark all read
+        </button>
+      </div>
+      {feed.loading && !feed.data ? (
+        <Loading />
+      ) : feed.error ? (
+        <div className="notif-pad">
+          <Notice>{feed.error}</Notice>
+        </div>
+      ) : rows.length === 0 ? (
+        <EmptyState>
+          Nothing yet. Incidents, approvals and fleet notices land here as they
+          happen.
+        </EmptyState>
+      ) : (
+        <ul className="notif-feed">
+          {rows.map((n) => (
+            <li
+              key={n.id}
+              className="notif-feed-row"
+              data-unread={n.read_at ? undefined : "true"}
+            >
+              <span
+                className="notif-feed-dot"
+                aria-label={n.read_at ? undefined : "Unread"}
+                role={n.read_at ? undefined : "img"}
+              />
+              <span className="notif-feed-text">
+                <span className="notif-feed-title">
+                  {n.link ? <Link to={n.link}>{n.title}</Link> : n.title}
+                </span>
+                {n.body ? (
+                  <span className="muted notif-small">{n.body}</span>
+                ) : null}
+              </span>
+              <time
+                className="muted notif-small notif-feed-time"
+                dateTime={n.created_at}
+                title={absoluteTime(n.created_at)}
+              >
+                {relativeTime(n.created_at)}
+              </time>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -274,7 +382,7 @@ function PreferencesCard({
                         disabled={!available[channel] || busyKind === row.kind}
                         onChange={() => toggle(row, channel)}
                         label={
-                          <span className="notif-hidden">
+                          <span className="sr-only">
                             {CHANNEL_LABELS[channel]} for {row.label}
                           </span>
                         }
@@ -363,7 +471,7 @@ function QuietHoursCard({
           checked={draft.enabled}
           disabled={busy}
           onChange={(enabled) => void save({ ...draft, enabled })}
-          label={<span className="notif-hidden">Quiet hours</span>}
+          label={<span className="sr-only">Quiet hours</span>}
         />
       </div>
       {draft.enabled ? (

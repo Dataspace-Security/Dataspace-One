@@ -3,11 +3,13 @@ import {
   canToggleChannel,
   describeEvents,
   describeQuietHours,
+  markedReadMessage,
   minutesToTime,
   quietWindow,
   routeStatus,
   timeToMinutes,
   timingLabel,
+  unreadLabel,
 } from "./notifications";
 
 describe("timing labels", () => {
@@ -132,5 +134,19 @@ describe("routes", () => {
       describeEvents(["incident.critical", "rollout.halted"], labels),
     ).toBe("Critical incident opened, rollout.halted");
     expect(describeEvents([], labels)).toBe("No events");
+  });
+});
+
+describe("the feed", () => {
+  it("counts unread beside the title", () => {
+    expect(unreadLabel(0)).toBe("All read");
+    expect(unreadLabel(1)).toBe("1 unread");
+    expect(unreadLabel(12)).toBe("12 unread");
+  });
+
+  it("reports what mark-all-read did", () => {
+    expect(markedReadMessage(0)).toBe("Nothing was unread.");
+    expect(markedReadMessage(1)).toBe("Marked 1 notification read.");
+    expect(markedReadMessage(7)).toBe("Marked 7 notifications read.");
   });
 });

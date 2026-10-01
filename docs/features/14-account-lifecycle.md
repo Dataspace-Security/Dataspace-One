@@ -126,8 +126,9 @@ continue to the console.
 ### Console
 `web/console/src/components/AccountState.tsx`, mounted in the Shell. `AccountBanner` sits above
 the licence banner and polls `GET /api/v1/account` every minute while the tab is visible:
-the trial countdown, the dunning message for the step, and -- only when a deployment has
-`GET /api/v1/status` and it reports the region degraded -- the read-replica notice. Dismissable
+the trial countdown, the dunning message for the step, and -- read from the public
+`GET /api/v1/status` every five minutes -- a strip when `overall` is `degraded` or `outage`,
+naming the affected components in the status page's words and linking to `/status`. Dismissable
 per day and per step, never per trial (`localStorage`, best effort). `AccountGate` replaces the
 page content for `trial_ended`, `read_only` and `suspended` with the board's copy, the still
 works / read-only / stopped table, the primary action to `/billing` (or support, when
@@ -141,10 +142,6 @@ wording is pure functions in `src/lib/accountState.ts`, tested in `accountState.
 The board has owners emailed at 7, 3 and 1 day before a trial ends, and owners and the billing
 contact at each dunning step. The sweep records each transition exactly once so these can be
 sent exactly once; nothing sends them yet.
-
-### Region degradation
-The banner is built and guarded; it only appears if a `GET /api/v1/status` exists after merge
-and reports `degraded`. There is no such endpoint in this change.
 
 ## Not started
 

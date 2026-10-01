@@ -11,6 +11,7 @@ import {
 } from "../lib/api";
 import { installCommands } from "../lib/format";
 import {
+  POLL_FAST_MS,
   STARTER_POLICIES,
   STEPS,
   TEAM_PATH,
@@ -18,6 +19,7 @@ import {
   isLocked,
   modeNote,
   nextStep,
+  pollIntervalMs,
   progressPercent,
   startersToCreate,
   stepDetail,
@@ -33,8 +35,10 @@ import { Loading, Notice, PageHead } from "../components/ui";
  * Four steps, each ticked by the server from what the tenant has actually
  * done -- a device that checked in, a bundle that was published, an event
  * that arrived, a second console user -- never by a flag this page sets. It
- * re-asks every five seconds, which is how step one notices the first
- * heartbeat without anybody pressing refresh.
+ * re-asks every five seconds while a step is waiting on the fleet (the
+ * first heartbeat after a token was minted, the first event), which is how
+ * step one notices the heartbeat without anybody pressing refresh, and
+ * every thirty otherwise (lib/onboarding.ts's pollIntervalMs).
  *
  * Never a trap: the sidebar stays, every step links to the page that does
  * the same thing in full, and "Skip for now" records this person's "not
@@ -48,8 +52,12 @@ export function Onboarding({
   onUnauthenticated: () => void;
 }) {
   const navigate = useNavigate();
+  // The interval follows the step in view (see pollIntervalMs); it is state
+  // of its own because the answer depends on what the poll last returned.
+  const [refreshMs, setRefreshMs] = useState(POLL_FAST_MS);
+  const [tokenMinted, setTokenMinted] = useState(false);
   const state = useAsync(() => api.onboarding(), [], {
-    refreshMs: 5000,
+    refreshMs,
     onUnauthenticated,
   });
   const isAdmin = session.role === "owner" || session.role === "admin";
@@ -73,6 +81,9 @@ export function Onboarding({
   // The step the person opened, or the first one not done.
   const [picked, setPicked] = useState<StepID | undefined>();
   const current = picked ?? nextStep(state.data);
+  useEffect(() => {
+    setRefreshMs(pollIntervalMs(state.data, current, tokenMinted));
+  }, [state.data, current, tokenMinted]);
 
   const [skipping, setSkipping] = useState(false);
   const skip = async () => {
@@ -169,6 +180,7 @@ export function Onboarding({
           <InstallStep
             state={state.data}
             isAdmin={isAdmin}
+            onMinted={() => setTokenMinted(true)}
             next={() => setPicked("publish_bundle")}
           />
         ) : current === "publish_bundle" ? (
@@ -217,10 +229,13 @@ export function Onboarding({
 function InstallStep({
   state,
   isAdmin,
+  onMinted,
   next,
 }: {
   state: OnboardingState | undefined;
   isAdmin: boolean;
+  /** A token exists now, so the first heartbeat is worth waiting for. */
+  onMinted: () => void;
   next: () => void;
 }) {
   const [label, setLabel] = useState("Pilot laptops");
@@ -245,6 +260,7 @@ function InstallStep({
         }),
       );
       setCopied(false);
+      onMinted();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create token");
     } finally {

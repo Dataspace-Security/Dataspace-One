@@ -10,6 +10,7 @@ import {
   filterRows,
   inTab,
   initialsOf,
+  memberActions,
   outsideDomain,
   parseEmails,
   sendLabel,
@@ -224,5 +225,46 @@ describe("permissions mirror members.go", () => {
     expect(canInviteAs("admin", "owner").ok).toBe(false);
     expect(canInviteAs("admin", "admin").ok).toBe(true);
     expect(canInviteAs("owner", "owner").ok).toBe(true);
+  });
+});
+
+describe("memberActions", () => {
+  const owner = { id: "me", role: "owner" };
+  const admin = { id: "u-priya.n@acme.in", role: "admin" };
+  const row = (email: string) => rows.find((r) => r.email === email)!;
+  const ids = (items: { id: string }[]) => items.map((i) => i.id);
+
+  it("offers an invitation resend and revoke, with the rule between them", () => {
+    const items = memberActions(owner, row("rahul.k@acme.in"));
+    expect(ids(items)).toEqual(["resend", "revoke"]);
+    expect(items[1]).toMatchObject({ danger: true, dividerBefore: true });
+  });
+
+  it("offers a member sessions, suspend and remove", () => {
+    const items = memberActions(owner, row("arjun.m@acme.in"));
+    expect(ids(items)).toEqual(["sessions", "suspend", "remove"]);
+    expect(items.every((i) => !i.disabled)).toBe(true);
+  });
+
+  it("swaps suspend for reinstate on a suspended member", () => {
+    expect(ids(memberActions(owner, row("neha.s@acme.in")))).toEqual([
+      "sessions",
+      "reinstate",
+      "remove",
+    ]);
+  });
+
+  it("keeps a refused item in the list, disabled, with the reason", () => {
+    const items = memberActions(owner, row("samiran@acme.in"));
+    const suspend = items.find((i) => i.id === "suspend")!;
+    expect(suspend.disabled).toBe(true);
+    expect(suspend.title).toBe("You cannot suspend yourself.");
+    const remove = items.find((i) => i.id === "remove")!;
+    expect(remove.disabled).toBe(true);
+    expect(remove.title).toBe("You cannot remove yourself.");
+    // An admin may still end the owner's sessions; only the two refused
+    // items are dimmed, and the admin's own refusal names the owner rule.
+    const byAdmin = memberActions(admin, row("priya.n@acme.in"));
+    expect(byAdmin.every((i) => !i.disabled)).toBe(true);
   });
 });

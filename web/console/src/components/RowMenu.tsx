@@ -1,0 +1,192 @@
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
+import { MoreHorizontal } from "lucide-react";
+import { nextMenuIndex } from "../lib/deviceActions";
+
+/** One entry of a row's ⋯ menu. */
+export interface RowMenuItem<Id extends string = string> {
+  id: Id;
+  label: string;
+  /** Destructive: shown in the critical colour, opens a reason prompt. */
+  danger?: boolean;
+  /** A separator rule above this item. */
+  dividerBefore?: boolean;
+  /** Why it is offered or refused; shown on hover. */
+  title?: string;
+  /** Offered but refused for this row; the title says why. */
+  disabled?: boolean;
+}
+
+/**
+ * A table row's actions, behind one ⋯ button, as the last cell of the row.
+ *
+ * Three buttons per row made the actions column the widest thing on the
+ * page and put "Retire" one slip away from "Query" on every line. A menu
+ * puts the destructive items behind a rule, in the critical colour, and
+ * every item is still a real button: focus moves with the arrow keys, Esc
+ * closes and returns to the trigger, a click anywhere else closes.
+ *
+ * The menu is fixed to the viewport and placed from the trigger's rectangle
+ * when it opens: the table scrolls sideways inside its card, and a menu
+ * positioned inside that scroll box would be clipped on the last rows. It
+ * opens upward from a trigger near the bottom of the window, so it never
+ * hangs below the viewport.
+ */
+export function RowMenu<Id extends string>({
+  subject,
+  items,
+  busy,
+  onAction,
+}: {
+  /** What the row is about, for the accessible name: "Actions for <subject>". */
+  subject: string;
+  items: readonly RowMenuItem<Id>[];
+  busy?: boolean;
+  onAction: (id: Id) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<CSSProperties>({});
+  const cell = useRef<HTMLTableCellElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const label = `Actions for ${subject}`;
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) trigger.current?.focus();
+  };
+
+  const place_ = () => {
+    const rect = trigger.current?.getBoundingClientRect();
+    if (!rect) return;
+    const estimated = items.length * 36 + 24;
+    // On a phone the bottom of the viewport is the tab bar, which sits above
+    // the menu; the floor is its top edge, so the last rows open upward.
+    const tabs = document.querySelector(".phone-tabs")?.getBoundingClientRect();
+    const floor = tabs
+      ? Math.min(window.innerHeight, tabs.top)
+      : window.innerHeight;
+    const below = rect.bottom + 4 + estimated <= floor;
+    setPlace({
+      ...(below
+        ? { top: rect.bottom + 4 }
+        : { bottom: window.innerHeight - rect.top + 4 }),
+      right: Math.max(8, window.innerWidth - rect.right),
+    });
+  };
+
+  const toggle = () => {
+    if (open) {
+      close(false);
+      return;
+    }
+    place_();
+    setOpen(true);
+  };
+
+  const enabledItems = () =>
+    Array.from(
+      menu.current?.querySelectorAll<HTMLButtonElement>(
+        "[role=menuitem]:not(:disabled)",
+      ) ?? [],
+    );
+
+  useEffect(() => {
+    if (!open) return;
+    enabledItems()[0]?.focus({ preventScroll: true });
+    const onPointer = (e: MouseEvent) => {
+      if (cell.current && !cell.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    // Anything that moves the trigger -- the page or the table scrolling,
+    // the window resizing -- moves the menu with it.
+    document.addEventListener("mousedown", onPointer);
+    window.addEventListener("scroll", place_, true);
+    window.addEventListener("resize", place_);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      window.removeEventListener("scroll", place_, true);
+      window.removeEventListener("resize", place_);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close(true);
+      return;
+    }
+    if (e.key === "Tab") {
+      close(false);
+      return;
+    }
+    const buttons = enabledItems();
+    const current = buttons.findIndex((b) => b === document.activeElement);
+    const next = nextMenuIndex(e.key, current, buttons.length);
+    if (next !== undefined) {
+      e.preventDefault();
+      buttons[next]?.focus({ preventScroll: true });
+    }
+  };
+
+  return (
+    <td className="row-actions" data-wide ref={cell}>
+      <button
+        ref={trigger}
+        type="button"
+        className="button button-small button-icon"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title="Actions"
+        disabled={busy}
+        onClick={toggle}
+        onKeyDown={(e) => {
+          if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            toggle();
+          }
+        }}
+      >
+        <MoreHorizontal size={14} strokeWidth={2.25} aria-hidden="true" />
+      </button>
+      {open ? (
+        <div
+          ref={menu}
+          className="menu"
+          role="menu"
+          aria-label={label}
+          style={place}
+          onKeyDown={onKeyDown}
+        >
+          {items.map((item) => (
+            <Fragment key={item.id}>
+              {item.dividerBefore ? <hr /> : null}
+              <button
+                type="button"
+                role="menuitem"
+                data-danger={item.danger ? "true" : undefined}
+                title={item.title}
+                disabled={item.disabled}
+                onClick={() => {
+                  close(true);
+                  onAction(item.id);
+                }}
+              >
+                {item.label}
+              </button>
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
+    </td>
+  );
+}

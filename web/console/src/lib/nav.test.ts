@@ -6,6 +6,8 @@ import {
   groupsFor,
   isGroupOpen,
   matches,
+  showsItem,
+  visibleItems,
 } from "./nav";
 
 /**
@@ -60,6 +62,44 @@ describe("groupsFor", () => {
     ]) {
       expect(paths).toContain(expected);
     }
+  });
+});
+
+describe("showsItem", () => {
+  const organization = byId("organization");
+  const welcome = organization.items.find((i) => i.to === "/welcome")!;
+  const members = organization.items.find((i) => i.to === "/members")!;
+
+  it("keeps Get started only while the checklist is open", () => {
+    expect(
+      showsItem(welcome, { onboarding: { complete: false, dismissed: false } }),
+    ).toBe(true);
+    expect(
+      showsItem(welcome, { onboarding: { complete: true, dismissed: false } }),
+    ).toBe(false);
+    expect(
+      showsItem(welcome, { onboarding: { complete: false, dismissed: true } }),
+    ).toBe(false);
+  });
+
+  it("holds Get started back until the server has answered", () => {
+    expect(showsItem(welcome, {})).toBe(false);
+  });
+
+  it("never touches any other page", () => {
+    expect(showsItem(members, {})).toBe(true);
+    expect(
+      showsItem(members, { onboarding: { complete: true, dismissed: true } }),
+    ).toBe(true);
+  });
+
+  it("filters a group in place, keeping the order", () => {
+    const kept = visibleItems(organization, {
+      onboarding: { complete: true, dismissed: false },
+    }).map((i) => i.to);
+    expect(kept).toEqual(
+      organization.items.map((i) => i.to).filter((to) => to !== "/welcome"),
+    );
   });
 });
 

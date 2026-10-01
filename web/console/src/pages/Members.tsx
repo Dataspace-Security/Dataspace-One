@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { MoreHorizontal, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import { ApiError, api, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -11,22 +11,23 @@ import {
   PageHead,
   Segmented,
 } from "../components/ui";
+import { RowMenu } from "../components/RowMenu";
 import {
   ROLE_MATRIX,
   TABS,
   assignableRoles,
   canEditRole,
   canInviteAs,
-  canRemove,
-  canSuspend,
   filterRows,
   initialsOf,
+  memberActions,
   outsideDomain,
   parseEmails,
   sendLabel,
   statusOf,
   tabCounts,
   toRows,
+  type MemberActionId,
   type MemberRow,
   type MemberStatus,
   type MemberTab,
@@ -77,7 +78,6 @@ export function Members({
   const [query, setQuery] = useState("");
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
-  const [menu, setMenu] = useState<string | undefined>();
   const [pending, setPending] = useState<
     { kind: "remove" | "suspend"; row: MemberRow } | undefined
   >();
@@ -104,7 +104,6 @@ export function Members({
     action: () => Promise<string>,
   ) => {
     setBusy(row.id);
-    setMenu(undefined);
     try {
       const text = await action();
       setMessage({ tone, text });
@@ -168,6 +167,25 @@ export function Members({
       return `Removed ${row.email} (${reason}). Audit rows kept.`;
     });
 
+  // One place that turns a menu item into a call. The two destructive ones
+  // open the inline confirmation instead of acting; it asks for the reason.
+  const act = (row: MemberRow, id: MemberActionId) => {
+    switch (id) {
+      case "resend":
+        return resend(row);
+      case "revoke":
+        return revokeInvite(row);
+      case "sessions":
+        return endSessions(row);
+      case "reinstate":
+        return reinstate(row);
+      case "suspend":
+        return setPending({ kind: "suspend", row });
+      case "remove":
+        return setPending({ kind: "remove", row });
+    }
+  };
+
   return (
     <>
       <PageHead
@@ -217,10 +235,7 @@ export function Members({
               kind="tabs"
               label="Members"
               value={tab}
-              onChange={(t) => {
-                setTab(t);
-                setMenu(undefined);
-              }}
+              onChange={setTab}
               options={TABS.map((t) => ({
                 value: t.value,
                 label: t.label,
@@ -259,8 +274,6 @@ export function Members({
                 <tbody>
                   {visible.map((row) => {
                     const roleEdit = canEditRole(actor, row);
-                    const suspendable = canSuspend(actor, row);
-                    const removable = canRemove(actor, row);
                     const status = statusOf(row);
                     return (
                       <tr key={row.id}>
@@ -326,100 +339,16 @@ export function Members({
                         <td>
                           <StatusPill status={status} />
                         </td>
-                        <td className="row-actions">
-                          {isAdmin ? (
-                            <>
-                              <button
-                                type="button"
-                                className="button button-small"
-                                aria-label={`Actions for ${row.email}`}
-                                aria-expanded={menu === row.id}
-                                disabled={busy === row.id}
-                                onClick={() =>
-                                  setMenu(menu === row.id ? undefined : row.id)
-                                }
-                              >
-                                <MoreHorizontal size={14} aria-hidden="true" />
-                              </button>
-                              {menu === row.id ? (
-                                <div className="row-menu" role="menu">
-                                  {row.kind === "invited" ? (
-                                    <>
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={() => resend(row)}
-                                      >
-                                        Resend invite
-                                      </button>
-                                      <hr />
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        data-danger="true"
-                                        onClick={() => revokeInvite(row)}
-                                      >
-                                        Revoke invitation
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={() => endSessions(row)}
-                                      >
-                                        End all sessions
-                                      </button>
-                                      <hr />
-                                      {row.disabled ? (
-                                        <button
-                                          type="button"
-                                          role="menuitem"
-                                          disabled={!suspendable.ok}
-                                          title={suspendable.reason}
-                                          onClick={() => reinstate(row)}
-                                        >
-                                          Reinstate
-                                        </button>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          role="menuitem"
-                                          data-danger="true"
-                                          disabled={!suspendable.ok}
-                                          title={suspendable.reason}
-                                          onClick={() => {
-                                            setMenu(undefined);
-                                            setPending({
-                                              kind: "suspend",
-                                              row,
-                                            });
-                                          }}
-                                        >
-                                          Suspend…
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        data-danger="true"
-                                        disabled={!removable.ok}
-                                        title={removable.reason}
-                                        onClick={() => {
-                                          setMenu(undefined);
-                                          setPending({ kind: "remove", row });
-                                        }}
-                                      >
-                                        Remove from workspace…
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              ) : null}
-                            </>
-                          ) : null}
-                        </td>
+                        {isAdmin ? (
+                          <RowMenu
+                            subject={row.email}
+                            items={memberActions(actor, row)}
+                            busy={busy === row.id}
+                            onAction={(id) => act(row, id)}
+                          />
+                        ) : (
+                          <td className="row-actions" />
+                        )}
                       </tr>
                     );
                   })}
