@@ -93,16 +93,16 @@ export function Fingerprints({
         <h2 className="card-title">What happens to the file</h2>
         <p className="tile-note" style={{ marginTop: -6 }}>
           The document is broken into overlapping word shingles, hashed into a
-          filter, and discarded. It is never written to disk, never stored,
-          and never logged — what is kept is a filter and a shingle count.
-          There is therefore nothing to download back, and a leaked database
-          backup contains none of it.
+          filter, and discarded. It is never written to disk, never stored, and
+          never logged — what is kept is a filter and a shingle count. There is
+          therefore nothing to download back, and a leaked database backup
+          contains none of it.
         </p>
         <p className="tile-note">
           A file matches when enough of the reference document's own shingles
-          are found in it — reformatting, added headers, and surrounding text
-          do not defeat the match, and neither does only part of the document
-          being present.
+          are found in it — reformatting, added headers, and surrounding text do
+          not defeat the match, and neither does only part of the document being
+          present.
         </p>
 
         {isAdmin ? (
@@ -120,7 +120,9 @@ export function Fingerprints({
               />
             </div>
             <div className="field" style={{ margin: 0, flex: 1 }}>
-              <label htmlFor="fingerprint-file">Reference document (plain text)</label>
+              <label htmlFor="fingerprint-file">
+                Reference document (plain text)
+              </label>
               <input
                 id="fingerprint-file"
                 name="file"
@@ -153,9 +155,9 @@ export function Fingerprints({
         <div className="table-wrap">
           {rows.length === 0 ? (
             <EmptyState>
-              No documents fingerprinted. Policies can still match on
-              detectors and datasets; fingerprinting adds "and it is one of
-              our own known-sensitive documents".
+              No documents fingerprinted. Policies can still match on detectors
+              and datasets; fingerprinting adds "and it is one of our own
+              known-sensitive documents".
             </EmptyState>
           ) : (
             <table>
@@ -200,9 +202,9 @@ export function Fingerprints({
       )}
 
       <p className="tile-note" style={{ marginTop: 16 }}>
-        Re-uploading under the same name replaces the fingerprint. A file
-        that already matched keeps its label; only later scans stop matching
-        this name.
+        Re-uploading under the same name replaces the fingerprint. A file that
+        already matched keeps its label; only later scans stop matching this
+        name.
       </p>
     </>
   );

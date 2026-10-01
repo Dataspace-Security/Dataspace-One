@@ -74,9 +74,15 @@
   --radius-lg: 14px;
   --radius: 10px;
   --radius-sm: 8px;
-  --font: "Manrope Variable", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Manrope Variable", system-ui, sans-serif;
-  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font:
+    "Manrope Variable", "Manrope", system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --display:
+    "Bricolage Grotesque Variable", "Bricolage Grotesque", "Manrope Variable",
+    system-ui, sans-serif;
+  --mono:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular,
+    Menlo, monospace;
 }
 
 @media (prefers-color-scheme: dark) {

@@ -210,7 +210,12 @@ export interface EventRow {
   /** Document-fingerprint hits: "this is one of our own known-sensitive
    *  documents", not "this looks like one". Counts and a similarity fraction
    *  only; the document itself never leaves the endpoint. */
-  fingerprints?: { name: string; matched: number; total: number; similarity: number }[];
+  fingerprints?: {
+    name: string;
+    matched: number;
+    total: number;
+    similarity: number;
+  }[];
   verdict: string;
   enforced: boolean;
   risk_score: number;

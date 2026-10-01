@@ -655,9 +655,16 @@ function exactSummary(
  * one, or a verbatim excerpt of one.
  */
 function fingerprintSummary(
-  fingerprints: { name: string; matched: number; total: number; similarity: number }[],
+  fingerprints: {
+    name: string;
+    matched: number;
+    total: number;
+    similarity: number;
+  }[],
 ): string {
-  const best = fingerprints.reduce((a, b) => (b.similarity > a.similarity ? b : a));
+  const best = fingerprints.reduce((a, b) =>
+    b.similarity > a.similarity ? b : a,
+  );
   const names = fingerprints.map((f) => f.name).join(", ");
   return `${Math.round(best.similarity * 100)}% match to a known document (${names})`;
 }
