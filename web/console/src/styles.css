@@ -1,40 +1,68 @@
 /*
  * Design tokens.
  *
- * Colours come from the project's validated palette. Two rules are load-bearing
- * and both were decided by running the validator rather than by eye:
+ * Two themes, one rule set. Light is the default `:root`, dark follows the OS
+ * under `@media (prefers-color-scheme: dark)` guarded by
+ * `:not([data-theme="light"])`, and the sidebar toggle forces either with
+ * `data-theme` (see store/theme.ts).
  *
- *  - Risk bands are an ORDERED TIER, so they use an ordinal single-hue ramp.
- *    The four status colours put side by side in one bar fail the
- *    normal-vision separation floor (warning vs serious measure dE 13.6, below
- *    the 15 floor) -- adjacent segments a fully sighted reader cannot reliably
- *    tell apart.
- *  - Status colours are for individual badges, where each one carries a text
- *    label. A status colour never conveys meaning on its own.
+ * Colour rules, both decided by running the validator rather than by eye:
+ *
+ *  - Risk bands are an ORDERED TIER, so the distribution bar uses an ordinal
+ *    single-hue ramp. The four status colours put side by side in one bar
+ *    fail the normal-vision separation floor (warning vs serious measure
+ *    dE 13.6, below the 15 floor) -- adjacent segments a fully sighted reader
+ *    cannot reliably tell apart.
+ *  - Status colours are for individual badges and notices, where each one
+ *    carries a text label. A status colour never conveys meaning on its own.
+ *    Each tone ships as three values that share a hue: a saturated dot, a
+ *    text colour that passes 4.5:1 on the surface, and a soft fill.
  */
 
 :root {
   color-scheme: light;
 
-  --surface-1: #fcfcfb;
-  --page: #f9f9f7;
-  --text-primary: #0b0b0b;
-  --text-secondary: #52514e;
-  --text-muted: #898781;
-  --gridline: #e1e0d9;
-  --baseline: #c3c2b7;
-  --border: rgba(11, 11, 11, 0.1);
-  --wash: rgba(11, 11, 11, 0.04);
+  --page: #f3f4f1;
+  --rail: #fafaf8;
+  --surface-1: #ffffff;
+  --raised: #e9ebef;
+  --text-primary: #101215;
+  --text-label: #2a2e37;
+  --text-secondary: #444a57;
+  --text-muted: #5b6272;
+  --gridline: rgba(16, 18, 21, 0.07);
+  --baseline: rgba(16, 18, 21, 0.16);
+  --border: rgba(16, 18, 21, 0.1);
+  --border-strong: rgba(16, 18, 21, 0.16);
+  --wash: rgba(16, 18, 21, 0.04);
+  --hover: rgba(16, 18, 21, 0.045);
+  --avatar: #dfe4ee;
 
   --accent: #2a78d6;
   --accent-ink: #ffffff;
-  --success-text: #006300;
+  --accent-text: #1d5fb0;
+  --accent-soft: rgba(42, 120, 214, 0.12);
+  --accent-ring: rgba(42, 120, 214, 0.25);
+  --success-text: #166534;
 
-  /* Status: fixed, never themed. Always shipped with a label. */
-  --status-good: #0ca30c;
-  --status-warning: #fab219;
-  --status-serious: #ec835a;
-  --status-critical: #d03b3b;
+  /* Status: fixed per theme, never themed by accent. Always shipped with a label. */
+  --status-good: #16a34a;
+  --good-text: #166534;
+  --good-soft: rgba(22, 163, 74, 0.12);
+  --good-border: rgba(22, 163, 74, 0.5);
+  --status-warning: #d97706;
+  --warning-text: #92400e;
+  --warning-soft: rgba(217, 119, 6, 0.13);
+  --warning-border: rgba(217, 119, 6, 0.5);
+  --status-serious: #ea580c;
+  --serious-text: #9a3412;
+  --serious-soft: rgba(234, 88, 12, 0.12);
+  --status-critical: #dc2626;
+  --critical-text: #991b1b;
+  --critical-soft: rgba(220, 38, 38, 0.11);
+  --critical-border: rgba(220, 38, 38, 0.5);
+  --neutral-text: #374151;
+  --neutral-soft: rgba(16, 18, 21, 0.07);
 
   /* Ordinal risk ramp (blue, monotone lightness). Validated: all checks pass. */
   --band-low: #86b6ef;
@@ -42,57 +70,120 @@
   --band-high: #2a78d6;
   --band-critical: #184f95;
 
-  --radius: 8px;
-  --radius-sm: 4px;
-  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  --shadow: 0 12px 32px rgba(16, 18, 21, 0.14);
+  --radius-lg: 14px;
+  --radius: 10px;
+  --radius-sm: 8px;
+  --font: "Manrope Variable", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Manrope Variable", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --surface-1: #1a1a19;
-    --page: #0d0d0d;
-    --text-primary: #ffffff;
-    --text-secondary: #c3c2b7;
-    --text-muted: #898781;
-    --gridline: #2c2c2a;
-    --baseline: #383835;
-    --border: rgba(255, 255, 255, 0.1);
-    --wash: rgba(255, 255, 255, 0.06);
+    --page: #0b0d11;
+    --rail: #0e1117;
+    --surface-1: #12151b;
+    --raised: #1f2530;
+    --text-primary: #f4f5f7;
+    --text-label: #d3d7e0;
+    --text-secondary: #aeb4c2;
+    --text-muted: #8b93a5;
+    --gridline: rgba(255, 255, 255, 0.06);
+    --baseline: rgba(255, 255, 255, 0.14);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.12);
+    --wash: rgba(255, 255, 255, 0.04);
+    --hover: rgba(255, 255, 255, 0.05);
+    --avatar: #2b3444;
 
-    --accent: #3987e5;
-    --success-text: #0ca30c;
+    --accent: #5b9cff;
+    --accent-ink: #0b0d11;
+    --accent-text: #a9c9ff;
+    --accent-soft: rgba(91, 156, 255, 0.14);
+    --accent-ring: rgba(91, 156, 255, 0.3);
+    --success-text: #6ee7b7;
+
+    --status-good: #34d399;
+    --good-text: #6ee7b7;
+    --good-soft: rgba(52, 211, 153, 0.15);
+    --good-border: rgba(52, 211, 153, 0.45);
+    --status-warning: #fbbf24;
+    --warning-text: #fcd34d;
+    --warning-soft: rgba(251, 191, 36, 0.14);
+    --warning-border: rgba(251, 191, 36, 0.45);
+    --status-serious: #fb923c;
+    --serious-text: #fdba74;
+    --serious-soft: rgba(251, 146, 60, 0.15);
+    --status-critical: #f87171;
+    --critical-text: #fca5a5;
+    --critical-soft: rgba(248, 113, 113, 0.15);
+    --critical-border: rgba(248, 113, 113, 0.5);
+    --neutral-text: #c3c8d2;
+    --neutral-soft: rgba(255, 255, 255, 0.08);
 
     /* Dark ordinal steps chosen for the dark surface, not flipped. */
-    --band-low: #184f95;
-    --band-medium: #256abf;
-    --band-high: #3987e5;
-    --band-critical: #9ec5f4;
+    --band-low: #2b4f86;
+    --band-medium: #3568b8;
+    --band-high: #4a8ae6;
+    --band-critical: #9cc4ff;
+
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --surface-1: #1a1a19;
-  --page: #0d0d0d;
-  --text-primary: #ffffff;
-  --text-secondary: #c3c2b7;
-  --text-muted: #898781;
-  --gridline: #2c2c2a;
-  --baseline: #383835;
-  --border: rgba(255, 255, 255, 0.1);
-  --wash: rgba(255, 255, 255, 0.06);
+  --page: #0b0d11;
+  --rail: #0e1117;
+  --surface-1: #12151b;
+  --raised: #1f2530;
+  --text-primary: #f4f5f7;
+  --text-label: #d3d7e0;
+  --text-secondary: #aeb4c2;
+  --text-muted: #8b93a5;
+  --gridline: rgba(255, 255, 255, 0.06);
+  --baseline: rgba(255, 255, 255, 0.14);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --wash: rgba(255, 255, 255, 0.04);
+  --hover: rgba(255, 255, 255, 0.05);
+  --avatar: #2b3444;
 
-  --accent: #3987e5;
-  --success-text: #0ca30c;
+  --accent: #5b9cff;
+  --accent-ink: #0b0d11;
+  --accent-text: #a9c9ff;
+  --accent-soft: rgba(91, 156, 255, 0.14);
+  --accent-ring: rgba(91, 156, 255, 0.3);
+  --success-text: #6ee7b7;
 
-  --band-low: #184f95;
-  --band-medium: #256abf;
-  --band-high: #3987e5;
-  --band-critical: #9ec5f4;
+  --status-good: #34d399;
+  --good-text: #6ee7b7;
+  --good-soft: rgba(52, 211, 153, 0.15);
+  --good-border: rgba(52, 211, 153, 0.45);
+  --status-warning: #fbbf24;
+  --warning-text: #fcd34d;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --warning-border: rgba(251, 191, 36, 0.45);
+  --status-serious: #fb923c;
+  --serious-text: #fdba74;
+  --serious-soft: rgba(251, 146, 60, 0.15);
+  --status-critical: #f87171;
+  --critical-text: #fca5a5;
+  --critical-soft: rgba(248, 113, 113, 0.15);
+  --critical-border: rgba(248, 113, 113, 0.5);
+  --neutral-text: #c3c8d2;
+  --neutral-soft: rgba(255, 255, 255, 0.08);
+
+  --band-low: #2b4f86;
+  --band-medium: #3568b8;
+  --band-high: #4a8ae6;
+  --band-critical: #9cc4ff;
+
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 * {
@@ -104,34 +195,41 @@ body {
   font-family: var(--font);
   background: var(--page);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 a:hover {
   text-decoration: underline;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  letter-spacing: -0.02em;
+}
+
 /* --- Layout ------------------------------------------------------------- */
 
 .shell {
   display: grid;
-  grid-template-columns: 216px 1fr;
+  grid-template-columns: 240px 1fr;
   min-height: 100vh;
 }
 
 .sidebar {
-  background: var(--surface-1);
+  background: var(--rail);
   border-right: 1px solid var(--border);
   padding: 20px 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   /* Stays put while the page scrolls. Without this the grid row stretches to
      the content and the navigation — and the sign-out button — scroll off the
      top of any page longer than the viewport. `align-self: start` is what makes
@@ -147,7 +245,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 10px 18px;
+  padding: 0 6px 16px;
 }
 .brand-mark {
   display: flex;
@@ -156,20 +254,24 @@ a:hover {
   width: 30px;
   height: 30px;
   flex: none;
-  border-radius: var(--radius-sm);
+  border-radius: 9px;
   background: var(--accent);
   color: var(--accent-ink);
 }
 .brand-text {
-  font-weight: 620;
-  letter-spacing: -0.01em;
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
   font-size: 15px;
+  line-height: 1.15;
   min-width: 0;
 }
 .brand-text span {
   display: block;
+  font-family: var(--mono);
   font-weight: 400;
-  font-size: 12px;
+  font-size: 10.5px;
+  letter-spacing: 0;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -177,36 +279,39 @@ a:hover {
 }
 
 .nav-group {
-  margin-top: 14px;
+  margin-top: 12px;
   padding: 0 10px 4px;
   font-size: 11px;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   color: var(--text-muted);
 }
 
 .nav-link {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 10px;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: 13.5px;
+  font-size: 13px;
+  font-weight: 500;
 }
 .nav-link svg {
   flex: none;
   color: var(--text-muted);
 }
 .nav-link:hover {
-  background: var(--wash);
+  background: var(--hover);
   text-decoration: none;
   color: var(--text-primary);
 }
 .nav-link[aria-current="page"] {
-  background: var(--wash);
+  background: var(--accent-soft);
   color: var(--text-primary);
-  font-weight: 550;
+  font-weight: 600;
 }
 .nav-link[aria-current="page"] svg {
   color: var(--accent);
@@ -214,7 +319,7 @@ a:hover {
 
 .sidebar-footer {
   margin-top: auto;
-  padding: 12px 10px 0;
+  padding: 12px 6px 0;
   border-top: 1px solid var(--border);
   font-size: 12px;
   color: var(--text-muted);
@@ -223,7 +328,7 @@ a:hover {
 .sidebar-footer-user {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 10px;
   min-width: 0;
   padding: 4px;
@@ -234,18 +339,19 @@ a:hover {
 }
 .sidebar-footer-user:hover,
 .sidebar-footer-user[aria-current="page"] {
-  background: var(--wash);
+  background: var(--hover);
+  text-decoration: none;
 }
 
 .sidebar-footer-who {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  line-height: 1.3;
+  line-height: 1.25;
 }
 .sidebar-footer-who strong {
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -253,20 +359,21 @@ a:hover {
 }
 .sidebar-footer-who .muted {
   text-transform: capitalize;
+  font-size: 11px;
 }
 
 .avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   flex: none;
   border-radius: 50%;
   font-size: 11.5px;
-  font-weight: 620;
-  color: var(--accent-ink);
-  background: var(--accent);
+  font-weight: 700;
+  color: var(--text-label);
+  background: var(--avatar);
 }
 
 .sidebar-footer-row {
@@ -278,26 +385,27 @@ a:hover {
 
 .main {
   padding: 28px 32px 64px;
-  max-width: 1180px;
+  max-width: 1280px;
 }
 
 .page-head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 22px;
 }
 .page-head h1 {
-  font-size: 21px;
+  font-size: 30px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   margin: 0;
 }
 .page-head p {
-  margin: 4px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 13.5px;
 }
 
 /* --- Cards & stat tiles -------------------------------------------------- */
@@ -305,19 +413,20 @@ a:hover {
 .card {
   background: var(--surface-1);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
 }
 
 .card-title {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
-  font-weight: 550;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-primary);
   margin: 0 0 12px;
 }
 .card-title svg {
@@ -325,38 +434,42 @@ a:hover {
 }
 
 .provider-picker {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
+  padding: 3px;
   margin-bottom: 16px;
+  border-radius: var(--radius);
+  background: var(--page);
+  border: 1px solid var(--border);
 }
 .provider-option {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-1);
-  color: var(--text-secondary);
-  font-size: 13px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
   font-family: inherit;
   cursor: pointer;
 }
 .provider-option:hover {
-  background: var(--wash);
   color: var(--text-primary);
 }
 .provider-option-active {
-  border-color: var(--accent);
+  background: var(--raised);
   color: var(--text-primary);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .tile-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
-  gap: 12px;
+  gap: 14px;
   margin-bottom: 20px;
 }
 
@@ -365,28 +478,35 @@ a:hover {
 .tile {
   background: var(--surface-1);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
 }
 .tile-label {
   font-size: 12px;
-  color: var(--text-secondary);
+  font-weight: 600;
+  color: var(--text-muted);
   margin-bottom: 6px;
 }
 .tile-value {
-  font-size: 28px;
+  font-family: var(--display);
+  font-size: 32px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  line-height: 1.1;
+  line-height: 1;
 }
 .tile-note {
   font-size: 12px;
   color: var(--text-muted);
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .tile-note.attention {
-  color: var(--status-critical);
-  font-weight: 550;
+  color: var(--critical-text);
+  font-weight: 600;
+}
+/* The tile itself flags attention through its border too, so the row scans
+   without reading every note. */
+.tile:has(> .tile-note.attention) {
+  border-color: var(--critical-border);
 }
 
 /* --- Risk distribution --------------------------------------------------- */
@@ -396,8 +516,8 @@ a:hover {
 .band-bar {
   display: flex;
   gap: 2px;
-  height: 30px;
-  border-radius: var(--radius-sm);
+  height: 14px;
+  border-radius: 7px;
   overflow: hidden;
   margin-bottom: 12px;
 }
@@ -417,13 +537,12 @@ a:hover {
 .band-seg[data-band="critical"] {
   background: var(--band-critical);
 }
-
 .band-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
   font-size: 12.5px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 .band-legend-item {
   display: flex;
@@ -437,30 +556,35 @@ a:hover {
   flex: none;
 }
 .band-legend-count {
+  font-family: var(--display);
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
-  font-weight: 550;
+  font-weight: 600;
+  font-size: 15px;
 }
 
 .empty-bar {
-  height: 30px;
-  border-radius: var(--radius-sm);
+  height: 14px;
+  border-radius: 7px;
   background: var(--wash);
   margin-bottom: 12px;
 }
 
 /* --- Badges -------------------------------------------------------------- */
 
-/* Status colour plus a text label, always. Never colour alone. */
+/* Status colour plus a text label, always. Never colour alone. The soft fill
+   and text colour share the dot's hue, so the badge reads as one tone. */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  font-weight: 550;
-  padding: 2px 8px 2px 6px;
+  font-weight: 600;
+  padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 0;
+  background: var(--neutral-soft);
+  color: var(--neutral-text);
   white-space: nowrap;
 }
 .badge-dot {
@@ -468,15 +592,32 @@ a:hover {
   height: 7px;
   border-radius: 50%;
   flex: none;
+  background: var(--text-muted);
+}
+.badge[data-tone="good"] {
+  background: var(--good-soft);
+  color: var(--good-text);
 }
 .badge[data-tone="good"] .badge-dot {
   background: var(--status-good);
 }
+.badge[data-tone="warning"] {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
 .badge[data-tone="warning"] .badge-dot {
   background: var(--status-warning);
 }
+.badge[data-tone="serious"] {
+  background: var(--serious-soft);
+  color: var(--serious-text);
+}
 .badge[data-tone="serious"] .badge-dot {
   background: var(--status-serious);
+}
+.badge[data-tone="critical"] {
+  background: var(--critical-soft);
+  color: var(--critical-text);
 }
 .badge[data-tone="critical"] .badge-dot {
   background: var(--status-critical);
@@ -490,7 +631,7 @@ a:hover {
 .table-wrap {
   background: var(--surface-1);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
@@ -501,17 +642,17 @@ table {
 }
 th {
   text-align: left;
-  font-size: 11.5px;
+  font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
-  font-weight: 550;
-  padding: 10px 14px;
+  font-weight: 700;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 td {
-  padding: 10px 14px;
+  padding: 11px 16px;
   border-bottom: 1px solid var(--gridline);
   vertical-align: middle;
 }
@@ -519,7 +660,7 @@ tbody tr:last-child td {
   border-bottom: none;
 }
 tbody tr:hover {
-  background: var(--wash);
+  background: var(--hover);
 }
 /* A retired device is still listed — hiding it makes "cut off" and "never
    enrolled" look the same — but it is not part of the fleet any more, so it
@@ -562,7 +703,7 @@ tbody tr[data-retired="true"] {
 }
 .linklike:hover,
 .linklike:focus-visible {
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom-color: currentColor;
 }
 .muted {
@@ -574,23 +715,26 @@ tbody tr[data-retired="true"] {
 .button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: 8px;
   font: inherit;
   font-size: 13px;
-  font-weight: 550;
-  padding: 7px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-1);
+  font-weight: 600;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
   color: var(--text-primary);
   cursor: pointer;
+  white-space: nowrap;
 }
 .button:hover:not(:disabled) {
-  background: var(--wash);
+  background: var(--hover);
 }
 .button:disabled {
   opacity: 0.5;
-  cursor: default;
+  cursor: not-allowed;
 }
 .button-primary {
   background: var(--accent);
@@ -602,8 +746,10 @@ tbody tr[data-retired="true"] {
   background: var(--accent);
 }
 .button-small {
-  padding: 4px 10px;
+  height: 30px;
+  padding: 0 10px;
   font-size: 12px;
+  border-radius: var(--radius-sm);
 }
 
 .filters {
@@ -617,20 +763,35 @@ tbody tr[data-retired="true"] {
 .input,
 .select {
   font: inherit;
-  font-size: 13px;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-1);
+  font-size: 13.5px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--rail);
   color: var(--text-primary);
   min-width: 0;
 }
+textarea.input {
+  height: auto;
+  padding: 10px 12px;
+}
+.input::placeholder {
+  color: var(--text-muted);
+}
 .input:focus,
-.select:focus,
+.select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
 .button:focus-visible,
-.nav-link:focus-visible {
+.nav-link:focus-visible,
+.chip:focus-visible,
+.linklike:focus-visible,
+.link-button:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .field {
@@ -640,8 +801,9 @@ tbody tr[data-retired="true"] {
 .field label {
   display: block;
   font-size: 12.5px;
-  color: var(--text-secondary);
-  margin-bottom: 5px;
+  font-weight: 600;
+  color: var(--text-label);
+  margin-bottom: 6px;
 }
 .field .input {
   width: 100%;
@@ -649,21 +811,35 @@ tbody tr[data-retired="true"] {
 
 /* --- Feedback ------------------------------------------------------------ */
 
+/* A notice is a tone, not a stripe: soft fill, matching border and text, and
+   the message says what kind of notice it is. */
 .notice {
-  padding: 11px 14px;
-  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
+  background: var(--wash);
+  color: var(--text-primary);
   font-size: 13px;
   margin-bottom: 16px;
 }
 .notice-error {
-  border-left: 3px solid var(--status-critical);
+  background: var(--critical-soft);
+  border-color: var(--critical-border);
+  color: var(--critical-text);
 }
 .notice-success {
-  border-left: 3px solid var(--status-good);
+  background: var(--good-soft);
+  border-color: var(--good-border);
+  color: var(--good-text);
 }
 .notice-warning {
-  border-left: 3px solid var(--status-warning);
+  background: var(--warning-soft);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+.notice a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 .secret {
@@ -671,8 +847,9 @@ tbody tr[data-retired="true"] {
   font-size: 12.5px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background: var(--wash);
+  background: var(--surface-1);
   border: 1px solid var(--border);
+  color: var(--text-primary);
   word-break: break-all;
   margin: 8px 0;
   user-select: all;
@@ -688,27 +865,34 @@ tbody tr[data-retired="true"] {
 }
 
 .empty {
-  padding: 40px 20px;
+  padding: 48px 20px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 14px;
   margin-bottom: 20px;
 }
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: 1fr;
   }
+  .sidebar {
+    position: static;
+    height: auto;
+  }
   .grid-2 {
     grid-template-columns: 1fr;
   }
   .main {
     padding: 20px 16px 48px;
+  }
+  .page-head h1 {
+    font-size: 24px;
   }
 }
 
@@ -719,17 +903,20 @@ tbody tr[data-retired="true"] {
   display: grid;
   place-items: center;
   padding: 20px;
+  position: relative;
   background:
+    linear-gradient(var(--gridline) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(90deg, var(--gridline) 1px, transparent 1px) 0 0 / 48px 48px,
     radial-gradient(
-      circle at 15% 8%,
-      color-mix(in srgb, var(--accent) 10%, transparent),
-      transparent 45%
+      circle at 20% 10%,
+      color-mix(in srgb, var(--accent) 14%, transparent),
+      transparent 50%
     ),
     var(--page);
 }
 .login-card-wrap {
   width: 100%;
-  max-width: 420px;
+  max-width: 440px;
 }
 .login-brand {
   display: flex;
@@ -737,21 +924,25 @@ tbody tr[data-retired="true"] {
   gap: 10px;
   justify-content: center;
   margin-bottom: 18px;
-  font-size: 16px;
-  font-weight: 620;
-  letter-spacing: -0.01em;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 .login-card {
   width: 100%;
+  padding: 24px;
+  box-shadow: var(--shadow);
 }
 .login-card h1 {
-  font-size: 19px;
+  font-size: 28px;
+  font-weight: 600;
   margin: 0 0 4px;
 }
 .login-card p.sub {
-  margin: 0 0 16px;
-  color: var(--text-secondary);
-  font-size: 13px;
+  margin: 0 0 18px;
+  color: var(--text-muted);
+  font-size: 13.5px;
 }
 
 .login-tabs {
@@ -760,22 +951,24 @@ tbody tr[data-retired="true"] {
   padding: 3px;
   margin-bottom: 18px;
   border-radius: var(--radius);
-  background: var(--wash);
+  background: var(--page);
+  border: 1px solid var(--border);
 }
 .login-tab {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 8px 6px;
+  gap: 6px;
+  height: 34px;
+  padding: 0 6px;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   font-family: inherit;
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 12.5px;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -783,23 +976,25 @@ tbody tr[data-retired="true"] {
   color: var(--text-primary);
 }
 .login-tab-active {
-  background: var(--surface-1);
+  background: var(--raised);
   color: var(--text-primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 .button-sso {
   width: 100%;
   justify-content: center;
   gap: 10px;
-  padding: 9px 14px;
+  height: 44px;
+  border-radius: 11px;
+  font-size: 14px;
 }
 
 .login-code-input {
   text-align: center;
-  letter-spacing: 0.5em;
+  letter-spacing: 0.4em;
   font-family: var(--mono);
-  font-size: 18px;
+  font-size: 20px;
+  height: 46px;
 }
 
 .login-link-button {
@@ -812,7 +1007,7 @@ tbody tr[data-retired="true"] {
 }
 .login-link-button:hover {
   color: var(--text-primary);
-  background: var(--wash);
+  background: var(--hover);
 }
 
 .skip-link {
@@ -839,15 +1034,15 @@ tbody tr[data-retired="true"] {
 
 .fieldset {
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   padding: 14px 16px 4px;
   margin: 0 0 16px;
 }
 .fieldset legend {
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 11px;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
   padding: 0 6px;
 }
@@ -860,26 +1055,29 @@ tbody tr[data-retired="true"] {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   font: inherit;
   font-size: 12px;
-  padding: 4px 10px;
+  font-weight: 600;
+  height: 28px;
+  padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface-1);
   color: var(--text-secondary);
   cursor: pointer;
 }
 .chip:hover {
-  background: var(--wash);
+  background: var(--hover);
 }
 /* Selection is carried by the border and weight as well as the fill, so it
    does not depend on colour alone. */
-.chip-on {
-  background: var(--accent);
-  border-color: transparent;
-  color: var(--accent-ink);
-  font-weight: 550;
+.chip-on,
+.chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
 }
 /* A chip that names something removable rather than toggling a filter --
    the "x" is its own small hit target, not the whole pill. */
@@ -902,6 +1100,10 @@ tbody tr[data-retired="true"] {
   gap: 8px;
   font-size: 13px;
   margin-bottom: 12px;
+}
+.checkbox input,
+input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 
 /* A real toggle switch for a boolean setting people flip often (auto-file on
@@ -927,11 +1129,11 @@ tbody tr[data-retired="true"] {
 .switch-track {
   position: relative;
   flex: none;
-  width: 34px;
-  height: 20px;
+  width: 38px;
+  height: 22px;
   border-radius: 999px;
-  background: var(--wash);
-  border: 1px solid var(--border);
+  background: var(--border-strong);
+  border: 1px solid transparent;
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease;
@@ -939,12 +1141,12 @@ tbody tr[data-retired="true"] {
 .switch-track::after {
   content: "";
   position: absolute;
-  top: 1px;
-  left: 1px;
+  top: 2px;
+  left: 2px;
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--surface-1);
+  background: #ffffff;
   box-shadow: 0 1px 2px rgba(11, 11, 11, 0.25);
   transition: transform 0.15s ease;
 }
@@ -953,11 +1155,10 @@ tbody tr[data-retired="true"] {
   border-color: var(--accent);
 }
 .switch input:checked + .switch-track::after {
-  transform: translateX(14px);
-  background: var(--accent-ink);
+  transform: translateX(16px);
 }
 .switch input:focus-visible + .switch-track {
-  box-shadow: 0 0 0 2px var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 .switch input:disabled + .switch-track {
   opacity: 0.5;
@@ -973,12 +1174,14 @@ tbody tr[data-retired="true"] {
   color: var(--text-muted);
 }
 .rule-json pre {
-  background: var(--wash);
+  background: var(--rail);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 12px;
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.55;
   font-family: var(--mono);
+  color: var(--text-label);
   overflow-x: auto;
   margin: 8px 0 0;
 }
@@ -990,12 +1193,11 @@ tbody tr[data-retired="true"] {
 
 /* --- Staged rollout ------------------------------------------------------ */
 
-/* The kill-switch card when the switch is thrown. A left rule rather than a
-   coloured panel: the state is written in the heading, and the rule is the
-   thing that catches an eye scanning the page, not the thing that carries the
-   meaning. */
+/* The kill-switch card when the switch is thrown. The state is written in the
+   heading; the border is the thing that catches an eye scanning the page, not
+   the thing that carries the meaning. */
 .card-alarm {
-  border-left: 3px solid var(--status-critical);
+  border-color: var(--critical-border);
 }
 
 /* A reason field and its button on one line. Wraps rather than squeezing the
@@ -1021,10 +1223,10 @@ tbody tr[data-retired="true"] {
   font-size: 13px;
 }
 .ring-table th {
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 11px;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
 }
 .ring-table tr:last-child td {
@@ -1036,9 +1238,9 @@ tbody tr[data-retired="true"] {
    sequential ramp's mid step rather than a status colour. */
 .ring-track {
   display: inline-block;
-  width: 120px;
-  height: 6px;
-  border-radius: 3px;
+  width: 140px;
+  height: 8px;
+  border-radius: 4px;
   background: var(--wash);
   vertical-align: middle;
   overflow: hidden;
@@ -1046,20 +1248,20 @@ tbody tr[data-retired="true"] {
 .ring-fill {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--band-high);
 }
 
 /* Destructive actions read as destructive without relying on colour: the label
    says what happens. The tint is the secondary cue. */
 .button-danger {
-  border-color: var(--status-critical);
-  color: var(--status-critical);
+  border-color: var(--critical-border);
+  color: var(--critical-text);
 }
 .button-danger:hover:not(:disabled) {
-  background: var(--status-critical);
+  background: var(--critical-soft);
   border-color: var(--status-critical);
-  color: var(--surface-1);
+  color: var(--critical-text);
 }
 
 /* --- Incident triage ----------------------------------------------------- */
@@ -1067,14 +1269,15 @@ tbody tr[data-retired="true"] {
 /* One entry in an incident's written record. Append-only in the database, so
    nothing here offers to edit one. */
 .note {
-  border-left: 2px solid var(--gridline);
-  padding: 2px 0 2px 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--wash);
   margin-bottom: 8px;
 }
 .note-meta {
   display: flex;
   gap: 8px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-muted);
   margin-bottom: 2px;
 }
@@ -1114,6 +1317,9 @@ tbody tr[data-retired="true"] {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-label);
 }
 .filter-row .tile-note {
   margin: 0;
@@ -1124,7 +1330,8 @@ tbody tr[data-retired="true"] {
    should say so. */
 .link-button {
   font: inherit;
-  color: var(--accent);
+  font-weight: 600;
+  color: var(--accent-text);
   background: none;
   border: none;
   padding: 0;
@@ -1147,7 +1354,7 @@ tbody tr[data-retired="true"] {
 .estate-toggle {
   font: inherit;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 600;
   color: var(--text-secondary);
   background: none;
   border: 0;
@@ -1179,7 +1386,7 @@ tbody tr[data-retired="true"] {
 }
 
 .estate-table th {
-  font-weight: 550;
+  font-weight: 700;
   color: var(--text-muted);
 }
 
@@ -1197,7 +1404,7 @@ tbody tr[data-retired="true"] {
 }
 
 .row-active {
-  background: var(--wash);
+  background: var(--accent-soft);
 }
 
 .estate-table th:first-child,
@@ -1241,7 +1448,7 @@ tbody tr[data-retired="true"] {
   flex-wrap: wrap;
   gap: 16px;
   font-size: 12.5px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 .flow-legend-item {
   display: flex;
@@ -1254,8 +1461,11 @@ tbody tr[data-retired="true"] {
   border-radius: 2px;
   flex: none;
 }
+/* Blocked and reached differ in lightness as well as hue: the accent for the
+   outcome that needs attention (data reached its destination), a lighter
+   ramp step for the one the policy already handled. */
 .flow-swatch[data-seg="blocked"] {
-  background: var(--status-good);
+  background: var(--band-low);
 }
 .flow-swatch[data-seg="open"] {
   background: var(--accent);
@@ -1306,7 +1516,8 @@ tbody tr[data-retired="true"] {
   bottom: -20px;
   left: 0;
   transform: translateX(-50%);
-  font-size: 11px;
+  font-family: var(--mono);
+  font-size: 10.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1340,12 +1551,12 @@ tbody tr[data-retired="true"] {
   min-width: 0;
 }
 .flow-row-title {
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .flow-row-track {
   position: relative;
-  height: 22px;
+  height: 18px;
 }
 
 /* 4px rounded data-end, square at the baseline it grows from (the left
@@ -1365,7 +1576,7 @@ tbody tr[data-retired="true"] {
   height: 100%;
 }
 .flow-seg[data-seg="blocked"] {
-  background: var(--status-good);
+  background: var(--band-low);
 }
 .flow-seg[data-seg="open"] {
   background: var(--accent);
@@ -1384,8 +1595,9 @@ tbody tr[data-retired="true"] {
   white-space: nowrap;
 }
 .flow-row-value {
+  font-family: var(--display);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
+  font-size: 15px;
   text-align: right;
 }
