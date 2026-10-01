@@ -69,8 +69,11 @@ export function Login({
   if (!methods) {
     return (
       <div className="login">
-        <div className="card login-card">
-          <div className="empty">Loading…</div>
+        <LoginHero />
+        <div className="login-card-wrap">
+          <div className="card login-card">
+            <div className="empty">Loading…</div>
+          </div>
         </div>
       </div>
     );
@@ -94,6 +97,7 @@ export function Login({
 
   return (
     <div className="login">
+      <LoginHero />
       <div className="login-card-wrap">
         <div className="login-brand">
           <span className="brand-mark" aria-hidden="true">
@@ -103,7 +107,11 @@ export function Login({
         </div>
 
         <div className="card login-card">
-          <p className="sub">Sign in to the control plane.</p>
+          <h1>Sign in</h1>
+          <p className="sub">
+            Sessions are cookie-bound and can be ended from any device on the
+            Sign-in settings page.
+          </p>
 
           {error ? <Notice>{error}</Notice> : null}
 
@@ -152,6 +160,51 @@ export function Login({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The left half of the sign-in screen: what the product is, in three facts,
+ * for the person who arrived from a bookmark and the one who was just sent
+ * the link. Purely presentational; nothing here is fetched or interactive,
+ * so it costs nothing while the methods request is in flight.
+ */
+function LoginHero() {
+  return (
+    <section className="login-hero" aria-label="About Dataspace DLP">
+      <div className="login-hero-brand">
+        <span className="brand-mark" aria-hidden="true">
+          <ShieldCheck size={20} strokeWidth={2.25} />
+        </span>
+        Dataspace DLP
+      </div>
+      <div className="login-hero-body">
+        <h2>Every byte that leaves an endpoint, seen and scored.</h2>
+        <p>
+          One signed policy, one agent, one console. Enrol a device, publish a
+          bundle and watch incidents arrive with an explanation of every point
+          in their risk score.
+        </p>
+        <div className="login-hero-facts">
+          <div>
+            <span className="eyebrow">Channels</span>
+            <strong>USB · Web · AI</strong>
+            <span>uploads, paste, prompts, print</span>
+          </div>
+          <div>
+            <span className="eyebrow">Detectors</span>
+            <strong>Aadhaar · PAN · EDM</strong>
+            <span>Indian identifier set + exact match</span>
+          </div>
+          <div>
+            <span className="eyebrow">Fail mode</span>
+            <strong>Open by design</strong>
+            <span>the agent never strands a user</span>
+          </div>
+        </div>
+      </div>
+      <div className="login-hero-foot">© Dataspace Security</div>
+    </section>
   );
 }
 

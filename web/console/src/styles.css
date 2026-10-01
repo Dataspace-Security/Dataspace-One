@@ -285,13 +285,34 @@ h3 {
 }
 
 .nav-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
   margin-top: 12px;
   padding: 0 10px 4px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+}
+.nav-group:hover {
+  color: var(--text-secondary);
+}
+.nav-group svg {
+  transition: transform 0.15s ease;
+}
+.nav-group[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.nav-group-items {
+  display: contents;
 }
 
 .nav-link {
@@ -387,6 +408,67 @@ h3 {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.main-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 32px;
+  background: var(--page);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-spacer {
+  flex: 1;
+}
+
+/* Where you are, on every page. Amber within ten seats of the licence cap,
+   so a fleet about to stop enrolling is seen before the banner on one page
+   says so. */
+.workspace-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.workspace-chip-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.workspace-chip-meta {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.workspace-chip[data-tone="warn"] {
+  border-color: var(--warn-border);
+}
+.workspace-chip[data-tone="warn"] .workspace-chip-meta {
+  color: var(--warn-text);
 }
 
 .main {
@@ -908,6 +990,10 @@ textarea.input {
   .main {
     padding: 20px 16px 48px;
   }
+  .topbar {
+    position: static;
+    padding: 0 16px;
+  }
   .page-head h1 {
     font-size: 24px;
   }
@@ -918,8 +1004,7 @@ textarea.input {
 .login {
   min-height: 100vh;
   display: grid;
-  place-items: center;
-  padding: 20px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   position: relative;
   background:
     linear-gradient(var(--gridline) 1px, transparent 1px) 0 0 / 48px 48px,
@@ -934,6 +1019,112 @@ textarea.input {
 .login-card-wrap {
   width: 100%;
   max-width: 440px;
+  justify-self: center;
+  align-self: center;
+  padding: 40px 20px;
+}
+
+/* The brand half of the split screen. Grid wash fades out from the top left
+   so the headline sits on calm ground; the accent glow is a blur, not a
+   gradient, so it reads the same in both themes. */
+.login-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 44px 56px;
+  background: var(--rail);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+.login-hero::before {
+  content: "";
+  position: absolute;
+  width: 640px;
+  height: 640px;
+  right: -240px;
+  top: -200px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.12;
+  filter: blur(120px);
+  pointer-events: none;
+}
+.login-hero > * {
+  position: relative;
+}
+.login-hero-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.login-hero-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 560px;
+}
+.login-hero-body h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(34px, 4.2vw, 58px);
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.login-hero-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.login-hero-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.login-hero-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.login-hero-facts strong {
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.login-hero-facts span:last-child {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.login-hero-foot {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.login .login-brand {
+  display: none;
+}
+@media (max-width: 960px) {
+  .login {
+    grid-template-columns: 1fr;
+  }
+  .login-hero {
+    display: none;
+  }
+  .login .login-brand {
+    display: flex;
+  }
 }
 .login-brand {
   display: flex;

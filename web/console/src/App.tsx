@@ -1,33 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  NavLink,
-  Navigate,
-  Route,
-  Routes,
-  useLocation,
-} from "react-router-dom";
-import {
-  Activity,
-  Boxes,
-  ClipboardCheck,
-  ClipboardList,
-  Database,
-  FileCog,
-  FingerprintPattern,
-  GitBranch,
-  History,
-  Laptop,
-  LayoutDashboard,
-  Package,
-  Radio,
-  Rocket,
-  Settings as SettingsIcon,
-  ShieldAlert,
-  ShieldCheck,
-  Table2,
-  Ticket,
-  UserPlus,
-} from "lucide-react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ApiError, api, type SessionInfo } from "./lib/api";
 import { LicenseBanner } from "./components/LicenseBanner";
 import { Dashboard } from "./pages/Dashboard";
@@ -51,7 +23,8 @@ import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
 import { Settings } from "./pages/Settings";
-import { Avatar, ThemeToggle } from "./components/ui";
+import { Sidebar } from "./components/Sidebar";
+import { Topbar } from "./components/Topbar";
 
 type SessionState =
   | { status: "loading" }
@@ -100,6 +73,22 @@ function Shell({
   onSignedOut: () => void;
 }) {
   const location = useLocation();
+  // The tenant's display name, for the brand line and the workspace chip.
+  // Best effort: the endpoint is for administrators, and everyone else sees
+  // their own email in the brand line and the tenant identifier in the chip.
+  const [tenantName, setTenantName] = useState<string | undefined>();
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .tenant()
+      .then((t) => {
+        if (!cancelled && t.name) setTenantName(t.name);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const signOut = async () => {
     try {
@@ -118,259 +107,160 @@ function Shell({
         Skip to content
       </a>
 
-      <nav className="sidebar" aria-label="Sections">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <ShieldCheck size={20} strokeWidth={2.25} />
-          </span>
-          <span className="brand-text">
-            Dataspace DLP
-            <span>{session.email}</span>
-          </span>
-        </div>
+      <Sidebar session={session} tenantName={tenantName} />
 
-        <NavLink className="nav-link" to="/" end>
-          <LayoutDashboard size={16} strokeWidth={2} />
-          Dashboard
-        </NavLink>
-        <NavLink className="nav-link" to="/incidents">
-          <ShieldAlert size={16} strokeWidth={2} />
-          Incidents
-        </NavLink>
-        <NavLink className="nav-link" to="/approvals">
-          <ClipboardCheck size={16} strokeWidth={2} />
-          Approvals
-        </NavLink>
-        <NavLink className="nav-link" to="/events">
-          <Activity size={16} strokeWidth={2} />
-          Events
-        </NavLink>
-        <NavLink className="nav-link" to="/inventory">
-          <Database size={16} strokeWidth={2} />
-          Data at rest
-        </NavLink>
-        <NavLink className="nav-link" to="/data-flow">
-          <GitBranch size={16} strokeWidth={2} />
-          Data flow
-        </NavLink>
+      <div className="main-col">
+        <Topbar session={session} tenantName={tenantName} onSignOut={signOut} />
 
-        <div className="nav-group">Fleet</div>
-        <NavLink className="nav-link" to="/devices">
-          <Laptop size={16} strokeWidth={2} />
-          Devices
-        </NavLink>
-        <NavLink className="nav-link" to="/enrollment">
-          <UserPlus size={16} strokeWidth={2} />
-          Enrollment
-        </NavLink>
-        <NavLink className="nav-link" to="/software">
-          <Package size={16} strokeWidth={2} />
-          Software
-        </NavLink>
-
-        <div className="nav-group">Protection</div>
-        <NavLink className="nav-link" to="/policies">
-          <FileCog size={16} strokeWidth={2} />
-          Policies
-        </NavLink>
-        <NavLink className="nav-link" to="/bundles">
-          <Boxes size={16} strokeWidth={2} />
-          Bundles
-        </NavLink>
-        <NavLink className="nav-link" to="/datasets">
-          <Table2 size={16} strokeWidth={2} />
-          Datasets
-        </NavLink>
-        <NavLink className="nav-link" to="/fingerprints">
-          <FingerprintPattern size={16} strokeWidth={2} />
-          Fingerprints
-        </NavLink>
-        <NavLink className="nav-link" to="/rollout">
-          <Rocket size={16} strokeWidth={2} />
-          Rollout
-        </NavLink>
-
-        <div className="nav-group">Governance</div>
-        <NavLink className="nav-link" to="/compliance">
-          <ClipboardList size={16} strokeWidth={2} />
-          Compliance
-        </NavLink>
-        <NavLink className="nav-link" to="/audit">
-          <History size={16} strokeWidth={2} />
-          Audit log
-        </NavLink>
-
-        <div className="nav-group">Integrations</div>
-        <NavLink className="nav-link" to="/siem">
-          <Radio size={16} strokeWidth={2} />
-          SIEM
-        </NavLink>
-        <NavLink className="nav-link" to="/ticketing">
-          <Ticket size={16} strokeWidth={2} />
-          Ticketing
-        </NavLink>
-
-        {session.role === "owner" || session.role === "admin" ? (
-          <>
-            <div className="nav-group">Administration</div>
-            <NavLink className="nav-link" to="/settings">
-              <SettingsIcon size={16} strokeWidth={2} />
-              Sign-in settings
-            </NavLink>
-          </>
-        ) : null}
-
-        <div className="sidebar-footer">
-          {/* Click your own name to see your own history -- the whole point
-              of this page is that it needs no navigation-pillar entry of its
-              own; it belongs next to the identity it is about. */}
-          <NavLink
-            className="sidebar-footer-user"
-            to="/my-activity"
-            title="See what this console has recorded about your own actions"
-          >
-            <Avatar email={session.email} />
-            <div className="sidebar-footer-who">
-              <strong>{session.email}</strong>
-              <span className="muted">{session.role}</span>
-            </div>
-          </NavLink>
-          <div className="sidebar-footer-row">
-            <ThemeToggle />
-            <button className="button button-small" onClick={signOut}>
-              Sign out
-            </button>
-          </div>
-        </div>
-      </nav>
-
-      <main className="main" id="main">
-        {/* Outside the keyed wrapper below, so navigating does not remount it
+        <main className="main" id="main">
+          {/* Outside the keyed wrapper below, so navigating does not remount it
             and re-ask the server. The licence is a deployment-wide fact and it
             does not change between two clicks. */}
-        <LicenseBanner />
+          <LicenseBanner />
 
-        <div key={location.pathname}>
-          <Routes>
-            <Route
-              path="/"
-              element={<Dashboard onUnauthenticated={onSignedOut} />}
-            />
-            <Route
-              path="/incidents"
-              element={
-                <Incidents session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/approvals"
-              element={
-                <Approvals session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/events"
-              element={<Events onUnauthenticated={onSignedOut} />}
-            />
-            <Route
-              path="/devices"
-              element={
-                <Devices session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/enrollment"
-              element={
-                <Enrollment session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/policies"
-              element={
-                <Policies session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/bundles"
-              element={
-                <Bundles session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/rollout"
-              element={
-                <Rollout session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/datasets"
-              element={
-                <Datasets session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/fingerprints"
-              element={
-                <Fingerprints
-                  session={session}
-                  onUnauthenticated={onSignedOut}
-                />
-              }
-            />
-            <Route
-              path="/inventory"
-              element={
-                <Inventory session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/data-flow"
-              element={<DataFlow onUnauthenticated={onSignedOut} />}
-            />
-            <Route
-              path="/my-activity"
-              element={
-                <MyActivity session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/software"
-              element={<Software onUnauthenticated={onSignedOut} />}
-            />
-            <Route
-              path="/compliance"
-              element={
-                <Compliance session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/audit"
-              element={
-                <Audit session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/siem"
-              element={
-                <Siem session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/ticketing"
-              element={
-                <Ticketing session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route
-              path="/settings"
-              element={
-                <Settings session={session} onUnauthenticated={onSignedOut} />
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </div>
-      </main>
+          <div key={location.pathname}>
+            <Routes>
+              <Route
+                path="/"
+                element={<Dashboard onUnauthenticated={onSignedOut} />}
+              />
+              <Route
+                path="/incidents"
+                element={
+                  <Incidents
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
+              <Route
+                path="/approvals"
+                element={
+                  <Approvals
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
+              <Route
+                path="/events"
+                element={<Events onUnauthenticated={onSignedOut} />}
+              />
+              <Route
+                path="/devices"
+                element={
+                  <Devices session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/enrollment"
+                element={
+                  <Enrollment
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
+              <Route
+                path="/policies"
+                element={
+                  <Policies session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/bundles"
+                element={
+                  <Bundles session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/rollout"
+                element={
+                  <Rollout session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/datasets"
+                element={
+                  <Datasets session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/fingerprints"
+                element={
+                  <Fingerprints
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
+              <Route
+                path="/inventory"
+                element={
+                  <Inventory
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
+              <Route
+                path="/data-flow"
+                element={<DataFlow onUnauthenticated={onSignedOut} />}
+              />
+              <Route
+                path="/my-activity"
+                element={
+                  <MyActivity
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
+              <Route
+                path="/software"
+                element={<Software onUnauthenticated={onSignedOut} />}
+              />
+              <Route
+                path="/compliance"
+                element={
+                  <Compliance
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
+              <Route
+                path="/audit"
+                element={
+                  <Audit session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/siem"
+                element={
+                  <Siem session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/ticketing"
+                element={
+                  <Ticketing
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <Settings session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
