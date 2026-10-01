@@ -654,6 +654,32 @@ export interface PublishResult {
   size_bytes: number;
 }
 
+/** One row of the first-run checklist. `done` is derived by the server from
+ *  what the tenant has actually done; `detail` is the one-line fact behind
+ *  it, shown as-is. Optional steps (enforcement, integrations) are reported
+ *  but never hold `complete` back -- monitor mode is the right default. */
+export interface OnboardingStep {
+  id:
+    | "install_agent"
+    | "publish_bundle"
+    | "first_event"
+    | "enforcement_mode"
+    | "invite_team"
+    | "siem_or_ticketing";
+  done: boolean;
+  detail: string;
+  optional?: boolean;
+}
+
+export interface OnboardingState {
+  complete: boolean;
+  /** This user's own "not now", never the tenant's. */
+  dismissed: boolean;
+  dismissed_at?: string;
+  mode: "monitor" | "enforce";
+  steps: OnboardingStep[];
+}
+
 /* --- Endpoints ------------------------------------------------------------ */
 
 export const api = {
@@ -1429,6 +1455,16 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ emails }),
     }),
+
+  // GET /api/v1/onboarding -- the first-run checklist, derived server-side.
+  onboarding: () => request<OnboardingState>("/api/v1/onboarding"),
+
+  // POST /api/v1/onboarding/dismiss -- this user's "not now"; idempotent.
+  dismissOnboarding: () =>
+    request<{ dismissed: boolean; dismissed_at: string }>(
+      "/api/v1/onboarding/dismiss",
+      { method: "POST" },
+    ),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { ApiError, api, type SessionInfo } from "./lib/api";
+import { WELCOME_OFFERED_KEY, shouldOfferWelcome } from "./lib/onboarding";
 import { LicenseBanner } from "./components/LicenseBanner";
 import { Dashboard } from "./pages/Dashboard";
 import { DataFlow } from "./pages/DataFlow";
@@ -23,6 +30,7 @@ import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
 import { Settings } from "./pages/Settings";
+import { Onboarding } from "./pages/Onboarding";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 
@@ -73,6 +81,45 @@ function Shell({
   onSignedOut: () => void;
 }) {
   const location = useLocation();
+  const navigate = useNavigate();
+
+  // First run: an owner or admin landing on "/" whose tenant has not finished
+  // the welcome checklist, and who has not dismissed it, is sent to /welcome
+  // -- once per browser session, so a reload never bounces them back, and
+  // never from any other page. The rule itself is lib/onboarding.ts's
+  // shouldOfferWelcome; this only asks the server and remembers the offer.
+  useEffect(() => {
+    if (location.pathname !== "/") return;
+    let offered = false;
+    try {
+      offered = sessionStorage.getItem(WELCOME_OFFERED_KEY) === "1";
+    } catch {
+      // Storage unavailable: offer at most once per mount instead.
+    }
+    // Cheap checks first, so analysts and repeat visits never make the call.
+    if (offered) return;
+    if (session.role !== "owner" && session.role !== "admin") return;
+    let cancelled = false;
+    api
+      .onboarding()
+      .then((state) => {
+        if (cancelled) return;
+        if (!shouldOfferWelcome(session, state, offered)) return;
+        try {
+          sessionStorage.setItem(WELCOME_OFFERED_KEY, "1");
+        } catch {
+          // See above.
+        }
+        navigate("/welcome", { replace: true });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // Once, on arrival. The path check above keeps this to the dashboard.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // The tenant's display name, for the brand line and the workspace chip.
   // Best effort: the endpoint is for administrators, and everyone else sees
   // their own email in the brand line and the tenant identifier in the chip.
@@ -254,6 +301,15 @@ function Shell({
                 path="/settings"
                 element={
                   <Settings session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/welcome"
+                element={
+                  <Onboarding
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
                 }
               />
               <Route path="*" element={<Navigate to="/" replace />} />

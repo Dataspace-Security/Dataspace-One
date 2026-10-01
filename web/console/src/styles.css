@@ -2190,3 +2190,349 @@ tbody tr[aria-selected="true"]:hover {
 .split-aside .card td:last-child {
   padding-right: 0;
 }
+
+/* --- Onboarding ------------------------------------------------------- */
+
+/* The first-run checklist at /welcome: a stepper rail beside the step's own
+   pane, after the design board. Sticky so the progress stays in view while
+   a long install-command block scrolls. */
+.onboarding {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.onboarding-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  position: sticky;
+  top: 16px;
+}
+.onboarding-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.onboarding-brand > div {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  font-size: 12px;
+}
+.onboarding-brand-title {
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.onboarding-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.onboarding-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--wash);
+  overflow: hidden;
+}
+.onboarding-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+.onboarding-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.onboarding-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.onboarding-step:hover:not(:disabled) {
+  background: var(--hover);
+}
+.onboarding-step[aria-current="step"] {
+  background: var(--accent-soft);
+}
+.onboarding-step:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.onboarding-step > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.onboarding-step-n {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--raised);
+  color: var(--text-secondary);
+}
+.onboarding-step-n[data-done="true"] {
+  background: var(--status-good);
+  color: #fff;
+}
+.onboarding-step[aria-current="step"]
+  .onboarding-step-n:not([data-done="true"]) {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.onboarding-step-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.onboarding-step-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: normal;
+}
+.onboarding-note {
+  gap: 8px;
+  background: var(--wash);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.onboarding-facts {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.onboarding-facts dt {
+  font-weight: 600;
+  color: var(--text-label);
+}
+.onboarding-facts dd {
+  margin: 0;
+}
+
+.onboarding-main {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.onboarding-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.onboarding-fields {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 12px;
+}
+.onboarding-fields .field {
+  margin: 0;
+}
+.onboarding-self-start {
+  align-self: flex-start;
+}
+.onboarding-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.onboarding-grow {
+  flex-grow: 1;
+  min-width: 0;
+}
+.onboarding-token {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.onboarding-token .secret {
+  margin: 0;
+}
+.onboarding-command {
+  margin-top: 8px;
+}
+.onboarding-command .tile-note {
+  margin: 0;
+}
+.onboarding-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-good);
+  flex-shrink: 0;
+}
+.onboarding-pulse {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: onboarding-pulse 1.4s ease-in-out infinite;
+}
+@keyframes onboarding-pulse {
+  0% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.55;
+  }
+}
+
+.onboarding-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.onboarding-starter {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  cursor: pointer;
+  margin: 0;
+}
+.onboarding-starter[data-on="true"] {
+  border-color: var(--accent);
+}
+.onboarding-starter input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.onboarding-starter > .onboarding-grow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.onboarding-starter-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+.onboarding-starter-desc {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.onboarding-pills {
+  display: flex;
+  gap: 6px;
+}
+.onboarding-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--neutral-soft);
+  color: var(--neutral-text);
+}
+.onboarding-pill[data-tone="warning"] {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+.onboarding-pill[data-tone="serious"] {
+  background: var(--serious-soft);
+  color: var(--serious-text);
+}
+.onboarding-kv {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.onboarding-kv > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.onboarding-kv dt {
+  color: var(--text-muted);
+}
+.onboarding-kv dd {
+  margin: 0;
+  font-weight: 600;
+}
+.onboarding-next-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.onboarding-next-cards > .card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+  font-size: 12.5px;
+}
+.onboarding-next-cards > .card:hover {
+  border-color: var(--accent);
+}
+.onboarding-card-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+.onboarding-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.onboarding-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.onboarding-foot-note {
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .onboarding {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .onboarding-aside {
+    position: static;
+  }
+  .onboarding-fields,
+  .onboarding-next-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

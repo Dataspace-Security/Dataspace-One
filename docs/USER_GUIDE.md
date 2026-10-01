@@ -19,6 +19,7 @@ verified, and this guide follows the same rule.
 
 - [What it is](#what-it-is)
 - [Signing in and who can do what](#signing-in-and-who-can-do-what)
+- [First run — the welcome checklist](#first-run--the-welcome-checklist)
 - [Finding sensitive data — detection & classification](#finding-sensitive-data--detection--classification)
 - [Where data can leave — the channels it watches](#where-data-can-leave--the-channels-it-watches)
 - [AI usage — prompts, uploads, and assistants](#ai-usage--prompts-uploads-and-assistants)
@@ -92,6 +93,37 @@ your network for the product to make a decision about them.
   is reading what already happened, not acting on a live device.
 
 There's no fine-grained custom-role system yet — these three are fixed, not composable.
+
+## First run — the welcome checklist
+
+The first time an owner or admin signs in to a tenant that has nothing in it yet, the
+dashboard hands over to **Get started** (`/welcome`) once. It is a four-step checklist, and
+every tick on it is read from what the tenant has actually done rather than from a box
+somebody clicked — so it is honest when you come back to it, and it can never say "done"
+about something that was undone.
+
+1. **Install the agent on your own laptop.** Mint an enrollment token (label, maximum
+   uses, lifetime), copy it, and run the install command shown for Windows, macOS or
+   Linux. The page checks every five seconds and ticks the step when the first device
+   heartbeats.
+2. **Publish a starter bundle in monitor mode.** Three starter policies for an Indian
+   deployment — Aadhaar or PAN uploaded to the web, labelled files to removable media,
+   Indian identifiers in AI prompts — all warn or log, none blocks. Create the ones you
+   want, then publish bundle v1. They appear on the Policies page like any other rule.
+3. **Watch the first signals.** The event count updates live, with links to Events and
+   Incidents and to the two things that come next: enrolling the rest of the fleet and,
+   when ready, turning on enforcement ring by ring.
+4. **Invite your team.** Accounts come from your identity provider; the step links to
+   sign-in settings and ticks once a second console user exists.
+
+Two more facts sit under the steps without being steps: whether any device is in enforce
+mode (monitor is the default and the right place to stay until you have read what a
+policy would have stopped) and whether a SIEM or ticketing destination is configured.
+
+The sidebar never goes away, so nothing on this page is the only way to do anything.
+**Skip for now** records that *you* said not now — the next administrator who signs in
+still sees the checklist until the tenant has finished it — and goes to the dashboard. The
+checklist stays in the sidebar under Organization for whoever wants it back.
 
 ## Finding sensitive data — detection & classification
 

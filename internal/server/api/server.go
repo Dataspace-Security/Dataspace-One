@@ -394,6 +394,12 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+
+	// First-run onboarding: the welcome checklist, derived from state the
+	// tenant already has, and a per-user "not now". Readable by every role;
+	// see the handler.
+	s.mux.Handle("GET /api/v1/onboarding", s.authenticated(s.handleGetOnboarding))
+	s.mux.Handle("POST /api/v1/onboarding/dismiss", s.authenticated(s.handleDismissOnboarding))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
