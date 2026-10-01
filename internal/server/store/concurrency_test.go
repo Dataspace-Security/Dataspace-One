@@ -755,7 +755,7 @@ func TestConcurrentRolloutAdvancesReachEveryRingExactlyOnce(t *testing.T) {
 
 // --- Quarantine sweep --------------------------------------------------------
 
-// QuarantineStaleDevices has no explicit lock -- it is a plain UPDATE guarded
+// QuarantineStaleDevicesReturning has no explicit lock -- it is a plain UPDATE guarded
 // by `where quarantined_at is null`, and the property under test is that this
 // is enough: under READ COMMITTED, a second sweeper blocked on a row another
 // sweeper is updating re-evaluates that WHERE clause once the first commits,
@@ -792,7 +792,8 @@ func TestConcurrentQuarantineSweepsQuarantineEachDeviceOnce(t *testing.T) {
 
 	const sweepers = 8
 	counts, errs := racers(t, sweepers, func(int) (int64, error) {
-		return env.DB.QuarantineStaleDevices(ctx, cutoff, "no heartbeat in 60 days")
+		flagged, err := env.DB.QuarantineStaleDevicesReturning(ctx, cutoff, "no heartbeat in 60 days")
+		return int64(len(flagged)), err
 	})
 	if len(errs) > 0 {
 		t.Fatalf("%d sweeps failed, first: %v", len(errs), errs[0])

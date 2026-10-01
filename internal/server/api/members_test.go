@@ -320,6 +320,34 @@ func TestRevokeUserSessionsEndsThemWithoutTouchingTheAccount(t *testing.T) {
 	}
 }
 
+func TestRevokeUserSessionsKeepsAdminsOffOwners(t *testing.T) {
+	f, owner := newMembersFixture(t)
+	ownerCookie := f.signIn(t, "token-a-owner")
+	before := f.countAudit(t, "user.sessions_revoke")
+
+	// An admin does not push the owner out, the same rule as suspend and
+	// remove; the refusal is not an attempt and is not audited.
+	rec := f.postJSON(t, "/api/v1/users/"+owner.ID.String()+"/sessions/revoke", "token-a", map[string]any{})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("admin revoking the owner's sessions = %d, want 403 (%s)", rec.Code, rec.Body)
+	}
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/session", ownerCookie, ""); rec.Code != http.StatusOK {
+		t.Errorf("the owner's session was ended by a refused request: %d", rec.Code)
+	}
+	if f.countAudit(t, "user.sessions_revoke") != before {
+		t.Error("a refused revocation was audited")
+	}
+
+	// An owner may, including on themselves.
+	rec = f.postJSON(t, "/api/v1/users/"+owner.ID.String()+"/sessions/revoke", "token-a-owner", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner revoking an owner's sessions = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/session", ownerCookie, ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("the owner's session survived the owner's own revocation: %d", rec.Code)
+	}
+}
+
 func TestListUsersCarriesLastSeenAndSignInMethod(t *testing.T) {
 	f := newFixture(t)
 	f.signIn(t, "token-a-analyst")

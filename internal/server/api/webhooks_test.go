@@ -314,6 +314,15 @@ func TestSendTestDeliversASignedNoticeAndRecordsIt(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"last_status":200`) {
 		t.Errorf("endpoint does not report the last status: %s", rec.Body)
 	}
+	// Pressing Test made the control plane connect outward on an
+	// operator's say-so: audited, with the receiver by host and the outcome.
+	if f.countAudit(t, "webhook.test") != 1 {
+		t.Fatal("no webhook.test audit row")
+	}
+	if d := f.lastAuditDetail(t, "webhook.test"); d["host"] != strings.TrimPrefix(rx.URL, "http://") ||
+		d["ok"] != true || d["status"] != float64(200) || d["delivery"] != delivery["id"] {
+		t.Errorf("webhook.test audit detail = %v", d)
+	}
 }
 
 func TestSendTestReportsAFailingReceiverAndRetryNowSucceedsLater(t *testing.T) {
@@ -357,6 +366,18 @@ func TestSendTestReportsAFailingReceiverAndRetryNowSucceedsLater(t *testing.T) {
 	}
 	if got := len(rx.requests()); got != 2 {
 		t.Errorf("receiver saw %d requests, want 2", got)
+	}
+
+	// The failed test and the successful retry are both on the record,
+	// each with its own outcome; the refused retries are not.
+	if d := f.lastAuditDetail(t, "webhook.test"); d["ok"] != false || d["status"] != float64(503) {
+		t.Errorf("webhook.test audit detail = %v, want the 503 outcome", d)
+	}
+	if f.countAudit(t, "webhook.retry") != 1 {
+		t.Fatalf("webhook.retry audit rows = %d, want 1 (a refused retry is not an attempt)", f.countAudit(t, "webhook.retry"))
+	}
+	if d := f.lastAuditDetail(t, "webhook.retry"); d["ok"] != true || d["host"] != strings.TrimPrefix(rx.URL, "http://") || d["delivery"] != delivery["id"] {
+		t.Errorf("webhook.retry audit detail = %v", d)
 	}
 }
 

@@ -272,34 +272,6 @@ func (db *DB) DeviceGroupOf(ctx context.Context, tenantID, deviceID uuid.UUID) (
 	return groupID, err
 }
 
-// QuarantineStaleDevices flags devices that have not been seen since `cutoff`.
-//
-// Cross-tenant by design: this is a background sweep, not a request. A fleet
-// going quiet is a signal -- a rollout that broke the agent, a group that lost
-// network egress, machines that were decommissioned without being retired --
-// and it must be visible in the console rather than showing up as devices that
-// simply stop appearing in reports.
-//
-// Devices that have never checked in are measured from enrollment, so an
-// installer that enrolls and then never runs again is caught too.
-func (db *DB) QuarantineStaleDevices(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
-	var n int64
-	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update devices
-			set quarantined_at = now(), quarantine_reason = $2
-			where quarantined_at is null
-			  and coalesce(last_seen_at, enrolled_at) < $1`,
-			cutoff, reason)
-		if err != nil {
-			return err
-		}
-		n = tag.RowsAffected()
-		return nil
-	})
-	return n, err
-}
-
 // QuarantinedDevice names one device a sweep just flagged, for the notice
 // that goes out about it.
 type QuarantinedDevice struct {
@@ -310,10 +282,22 @@ type QuarantinedDevice struct {
 	LastSeenAt *time.Time
 }
 
-// QuarantineStaleDevicesReturning is QuarantineStaleDevices, returning the
-// rows it flagged instead of a count -- the webhook worker needs to say
-// which device went quiet, and a count cannot. Same statement, same
-// cross-tenant reasoning.
+// QuarantineStaleDevicesReturning flags devices that have not been seen
+// since `cutoff` and returns the rows it flagged -- the webhook worker
+// needs to say which device went quiet, and a count cannot.
+//
+// Cross-tenant by design: this is a background sweep, not a request. A fleet
+// going quiet is a signal -- a rollout that broke the agent, a group that lost
+// network egress, machines that were decommissioned without being retired --
+// and it must be visible in the console rather than showing up as devices that
+// simply stop appearing in reports.
+//
+// Devices that have never checked in are measured from enrollment, so an
+// installer that enrolls and then never runs again is caught too. The
+// statement has no explicit lock: `where quarantined_at is null` is enough,
+// because under READ COMMITTED a second sweeper blocked on a row re-reads
+// that clause once the first commits and skips it -- see the concurrency
+// test.
 func (db *DB) QuarantineStaleDevicesReturning(ctx context.Context, cutoff time.Time, reason string) ([]QuarantinedDevice, error) {
 	var out []QuarantinedDevice
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {

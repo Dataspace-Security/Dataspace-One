@@ -268,7 +268,9 @@ not members (404 -- they have their own page).
   back, and acceptance reinstates that same row rather than failing on the per-tenant
   email uniqueness.
 - `POST /api/v1/users/{id}/sessions/revoke` (admin) -- ends every session without
-  touching the account; audit `user.sessions_revoke`.
+  touching the account; audit `user.sessions_revoke`. The owner rule applies here as to
+  suspend and remove: an admin ending an owner's sessions gets 403, an owner may (their
+  own included).
 
 Invitations (`internal/server/api/invitations.go`, `store/invitations.go`, table
 `invitations`, tenant-scoped with RLS) are how a tenant without an identity provider gets

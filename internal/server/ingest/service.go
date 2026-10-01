@@ -311,7 +311,11 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			return ack, fmt.Errorf("ingest: store event %s: %w", id, err)
 		}
 
-		if res.Opened && res.RiskScore >= 60 {
+		// Once per incident, not once per event, for both the notification
+		// and the webhook below: a burst that adds its hundredth event to an
+		// open incident is not news to anyone.
+		opened := res.IncidentID != nil && (res.NewIncident || res.Reopened)
+		if opened && res.RiskScore >= 60 {
 			s.announceIncident(ctx, device.TenantID, incoming, res)
 		}
 
@@ -324,11 +328,9 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			s.countEvent("accepted")
 		}
 
-		// Once per incident, not once per event: a burst that adds its
-		// hundredth event to an open incident is not news to a chat room.
 		// The notice carries what the incident list shows about the row --
 		// never the path, the matches or the evidence.
-		if res.IncidentID != nil && (res.NewIncident || res.Reopened) {
+		if opened {
 			severity := incoming.Severity
 			if severity == "" {
 				severity = "medium"

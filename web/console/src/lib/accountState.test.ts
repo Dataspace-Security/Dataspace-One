@@ -139,6 +139,26 @@ describe("gate", () => {
     expect(g?.primary).toEqual({ label: "Update card", to: "/billing" });
   });
 
+  it("writes the cancelled-subscription gate with the choose-a-plan action", () => {
+    const g = accountGate(
+      state({
+        mode: "read_only",
+        plan: "cancelled",
+        write_allowed: false,
+        enroll_allowed: false,
+        read_only_since: "2026-10-01T09:00:00Z",
+        data_kept_until: "2026-10-31T09:00:00Z",
+      }),
+      "Acme India",
+    );
+    expect(g?.tone).toBe("warning");
+    expect(g?.title).toMatch(/^Your subscription ended on /);
+    expect(g?.title).not.toContain("payment");
+    expect(g?.body).toContain("read-only until a plan is chosen");
+    expect(g?.primary).toEqual({ label: "Choose a plan", to: "/billing" });
+    expect(g?.secondary.label).toBe("Export my data instead");
+  });
+
   it("names the suspension reason and its footnote", () => {
     const base = {
       mode: "suspended" as const,

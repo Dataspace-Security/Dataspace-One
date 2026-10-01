@@ -11,6 +11,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/siem"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 )
 
 // Notifications through the console API: every role owns its own
@@ -401,6 +402,23 @@ func TestNotificationRouteLifecycle(t *testing.T) {
 	}
 	if d := f.lastAuditDetail(t, "notification_route.delete"); d["reason"] != "channel archived" {
 		t.Fatalf("delete audit detail = %v", d)
+	}
+}
+
+func TestNotificationRouteRefusesAHostnameThatResolvesPrivately(t *testing.T) {
+	// The fixture's webhooks service is ReachPrivate so tests can receive on
+	// loopback; the public policy is what a hosted deployment runs under.
+	f := newFixtureWithOptions(t, func(o *api.Options) {
+		o.Webhooks = webhooks.New(nil, nil, siem.ReachPublic, "https://console.example", nil)
+	})
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/notification-routes", "token-a", map[string]any{
+		"kind": "slack", "destination": "https://localhost/services/T0/B0/x", "events": []string{"incident.critical"},
+	})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "localhost") {
+		t.Fatalf("a slack route at a loopback hostname = %d: %s (want 400 naming the host)", rec.Code, rec.Body)
+	}
+	if l := decode(t, f.do(t, http.MethodGet, "/api/v1/notification-routes", "token-a").Body); len(l["routes"].([]any)) != 0 {
+		t.Fatalf("the refused route was stored: %v", l)
 	}
 }
 

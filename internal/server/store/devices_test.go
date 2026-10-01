@@ -53,7 +53,7 @@ func TestQuarantineFlagsSilentDevices(t *testing.T) {
 		t.Fatalf("heartbeat: %v", err)
 	}
 
-	if _, err := testDB.QuarantineStaleDevices(ctx, now.Add(-60*24*time.Hour), "no contact"); err != nil {
+	if _, err := quarantineStale(ctx, now.Add(-60*24*time.Hour), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 
@@ -75,7 +75,7 @@ func TestQuarantineCountsFromEnrollmentWhenNeverSeen(t *testing.T) {
 	device := enrollTestDevice(t, tenant, "NEVER-RAN")
 
 	// Enrolled just now, so a cutoff in the past must not catch it.
-	if _, err := testDB.QuarantineStaleDevices(ctx, time.Now().Add(-60*24*time.Hour), "no contact"); err != nil {
+	if _, err := quarantineStale(ctx, time.Now().Add(-60*24*time.Hour), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if quarantinedIDs(t, tenant)[device.ID.String()] {
@@ -85,7 +85,7 @@ func TestQuarantineCountsFromEnrollmentWhenNeverSeen(t *testing.T) {
 	// Age this one device rather than sweeping the future: the sweep is
 	// system-scoped and a future cutoff would catch every tenant's devices.
 	backdateDevice(t, device.ID, 90*24*time.Hour)
-	if _, err := testDB.QuarantineStaleDevices(ctx, staleCutoff(), "no contact"); err != nil {
+	if _, err := quarantineStale(ctx, staleCutoff(), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if !quarantinedIDs(t, tenant)[device.ID.String()] {
@@ -99,7 +99,7 @@ func TestHeartbeatClearsQuarantine(t *testing.T) {
 	device := enrollTestDevice(t, tenant, "RETURNED-1")
 	backdateDevice(t, device.ID, 90*24*time.Hour)
 
-	if _, err := testDB.QuarantineStaleDevices(ctx, staleCutoff(), "no contact"); err != nil {
+	if _, err := quarantineStale(ctx, staleCutoff(), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if !quarantinedIDs(t, tenant)[device.ID.String()] {
@@ -120,7 +120,7 @@ func TestReenrollmentClearsQuarantine(t *testing.T) {
 	device := enrollTestDevice(t, tenant, "REIMAGED-1")
 	backdateDevice(t, device.ID, 90*24*time.Hour)
 
-	if _, err := testDB.QuarantineStaleDevices(ctx, staleCutoff(), "no contact"); err != nil {
+	if _, err := quarantineStale(ctx, staleCutoff(), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 
@@ -137,6 +137,13 @@ func TestReenrollmentClearsQuarantine(t *testing.T) {
 	}
 }
 
+// quarantineStale runs the sweep the way the maintenance worker does and
+// answers with how many devices it flagged.
+func quarantineStale(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
+	flagged, err := testDB.QuarantineStaleDevicesReturning(ctx, cutoff, reason)
+	return int64(len(flagged)), err
+}
+
 func TestQuarantineIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	tenant := newTenant(t, "alpha")
@@ -144,11 +151,11 @@ func TestQuarantineIsIdempotent(t *testing.T) {
 	backdateDevice(t, device.ID, 90*24*time.Hour)
 
 	cutoff := staleCutoff()
-	first, err := testDB.QuarantineStaleDevices(ctx, cutoff, "no contact")
+	first, err := quarantineStale(ctx, cutoff, "no contact")
 	if err != nil {
 		t.Fatalf("first sweep: %v", err)
 	}
-	second, err := testDB.QuarantineStaleDevices(ctx, cutoff, "no contact")
+	second, err := quarantineStale(ctx, cutoff, "no contact")
 	if err != nil {
 		t.Fatalf("second sweep: %v", err)
 	}
@@ -173,7 +180,7 @@ func TestQuarantineListIsTenantScoped(t *testing.T) {
 	backdateDevice(t, deviceA.ID, 90*24*time.Hour)
 	backdateDevice(t, deviceB.ID, 90*24*time.Hour)
 
-	if _, err := testDB.QuarantineStaleDevices(ctx, staleCutoff(), "no contact"); err != nil {
+	if _, err := quarantineStale(ctx, staleCutoff(), "no contact"); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 

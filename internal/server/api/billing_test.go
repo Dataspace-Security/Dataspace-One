@@ -414,3 +414,50 @@ func TestBillingIsTenantScoped(t *testing.T) {
 		t.Errorf("tenant B sees %d of tenant A's invoices", n)
 	}
 }
+
+func TestATrialConvertsToThePlanItWasStartedFor(t *testing.T) {
+	f := billingFixture(t)
+	ctx := t.Context()
+
+	// What sign-up leaves behind: plan = trial, the chosen plan pending.
+	cur, err := f.env.DB.BillingState(ctx, f.tenantA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	team := "team"
+	cur.PendingPlan = &team
+	if err := f.env.DB.SetBillingState(ctx, f.tenantA.ID, cur); err != nil {
+		t.Fatal(err)
+	}
+
+	body := f.billing(t, "token-a")
+	if body["plan"] != "trial" || body["trial_of"] != "team" || body["pending_plan"] != nil {
+		t.Fatalf("on trial: plan %v trial_of %v pending_plan %v, want trial of team with nothing pending",
+			body["plan"], body["trial_of"], body["pending_plan"])
+	}
+
+	// Choosing the trialled plan converts rather than answering "already
+	// on that plan".
+	rec := f.postJSON(t, "/api/v1/billing/plan", "token-a-owner", map[string]any{"plan": "team", "cycle": "monthly"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("convert: %d %s", rec.Code, rec.Body)
+	}
+	body = decode(t, rec.Body)
+	if body["plan"] != "team" || body["trial_of"] != nil || body["pending_plan"] != nil || body["period_ends_at"] == nil {
+		t.Errorf("after converting: plan %v trial_of %v pending %v period_ends_at %v",
+			body["plan"], body["trial_of"], body["pending_plan"], body["period_ends_at"])
+	}
+	if f.countAudit(t, "billing.plan_change") != 1 {
+		t.Error("the conversion was not audited as a plan change")
+	}
+	if detail := f.lastAuditDetail(t, "billing.plan_change"); detail["from"] != "trial" || detail["to"] != "team" || detail["trial_of"] != "team" {
+		t.Errorf("audit detail = %v", detail)
+	}
+	changes, err := f.env.DB.ListPlanChanges(ctx, f.tenantA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].FromPlan != "trial" || changes[0].ToPlan != "team" || changes[0].Reason != "trial converted" {
+		t.Errorf("plan history = %+v", changes)
+	}
+}

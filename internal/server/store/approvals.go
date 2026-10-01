@@ -45,15 +45,11 @@ type ApprovalRequest struct {
 	// been deleted.
 	DecidedByEmail string `json:"decided_by_email,omitempty"`
 	Note           string `json:"note,omitempty"`
-	// Created is true when CreateApprovalRequest filed a new row rather
-	// than returning the already-pending one -- what decides whether an
-	// approver is notified. Never serialised: it describes one call, not
-	// the request.
-	Created bool `json:"-"`
 
 	// Deduped is true when CreateApprovalRequest returned an already-pending
 	// request instead of filing a new one. Not part of the wire shape: it
-	// exists so an outbound notice fires once per request, not once per
+	// describes one call, not the request, and exists so an approver is
+	// notified and an outbound notice fires once per request, not once per
 	// retry of the prompt that filed it.
 	Deduped bool `json:"-"`
 }
@@ -71,7 +67,10 @@ func (db *DB) CreateApprovalRequest(ctx context.Context, tenantID, deviceID uuid
 		ActorUser: actorUser, Message: message,
 		RequestedAt: time.Now().UTC(), Status: ApprovalPending,
 	}
-	minted := req.ID
+	// (xmax = 0) is true for a row this statement inserted and false for one
+	// the conflict clause updated, which is the one fact the caller needs:
+	// was this request already pending?
+	var inserted bool
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into approval_requests
@@ -81,14 +80,12 @@ func (db *DB) CreateApprovalRequest(ctx context.Context, tenantID, deviceID uuid
 			do update set requested_at = excluded.requested_at
 			returning id, requested_at, (xmax = 0)`,
 			req.ID, tenantID, deviceID, dedupeKey, channel, nullable(actorUser), message, req.RequestedAt,
-		).Scan(&req.ID, &req.RequestedAt, &req.Created)
+		).Scan(&req.ID, &req.RequestedAt, &inserted)
 	})
 	if err != nil {
 		return ApprovalRequest{}, fmt.Errorf("store: create approval request: %w", err)
 	}
-	// The upsert returns the existing row's id on conflict, so a returned id
-	// other than the one minted above means the request was already pending.
-	req.Deduped = req.ID != minted
+	req.Deduped = !inserted
 	return req, nil
 }
 

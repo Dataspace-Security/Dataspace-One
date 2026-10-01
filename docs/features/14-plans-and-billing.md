@@ -45,8 +45,8 @@ owner's alone (an admin gets 403); adding seats and saving details are an admin'
 
 | Method & path | Role | Does |
 | --- | --- | --- |
-| `GET /api/v1/billing` | owner, admin, auditor | Plan, cycle, seats `{used, limit, left, near_cap}`, pending plan, period and trial ends, totals in paise, details, payment method (with the provider's name), the catalogue |
-| `POST /api/v1/billing/plan` `{plan, cycle}` | owner | Upgrade: applies now, starts a new period today, issues its invoice through the provider, audits `billing.plan_change`. Downgrade: sets `pending_plan`, audits `billing.plan_schedule`. Enterprise: answers `contact_sales`, audits `billing.contact_sales`. |
+| `GET /api/v1/billing` | owner, admin, auditor | Plan, cycle, seats `{used, limit, left, near_cap}`, pending plan, `trial_of` (the plan a trial was started for, while `plan` is `trial`; `pending_plan` is null then), period and trial ends, totals in paise, details, payment method (with the provider's name), the catalogue |
+| `POST /api/v1/billing/plan` `{plan, cycle}` | owner | Upgrade: applies now, starts a new period today, issues its invoice through the provider, audits `billing.plan_change`. From a trial, any plan -- including `trial_of` -- is a conversion: applies now, clears `pending_plan`, the plan-history reason is `trial converted` and the audit carries `trial_of`. Downgrade: sets `pending_plan`, audits `billing.plan_schedule`. Enterprise: answers `contact_sales`, audits `billing.contact_sales`. |
 | `POST /api/v1/billing/seats` `{add}` | admin | Raises `seat_limit`; refuses past Starter's 50. Audits `billing.seats_add`. Not invoiced: the seats go on the next period's invoice. |
 | `POST /api/v1/billing/cancel` `{reason}` | owner | Reason required (400 without). Sets `cancel_at_period_end`, audits `billing.cancel` with the reason, emails every owner; says "email not configured" when there is no relay. |
 | `POST /api/v1/billing/keep` | owner | Undoes a cancellation. Audits `billing.keep`. |
@@ -87,7 +87,9 @@ button is disabled and says "PDF not generated yet" rather than linking to nothi
 - **Scheduled cycle changes.** There is no `pending_cycle` column, so a paid year cannot be
   shortened to monthly ahead of time; the API answers 409 with the date to ask again.
   Monthly to yearly applies now.
-- **Enforcement at the seat cap, trial expiry, and what "cancelled" does to agents.** The
-  ledger records the plan; nothing else in the product reads it yet. The board's copy about
-  enrollment queueing past the cap and agents stopping at cancellation was left out of the
-  page rather than claimed.
+- **Enforcement at the seat cap, and what "cancelled" does to agents.** The ledger records
+  the plan; the account state (14-account-lifecycle.md) reads `trial` and `cancelled` --
+  an ended trial and a cancelled subscription both put the console in read-only -- but
+  nothing on the agent path does, by design. The board's copy about enrollment queueing
+  past the cap and agents stopping at cancellation was left out of the page rather than
+  claimed.

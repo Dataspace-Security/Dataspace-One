@@ -63,7 +63,10 @@ the cloud metadata service), CGNAT or reserved, and the same check in the dialer
 `Control` hook at delivery time, which is the one that cannot be raced by DNS rebinding.
 
 **Endpoints** (all `requireAdmin`, reads included; audited as `webhook.create`,
-`webhook.remove`, `webhook.rotate`, `webhook.pause`, `webhook.resume`):
+`webhook.remove`, `webhook.rotate`, `webhook.pause`, `webhook.resume`, and `webhook.test`
+/ `webhook.retry` for the two buttons that make the control plane connect outward on an
+operator's say-so -- each row carries the endpoint id, the receiver's host, the delivery
+id and the outcome `{ok, status, error}`):
 
 | Method | Path | Does |
 | --- | --- | --- |

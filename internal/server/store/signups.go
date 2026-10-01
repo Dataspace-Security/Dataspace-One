@@ -168,10 +168,16 @@ func (db *DB) CompleteSignup(ctx context.Context, id uuid.UUID, codeHash []byte,
 			return nil
 		}
 
+		// The workspace starts on a trial of the plan that was chosen, not
+		// on the plan itself: plan = 'trial' is what the account state
+		// function and the account sweep read as "the trial clock
+		// applies", and pending_plan carries the choice so the billing
+		// page can say "trial of Team" and convert to it when the owner
+		// confirms.
 		tenant := Tenant{ID: NewID(), Slug: s.Slug, Name: s.OrgName, Edition: "saas"}
 		err = tx.QueryRow(ctx, `
-			insert into tenants (id, slug, name, edition, region, plan, trial_ends_at, seat_limit, billing_cycle)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			insert into tenants (id, slug, name, edition, region, plan, pending_plan, trial_ends_at, seat_limit, billing_cycle)
+			values ($1, $2, $3, $4, $5, 'trial', $6, $7, $8, $9)
 			returning created_at`,
 			tenant.ID, tenant.Slug, tenant.Name, tenant.Edition,
 			s.Region, s.Plan, now.Add(TrialLength), TrialSeatLimit, s.BillingCycle,

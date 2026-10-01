@@ -108,13 +108,11 @@ type IngestResult struct {
 	// Reopened is true when this event revived an incident an analyst had
 	// already resolved -- which is worth surfacing loudly.
 	Reopened bool
-	// Opened is true when this event started a new incident or reopened a
-	// resolved one -- the moment internal/server/notify announces it. A
-	// further event on an already-open incident leaves it false.
-	Opened bool
 	// NewIncident is true when this event opened the incident rather than
-	// joining one already open. Outbound webhooks fire on this and on
-	// Reopened, and on neither for the five hundredth event of a burst.
+	// joining one already open. Notifications and outbound webhooks fire
+	// on this or on Reopened, and on neither for the five hundredth event
+	// of a burst; a caller wanting "opened or reopened" ors the two rather
+	// than reading a third flag that could disagree with them.
 	NewIncident bool
 }
 
@@ -189,7 +187,6 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 		}
 
 		incidentID, count, reopened, err := correlateIncident(ctx, tx, tenantID, ev)
-		res.Opened = reopened || count == 1
 		if err != nil {
 			return err
 		}
@@ -679,7 +676,7 @@ type EscalatedIncident struct {
 // passed as escalated, and returns the ones it touched.
 //
 // System-scoped, not tenant-scoped: this runs from the maintenance sweep in
-// internal/server/maintenance, the same as QuarantineStaleDevices, on a
+// internal/server/maintenance, the same as QuarantineStaleDevicesReturning, on a
 // schedule with no tenant context of its own -- see that function's own
 // reasoning. `escalated_at is null` makes the sweep idempotent: an incident
 // already marked stays untouched on every later pass, so escalation happens

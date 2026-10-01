@@ -170,7 +170,7 @@ func TestAQuarantinedEndpointIsNotCountedAsHoldingAnything(t *testing.T) {
 	// The production path, not a hand-written UPDATE: the sweep is what puts a
 	// device in this state, and Heartbeat clears quarantine, so the order here
 	// is the order that actually happens.
-	if _, err := f.db.QuarantineStaleDevices(ctx, now.Add(-StaleAfter), QuarantineReason); err != nil {
+	if _, err := f.db.QuarantineStaleDevicesReturning(ctx, now.Add(-StaleAfter), QuarantineReason); err != nil {
 		t.Fatalf("quarantine sweep: %v", err)
 	}
 

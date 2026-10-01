@@ -51,6 +51,20 @@ func TestCompleteSignupMakesTenantOwnerAndSession(t *testing.T) {
 		t.Error("slug still available after the workspace was made")
 	}
 
+	// A trial of the chosen plan, not the plan itself: the account state
+	// reads plan = 'trial' as "the trial clock applies", and pending_plan
+	// is what the billing page converts to.
+	billing, err := env.DB.BillingState(ctx, res.Tenant.ID)
+	if err != nil {
+		t.Fatalf("billing state: %v", err)
+	}
+	if billing.Plan != "trial" || billing.PendingPlan == nil || *billing.PendingPlan != "starter" {
+		t.Errorf("new tenant plan = %q pending %v, want trial of starter", billing.Plan, billing.PendingPlan)
+	}
+	if billing.TrialEndsAt == nil || billing.TrialEndsAt.Sub(now) < 13*24*time.Hour {
+		t.Errorf("trial_ends_at = %v, want about 14 days after %v", billing.TrialEndsAt, now)
+	}
+
 	// The session resolves to the owner, and the owner is findable the way
 	// sign-in finds users.
 	p, err := env.DB.LookupSession(ctx, res.Token, now)
