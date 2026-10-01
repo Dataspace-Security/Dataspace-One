@@ -394,6 +394,12 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+
+	// Usage and quotas. Readable by every role, auditors included: how much
+	// of the installation is in use is a fact about it, not about any one
+	// tenant's data (see handleGetUsage).
+	s.mux.Handle("GET /api/v1/usage", s.authenticated(s.handleGetUsage))
+	s.mux.Handle("GET /api/v1/usage/export", s.authenticated(s.handleExportUsage))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
