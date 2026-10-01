@@ -23,6 +23,7 @@ import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
 import { Settings } from "./pages/Settings";
+import { Signup } from "./pages/Signup";
 import { Workspaces } from "./pages/Workspaces";
 import { Developers } from "./pages/Developers";
 import { Sidebar } from "./components/Sidebar";
@@ -35,6 +36,7 @@ type SessionState =
 
 export function App() {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
+  const location = useLocation();
 
   // Ask the server who we are rather than trusting anything stored locally.
   // The cookie is httpOnly, so this is the only way to know, and it means a
@@ -61,6 +63,13 @@ export function App() {
   }
 
   if (session.status === "out") {
+    // Sign-up is the one page a signed-out visitor can reach besides
+    // sign-in. Everything else lands on sign-in, as before.
+    if (location.pathname === "/signup") {
+      return (
+        <Signup onSignedIn={(info) => setSession({ status: "in", info })} />
+      );
+    }
     return <Login onSignedIn={(info) => setSession({ status: "in", info })} />;
   }
 

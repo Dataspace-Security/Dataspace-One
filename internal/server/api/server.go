@@ -106,6 +106,9 @@ type Server struct {
 	agentURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
+	// selfServeSignup is whether the three /api/v1/signup endpoints exist at
+	// all; off, they answer 404. See signup.go.
+	selfServeSignup bool
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -150,6 +153,10 @@ type Options struct {
 	AgentURL string
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
+	// SelfServeSignup enables self-serve workspace creation (signup.go).
+	// Off by default, and the private edition never turns it on: its one
+	// tenant is provisioned at install time.
+	SelfServeSignup bool
 	// Metrics may be nil. It wraps the mux directly rather than being applied by
 	// the caller, because requestID clones the request and http.ServeMux writes
 	// r.Pattern onto whatever it was handed -- so an outer wrapper reads a stale
@@ -178,6 +185,7 @@ func New(db *store.DB, opt Options) *Server {
 		siemHost:        cmp.Or(opt.SIEMHost, "dlp"),
 		agentURL:        opt.AgentURL,
 		devTokenEnabled: opt.DevTokenEnabled,
+		selfServeSignup: opt.SelfServeSignup,
 		log:             log, mux: http.NewServeMux(),
 	}
 	s.routes()
@@ -202,6 +210,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.handleOIDCCallback)
 	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.handleRequestOTP)
 	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.handleVerifyOTP)
+	// Self-serve workspace sign-up; each answers 404 unless Options.SelfServeSignup.
+	s.mux.HandleFunc("GET /api/v1/signup/availability", s.handleSignupAvailability)
+	s.mux.HandleFunc("POST /api/v1/signup", s.handleSignup)
+	s.mux.HandleFunc("POST /api/v1/signup/verify", s.handleSignupVerify)
 
 	s.mux.Handle("GET /api/v1/auth/oidc/config", s.authenticated(s.handleGetOIDCConfig))
 	s.mux.Handle("PUT /api/v1/auth/oidc/config", s.authenticated(s.handlePutOIDCConfig))

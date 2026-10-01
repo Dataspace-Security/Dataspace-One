@@ -71,6 +71,9 @@ export interface AuthMethods {
   email_otp: boolean;
   dev_token: boolean;
   tenant?: string;
+  /** Whether self-serve workspace creation is offered (the server's
+   *  -signup flag; never on the private edition). */
+  signup?: boolean;
 }
 
 export interface OIDCConfig {
@@ -652,6 +655,31 @@ export interface PublishResult {
   policy_count: number;
   compiled_at: string;
   size_bytes: number;
+}
+
+/** GET /api/v1/signup/availability: whether a workspace address is free,
+ *  and one that is when it is not. */
+export interface SignupAvailability {
+  slug: string;
+  available: boolean;
+  suggestion?: string;
+}
+
+export interface SignupInput {
+  name: string;
+  email: string;
+  org_name: string;
+  slug: string;
+  region: "ap-south-1" | "eu-central-1" | "us-west-2";
+  plan: "starter" | "team" | "enterprise";
+  billing_cycle: "monthly" | "yearly";
+}
+
+/** POST /api/v1/signup: a sign-up in flight, waiting on its emailed code. */
+export interface SignupStarted {
+  signup_id: string;
+  slug: string;
+  expires_at: string;
 }
 
 /* --- Endpoints ------------------------------------------------------------ */
@@ -1428,6 +1456,33 @@ export const api = {
     request<EscalationContacts>("/api/v1/escalation-contacts", {
       method: "PUT",
       body: JSON.stringify({ emails }),
+    }),
+
+  // GET /api/v1/signup/availability?slug= (unauthenticated; 404 unless sign-up is on)
+  signupAvailability: (slug: string) =>
+    request<SignupAvailability>(
+      `/api/v1/signup/availability?slug=${encodeURIComponent(slug)}`,
+    ),
+
+  // POST /api/v1/signup (unauthenticated): records the sign-up and emails its code
+  startSignup: (body: SignupInput) =>
+    request<SignupStarted>("/api/v1/signup", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // POST /api/v1/signup/verify (unauthenticated): makes the workspace and signs its owner in
+  verifySignup: (signup_id: string, code: string) =>
+    request<SessionInfo>("/api/v1/signup/verify", {
+      method: "POST",
+      body: JSON.stringify({ signup_id, code }),
+    }),
+
+  // POST /api/v1/invitations (owner|admin): invite colleagues by email, one role per call
+  createInvitations: (body: { emails: string[]; role: string }) =>
+    request<unknown>("/api/v1/invitations", {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
 
   // GET /api/v1/workspaces: every tenant the signed-in email belongs to.
