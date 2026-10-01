@@ -391,7 +391,8 @@ h3 {
 
 .main {
   padding: 28px 32px 64px;
-  max-width: 1280px;
+  max-width: 1440px;
+  min-width: 0;
 }
 
 .page-head {
@@ -631,14 +632,24 @@ h3 {
 .badge[data-tone="neutral"] .badge-dot {
   background: var(--text-muted);
 }
+.badge[data-tone="info"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.badge[data-tone="info"] .badge-dot {
+  background: var(--accent);
+}
 
 /* --- Tables -------------------------------------------------------------- */
 
+/* Wide tables scroll inside their card rather than widening the page: the
+   device list is past any sane viewport, and a page that scrolls sideways
+   takes the navigation with it. */
 .table-wrap {
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  overflow: hidden;
+  overflow-x: auto;
 }
 
 table {
@@ -1606,4 +1617,291 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
   font-size: 15px;
   text-align: right;
+}
+
+/* --- Segmented controls, chips in filter rows -------------------------- */
+
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.seg button:hover {
+  color: var(--text-primary);
+}
+.seg button[aria-selected="true"],
+.seg button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--text-primary);
+}
+.seg-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.seg button[aria-selected="true"] .seg-count {
+  color: var(--text-secondary);
+}
+
+.filters-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--border-strong);
+  margin: 0 4px;
+}
+.filters-status {
+  margin-left: auto;
+  font-size: 12.5px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.button-icon {
+  width: 30px;
+  padding: 0;
+}
+
+/* --- Incident triage panel ------------------------------------------------
+ *
+ * The list and the selected incident side by side. The panel is sticky so
+ * the actions stay put while the list scrolls; on a narrow window it drops
+ * below the list instead.
+ */
+.triage-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.triage-layout[data-open="true"] {
+  grid-template-columns: minmax(0, 1fr) 420px;
+}
+@media (max-width: 1100px) {
+  .triage-layout[data-open="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+tr.clickable {
+  cursor: pointer;
+}
+tbody tr[aria-selected="true"],
+tbody tr[aria-selected="true"]:hover {
+  background: var(--accent-soft);
+}
+
+.triage-aside {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.triage-aside-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.triage-aside-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.triage-score-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.triage-score {
+  font-family: var(--display);
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.triage-score[data-band="low"] {
+  color: var(--good-text);
+}
+.triage-score[data-band="medium"] {
+  color: var(--warning-text);
+}
+.triage-score[data-band="high"] {
+  color: var(--serious-text);
+}
+.triage-score[data-band="critical"] {
+  color: var(--critical-text);
+}
+.triage-score-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.triage-meta {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  font-size: 12.5px;
+}
+.triage-meta dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.triage-meta dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.triage-aside-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 20px;
+  overflow: auto;
+  min-height: 0;
+}
+.triage-aside-body .card-title {
+  margin-bottom: 8px;
+}
+.triage-aside-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--border);
+}
+.triage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.triage-actions .eyebrow {
+  margin: 0 4px 0 0;
+}
+.triage-actions .button-primary {
+  flex: 1;
+}
+
+/* Events as a timeline rather than a six-column table: in a 420px panel the
+   table would wrap every cell, and the thing an analyst reads first is the
+   order things happened in. */
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.timeline-item {
+  display: grid;
+  grid-template-columns: 64px 14px minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 0;
+}
+.timeline-when {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+.timeline-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.timeline-dot[data-tone="critical"] {
+  background: var(--status-critical);
+}
+.timeline-dot[data-tone="warning"] {
+  background: var(--status-warning);
+}
+.timeline-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  min-width: 0;
+}
+.timeline-body .path {
+  display: inline;
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.timeline-dest .path {
+  display: block;
+}
+
+/* --- Inline confirmation --------------------------------------------------- */
+
+.confirm-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0;
+  white-space: normal;
+}
+.confirm-inline-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.confirm-inline-row .input {
+  flex: 1 1 320px;
+  height: 34px;
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+/* With the panel open the list narrows; the channel is in the panel, so its
+   column goes rather than the whole table scrolling sideways. */
+.triage-layout[data-open="true"] th:nth-child(4),
+.triage-layout[data-open="true"] td:nth-child(4) {
+  display: none;
+}
+.timeline-body {
+  align-items: flex-start;
 }

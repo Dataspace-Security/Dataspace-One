@@ -1,8 +1,15 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
 import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  Chip,
+  ConfirmReason,
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+} from "../components/ui";
 
 const RING_NAMES = [
   "internal",
@@ -38,6 +45,21 @@ export function Devices({
   const [note, setNote] = useState<string | undefined>();
   const [pinning, setPinning] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
+  // The destructive action waiting on a reason. One at a time: a second
+  // confirmation opening while the first is unanswered is how a reason gets
+  // typed against the wrong machine.
+  const [pending, setPending] = useState<
+    | {
+        kind: "retire" | "revoke";
+        deviceID: string;
+        hostname: string;
+        body: string;
+      }
+    | undefined
+  >();
+  const [query_, setQuery] = useState("");
+  const [activeOnly, setActiveOnly] = useState(false);
+  const [attentionOnly, setAttentionOnly] = useState(false);
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   // Live query is triage work, open to the same roles that can assign or
@@ -63,40 +85,47 @@ export function Devices({
    * retirement it was only meant to inform.
    */
   const retire = async (deviceID: string, hostname: string) => {
-    // Busy only -- not error/note yet. Cancelling the prompt below (or this
-    // read itself failing) must stay a no-op, the same as it was before this
-    // count existed: it must not wipe whatever notice is already on screen
-    // from a previous, unrelated action.
+    // Busy only -- not error/note yet. Cancelling the confirmation below (or
+    // this read itself failing) must stay a no-op, the same as it was before
+    // this count existed: it must not wipe whatever notice is already on
+    // screen from a previous, unrelated action.
     setBusy(deviceID);
     let liveNote = "";
     try {
       const { live_certificates } = await api.getDevice(deviceID);
       liveNote =
         `It currently holds ${live_certificates} live certificate` +
-        `${live_certificates === 1 ? "" : "s"}.\n\n`;
+        `${live_certificates === 1 ? "" : "s"}. `;
     } catch {
       // Fall through with no count rather than blocking the confirmation.
     }
     setBusy(undefined);
-
-    const reason = window.prompt(
-      `Retire ${hostname}?\n\n` +
+    setPending({
+      kind: "retire",
+      deviceID,
+      hostname,
+      body:
         liveNote +
         "Its certificates are revoked immediately and its machine id cannot " +
-        "enroll again until you reinstate it.\n\n" +
-        "Why is it being retired?",
-    );
-    if (reason === null || reason.trim() === "") return;
+        "enroll again until you reinstate it.",
+    });
+  };
 
+  const confirmRetire = async (
+    deviceID: string,
+    hostname: string,
+    reason: string,
+  ) => {
     setBusy(deviceID);
     setError(undefined);
     setNote(undefined);
     try {
-      const result = await api.retireDevice(deviceID, reason.trim());
+      const result = await api.retireDevice(deviceID, reason);
       setNote(
         `${hostname} retired. ${result.certificates_revoked} certificate` +
           `${result.certificates_revoked === 1 ? "" : "s"} revoked.`,
       );
+      setPending(undefined);
       devices.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not retire it");
@@ -124,29 +153,34 @@ export function Devices({
    * Same reason prompt, for the same reason, and the wording says what does not
    * happen: the machine keeps its identity and its history.
    */
-  const revokeCertificates = async (deviceID: string, hostname: string) => {
-    const reason = window.prompt(
-      `Revoke ${hostname}'s certificates?\n\n` +
+  const revokeCertificates = (deviceID: string, hostname: string) => {
+    setPending({
+      kind: "revoke",
+      deviceID,
+      hostname,
+      body:
         "The agent loses its current credential immediately and re-enrols with " +
         "the same machine id, keeping this device's history. The machine is " +
-        "not retired and can enroll again without being reinstated.\n\n" +
-        "Why are they being revoked?",
-    );
-    if (reason === null || reason.trim() === "") return;
+        "not retired and can enroll again without being reinstated.",
+    });
+  };
 
+  const confirmRevoke = async (
+    deviceID: string,
+    hostname: string,
+    reason: string,
+  ) => {
     setBusy(deviceID);
     setError(undefined);
     setNote(undefined);
     try {
-      const result = await api.revokeDeviceCertificates(
-        deviceID,
-        reason.trim(),
-      );
+      const result = await api.revokeDeviceCertificates(deviceID, reason);
       setNote(
         `${hostname}: ${result.certificates_revoked} certificate` +
           `${result.certificates_revoked === 1 ? "" : "s"} revoked. ` +
           "It re-enrols on its next attempt; until then it cannot report.",
       );
+      setPending(undefined);
       devices.reload();
     } catch (err) {
       setError(
@@ -213,16 +247,39 @@ export function Devices({
   if (devices.loading && !devices.data) return <Loading />;
   if (devices.error) return <Notice>{devices.error}</Notice>;
 
-  const rows = devices.data ?? [];
+  const all = devices.data ?? [];
   const quarantinedIds = new Set((quarantined.data ?? []).map((d) => d.ID));
-  const retiredCount = rows.filter((d) => d.RetiredAt).length;
+  const retiredCount = all.filter((d) => d.RetiredAt).length;
   // Retired machines are excluded: one that was insecure when it was taken out
   // of service would otherwise hold this alarm open for ever with no action
   // available to close it.
-  const insecureDevices = rows.filter(
+  const insecureDevices = all.filter(
     (d) => d.InsecureTransport && !d.RetiredAt,
   );
-  const active = rows.length - retiredCount;
+  const active = all.length - retiredCount;
+
+  // "Needs attention" is every per-row warning the table already shows, as one
+  // filter: an operator working the exceptions should not have to scan 140
+  // rows for the badge that is not green.
+  const needsAttention = (d: Device) =>
+    !d.RetiredAt &&
+    (!d.ExtensionOK ||
+      d.EventsDropped > 0 ||
+      d.SpoolDepth > 0 ||
+      d.ContentRejected ||
+      d.InsecureTransport ||
+      (d.Mode === "enforce" && !d.ShimHealthy) ||
+      quarantinedIds.has(d.ID));
+  const needle = query_.trim().toLowerCase();
+  const rows = all.filter(
+    (d) =>
+      (!needle ||
+        d.Hostname.toLowerCase().includes(needle) ||
+        `${d.OS} ${d.OSVersion ?? ""}`.toLowerCase().includes(needle)) &&
+      (!activeOnly || !d.RetiredAt) &&
+      (!attentionOnly || needsAttention(d)),
+  );
+  const anyFilter = needle.length > 0 || activeOnly || attentionOnly;
 
   // Nominating a machine for the pilot ring is the one place a human overrides
   // the hash. Everything else about a ring is derived, so this is deliberately
@@ -343,11 +400,51 @@ export function Devices({
         </Notice>
       ) : null}
 
+      <div className="filters">
+        <input
+          className="input"
+          type="search"
+          value={query_}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filter by hostname or OS"
+          aria-label="Filter devices by hostname or OS"
+          style={{ width: 280 }}
+        />
+        <Chip on={activeOnly} onClick={() => setActiveOnly(!activeOnly)}>
+          Active only
+        </Chip>
+        <Chip
+          on={attentionOnly}
+          onClick={() => setAttentionOnly(!attentionOnly)}
+          title="Missing extension, undelivered or lost events, refused content, insecure transport, enforce without a shim, or quarantined"
+        >
+          Needs attention
+        </Chip>
+        {anyFilter ? (
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setQuery("");
+              setActiveOnly(false);
+              setAttentionOnly(false);
+            }}
+          >
+            clear
+          </button>
+        ) : null}
+        <span className="muted filters-status">
+          Showing {rows.length} of {all.length}
+        </span>
+      </div>
+
       <div className="table-wrap">
-        {rows.length === 0 ? (
+        {all.length === 0 ? (
           <EmptyState>
             No devices yet. Create an enrollment token to add one.
           </EmptyState>
+        ) : rows.length === 0 ? (
+          <EmptyState>No devices match. Clear a filter.</EmptyState>
         ) : (
           <table>
             <thead>
@@ -368,158 +465,200 @@ export function Devices({
             </thead>
             <tbody>
               {rows.map((device) => (
-                <tr key={device.ID} data-retired={!!device.RetiredAt}>
-                  <td>
-                    {device.Hostname}
-                    {device.RetiredAt ? (
-                      <div className="tile-note attention">
-                        retired {relativeTime(device.RetiredAt)}
-                        {device.RetirementReason
-                          ? ` — ${device.RetirementReason}`
-                          : ""}
-                        {device.RetiredByEmail
-                          ? ` — by ${device.RetiredByEmail}`
-                          : ""}
-                      </div>
-                    ) : quarantinedIds.has(device.ID) ? (
-                      <div className="tile-note attention">quarantined</div>
-                    ) : null}
-                  </td>
-                  <td className="muted">
-                    {device.OS}
-                    {device.OSVersion ? ` ${device.OSVersion}` : ""}
-                  </td>
-                  <td className="muted">{device.AgentVersion || "—"}</td>
-                  <td>
-                    <ModeCell device={device} />
-                  </td>
-                  <td>
-                    {device.ExtensionOK ? (
-                      <span className="badge" data-tone="good">
-                        <span className="badge-dot" aria-hidden="true" />
-                        watched
-                      </span>
-                    ) : (
-                      <>
-                        <span className="badge" data-tone="warning">
-                          <span className="badge-dot" aria-hidden="true" />
-                          no extension
-                        </span>
-                        <div className="tile-note" style={{ margin: 0 }}>
-                          uploads and pastes are not inspected
+                <Fragment key={device.ID}>
+                  <tr data-retired={!!device.RetiredAt}>
+                    <td>
+                      {device.Hostname}
+                      {device.RetiredAt ? (
+                        <div className="tile-note attention">
+                          retired {relativeTime(device.RetiredAt)}
+                          {device.RetirementReason
+                            ? ` — ${device.RetirementReason}`
+                            : ""}
+                          {device.RetiredByEmail
+                            ? ` — by ${device.RetiredByEmail}`
+                            : ""}
                         </div>
-                      </>
-                    )}
-                  </td>
-                  <td>
-                    <ContentCell
-                      device={device}
-                      distributing={content.data?.distributing.version ?? 0}
-                    />
-                  </td>
-                  <td>
-                    <DeliveryCell device={device} />
-                  </td>
-                  <td className="num">
-                    {device.BundleVersion > 0
-                      ? `v${device.BundleVersion}`
-                      : "—"}
-                  </td>
-                  <td>
-                    {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
-                    {device.RingPinned ? (
-                      <span className="muted"> · pinned</span>
-                    ) : null}
-                    {/* No ring control on a retired machine: it is out of the
+                      ) : quarantinedIds.has(device.ID) ? (
+                        <div className="tile-note attention">quarantined</div>
+                      ) : null}
+                    </td>
+                    <td className="muted">
+                      {device.OS}
+                      {device.OSVersion ? ` ${device.OSVersion}` : ""}
+                    </td>
+                    <td className="muted">{device.AgentVersion || "—"}</td>
+                    <td>
+                      <ModeCell device={device} />
+                    </td>
+                    <td>
+                      {device.ExtensionOK ? (
+                        <span className="badge" data-tone="good">
+                          <span className="badge-dot" aria-hidden="true" />
+                          watched
+                        </span>
+                      ) : (
+                        <>
+                          <span className="badge" data-tone="warning">
+                            <span className="badge-dot" aria-hidden="true" />
+                            no extension
+                          </span>
+                          <div className="tile-note" style={{ margin: 0 }}>
+                            uploads and pastes are not inspected
+                          </div>
+                        </>
+                      )}
+                    </td>
+                    <td>
+                      <ContentCell
+                        device={device}
+                        distributing={content.data?.distributing.version ?? 0}
+                      />
+                    </td>
+                    <td>
+                      <DeliveryCell device={device} />
+                    </td>
+                    <td className="num">
+                      {device.BundleVersion > 0
+                        ? `v${device.BundleVersion}`
+                        : "—"}
+                    </td>
+                    <td>
+                      {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
+                      {device.RingPinned ? (
+                        <span className="muted"> · pinned</span>
+                      ) : null}
+                      {/* No ring control on a retired machine: it is out of the
                         rollout counts and will never receive another bundle, so
                         offering to nominate it as a pilot is an action with no
                         effect. */}
-                    {isAdmin && !device.RetiredAt ? (
-                      <div style={{ marginTop: 4 }}>
-                        <button
-                          className="button button-small"
-                          disabled={pinning === device.ID}
-                          onClick={() =>
-                            setRing(
-                              device.ID,
-                              device.RolloutRing !== RING_INTERNAL,
-                            )
-                          }
-                        >
-                          {device.RolloutRing === RING_INTERNAL
-                            ? "Remove from pilot"
-                            : "Make a pilot machine"}
-                        </button>
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="muted" title={absoluteTime(device.LastSeenAt)}>
-                    {relativeTime(device.LastSeenAt)}
-                  </td>
-                  <td className="muted" title={absoluteTime(device.EnrolledAt)}>
-                    {relativeTime(device.EnrolledAt)}
-                  </td>
-                  {canQuery ? (
-                    <td>
-                      {isAdmin ? (
-                        device.RetiredAt ? (
+                      {isAdmin && !device.RetiredAt ? (
+                        <div style={{ marginTop: 4 }}>
                           <button
                             className="button button-small"
-                            disabled={busy === device.ID}
+                            disabled={pinning === device.ID}
                             onClick={() =>
-                              reinstate(device.ID, device.Hostname)
+                              setRing(
+                                device.ID,
+                                device.RolloutRing !== RING_INTERNAL,
+                              )
                             }
                           >
-                            Reinstate
+                            {device.RolloutRing === RING_INTERNAL
+                              ? "Remove from pilot"
+                              : "Make a pilot machine"}
                           </button>
-                        ) : (
-                          <>
-                            {/* Two operations, not one. The protocol documents
+                        </div>
+                      ) : null}
+                    </td>
+                    <td
+                      className="muted"
+                      title={absoluteTime(device.LastSeenAt)}
+                    >
+                      {relativeTime(device.LastSeenAt)}
+                    </td>
+                    <td
+                      className="muted"
+                      title={absoluteTime(device.EnrolledAt)}
+                    >
+                      {relativeTime(device.EnrolledAt)}
+                    </td>
+                    {canQuery ? (
+                      <td>
+                        {isAdmin ? (
+                          device.RetiredAt ? (
+                            <button
+                              className="button button-small"
+                              disabled={busy === device.ID}
+                              onClick={() =>
+                                reinstate(device.ID, device.Hostname)
+                              }
+                            >
+                              Reinstate
+                            </button>
+                          ) : (
+                            <>
+                              {/* Two operations, not one. The protocol documents
                               three ways to take a device out of service and the
                               console offered two, so an administrator who
                               suspected a stolen key on a laptop they still owned
                               had only the permanent option — and the audit log
                               would then say the machine was retired, which is a
                               different thing from what they believed. */}
-                            <button
-                              className="button button-small"
-                              disabled={busy === device.ID}
-                              onClick={() =>
-                                revokeCertificates(device.ID, device.Hostname)
-                              }
-                              title="Revoke this device's certificates without retiring it. The agent re-enrols with the same machine id and keeps its history."
-                            >
-                              Revoke certs
-                            </button>{" "}
-                            <button
-                              className="button button-small"
-                              disabled={busy === device.ID}
-                              onClick={() => retire(device.ID, device.Hostname)}
-                            >
-                              Retire
-                            </button>
-                          </>
-                        )
-                      ) : null}
-                      {/* Open to any role that can triage, not just admins:
+                              <button
+                                className="button button-small"
+                                disabled={busy === device.ID}
+                                onClick={() =>
+                                  revokeCertificates(device.ID, device.Hostname)
+                                }
+                                title="Revoke this device's certificates without retiring it. The agent re-enrols with the same machine id and keeps its history."
+                              >
+                                Revoke certs
+                              </button>{" "}
+                              <button
+                                className="button button-small"
+                                disabled={busy === device.ID}
+                                onClick={() =>
+                                  retire(device.ID, device.Hostname)
+                                }
+                              >
+                                Retire
+                              </button>
+                            </>
+                          )
+                        ) : null}
+                        {/* Open to any role that can triage, not just admins:
                         asking a live device a bounded question is an
                         investigative action, the same class as assigning or
                         noting an incident. */}
-                      {!device.RetiredAt ? (
-                        <div style={{ marginTop: isAdmin ? 4 : 0 }}>
-                          <button
-                            className="button button-small"
-                            disabled={busy === device.ID}
-                            onClick={() => query(device.ID, device.Hostname)}
-                            title="Ask this device a live, bounded question. It answers only if online now or the next time it checks in."
-                          >
-                            Query
-                          </button>
-                        </div>
-                      ) : null}
-                    </td>
+                        {!device.RetiredAt ? (
+                          <div style={{ marginTop: isAdmin ? 4 : 0 }}>
+                            <button
+                              className="button button-small"
+                              disabled={busy === device.ID}
+                              onClick={() => query(device.ID, device.Hostname)}
+                              title="Ask this device a live, bounded question. It answers only if online now or the next time it checks in."
+                            >
+                              Query
+                            </button>
+                          </div>
+                        ) : null}
+                      </td>
+                    ) : null}
+                  </tr>
+                  {pending && pending.deviceID === device.ID ? (
+                    <tr>
+                      <td colSpan={canQuery ? 12 : 11}>
+                        <ConfirmReason
+                          title={
+                            pending.kind === "retire"
+                              ? `Retire ${pending.hostname}?`
+                              : `Revoke ${pending.hostname}'s certificates?`
+                          }
+                          body={pending.body}
+                          confirmLabel={
+                            pending.kind === "retire" ? "Retire" : "Revoke"
+                          }
+                          busy={busy === device.ID}
+                          onCancel={() => setPending(undefined)}
+                          onConfirm={(reason) =>
+                            pending.kind === "retire"
+                              ? confirmRetire(
+                                  device.ID,
+                                  device.Hostname,
+                                  reason,
+                                )
+                              : confirmRevoke(
+                                  device.ID,
+                                  device.Hostname,
+                                  reason,
+                                )
+                          }
+                        />
+                      </td>
+                    </tr>
                   ) : null}
-                </tr>
+                </Fragment>
               ))}
             </tbody>
           </table>

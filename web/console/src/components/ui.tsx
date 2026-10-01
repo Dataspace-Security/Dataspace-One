@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Building2, KeyRound } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Building2, KeyRound, Monitor, Moon, Sun } from "lucide-react";
 import type { EventRow, RiskBand } from "../lib/api";
 import {
   BANDS,
@@ -133,16 +133,20 @@ export function RiskBadge({ score }: { score: number }) {
 }
 
 export function StatusBadge({ status }: { status: string }) {
+  // "new" takes the informational tone: it is the one status that asks for
+  // attention without yet saying anything is wrong.
   const tone =
     status === "resolved"
       ? "good"
       : status === "investigating"
         ? "warning"
-        : "neutral";
+        : status === "new"
+          ? "info"
+          : "neutral";
   return (
     <span className="badge" data-tone={tone}>
       <span className="badge-dot" aria-hidden="true" />
-      {status}
+      {status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ")}
     </span>
   );
 }
@@ -284,10 +288,10 @@ export function Switch({
   );
 }
 
-const THEME_ICON: Record<Theme, string> = {
-  system: "🖥️",
-  light: "☀️",
-  dark: "🌙",
+const THEME_ICON: Record<Theme, ReactNode> = {
+  system: <Monitor size={14} strokeWidth={2} aria-hidden="true" />,
+  light: <Sun size={14} strokeWidth={2} aria-hidden="true" />,
+  dark: <Moon size={14} strokeWidth={2} aria-hidden="true" />,
 };
 
 const THEME_LABEL: Record<Theme, string> = {
@@ -315,7 +319,7 @@ export function ThemeToggle() {
       title={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
       aria-label={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
     >
-      <span aria-hidden="true">{THEME_ICON[theme]}</span> {THEME_LABEL[theme]}
+      {THEME_ICON[theme]} {THEME_LABEL[theme]}
     </button>
   );
 }
@@ -387,5 +391,144 @@ export function Destination({
         </div>
       ) : null}
     </>
+  );
+}
+
+/**
+ * A segmented control: one choice out of a few, all visible at once.
+ *
+ * Two semantics share one look. `kind="tabs"` is a tablist that switches what
+ * a page shows (incident status); `kind="group"` is a group of toggle buttons
+ * that sets a value (severity). The difference is what a screen reader
+ * announces, so it is a prop rather than a guess.
+ */
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+  kind = "group",
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: readonly { value: T; label: ReactNode; count?: number }[];
+  label: string;
+  kind?: "tabs" | "group";
+}) {
+  return (
+    <div
+      className="seg"
+      role={kind === "tabs" ? "tablist" : "group"}
+      aria-label={label}
+    >
+      {options.map((option) => {
+        const on = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role={kind === "tabs" ? "tab" : undefined}
+            aria-selected={kind === "tabs" ? on : undefined}
+            aria-pressed={kind === "group" ? on : undefined}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+            {option.count !== undefined ? (
+              <span className="seg-count">{option.count}</span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A filter chip: a toggle button whose pressed state is the filter. */
+export function Chip({
+  on,
+  onClick,
+  children,
+  title,
+}: {
+  on: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="chip"
+      aria-pressed={on}
+      onClick={onClick}
+      title={title}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * An inline confirmation that demands a reason.
+ *
+ * Replaces window.prompt for the destructive device actions. Same contract --
+ * no reason, no action -- but it stays in the page, keeps the theme, wraps the
+ * explanation instead of truncating it, and the reason box is wide enough to
+ * write the sentence somebody later has to read in the audit log.
+ */
+export function ConfirmReason({
+  title,
+  body,
+  confirmLabel,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  body: ReactNode;
+  confirmLabel: string;
+  busy?: boolean;
+  onConfirm: (reason: string) => void;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const ready = reason.trim().length > 0 && !busy;
+  return (
+    <form
+      className="notice notice-error confirm-inline"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) onConfirm(reason.trim());
+      }}
+    >
+      <strong>{title}</strong>
+      <span>{body}</span>
+      <div className="confirm-inline-row">
+        <input
+          className="input"
+          autoFocus
+          required
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Why? Required, and written to the audit log."
+          aria-label="Reason"
+        />
+        <button
+          type="submit"
+          className="button button-small button-danger"
+          disabled={!ready}
+        >
+          {busy ? "Working…" : confirmLabel}
+        </button>
+        <button
+          type="button"
+          className="button button-small"
+          onClick={onCancel}
+          disabled={busy}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
