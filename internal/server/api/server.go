@@ -394,6 +394,11 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/dsar/export", s.authenticated(s.handleDSARExport))
 	s.mux.Handle("POST /api/v1/dsar/erase", s.authenticated(s.handleDSARErase))
 
+	// First-run onboarding: the welcome checklist, derived from state the
+	// tenant already has, and a per-user "not now". Readable by every role;
+	// see the handler.
+	s.mux.Handle("GET /api/v1/onboarding", s.authenticated(s.handleGetOnboarding))
+	s.mux.Handle("POST /api/v1/onboarding/dismiss", s.authenticated(s.handleDismissOnboarding))
 	// Retention. The read is open for the same reason the Compliance Center is:
 	// how long this product keeps a tenant's data is the auditor's question.
 	// Changing it destroys evidence, so the write is admin-only and audited.

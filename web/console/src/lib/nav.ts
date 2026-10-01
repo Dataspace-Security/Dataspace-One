@@ -11,6 +11,7 @@ import {
   History,
   Laptop,
   LayoutDashboard,
+  ListChecks,
   Package,
   Radio,
   Rocket,
@@ -109,6 +110,7 @@ export const GROUPS: readonly NavGroup[] = [
     items: [
       { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
       { to: "/developers", label: "Developers", icon: Code2 },
+      { to: "/welcome", label: "Get started", icon: ListChecks },
     ],
   },
   {

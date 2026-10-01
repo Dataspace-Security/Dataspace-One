@@ -119,6 +119,33 @@ number from it would be exactly the kind of unverified claim this project's comp
 philosophy disciplines against elsewhere, so the runbook says explicitly what this drill
 does and does not establish rather than inventing a plausible-sounding figure from it.
 
+### First-run onboarding
+`internal/server/api/onboarding.go`, `internal/server/store/onboarding.go`,
+`web/console/src/pages/Onboarding.tsx`, `web/console/src/lib/onboarding.ts`. A new
+tenant's first ten minutes, as a checklist the console derives rather than stores.
+
+`GET /api/v1/onboarding` (every role) returns `{complete, dismissed, mode, steps}`. Each
+step is `{id, done, detail, optional?}`, in the order the console walks them:
+`install_agent` (a live device has heartbeated), `publish_bundle` (a policy bundle row
+exists), `first_event` (an event has been ingested; the count is capped at 10,000),
+`enforcement_mode` (optional: any live device in enforce with the kill switch off; `mode`
+is `monitor` otherwise), `invite_team` (two or more enabled human users, or a pending row
+in an `invitations` table when one exists — probed through `information_schema` so the
+query is correct whether or not that feature is present), `siem_or_ticketing` (optional:
+any destination). `complete` is every non-optional step done. Every count is one
+transaction over the tables that already hold the fact; there is no progress table.
+
+`POST /api/v1/onboarding/dismiss` (every role) sets `users.onboarding_dismissed_at`
+(0057_onboarding.sql, `add column if not exists`) for the caller only, keeps the first
+timestamp on a repeat, and writes `onboarding.dismiss` to the audit log.
+
+The console's `/welcome` page shows the four non-optional steps as a stepper and polls
+every five seconds; `App.tsx` sends an owner or admin from `/` to it once per browser
+session (a `sessionStorage` flag) when the server says the tenant is neither complete nor
+dismissed by that person. The rules — step order, next-step selection, locking, the
+redirect — are plain functions in `lib/onboarding.ts` with vitest coverage, as are the
+three starter policies the page creates through the ordinary policies API.
+
 ## Not started
 
 ### AWS KMS / Azure Key Vault / PKCS#11 as key-manager backends

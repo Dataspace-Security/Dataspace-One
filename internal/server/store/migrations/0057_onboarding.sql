@@ -1,0 +1,20 @@
+-- First-run onboarding.
+--
+-- The welcome checklist (console /welcome, GET /api/v1/onboarding) is derived
+-- from state the product already keeps: a device that has checked in, a
+-- bundle that has been published, an event that has been ingested, a second
+-- console user, a SIEM or ticketing destination. None of that needs a table
+-- of its own -- a progress table would be a second copy of facts the devices,
+-- policy_bundles, events, users and destination tables already hold, and a
+-- copy that could disagree with them.
+--
+-- The one thing that is not derivable is that a person said "not now". That
+-- is per user, not per tenant: an owner who skipped the checklist has not
+-- decided for the administrator who signs in next week. Nullable: null means
+-- never dismissed, and the console offers the checklist until the tenant has
+-- actually finished it or this person has said no.
+--
+-- `if not exists` because users is a shared table and another migration in
+-- the same release may touch it; the column spec is the same wherever it is
+-- added.
+alter table users add column if not exists onboarding_dismissed_at timestamptz;
