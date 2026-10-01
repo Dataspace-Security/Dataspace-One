@@ -11,6 +11,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/bundle"
@@ -32,6 +33,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 	"github.com/dataspace-security/dlp/internal/server/webhooks"
+	"github.com/google/uuid"
 )
 
 // TokenVerifier turns a bearer credential into a principal.
@@ -106,6 +108,14 @@ type Server struct {
 	// content describes the detector pack being distributed; zero means none.
 	content ContentInfo
 	// siemReach is the address policy applied to tenant-supplied destination
+	// platformAdminToken guards the platform operations on an account
+	// (suspend, unsuspend, record a failed charge); empty disables them.
+	platformAdminToken string
+	// accountCache holds each tenant's billing row for accountStateCacheTTL;
+	// accountCacheTTL overrides that for tests. See account.go.
+	accountCacheMu  sync.Mutex
+	accountCache    map[uuid.UUID]cachedAccountState
+	accountCacheTTL time.Duration
 	// URLs; siemHost is what appears in the CEF header. See internal/server/siem.
 	siemReach siem.Reach
 	siemHost  string
@@ -147,13 +157,17 @@ type Options struct {
 	// Notify is the shared notification fan-out. Nil builds a private one
 	// over the same store and mailer -- right for tests, while main.go
 	// passes the one the sweeps and ingest also use.
-	Notify       *notify.Service
-	Rollouts     *rollout.Service
-	Datasets     *dataset.Service
-	Fingerprints *fingerprintsvc.Service
-	Sealer       pki.Sealer
-	Compliance   *compliance.Service
-	Snapshotter  *compliance.Snapshotter
+	Notify   *notify.Service
+	Rollouts *rollout.Service
+	Datasets *dataset.Service
+	// PlatformAdminToken is the shared secret behind the platform operations
+	// on an account -- suspend, unsuspend, record a failed charge. Empty on
+	// a deployment that has none, where those endpoints answer 503.
+	PlatformAdminToken string
+	Fingerprints       *fingerprintsvc.Service
+	Sealer             pki.Sealer
+	Compliance         *compliance.Service
+	Snapshotter        *compliance.Snapshotter
 	// Licensing is nil on a deployment that is not licensed.
 	Licensing *licensing.Service
 	// Content describes the detector content pack this deployment distributes.
@@ -235,6 +249,7 @@ func New(db *store.DB, opt Options) *Server {
 			Mailer: opt.Mailer, Sealer: opt.Sealer, Reach: opt.SIEMReach, Log: log,
 		})
 	}
+	s.platformAdminToken = opt.PlatformAdminToken
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
@@ -449,6 +464,20 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/compliance/snapshots/{date}", s.authenticated(s.handleComplianceSnapshot))
 	s.mux.Handle("POST /api/v1/compliance/snapshots", s.authenticated(s.handleTakeComplianceSnapshot))
 	// A data-subject access request: everything the tenant's database holds
+
+	// Account lifecycle (account.go). The state every role may read; the
+	// platform operations, unauthenticated routes guarded by the platform
+	// token rather than a principal; and the SSO break-glass path, whose
+	// recovery endpoint is a sign-in and whose fallback needs the session it
+	// issued. Agent check-in and ingest are in internal/server/agentapi and
+	// never consult any of this.
+	s.mux.Handle("GET /api/v1/account", s.authenticated(s.handleGetAccount))
+	s.mux.HandleFunc("POST /api/v1/account/suspend", s.handlePlatformSuspend)
+	s.mux.HandleFunc("POST /api/v1/account/unsuspend", s.handlePlatformUnsuspend)
+	s.mux.HandleFunc("POST /api/v1/account/payment-failed", s.handlePlatformPaymentFailed)
+	s.mux.HandleFunc("POST /api/v1/account/payment-recovered", s.handlePlatformPaymentRecovered)
+	s.mux.HandleFunc("POST /api/v1/auth/recovery", s.handleRecovery)
+	s.mux.Handle("POST /api/v1/auth/oidc/fallback", s.authenticated(s.handleOIDCFallback))
 
 	// Notifications. The /me/ routes are every role's own settings and
 	// feed; workspace routing reaches channels other people read, so it is

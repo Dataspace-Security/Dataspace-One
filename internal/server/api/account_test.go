@@ -1,0 +1,530 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/api"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+)
+
+// accountJSON is postJSON for any method, with extra headers -- the platform
+// token, a session cookie's Sec-Fetch-Site, or a fresh X-Forwarded-For for
+// an endpoint rate-limited per source (see signIn's own comment on why that
+// must be random).
+func (f *fixture) accountJSON(t *testing.T, method, path, token string, body any, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	var payload []byte
+	if body != nil {
+		var err error
+		if payload, err = json.Marshal(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(payload))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	return rec
+}
+
+// uncachedFixture is newFixture with the account-state cache off, so a
+// change made through the store is seen by the very next request.
+func uncachedFixture(t *testing.T, customize func(*api.Options)) *fixture {
+	t.Helper()
+	f := newFixtureWithOptions(t, customize)
+	f.server.SetAccountStateCacheTTL(-1)
+	return f
+}
+
+func (f *fixture) addOwner(t *testing.T) store.User {
+	t.Helper()
+	owner, err := f.env.DB.CreateUser(context.Background(), store.User{
+		TenantID: f.tenantA.ID, Email: "owner@alpha.example", Role: "owner",
+	})
+	if err != nil {
+		t.Fatalf("create owner: %v", err)
+	}
+	return owner
+}
+
+func TestAccountStateIsReadableByEveryRole(t *testing.T) {
+	f := newFixture(t)
+
+	for _, token := range []string{"token-a", "token-a-analyst", "token-a-auditor"} {
+		rec := f.do(t, http.MethodGet, "/api/v1/account", token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200 (body %s)", token, rec.Code, rec.Body)
+		}
+		body := decode(t, rec.Body)
+		if body["mode"] != "trial" {
+			t.Errorf("%s: mode = %v, want trial for a tenant with no trial clock", token, body["mode"])
+		}
+		if body["write_allowed"] != true || body["enroll_allowed"] != true {
+			t.Errorf("%s: an open-ended trial must allow writes: %v", token, body)
+		}
+		if body["banner"] != nil {
+			t.Errorf("%s: banner = %v, want none", token, body["banner"])
+		}
+		if body["slug"] != f.tenantA.Slug {
+			t.Errorf("%s: slug = %v, want %s", token, body["slug"], f.tenantA.Slug)
+		}
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/account", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated: %d, want 401", rec.Code)
+	}
+
+	rec := f.do(t, http.MethodGet, "/api/v1/session", "token-a")
+	state, _ := decode(t, rec.Body)["account_state"].(map[string]any)
+	if state["mode"] != "trial" {
+		t.Errorf("GET /api/v1/session account_state = %v, want the trial state", state)
+	}
+}
+
+func TestEndedTrialMakesTheConsoleReadOnly(t *testing.T) {
+	f := uncachedFixture(t, nil)
+	ctx := context.Background()
+	ended := time.Now().Add(-time.Hour)
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "trial", &ended); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	body := decode(t, rec.Body)
+	if body["mode"] != "trial_ended" || body["write_allowed"] != false {
+		t.Fatalf("account = %v, want trial_ended and read-only", body)
+	}
+	banner, _ := body["banner"].(map[string]any)
+	if banner["tone"] != "crit" || banner["action"] != "Choose a plan" {
+		t.Errorf("banner = %v", banner)
+	}
+
+	// Reads work for everyone.
+	for _, token := range []string{"token-a", "token-a-analyst", "token-a-auditor"} {
+		if rec := f.do(t, http.MethodGet, "/api/v1/devices", token); rec.Code != http.StatusOK {
+			t.Errorf("%s GET /devices = %d, want 200", token, rec.Code)
+		}
+	}
+
+	// Writes are locked, not forbidden: the caller may do this, the account
+	// may not.
+	rec = f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{"label": "x", "expires_in_days": 7})
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("POST /enrollment-tokens = %d, want 423 (body %s)", rec.Code, rec.Body)
+	}
+	locked := decode(t, rec.Body)
+	if locked["state"] != "trial_ended" || !strings.Contains(locked["error"].(string), "Enrollment is paused") {
+		t.Errorf("423 body = %v", locked)
+	}
+	rec = f.accountJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"events_days": 30}, nil)
+	if rec.Code != http.StatusLocked {
+		t.Errorf("PUT /retention = %d, want 423", rec.Code)
+	}
+	if decode(t, rec.Body)["state"] != "trial_ended" {
+		t.Error("423 body does not name the state")
+	}
+
+	// The exits stay open: sign-out, billing, exports.
+	cookie := f.signIn(t, "token-a")
+	if rec := f.withCookie(t, http.MethodDelete, "/api/v1/session", cookie, "same-origin"); rec.Code != http.StatusOK {
+		t.Errorf("sign-out while read-only = %d, want 200", rec.Code)
+	}
+	rec = f.postJSON(t, "/api/v1/dsar/export", "token-a", map[string]any{"subject": "someone@alpha.example"})
+	if rec.Code == http.StatusLocked {
+		t.Error("an export was refused by the read-only gate")
+	}
+
+	// Tenant B is untouched.
+	rec = f.postJSON(t, "/api/v1/enrollment-tokens", "token-b", map[string]any{"label": "b", "expires_in_days": 7})
+	if rec.Code != http.StatusCreated {
+		t.Errorf("tenant B write = %d, want 201", rec.Code)
+	}
+
+	// Choosing a plan lifts it.
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "team", nil); err != nil {
+		t.Fatal(err)
+	}
+	rec = f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{"label": "x", "expires_in_days": 7})
+	if rec.Code != http.StatusCreated {
+		t.Errorf("after choosing a plan: %d, want 201", rec.Code)
+	}
+	if mode := decode(t, f.do(t, http.MethodGet, "/api/v1/account", "token-a").Body)["mode"]; mode != "active" {
+		t.Errorf("mode = %v, want active", mode)
+	}
+}
+
+func TestDunningBannerAudienceAndReadOnlyDay(t *testing.T) {
+	f := uncachedFixture(t, nil)
+	ctx := context.Background()
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "team", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.env.DB.MarkPaymentFailed(ctx, f.tenantA.Slug, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Day 0: owners only. The admin fixture user does not see it, and
+	// neither does the analyst; both can still write.
+	for _, token := range []string{"token-a", "token-a-analyst"} {
+		body := decode(t, f.do(t, http.MethodGet, "/api/v1/account", token).Body)
+		if body["mode"] != "dunning" || body["banner"] != nil || body["write_allowed"] != true {
+			t.Errorf("%s day 0: %v", token, body)
+		}
+	}
+
+	// Day 14: read-only for everyone, banner for everyone.
+	if _, err := f.env.DB.MarkPaymentRecovered(ctx, f.tenantA.Slug); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.env.DB.MarkPaymentFailed(ctx, f.tenantA.Slug, time.Now().Add(-15*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	body := decode(t, f.do(t, http.MethodGet, "/api/v1/account", "token-a-analyst").Body)
+	if body["mode"] != "read_only" || body["banner"] == nil || body["write_allowed"] != false {
+		t.Errorf("analyst day 14: %v", body)
+	}
+	rec := f.postJSON(t, "/api/v1/policies", "token-a", map[string]any{"name": "x"})
+	if rec.Code != http.StatusLocked {
+		t.Errorf("POST /policies on day 14 = %d, want 423", rec.Code)
+	}
+	if decode(t, rec.Body)["state"] != "read_only" {
+		t.Error("423 does not say read_only")
+	}
+}
+
+func TestSuspendedWorkspaceIsOwnersOnly(t *testing.T) {
+	f := uncachedFixture(t, nil)
+	ctx := context.Background()
+	owner := f.addOwner(t)
+	if _, err := f.env.DB.SuspendTenant(ctx, f.tenantA.Slug, "terms", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// An existing non-owner credential is refused on its next request.
+	rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("admin in a suspended workspace = %d, want 403 (body %s)", rec.Code, rec.Body)
+	}
+	if msg := decode(t, rec.Body)["error"]; !strings.Contains(msg.(string), "Only owners can sign in") {
+		t.Errorf("error = %v", msg)
+	}
+
+	// A non-owner cannot sign in with the development token...
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/session", "", map[string]string{"token": "token-a"},
+		map[string]string{"Sec-Fetch-Site": "same-origin"})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("dev-token sign-in for an admin = %d, want 403", rec.Code)
+	}
+	// ...nor with an email code, even a correct one.
+	admin, err := f.env.DB.FindUser(ctx, f.tenantA.Slug, "admin@alpha.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.env.DB.CreateOTP(ctx, f.tenantA.ID, admin.ID, sha256Of("123456"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/otp/verify", "",
+		map[string]string{"tenant": f.tenantA.Slug, "email": admin.Email, "code": "123456"}, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("OTP sign-in for an admin = %d, want 403 (body %s)", rec.Code, rec.Body)
+	}
+
+	// Owners sign in, read, and export.
+	if err := f.env.DB.CreateOTP(ctx, f.tenantA.ID, owner.ID, sha256Of("654321"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/otp/verify", "",
+		map[string]string{"tenant": f.tenantA.Slug, "email": owner.Email, "code": "654321"}, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("owner OTP sign-in = %d, want 201 (body %s)", rec.Code, rec.Body)
+	}
+	var cookie *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == api.SessionCookie {
+			cookie = c
+		}
+	}
+	rec = f.withCookie(t, http.MethodGet, "/api/v1/account", cookie, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner GET /account = %d", rec.Code)
+	}
+	body := decode(t, rec.Body)
+	if body["mode"] != "suspended" || body["suspended_reason"] != "terms" {
+		t.Errorf("owner sees %v", body)
+	}
+	if rec := f.withCookie(t, http.MethodGet, "/api/v1/audit", cookie, ""); rec.Code != http.StatusOK {
+		t.Errorf("owner reading the audit log while suspended = %d, want 200", rec.Code)
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/policies", "", map[string]any{"name": "x"},
+		map[string]string{"Cookie": cookie.String(), "Sec-Fetch-Site": "same-origin"})
+	if rec.Code != http.StatusLocked {
+		t.Errorf("owner writing while suspended = %d, want 423", rec.Code)
+	}
+
+	// Tenant B is unaffected.
+	if rec := f.do(t, http.MethodGet, "/api/v1/account", "token-b"); rec.Code != http.StatusOK {
+		t.Errorf("tenant B = %d, want 200", rec.Code)
+	}
+}
+
+func TestPlatformOperationsNeedTheToken(t *testing.T) {
+	const secret = "platform-secret-for-tests"
+	f := uncachedFixture(t, func(o *api.Options) { o.PlatformAdminToken = secret })
+	suspend := map[string]string{"tenant": f.tenantA.Slug, "reason": "legal_hold"}
+
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/account/suspend", "", suspend, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("no token = %d, want 401", rec.Code)
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/account/suspend", "", suspend,
+		map[string]string{"X-Platform-Token": "wrong"})
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("wrong token = %d, want 401", rec.Code)
+	}
+	// A tenant admin's own credential is not a platform credential.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/account/suspend", "token-a", suspend, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("tenant admin = %d, want 401", rec.Code)
+	}
+	if f.countAudit(t, "account.suspend") != 0 {
+		t.Error("a refused suspension was audited")
+	}
+
+	with := map[string]string{"X-Platform-Token": secret}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/account/suspend", "", suspend, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("suspend = %d (body %s)", rec.Code, rec.Body)
+	}
+	if body := decode(t, rec.Body); body["mode"] != "suspended" || body["suspended_reason"] != "legal_hold" {
+		t.Errorf("suspend response = %v", body)
+	}
+	if f.countAudit(t, "account.suspend") != 1 {
+		t.Error("suspension not audited")
+	}
+	if detail := f.lastAuditDetail(t, "account.suspend"); detail["reason"] != "legal_hold" {
+		t.Errorf("audit detail = %v", detail)
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a"); rec.Code != http.StatusForbidden {
+		t.Errorf("admin after platform suspend = %d, want 403", rec.Code)
+	}
+
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/account/suspend", "",
+		map[string]string{"tenant": f.tenantA.Slug, "reason": "because"}, with)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("free-text reason = %d, want 400", rec.Code)
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/account/suspend", "",
+		map[string]string{"tenant": "no-such-tenant", "reason": "terms"}, with)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unknown tenant = %d, want 404", rec.Code)
+	}
+
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/account/unsuspend", "", map[string]string{"tenant": f.tenantA.Slug}, with)
+	if rec.Code != http.StatusOK || decode(t, rec.Body)["mode"] != "trial" {
+		t.Errorf("unsuspend = %d %s", rec.Code, rec.Body)
+	}
+	if f.countAudit(t, "account.unsuspend") != 1 {
+		t.Error("unsuspension not audited")
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a"); rec.Code != http.StatusOK {
+		t.Errorf("admin after unsuspend = %d, want 200", rec.Code)
+	}
+
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/account/payment-failed", "", map[string]string{"tenant": f.tenantA.Slug}, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("payment-failed = %d", rec.Code)
+	}
+	if body := decode(t, rec.Body); body["mode"] != "dunning" || body["dunning_step"] != float64(1) {
+		t.Errorf("after payment failure: %v", body)
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/account/payment-recovered", "", map[string]string{"tenant": f.tenantA.Slug}, with)
+	if rec.Code != http.StatusOK || decode(t, rec.Body)["mode"] != "trial" {
+		t.Errorf("payment-recovered = %d %s", rec.Code, rec.Body)
+	}
+	if f.countAudit(t, "account.payment_failed") != 1 || f.countAudit(t, "account.payment_recovered") != 1 {
+		t.Error("payment operations not audited")
+	}
+}
+
+func TestPlatformOperationsAreUnconfiguredWithoutAToken(t *testing.T) {
+	f := newFixture(t)
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/account/suspend", "",
+		map[string]string{"tenant": f.tenantA.Slug, "reason": "terms"},
+		map[string]string{"X-Platform-Token": "anything"})
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503 on a deployment with no platform token", rec.Code)
+	}
+}
+
+var recoveryCodeShape = regexp.MustCompile(`^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$`)
+
+func (f *fixture) configureSSO(t *testing.T) string {
+	t.Helper()
+	rec := f.accountJSON(t, http.MethodPut, "/api/v1/auth/oidc/config", "token-a", map[string]any{
+		"issuer": "https://idp.example", "client_id": "console", "client_secret": "s3cret",
+		"allowed_domains": []string{}, "provision_users": false, "default_role": "analyst",
+	}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("configure SSO: %d %s", rec.Code, rec.Body)
+	}
+	code, _ := decode(t, rec.Body)["recovery_code"].(string)
+	if !recoveryCodeShape.MatchString(code) {
+		t.Fatalf("recovery code %q is not XXXX-XXXX-XXXX from the unambiguous alphabet", code)
+	}
+	return code
+}
+
+func TestSSOSaveMintsARecoveryCodeShownOnce(t *testing.T) {
+	f := newFixture(t)
+	code := f.configureSSO(t)
+
+	rec := f.do(t, http.MethodGet, "/api/v1/auth/oidc/config", "token-a")
+	if strings.Contains(rec.Body.String(), code) || strings.Contains(rec.Body.String(), "recovery") {
+		t.Error("the recovery code is readable back from the configuration")
+	}
+	if f.countAudit(t, "oidc.configure") != 1 {
+		t.Error("configuring SSO was not audited")
+	}
+	// Saving again rotates it.
+	if again := f.configureSSO(t); again == code {
+		t.Error("a second save returned the same recovery code")
+	}
+}
+
+func TestBreakGlassRecovery(t *testing.T) {
+	f := newFixture(t)
+	owner := f.addOwner(t)
+	code := f.configureSSO(t)
+	ip := map[string]string{"X-Forwarded-For": "recovery-" + uuid.NewString()}
+
+	// Case, spacing and dashes are forgiven; the characters are not.
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+		"tenant": f.tenantA.Slug, "email": "Owner@Alpha.example",
+		"code": strings.ToLower(strings.ReplaceAll(code, "-", " ")),
+	}, ip)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("recovery = %d (body %s)", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	if body["break_glass"] != true || body["role"] != "owner" || body["email"] != owner.Email {
+		t.Errorf("recovery session = %v", body)
+	}
+	var cookie *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == api.SessionCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("no session cookie issued")
+	}
+	if until := time.Until(cookie.Expires); until > 61*time.Minute || until < 55*time.Minute {
+		t.Errorf("break-glass cookie lasts %s, want about an hour", until)
+	}
+	if f.countAudit(t, "session.break_glass") != 1 {
+		t.Error("break-glass sign-in not audited")
+	}
+
+	rec = f.withCookie(t, http.MethodGet, "/api/v1/session", cookie, "")
+	if rec.Code != http.StatusOK || decode(t, rec.Body)["break_glass"] != true {
+		t.Errorf("GET /session on a break-glass cookie = %d %s", rec.Code, rec.Body)
+	}
+
+	// The fallback: break-glass sessions only.
+	ordinary := f.signIn(t, "token-a")
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/oidc/fallback", "", nil,
+		map[string]string{"Cookie": ordinary.String(), "Sec-Fetch-Site": "same-origin"})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("fallback from an ordinary admin session = %d, want 403", rec.Code)
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/oidc/fallback", "", nil,
+		map[string]string{"Cookie": cookie.String(), "Sec-Fetch-Site": "same-origin"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("fallback from the break-glass session = %d (body %s)", rec.Code, rec.Body)
+	}
+	if f.countAudit(t, "auth.otp_fallback") != 1 {
+		t.Error("opening the fallback was not audited")
+	}
+	rec = f.do(t, http.MethodGet, "/api/v1/auth/methods?tenant="+f.tenantA.Slug, "")
+	if decode(t, rec.Body)["otp_fallback_until"] == nil {
+		t.Error("auth methods do not announce the email-code fallback")
+	}
+
+	// Fixing SSO closes the fallback.
+	f.configureSSO(t)
+	rec = f.do(t, http.MethodGet, "/api/v1/auth/methods?tenant="+f.tenantA.Slug, "")
+	if decode(t, rec.Body)["otp_fallback_until"] != nil {
+		t.Error("saving a fixed SSO configuration left the fallback open")
+	}
+}
+
+func TestBreakGlassRefusalsAndLockout(t *testing.T) {
+	f := newFixture(t)
+	f.addOwner(t)
+	code := f.configureSSO(t)
+
+	// An admin with the right code is not an owner, and gets the same answer
+	// as a wrong code.
+	ip := map[string]string{"X-Forwarded-For": "recovery-" + uuid.NewString()}
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+		"tenant": f.tenantA.Slug, "email": "admin@alpha.example", "code": code,
+	}, ip)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("admin with the code = %d, want 401", rec.Code)
+	}
+	if f.countAudit(t, "session.break_glass") != 0 {
+		t.Error("a refused recovery was audited as a sign-in")
+	}
+
+	// Tenant B's owner with tenant A's code: refused, and tenant B has no
+	// SSO so it has no code to check at all.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+		"tenant": f.tenantB.Slug, "email": "admin@beta.example", "code": code,
+	}, ip)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("another tenant = %d, want 401", rec.Code)
+	}
+
+	// Three failures from one source, then a 15-minute lock.
+	ip = map[string]string{"X-Forwarded-For": "lockout-" + uuid.NewString()}
+	for i := 1; i <= 3; i++ {
+		rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+			"tenant": f.tenantA.Slug, "email": "owner@alpha.example", "code": "AAAA-AAAA-AAAA",
+		}, ip)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d = %d, want 401", i, rec.Code)
+		}
+		if left := decode(t, rec.Body)["attempts_left"]; left != float64(3-i) {
+			t.Errorf("attempt %d: attempts_left = %v, want %d", i, left, 3-i)
+		}
+	}
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+		"tenant": f.tenantA.Slug, "email": "owner@alpha.example", "code": code,
+	}, ip)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("fourth attempt, even with the right code = %d, want 429", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("lockout carries no Retry-After")
+	}
+}
+
+func sha256Of(code string) []byte {
+	sum := sha256.Sum256([]byte(code))
+	return sum[:]
+}

@@ -9,6 +9,12 @@ import {
 import { ApiError, api, type SessionInfo } from "./lib/api";
 import { WELCOME_OFFERED_KEY, shouldOfferWelcome } from "./lib/onboarding";
 import { LicenseBanner } from "./components/LicenseBanner";
+import {
+  AccountBanner,
+  AccountGate,
+  showGate,
+  useAccountState,
+} from "./components/AccountState";
 import { Dashboard } from "./pages/Dashboard";
 import { DataFlow } from "./pages/DataFlow";
 import { Devices } from "./pages/Devices";
@@ -147,6 +153,10 @@ function Shell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The account's standing (trial, dunning, suspension), polled while the
+  // tab is visible; the banner and the gate below both read it.
+  const account = useAccountState(onSignedOut);
+
   // The tenant's display name, for the brand line and the workspace chip.
   // Best effort: the endpoint is for administrators, and everyone else sees
   // their own email in the brand line and the tenant identifier in the chip.
@@ -220,9 +230,20 @@ function Shell({
           {/* Outside the keyed wrapper below, so navigating does not remount it
             and re-ask the server. The licence is a deployment-wide fact and it
             does not change between two clicks. */}
+          <AccountBanner account={account} />
           <LicenseBanner />
 
-          <div key={location.pathname}>
+          {/* A sibling that hides the page rather than a wrapper around it,
+            so the route list below keeps its shape. */}
+          <AccountGate
+            account={account}
+            tenantName={tenantName}
+            pathname={location.pathname}
+          />
+          <div
+            key={location.pathname}
+            hidden={showGate(account, location.pathname)}
+          >
             <Routes>
               <Route
                 path="/"

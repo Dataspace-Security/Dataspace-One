@@ -280,6 +280,10 @@ function SSOCard({
   const [note, setNote] = useState<
     { text: string; tone?: "warning" } | undefined
   >();
+  // The break-glass recovery code the server mints on every save. Shown
+  // once, here, and never readable again -- the same handling an
+  // enrollment token's plaintext gets.
+  const [recoveryCode, setRecoveryCode] = useState<string | undefined>();
 
   // Reset the form to what the server actually has whenever it answers --
   // the same reason WorkingHoursCard does, and doubly important for a
@@ -323,7 +327,7 @@ function SSOCard({
         });
         return;
       }
-      await api.putOIDCConfig({
+      const saved = (await api.putOIDCConfig({
         issuer: issuer.trim(),
         client_id: clientID.trim(),
         client_secret: clientSecret,
@@ -333,8 +337,9 @@ function SSOCard({
           .filter(Boolean),
         provision_users: provision,
         default_role: role,
-      });
+      })) as { configured: true; recovery_code?: string };
       setClientSecret("");
+      setRecoveryCode(saved.recovery_code);
       setNote({ text: "Saved. Sign-in now uses this identity provider." });
       onSaved();
     } catch (err) {
@@ -360,6 +365,24 @@ function SSOCard({
         URI it needs is shown on the sign-in page once this is saved), then fill
         in what it gives you back.
       </p>
+
+      {recoveryCode ? (
+        <div className="notice notice-warning account-recovery-code">
+          <strong>Owner recovery code — shown once.</strong> If this identity
+          provider ever stops signing people in, an owner can use it at
+          &ldquo;Can&rsquo;t sign in with SSO?&rdquo; on the sign-in page for a
+          60-minute break-glass session. Store it with your other break-glass
+          secrets; saving this form again replaces it.
+          <code className="secret">{recoveryCode}</code>
+          <button
+            type="button"
+            className="button button-small"
+            onClick={() => setRecoveryCode(undefined)}
+          >
+            I have stored it
+          </button>
+        </div>
+      ) : null}
 
       {data?.secret_set ? (
         <Notice>

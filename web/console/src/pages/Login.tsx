@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { KeyRound, Mail, ShieldCheck } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { KeyRound, LifeBuoy, Mail, ShieldCheck } from "lucide-react";
 import { api, type AuthMethods, type SessionInfo } from "../lib/api";
 import { Notice, ProviderIcon } from "../components/ui";
 
-type Tab = "sso" | "otp" | "token";
+type Tab = "sso" | "otp" | "token" | "recovery";
 
 const PROVIDER_LABEL: Record<string, string> = {
   google: "Google",
@@ -54,7 +55,8 @@ export function Login({
         if (cancelled) return;
         setMethods(m);
         if (m.tenant) setOrganisation(m.tenant);
-        if (!m.oidc && m.email_otp) setTab("otp");
+        if (m.otp_fallback_until && m.email_otp) setTab("otp");
+        else if (!m.oidc && m.email_otp) setTab("otp");
         else if (!m.oidc && !m.email_otp && m.dev_token) setTab("token");
       })
       .catch(() => {
@@ -122,7 +124,14 @@ export function Login({
 
           {error ? <Notice>{error}</Notice> : null}
 
-          {tabs.length > 1 ? (
+          {methods.otp_fallback_until && methods.email_otp ? (
+            <Notice tone="warning">
+              Single sign-on is being repaired. Everyone can sign in with an
+              email code until it is fixed.
+            </Notice>
+          ) : null}
+
+          {tabs.length > 1 && activeTab !== "recovery" ? (
             <div className="login-tabs" role="tablist">
               {tabs.map((t) => (
                 <button
@@ -164,6 +173,26 @@ export function Login({
           ) : null}
 
           {activeTab === "token" ? <TokenTab onSignedIn={onSignedIn} /> : null}
+
+          {activeTab === "recovery" ? (
+            <RecoveryTab
+              knownTenant={knownTenant}
+              organisation={organisation}
+              setOrganisation={setOrganisation}
+              emailOTP={methods.email_otp}
+              onSignedIn={onSignedIn}
+              onBack={() => setTab("sso")}
+            />
+          ) : activeTab === "sso" ? (
+            <button
+              type="button"
+              className="button button-small login-link-button"
+              onClick={() => setTab("recovery")}
+            >
+              <LifeBuoy size={13} strokeWidth={2} />
+              Can&rsquo;t sign in with SSO? Owner recovery
+            </button>
+          ) : null}
         </div>
       </div>
     </div>
@@ -473,5 +502,190 @@ function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
         is started without <code>-dev-principal</code>.
       </p>
     </>
+  );
+}
+
+/**
+ * The SSO break-glass path, owners only. The recovery code was minted when
+ * SSO was configured and shown once; it buys a 60-minute session that is
+ * marked in the audit log, enough to fix the identity provider's
+ * certificate -- and, if that will take longer, to open email-code sign-in
+ * to everyone until it is fixed. Three failures lock the source for 15
+ * minutes; the server says how many attempts are left.
+ */
+function RecoveryTab({
+  knownTenant,
+  organisation,
+  setOrganisation,
+  emailOTP,
+  onSignedIn,
+  onBack,
+}: {
+  knownTenant: boolean;
+  organisation: string;
+  setOrganisation: (v: string) => void;
+  emailOTP: boolean;
+  onSignedIn: (info: SessionInfo) => void;
+  onBack: () => void;
+}) {
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+  const [session, setSession] = useState<SessionInfo | undefined>();
+  const [fallback, setFallback] = useState<string | undefined>();
+
+  const formatCode = (raw: string) => {
+    const clean = raw
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 12);
+    return clean.replace(/(.{4})(?=.)/g, "$1-");
+  };
+  const complete = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || !complete) return;
+    if (!knownTenant && !organisation.trim()) {
+      setNote("Enter your organisation identifier.");
+      return;
+    }
+    if (!email.trim()) {
+      setNote("Enter the owner's email address.");
+      return;
+    }
+    setBusy(true);
+    setNote(undefined);
+    try {
+      setSession(await api.recovery(organisation.trim(), email.trim(), code));
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "That code did not work");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openFallback = async () => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const r = await api.oidcFallback();
+      setFallback(r.otp_fallback_until);
+    } catch (err) {
+      setNote(
+        err instanceof Error ? err.message : "Could not open the fallback",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (session) {
+    return (
+      <div className="login-recovery login-recovery-done">
+        <Notice tone="success">
+          Signed in as owner with SSO bypassed. This session lasts 60 minutes
+          and is marked in the audit log.
+        </Notice>
+        {fallback ? (
+          <Notice tone="warning">
+            Everyone can now sign in with an email code until SSO is fixed.
+          </Notice>
+        ) : null}
+        {note ? <Notice tone="warning">{note}</Notice> : null}
+        <button
+          className="button button-primary"
+          type="button"
+          onClick={() => {
+            onSignedIn(session);
+            navigate("/settings");
+          }}
+        >
+          Open Sign-in settings to fix the certificate
+        </button>
+        {emailOTP && !fallback ? (
+          <button
+            className="button"
+            type="button"
+            disabled={busy}
+            onClick={openFallback}
+          >
+            {busy ? "Opening…" : "Fall back to email codes for everyone"}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="button button-small login-link-button"
+          onClick={() => onSignedIn(session)}
+        >
+          Continue to the console
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form className="login-recovery" onSubmit={submit}>
+      <p className="eyebrow">Break-glass sign-in · owners only</p>
+      <p className="tile-note" style={{ margin: 0 }}>
+        The recovery code was shown once when single sign-on was set up. It
+        signs an owner in for 60 minutes without the identity provider.
+      </p>
+      {!knownTenant ? (
+        <div className="field">
+          <label htmlFor="recovery-organisation">Organisation</label>
+          <input
+            id="recovery-organisation"
+            className="input"
+            autoComplete="organization"
+            value={organisation}
+            onChange={(e) => setOrganisation(e.target.value)}
+            placeholder="your-organisation"
+          />
+        </div>
+      ) : null}
+      <div className="field">
+        <label htmlFor="recovery-email">Owner email</label>
+        <input
+          id="recovery-email"
+          type="email"
+          className="input"
+          autoFocus
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="owner@your-organisation.example"
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="recovery-code">Recovery code</label>
+        <input
+          id="recovery-code"
+          className="input login-code-input"
+          autoComplete="off"
+          spellCheck={false}
+          value={code}
+          onChange={(e) => setCode(formatCode(e.target.value))}
+          placeholder="XXXX-XXXX-XXXX"
+        />
+      </div>
+      {note ? <Notice tone="warning">{note}</Notice> : null}
+      <button
+        className="button button-primary"
+        type="submit"
+        disabled={busy || !complete}
+      >
+        {busy ? "Checking…" : "Continue"}
+      </button>
+      <button
+        type="button"
+        className="button button-small login-link-button"
+        onClick={onBack}
+      >
+        Back to sign-in
+      </button>
+    </form>
   );
 }

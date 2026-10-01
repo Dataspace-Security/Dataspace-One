@@ -114,6 +114,10 @@ type config struct {
 	// is genuinely lost. Named to be hard to type by accident.
 	acceptKEKChange bool
 	// smtpHost, smtpPort and smtpFrom configure the email one-time-code
+	// platformAdminToken guards the platform operations on an account
+	// (suspend, unsuspend, record a failed or recovered charge). Empty
+	// disables them; see internal/server/api/account.go.
+	platformAdminToken string
 	// sign-in path. Empty smtpHost disables it -- the console then reports
 	// email_otp: false and the two endpoints answer 503. Credentials are not
 	// flags: see DLP_SMTP_USERNAME and DLP_SMTP_PASSWORD.
@@ -156,6 +160,8 @@ func main() {
 	flag.StringVar(&cfg.licensePath, "license", "",
 		"path to the signed licence file; required with -tenancy single "+
 			"(or set DLP_LICENSE_FILE)")
+	flag.StringVar(&cfg.platformAdminToken, "platform-admin-token", "",
+		"shared secret for the platform account operations (POST /api/v1/account/suspend and friends); empty disables them")
 	flag.StringVar(&cfg.contentPath, "content", "",
 		"path to a signed detector content pack; adds to the built-in detectors "+
 			"(or set DLP_CONTENT_FILE)")
@@ -308,6 +314,7 @@ func run(cfg config, log *slog.Logger) error {
 	case cfg.smtpFrom == "":
 		log.Warn("-smtp-host is set but -smtp-from is not; email sign-in is unavailable")
 	default:
+		go maintenance.RunAccountSweep(ctx, db, log, reg)
 		mailSvc = &mailer.SMTPSender{
 			Host: cfg.smtpHost, Port: cfg.smtpPort, From: cfg.smtpFrom,
 			Username: os.Getenv("DLP_SMTP_USERNAME"), Password: os.Getenv("DLP_SMTP_PASSWORD"),
@@ -450,7 +457,7 @@ func run(cfg config, log *slog.Logger) error {
 		log.Info("-status-admin-token is not set; status incidents cannot be posted")
 	}
 
-	consoleAPI := api.New(db, api.Options{
+	consoleOpts := api.Options{
 		Auth:            verifier,
 		Enrollment:      enrollSvc,
 		Bundles:         bundleSvc,
@@ -479,7 +486,10 @@ func run(cfg config, log *slog.Logger) error {
 		// The public status page and who may post incidents to it.
 		Status:           statusSvc,
 		StatusAdminToken: cfg.statusAdminToken,
-	})
+	}
+	// Set outside the literal so the aligned block above stays as it was.
+	consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+	consoleAPI := api.New(db, consoleOpts)
 
 	var handler http.Handler = consoleAPI
 	if cfg.consoleDir != "" {

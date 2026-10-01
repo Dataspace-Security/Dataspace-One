@@ -33,6 +33,11 @@ type Principal struct {
 	// among several a service account holds needs it, the same reason
 	// SessionID exists.
 	ServiceAccountTokenID uuid.UUID
+	// BreakGlass is set when the session was issued through the SSO
+	// recovery code rather than the identity provider. The one endpoint
+	// that may only be called from such a session (the email-code fallback)
+	// checks it; everything else treats the principal as the owner it is.
+	BreakGlass bool
 }
 
 // Valid reports whether the principal can be used to scope a query. A principal
