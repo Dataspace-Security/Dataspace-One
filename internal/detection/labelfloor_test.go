@@ -157,3 +157,62 @@ func TestClearLabelFloorOnAMissingSidecarIsNotAnError(t *testing.T) {
 		t.Errorf("ClearLabelFloor on a file with no sidecar returned an error: %v", err)
 	}
 }
+
+// ParseLabelNameIn / LabelFloorIn: the tenant-custom-label extension.
+// Label's own doc comment has always said a tenant can define its own
+// hierarchy without code changes to this package -- these are the read
+// side of that promise.
+
+func TestParseLabelNameInFindsACustomLabel(t *testing.T) {
+	custom := []Label{{Name: "SECRET", Rank: 5}}
+
+	got, ok := ParseLabelNameIn(custom, "secret")
+	if !ok || got != custom[0] {
+		t.Fatalf("ParseLabelNameIn = %+v, ok=%v, want %+v, true", got, ok, custom[0])
+	}
+}
+
+func TestParseLabelNameInStillFindsABuiltIn(t *testing.T) {
+	// A nil or non-matching custom set must not break the built-in fallback
+	// every existing caller still relies on.
+	got, ok := ParseLabelNameIn(nil, "restricted")
+	if !ok || got != Restricted {
+		t.Fatalf("ParseLabelNameIn(nil, ...) = %+v, ok=%v, want Restricted, true", got, ok)
+	}
+
+	custom := []Label{{Name: "SECRET", Rank: 5}}
+	got, ok = ParseLabelNameIn(custom, "restricted")
+	if !ok || got != Restricted {
+		t.Fatalf("a non-matching custom set broke the built-in fallback: %+v, ok=%v", got, ok)
+	}
+}
+
+func TestParseLabelNameInRejectsAnUnknownName(t *testing.T) {
+	custom := []Label{{Name: "SECRET", Rank: 5}}
+	if _, ok := ParseLabelNameIn(custom, "TOP SECRET"); ok {
+		t.Error("ParseLabelNameIn matched a name that is in neither the custom set nor the built-ins")
+	}
+}
+
+func TestLabelFloorInReadsACustomLabelFromASidecar(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "memo.docx")
+	writeSidecar(t, path, "Secret")
+
+	custom := []Label{{Name: "SECRET", Rank: 5}}
+	got, ok := LabelFloorIn(custom, path)
+	if !ok || got != custom[0] {
+		t.Fatalf("LabelFloorIn = %+v, ok=%v, want %+v, true", got, ok, custom[0])
+	}
+}
+
+func TestLabelFloorInWithNoCustomSetBehavesLikeLabelFloor(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "memo.docx")
+	writeSidecar(t, path, "Restricted")
+
+	got, ok := LabelFloorIn(nil, path)
+	if !ok || got != Restricted {
+		t.Fatalf("LabelFloorIn(nil, ...) = %+v, ok=%v, want Restricted, true", got, ok)
+	}
+}

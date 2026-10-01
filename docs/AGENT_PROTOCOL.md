@@ -481,8 +481,11 @@ side of `dsctl label set`/`clear` (§"User-applied classification" in
 
 `path` is a file an earlier scan or event already reported for this device — the console has
 no other way to know one, the same constraint `table` places on query. `label` names one of
-the four built-in labels (case-insensitive); omitting it (or sending `""`) clears any
-existing floor instead of setting one, rather than this being a second command kind. The
+the four built-in labels (case-insensitive) or one of the tenant's own custom labels
+(`POST /api/v1/labels`, `docs/features/01-detection-classification.md`'s "Data classification
+labels" entry), carried down in the signed bundle's own `labels` field and checked the same
+way; omitting it (or sending `""`) clears any existing floor instead of setting one, rather
+than this being a second command kind. The
 agent answers with the same `CommandResult` shape query does — exactly one of `result` or
 `error` — and `result` echoes back what happened:
 

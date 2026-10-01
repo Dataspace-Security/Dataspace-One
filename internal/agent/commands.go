@@ -142,10 +142,17 @@ func (a *Agent) answerLabel(payload json.RawMessage) protocol.CommandResult {
 		}
 		res.Cleared = true
 	} else {
-		label, ok := detection.ParseLabelName(p.Label)
+		var custom []detection.Label
+		if a.cache != nil {
+			if b := a.cache.Bundle(); b != nil {
+				custom = b.Labels
+			}
+		}
+		label, ok := detection.ParseLabelNameIn(custom, p.Label)
 		if !ok {
 			return protocol.CommandResult{Error: fmt.Sprintf(
-				"%q is not one of PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED", p.Label)}
+				"%q is not one of this tenant's labels (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, "+
+					"or a custom one configured for this tenant)", p.Label)}
 		}
 		if err := detection.SetLabelFloor(p.Path, label); err != nil {
 			return protocol.CommandResult{Error: err.Error()}

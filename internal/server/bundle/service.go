@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/edm"
 	"github.com/dataspace-security/dlp/internal/fingerprint"
 	"github.com/dataspace-security/dlp/internal/policy"
@@ -171,8 +172,12 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 	if err != nil {
 		return store.Bundle{}, err
 	}
+	labels, err := s.labelsFor(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, err
+	}
 
-	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, key.ID, signer)
+	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, labels, key.ID, signer)
 	if err != nil {
 		return store.Bundle{}, err
 	}
@@ -197,7 +202,7 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // different version.
 func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
 	policies []policy.Policy, indexes []edm.Index, fingerprints []fingerprint.Index,
-	keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
+	labels []detection.Label, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
 
 	var built []byte
 	record, err := s.db.InsertBundleFunc(ctx, tenantID, groupID, author, keyID, len(policies),
@@ -213,6 +218,7 @@ func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID,
 				FailOpen:     true,
 				Datasets:     indexes,
 				Fingerprints: fingerprints,
+				Labels:       labels,
 				Content:      s.content,
 			}
 			if groupID != nil {

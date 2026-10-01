@@ -343,6 +343,13 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/fingerprints", s.authenticated(s.handleUploadFingerprint))
 	s.mux.Handle("DELETE /api/v1/fingerprints/{name}", s.authenticated(s.handleDeleteFingerprint))
 
+	// A tenant's own custom label hierarchy, beyond the four built-in
+	// labels -- see detection.ParseLabelNameIn. Read open to every role,
+	// write admin-only, the same split fingerprints and datasets draw.
+	s.mux.Handle("GET /api/v1/labels", s.authenticated(s.handleListLabels))
+	s.mux.Handle("POST /api/v1/labels", s.authenticated(s.handlePutLabel))
+	s.mux.Handle("DELETE /api/v1/labels/{name}", s.authenticated(s.handleDeleteLabel))
+
 	// SIEM forwarding. Admin-only except for the read: this is the one setting
 	// that makes the control plane connect outward to a tenant-supplied URL.
 	// Compliance Center. Read-only, and open to the auditor role: reading this

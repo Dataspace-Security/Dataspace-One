@@ -1357,3 +1357,58 @@ func TestTheReportedOperatingSystemIsThisMachines(t *testing.T) {
 		t.Fatalf("a rule scoped to %s fired on %s", other, runtime.GOOS)
 	}
 }
+
+// TestACustomTenantLabelFromTheBundleRaisesTheLabel: the tenant-defined-
+// label-hierarchy feature's agent-side half. A label the tenant configured
+// (carried down in policy.Bundle.Labels) must be recognised by a
+// <path>.dlplabel sidecar the same way a built-in label already is --
+// detection.Label's own doc comment has always promised this, and until
+// LabelFloorIn existed, nothing kept it.
+func TestACustomTenantLabelFromTheBundleRaisesTheLabel(t *testing.T) {
+	secret := detection.Label{Name: "SECRET", Rank: 5}
+	loop := newLoop(&policy.Bundle{
+		Version:        1,
+		Labels:         []detection.Label{secret},
+		DefaultVerdict: policy.Log,
+	})
+
+	path, size := writeFile(t, "plans.docx", "nothing any detector would flag")
+	if err := detection.SetLabelFloor(path, secret); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Event.Classification.Label != "SECRET" {
+		t.Errorf("label = %q, want SECRET", got.Event.Classification.Label)
+	}
+	if !got.Event.Classification.UserApplied {
+		t.Error("UserApplied = false, want true -- the label came from the floor, not a detector")
+	}
+}
+
+// TestACustomTenantLabelNotInTheBundleIsNotRecognised: a sidecar naming a
+// label the current bundle does not carry (removed, or from a different
+// tenant's configuration) must fail the same quiet way a typo does --
+// LabelFloorIn's own contract -- not raise an unbounded rank.
+func TestACustomTenantLabelNotInTheBundleIsNotRecognised(t *testing.T) {
+	loop := newLoop(&policy.Bundle{
+		Version:        1,
+		DefaultVerdict: policy.Log,
+	})
+
+	path, size := writeFile(t, "plans.docx", "nothing any detector would flag")
+	if err := os.WriteFile(path+detection.LabelFloorExt, []byte("SECRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Event.Classification.UserApplied {
+		t.Error("UserApplied = true for a label not carried by the current bundle")
+	}
+}

@@ -9,6 +9,7 @@ package policy
 import (
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/edm"
 	"github.com/dataspace-security/dlp/internal/fingerprint"
 )
@@ -286,6 +287,20 @@ type Bundle struct {
 	// Empty means the built-in detector set, which is a complete and working
 	// detector set; content packs add to it rather than constituting it.
 	Content string `json:"content,omitempty"`
+
+	// Labels are the tenant's own custom classification levels, beyond the
+	// four built-in ones detection.Label ships with -- the hierarchy that
+	// struct's own doc comment has always promised a tenant could define
+	// without code changes. Carried the same unconditional way Fingerprints
+	// is: no policy condition selects a label by name the way Datasets'
+	// own compilation prunes against, so a bundle simply carries all of a
+	// tenant's configured labels.
+	//
+	// Scope: the operator-applied label floor only
+	// (detection.ParseLabelNameIn/LabelFloorIn) -- not automatic
+	// content-based classification, which still only ever produces a
+	// built-in label. See docs/features/01-detection-classification.md.
+	Labels []detection.Label `json:"labels,omitempty"`
 }
 
 // Blocks reports whether a verdict stops the operation.

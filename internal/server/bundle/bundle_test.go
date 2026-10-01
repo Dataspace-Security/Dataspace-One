@@ -119,6 +119,34 @@ func TestPublishCompilesEnabledPolicies(t *testing.T) {
 	}
 }
 
+// TestPublishCarriesTenantLabels: the tenant-defined-label-hierarchy
+// feature's whole delivery mechanism -- a label configured through
+// PutTenantLabel must reach the agent inside the signed bundle the same
+// unconditional way Fingerprints already does, or detection.ParseLabelNameIn
+// has nothing to check on the endpoint.
+func TestPublishCarriesTenantLabels(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.env.DB.PutTenantLabel(context.Background(), store.TenantLabel{
+		TenantID: h.tenant.ID, Name: "SECRET", Rank: 5,
+	}); err != nil {
+		t.Fatalf("put tenant label: %v", err)
+	}
+
+	h.publish(t, nil)
+
+	signed, err := h.svc.Latest(context.Background(), h.tenant.ID, nil)
+	if err != nil {
+		t.Fatalf("latest: %v", err)
+	}
+	b, err := signed.Verify(h.publicKey(t), 0)
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if len(b.Labels) != 1 || b.Labels[0].Name != "SECRET" || b.Labels[0].Rank != 5 {
+		t.Fatalf("bundle labels = %+v, want one SECRET label with rank 5", b.Labels)
+	}
+}
+
 // TestDisabledPoliciesAreNotDistributed: an agent should never hold a rule it
 // is not meant to apply. Shipping it and relying on the enabled flag would mean
 // a bug in the agent turns a disabled policy into an enforced one.

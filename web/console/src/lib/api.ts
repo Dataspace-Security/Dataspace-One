@@ -553,6 +553,16 @@ export interface FingerprintSummary {
   updated_at: string;
 }
 
+/** A tenant's own classification level, beyond the four built-in ones
+ *  (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED). Only `rank` is meaningful
+ *  to the policy evaluator and the label-floor raise-never-lower rule. */
+export interface TenantLabel {
+  id: string;
+  name: string;
+  rank: number;
+  created_at: string;
+}
+
 /** What an upload produced. Counts, never content. */
 export type SIEMKind = "syslog_tcp" | "syslog_tls" | "webhook";
 
@@ -1153,6 +1163,22 @@ export const api = {
       "/api/v1/fingerprints/" + encodeURIComponent(name),
       { method: "DELETE" },
     ),
+
+  labels: () =>
+    request<{ labels: TenantLabel[] | null }>("/api/v1/labels").then(
+      (r) => r.labels ?? [],
+    ),
+
+  putLabel: (name: string, rank: number) =>
+    request<TenantLabel>("/api/v1/labels", {
+      method: "POST",
+      body: JSON.stringify({ name, rank }),
+    }),
+
+  deleteLabel: (name: string) =>
+    request<{ deleted: string }>("/api/v1/labels/" + encodeURIComponent(name), {
+      method: "DELETE",
+    }),
 
   siem: () =>
     request<{ destinations: SIEMDestination[] | null; lag_seconds: number }>(

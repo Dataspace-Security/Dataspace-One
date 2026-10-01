@@ -31,12 +31,10 @@ const LabelFloorExt = ".dlplabel"
 // sidecar file will not reliably match a Go constant's exact casing, and
 // there is no reason this should be pickier than it has to be.
 //
-// Deliberately just the four built-in labels. A tenant may define its own
-// hierarchy for policy purposes (Label's own doc comment says so), but nothing
-// carries that hierarchy down to the agent today -- found.Label always comes
-// from this package, which only knows these four. Recognising a name the
-// agent cannot otherwise produce would let a floor claim a rank with no
-// defined meaning here, which is worse than not recognising it.
+// Just the four built-in labels -- ParseLabelName's own contract, unchanged.
+// A tenant's own custom labels are a bundle-carried list (policy.Bundle.Labels),
+// not a package-level set: checking one means calling ParseLabelNameIn with
+// it, not editing this map. See that function's own comment.
 var labelsByName = map[string]Label{
 	strings.ToLower(Public.Name):       Public,
 	strings.ToLower(Internal.Name):     Internal,
@@ -57,6 +55,15 @@ var labelsByName = map[string]Label{
 // own -- see the feature doc for what that leaves out, and ParseLabelName
 // below for the one write path this package does provide.
 func LabelFloor(path string) (Label, bool) {
+	return LabelFloorIn(nil, path)
+}
+
+// LabelFloorIn is LabelFloor extended with a tenant's own custom labels
+// (policy.Bundle.Labels), checked ahead of the four built-ins -- the
+// agent-side read half of the tenant-label-hierarchy promise Label's own
+// doc comment makes; see ParseLabelNameIn. LabelFloor is LabelFloorIn with
+// a nil custom set, so every existing caller's behaviour is unchanged.
+func LabelFloorIn(custom []Label, path string) (Label, bool) {
 	if path == "" {
 		return Label{}, false
 	}
@@ -76,7 +83,7 @@ func LabelFloor(path string) (Label, bool) {
 	if err != nil && err != io.EOF {
 		return Label{}, false
 	}
-	return ParseLabelName(string(buf[:n]))
+	return ParseLabelNameIn(custom, string(buf[:n]))
 }
 
 // ParseLabelName matches name, trimmed and case-insensitively, against the
@@ -90,13 +97,40 @@ func ParseLabelName(name string) (Label, bool) {
 	return label, ok
 }
 
+// ParseLabelNameIn is ParseLabelName extended with a tenant's own custom
+// labels, checked first. Label's own doc comment has always said a tenant
+// can define its own hierarchy without code changes to this package --
+// custom (policy.Bundle.Labels on the wire) is that hierarchy, carried down
+// to wherever a floor is set or read instead of living in this package.
+// custom is nil-safe: a tenant with none configured gets exactly
+// ParseLabelName's behaviour. A name that collides with a built-in is
+// never present in custom -- the API layer that writes tenant_labels
+// refuses one at creation -- so there is no shadowing to resolve here.
+func ParseLabelNameIn(custom []Label, name string) (Label, bool) {
+	trimmed := strings.ToLower(strings.TrimSpace(name))
+	for _, l := range custom {
+		if strings.ToLower(l.Name) == trimmed {
+			return l, true
+		}
+	}
+	return ParseLabelName(name)
+}
+
 // SetLabelFloor writes path+LabelFloorExt so it reads back as label -- the
 // one write path for a floor, shared by dsctl label set (run from a
 // terminal on the endpoint) and the "label" operator command
 // (internal/protocol.CommandKindLabel, dispatched from the console). Reads
-// its own write back through LabelFloor before returning success: a sidecar
-// this function cannot read back as the label it just wrote is not one any
-// agent will honour either.
+// its own write back before returning success: a sidecar this function
+// cannot read back as the label it just wrote is not one any agent will
+// honour either.
+//
+// Verifies through LabelFloorIn with label itself as the one-element custom
+// set, not LabelFloor: label may be a tenant's own custom label, which
+// LabelFloor's built-ins-only lookup would never recognise even though the
+// write is perfectly good. This changes nothing for a built-in label --
+// LabelFloorIn falls through to ParseLabelName when the custom set does not
+// match, the same label.Name either way -- it only stops a custom one from
+// being reported as a write failure it was not.
 func SetLabelFloor(path string, label Label) error {
 	if _, err := os.Stat(path); err != nil {
 		return err
@@ -105,7 +139,7 @@ func SetLabelFloor(path string, label Label) error {
 	if err := os.WriteFile(sidecar, []byte(label.Name+"\n"), 0o644); err != nil {
 		return err
 	}
-	if got, ok := LabelFloor(path); !ok || got != label {
+	if got, ok := LabelFloorIn([]Label{label}, path); !ok || got != label {
 		return fmt.Errorf("detection: wrote %s but it did not read back as %s", sidecar, label.Name)
 	}
 	return nil

@@ -6,9 +6,11 @@ import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 
 const LABELS = ["RESTRICTED", "CONFIDENTIAL"];
 
-// The four built-in floors a sidecar can name, same set detection.ParseLabelName
-// recognises -- this is not a tenant's own hierarchy, just these four.
-const FLOOR_OPTIONS = ["RESTRICTED", "CONFIDENTIAL", "INTERNAL", "PUBLIC"];
+// The four built-in floors a sidecar can name, the same set
+// detection.ParseLabelName recognises on its own. A tenant's own custom
+// labels (configured below) are appended to this at render time -- see
+// floorOptions.
+const BUILT_IN_FLOORS = ["RESTRICTED", "CONFIDENTIAL", "INTERNAL", "PUBLIC"];
 
 /** Bytes as something a person reads. */
 function size(bytes: number): string {
@@ -45,6 +47,10 @@ export function Inventory({
   const [floorBusy, setFloorBusy] = useState<string | undefined>();
   const [floorNote, setFloorNote] = useState<string | undefined>();
   const [floorError, setFloorError] = useState<string | undefined>();
+  const [newLabelName, setNewLabelName] = useState("");
+  const [newLabelRank, setNewLabelRank] = useState("");
+  const [labelFormBusy, setLabelFormBusy] = useState(false);
+  const [labelFormError, setLabelFormError] = useState<string | undefined>();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
 
@@ -56,9 +62,19 @@ export function Inventory({
       onUnauthenticated,
     },
   );
+  // A tenant's own custom labels, beyond the four built-in ones -- see
+  // docs/features/01-detection-classification.md's "User-applied
+  // classification" entry. Fetched for every signed-in user (reading the
+  // hierarchy is not a fleet-changing action), used to populate the floor
+  // select and, for admins, the management list below.
+  const customLabels = useAsync(() => api.labels(), [], { onUnauthenticated });
 
   const rollup = inventory.data ?? [];
   const rows = findings.data ?? [];
+  const floorOptions = [
+    ...BUILT_IN_FLOORS,
+    ...(customLabels.data ?? []).map((l) => l.name),
+  ];
 
   /**
    * Remote label-floor write for one file: the console-dispatched side of
@@ -94,6 +110,45 @@ export function Inventory({
       );
     } finally {
       setFloorBusy(undefined);
+    }
+  };
+
+  /** Adds or replaces one of the tenant's own custom labels. */
+  const addLabel = async () => {
+    const name = newLabelName.trim();
+    const rank = Number(newLabelRank);
+    if (!name || !Number.isFinite(rank)) {
+      setLabelFormError("name and a numeric rank are both required");
+      return;
+    }
+    setLabelFormBusy(true);
+    setLabelFormError(undefined);
+    try {
+      await api.putLabel(name, rank);
+      setNewLabelName("");
+      setNewLabelRank("");
+      customLabels.reload();
+    } catch (err) {
+      setLabelFormError(
+        err instanceof Error ? err.message : "Could not add the label",
+      );
+    } finally {
+      setLabelFormBusy(false);
+    }
+  };
+
+  const removeLabel = async (name: string) => {
+    setLabelFormBusy(true);
+    setLabelFormError(undefined);
+    try {
+      await api.deleteLabel(name);
+      customLabels.reload();
+    } catch (err) {
+      setLabelFormError(
+        err instanceof Error ? err.message : "Could not remove the label",
+      );
+    } finally {
+      setLabelFormBusy(false);
     }
   };
 
@@ -136,6 +191,75 @@ export function Inventory({
           ))
         )}
       </div>
+
+      {isAdmin ? (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <h3 style={{ marginTop: 0 }}>Label hierarchy</h3>
+          <p className="tile-note">
+            Custom classification levels beyond PUBLIC, INTERNAL, CONFIDENTIAL,
+            and RESTRICTED. Rank decides where a custom label sits: a label
+            floor only ever raises a file's classification, never lowers it, so
+            a label ranked above RESTRICTED (rank 3) outranks everything
+            detection can produce on its own.
+          </p>
+          {labelFormError ? <Notice>{labelFormError}</Notice> : null}
+          {(customLabels.data ?? []).length > 0 ? (
+            <table style={{ marginBottom: 12 }}>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th className="num">Rank</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(customLabels.data ?? []).map((l) => (
+                  <tr key={l.id}>
+                    <td>{l.name}</td>
+                    <td className="num">{l.rank}</td>
+                    <td>
+                      <button
+                        className="button button-small"
+                        disabled={labelFormBusy}
+                        onClick={() => void removeLabel(l.name)}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="tile-note">No custom labels configured yet.</p>
+          )}
+          <div className="filters">
+            <input
+              className="input"
+              placeholder="Name (e.g. SECRET)"
+              value={newLabelName}
+              onChange={(e) => setNewLabelName(e.target.value)}
+              disabled={labelFormBusy}
+            />
+            <input
+              className="input"
+              type="number"
+              placeholder="Rank"
+              value={newLabelRank}
+              onChange={(e) => setNewLabelRank(e.target.value)}
+              disabled={labelFormBusy}
+              style={{ width: 90 }}
+            />
+            <button
+              className="button button-primary"
+              onClick={() => void addLabel()}
+              disabled={labelFormBusy}
+            >
+              {labelFormBusy ? "Saving…" : "Add label"}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="filters" style={{ marginBottom: 12 }}>
         {LABELS.map((l) => (
@@ -236,7 +360,7 @@ export function Inventory({
                           <option value="" disabled>
                             {floorBusy === f.id ? "Setting…" : "Set floor…"}
                           </option>
-                          {FLOOR_OPTIONS.map((l) => (
+                          {floorOptions.map((l) => (
                             <option key={l} value={l}>
                               {l}
                             </option>

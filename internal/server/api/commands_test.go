@@ -239,6 +239,27 @@ func TestSetLabelFloorRejectsAnUnknownLabelName(t *testing.T) {
 	}
 }
 
+// TestSetLabelFloorAcceptsATenantCustomLabel: once a tenant has configured
+// a custom label (POST /api/v1/labels), it must be usable as a remote
+// label floor the same way the four built-ins are -- the whole point of
+// the tenant-label-hierarchy feature.
+func TestSetLabelFloorAcceptsATenantCustomLabel(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetQueryWaitTimeout(50 * time.Millisecond)
+	id := f.firstDevice(t).String()
+
+	rec := f.postJSON(t, "/api/v1/labels", "token-a", map[string]any{"name": "SECRET", "rank": 5})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put label: status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/devices/"+id+"/label", "token-a",
+		map[string]any{"path": "/tmp/memo.docx", "label": "SECRET"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
+	}
+}
+
 func TestSetLabelFloorAllowsAnEmptyLabelAsAClear(t *testing.T) {
 	f := newFixture(t)
 	f.server.SetQueryWaitTimeout(50 * time.Millisecond)

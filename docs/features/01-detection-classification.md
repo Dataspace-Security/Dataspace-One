@@ -222,9 +222,30 @@ detection, agent-command, and API layers; `TestEveryDeviceRouteIsAccountedFor`
 (`internal/server/api/console_reach_test.go`) now lists `label` among the device routes the
 console is expected to reach.
 
-Still `[~]`, not `[x]`: only the four built-in label names are recognised, not a tenant's own
-hierarchy (`Label`'s own doc comment says tenants can define one for policy purposes, but
-nothing carries it down to the agent).
+A tenant can now define its own hierarchy, the gap this entry used to name: `tenant_labels`
+(migration 0044) stores a name and a rank per custom label, `POST/GET/DELETE /api/v1/labels`
+(admin-gated write, open read, `internal/server/api/labels.go`) manage it, and
+`policy.Bundle.Labels` carries the whole set down to the agent the same unconditional way
+`Fingerprints` already does -- no policy condition selects one by name yet, so a bundle
+simply carries all of a tenant's configured labels. `detection.ParseLabelNameIn` and
+`LabelFloorIn` check a tenant's custom set ahead of the four built-ins wherever a floor is
+read: the real-time decision loop, the discovery scanner, and the remote label-floor command
+(`internal/server/api/commands.go`'s `handleSetLabelFloor`, `internal/agent/commands.go`'s
+`answerLabel`) all take it. `SetLabelFloor` itself needed a fix along the way: its own
+read-back verification called the built-ins-only `LabelFloor`, so writing a valid custom
+label was reported as a write failure it was not -- caught by a decision-loop test that
+actually calls `SetLabelFloor` with a custom label, where the higher-level API test (which
+never reaches a real agent) did not. The console's Inventory.tsx page carries a "Label
+hierarchy" admin panel (add/remove, name + rank) and the existing "Set floor…" select is
+populated from it alongside the four built-ins.
+
+Still `[~]`, not `[x]`: `dsctl scan`/`dsctl label set` run standalone with no network
+connection and no bundle to read a tenant's labels from, so they stay built-in-only --
+a sidecar naming a custom label is reported the same quiet way a typo is when read by
+`dsctl`, not an error, just not recognised outside a live agent. No policy condition
+selects a label by name yet either (the same v1 scope note `Fingerprints` already carries),
+and automatic content-based classification still only ever produces one of the four
+built-ins -- this reaches the operator-applied floor only.
 
 ## Not started
 

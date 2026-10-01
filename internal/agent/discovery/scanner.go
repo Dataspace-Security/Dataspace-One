@@ -438,8 +438,14 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	// "nothing interesting" cutoff below, or a floor on an otherwise-ordinary
 	// file would be silently dropped from the inventory rather than raising it
 	// -- the exact failure this mechanism exists to prevent.
+	var customLabels []detection.Label
+	if s.opt.Bundles != nil {
+		if b := s.opt.Bundles.Bundle(); b != nil {
+			customLabels = b.Labels
+		}
+	}
 	var userFloored bool
-	if floor, ok := detection.LabelFloor(path); ok && found.Label.Rank < floor.Rank {
+	if floor, ok := detection.LabelFloorIn(customLabels, path); ok && found.Label.Rank < floor.Rank {
 		found.Label = floor
 		userFloored = true
 	}

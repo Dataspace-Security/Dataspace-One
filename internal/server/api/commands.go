@@ -200,9 +200,14 @@ func (s *Server) handleSetLabelFloor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Label != "" {
-		if _, ok := detection.ParseLabelName(req.Label); !ok {
+		custom, err := s.db.ListTenantLabels(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if _, ok := detection.ParseLabelNameIn(tenantLabelsAsDetection(custom), req.Label); !ok {
 			writeError(w, r, http.StatusBadRequest,
-				"label must be one of PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED")
+				"label must be PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, or one of this tenant's own labels")
 			return
 		}
 	}

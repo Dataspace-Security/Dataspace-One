@@ -238,7 +238,11 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// not told to.
 	var userFloored bool
 	if obs.Object.Path != "" {
-		if floor, ok := detection.LabelFloor(obs.Object.Path); ok && found.Label.Rank < floor.Rank {
+		var customLabels []detection.Label
+		if bundle != nil {
+			customLabels = bundle.Labels
+		}
+		if floor, ok := detection.LabelFloorIn(customLabels, obs.Object.Path); ok && found.Label.Rank < floor.Rank {
 			found.Label = floor
 			userFloored = true
 		}

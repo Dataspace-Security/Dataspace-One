@@ -128,6 +128,11 @@ func runScan(args []string) error {
 		// the case the sidecar exists for -- scanned as though the sidecar
 		// were not there, which is the one place `dsctl scan`'s own output
 		// diverged from what actually happens on the endpoint.
+		//
+		// detection.LabelFloor, not LabelFloorIn: dsctl runs standalone,
+		// with no network connection and no signed bundle to read a
+		// tenant's custom labels from, so a sidecar naming one is reported
+		// the same quiet way a typo is -- not recognised, not an error.
 		var userApplied bool
 		if floor, ok := detection.LabelFloor(path); ok && res.Label.Rank < floor.Rank {
 			res.Label = floor
