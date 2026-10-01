@@ -69,11 +69,10 @@ func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Reque
 		writeError(w, r, http.StatusBadRequest, "email is required")
 		return
 	}
-	switch req.Role {
-	case "":
+	if req.Role == "" {
 		req.Role = "analyst"
-	case "owner", "admin", "analyst", "auditor":
-	default:
+	}
+	if !validRole(req.Role) {
 		writeError(w, r, http.StatusBadRequest, "unknown role")
 		return
 	}

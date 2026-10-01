@@ -33,16 +33,7 @@ func (s *Server) billingProvider() billing.Provider { return billing.Manual{} }
 
 // ownerOr403 resolves the principal and allows only the owner role.
 func (s *Server) ownerOr403(w http.ResponseWriter, r *http.Request) (tenancy.Principal, bool) {
-	p, err := tenancy.FromContext(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "not signed in")
-		return tenancy.Principal{}, false
-	}
-	if p.Role != "owner" {
-		writeError(w, r, http.StatusForbidden, "only the workspace owner can do this")
-		return tenancy.Principal{}, false
-	}
-	return p, true
+	return s.requireRole(w, r, "owner")
 }
 
 type billingSeatsJSON struct {

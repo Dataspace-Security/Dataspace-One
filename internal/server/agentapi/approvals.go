@@ -57,9 +57,10 @@ func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Once per request, not once per retry of the prompt that filed it. The
-	// message is left out: it is written for the approver's screen and may
-	// name the file.
+	// Once per request, not once per retry of the prompt that filed it,
+	// for the outbound notice and the approvers' notification alike. The
+	// webhook's message is left out: it is written for the approver's
+	// screen and may name the file.
 	if !approval.Deduped {
 		s.webhooks.Emit(r.Context(), device.TenantID, webhooks.EventApprovalRequested, map[string]any{
 			"approval_id": approval.ID.String(),
@@ -68,9 +69,6 @@ func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 			"actor_user":  approval.ActorUser,
 			"link":        s.webhooks.Link("/approvals"),
 		})
-	}
-
-	if approval.Created {
 		s.announceApproval(r.Context(), device, approval)
 	}
 

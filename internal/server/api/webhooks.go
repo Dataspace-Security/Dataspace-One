@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
 	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -74,11 +75,17 @@ type webhookDeliveryRow struct {
 	CreatedAt     time.Time  `json:"created_at"`
 }
 
-func deliveryRow(d store.WebhookDelivery) webhookDeliveryRow {
-	host := d.EndpointURL
-	if u, err := url.Parse(d.EndpointURL); err == nil && u.Host != "" {
-		host = u.Host
+// webhookHost names a receiver the way the console and the audit log do:
+// by host, never the full URL, which may carry a path token.
+func webhookHost(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		return u.Host
 	}
+	return raw
+}
+
+func deliveryRow(d store.WebhookDelivery) webhookDeliveryRow {
+	host := webhookHost(d.EndpointURL)
 	state := "queued"
 	switch {
 	case d.DeliveredAt != nil:
@@ -259,20 +266,29 @@ func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.respondWithAttempt(w, r, p.TenantID, id)
+	s.attemptAndRespond(w, r, p, "webhook.test", id)
 }
 
-func (s *Server) respondWithAttempt(w http.ResponseWriter, r *http.Request, tenantID, deliveryID uuid.UUID) {
-	out, err := s.webhooks.Attempt(r.Context(), tenantID, deliveryID)
+// attemptAndRespond delivers one notice now, records who asked and how it
+// went, and answers with the outcome. The audit row is the point of the
+// two buttons that call this: each makes the control plane connect
+// outward to a tenant-typed address on an operator's say-so, which is
+// exactly what the log is for.
+func (s *Server) attemptAndRespond(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string, deliveryID uuid.UUID) {
+	out, err := s.webhooks.Attempt(r.Context(), p.TenantID, deliveryID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.db.GetWebhookDelivery(r.Context(), tenantID, deliveryID)
+	d, err := s.db.GetWebhookDelivery(r.Context(), p.TenantID, deliveryID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	s.auditOn(r, p, action, "webhook_endpoint", d.EndpointID.String(), map[string]any{
+		"delivery": d.ID.String(), "event": d.Event, "host": webhookHost(d.EndpointURL),
+		"ok": out.OK, "status": out.Status, "error": out.Error,
+	})
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"ok": out.OK, "status": out.Status, "error": out.Error,
 		"delivery": deliveryRow(d),
@@ -405,5 +421,5 @@ func (s *Server) handleRetryWebhookDelivery(w http.ResponseWriter, r *http.Reque
 		writeError(w, r, http.StatusConflict, "already delivered")
 		return
 	}
-	s.respondWithAttempt(w, r, p.TenantID, d.ID)
+	s.attemptAndRespond(w, r, p, "webhook.retry", d.ID)
 }

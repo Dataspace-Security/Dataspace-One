@@ -279,6 +279,14 @@ func (s *Server) handleRevokeUserSessions(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	// The same rule as suspend, remove and change-role: an admin does not
+	// act on an owner. Ending the owner's sessions is milder than those,
+	// but it is still an admin pushing the person above them out of the
+	// console, and the owner can do it to themselves.
+	if m.Role == "owner" && p.Role != "owner" {
+		writeError(w, r, http.StatusForbidden, "only an owner can end an owner's sessions")
+		return
+	}
 	ended, err := s.db.RevokeUserSessions(r.Context(), p.TenantID, m.ID, time.Now())
 	if err != nil {
 		s.fail(w, r, err)

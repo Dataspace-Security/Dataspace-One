@@ -365,7 +365,7 @@ func seedDevices(ctx context.Context, db *store.DB, tenantID uuid.UUID, bundleVe
 		d.BundleVersion = bundleVersion
 		out = append(out, d)
 	}
-	if _, err := db.QuarantineStaleDevices(ctx, now.Add(-48*time.Hour), "no heartbeat for 48h"); err != nil {
+	if _, err := db.QuarantineStaleDevicesReturning(ctx, now.Add(-48*time.Hour), "no heartbeat for 48h"); err != nil {
 		return nil, fmt.Errorf("quarantine stale devices: %w", err)
 	}
 	return out, nil

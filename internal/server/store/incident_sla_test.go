@@ -16,7 +16,7 @@ import (
 // answers "by when" and "what happens if nobody acts".
 //
 // EscalateOverdueIncidents is system-scoped: it sweeps every tenant's
-// incidents in one statement, the same as QuarantineStaleDevices. A test
+// incidents in one statement, the same as QuarantineStaleDevicesReturning. A test
 // asserting its exact return count against the shared testDB (which every
 // package test writes into, and which docs/Makefile explicitly support
 // reusing as a long-lived local database across many separate test runs)
