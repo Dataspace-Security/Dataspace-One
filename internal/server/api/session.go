@@ -39,6 +39,11 @@ type sessionResponse struct {
 	AccountState *tenancy.State `json:"account_state,omitempty"`
 	// BreakGlass marks a session issued through the SSO recovery code.
 	BreakGlass bool `json:"break_glass,omitempty"`
+	// RecoveryCodeConsumed and Next are set by POST /api/v1/auth/recovery
+	// only: the code that just signed this person in is spent, and Next
+	// says what mints another.
+	RecoveryCodeConsumed bool   `json:"recovery_code_consumed,omitempty"`
+	Next                 string `json:"next,omitempty"`
 }
 
 // handleCreateSession exchanges a verified credential for a session cookie.
@@ -235,19 +240,5 @@ func (s *Server) sessionFromRequest(r *http.Request) (store.SessionPrincipal, bo
 	return principal, true
 }
 
-// clientIP is best effort and is recorded for the session list, never for
-// authorisation. X-Forwarded-For is client-controlled unless a trusted proxy
-// rewrites it, so nothing may depend on it being true.
-func clientIP(r *http.Request) string {
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		if first, _, ok := strings.Cut(forwarded, ","); ok {
-			return strings.TrimSpace(first)
-		}
-		return strings.TrimSpace(forwarded)
-	}
-	host, _, found := strings.Cut(r.RemoteAddr, ":")
-	if !found {
-		return r.RemoteAddr
-	}
-	return host
-}
+// clientIP lives in clientip.go: best effort, recorded for the session list
+// and used to key the per-source throttles, never for authorisation.

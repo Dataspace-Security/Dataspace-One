@@ -63,17 +63,52 @@ var signupPlans = map[string]bool{
 	"enterprise": true,
 }
 
-// personalMailboxDomains are the consumer providers a workspace cannot be
-// owned from. A workspace is an organisation's, and the board's own copy
-// says why: "Anyone else from that domain will be able to ask to join" --
-// which only makes sense when the domain is an organisation's.
+// The consumer mailbox providers a workspace cannot be owned from. A
+// workspace is an organisation's, and the board's own copy says why:
+// "Anyone else from that domain will be able to ask to join" -- which only
+// makes sense when the domain is an organisation's. Matched on the
+// registrable domain of the address (isPersonalMailbox), so mail.yahoo.com
+// is caught and outlook.acme.com -- a company's own host -- is not. The
+// one list, in one place; the test next door holds the addresses it must
+// and must not catch.
+//
+// personalMailboxDomains are exact registrable domains.
 var personalMailboxDomains = map[string]bool{
-	"gmail":   true,
+	"gmail.com": true, "googlemail.com": true,
+	"ymail.com": true, "rocketmail.com": true,
+	"msn.com":    true,
+	"icloud.com": true, "me.com": true, "mac.com": true,
+	"proton.me": true, "protonmail.com": true, "protonmail.ch": true, "pm.me": true,
+	"aol.com":      true,
+	"mail.com":     true,
+	"zoho.com":     true,
+	"fastmail.com": true,
+	"hey.com":      true,
+	"tutanota.com": true, "tuta.io": true,
+	"mail.ru": true,
+	"qq.com":  true, "163.com": true, "126.com": true,
+	"rediffmail.com": true,
+}
+
+// personalMailboxBrands are providers that run the same mailbox under a
+// country TLD each -- yahoo.com, yahoo.co.in, yahoo.fr -- and so are matched
+// on the first label of the registrable domain, whatever follows it.
+var personalMailboxBrands = map[string]bool{
 	"yahoo":   true,
 	"outlook": true,
 	"hotmail": true,
-	"icloud":  true,
-	"proton":  true,
+	"live":    true,
+	"gmx":     true,
+	"yandex":  true,
+}
+
+// countrySecondLevels are the labels under which country registries hand
+// out names one level down (co.uk, com.au, co.in, ne.jp): a domain ending
+// in one of these has a three-label registrable domain, not two. Enough of
+// the public suffix list for a mailbox check; not a substitute for it.
+var countrySecondLevels = map[string]bool{
+	"co": true, "com": true, "net": true, "org": true, "edu": true, "gov": true,
+	"ac": true, "ne": true, "or": true, "go": true,
 }
 
 // slugPattern is what a workspace address may look like once slugifySignup
@@ -104,15 +139,36 @@ func slugifySignup(text string) string {
 }
 
 // isPersonalMailbox reports whether an address is at one of the consumer
-// providers in personalMailboxDomains, matching the registrable label
-// rather than the whole host so gmail.co.uk and proton.me are both caught.
+// providers above: its registrable domain is on the exact list, or the
+// first label of that registrable domain is one of the brands that exist
+// under every country TLD.
 func isPersonalMailbox(email string) bool {
 	_, domain, ok := strings.Cut(email, "@")
 	if !ok {
 		return false
 	}
-	label, _, _ := strings.Cut(strings.ToLower(domain), ".")
-	return personalMailboxDomains[label]
+	registrable := registrableDomain(domain)
+	if personalMailboxDomains[registrable] {
+		return true
+	}
+	brand, _, _ := strings.Cut(registrable, ".")
+	return personalMailboxBrands[brand]
+}
+
+// registrableDomain is the part of a host someone could have registered:
+// the last two labels, or the last three when the second-to-last is a
+// country registry's second level (co.uk, com.au). Lower-cased, trailing
+// dot dropped. A host with fewer labels is returned whole.
+func registrableDomain(host string) string {
+	labels := strings.Split(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), "."), ".")
+	n := 2
+	if len(labels) >= 3 && countrySecondLevels[labels[len(labels)-2]] && len(labels[len(labels)-1]) == 2 {
+		n = 3
+	}
+	if len(labels) <= n {
+		return strings.Join(labels, ".")
+	}
+	return strings.Join(labels[len(labels)-n:], ".")
 }
 
 // signupEnabled answers 404 when self-serve sign-up is off, and reports
@@ -345,6 +401,15 @@ func (s *Server) handleSignupVerify(w http.ResponseWriter, r *http.Request) {
 	signupID, err := uuid.Parse(strings.TrimSpace(req.SignupID))
 	if err != nil || code == "" {
 		writeError(w, r, http.StatusBadRequest, "signup_id and code are required")
+		return
+	}
+	// The same budget again, per sign-up rather than per source: the
+	// per-source key is only as good as clientIP, and a caller who can
+	// rotate it should not get a fresh ten guesses at this code each time.
+	// Belt to the store's own braces (MaxSignupAttempts spends the sign-up
+	// after five wrong codes); this one also bounds the work a spent
+	// sign-up is made to do.
+	if !s.checkAttemptBudget(w, r, "signup-verify:"+signupID.String(), signupVerifyRateLimitWindow, signupVerifyRateLimitMax) {
 		return
 	}
 

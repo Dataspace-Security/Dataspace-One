@@ -230,12 +230,21 @@ func (s *Server) handleResendInvitation(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, http.StatusBadRequest, "malformed invitation id")
 		return
 	}
+	inv, err := s.db.GetInvitation(r.Context(), p.TenantID, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !mayManageInvitation(p, inv) {
+		writeError(w, r, http.StatusForbidden, "only an owner can resend an owner's invitation")
+		return
+	}
 	now := time.Now()
 	if err := s.db.ResendInvitation(r.Context(), p.TenantID, id, now); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	inv, err := s.db.GetInvitation(r.Context(), p.TenantID, id)
+	inv, err = s.db.GetInvitation(r.Context(), p.TenantID, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -280,6 +289,10 @@ func (s *Server) handleRevokeInvitation(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, err)
 		return
 	}
+	if !mayManageInvitation(p, inv) {
+		writeError(w, r, http.StatusForbidden, "only an owner can revoke an owner's invitation")
+		return
+	}
 	if err := s.db.RevokeInvitation(r.Context(), p.TenantID, id, time.Now()); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusConflict, "invitation is no longer open")
@@ -292,6 +305,15 @@ func (s *Server) handleRevokeInvitation(w http.ResponseWriter, r *http.Request) 
 		"email": inv.Email, "role": inv.Role,
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"revoked": true})
+}
+
+// mayManageInvitation is the owner rule handleCreateInvitations applies,
+// carried through to the invitation's whole life: an admin who may not
+// invite an owner may not extend an owner's invitation another seven days
+// either, nor withdraw the one an owner sent. Every other invitation is any
+// administrator's to manage.
+func mayManageInvitation(p tenancy.Principal, inv store.Invitation) bool {
+	return inv.Role != "owner" || p.Role == "owner"
 }
 
 // acceptInvitation is the sign-in side: called by handleVerifyOTP once a

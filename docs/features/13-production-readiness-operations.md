@@ -157,17 +157,32 @@ middleware rather than needing its own opt-in (see the bullet below).
   failing to enroll for every legitimate caller/tenant, which is a worse outcome than a few
   unthrottled requests during that same outage. True of the login, ingest, enrollment,
   OIDC, and general API throttles alike.
-- **The honest limit, stated rather than hidden: `clientIP` is `X-Forwarded-For` when
-  present**, and that header is client-controlled unless a trusted proxy rewrites it. Run
-  behind nothing, a caller can spoof a fresh key on every request and this throttle does
-  not see them; run behind the edge layer `docs/ARCHITECTURE.md` already draws rate
-  limiting as belonging to, it is a real per-source bound. Either way it is one more
-  layer, not a claim that credential guessing against this endpoint is solved. True of the
-  enroll and OIDC throttles too -- both are unauthenticated by definition, so `clientIP` is
-  the only signal available, the same limit login has. The ingest throttle has no
-  equivalent weakness -- its key is the tenant id from the client certificate, not a header
-  a caller controls -- and neither does the general API throttle, whose key is a principal
-  id that only exists once authentication has already succeeded.
+- **The same counter once more, for the status page's incident writes:
+  `statusAdminOr401` (`internal/server/api/status.go`) throttles `POST /api/v1/status/incidents`
+  and `POST /api/v1/status/incidents/{id}/updates` per source (`status:<client ip>`) on the
+  budget `platformAuthorized` gives the account operations, 20 per 5 minutes, before the
+  constant-time compare of the bearer token against `-status-admin-token`.** Past it, 429
+  with `Retry-After` even for the right token; another source is unaffected. A
+  platform-level secret that could be guessed at line rate was weaker than the one that
+  was generated.
+- **Where a request comes from is decided once, by `-trusted-proxies`
+  (`Options.TrustedProxies`, `internal/server/api/clientip.go`).** Comma-separated CIDRs
+  naming the load balancers and reverse proxies in front of this process; a bare address
+  counts as a /32 or /128, a typo fails startup. `clientIP` is resolved in middleware for
+  every request: when the direct peer is not in a trusted range, the peer *is* the client
+  and `X-Forwarded-For` is ignored entirely; when it is, the header's hops are walked from
+  the right and the first that is not itself a trusted proxy is the client -- whatever the
+  client wrote to its left is not believed. Unset, nothing is trusted and the peer is
+  always the client, which is right for a process exposed directly and the safe default
+  for one whose operator has not said otherwise; the server logs that at startup. Still
+  never an authorisation signal: it keys the per-source throttles and labels the session
+  list, nothing more. Two of those throttles no longer rest on it alone: the break-glass
+  recovery lockout is also counted per `(tenant, email)`, and the sign-up code verify is
+  also counted per sign-up id, so a caller who can rotate the header -- or who is behind
+  a proxy that has not been named -- gets the same three or ten tries at one target, not
+  three or ten per address. The enroll and OIDC throttles, unauthenticated by definition,
+  have only `clientIP`; the ingest throttle's key is the tenant id from the client
+  certificate and the general API throttle's a principal id, so neither depends on it.
 - **Not covered:** the enrollment-token exchange (`/enroll`, agent-side, deferred to
   infrastructure by design as above) and the device-facing agent API in
   `internal/server/agentapi` beyond ingest and enroll (each covered individually, above) --

@@ -281,6 +281,70 @@ func TestOIDCRecoveryCodeHash(t *testing.T) {
 	}
 }
 
+// Redeeming a code issues the break-glass session and nulls the hash in one
+// transaction, so the second redeem has nothing to match and no session is
+// written for it.
+func TestRedeemRecoveryCodeSpendsIt(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-redeem")
+	ctx := context.Background()
+	owner, err := env.DB.CreateUser(ctx, store.User{TenantID: tenant.ID, Email: "owner@redeem.example", Role: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.DB.PutOIDCConfig(ctx, store.OIDCConfig{
+		TenantID: tenant.ID, Issuer: "https://idp.example", ClientID: "c", ClientSecret: []byte("sealed"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.DB.SetOIDCRecoveryCode(ctx, tenant.ID, []byte("hash")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+
+	// The wrong hash spends nothing and issues nothing.
+	if _, _, err := env.DB.RedeemRecoveryCode(ctx, tenant.ID, owner.ID, []byte("other"), "ua", "127.0.0.1", now); !errors.Is(err, store.ErrRecoveryCodeSpent) {
+		t.Fatalf("wrong hash: err = %v, want ErrRecoveryCodeSpent", err)
+	}
+	if _, hash, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash" {
+		t.Errorf("a refused redeem touched the hash: %q %v", hash, err)
+	}
+
+	sess, token, err := env.DB.RedeemRecoveryCode(ctx, tenant.ID, owner.ID, []byte("hash"), "ua", "127.0.0.1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sess.ExpiresAt.Sub(now); got != store.BreakGlassSessionLifetime {
+		t.Errorf("lifetime = %s, want %s", got, store.BreakGlassSessionLifetime)
+	}
+	if p, err := env.DB.LookupSession(ctx, token, now.Add(time.Minute)); err != nil || !p.BreakGlass {
+		t.Errorf("redeemed session: break_glass=%v err=%v", p.BreakGlass, err)
+	}
+	if _, _, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoOIDCConfig) {
+		t.Errorf("after redeeming: err = %v, want ErrNoOIDCConfig (the hash is gone)", err)
+	}
+
+	// Spent: the same hash again is refused.
+	if _, _, err := env.DB.RedeemRecoveryCode(ctx, tenant.ID, owner.ID, []byte("hash"), "ua", "127.0.0.1", now); !errors.Is(err, store.ErrRecoveryCodeSpent) {
+		t.Errorf("second redeem: err = %v, want ErrRecoveryCodeSpent", err)
+	}
+	sessions, err := env.DB.ListSessions(ctx, tenant.ID, owner.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 {
+		t.Errorf("owner has %d sessions, want the one the first redeem issued", len(sessions))
+	}
+
+	// A new code can be minted after; the old hash does not come back.
+	if err := env.DB.SetOIDCRecoveryCode(ctx, tenant.ID, []byte("hash2")); err != nil {
+		t.Fatal(err)
+	}
+	if _, hash, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash2" {
+		t.Errorf("after re-mint: hash=%q err=%v", hash, err)
+	}
+}
+
 func TestBreakGlassSessionIsShortAndMarked(t *testing.T) {
 	env := storetest.Start(t)
 	tenant := env.NewTenant(t, "acct-bg")

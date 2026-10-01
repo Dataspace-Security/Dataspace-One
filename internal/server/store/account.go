@@ -349,3 +349,57 @@ func (db *DB) CreateBreakGlassSession(ctx context.Context, tenantID, userID uuid
 	}
 	return s, token, nil
 }
+
+// ErrRecoveryCodeSpent is RedeemRecoveryCode's answer when the stored hash
+// no longer equals the one the caller verified a moment ago: another
+// request redeemed the code first, or an SSO save rotated it in between.
+// The caller answers exactly as it would for a wrong code.
+var ErrRecoveryCodeSpent = errors.New("store: recovery code already used")
+
+// RedeemRecoveryCode is CreateBreakGlassSession with the code spent in the
+// same transaction: recovery_code_hash is nulled where it still equals
+// codeHash, and the session is issued only when that update landed. A
+// break-glass code is a key to the whole workspace that bypasses the
+// identity provider, and a key that keeps working after it has been used
+// once is a standing bypass, not a recovery path. Saving the fixed SSO
+// configuration mints the next one (SetOIDCRecoveryCode).
+//
+// System-scoped because tenant_oidc is not readable or writable by dlp_app;
+// the sessions row is written in that same transaction so a failure between
+// the two cannot leave the code spent with no session issued, or the
+// reverse.
+func (db *DB) RedeemRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID, codeHash []byte, userAgent, ip string, now time.Time) (Session, string, error) {
+	token, hash, err := NewSessionToken()
+	if err != nil {
+		return Session{}, "", err
+	}
+	s := Session{
+		ID: NewID(), TenantID: tenantID, UserID: userID,
+		ExpiresAt: now.Add(BreakGlassSessionLifetime),
+	}
+	err = db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update tenant_oidc set recovery_code_hash = null
+			where tenant_id = $1 and recovery_code_hash = $2`, tenantID, codeHash)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrRecoveryCodeSpent
+		}
+		return tx.QueryRow(ctx, `
+			insert into sessions (id, tenant_id, user_id, token_hash, expires_at, user_agent, ip, break_glass)
+			values ($1, $2, $3, $4, $5, $6, $7, true)
+			returning created_at, last_seen_at`,
+			s.ID, s.TenantID, s.UserID, hash, s.ExpiresAt,
+			nullableTruncated(userAgent, 512), nullableTruncated(ip, 64),
+		).Scan(&s.CreatedAt, &s.LastSeenAt)
+	})
+	if errors.Is(err, ErrRecoveryCodeSpent) {
+		return Session{}, "", err
+	}
+	if err != nil {
+		return Session{}, "", fmt.Errorf("store: redeem recovery code: %w", err)
+	}
+	return s, token, nil
+}

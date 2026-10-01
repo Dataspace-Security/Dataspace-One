@@ -51,11 +51,18 @@ With the state attached to the request context:
 
 - a non-owner in a `suspended` workspace gets 403 on every request, and is refused at session
   creation (dev token, email-code verify, OIDC callback) with "This workspace is suspended.
-  Only owners can sign in.";
+  Only owners can sign in." The door out stays open to them (`suspensionExempt`):
+  `GET /api/v1/session`, `GET /api/v1/account` (so the console can say what happened),
+  `DELETE /api/v1/session`, and `POST /api/v1/workspaces/{slug}/switch` to leave for a
+  workspace that is not suspended;
 - when `write_allowed` is false, every non-GET call is refused with
-  `423 Locked {"error": "...", "state": "read_only"}` except sign-out (`DELETE /api/v1/session`),
-  anything under `/api/v1/billing` and `/api/v1/account`, any export path (`/api/v1/dsar/export`,
-  the compliance exports) and the break-glass fallback below;
+  `423 Locked {"error": "...", "state": "read_only"}` unless it is on the explicit list
+  (`writeExempt`): sign-out and the workspace switch, anything under `/api/v1/billing` and
+  `/api/v1/account`, `POST /api/v1/dsar/export`, the break-glass fallback below, and the
+  writes that record only the person's own console state (`POST /api/v1/me/notifications/read`,
+  `POST /api/v1/me/releases/seen`, `POST /api/v1/onboarding/dismiss`). The compliance and
+  usage exports are GETs and pass as reads. A path merely containing `/export` is not on the
+  list: `DELETE /api/v1/datasets/export` is a write and is refused like one;
 - when `enroll_allowed` is false, `POST /api/v1/enrollment-tokens` is refused the same way with
   its own message.
 
@@ -104,9 +111,18 @@ audited as `oidc.configure`. The Settings page shows the code once with "I have 
 
 `POST /api/v1/auth/recovery {tenant, email, code}`: when the code matches and the email is an
 owner in that tenant, issues a 60-minute session flagged `break_glass` (`sessions.break_glass`)
-and audits `session.break_glass`. Every failure -- unknown tenant, no SSO, no code minted,
-wrong code, not an owner -- gets the same 401, with `attempts_left`; three attempts from one
-source lock it for 15 minutes (429) on the same fixed-window counter the OTP endpoints use.
+and audits `session.break_glass`. **The code is single-use.** The same transaction that
+issues the session nulls `recovery_code_hash` (`store.RedeemRecoveryCode`), the response
+carries `recovery_code_consumed: true` and `next: "Save the SSO fix, which mints a new
+code"`, and the audit detail records `recovery_code_consumed`. A second use of the same code
+is refused exactly like a wrong one, with no session; saving the SSO configuration again is
+what mints the next code. Every failure -- unknown tenant, no SSO, no code minted, wrong
+code, code already used, not an owner -- gets the same 401, with `attempts_left`. Three
+attempts lock it for 15 minutes (429) on the same fixed-window counter the OTP endpoints
+use, counted twice: per source (`clientIP`, see the trusted-proxies note in
+[13-production-readiness-operations](13-production-readiness-operations.md)) and per
+`(tenant, email)`, so rotating `X-Forwarded-For` does not buy more tries at one owner;
+`attempts_left` is the smaller of the two.
 
 `POST /api/v1/auth/oidc/fallback` (break-glass session only, 403 otherwise; 503 without SMTP)
 sets `tenants.otp_fallback_until` seven days out and audits `auth.otp_fallback`.

@@ -11,6 +11,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/status"
 	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/google/uuid"
 )
 
 // The public status page: readable by anyone, says nothing about any
@@ -83,7 +84,14 @@ func TestStatusIncidentWritesAreOffUntilATokenIsConfigured(t *testing.T) {
 	}
 }
 
+// postStatus posts from a fresh source address each time: the incident
+// writes are throttled per source, and the test database is shared.
 func (f *fixture) postStatus(t *testing.T, path, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	return f.postStatusFrom(t, path, token, "status-"+uuid.NewString(), body)
+}
+
+func (f *fixture) postStatusFrom(t *testing.T, path, token, source string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -93,9 +101,37 @@ func (f *fixture) postStatus(t *testing.T, path, token string, body any) *httpte
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	req.Header.Set("X-Forwarded-For", source)
 	rec := httptest.NewRecorder()
 	f.server.ServeHTTP(rec, req)
 	return rec
+}
+
+// The platform token cannot be guessed at line rate: twenty attempts from
+// one source in five minutes, then 429 -- even for the right token -- while
+// another source is unaffected. The same budget platformAuthorized gives
+// the account operations.
+func TestStatusIncidentWritesAreThrottledPerSource(t *testing.T) {
+	const admin = "platform-status-secret"
+	f := newFixtureWithOptions(t, func(o *api.Options) { o.StatusAdminToken = admin })
+	incident := map[string]any{"title": "Probe", "state": "investigating", "text": "Throttle test."}
+	source := "status-" + uuid.NewString()
+
+	for i := 1; i <= 20; i++ {
+		if rec := f.postStatusFrom(t, "/api/v1/status/incidents", "guess-"+uuid.NewString(), source, incident); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("guess %d = %d, want 401", i, rec.Code)
+		}
+	}
+	rec := f.postStatusFrom(t, "/api/v1/status/incidents", admin, source, incident)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("21st attempt with the right token = %d, want 429 (body %s)", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("429 carries no Retry-After")
+	}
+	if rec := f.postStatus(t, "/api/v1/status/incidents", admin, incident); rec.Code != http.StatusCreated {
+		t.Errorf("another source with the right token = %d, want 201 (body %s)", rec.Code, rec.Body)
+	}
 }
 
 func TestStatusIncidentsNeedThePlatformTokenNotAConsoleRole(t *testing.T) {

@@ -133,6 +133,11 @@ type config struct {
 	// person with a work email can create a workspace without an operator.
 	// Only the multi-tenant service: -tenancy single ignores it.
 	selfServeSignup bool
+	// trustedProxies names the load balancers in front of this process, as
+	// comma-separated CIDRs. Only a request from one of them has its client
+	// address read from X-Forwarded-For; empty ignores the header entirely.
+	// Keys the per-source throttles and the session list, never authorisation.
+	trustedProxies string
 }
 
 func main() {
@@ -185,6 +190,8 @@ func main() {
 		"offer self-serve workspace sign-up on the console (multi-tenant service only; needs -smtp-host)")
 	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
 		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
+	flag.StringVar(&cfg.trustedProxies, "trusted-proxies", "",
+		"comma-separated CIDRs of the load balancers in front of this process; X-Forwarded-For is believed only from them (empty: never)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -489,6 +496,15 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	// Set outside the literal so the aligned block above stays as it was.
 	consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+	// A bad CIDR is a startup error, not a warning: a deployment that meant
+	// to trust its load balancer and silently trusts nothing would throttle
+	// every tenant behind it as one source.
+	if consoleOpts.TrustedProxies, err = api.ParseTrustedProxies(cfg.trustedProxies); err != nil {
+		return fmt.Errorf("-trusted-proxies: %w", err)
+	}
+	if len(consoleOpts.TrustedProxies) == 0 {
+		log.Info("-trusted-proxies is not set; X-Forwarded-For is ignored and the peer address is the client")
+	}
 	consoleAPI := api.New(db, consoleOpts)
 
 	var handler http.Handler = consoleAPI

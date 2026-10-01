@@ -11,6 +11,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -135,6 +136,10 @@ type Server struct {
 	// selfServeSignup is whether the three /api/v1/signup endpoints exist at
 	// all; off, they answer 404. See signup.go.
 	selfServeSignup bool
+	// trustedProxies are the peers whose X-Forwarded-For is believed when
+	// working out where a request came from; empty believes none. See
+	// clientip.go.
+	trustedProxies []netip.Prefix
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -209,6 +214,14 @@ type Options struct {
 	StatusAdminToken string
 	// Webhooks delivers outbound notices; nil disables them.
 	Webhooks *webhooks.Service
+	// TrustedProxies (-trusted-proxies) are the address ranges of the load
+	// balancers and reverse proxies in front of this process. A request
+	// whose direct peer is in one of them has its client address read from
+	// X-Forwarded-For, rightmost hop that is not itself a trusted proxy;
+	// any other request's client is the peer and the header is ignored.
+	// Empty trusts nothing, which is right for a process exposed directly.
+	// Never used for authorisation; see clientip.go.
+	TrustedProxies []netip.Prefix
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -233,6 +246,7 @@ func New(db *store.DB, opt Options) *Server {
 		devTokenEnabled: opt.DevTokenEnabled,
 		selfServeSignup: opt.SelfServeSignup,
 		webhooks:        opt.Webhooks,
+		trustedProxies:  opt.TrustedProxies,
 		log:             log, mux: http.NewServeMux(),
 	}
 	s.status, s.statusAdminToken = opt.Status, opt.StatusAdminToken
@@ -254,7 +268,7 @@ func New(db *store.DB, opt Options) *Server {
 
 	// Outermost first: a panic in authentication should still produce a 500
 	// with a request id rather than killing the connection.
-	s.handle = requestID(recoverer(s.log, metrics.Middleware(opt.Metrics, "console", s.mux)))
+	s.handle = requestID(recoverer(s.log, s.resolveClientIP(metrics.Middleware(opt.Metrics, "console", s.mux))))
 	return s
 }
 
