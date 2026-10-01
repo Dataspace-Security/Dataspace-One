@@ -196,7 +196,7 @@ export function resultGroups(res: SearchResults): PaletteGroup[] {
         group: "users",
         title: u.email,
         sub: u.display_name ? `${u.display_name} · ${u.role}` : u.role,
-        to: "/settings",
+        to: "/members",
       })),
     },
     {

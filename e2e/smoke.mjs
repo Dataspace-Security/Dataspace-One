@@ -466,7 +466,10 @@ async function main() {
     await open("/devices");
     const row = page.locator("tbody tr", { hasText: retireHost }).first();
     await row.waitFor();
-    await row.getByRole("button", { name: "Retire", exact: true }).click();
+    // The row's actions live in one menu since the Fleet redesign: open it,
+    // then pick Retire…, which reveals the inline reason row.
+    await row.getByRole("button", { name: `Actions for ${retireHost}` }).click();
+    await page.getByRole("menuitem", { name: "Retire…" }).click();
     const confirm = page.locator("form.confirm-inline");
     await confirm.waitFor();
     await confirm.getByLabel("Reason").fill(reason);

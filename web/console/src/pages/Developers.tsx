@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Check, Copy, Plus } from "lucide-react";
 import { api, type APIKey, type SessionInfo } from "../lib/api";
+import { WebhooksSection } from "./Webhooks";
 import {
   API_KEY_SCOPES,
   DEFAULT_SCOPES,
@@ -55,10 +56,7 @@ export function Developers({
           <LimitsCard onUnauthenticated={onUnauthenticated} />
         </div>
         <div className="dev-column">
-          {/* Webhook endpoints and recent deliveries: another agent builds
-              `Webhooks.tsx`; the integrator mounts it here in place of this
-              placeholder. */}
-          <section className="card" id="webhooks-slot" />
+          <WebhooksSection onUnauthenticated={onUnauthenticated} />
         </div>
       </div>
     </>
