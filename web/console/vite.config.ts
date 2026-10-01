@@ -7,6 +7,10 @@ export default defineConfig({
     // The Go server serves this directory; see api.ConsoleHandler.
     outDir: "dist",
     sourcemap: true,
+    // Never inline assets as data: URIs. The console's Content-Security-Policy
+    // allows fonts from 'self' only, and a small font subset inlined by the
+    // default 4 KB threshold is refused by the browser with a console error.
+    assetsInlineLimit: 0,
   },
   server: {
     // In development the console runs on its own port and proxies the API, so

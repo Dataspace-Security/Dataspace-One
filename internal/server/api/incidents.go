@@ -95,6 +95,10 @@ func (s *Server) handleResolveIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.auditOn(r, p, "incident.resolve", "incident", incidentID.String(), map[string]any{
+		"resolution": req.Resolution,
+	})
+
 	// The notice names the incident and who closed it, never what was in it.
 	notice := map[string]any{
 		"incident_id": incidentID.String(), "resolution": req.Resolution,

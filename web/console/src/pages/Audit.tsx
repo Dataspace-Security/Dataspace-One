@@ -53,9 +53,13 @@ export function Audit({
 
   const mayRead = session.role !== "analyst";
 
+  // Anchored to the minute, as Events does: a `since` that moves on every
+  // render changes the fetch key on every render, and the page refetches
+  // until the server throttles it.
+  const minute = Math.floor(Date.now() / 60_000) * 60_000;
   const since =
     windowHours > 0
-      ? new Date(Date.now() - windowHours * 3600_000).toISOString()
+      ? new Date(minute - windowHours * 3600_000).toISOString()
       : undefined;
 
   const query: AuditQuery = { ...filters, since, limit: PAGE };
