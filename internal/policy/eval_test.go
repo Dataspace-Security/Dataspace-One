@@ -320,3 +320,117 @@ func TestAPolicyScopedToAnOperatingSystemMatches(t *testing.T) {
 		t.Fatal("a rule scoped to Windows fired on a Mac")
 	}
 }
+
+// fingerprint-condition tests: docs/features/01-detection-classification.md's
+// own gap -- "no policy condition selects a fingerprint by name" -- so a
+// tenant can now write "block only if this specific memo leaves via
+// ai_prompt" instead of only ever getting the unconditional Restricted raise
+// matchFingerprints already applies regardless of any policy.
+
+func blockMergerMemoOverAIPrompt() Policy {
+	return Policy{
+		ID: "pol_memo_001", Version: 1, Name: "Block the merger memo over ai_prompt",
+		Enabled: true, Severity: "high", Order: 100,
+		Match: Condition{All: []Condition{
+			{Channel: []Channel{AIPrompt}},
+			{Data: &DataCondition{Fingerprint: "merger-memo", MinSimilarity: 0.5}},
+		}},
+		Action: Action{Verdict: Block, CreateIncident: true},
+	}
+}
+
+func TestAFingerprintConditionSelectsByName(t *testing.T) {
+	in := usbInput()
+	in.Channel = AIPrompt
+	in.Fingerprints = map[string]FingerprintHit{
+		"merger-memo": {Matched: 40, Total: 40, Similarity: 1.0},
+	}
+
+	d := Evaluate(bundle(blockMergerMemoOverAIPrompt()), in)
+	if d.Verdict != Block {
+		t.Fatalf("verdict = %q, want block: a policy naming a fingerprint did not fire on a hit", d.Verdict)
+	}
+}
+
+// A fingerprint condition must be specific to its own name -- a hit on a
+// differently-named fingerprint is not this reference document, and the map
+// being merely non-empty must not be read as "something matched".
+func TestAFingerprintConditionDoesNotFireOnADifferentFingerprint(t *testing.T) {
+	in := usbInput()
+	in.Channel = AIPrompt
+	in.Fingerprints = map[string]FingerprintHit{
+		"unrelated-doc": {Matched: 40, Total: 40, Similarity: 1.0},
+	}
+
+	if d := Evaluate(bundle(blockMergerMemoOverAIPrompt()), in); d.Verdict == Block {
+		t.Error("a policy naming one fingerprint fired on a hit for a different one")
+	}
+}
+
+func TestAFingerprintConditionDoesNotFireWithNoHitAtAll(t *testing.T) {
+	in := usbInput()
+	in.Channel = AIPrompt
+	// Fingerprints left nil: the common case, nothing matched.
+
+	if d := Evaluate(bundle(blockMergerMemoOverAIPrompt()), in); d.Verdict == Block {
+		t.Error("a policy naming a fingerprint fired with no scan hit at all")
+	}
+}
+
+// MinSimilarity is a floor, the same role MinConfidence plays for a
+// detector and MinRecords plays for a dataset: a policy can ask for a
+// closer match than the bare "it matched at all" the unconditional label
+// raise already gives.
+func TestFingerprintMinSimilarityIsEnforced(t *testing.T) {
+	strict := Policy{
+		ID: "pol_memo_002", Version: 1, Name: "Block only a near-exact match",
+		Enabled: true, Order: 100,
+		Match: Condition{All: []Condition{
+			{Channel: []Channel{AIPrompt}},
+			{Data: &DataCondition{Fingerprint: "merger-memo", MinSimilarity: 0.9}},
+		}},
+		Action: Action{Verdict: Block},
+	}
+
+	in := usbInput()
+	in.Channel = AIPrompt
+	in.Fingerprints = map[string]FingerprintHit{
+		"merger-memo": {Matched: 20, Total: 40, Similarity: 0.5},
+	}
+	if d := Evaluate(bundle(strict), in); d.Verdict == Block {
+		t.Error("a rule requiring 0.9 similarity fired on a 0.5 hit")
+	}
+
+	in.Fingerprints["merger-memo"] = FingerprintHit{Matched: 38, Total: 40, Similarity: 0.95}
+	if d := Evaluate(bundle(strict), in); d.Verdict != Block {
+		t.Error("a rule requiring 0.9 similarity did not fire on a 0.95 hit")
+	}
+}
+
+// A MinSimilarity of zero defaults to internal/fingerprint's own
+// DefaultMinSimilarity floor, the same "zero means the package default"
+// contract MinRecords and MinCount already follow for their own fields.
+func TestFingerprintConditionWithNoMinSimilarityUsesThePackageDefault(t *testing.T) {
+	lenient := Policy{
+		ID: "pol_memo_003", Version: 1, Name: "Block on any reportable match",
+		Enabled: true, Order: 100,
+		Match: Condition{All: []Condition{
+			{Channel: []Channel{AIPrompt}},
+			{Data: &DataCondition{Fingerprint: "merger-memo"}},
+		}},
+		Action: Action{Verdict: Block},
+	}
+
+	in := usbInput()
+	in.Channel = AIPrompt
+	// Below fingerprint.DefaultMinSimilarity (0.5).
+	in.Fingerprints = map[string]FingerprintHit{"merger-memo": {Matched: 10, Total: 40, Similarity: 0.25}}
+	if d := Evaluate(bundle(lenient), in); d.Verdict == Block {
+		t.Error("an unset min_similarity accepted a hit below the package default floor")
+	}
+
+	in.Fingerprints["merger-memo"] = FingerprintHit{Matched: 30, Total: 40, Similarity: 0.75}
+	if d := Evaluate(bundle(lenient), in); d.Verdict != Block {
+		t.Error("an unset min_similarity refused a hit above the package default floor")
+	}
+}

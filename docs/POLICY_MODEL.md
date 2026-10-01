@@ -42,7 +42,7 @@ exceptions:
 | --- | --- |
 | `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt, fim |
 | `operation` | create, modify, file_copy, rename, delete, read, clipboard_copy, print_job, volume_mount, upload, prompt, paste_out, integrity_changed, integrity_deleted |
-| `data` | detector id, label, min count, min confidence, exact-match set |
+| `data` | detector id, label, min count, min confidence, exact-match set, fingerprint id, min similarity |
 | `subject` | user, group (from AD/IdP), department, risk tier |
 | `device` | device id, tag, OS, posture (encrypted, compliant), on/off corporate network |
 | `application` | process name, publisher, signature, browser + tab origin |
@@ -71,15 +71,19 @@ stops a rule rather than widening it.
 **What does work:** `channel`; `operation` — every value
 `collector.Observation` ever reports, since the decision loop has carried it
 into `policy.Input` since the field was added, unlike the once-silent
-selectors above; `data` on detector, label, min count, min confidence and
-exact-match dataset; `subject.users`; `device.ids`; `device.os`;
-`application.processes`; and all of `destination` — kinds, domains, `usb_vids`,
-`usb_pids` and `serials`. `device.os` and the USB vendor and product only began
-working recently; before that they were part of the same silent set.
+selectors above; `data` on detector, label, min count, min confidence,
+exact-match dataset, and — since `DataCondition.Fingerprint`/`.MinSimilarity`
+closed the gap this section used to name — exact-match (containment) document
+fingerprint; `subject.users`; `device.ids`; `device.os`; `application.processes`;
+and all of `destination` — kinds, domains, `usb_vids`, `usb_pids` and `serials`.
+`device.os` and the USB vendor and product only began working recently; before
+that they were part of the same silent set. A fingerprint condition fails open
+the same way a dataset condition does: a name absent from the bundle's scan
+results (deleted, or not yet reached this device) does not match, rather than
+erroring.
 
-The table's "fingerprint id" under `data`, and the browser tab origin under
-`application`, are aspirational: neither is a field of `policy.Condition`, so no
-rule can name them.
+The browser tab origin under `application` is still aspirational: it is not a
+field of `policy.Condition`, so no rule can name it.
 
 Not yet modelled at all, as distinct from refused: device posture, on/off
 corporate network, subject risk tier, and the whole `context` row. They are not
@@ -351,7 +355,7 @@ anything a user did. It differs from every other channel in shape, not only in n
   carries one.
 - **No content inspection.** The signal is that the file changed, never what it now
   contains — the decision loop never opens the file for a `fim` observation, so `data`
-  conditions (`detector`, `label`, `dataset`) also never match. A `fim` policy's `match`
+  conditions (`detector`, `label`, `dataset`, `fingerprint`) also never match. A `fim` policy's `match`
   is effectively `channel: [fim]` alone, or that combined with `subject`/`device` to scope
   which fleet a rule applies to.
 - **`block` and `quarantine` are recorded, not enforced.** There is no interception point

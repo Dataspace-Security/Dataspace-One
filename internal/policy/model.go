@@ -187,6 +187,22 @@ type DataCondition struct {
 	// that line counts as a record. Default 2; see edm.DefaultMinFields for why
 	// one is not enough.
 	MinFields int `json:"min_fields,omitempty"`
+
+	// Fingerprint names one of the tenant's own document fingerprints
+	// (internal/fingerprint), the document-shaped counterpart to Dataset's
+	// record-shaped exact match. Where Dataset asks "is this one of our
+	// customer records", Fingerprint asks "is this one of our own
+	// known-sensitive documents, or an excerpt of one". A match always
+	// raises the label to Restricted regardless of whether any policy names
+	// it (internal/agent/decision's own matchFingerprints) -- this selector
+	// adds composability on top of that unconditional raise, the same way
+	// Dataset composes with EDM's own unconditional raise: a tenant can
+	// write "block only if this specific memo leaves via ai_prompt" instead
+	// of only ever getting the blanket raise.
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// MinSimilarity is the containment fraction (Matched/Total) the scan
+	// must clear. Default internal/fingerprint.DefaultMinSimilarity.
+	MinSimilarity float64 `json:"min_similarity,omitempty"`
 }
 
 type Subject struct {

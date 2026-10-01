@@ -170,7 +170,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// channel, and the hard-coded Allow above would make that unreachable.
 	if obs.Channel == collector.ChannelFIM {
 		found := detection.Result{Label: detection.Internal}
-		return l.result(obs, found, l.evaluate(bundle, obs, found, nil), "", false, nil, nil, false), nil
+		return l.result(obs, found, l.evaluate(bundle, obs, found, nil, nil), "", false, nil, nil, false), nil
 	}
 
 	// 2. Content, either inline or from the file.
@@ -181,7 +181,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 		// restricted-looking path went to a USB stick is worth something even
 		// when the bytes could not be read.
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil), "", false, nil, nil, false), nil
+			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil, nil), "", false, nil, nil, false), nil
 	}
 
 	// 3. Detection and classification.
@@ -253,7 +253,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// evaluator is about to look at. The fingerprint is taken from the very
 	// Input that is evaluated, so the key cannot drift out of step with the
 	// matchers the way a hand-picked field list did.
-	in := l.input(obs, found, datasets)
+	in := l.input(obs, found, datasets, fingerprints)
 	key := cacheKey{hash: hash, context: in.CacheFingerprint()}
 	if hash != "" && bundle != nil {
 		key.bundleVersion = bundle.Version
@@ -337,11 +337,11 @@ func (l *Loop) read(obs collector.Observation) (content, hash string, truncated 
 // policy must not invent one, and it must not block: an agent that fails closed
 // on first boot bricks the machine it was installed to protect.
 func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found detection.Result,
-	datasets map[string]policy.DatasetHit) policy.Decision {
+	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) policy.Decision {
 	if bundle == nil {
 		return policy.Decision{Verdict: policy.Log}
 	}
-	return policy.Evaluate(bundle, l.input(obs, found, datasets))
+	return policy.Evaluate(bundle, l.input(obs, found, datasets, fingerprints))
 }
 
 // input assembles what the evaluator sees.
@@ -351,7 +351,7 @@ func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found 
 // second, silent definition of "what determines a verdict", and it was wrong:
 // see policy.Input.CacheFingerprint.
 func (l *Loop) input(obs collector.Observation, found detection.Result,
-	datasets map[string]policy.DatasetHit) policy.Input {
+	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) policy.Input {
 
 	user := obs.Actor.User
 	if user == "" {
@@ -384,7 +384,8 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 			USBVID: obs.Destination.USBVID,
 			USBPID: obs.Destination.USBPID,
 		},
-		Datasets: datasets,
+		Datasets:     datasets,
+		Fingerprints: fingerprints,
 	}
 }
 

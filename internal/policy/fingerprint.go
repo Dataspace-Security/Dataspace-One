@@ -97,7 +97,7 @@ var (
 		"Process", "Publisher", "Signed",
 	}
 	contentDerivedFields = []string{
-		"Label", "LabelRank", "Counts", "Confidence", "Datasets",
+		"Label", "LabelRank", "Counts", "Confidence", "Datasets", "Fingerprints",
 		// At is not content-derived; it is excluded for the reason given above.
 		"At",
 	}

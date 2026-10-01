@@ -3,7 +3,9 @@ package decision_test
 import (
 	"crypto/rand"
 	"testing"
+	"time"
 
+	"github.com/dataspace-security/dlp/internal/agent/collector"
 	"github.com/dataspace-security/dlp/internal/edm"
 	"github.com/dataspace-security/dlp/internal/fingerprint"
 	"github.com/dataspace-security/dlp/internal/policy"
@@ -112,6 +114,81 @@ func TestAnEmptyBundleCarriesNoFingerprintEvidence(t *testing.T) {
 	}
 	if len(res.Event.Fingerprints) != 0 {
 		t.Fatalf("Fingerprints = %v, want none with no fingerprints configured", res.Event.Fingerprints)
+	}
+}
+
+// bundleBlockingMemoOverAIPrompt pairs the fixture fingerprint with a policy
+// naming it: docs/features/01-detection-classification.md's own gap --
+// "no policy condition selects a fingerprint by name" -- so a tenant can
+// write "block only if this specific memo leaves via ai_prompt" instead of
+// only ever getting the unconditional Restricted raise above.
+func bundleBlockingMemoOverAIPrompt(idx fingerprint.Index) *policy.Bundle {
+	return &policy.Bundle{
+		Version:      1,
+		Fingerprints: []fingerprint.Index{idx},
+		Policies: []policy.Policy{{
+			ID: "pol-memo-ai", Version: 1, Enabled: true, Order: 10,
+			Match: policy.Condition{All: []policy.Condition{
+				{Channel: []policy.Channel{policy.AIPrompt}},
+				{Data: &policy.DataCondition{Fingerprint: "merger-memo", MinSimilarity: 0.5}},
+			}},
+			Action: policy.Action{Verdict: policy.Block, CreateIncident: true},
+		}},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+	}
+}
+
+// TestAFingerprintConditionBlocksOverTheNamedChannel is the end-to-end
+// property the policy-condition gap existed for: the same reference
+// document, pasted into an AI prompt, is blocked by a rule that names it --
+// not merely restricted-and-logged by the unconditional raise every match
+// already gets regardless of policy.
+func TestAFingerprintConditionBlocksOverTheNamedChannel(t *testing.T) {
+	idx := buildFingerprintIndex(t, "merger-memo")
+	l := newLoop(bundleBlockingMemoOverAIPrompt(idx))
+
+	res, err := l.Evaluate(collector.Observation{
+		Channel:    collector.ChannelAIPrompt,
+		Operation:  collector.OpPrompt,
+		OccurredAt: time.Now().UTC(),
+		Destination: collector.Destination{
+			Kind: "external", Domain: "chatgpt.com",
+		},
+		Inline: []byte(referenceMemo),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Verdict != policy.Block {
+		t.Fatalf("verdict = %q, want block: a policy naming the matched fingerprint did not fire", res.Verdict)
+	}
+	if res.Event.Verdict.PolicyID != "pol-memo-ai" {
+		t.Errorf("Verdict.PolicyID = %q, want the deciding policy recorded", res.Event.Verdict.PolicyID)
+	}
+}
+
+// TestAFingerprintConditionDoesNotBlockOverAnUnnamedChannel proves the
+// condition is actually scoping the verdict, not just riding the
+// unconditional Restricted raise: the same document over usb still raises
+// the label (TestAFingerprintMatchRaisesTheLabelToRestricted already proves
+// that part), but the policy named here is ai_prompt-only, so it must not
+// fire and the fleet default (log) applies.
+func TestAFingerprintConditionDoesNotBlockOverAnUnnamedChannel(t *testing.T) {
+	idx := buildFingerprintIndex(t, "merger-memo")
+	l := newLoop(bundleBlockingMemoOverAIPrompt(idx))
+
+	path, size := writeFile(t, "forwarded.txt", referenceMemo)
+	res, err := l.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Verdict == policy.Block {
+		t.Error("a rule scoped to ai_prompt fired on a usb copy of the same document")
+	}
+	if res.Event.Classification.Label != "RESTRICTED" {
+		t.Errorf("label = %q, want RESTRICTED: the unconditional raise must still apply "+
+			"even though the channel-scoped policy did not fire", res.Event.Classification.Label)
 	}
 }
 

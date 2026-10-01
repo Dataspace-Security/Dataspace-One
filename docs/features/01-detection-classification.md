@@ -9,8 +9,8 @@ pillar decides a piece of content *is*.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 7 |
-| Partial | 3 |
+| Shipped | 8 |
+| Partial | 2 |
 | Not started | 1 |
 
 ## Shipped
@@ -83,8 +83,6 @@ every detector in this package today, not only this one — and is unaffected by
 what a structural detector like this one buys is the ability to work despite the gap,
 because it inspects the container format directly rather than needing extracted text.
 
-## Partial
-
 ### Document fingerprinting
 Named in DETECTION.md as v2. Real code now, not the "no code" this entry used to say:
 `internal/fingerprint` recognises a specific document — or a verbatim excerpt of one,
@@ -118,19 +116,43 @@ similarity fraction) reaches the console the same way a dataset hit does: on the
 the Inventory page's own fingerprint-hit line) — counts only in both places, never the
 document itself.
 
-Still `[~]`, not `[x]`:
-- **No policy condition selects a fingerprint by name.** EDM's own `Condition.Data` lets a
-  policy say "block if this dataset matches"; v1 fingerprinting has no equivalent, so a match
-  always raises the label and nothing finer — a tenant cannot yet write "block only if this
-  specific memo leaves via ai_prompt". The unconditional raise is real and enforced; the
-  composability is not built.
-- Mutation-tested at the algorithm level (exact match, reformatting, an excerpt buried in
-  unrelated text, a false-positive floor against unrelated content), at the decision-loop,
-  ingest, and API layers for the real-time path, and at the scanner, store, and agentapi
-  ingest layers for the at-rest path, but not yet live-verified against a real agent over
-  mTLS — both upload → bundle-compile → label-raise paths were verified end to end against a
-  real server and a real Postgres instance instead, including reading the compiled bundle's
-  own signed payload back to confirm the filter is actually embedded in it.
+Moved from partial to shipped: the composability gap this entry used to name — "no policy
+condition selects a fingerprint by name" — is closed. `DataCondition` (`internal/policy/model.go`)
+gained `Fingerprint`/`MinSimilarity`, the fingerprint-shaped counterpart of `Dataset`/`MinRecords`;
+`policy.Input` gained a `Fingerprints` map the decision loop fills the same way it already fills
+`Datasets`; and `DataCondition.matches` checks it the same way, a fail-open absent-from-the-map
+miss for a fingerprint that was deleted or has not reached this device yet. A tenant can now
+write "block only if this specific memo leaves via ai_prompt" instead of only ever getting the
+unconditional Restricted raise above — the two compose, they do not replace each other, the
+same way `Dataset`'s own condition composes with EDM's unconditional raise. `matchFingerprints`
+reads the most permissive (lowest) `MinSimilarity` any policy asks of a given fingerprint,
+mirroring `lowestMinFields` for datasets, so one scan serves every policy naming it and each
+applies its own floor to the result. No console change: the guided policy editor does not
+represent `dataset` conditions either (`docs/POLICY_MODEL.md`'s own "editor can only represent
+part of this model" section) — `fingerprint` conditions are reachable the same way, through the
+raw-JSON power-user path, consistent with its sibling rather than inconsistently ahead of it.
+
+A real latent bug surfaced while wiring this: `policy.Input.CacheFingerprint()` hashes
+everything about an evaluation except the content-derived fields, which a decision cache
+combines with a hash of the content itself instead — and `TestEveryInputFieldIsClassified`
+(`internal/policy/fingerprint_test.go`) fails if a new `Input` field is added without being
+placed in one of the two groups. Adding `Fingerprints` without classifying it tripped that
+guard immediately; classified alongside `Datasets` as content-derived, the same group it
+belongs to for the same reason.
+
+Mutation-tested: `DataCondition.matches`'s new branch, `lowestMinSimilarity`'s threshold
+selection (direct unit tests, since the function is unexported), and the decision-loop
+level property that a channel-scoped fingerprint condition fires where it should and not
+where it should not — each confirmed to fail its own test when reverted. Alongside the
+pre-existing coverage: mutation-tested at the algorithm level (exact match, reformatting,
+an excerpt buried in unrelated text, a false-positive floor against unrelated content), at
+the decision-loop, ingest, and API layers for the real-time path, and at the scanner,
+store, and agentapi ingest layers for the at-rest path, but not yet live-verified against a
+real agent over mTLS — both upload → bundle-compile → label-raise paths were verified end
+to end against a real server and a real Postgres instance instead, including reading the
+compiled bundle's own signed payload back to confirm the filter is actually embedded in it.
+
+## Partial
 
 ### OCR / ML classification
 Named as v3+. No code. Needed for scanned documents, photos of screens, and unstructured
@@ -263,6 +285,6 @@ classification.
 - [03-ai-native-dlp.md](03-ai-native-dlp.md) — the detection engine's confidence model and
   redaction are what the AI redact-and-allow verdict is built on
 - [04-policy-enforcement.md](04-policy-enforcement.md) — policy conditions match on what
-  this pillar produces (`DataCondition.Detector`, `.Label`, `.Dataset`)
+  this pillar produces (`DataCondition.Detector`, `.Label`, `.Dataset`, `.Fingerprint`)
 - [09-compliance-governance.md](09-compliance-governance.md) — compliance probes evidence
   claims against what this pillar actually found, never more than that

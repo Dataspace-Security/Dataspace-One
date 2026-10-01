@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/dataspace-security/dlp/internal/fingerprint"
 )
 
 // Input is everything the evaluator may consider. It is assembled on the
@@ -60,6 +62,11 @@ type Input struct {
 	// Datasets holds exact-data-matching results, keyed by dataset name. The
 	// decision loop fills it from the indexes the bundle carries.
 	Datasets map[string]DatasetHit
+
+	// Fingerprints holds document-fingerprint scan results, keyed by
+	// fingerprint name. The decision loop fills it from the bundle's own
+	// fingerprint indexes, the same way it fills Datasets.
+	Fingerprints map[string]FingerprintHit
 }
 
 // DatasetHit is what an exact-match scan found for one dataset.
@@ -69,10 +76,9 @@ type DatasetHit struct {
 }
 
 // FingerprintHit is what a document-fingerprint scan found for one
-// reference document. Not part of Input: v1 has no policy condition that
-// reads it (see internal/agent/decision/fingerprints.go), so unlike
-// DatasetHit it never reaches the evaluator -- it exists only to carry the
-// decision loop's own scan result to the wire event as match evidence.
+// reference document -- Input.Fingerprints' own value type, and also what
+// carries the decision loop's scan result to the wire event as match
+// evidence.
 type FingerprintHit struct {
 	Matched    int
 	Total      int
@@ -261,7 +267,20 @@ func (d DataCondition) matches(in Input) bool {
 			return false
 		}
 	}
-	return d.Label != "" || d.Detector != "" || d.Dataset != ""
+	if d.Fingerprint != "" {
+		// Same fail-open stance as Dataset above: absent from the map means
+		// no scan hit for that name, which includes a fingerprint that was
+		// deleted or has not reached this device yet.
+		hit := in.Fingerprints[d.Fingerprint]
+		min := d.MinSimilarity
+		if min == 0 {
+			min = fingerprint.DefaultMinSimilarity
+		}
+		if hit.Similarity < min {
+			return false
+		}
+	}
+	return d.Label != "" || d.Detector != "" || d.Dataset != "" || d.Fingerprint != ""
 }
 
 func (s *Subject) empty() bool {

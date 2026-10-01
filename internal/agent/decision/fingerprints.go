@@ -12,13 +12,11 @@ import (
 // matchDatasets' own comment gives the same reasoning: a tenant that has
 // not uploaded a fingerprint never enters this code.
 //
-// Unlike matchDatasets, there is no per-policy threshold to read here: v1
-// has no policy condition that names a fingerprint, so every configured one
-// is scanned at internal/fingerprint's own default similarity threshold. A
-// future policy condition selecting a fingerprint by name, the way
-// Condition.Data already does for a dataset, would read this the same way
-// lowestMinFields reads one for datasets -- the gap is in the policy model,
-// not in this scan.
+// The similarity threshold comes from the policies rather than from here,
+// the same reasoning matchDatasets' own comment gives for MinFields: a
+// bundle may hold one fingerprint that two policies read differently, so the
+// scan uses the most permissive (lowest) threshold any policy asked for and
+// the evaluator applies each policy's own threshold to the result.
 func (l *Loop) matchFingerprints(bundle *policy.Bundle, content string) map[string]policy.FingerprintHit {
 	if bundle == nil || len(bundle.Fingerprints) == 0 || content == "" {
 		return nil
@@ -30,6 +28,12 @@ func (l *Loop) matchFingerprints(bundle *policy.Bundle, content string) map[stri
 	var hits map[string]policy.FingerprintHit
 	for i := range bundle.Fingerprints {
 		index := &bundle.Fingerprints[i]
+		if minSim := lowestMinSimilarity(bundle, index.Name); minSim > 0 {
+			opt.MinSimilarity = minSim
+		} else {
+			opt.MinSimilarity = fingerprint.DefaultMinSimilarity
+		}
+
 		res := index.Scan(content, opt)
 		if !res.IsMatch {
 			continue
@@ -42,4 +46,32 @@ func (l *Loop) matchFingerprints(bundle *policy.Bundle, content string) map[stri
 		}
 	}
 	return hits
+}
+
+// lowestMinSimilarity finds the most permissive containment threshold any
+// policy asks of this fingerprint, so one scan serves them all -- the
+// fingerprint counterpart of lowestMinFields in datasets.go.
+func lowestMinSimilarity(bundle *policy.Bundle, name string) float64 {
+	lowest := 0.0
+	var visit func(c policy.Condition)
+	visit = func(c policy.Condition) {
+		if c.Data != nil && c.Data.Fingerprint == name && c.Data.MinSimilarity > 0 {
+			if lowest == 0 || c.Data.MinSimilarity < lowest {
+				lowest = c.Data.MinSimilarity
+			}
+		}
+		for _, sub := range c.All {
+			visit(sub)
+		}
+		for _, sub := range c.Any {
+			visit(sub)
+		}
+		if c.Not != nil {
+			visit(*c.Not)
+		}
+	}
+	for _, p := range bundle.Policies {
+		visit(p.Match)
+	}
+	return lowest
 }
