@@ -423,3 +423,6 @@ entry from the panel.
 Every other pillar in this catalogue. This one is deliberately cross-cutting rather than
 about one capability — it asks "is the rest of this actually production-grade," which is a
 question about all thirteen, not a fourteenth feature alongside them.
+
+The operator-facing version of this pillar -- what to check, set and watch before the
+service takes real tenants -- is [docs/PRODUCTION_CHECKLIST.md](../PRODUCTION_CHECKLIST.md).
