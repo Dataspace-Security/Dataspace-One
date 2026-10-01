@@ -39,8 +39,22 @@
  * first rather than relying on another test having left it unarmed.
  */
 
-import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { deliver, installSharedChrome, resetSent, sent, setAnswer } from "./setup.js";
+import {
+  beforeAll,
+  beforeEach,
+  afterEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  deliver,
+  installSharedChrome,
+  resetSent,
+  sent,
+  setAnswer,
+} from "./setup.js";
 
 // Imported once: see the note in setup.js about stacked listeners.
 beforeAll(async () => {
@@ -264,7 +278,8 @@ describe("after a prompt this extension helped send", () => {
     expect(h.sent.filter((m) => m.kind === "response")).toHaveLength(1);
 
     // Now the real second reply appears.
-    const SECOND = "Second assistant reply, also long enough to clear the floor.";
+    const SECOND =
+      "Second assistant reply, also long enough to clear the floor.";
     appendText(SECOND);
     await settle(1300);
 
