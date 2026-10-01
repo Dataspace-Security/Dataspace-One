@@ -75,13 +75,16 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			go s.db.TouchSession(context.WithoutCancel(r.Context()),
 				session.TenantID, session.SessionID, time.Now())
 
-			ctx := tenancy.WithPrincipal(r.Context(), tenancy.Principal{
+			principal := tenancy.Principal{
 				UserID: session.UserID, TenantID: session.TenantID,
 				Email: session.Email, Role: session.Role,
 				MayViewEvidence: session.MayViewEvidence,
 				SessionID:       session.SessionID,
-			})
-			next(w, r.WithContext(ctx))
+			}
+			if !s.checkAPIRateLimit(w, r, principal) {
+				return
+			}
+			next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), principal)))
 			return
 		}
 
@@ -108,11 +111,15 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			}
 			go s.db.TouchServiceAccountToken(context.WithoutCancel(r.Context()), sa.TenantID, sa.TokenID, time.Now())
 
-			next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), tenancy.Principal{
+			principal := tenancy.Principal{
 				UserID: sa.UserID, TenantID: sa.TenantID, Email: sa.Email,
 				Role: sa.Role, MayViewEvidence: sa.MayViewEvidence,
 				ServiceAccountTokenID: sa.TokenID,
-			})))
+			}
+			if !s.checkAPIRateLimit(w, r, principal) {
+				return
+			}
+			next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), principal)))
 			return
 		}
 
@@ -123,6 +130,9 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			s.log.Debug("authentication failed",
 				"err", err, "request_id", RequestIDFrom(r.Context()))
 			writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+			return
+		}
+		if !s.checkAPIRateLimit(w, r, principal) {
 			return
 		}
 

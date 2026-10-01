@@ -27,15 +27,17 @@ that; it bounds one tenant's aggregate load on shared infrastructure, not the ga
 protection the architecture diagram draws. `POST /api/agent/v1/enroll` is now covered: see
 the enrollment bullet below.
 
-Still `[~]`, not `[x]`: API-Gateway-wide protection is not built, and most console endpoints
-still have no throttle of their own -- `/api/v1/session`, the email-OTP request/verify pair,
-and the two OIDC endpoints (all in `internal/server/api/`) are the exceptions, not the rule.
-What has moved since the line above was first written: `POST /api/v1/session` and the OTP
-endpoints gained brute-force protection where they had none, the ADR's per-tenant ingest
-limit went from a stated mitigation to enforced code, `POST /api/agent/v1/enroll` gained the
-same store-backed throttle, and `GET /api/v1/auth/oidc/start` and
-`GET /api/v1/auth/oidc/callback` gained one too -- closing gaps this entry used to name
-explicitly, and correcting a stale assumption in the process (see those bullets).
+Still `[~]`, not `[x]`: API-Gateway-wide protection is not built -- that half stays deferred
+to infrastructure outside this repository, by design, the same line `docs/ARCHITECTURE.md`
+already draws. What has moved since the line above was first written: `POST /api/v1/session`
+and the OTP endpoints gained brute-force protection where they had none, the ADR's
+per-tenant ingest limit went from a stated mitigation to enforced code,
+`POST /api/agent/v1/enroll` gained the same store-backed throttle, `GET /api/v1/auth/oidc/start`
+and `GET /api/v1/auth/oidc/callback` gained one too, and -- closing what this entry's
+"exceptions, not the rule" line used to say about every other console endpoint -- every
+authenticated endpoint now shares a throttle of its own, applied in `authenticate` itself
+rather than per-route, so a new endpoint is covered the moment it is wired through that
+middleware rather than needing its own opt-in (see the bullet below).
 
 - **`internal/server/store/ratelimit.go` + `internal/server/api/ratelimit.go`.** A fixed
   window per key, one atomic upsert (`insert ... on conflict do update`, the same
@@ -85,11 +87,27 @@ explicitly, and correcting a stale assumption in the process (see those bullets)
   (`failSignIn`), not a JSON body -- both endpoints are mid-navigation from the identity
   provider when they run, where a raw 429 response is a dead end with no way back, the same
   reasoning `failSignIn`'s own comment already states for every other failure on this path.
+- **The same counter again, shared by every other authenticated console endpoint:
+  `internal/server/api/ratelimit.go`'s `checkAPIRateLimit`, called from
+  `authenticate` (`internal/server/api/middleware.go`) itself, after a session, a
+  service-account token, or a bearer credential has already resolved to a principal and
+  before `next` runs.** The gap this entry used to name explicitly -- events, incidents,
+  policies, devices, users, audit, and everything else `authenticate` guards had no
+  throttle of their own. Reuses `RecordLoginAttempt` under a third key prefix
+  (`api:<user id>`), keyed on the principal's user id rather than a client IP: every
+  session or service-account token one caller holds draws from the same budget, the way a
+  user's various tabs or a service account's several tokens are still one caller for this
+  purpose. 600 calls per minute by default -- the busiest page polls every 10 seconds
+  (`Approvals.tsx`), and opening several pages or tabs at once fires a burst, so this bounds
+  a runaway client or a stolen credential being hammered through the API, not interactive
+  use. Unlike the other four, this one is wired into the middleware rather than any one
+  handler, so a new authenticated endpoint is covered automatically rather than needing its
+  own opt-in call.
 - **Fails open on a store error.** A rate limiter that fails closed on a database hiccup
   turns a transient outage into a lockout, an ingest loss, or every agent in the fleet
   failing to enroll for every legitimate caller/tenant, which is a worse outcome than a few
-  unthrottled requests during that same outage. True of the login, ingest, enrollment, and
-  OIDC throttles alike.
+  unthrottled requests during that same outage. True of the login, ingest, enrollment,
+  OIDC, and general API throttles alike.
 - **The honest limit, stated rather than hidden: `clientIP` is `X-Forwarded-For` when
   present**, and that header is client-controlled unless a trusted proxy rewrites it. Run
   behind nothing, a caller can spoof a fresh key on every request and this throttle does
@@ -99,19 +117,24 @@ explicitly, and correcting a stale assumption in the process (see those bullets)
   enroll and OIDC throttles too -- both are unauthenticated by definition, so `clientIP` is
   the only signal available, the same limit login has. The ingest throttle has no
   equivalent weakness -- its key is the tenant id from the client certificate, not a header
-  a caller controls.
+  a caller controls -- and neither does the general API throttle, whose key is a principal
+  id that only exists once authentication has already succeeded.
 - **Not covered:** the enrollment-token exchange (`/enroll`, agent-side, deferred to
-  infrastructure by design as above) and every other console endpoint -- these five
-  throttles are brute-force and noisy-neighbour protection for specific paths, not the
-  gateway-level control the architecture diagram draws.
+  infrastructure by design as above) and the device-facing agent API in
+  `internal/server/agentapi` beyond ingest and enroll (each covered individually, above) --
+  these six throttles are brute-force, noisy-neighbour, and now general-abuse protection for
+  what runs in this process, not the gateway-level control the architecture diagram draws.
 - Tested end to end: role- and store-level tests for the fixed-window counter including
   the window-boundary edge and independence between keys, dedicated concurrency tests
   (`internal/server/store/concurrency_test.go`) proving concurrent attempts against one
   key -- and concurrent ingest volume against one tenant -- are counted without a lost
   update, and API-level tests proving each throttle actually refuses past the limit, sets
-  `Retry-After`, and does not let one throttled source (or tenant) block a different one --
-  `internal/server/api/oidc_test.go`'s own pair check the redirect-based refusal rather than
-  a JSON body, since Start and Callback are navigations, not XHR calls.
+  `Retry-After`, and does not let one throttled source (or tenant, or caller) block a
+  different one -- `internal/server/api/oidc_test.go`'s own pair check the redirect-based
+  refusal rather than a JSON body, since Start and Callback are navigations, not XHR calls,
+  and `internal/server/api/apiratelimit_test.go` checks the general throttle shares one
+  budget across different endpoints and applies to a service-account token the same way it
+  does a session.
 
 ### Dependency and supply-chain scanning
 Eight direct Go dependencies is a real, deliberate discipline, stated repeatedly across ADRs

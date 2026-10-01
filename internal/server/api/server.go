@@ -66,6 +66,11 @@ type Server struct {
 	// SetLoginRateLimit.
 	loginRateLimitWindow time.Duration
 	loginRateLimitMax    int
+	// apiRateLimitWindow and apiRateLimitMax override the throttle every
+	// authenticated console endpoint shares; zero means the package's
+	// defaults. See SetAPIRateLimit.
+	apiRateLimitWindow time.Duration
+	apiRateLimitMax    int
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc *oidc.Service
 	// mailer is nil when no SMTP relay is configured, in which case the
