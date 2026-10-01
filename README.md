@@ -22,6 +22,8 @@ collectors have not yet run on Windows.
 | [docs/AGENT.md](docs/AGENT.md) | Endpoint agent structure, Windows APIs used, and what is verified |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Build order and what ships in each milestone |
 | [docs/FEATURES.md](docs/FEATURES.md) | Index of all 13 pillars (DLP, AI DLP, fleet visibility, device management, compliance...); [docs/features/](docs/features/) has one detailed file per pillar |
+| [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md) | Go-live for the SaaS: pre-deploy gates, every flag and variable with what breaks without it, keys, database roles, workers on many replicas, security posture, monitoring, known gaps, rollback |
+| [docs/runbooks/](docs/runbooks/) | What to do when it is already broken: disaster recovery |
 | [docs/adr/](docs/adr/) | Decisions that are expensive to reverse, and why we made them |
 
 ## Repository layout
