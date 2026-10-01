@@ -88,11 +88,16 @@ type billingPlanJSON struct {
 }
 
 type billingResponse struct {
-	Plan              string                   `json:"plan"`
-	Cycle             string                   `json:"cycle"`
-	Region            string                   `json:"region"`
-	Seats             billingSeatsJSON         `json:"seats"`
-	PendingPlan       *string                  `json:"pending_plan"`
+	Plan        string           `json:"plan"`
+	Cycle       string           `json:"cycle"`
+	Region      string           `json:"region"`
+	Seats       billingSeatsJSON `json:"seats"`
+	PendingPlan *string          `json:"pending_plan"`
+	// TrialOf is the plan a trial was started for (sign-up's choice), set
+	// only while plan is "trial". pending_plan is nil then: a trial has
+	// no scheduled downgrade, and choosing TrialOf converts rather than
+	// answering "already on that plan".
+	TrialOf           *string                  `json:"trial_of"`
 	PeriodEndsAt      *time.Time               `json:"period_ends_at"`
 	TrialEndsAt       *time.Time               `json:"trial_ends_at"`
 	CancelAtPeriodEnd bool                     `json:"cancel_at_period_end"`
@@ -163,13 +168,22 @@ func (s *Server) billingSummary(r *http.Request, p tenancy.Principal) (billingRe
 		totals.Custom = true
 	}
 
+	// While on trial, pending_plan is the plan being trialled (sign-up
+	// stores the choice there), not a scheduled downgrade; report it as
+	// trial_of so the page says "trial of Team" rather than "changing to
+	// Team at period end".
+	pending, trialOf := state.PendingPlan, (*string)(nil)
+	if state.Plan == billing.PlanTrial {
+		pending, trialOf = nil, state.PendingPlan
+	}
+
 	return billingResponse{
 		Plan: state.Plan, Cycle: state.Cycle, Region: state.Region,
 		Seats: billingSeatsJSON{
 			Used: used, Limit: state.SeatLimit,
 			Left: billing.SeatsLeft(state.SeatLimit, used), NearCap: billing.NearCap(state.SeatLimit, used),
 		},
-		PendingPlan: state.PendingPlan, PeriodEndsAt: state.PeriodEndsAt, TrialEndsAt: state.TrialEndsAt,
+		PendingPlan: pending, TrialOf: trialOf, PeriodEndsAt: state.PeriodEndsAt, TrialEndsAt: state.TrialEndsAt,
 		CancelAtPeriodEnd: state.CancelAtPeriodEnd,
 		Totals:            totals,
 		Details:           detailsToJSON(details),
@@ -262,6 +276,13 @@ func (s *Server) handleChangePlan(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	change := billing.Classify(cur.Plan, plan.Key)
+	// A trial converts to whichever plan is chosen, including the one it
+	// was started for: pending_plan holds sign-up's choice, and confirming
+	// it is the conversion, not "already on that plan".
+	converting := cur.Plan == billing.PlanTrial
+	if converting {
+		change = billing.ChangeUpgrade
+	}
 	if change == billing.ChangeSame {
 		switch {
 		case req.Cycle == cur.Cycle:
@@ -319,8 +340,12 @@ func (s *Server) handleChangePlan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	reason := "owner request"
+	if converting {
+		reason = "trial converted"
+	}
 	if _, err := s.db.RecordPlanChange(r.Context(), p.TenantID, store.PlanChange{
-		FromPlan: cur.Plan, ToPlan: plan.Key, EffectiveAt: now, Actor: p.Email, Reason: "owner request",
+		FromPlan: cur.Plan, ToPlan: plan.Key, EffectiveAt: now, Actor: p.Email, Reason: reason,
 	}); err != nil {
 		s.fail(w, r, err)
 		return
@@ -331,10 +356,14 @@ func (s *Server) handleChangePlan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "billing.plan_change", "tenant", p.TenantID.String(), map[string]any{
+	detail := map[string]any{
 		"from": cur.Plan, "to": plan.Key, "from_cycle": cur.Cycle, "cycle": req.Cycle,
 		"seats": seats, "invoice": inv.Number, "amount_paise": inv.AmountPaise,
-	})
+	}
+	if converting && cur.PendingPlan != nil {
+		detail["trial_of"] = *cur.PendingPlan
+	}
+	s.auditOn(r, p, "billing.plan_change", "tenant", p.TenantID.String(), detail)
 	body, err := s.billingSummary(r, p)
 	if err != nil {
 		s.fail(w, r, err)

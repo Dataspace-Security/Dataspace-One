@@ -236,6 +236,47 @@ func TestSweepMarksAnEndedTrialReadOnly(t *testing.T) {
 	}
 }
 
+func TestSweepMarksACancelledSubscriptionReadOnly(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-cancelled")
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Microsecond)
+
+	// What the billing sweep leaves behind at the end of a cancelled period.
+	if err := env.DB.SetTenantPlan(ctx, tenant.ID, "cancelled", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.DB.AdvanceAccountStates(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := env.DB.TenantAccount(ctx, tenant.ID)
+	if a.ReadOnlySince == nil || !a.ReadOnlySince.Equal(now) {
+		t.Errorf("read_only_since = %v, want %v", a.ReadOnlySince, now)
+	}
+	if a.SuspendedAt != nil {
+		t.Error("a cancelled subscription was suspended; it is read-only, not closed")
+	}
+
+	// Idempotent: the mark is the first observation, not the latest sweep.
+	if _, err := env.DB.AdvanceAccountStates(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = env.DB.TenantAccount(ctx, tenant.ID)
+	if !a.ReadOnlySince.Equal(now) {
+		t.Errorf("second sweep moved read_only_since to %v", a.ReadOnlySince)
+	}
+
+	// A successful charge does not lift it: there is no subscription for
+	// the charge to be against until a plan is chosen.
+	if _, err := env.DB.MarkPaymentRecovered(ctx, tenant.Slug); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = env.DB.TenantAccount(ctx, tenant.ID)
+	if a.ReadOnlySince == nil {
+		t.Error("payment recovery cleared the read-only mark of a cancelled subscription")
+	}
+}
+
 func TestOIDCRecoveryCodeHash(t *testing.T) {
 	env := storetest.Start(t)
 	tenant := env.NewTenant(t, "acct-recovery")

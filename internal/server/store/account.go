@@ -182,7 +182,7 @@ func (db *DB) MarkPaymentRecovered(ctx context.Context, slug string) (uuid.UUID,
 			update tenants
 			set payment_failed_at = null,
 			    dunning_step = 0,
-			    read_only_since = case when plan = 'trial' and trial_ends_at <= now()
+			    read_only_since = case when (plan = 'trial' and trial_ends_at <= now()) or plan = 'cancelled'
 			                           then read_only_since else null end,
 			    suspended_at = case when suspended_reason = 'non_payment' then null else suspended_at end,
 			    suspended_reason = case when suspended_reason = 'non_payment' then null else suspended_reason end
@@ -206,8 +206,9 @@ type AccountSweepResult struct {
 }
 
 // AdvanceAccountStates records where every tenant's dunning clock has got
-// to, marks consoles read-only when a trial ends or dunning reaches day 14,
-// and suspends for non-payment at day 30.
+// to, marks consoles read-only when a trial ends, a subscription is
+// cancelled or dunning reaches day 14, and suspends for non-payment at
+// day 30.
 //
 // Cross-tenant and idempotent, like the quarantine sweep: each statement
 // only touches rows whose recorded state is behind the clock, so running
@@ -237,10 +238,13 @@ func (db *DB) AdvanceAccountStates(ctx context.Context, now time.Time) (AccountS
 		}
 		res.DunningAdvanced = tag.RowsAffected()
 
+		// The three paths to read-only: dunning day 14, an ended trial, and
+		// a subscription the billing sweep marked cancelled at period end.
 		tag, err = tx.Exec(ctx, `
 			update tenants set read_only_since = $1
 			where read_only_since is null and deleted_at is null
 			  and (dunning_step >= 4
+			       or plan = 'cancelled'
 			       or (plan = 'trial' and trial_ends_at is not null and trial_ends_at <= $1::timestamptz))`, now)
 		if err != nil {
 			return err

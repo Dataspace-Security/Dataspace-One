@@ -36,13 +36,18 @@ edition cannot grow a second tenant through it). `GET /api/v1/auth/methods` gain
   says nothing about whether the address already has an account anywhere, the same discipline
   the email-code sign-in applies.
 - `POST /api/v1/signup/verify` — `{signup_id, code}`. `store.CompleteSignup` checks the code
-  and, in one `InSystem` transaction, inserts the tenant (`region`, `plan`, `billing_cycle`,
-  `trial_ends_at` = now + 14 days, `seat_limit` = 25), the owner (`role: owner`,
+  and, in one `InSystem` transaction, inserts the tenant (`region`, `plan = 'trial'`,
+  `pending_plan` = the plan chosen on the form, `billing_cycle`, `trial_ends_at` = now + 14
+  days, `seat_limit` = 25), the owner (`role: owner`,
   `display_name` from the form, evidence access granted), marks the sign-up consumed and
   issues a session; the cookie is set exactly as `handleVerifyOTP` sets it. The new tenant's
   audit log opens with `tenant.create` and `user.create`, both attributed to the owner. Five
   wrong codes spend the sign-up; a code never makes a second workspace; a slug that was taken
   between starting and verifying answers 409 rather than silently handing out another.
+  The workspace is a *trial of* the chosen plan, not on it: `GET /api/v1/billing` reports
+  `trial_of`, the account state counts down `trial_ends_at`, and choosing that plan from
+  Billing & plan converts the trial (see 14-plans-and-billing.md) instead of answering
+  "already on that plan".
 
 The `signups` table is a system table: no `tenant_id`, no RLS, reachable only through the
 system role, the same position `login_rate_limits` takes and for the same reason -- the row

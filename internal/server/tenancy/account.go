@@ -21,7 +21,9 @@ import (
 // the store's own model: this package carries the principal and must not
 // grow a database dependency, so the API layer maps the row into this.
 type Tenant struct {
-	// Plan is "trial" until a plan is chosen; anything else is paid.
+	// Plan is "trial" until a plan is chosen and "cancelled" once a
+	// subscription has run out (the billing sweep sets it at period end);
+	// anything else is paid.
 	Plan string
 	// TrialEndsAt is when a trial stops; nil means an open-ended trial that
 	// never degrades (a tenant created before trials had a clock).
@@ -120,8 +122,8 @@ func DunningStepAt(failedAt *time.Time, now time.Time) int {
 // AccountState decides the account's standing at `now`.
 //
 // Worst first, the same order the licence banner uses: a suspension wins over
-// everything, then a read-only state (dunning day 14, trial ended), then the
-// warnings. Every branch sets both permissions explicitly so a new mode
+// everything, then a read-only state (dunning day 14, a cancelled
+// subscription, trial ended), then the warnings. Every branch sets both permissions explicitly so a new mode
 // cannot inherit "allowed" by omission.
 func AccountState(t Tenant, now time.Time) State {
 	s := State{
@@ -167,6 +169,22 @@ func AccountState(t Tenant, now time.Time) State {
 		s.Banner = &Banner{
 			Tone: "crit", Audience: "all", Action: "Update card",
 			Text: "Read-only: payment 14 days overdue. Agents keep enforcing.",
+		}
+		return s
+	}
+
+	if t.Plan == "cancelled" {
+		// A subscription that ran out: the same standing as an ended
+		// trial -- read-only, nothing deleted, one way out -- under the
+		// read-only mode, since there is no trial date to print. The
+		// clock for the retention window is when the sweep first saw it
+		// read-only; until it has, "now" is the honest answer.
+		s.Mode = ModeReadOnly
+		s.WriteAllowed, s.EnrollAllowed = false, false
+		s.DataKeptUntil = keptUntil(t.ReadOnlySince, now)
+		s.Banner = &Banner{
+			Tone: "crit", Audience: "all", Action: "Choose a plan",
+			Text: "Subscription ended. Console is read-only.",
 		}
 		return s
 	}

@@ -29,7 +29,7 @@ permissions and a banner:
 | `trial` | `plan = 'trial'`, before `trial_ends_at` | read/write | yes | countdown from 4 days out (day 10 of 14) |
 | `trial_ended` | `trial_ends_at` passed | read-only | stopped | "Trial ended. Console is read-only." |
 | `dunning` | `payment_failed_at` set, steps 1–3 (day 0, 3, 7) | read/write | yes | step 1–2 owners only, step 3 owners and admins |
-| `read_only` | dunning step 4 (day 14) | read-only | stopped | everyone |
+| `read_only` | dunning step 4 (day 14), or `plan = 'cancelled'` (the billing sweep's period-end mark) | read-only | stopped | everyone; a cancelled subscription says "Subscription ended. Console is read-only." with the action "Choose a plan", and the console gate reads `plan` to word it like the trial-ended gate |
 | `suspended` | `suspended_at` set, or dunning step 5 (day 30) | read-only, owners only | stopped | everyone |
 
 A trial with no `trial_ends_at` never degrades; the sign-up flow is what sets the clock. The
@@ -92,9 +92,11 @@ payment-failed endpoint is how a failed charge is recorded until one is.
 ### The maintenance sweep
 `internal/server/maintenance/account.go`, every 5 minutes on every replica, three idempotent
 UPDATEs (`store.AdvanceAccountStates`): record the dunning step the clock implies, set
-`read_only_since` when a trial ends or dunning reaches day 14, suspend for `non_payment` at
-day 30. The request path does not depend on it having run; what it persists is the record a
-transition happened once, which is what a future email per step keys off.
+`read_only_since` when a trial ends, a subscription is cancelled or dunning reaches day 14,
+suspend for `non_payment` at day 30. The request path does not depend on it having run; what
+it persists is the record a transition happened once, which is what a future email per step
+keys off. It runs whether or not an SMTP relay is configured: it records state and sends
+nothing.
 
 ### SSO break-glass
 When `PUT /api/v1/auth/oidc/config` saves an identity provider it mints a recovery code

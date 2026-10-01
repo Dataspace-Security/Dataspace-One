@@ -114,6 +114,21 @@ export function accountGate(
         secondary: { label: "Export my data instead", to: "/audit" },
       };
     case "read_only":
+      if (state.plan === "cancelled") {
+        // A subscription that ran out: the trial-ended gate's shape, with
+        // no trial date to print and the same one way out.
+        return {
+          tone: "warning",
+          title: `Your subscription ended on ${day(state.read_only_since)}`,
+          body:
+            "Agents on your devices keep running the last published bundle. " +
+            "The console is read-only until a plan is chosen. Nothing has been " +
+            `deleted; data is kept until ${day(state.data_kept_until)}.`,
+          rows: standardRows(),
+          primary: { label: "Choose a plan", to: "/billing" },
+          secondary: { label: "Export my data instead", to: "/audit" },
+        };
+      }
       return {
         tone: "critical",
         title: `Read-only: payment ${daysSince(state.payment_failed_at, now)} days overdue`,

@@ -314,7 +314,6 @@ func run(cfg config, log *slog.Logger) error {
 	case cfg.smtpFrom == "":
 		log.Warn("-smtp-host is set but -smtp-from is not; email sign-in is unavailable")
 	default:
-		go maintenance.RunAccountSweep(ctx, db, log, reg)
 		mailSvc = &mailer.SMTPSender{
 			Host: cfg.smtpHost, Port: cfg.smtpPort, From: cfg.smtpFrom,
 			Username: os.Getenv("DLP_SMTP_USERNAME"), Password: os.Getenv("DLP_SMTP_PASSWORD"),
@@ -356,6 +355,10 @@ func run(cfg config, log *slog.Logger) error {
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
 	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
+	// Account clocks: dunning steps, read-only marks, day-30 suspension.
+	// Independent of SMTP -- the sweep records state, it does not email --
+	// so it runs whether or not a relay is configured.
+	go maintenance.RunAccountSweep(ctx, db, log, reg)
 	// Period ends: pending downgrades take effect, cancellations complete,
 	// renewals are invoiced -- through the manual provider, which records
 	// what is owed and charges nothing. Also safe on every replica: a tenant

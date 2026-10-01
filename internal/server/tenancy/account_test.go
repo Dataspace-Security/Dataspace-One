@@ -67,6 +67,24 @@ func TestAccountState(t *testing.T) {
 			mode:   ModeActive, write: true, enroll: true,
 		},
 		{
+			name:   "a cancelled subscription is read-only with one way out",
+			tenant: Tenant{Plan: "cancelled"},
+			mode:   ModeReadOnly, write: false, enroll: false,
+			banner: "Subscription ended", tone: "crit", audience: "all",
+		},
+		{
+			name:   "cancelled: a stale trial clock does not make it a trial",
+			tenant: Tenant{Plan: "cancelled", TrialEndsAt: at(-40 * day), ReadOnlySince: at(-2 * day)},
+			mode:   ModeReadOnly, write: false, enroll: false,
+			banner: "Subscription ended", tone: "crit", audience: "all",
+		},
+		{
+			name:   "cancelled and then suspended: suspension wins",
+			tenant: Tenant{Plan: "cancelled", SuspendedAt: at(-time.Hour), SuspendedReason: "terms"},
+			mode:   ModeSuspended, write: false, enroll: false,
+			banner: "Suspended for a terms-of-service review", tone: "crit", audience: "all",
+		},
+		{
 			name:   "dunning day 0: owners warned",
 			tenant: Tenant{Plan: "team", PaymentFailedAt: at(-time.Hour)},
 			mode:   ModeDunning, write: true, enroll: true,
@@ -214,6 +232,31 @@ func TestAccountStateSignIn(t *testing.T) {
 	ended := now.Add(-time.Hour)
 	if !AccountState(Tenant{Plan: "trial", TrialEndsAt: &ended}, now).SignInAllowed("analyst") {
 		t.Error("an ended trial is read-only, not closed: everyone may still sign in")
+	}
+	if !AccountState(Tenant{Plan: "cancelled"}, now).SignInAllowed("analyst") {
+		t.Error("a cancelled subscription is read-only, not closed: everyone may still sign in")
+	}
+}
+
+func TestCancelledSubscriptionGate(t *testing.T) {
+	now := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+
+	// Before the sweep has recorded read_only_since, the retention window
+	// is counted from now; afterwards, from the mark.
+	fresh := AccountState(Tenant{Plan: "cancelled"}, now)
+	if fresh.Banner == nil || fresh.Banner.Action != "Choose a plan" {
+		t.Fatalf("banner = %+v, want the Choose a plan action", fresh.Banner)
+	}
+	if fresh.DataKeptUntil == nil || !fresh.DataKeptUntil.Equal(now.Add(DataRetentionAfterStop)) {
+		t.Errorf("data_kept_until = %v, want 30 days from now", fresh.DataKeptUntil)
+	}
+	since := now.Add(-5 * 24 * time.Hour)
+	marked := AccountState(Tenant{Plan: "cancelled", ReadOnlySince: &since}, now)
+	if marked.DataKeptUntil == nil || !marked.DataKeptUntil.Equal(since.Add(DataRetentionAfterStop)) {
+		t.Errorf("data_kept_until = %v, want 30 days from read_only_since", marked.DataKeptUntil)
+	}
+	if marked.ReadOnlySince == nil || !marked.ReadOnlySince.Equal(since) {
+		t.Errorf("read_only_since = %v, want %v echoed", marked.ReadOnlySince, since)
 	}
 }
 
