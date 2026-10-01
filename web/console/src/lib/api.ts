@@ -649,6 +649,42 @@ export interface FingerprintUpload {
   size_bytes: number;
 }
 
+/**
+ * A member as the Members page sees it: a User plus when the account was
+ * removed, when it was last active, and how this tenant signs in. The
+ * extra fields are what GET /api/v1/users gained for that page -- see
+ * internal/server/api/users.go.
+ */
+export interface Member extends User {
+  /** Set for an account taken out of the workspace; only present with
+   *  ?include_removed=1. The row is kept for the audit log's sake. */
+  removed_at?: string;
+  /** Newest sessions.last_seen_at for the account; absent if never signed in. */
+  last_seen_at?: string;
+  /** "sso" when the tenant has an identity provider, "email_code" otherwise. */
+  auth?: "sso" | "email_code";
+}
+
+/** An open invitation -- see internal/server/api/invitations.go. */
+export interface Invitation {
+  id: string;
+  email: string;
+  role: string;
+  invited_by: string;
+  invited_by_email?: string;
+  created_at: string;
+  expires_at: string;
+  /** Past expires_at; still open, so it can be resent. */
+  expired: boolean;
+}
+
+export interface InvitationsCreated {
+  invitations: Invitation[];
+  /** Addresses that already have an account and were not invited. */
+  skipped: string[];
+  mail: "sent" | "not configured";
+}
+
 export interface PublishResult {
   bundle_id: string;
   version: number;
@@ -1591,13 +1627,6 @@ export const api = {
       body: JSON.stringify({ signup_id, code }),
     }),
 
-  // POST /api/v1/invitations (owner|admin): invite colleagues by email, one role per call
-  createInvitations: (body: { emails: string[]; role: string }) =>
-    request<unknown>("/api/v1/invitations", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-
   // GET /api/v1/workspaces: every tenant the signed-in email belongs to.
   workspaces: () => request<WorkspaceList>("/api/v1/workspaces"),
 
@@ -1643,6 +1672,73 @@ export const api = {
   // GET /api/v1/summary?range=24h|7d|30d — the dashboard over a chosen window.
   summaryRange: (range: SummaryRange) =>
     request<RangedSummary>(`/api/v1/summary?range=${range}`),
+
+  // GET /api/v1/users?include_removed=1 -- the Members page's view of users
+  members: (includeRemoved = false) =>
+    request<{ users: Member[] | null }>(
+      `/api/v1/users${includeRemoved ? "?include_removed=1" : ""}`,
+    ).then((r) => r.users ?? []),
+
+  // PATCH /api/v1/users/{id}
+  changeRole: (id: string, role: string) =>
+    request<{ role: string; changed: boolean }>(`/api/v1/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
+
+  // POST /api/v1/users/{id}/suspend
+  suspendUser: (id: string, reason: string) =>
+    request<{ suspended: boolean; sessions_ended?: number }>(
+      `/api/v1/users/${id}/suspend`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  // POST /api/v1/users/{id}/reinstate
+  reinstateUser: (id: string) =>
+    request<{ suspended: boolean }>(`/api/v1/users/${id}/reinstate`, {
+      method: "POST",
+      body: "{}",
+    }),
+
+  // DELETE /api/v1/users/{id}
+  removeUser: (id: string, reason: string) =>
+    request<{ removed: boolean; sessions_ended: number }>(
+      `/api/v1/users/${id}`,
+      { method: "DELETE", body: JSON.stringify({ reason }) },
+    ),
+
+  // POST /api/v1/users/{id}/sessions/revoke
+  revokeUserSessions: (id: string) =>
+    request<{ revoked: boolean; sessions_ended: number }>(
+      `/api/v1/users/${id}/sessions/revoke`,
+      { method: "POST", body: "{}" },
+    ),
+
+  // GET /api/v1/invitations
+  invitations: () =>
+    request<{ invitations: Invitation[] | null }>("/api/v1/invitations").then(
+      (r) => r.invitations ?? [],
+    ),
+
+  // POST /api/v1/invitations
+  createInvitations: (emails: string[], role: string) =>
+    request<InvitationsCreated>("/api/v1/invitations", {
+      method: "POST",
+      body: JSON.stringify({ emails, role }),
+    }),
+
+  // POST /api/v1/invitations/{id}/resend
+  resendInvitation: (id: string) =>
+    request<{ invitation: Invitation; mail: "sent" | "not configured" }>(
+      `/api/v1/invitations/${id}/resend`,
+      { method: "POST", body: "{}" },
+    ),
+
+  // DELETE /api/v1/invitations/{id}
+  revokeInvitation: (id: string) =>
+    request<{ revoked: boolean }>(`/api/v1/invitations/${id}`, {
+      method: "DELETE",
+    }),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */

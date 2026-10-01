@@ -191,7 +191,7 @@ export function Signup({
     let failed = 0;
     for (const group of groupInvitesByRole(invites)) {
       try {
-        await api.createInvitations(group);
+        await api.createInvitations(group.emails, group.role);
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) unavailable = true;
         else failed += group.emails.length;

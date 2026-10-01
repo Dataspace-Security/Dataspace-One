@@ -239,6 +239,67 @@ at the Settings page level (`useAsync`, the same pattern every other page-level 
 already uses) and threaded down as a prop rather than the card re-fetching what its parent
 already has. Live-verified against a real running server and a real seeded tenant.
 
+### Members and roles
+The write side the user list never had, and the page it now lives on: `/members`
+(`web/console/src/pages/Members.tsx`, Organization group, owner/admin). The Settings card
+is reduced to a count and a link there. Rules the page enforces are plain functions in
+`web/console/src/lib/members.ts` (tab filtering, outside-domain warning, who may grant
+which role) with vitest coverage; the server enforces every one of them again in
+`internal/server/api/members.go`, whose header states the four rules that recur: only an
+owner grants or removes the owner role; nobody acts on their own account; the last owner
+who can still sign in is never demoted, suspended or removed (409); service accounts are
+not members (404 -- they have their own page).
+
+- `GET /api/v1/users` (unchanged gate) now carries `removed_at`, `last_seen_at` (the newest
+  `sessions.last_seen_at` for the account, revoked sessions included -- the question is
+  when the person was last here) and `auth` (`sso` when `tenant_oidc` is configured,
+  `email_code` otherwise). Removed accounts are left out unless `?include_removed=1`.
+  Backed by `store.ListMembers`, deliberately separate from `ListUsers`, which the
+  compliance probes read and must keep answering the same way.
+- `PATCH /api/v1/users/{id}` `{role}` (admin) -- audit `user.role_change` with `old`/`new`.
+  Takes effect on the target's next request; `LookupSession` reads the role every time.
+- `POST /api/v1/users/{id}/suspend` `{reason}` (required) -- `disabled = true` and every
+  live session ended (`store.RevokeUserSessions`), audit `user.suspend`.
+  `POST /api/v1/users/{id}/reinstate` -- audit `user.reinstate`.
+- `DELETE /api/v1/users/{id}` `{reason}` (required) -- `disabled = true` plus
+  `users.removed_at` (0047_invitations.sql). The row stays: `audit_log.actor_id`,
+  incident assignment and everything else that resolves "who did this" from a user id
+  keeps resolving. Sessions ended, audit `user.remove`. A removed address can be invited
+  back, and acceptance reinstates that same row rather than failing on the per-tenant
+  email uniqueness.
+- `POST /api/v1/users/{id}/sessions/revoke` (admin) -- ends every session without
+  touching the account; audit `user.sessions_revoke`.
+
+Invitations (`internal/server/api/invitations.go`, `store/invitations.go`, table
+`invitations`, tenant-scoped with RLS) are how a tenant without an identity provider gets
+its second administrator. `POST /api/v1/invitations` `{emails, role}` (admin; only an
+owner invites an owner) validates each address with `net/mail`, skips addresses that
+already have an account (named in `skipped`), creates one row per address -- a second
+invite for an address with an open invitation refreshes it (role, inviter, expiry; same
+id) via the partial unique index on `(tenant_id, lower(email))` -- emails each invitee
+through `s.mailer` ("You're invited to <tenant> on Dataspace DLP": who invited them, the
+role, that they sign in with their email code at the console URL, that it expires in 7
+days), audits `invitation.create` per row, and answers `"mail": "not configured"` when
+there is no mailer, with the rows still created. `GET /api/v1/invitations` lists open
+ones, expired included and marked; `POST .../{id}/resend` extends the expiry by 7 days and
+re-mails (`invitation.resend`); `DELETE .../{id}` revokes (`invitation.revoke`).
+
+Acceptance is the email-code sign-in: `sendOTPIfEligible` treats an open, unexpired
+invitation as eligible alongside an existing user, and `handleVerifyOTP`, finding no user
+but an invitation, verifies the code against the invitation's own code columns
+(`login_otps` keys on a user id that does not exist yet, so the four columns are mirrored
+on the invitation row with the same consume-on-success-or-exhaustion contract), then
+`AcceptInvitation` creates the user at the invited role with no display name and marks
+the invitation accepted in one transaction, audited as `invitation.accept` with the new
+account as actor. The request and verify responses are byte-for-byte what an unknown
+address gets: inviting someone does not make the endpoint say so.
+
+What the board shows and this does not: an MFA column and "Reset MFA" (no MFA exists);
+seats-left on a plan (no plan); SCIM/directory sync (the card is reduced to the tenant's
+sign-in state and a link to Sign-in settings); "outside members can only be auditors
+unless an owner approves" (the warning is shown, the rule is not enforced -- there is no
+tenant domain to enforce it against beyond SSO's allowed-domains list).
+
 ### End-user transparency / self-service (narrow slice)
 `GET /api/v1/me/events` (`internal/server/api/myactivity.go`), the "My activity" page —
 reached from the sidebar's own identity block, not a pillar nav entry, because it is about

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 )
@@ -19,6 +20,16 @@ type userRow struct {
 	Role            string `json:"role"`
 	MayViewEvidence bool   `json:"may_view_evidence"`
 	Disabled        bool   `json:"disabled"`
+	// The Members page's own fields. RemovedAt is set for an account taken
+	// out of the workspace (kept for the audit log, listed only with
+	// ?include_removed=1); LastSeenAt is the newest sessions.last_seen_at
+	// for the account, absent if it has never signed in; Auth is how the
+	// tenant's members sign in -- "sso" when an identity provider is
+	// configured, "email_code" otherwise -- a per-tenant fact repeated on
+	// every row because the table shows it per row.
+	RemovedAt  *time.Time `json:"removed_at,omitempty"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+	Auth       string     `json:"auth,omitempty"`
 }
 
 // handleGetTenant answers "which tenant, and what edition" -- the one fact
@@ -58,10 +69,15 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	users, err := s.db.ListUsers(r.Context(), tenantID)
+	includeRemoved := r.URL.Query().Get("include_removed") == "1"
+	users, err := s.db.ListMembers(r.Context(), tenantID, includeRemoved)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	auth := "email_code"
+	if _, err := s.db.OIDCConfigByTenant(r.Context(), tenantID); err == nil {
+		auth = "sso"
 	}
 
 	rows := make([]userRow, 0, len(users))
@@ -69,6 +85,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, userRow{
 			ID: u.ID.String(), Email: u.Email, DisplayName: u.DisplayName,
 			Role: u.Role, MayViewEvidence: u.MayViewEvidence, Disabled: u.Disabled,
+			RemovedAt: u.RemovedAt, LastSeenAt: u.LastSeenAt, Auth: auth,
 		})
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"users": rows})
