@@ -1429,10 +1429,6 @@ export const api = {
    * free-text column that names them. Admin-only and audited, the same as
    * dsarExport -- see handleDSARErase's own comment for why this needs the
    * same role, not a lighter one.
-
-  // GET /api/v1/summary?range=24h|7d|30d — the dashboard over a chosen window.
-  summaryRange: (range: SummaryRange) =>
-    request<RangedSummary>(`/api/v1/summary?range=${range}`),
    */
   dsarErase: (identifier: string) =>
     request<SubjectErasure>("/api/v1/dsar/erase", {
@@ -1643,6 +1639,10 @@ export const api = {
     request<SearchResults>(
       `/api/v1/search?q=${encodeURIComponent(q)}&limit=${limit}`,
     ),
+
+  // GET /api/v1/summary?range=24h|7d|30d — the dashboard over a chosen window.
+  summaryRange: (range: SummaryRange) =>
+    request<RangedSummary>(`/api/v1/summary?range=${range}`),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
