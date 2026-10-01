@@ -58,6 +58,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/rollout"
 	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/simulate"
+	"github.com/dataspace-security/dlp/internal/server/status"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -114,6 +115,13 @@ type config struct {
 	// email_otp: false and the two endpoints answer 503. Credentials are not
 	// flags: see DLP_SMTP_USERNAME and DLP_SMTP_PASSWORD.
 	smtpHost, smtpPort, smtpFrom string
+	// statusAdminToken guards posting incidents to the public status page.
+	// Platform-level, not a tenant role: an incident is a message to every
+	// tenant at once. Empty disables the write endpoints.
+	statusAdminToken string
+	// region is the static label the status page prints for where this
+	// deployment runs, e.g. "India · ap-south-1". Informational only.
+	region string
 }
 
 func main() {
@@ -151,6 +159,11 @@ func main() {
 			"credentials are DLP_SMTP_USERNAME / DLP_SMTP_PASSWORD)")
 	flag.StringVar(&cfg.smtpPort, "smtp-port", "587", "SMTP relay port; 587 (STARTTLS) unless the relay says otherwise")
 	flag.StringVar(&cfg.smtpFrom, "smtp-from", "", "envelope and header From address for the sign-in code email")
+	flag.StringVar(&cfg.statusAdminToken, "status-admin-token", os.Getenv("DLP_STATUS_ADMIN_TOKEN"),
+		"bearer token that may post incidents to the public status page "+
+			"(or set DLP_STATUS_ADMIN_TOKEN; empty disables posting)")
+	flag.StringVar(&cfg.region, "region", "",
+		"label for where this deployment runs, shown on the status page, e.g. \"India · ap-south-1\"")
 	flag.BoolVar(&cfg.acceptKEKChange, "accept-kek-change", false,
 		"start even though the configured key does not match what sealed this database; "+
 			"everything sealed under the previous key becomes permanently unreadable. "+
@@ -387,6 +400,22 @@ func run(cfg config, log *slog.Logger) error {
 	// the same batch twice.
 	go siem.NewForwarder(db, siemHost, siemReach, sealer).Run(ctx, log)
 
+	// The public status page's probes and its five-minute sampling tick. Safe
+	// on every replica: a sample is keyed by the minute, so replicas agree
+	// rather than duplicate. The same instance serves GET /api/v1/status, so
+	// the page and the history are built from one set of probes.
+	statusOpt := status.Options{
+		ConsoleDir: cfg.consoleDir, SignerLoaded: bundleSvc != nil, Region: cfg.region,
+	}
+	if oidcSvc != nil {
+		statusOpt.Discover = oidcSvc.CheckIssuer
+	}
+	statusSvc := status.New(db, statusOpt)
+	go statusSvc.Run(ctx, log, reg)
+	if cfg.statusAdminToken == "" {
+		log.Info("-status-admin-token is not set; status incidents cannot be posted")
+	}
+
 	consoleAPI := api.New(db, api.Options{
 		Auth:            verifier,
 		Enrollment:      enrollSvc,
@@ -409,6 +438,10 @@ func run(cfg config, log *slog.Logger) error {
 		DevTokenEnabled: cfg.devPrincipal != "",
 		Metrics:         reg,
 		Log:             log,
+
+		// The public status page and who may post incidents to it.
+		Status:           statusSvc,
+		StatusAdminToken: cfg.statusAdminToken,
 	})
 
 	var handler http.Handler = consoleAPI

@@ -27,6 +27,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/rollout"
 	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/simulate"
+	"github.com/dataspace-security/dlp/internal/server/status"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 )
@@ -106,6 +107,12 @@ type Server struct {
 	agentURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
+	// status probes the platform for the public status page. Never nil: New
+	// builds one from the other options when none is given.
+	status *status.Service
+	// statusAdminToken guards the platform-level incident writes on the
+	// status page; empty disables them. See status.go.
+	statusAdminToken string
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -156,6 +163,16 @@ type Options struct {
 	// pattern and every route collapses into one series.
 	Metrics *metrics.Registry
 	Log     *slog.Logger
+	// Status is the probe service the public status page reads; main builds
+	// it so the same instance also runs the sampling tick. Nil builds one
+	// here from Bundles and OIDC, with no console directory.
+	Status *status.Service
+	// StatusAdminToken is the bearer credential for posting status incidents
+	// (-status-admin-token). Empty disables the write endpoints, which then
+	// answer 503. Platform-level rather than tenant-level by design: an
+	// incident is a message to every tenant, and no tenant role should be
+	// able to post one.
+	StatusAdminToken string
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -179,6 +196,14 @@ func New(db *store.DB, opt Options) *Server {
 		agentURL:        opt.AgentURL,
 		devTokenEnabled: opt.DevTokenEnabled,
 		log:             log, mux: http.NewServeMux(),
+	}
+	s.status, s.statusAdminToken = opt.Status, opt.StatusAdminToken
+	if s.status == nil {
+		statusOpt := status.Options{SignerLoaded: opt.Bundles != nil}
+		if opt.OIDC != nil {
+			statusOpt.Discover = opt.OIDC.CheckIssuer
+		}
+		s.status = status.New(db, statusOpt)
 	}
 	s.routes()
 
@@ -394,6 +419,19 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+
+	// The public status page. The read is unauthenticated and carries no
+	// tenant data; the incident writes are guarded by the platform-level
+	// -status-admin-token rather than a console role -- see status.go.
+	s.mux.HandleFunc("GET /api/v1/status", s.handleStatus)
+	s.mux.HandleFunc("POST /api/v1/status/incidents", s.handleCreateStatusIncident)
+	s.mux.HandleFunc("POST /api/v1/status/incidents/{id}/updates", s.handleAddStatusUpdate)
+
+	// Release notes for the "What changed" panel, and each person's own
+	// reading position. Every role: what changed is news for whoever uses it.
+	s.mux.Handle("GET /api/v1/releases", s.authenticated(s.handleListReleases))
+	s.mux.Handle("GET /api/v1/me/releases/seen", s.authenticated(s.handleGetReleasesSeen))
+	s.mux.Handle("POST /api/v1/me/releases/seen", s.authenticated(s.handleSetReleasesSeen))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

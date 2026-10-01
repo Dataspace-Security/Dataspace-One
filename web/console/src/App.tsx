@@ -23,6 +23,7 @@ import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
 import { Settings } from "./pages/Settings";
+import { Status } from "./pages/Status";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 
@@ -32,6 +33,7 @@ type SessionState =
   | { status: "in"; info: SessionInfo };
 
 export function App() {
+  const location = useLocation();
   const [session, setSession] = useState<SessionState>({ status: "loading" });
 
   // Ask the server who we are rather than trusting anything stored locally.
@@ -53,6 +55,14 @@ export function App() {
   }, []);
 
   const signedOut = useCallback(() => setSession({ status: "out" }), []);
+
+  // The status page is public and stands outside the shell: it renders
+  // whether or not there is a session, and before the session check has
+  // answered, because the person reading it may be here precisely because
+  // sign-in is not working.
+  if (location.pathname === "/status") {
+    return <Status />;
+  }
 
   if (session.status === "loading") {
     return <div className="empty">Loading…</div>;
