@@ -2814,6 +2814,8 @@ export interface BillingPaymentMethod {
  */
 export interface BillingSummary {
   plan: string;
+  /** While `plan` is "trial", the plan the trial is of; null otherwise. */
+  trial_of?: string | null;
   cycle: "monthly" | "yearly";
   region: string;
   seats: { used: number; limit: number; left: number; near_cap: boolean };

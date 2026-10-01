@@ -213,15 +213,21 @@ func TestSignupVerifyCreatesTheWorkspaceAndSignsTheOwnerIn(t *testing.T) {
 		region, plan, cycle, name string
 		seats                     int
 		trialEnds                 time.Time
+		pendingPlan               *string
 	)
 	if err := f.env.AdminConn(t).QueryRow(t.Context(), `
-		select name, region, plan, billing_cycle, seat_limit, trial_ends_at
+		select name, region, plan, billing_cycle, seat_limit, trial_ends_at, pending_plan
 		from tenants where id = $1 and slug = $2`, tenantID, slug,
-	).Scan(&name, &region, &plan, &cycle, &seats, &trialEnds); err != nil {
+	).Scan(&name, &region, &plan, &cycle, &seats, &trialEnds, &pendingPlan); err != nil {
 		t.Fatalf("read the new tenant: %v", err)
 	}
-	if name != "Acme India" || region != "ap-south-1" || plan != "team" || cycle != "yearly" || seats != 25 {
-		t.Errorf("tenant = %s/%s/%s/%s/%d, want Acme India/ap-south-1/team/yearly/25", name, region, plan, cycle, seats)
+	// A sign-up is a trial *of* the chosen plan: plan stays "trial" until the
+	// owner converts, and the chosen plan waits in pending_plan.
+	if name != "Acme India" || region != "ap-south-1" || plan != "trial" || cycle != "yearly" || seats != 25 {
+		t.Errorf("tenant = %s/%s/%s/%s/%d, want Acme India/ap-south-1/trial/yearly/25", name, region, plan, cycle, seats)
+	}
+	if pendingPlan == nil || *pendingPlan != "team" {
+		t.Errorf("pending_plan = %v, want team (the plan this trial is of)", pendingPlan)
 	}
 	if until := time.Until(trialEnds); until < 13*24*time.Hour || until > 15*24*time.Hour {
 		t.Errorf("trial ends in %v, want about 14 days", until)

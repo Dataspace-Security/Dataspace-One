@@ -180,6 +180,11 @@ export function Billing({
                 <p className="eyebrow">Current plan</p>
                 <div className="billing-plan-name">
                   {planName(b.plan, b.plans)}{" "}
+                  {b.plan === "trial" && b.trial_of ? (
+                    <span className="muted">
+                      · of {planName(b.trial_of, b.plans)}
+                    </span>
+                  ) : null}{" "}
                   {hasPeriod ? (
                     <span className="muted">· {cycleLabel}</span>
                   ) : null}
