@@ -188,10 +188,12 @@ func (db *DB) CompleteSignup(ctx context.Context, id uuid.UUID, codeHash []byte,
 			ID: NewID(), TenantID: tenant.ID, Email: s.Email, DisplayName: s.Name,
 			Role: "owner", MayViewEvidence: true,
 		}
+		// The owner typed a code sent to this address, so the address is
+		// verified from the first row (see migration 0059).
 		if _, err := tx.Exec(ctx, `
-			insert into users (id, tenant_id, email, display_name, role, may_view_evidence)
-			values ($1, $2, $3, $4, $5, $6)`,
-			owner.ID, owner.TenantID, owner.Email, owner.DisplayName, owner.Role, owner.MayViewEvidence,
+			insert into users (id, tenant_id, email, display_name, role, may_view_evidence, email_verified_at)
+			values ($1, $2, $3, $4, $5, $6, $7)`,
+			owner.ID, owner.TenantID, owner.Email, owner.DisplayName, owner.Role, owner.MayViewEvidence, now,
 		); err != nil {
 			return err
 		}

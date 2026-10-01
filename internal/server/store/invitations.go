@@ -312,14 +312,17 @@ func (db *DB) AcceptInvitation(ctx context.Context, tenantID, invitationID uuid.
 		u = User{TenantID: tenantID, Email: inv.Email, Role: inv.Role}
 		err = tx.QueryRow(ctx, `
 			update users set disabled = false, removed_at = null, role = $2,
-			                 display_name = '', may_view_evidence = false
+			                 display_name = '', may_view_evidence = false,
+			                 email_verified_at = coalesce(email_verified_at, $4)
 			where tenant_id = $1 and lower(email) = lower($3) and removed_at is not null
-			returning id`, tenantID, inv.Role, inv.Email).Scan(&u.ID)
+			returning id`, tenantID, inv.Role, inv.Email, now).Scan(&u.ID)
 		if errors.Is(err, pgx.ErrNoRows) {
+			// Accepting means a code sent to this address was typed back,
+			// so the address is verified (migration 0059).
 			u.ID = NewID()
 			_, err = tx.Exec(ctx, `
-				insert into users (id, tenant_id, email, display_name, role, may_view_evidence)
-				values ($1, $2, $3, '', $4, false)`, u.ID, tenantID, inv.Email, inv.Role)
+				insert into users (id, tenant_id, email, display_name, role, may_view_evidence, email_verified_at)
+				values ($1, $2, $3, '', $4, false, $5)`, u.ID, tenantID, inv.Email, inv.Role, now)
 		}
 		if err != nil {
 			return err

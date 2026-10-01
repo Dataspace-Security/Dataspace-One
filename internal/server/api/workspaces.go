@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -66,10 +67,28 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only a verified person resolves to other tenants. An unverified one
+	// (an identity-provider-created account, or a development principal)
+	// sees this workspace alone, with the reason, rather than a list built
+	// from an email nobody has proven they can read.
+	verified, err := s.verifiedPerson(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	memberships, err := s.db.ListMemberships(r.Context(), strings.ToLower(p.Email))
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if !verified {
+		own := memberships[:0]
+		for _, m := range memberships {
+			if m.TenantID == p.TenantID {
+				own = append(own, m)
+			}
+		}
+		memberships = own
 	}
 
 	// The licence is a fact about the deployment, not a tenant: one cap,
@@ -105,7 +124,7 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	writeJSON(w, r, http.StatusOK, map[string]any{"workspaces": rows})
+	writeJSON(w, r, http.StatusOK, map[string]any{"workspaces": rows, "identity_verified": verified})
 }
 
 // enforcementMode collapses the fleet's capability counts to the one word a
@@ -150,6 +169,26 @@ func (s *Server) handleSwitchWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Membership is resolved by email, so the email must be one this person
+	// has proven they own: a code typed from the mailbox. A service account's
+	// email is a label its creator chose, and a just-in-time account from a
+	// tenant's own identity provider is vouched for by that tenant, not by
+	// this platform. Neither may open another tenant's door.
+	if p.ServiceAccountTokenID != uuid.Nil {
+		writeError(w, r, http.StatusForbidden, "API keys belong to one workspace and cannot switch")
+		return
+	}
+	verified, err := s.verifiedPerson(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !verified {
+		writeError(w, r, http.StatusForbidden,
+			"sign in once with an email code to confirm you own this address; switching workspaces is available after that")
+		return
+	}
+
 	target, err := s.db.FindMembership(r.Context(), slug, strings.ToLower(p.Email))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -157,6 +196,12 @@ func (s *Server) handleSwitchWorkspace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.fail(w, r, err)
+		return
+	}
+	// A workspace that refuses this role at sign-in refuses a switch too;
+	// otherwise the old session is gone and the new one answers 403 to all.
+	if msg, refused := s.signInRefused(r.Context(), target.TenantID, target.Role); refused {
+		writeError(w, r, http.StatusForbidden, msg)
 		return
 	}
 
@@ -215,4 +260,14 @@ func (s *Server) handleSwitchWorkspace(w http.ResponseWriter, r *http.Request) {
 		Email: p.Email, Role: target.Role,
 		MayViewEvidence: target.MayViewEvidence, ExpiresAt: session.ExpiresAt,
 	})
+}
+
+// verifiedPerson is whether the caller is a human whose email this platform
+// has verified (store.EmailVerified). Service-account tokens are never
+// people; a development principal has no users row to be verified.
+func (s *Server) verifiedPerson(ctx context.Context, p tenancy.Principal) (bool, error) {
+	if p.ServiceAccountTokenID != uuid.Nil {
+		return false, nil
+	}
+	return s.db.EmailVerified(ctx, p.TenantID, p.UserID)
 }
