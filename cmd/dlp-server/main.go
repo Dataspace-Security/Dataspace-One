@@ -114,6 +114,10 @@ type config struct {
 	// email_otp: false and the two endpoints answer 503. Credentials are not
 	// flags: see DLP_SMTP_USERNAME and DLP_SMTP_PASSWORD.
 	smtpHost, smtpPort, smtpFrom string
+	// selfServeSignup exposes POST /api/v1/signup and its two siblings, so a
+	// person with a work email can create a workspace without an operator.
+	// Only the multi-tenant service: -tenancy single ignores it.
+	selfServeSignup bool
 }
 
 func main() {
@@ -155,6 +159,8 @@ func main() {
 		"start even though the configured key does not match what sealed this database; "+
 			"everything sealed under the previous key becomes permanently unreadable. "+
 			"Refused when the key manager simply did not answer: that is an outage, not a lost key")
+	flag.BoolVar(&cfg.selfServeSignup, "signup", false,
+		"offer self-serve workspace sign-up on the console (multi-tenant service only; needs -smtp-host)")
 	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
 		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
 	flag.Parse()
@@ -407,6 +413,7 @@ func run(cfg config, log *slog.Logger) error {
 		SIEMHost:        siemHost,
 		AgentURL:        cfg.agentURL,
 		DevTokenEnabled: cfg.devPrincipal != "",
+		SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
 		Metrics:         reg,
 		Log:             log,
 	})

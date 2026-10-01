@@ -1,0 +1,81 @@
+# Self-serve sign-up
+
+A person with a work email creates a workspace for their organisation without an operator
+provisioning it: the tenant, its owner and the owner's first session, made from a four-step
+form and a 6-digit code typed back from their inbox. The multi-tenant service's front door;
+the private edition never has one.
+
+## Status
+
+| Status | Items |
+| --- | --- |
+| Shipped | 1 |
+| Partial | 1 |
+| Not started | 1 |
+
+## Shipped
+
+### Workspace sign-up
+`internal/server/api/signup.go`, `internal/server/store/signups.go`, migration
+`0053_signups.sql`, `web/console/src/pages/Signup.tsx`, `web/console/src/lib/signup.ts`.
+
+Three unauthenticated endpoints, each answering 404 unless the server was started with
+`-signup` (`api.Options.SelfServeSignup`; `-tenancy single` ignores the flag, so the private
+edition cannot grow a second tenant through it). `GET /api/v1/auth/methods` gains
+`signup: bool` so the sign-in page can link to `/signup` only where it exists.
+
+- `GET /api/v1/signup/availability?slug=` — `{slug, available, suggestion?}`. The slug is
+  normalised the way the page normalises it (`slugifySignup` / `slugify`), so the two never
+  disagree; a taken address comes back with a free one near it.
+- `POST /api/v1/signup` — `{name, email, org_name, slug, region, plan, billing_cycle?}`.
+  Refuses a personal mailbox (gmail, yahoo, outlook, hotmail, icloud, proton, matched on the
+  registrable label so `proton.me` and `yahoo.co.in` are both caught), a taken slug (409), a
+  region outside `ap-south-1 | eu-central-1 | us-west-2`, a plan outside
+  `starter | team | enterprise`. Records the sign-up with the hash of a fresh code and emails
+  the code; with no SMTP relay it answers 503 `sign-up needs email configured`. The response
+  says nothing about whether the address already has an account anywhere, the same discipline
+  the email-code sign-in applies.
+- `POST /api/v1/signup/verify` — `{signup_id, code}`. `store.CompleteSignup` checks the code
+  and, in one `InSystem` transaction, inserts the tenant (`region`, `plan`, `billing_cycle`,
+  `trial_ends_at` = now + 14 days, `seat_limit` = 25), the owner (`role: owner`,
+  `display_name` from the form, evidence access granted), marks the sign-up consumed and
+  issues a session; the cookie is set exactly as `handleVerifyOTP` sets it. The new tenant's
+  audit log opens with `tenant.create` and `user.create`, both attributed to the owner. Five
+  wrong codes spend the sign-up; a code never makes a second workspace; a slug that was taken
+  between starting and verifying answers 409 rather than silently handing out another.
+
+The `signups` table is a system table: no `tenant_id`, no RLS, reachable only through the
+system role, the same position `login_rate_limits` takes and for the same reason -- the row
+exists precisely because its tenant does not yet. Only the code's hash is stored. The
+migration also adds the tenant's commercial columns (`region`, `plan`, `trial_ends_at`,
+`seat_limit`, `billing_cycle`) with `add column if not exists`, shared with the billing
+feature's migration.
+
+Rate limits are the email-code sign-in's pattern with their own keys: five sign-ups per source
+per five minutes, ten verify attempts per fifteen, and a looser 120 per five minutes on the
+availability check since the page asks on every pause in typing.
+
+The console page follows `design/console/boards/Signup.dc.html`: the brand half with the
+four-step list and the data-residency card, and the form half walking account → workspace
+→ plan → team. One deliberate change from the board: there is no password. The product
+signs in with emailed codes and SSO, so the account step takes a name and a work email, and
+the mailbox is proved by the code entered after the plan is chosen -- which is also the
+moment the workspace exists, so the team step comes after it and has no way back. Step 4
+calls `api.createInvitations` once per role; where that endpoint is not yet deployed the
+page says so and continues to the console. `lib/signup.ts` holds the rules (personal-domain
+check, slugify, step gating, plan pricing, invite grouping, trial-end wording) with tests.
+
+## Partial
+
+### Social sign-up buttons
+The board offers "Continue with Google" and "Continue with Microsoft" on the account step.
+Single sign-on here is per-tenant (docs/features/10), configured after a workspace exists;
+there is no Dataspace-wide IdP to sign up through, so the page offers email only. Left out
+rather than faked.
+
+## Not started
+
+### Abandoned sign-up sweep
+`signups` rows that expire unconsumed are never deleted (`signups_expiry_idx` is there for
+when they are). Cardinality is bounded by sign-ups started, which is small; cleanup belongs
+with the other retention sweeps in `internal/server/maintenance`.

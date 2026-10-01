@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { api, type AuthMethods, type SessionInfo } from "../lib/api";
 import { Notice, ProviderIcon } from "../components/ui";
@@ -111,6 +112,12 @@ export function Login({
           <p className="sub">
             Sessions are cookie-bound and can be ended from any device on the
             Sign-in settings page.
+            {methods.signup ? (
+              <>
+                {" "}
+                New here? <Link to="/signup">Create a workspace</Link>
+              </>
+            ) : null}
           </p>
 
           {error ? <Notice>{error}</Notice> : null}

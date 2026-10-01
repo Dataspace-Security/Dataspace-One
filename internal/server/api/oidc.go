@@ -80,6 +80,9 @@ type authMethods struct {
 	// that has real authentication.
 	DevToken bool   `json:"dev_token"`
 	Tenant   string `json:"tenant,omitempty"`
+	// Signup reports whether self-serve workspace creation is offered, so
+	// the sign-in page can link to it. Deployment-wide, like DevToken.
+	Signup bool `json:"signup"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -98,7 +101,8 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	methods := authMethods{DevToken: s.devTokenEnabled, EmailOTP: s.mailer != nil, Tenant: slug}
+	methods := authMethods{DevToken: s.devTokenEnabled, EmailOTP: s.mailer != nil, Tenant: slug,
+		Signup: s.selfServeSignup}
 	if slug != "" && s.oidc != nil {
 		if cfg, err := s.db.OIDCConfigBySlug(r.Context(), slug); err == nil {
 			methods.OIDC = true
