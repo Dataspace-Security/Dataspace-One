@@ -14,6 +14,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/ingest"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -93,6 +94,19 @@ func (s *Server) handleResolveIncident(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+
+	// The notice names the incident and who closed it, never what was in it.
+	notice := map[string]any{
+		"incident_id": incidentID.String(), "resolution": req.Resolution,
+		"resolved_by": p.Email, "link": s.webhooks.Link("/incidents"),
+	}
+	if inc, err := s.db.GetIncident(r.Context(), p.TenantID, incidentID); err == nil {
+		notice["severity"], notice["channel"], notice["risk_score"] = inc.Severity, inc.Channel, inc.RiskScore
+		if inc.DeviceID != nil {
+			notice["device_id"] = inc.DeviceID.String()
+		}
+	}
+	s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventIncidentResolved, notice)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": "resolved", "resolution": req.Resolution})
 }

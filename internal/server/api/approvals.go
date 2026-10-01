@@ -6,6 +6,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 
@@ -99,5 +100,15 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 	if req.Approve {
 		status = "approved"
 	}
+
+	notice := map[string]any{
+		"approval_id": id.String(), "status": status, "decided_by": p.Email,
+		"link": s.webhooks.Link("/approvals"),
+	}
+	if a, err := s.db.GetApprovalRequest(r.Context(), p.TenantID, id); err == nil {
+		notice["device_id"], notice["channel"], notice["actor_user"] = a.DeviceID.String(), a.Channel, a.ActorUser
+	}
+	s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventApprovalDecided, notice)
+
 	writeJSON(w, r, http.StatusOK, map[string]any{"id": id, "status": status})
 }

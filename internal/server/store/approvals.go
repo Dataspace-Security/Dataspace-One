@@ -45,6 +45,12 @@ type ApprovalRequest struct {
 	// been deleted.
 	DecidedByEmail string `json:"decided_by_email,omitempty"`
 	Note           string `json:"note,omitempty"`
+
+	// Deduped is true when CreateApprovalRequest returned an already-pending
+	// request instead of filing a new one. Not part of the wire shape: it
+	// exists so an outbound notice fires once per request, not once per
+	// retry of the prompt that filed it.
+	Deduped bool `json:"-"`
 }
 
 // CreateApprovalRequest files a request for a device's operation, or, if one
@@ -60,6 +66,7 @@ func (db *DB) CreateApprovalRequest(ctx context.Context, tenantID, deviceID uuid
 		ActorUser: actorUser, Message: message,
 		RequestedAt: time.Now().UTC(), Status: ApprovalPending,
 	}
+	minted := req.ID
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into approval_requests
@@ -74,6 +81,9 @@ func (db *DB) CreateApprovalRequest(ctx context.Context, tenantID, deviceID uuid
 	if err != nil {
 		return ApprovalRequest{}, fmt.Errorf("store: create approval request: %w", err)
 	}
+	// The upsert returns the existing row's id on conflict, so a returned id
+	// other than the one minted above means the request was already pending.
+	req.Deduped = req.ID != minted
 	return req, nil
 }
 

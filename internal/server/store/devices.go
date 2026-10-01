@@ -300,6 +300,46 @@ func (db *DB) QuarantineStaleDevices(ctx context.Context, cutoff time.Time, reas
 	return n, err
 }
 
+// QuarantinedDevice names one device a sweep just flagged, for the notice
+// that goes out about it.
+type QuarantinedDevice struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Hostname string
+	// LastSeenAt is nil for a device that enrolled and never checked in.
+	LastSeenAt *time.Time
+}
+
+// QuarantineStaleDevicesReturning is QuarantineStaleDevices, returning the
+// rows it flagged instead of a count -- the webhook worker needs to say
+// which device went quiet, and a count cannot. Same statement, same
+// cross-tenant reasoning.
+func (db *DB) QuarantineStaleDevicesReturning(ctx context.Context, cutoff time.Time, reason string) ([]QuarantinedDevice, error) {
+	var out []QuarantinedDevice
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			update devices
+			set quarantined_at = now(), quarantine_reason = $2
+			where quarantined_at is null
+			  and coalesce(last_seen_at, enrolled_at) < $1
+			returning tenant_id, id, hostname, last_seen_at`,
+			cutoff, reason)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d QuarantinedDevice
+			if err := rows.Scan(&d.TenantID, &d.ID, &d.Hostname, &d.LastSeenAt); err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // ListQuarantinedDevices returns the devices currently flagged, for the console.
 func (db *DB) ListQuarantinedDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, error) {
 	var out []Device

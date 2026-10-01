@@ -30,6 +30,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/status"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 )
 
 // TokenVerifier turns a bearer credential into a principal.
@@ -107,6 +108,9 @@ type Server struct {
 	agentURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
+	// webhooks may be nil (no sealer to sign with); its methods are nil-safe
+	// and Emit is then a no-op, so emission points call it unconditionally.
+	webhooks *webhooks.Service
 	// status probes the platform for the public status page. Never nil: New
 	// builds one from the other options when none is given.
 	status *status.Service
@@ -180,6 +184,8 @@ type Options struct {
 	// incident is a message to every tenant, and no tenant role should be
 	// able to post one.
 	StatusAdminToken string
+	// Webhooks delivers outbound notices; nil disables them.
+	Webhooks *webhooks.Service
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -203,6 +209,7 @@ func New(db *store.DB, opt Options) *Server {
 		agentURL:        opt.AgentURL,
 		devTokenEnabled: opt.DevTokenEnabled,
 		selfServeSignup: opt.SelfServeSignup,
+		webhooks:        opt.Webhooks,
 		log:             log, mux: http.NewServeMux(),
 	}
 	s.status, s.statusAdminToken = opt.Status, opt.StatusAdminToken
@@ -395,6 +402,19 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/fingerprints/{name}", s.authenticated(s.handleDeleteFingerprint))
 
 	// A tenant's own custom label hierarchy, beyond the four built-in
+
+	// Outbound webhooks. Admin-only throughout, reads included: see
+	// webhooks.go. The deliveries routes sit under /webhooks/deliveries, which
+	// the mux keeps apart from /webhooks/{id} by the fixed segment.
+	s.mux.Handle("GET /api/v1/webhooks", s.authenticated(s.handleListWebhooks))
+	s.mux.Handle("POST /api/v1/webhooks", s.authenticated(s.handleCreateWebhook))
+	s.mux.Handle("GET /api/v1/webhooks/deliveries", s.authenticated(s.handleListWebhookDeliveries))
+	s.mux.Handle("POST /api/v1/webhooks/deliveries/{id}/retry", s.authenticated(s.handleRetryWebhookDelivery))
+	s.mux.Handle("DELETE /api/v1/webhooks/{id}", s.authenticated(s.handleDeleteWebhook))
+	s.mux.Handle("POST /api/v1/webhooks/{id}/test", s.authenticated(s.handleTestWebhook))
+	s.mux.Handle("POST /api/v1/webhooks/{id}/rotate", s.authenticated(s.handleRotateWebhookSecret))
+	s.mux.Handle("POST /api/v1/webhooks/{id}/pause", s.authenticated(s.handlePauseWebhook))
+	s.mux.Handle("POST /api/v1/webhooks/{id}/resume", s.authenticated(s.handleResumeWebhook))
 	// labels -- see detection.ParseLabelNameIn. Read open to every role,
 	// write admin-only, the same split fingerprints and datasets draw.
 	s.mux.Handle("GET /api/v1/labels", s.authenticated(s.handleListLabels))

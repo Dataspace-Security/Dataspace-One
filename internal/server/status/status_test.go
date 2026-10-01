@@ -20,7 +20,10 @@ import (
 
 func healthy(t *testing.T) (*Service, *storetest.Env) {
 	t.Helper()
-	env := storetest.Start(t)
+	// The sink probe reads every tenant's destinations at once, so a shared
+	// database carrying other packages' failing test destinations is not
+	// "healthy". A scratch database is.
+	env := storetest.NewIsolatedEnv(t, "status")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<!doctype html>"), 0o600); err != nil {
 		t.Fatal(err)

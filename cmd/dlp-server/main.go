@@ -61,6 +61,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/simulate"
 	"github.com/dataspace-security/dlp/internal/server/status"
 	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/webhooks"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -325,7 +326,15 @@ func run(cfg config, log *slog.Logger) error {
 		go bundleSvc.Run(ctx, log)
 	}
 	go commandsSvc.Run(ctx, log)
-	go maintenance.RunQuarantineSweep(ctx, db, log, reg)
+
+	// Outbound webhooks. Also safe on every replica: a due delivery is
+	// claimed with a locked UPDATE, so two workers split the queue rather
+	// than each sending it. The address policy is the SIEM forwarder's, for
+	// the same reason -- a tenant's URL is input to our own network.
+	webhooksSvc := webhooks.New(db, sealer, siem.ReachFor(cfg.tenancy), cfg.baseURL, time.Now)
+	go webhooksSvc.Run(ctx, log)
+
+	go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
 	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy))
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
 	// Period ends: pending downgrades take effect, cancellations complete,
@@ -338,6 +347,7 @@ func run(cfg config, log *slog.Logger) error {
 	// replica: AdvanceRollout takes a row lock, so two promoters cannot skip a
 	// ring between them.
 	rolloutSvc := rollout.New(db, time.Now)
+	rolloutSvc.SetWebhooks(webhooksSvc)
 	go rolloutSvc.Run(ctx, log)
 
 	var oidcSvc *oidc.Service
@@ -432,6 +442,7 @@ func run(cfg config, log *slog.Logger) error {
 		Auth:            verifier,
 		Enrollment:      enrollSvc,
 		Bundles:         bundleSvc,
+		Webhooks:        webhooksSvc,
 		Commands:        commandsSvc,
 		OIDC:            oidcSvc,
 		Mailer:          mailSvc,
@@ -484,8 +495,9 @@ func run(cfg config, log *slog.Logger) error {
 	}}
 
 	ingestSvc := ingest.New(db, time.Now, reg)
+	ingestSvc.SetWebhooks(webhooksSvc)
 
-	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, log, reg)
+	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, log, reg)
 	if err != nil {
 		return err
 	}
@@ -889,7 +901,7 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
-	log *slog.Logger, reg *metrics.Registry) (*http.Server, error) {
+	hooks *webhooks.Service, log *slog.Logger, reg *metrics.Registry) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -906,6 +918,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	}
 
 	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
+	handler.SetWebhooks(hooks)
 	return &http.Server{
 		Addr:              cfg.agentAddr,
 		Handler:           handler,

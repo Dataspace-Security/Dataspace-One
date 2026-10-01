@@ -23,6 +23,7 @@ import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
 import { Inventory } from "./pages/Inventory";
+import { WebhooksPage } from "./pages/WebhooksPage";
 import { Status } from "./pages/Status";
 import { Billing } from "./pages/Billing";
 import { Members } from "./pages/Members";
@@ -396,6 +397,15 @@ function Shell({
                 path="/billing"
                 element={
                   <Billing session={session} onUnauthenticated={onSignedOut} />
+                }
+              />
+              <Route
+                path="/developers/webhooks"
+                element={
+                  <WebhooksPage
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                  />
                 }
               />
               <Route path="*" element={<Navigate to="/" replace />} />

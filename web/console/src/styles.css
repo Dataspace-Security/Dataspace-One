@@ -5001,3 +5001,147 @@ table[data-compact="true"] .col-opt {
   font-size: 11.5px;
   line-height: 1.5;
 }
+
+/* --- Webhooks ------------------------------------------------------------ */
+/* The Developers page's right column: a stack of two cards, each a header
+   row and flush content. Sized to live in a 400-500px column, so the
+   endpoint row is a grid that wraps its action buttons under the URL and
+   the deliveries table keeps its cells tight. */
+.hooks {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.hooks-page {
+  max-width: 760px;
+}
+.hooks-card {
+  padding: 0;
+  overflow: hidden;
+}
+.hooks-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.hooks-head .card-title {
+  margin: 0;
+}
+.hooks-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--wash);
+}
+.hooks-problem {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--critical-text);
+}
+.hooks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+/* The one-time secret. Green because it is the success state of a create
+   or rotate, and the copy is the warning: this is the only time it shows. */
+.hooks-secret {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--good-border);
+  background: var(--good-soft);
+  color: var(--good-text);
+  font-size: 13px;
+}
+.hooks-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.hooks-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hooks-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.hooks-row:last-child {
+  border-bottom: 0;
+}
+.hooks-url {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hooks-summary {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.hooks-row .hooks-actions {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+}
+.hooks-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--critical-text);
+}
+.hooks-table table {
+  width: 100%;
+}
+.hooks-table th,
+.hooks-table td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.hooks-table th:first-child,
+.hooks-table td:first-child {
+  padding-left: 16px;
+}
+.hooks-table th:last-child,
+.hooks-table td:last-child {
+  padding-right: 16px;
+}
+.hooks-event {
+  font-size: 12.5px;
+}
+.hooks-host {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.hooks-when {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.hooks .empty {
+  padding: 24px 16px;
+}

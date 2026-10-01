@@ -1798,6 +1798,61 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ version }),
     }),
+
+  // GET /api/v1/webhooks -- the tenant's endpoints and the subscribable events
+  webhooks: () =>
+    request<{ endpoints: WebhookEndpoint[] | null; events: string[] | null }>(
+      "/api/v1/webhooks",
+    ).then((r) => ({ endpoints: r.endpoints ?? [], events: r.events ?? [] })),
+
+  // POST /api/v1/webhooks -- creates an endpoint; the secret comes back once
+  createWebhook: (url: string, events: string[]) =>
+    request<WebhookSecretResponse>("/api/v1/webhooks", {
+      method: "POST",
+      body: JSON.stringify({ url, events }),
+    }),
+
+  // DELETE /api/v1/webhooks/{id}
+  deleteWebhook: (id: string) =>
+    request<{ deleted: string }>("/api/v1/webhooks/" + encodeURIComponent(id), {
+      method: "DELETE",
+    }),
+
+  // POST /api/v1/webhooks/{id}/test -- a synchronous, signed test delivery
+  testWebhook: (id: string) =>
+    request<WebhookAttemptResponse>(
+      "/api/v1/webhooks/" + encodeURIComponent(id) + "/test",
+      { method: "POST" },
+    ),
+
+  // POST /api/v1/webhooks/{id}/rotate -- new secret once; old one valid 24 h
+  rotateWebhookSecret: (id: string) =>
+    request<WebhookSecretResponse>(
+      "/api/v1/webhooks/" + encodeURIComponent(id) + "/rotate",
+      { method: "POST" },
+    ),
+
+  // POST /api/v1/webhooks/{id}/pause and /resume
+  setWebhookPaused: (id: string, paused: boolean) =>
+    request<{ endpoint: WebhookEndpoint }>(
+      "/api/v1/webhooks/" +
+        encodeURIComponent(id) +
+        (paused ? "/pause" : "/resume"),
+      { method: "POST" },
+    ),
+
+  // GET /api/v1/webhooks/deliveries?limit= -- newest first
+  webhookDeliveries: (limit = 50) =>
+    request<{ deliveries: WebhookDelivery[] | null }>(
+      "/api/v1/webhooks/deliveries?limit=" + limit,
+    ).then((r) => r.deliveries ?? []),
+
+  // POST /api/v1/webhooks/deliveries/{id}/retry -- sends a failed notice now
+  retryWebhookDelivery: (id: string) =>
+    request<WebhookAttemptResponse>(
+      "/api/v1/webhooks/deliveries/" + encodeURIComponent(id) + "/retry",
+      { method: "POST" },
+    ),
 };
 
 /* --- Policy authoring and simulation -------------------------------------- */
@@ -2611,4 +2666,67 @@ export interface Releases {
 export interface ReleasesSeen {
   /** "" when this person never marked the notes read. */
   last_seen_release: string;
+}
+
+/* --- Outbound webhooks (Developers page) ---------------------------------- */
+
+/**
+ * One webhook endpoint, from GET /api/v1/webhooks.
+ *
+ * Note what is absent: the signing secret. The server returns it exactly
+ * once, from create and from rotate, in a field of its own (see
+ * WebhookSecretResponse); no list or detail shape ever carries it.
+ */
+export interface WebhookEndpoint {
+  id: string;
+  url: string;
+  events: string[];
+  enabled: boolean;
+  /** The worker's verdict after three consecutive failures. */
+  failing: boolean;
+  last_delivery_at?: string;
+  last_status?: number;
+  /** Set while a rotated-out secret still verifies. */
+  previous_valid_until?: string;
+  created_by?: string;
+  created_at: string;
+}
+
+export interface WebhookSecretResponse {
+  endpoint: WebhookEndpoint;
+  /** Shown once. */
+  secret: string;
+  previous_valid_until?: string;
+}
+
+export type WebhookDeliveryState =
+  | "queued"
+  | "delivered"
+  | "retrying"
+  | "parked"
+  | "skipped";
+
+/** One line of "Recent deliveries", from GET /api/v1/webhooks/deliveries. */
+export interface WebhookDelivery {
+  id: string;
+  endpoint_id: string;
+  host: string;
+  event: string;
+  state: WebhookDeliveryState;
+  attempt: number;
+  max_attempts: number;
+  status?: number;
+  error?: string;
+  duration_ms?: number;
+  next_attempt_at?: string;
+  delivered_at?: string;
+  created_at: string;
+}
+
+/** The outcome of Send test or Retry now, which deliver synchronously. */
+export interface WebhookAttemptResponse {
+  ok: boolean;
+  status: number;
+  error?: string;
+  delivery: WebhookDelivery;
 }
