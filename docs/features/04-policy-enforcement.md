@@ -10,7 +10,7 @@ unit at a time. `approve` and CDR's own verdict were the latest; `encrypt` is wh
 
 | Status | Items |
 | --- | --- |
-| Shipped | 10 |
+| Shipped | 11 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -51,6 +51,72 @@ each.
 `internal/server/simulate`. Replay a candidate policy against stored events before
 publishing it, so "would this have fired on last month's traffic" is answerable before a
 rule goes live rather than after it causes an incident.
+
+### Guided policy editor, to the full schema
+`web/console/src/pages/PolicyEditor.tsx`, with the form-to-document mapping in
+`web/console/src/lib/policyForm.ts` and its tests. The editor used to take one detector per
+policy and could show `channel`, `operation`, a detector and a label; it rebuilt the rule from
+those fields alone, so it refused to open any policy using anything else (see
+[POLICY_MODEL.md](../POLICY_MODEL.md) §5). It now exposes every selector the evaluator acts on
+and every action field, and what it still cannot show it carries through untouched.
+
+What the form exposes, as the board's "When / Destination / Who and where / Then" groups:
+
+- **When**: channels (all twelve `policy.Channel` constants, `ai_prompt`, `ai_response`,
+  `screenshot` and `fim` included); operations (the presets and the custom picker as before);
+  **several detectors**, each with its own minimum match count and minimum confidence, combined
+  as *all of these* (one `data` clause per detector under the `all`) or *any of these* (one
+  `any` group of `data` clauses); the classification label; and, folded by default, exact
+  match -- a `dataset` with `min_records`/`min_fields` and a `fingerprint` with
+  `min_similarity`.
+- **Destination**: a **denylist** ("only these destinations": the rule fires on them) or an
+  **allowlist** ("any destination except these", written as `not: {destination: …}`), over
+  kinds (`policy.DestinationKinds` as chips), hostnames (`*.example.com` allowed), USB vendor
+  and product ids, and device serials -- every field `DestinationSel` has.
+- **Who and where**, folded by default: `subject.users`, `device.ids`, `device.os`,
+  `application.processes`. Groups, departments, tags, publishers and signatures are not
+  offered, because the server refuses them (`conditionIsFeedable`); the hints say so.
+- **Then**: every verdict `validVerdict` accepts, `allow` through `encrypt`, as a segmented
+  control; the user message; `notify_user` and `create_incident` as their own checkboxes rather
+  than derived from the verdict; evidence capture (none / redacted -- full is not offered, the
+  server refuses it); and the two modifiers, **redact content** and **sanitise attachment**.
+  Those two are disabled, with the reason written beside them, unless the rule as built is
+  confined to the channels that have the rewrite machinery -- `ai_prompt`/`browser_upload` for
+  redaction, `browser_upload` for sanitising -- by the same tree-walk the server applies
+  (`conditionIsChannelSafe`, ported to `policyForm.ts` and tested against the same cases as
+  `policy_redact_channel_test.go`). The form also refuses, before the request is made, the
+  rest of what `validate()` refuses: `approve` outside those channels, `justify` on a rule
+  that can reach `ai_response`, both modifiers on one rule, an empty condition.
+- **Simulate against recent events** sits beside the form and replays the candidate through
+  `POST /api/v1/policies/simulate`; an edit after a run marks the result stale rather than
+  clearing it, so the numbers stay readable against what changed.
+
+**Pass-through.** On load, the form absorbs each clause it has a control for and keeps every
+other one -- a `not` around anything but a destination, a `data` clause combining selectors,
+a selector the API has since stopped accepting, a second `channel` clause, an action key this
+build does not know, the `exceptions` list -- verbatim. A notice names each kept item
+(`match: device.tags`, `action.escalate_to`, `exceptions (2 entries)`), the generated-rule
+panel shows them in place, and a save writes them back unchanged. Clause order is remembered
+and written back as stored, so the version history is not littered with reorderings; a clause
+added in the form goes after the stored ones. The invariant the tests hold is the old
+`editorCanRepresent` round-trip, now true for every well-formed document rather than used as a
+gate.
+
+**Not built, because the schema has no field for it:** a schedule or working-hours condition.
+`docs/POLICY_MODEL.md` §2's `context` row (time of day, volume in window) is "not yet
+modelled", so the board's sticky asking for one is left out rather than faked; the
+working-hours awareness that exists is in risk scoring, not in policy matching.
+
+**Server side.** Two vocabularies the editor now offers as chips were accepted unchecked:
+a `channel` outside `policy.Channel`'s constants (ingest's `file` and `removable` spellings,
+a typo) and a `destination.kinds` entry outside `policy.DestinationKinds` each compiled,
+shipped and could never fire. `validate()` now refuses both, naming the vocabulary, and
+refuses a `min_confidence` or `min_similarity` above 1 for the same reason
+(`conditionNamesKnownVocabulary`). `policies_test.go` covers every shape the editor writes
+being accepted and stored verbatim, the three refusals, role gating, and two drift checks that
+read `policyForm.ts` itself: the editor's channel and verdict lists must each publish, and its
+redact/sanitise/approve safe-channel lists must be exactly the channels the server accepts
+those on -- probed by publishing a rule on every channel the editor offers.
 
 ### Verdicts: allow, log, warn, justify, block, quarantine
 Enforced and tested, each with real behaviour on the endpoint. `justify` is, per
@@ -221,10 +287,11 @@ built any other way within the existing latency budgets.
   about the general case would need a full boolean expansion this check does not attempt.
   Mutation-tested against both of those AND/OR directions specifically (a mutation that let
   a single restricted `Any` branch count as safe, and one that treated `Not` as safe, were
-  each caught by a dedicated test and confirmed to fail without the fix). The console's
-  guided policy editor does not offer `approve` as a selectable verdict today regardless of
-  channel, so this closes the gap for the one caller that could actually reach it: a direct
-  API call, or a future editor change that adds the option.
+  each caught by a dedicated test and confirmed to fail without the fix). When this check
+  landed the console's guided policy editor did not offer `approve` at all, so it closed the
+  gap for the only caller that could reach it, a direct API call; the editor now offers
+  every verdict and mirrors this same check in the form (`policyForm.ts`'s
+  `documentProblems`), so an author sees the refusal before the request is made.
 - Tested end to end: the store layer (dedupe, decide, tenant scoping, the fan-out signal a
   second replica would need, and a concurrency proof -- `TestConcurrentApprovalFilingsForOneKeyCollapseToOneRequest`,
   mutation-tested by removing the `ON CONFLICT` clause and confirming the test fails),

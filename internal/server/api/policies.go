@@ -3,7 +3,9 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,6 +69,9 @@ func (r policyRequest) validate() error {
 		return errors.New("capture_evidence must be none or redacted")
 	}
 	if err := conditionIsFeedable(r.Document.Match); err != nil {
+		return err
+	}
+	if err := conditionNamesKnownVocabulary(r.Document.Match); err != nil {
 		return err
 	}
 	if r.Document.Action.Verdict == policy.Justify && conditionCanReachChannel(r.Document.Match, policy.AIResponse) {
@@ -709,4 +714,83 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 	s.audit(r, p, action, policyID.String(), nil)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": *req.Enabled})
+}
+
+// validPolicyChannels is every policy.Channel constant: the vocabulary a
+// condition's channel leaf is drawn from, and the one the agent reports
+// (internal/agent/decision fills policy.Input.Channel straight from the
+// observation). Distinct from ingest's validChannels, which also admits the
+// "file" and "removable" spellings older events carry; a policy naming
+// either could never fire, because no observation does.
+var validPolicyChannels = map[policy.Channel]bool{
+	policy.USB: true, policy.Print: true, policy.Clipboard: true,
+	policy.BrowserUpload: true, policy.Email: true, policy.CloudSync: true,
+	policy.NetworkShare: true, policy.Archive: true, policy.Screenshot: true,
+	policy.AIPrompt: true, policy.AIResponse: true, policy.FIM: true,
+}
+
+// policyChannelNames lists validPolicyChannels for an error message.
+func policyChannelNames() []string {
+	names := make([]string, 0, len(validPolicyChannels))
+	for ch := range validPolicyChannels {
+		names = append(names, string(ch))
+	}
+	slices.Sort(names)
+	return names
+}
+
+// conditionNamesKnownVocabulary refuses a channel, destination kind or
+// threshold the evaluator could never match.
+//
+// The same argument as conditionIsFeedable, met from the other side: those
+// are selectors no endpoint fills, these are values no endpoint reports. A
+// channel outside policy.Channel's constants, or a destination kind outside
+// policy.DestinationKinds ("a kind outside this set scores zero and matches
+// no selector", model.go), compiled, signed, shipped and never fired -- and
+// until the console's editor offered every channel and every kind as a
+// control, nothing but a hand-written API call could send one. A confidence
+// or similarity above 1 is the same mistake in a number: both are fractions,
+// so nothing the detection engine reports can ever clear the bar.
+func conditionNamesKnownVocabulary(c policy.Condition) error {
+	for _, sub := range c.All {
+		if err := conditionNamesKnownVocabulary(sub); err != nil {
+			return err
+		}
+	}
+	for _, sub := range c.Any {
+		if err := conditionNamesKnownVocabulary(sub); err != nil {
+			return err
+		}
+	}
+	if c.Not != nil {
+		if err := conditionNamesKnownVocabulary(*c.Not); err != nil {
+			return err
+		}
+	}
+
+	for _, ch := range c.Channel {
+		if !validPolicyChannels[ch] {
+			return fmt.Errorf("channel: %q is not a channel the agent reports, so the rule "+
+				"could never fire; the channels are %s", ch, strings.Join(policyChannelNames(), ", "))
+		}
+	}
+	if c.Destination != nil {
+		for _, kind := range c.Destination.Kinds {
+			if !slices.Contains(policy.DestinationKinds, kind) {
+				return fmt.Errorf("destination.kinds: %q is not a destination kind, so the rule "+
+					"could never fire; the kinds are %s", kind, strings.Join(policy.DestinationKinds, ", "))
+			}
+		}
+	}
+	if c.Data != nil {
+		if c.Data.MinConfidence > 1 {
+			return errors.New("data.min_confidence is a fraction between 0 and 1; above 1 the " +
+				"rule could never fire")
+		}
+		if c.Data.MinSimilarity > 1 {
+			return errors.New("data.min_similarity is a fraction between 0 and 1; above 1 the " +
+				"rule could never fire")
+		}
+	}
+	return nil
 }

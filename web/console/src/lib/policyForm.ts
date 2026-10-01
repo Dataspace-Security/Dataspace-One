@@ -1,0 +1,952 @@
+/**
+ * The guided policy editor's form state, and the mapping between it and the
+ * stored policy document. Pure: no React, no DOM, so every rule here is
+ * testable on its own (policyForm.test.ts).
+ *
+ * The contract this module keeps, and the reason it exists as a module:
+ * **saving never changes a part of the rule the form did not show.** The
+ * earlier editor rebuilt the document from its own fields alone, so a clause
+ * it could not render was dropped on save -- usually widening the rule,
+ * since the clauses sit under an `all` and dropping one removes a
+ * restriction. It then refused to open any policy it could not round-trip,
+ * which was safe but meant the product's own example policy ("Block Aadhaar
+ * to removable media") could only be edited over the API.
+ *
+ * Now the form renders every selector the evaluator can act on (see
+ * internal/policy/model.go: channel, operation, data, destination, subject,
+ * device, application, and the action's modifiers), and anything else it
+ * finds in a stored document -- a `not` wrapped around something other than
+ * a destination, a `data` clause combining selectors, a selector the API has
+ * since stopped accepting, an `exceptions` list, an action key this build
+ * does not know -- is carried in `Passthrough` verbatim, named in a notice,
+ * and written back exactly as it was read.
+ *
+ * Clause order is remembered too. `all` is commutative to the evaluator, but
+ * a version history where every edit also reorders the clauses is a history
+ * nobody can read, so a loaded rule is written back in the order it came.
+ */
+import {
+  DESTINATION_KINDS,
+  type PolicyDocument,
+  type PolicyInput,
+} from "./api";
+
+type Raw = Record<string, unknown>;
+
+/** Every policy.Channel constant in internal/policy/model.go, in its order. */
+export const POLICY_CHANNELS = [
+  "usb",
+  "print",
+  "clipboard",
+  "browser_upload",
+  "email",
+  "cloud_sync",
+  "network_share",
+  "archive",
+  "screenshot",
+  "ai_prompt",
+  "ai_response",
+  "fim",
+] as const;
+
+export const CHANNEL_LABELS: Record<string, string> = {
+  usb: "USB",
+  print: "Print",
+  clipboard: "Clipboard",
+  browser_upload: "Browser upload",
+  email: "Email",
+  cloud_sync: "Cloud sync",
+  network_share: "Network share",
+  archive: "Archive",
+  screenshot: "Screenshot",
+  ai_prompt: "AI prompt",
+  ai_response: "AI response",
+  fim: "File integrity",
+};
+
+/**
+ * Every verdict the server's validVerdict accepts. `allow` is here because an
+ * early allow is how a read-only USB rule's "let reads through" half is
+ * written (first match wins); `approve` and `encrypt` are here because the
+ * schema has them, with the same publish-time refusals the server applies
+ * mirrored in documentProblems so the form says no before the server does.
+ */
+export const POLICY_VERDICTS = [
+  { value: "allow", label: "Allow" },
+  { value: "log", label: "Log only" },
+  { value: "warn", label: "Warn" },
+  { value: "justify", label: "Justify" },
+  { value: "approve", label: "Approve" },
+  { value: "block", label: "Block" },
+  { value: "quarantine", label: "Quarantine" },
+  { value: "encrypt", label: "Encrypt" },
+] as const;
+
+export const DETECTORS = [
+  "aadhaar",
+  "pan",
+  "gstin",
+  "ifsc",
+  "payment_card",
+  "in_bank_account",
+  "upi_vpa",
+  "in_mobile",
+  "email",
+  "aws_access_key",
+  "private_key",
+  "jwt",
+] as const;
+
+export const LABELS = [
+  "",
+  "RESTRICTED",
+  "CONFIDENTIAL",
+  "INTERNAL",
+  "PUBLIC",
+] as const;
+
+export const DESTINATION_KIND_LABELS: Record<string, string> = {
+  removable: "Removable media",
+  external: "External service",
+  personal: "Personal account",
+  printer: "Printer",
+  share: "Network share",
+  internal: "Internal",
+};
+
+/**
+ * The channels each action modifier has synchronous machinery on. These are
+ * the server's redactSafeChannels, sanitizeSafeChannels and
+ * approvalSafeChannels (internal/server/api/policies.go) -- the server
+ * refuses a rule outside them at publish time, and policies_test.go's
+ * TestTheEditorsSafeChannelListsMatchTheServer keeps these in step.
+ */
+export const REDACT_SAFE_CHANNELS = ["ai_prompt", "browser_upload"] as const;
+export const SANITIZE_SAFE_CHANNELS = ["browser_upload"] as const;
+export const APPROVE_SAFE_CHANNELS = ["browser_upload", "ai_prompt"] as const;
+
+export interface DetectorRow {
+  detector: string;
+  /** 0 means the evaluator's default of 1. */
+  minCount: number;
+  /** 0 means no confidence threshold. */
+  minConfidence: number;
+}
+
+/** How several detector rows combine: every one must hit, or any one. */
+export type DetectorMode = "all" | "any";
+
+/**
+ * `deny` matches the named destinations (the rule fires *on* them); `allow`
+ * matches every destination except the named ones, written as a `not`
+ * around the same selector -- an allowlist of sanctioned destinations.
+ */
+export type DestinationMode = "deny" | "allow";
+
+/**
+ * Everything in a stored document that the form has no control for, carried
+ * through a save untouched. `kept` is the human-readable list the editor
+ * shows; it is computed at load so a duplicate clause can be named as one.
+ */
+export interface Passthrough {
+  /** Top-level `all` members the form cannot show, in stored order. */
+  clauses: Raw[];
+  /** Action keys the form has no control for. */
+  action: Raw;
+  /** Document keys other than match and action, e.g. exceptions. */
+  document: Raw;
+  /** Clause keys in the order they were stored; see buildMatch. */
+  order: string[];
+  /** Whether the stored match was wrapped in `all` even with one member. */
+  wrapAll: boolean;
+  /** What was kept, described for the notice. Empty when nothing was. */
+  kept: string[];
+}
+
+/** The guided form's state. The document is derived from it on save. */
+export interface EditorState {
+  name: string;
+  severity: string;
+  evalOrder: number;
+  enabled: boolean;
+
+  // Unselected means "every channel"/"every operation", as before.
+  channels: string[];
+  operations: string[];
+
+  detectors: DetectorRow[];
+  detectorMode: DetectorMode;
+  label: string;
+  dataset: string;
+  minRecords: number;
+  minFields: number;
+  fingerprint: string;
+  minSimilarity: number;
+
+  destinationMode: DestinationMode;
+  destinationKinds: string[];
+  destinationDomains: string[];
+  usbVids: string[];
+  usbPids: string[];
+  serials: string[];
+
+  users: string[];
+  deviceIds: string[];
+  deviceOS: string[];
+  processes: string[];
+
+  verdict: string;
+  notifyUser: boolean;
+  createIncident: boolean;
+  message: string;
+  captureEvidence: string;
+  redactContent: boolean;
+  sanitizeAttachment: boolean;
+
+  passthrough: Passthrough;
+}
+
+export function emptyPassthrough(): Passthrough {
+  return {
+    clauses: [],
+    action: {},
+    document: {},
+    order: [],
+    wrapAll: false,
+    kept: [],
+  };
+}
+
+export function emptyDetectorRow(): DetectorRow {
+  return { detector: "", minCount: 1, minConfidence: 0.8 };
+}
+
+export function emptyEditorState(): EditorState {
+  return {
+    name: "",
+    severity: "medium",
+    evalOrder: 100,
+    enabled: false,
+    channels: [],
+    operations: [],
+    detectors: [],
+    detectorMode: "all",
+    label: "",
+    dataset: "",
+    minRecords: 0,
+    minFields: 0,
+    fingerprint: "",
+    minSimilarity: 0,
+    destinationMode: "deny",
+    destinationKinds: [],
+    destinationDomains: [],
+    usbVids: [],
+    usbPids: [],
+    serials: [],
+    users: [],
+    deviceIds: [],
+    deviceOS: [],
+    processes: [],
+    verdict: "warn",
+    notifyUser: true,
+    createIncident: true,
+    message: "",
+    captureEvidence: "",
+    redactContent: false,
+    sanitizeAttachment: false,
+    passthrough: emptyPassthrough(),
+  };
+}
+
+/** The detail shape the editor loads from. */
+export interface PolicyDetail {
+  Name: string;
+  Severity: string;
+  EvalOrder: number;
+  Enabled: boolean;
+  document: PolicyDocument;
+}
+
+// --- Small helpers ----------------------------------------------------------
+
+function isObject(v: unknown): v is Raw {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function strings(v: unknown): string[] | undefined {
+  return Array.isArray(v) && v.every((x) => typeof x === "string")
+    ? (v as string[])
+    : undefined;
+}
+
+function num(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+/** A key counts as set the way Go's omitempty sees it: present and non-empty. */
+function isSet(v: unknown): boolean {
+  if (v === undefined || v === null) return false;
+  if (Array.isArray(v)) return v.length > 0;
+  return true;
+}
+
+function setKeys(c: Raw): string[] {
+  return Object.keys(c).filter((k) => isSet(c[k]));
+}
+
+/** Whether every set key of `c` is one of `allowed`. */
+function keysWithin(c: Raw, allowed: readonly string[]): boolean {
+  return setKeys(c).every((k) => allowed.includes(k));
+}
+
+/** Toggles a value in a list without changing the order of the rest. */
+export function toggle(list: string[], value: string): string[] {
+  return list.includes(value)
+    ? list.filter((v) => v !== value)
+    : [...list, value];
+}
+
+/**
+ * Splits what somebody typed into a list field into entries: commas,
+ * semicolons and newlines separate; whitespace is trimmed; blanks and
+ * repeats are dropped. Spaces inside an entry are kept, because a process
+ * name may contain one.
+ */
+export function parseList(text: string): string[] {
+  const out: string[] = [];
+  for (const piece of text.split(/[,;\n]/)) {
+    const v = piece.trim();
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+// --- Form -> document ------------------------------------------------------
+
+const DESTINATION_KEYS = [
+  "kinds",
+  "domains",
+  "usb_vids",
+  "usb_pids",
+  "serials",
+] as const;
+
+function destinationSelector(state: EditorState): Raw | undefined {
+  const sel: Raw = {};
+  if (state.destinationKinds.length) sel.kinds = state.destinationKinds;
+  if (state.destinationDomains.length) sel.domains = state.destinationDomains;
+  if (state.usbVids.length) sel.usb_vids = state.usbVids;
+  if (state.usbPids.length) sel.usb_pids = state.usbPids;
+  if (state.serials.length) sel.serials = state.serials;
+  return Object.keys(sel).length ? sel : undefined;
+}
+
+function detectorClause(row: DetectorRow): Raw {
+  const data: Raw = { detector: row.detector };
+  if (row.minCount > 0) data.min_count = row.minCount;
+  if (row.minConfidence > 0) data.min_confidence = row.minConfidence;
+  return { data };
+}
+
+/**
+ * The clauses the form's own fields produce, keyed so buildMatch can put them
+ * back in the order a loaded document had them. The default order here is
+ * what a new policy gets.
+ */
+function formClauses(state: EditorState): Array<[string, Raw]> {
+  const out: Array<[string, Raw]> = [];
+
+  if (state.channels.length) out.push(["channel", { channel: state.channels }]);
+  if (state.operations.length) {
+    out.push(["operation", { operation: state.operations }]);
+  }
+
+  const rows = state.detectors.filter((r) => r.detector);
+  if (rows.length >= 2 && state.detectorMode === "any") {
+    out.push(["detectors", { any: rows.map(detectorClause) }]);
+  } else {
+    rows.forEach((row, i) => out.push([`detector:${i}`, detectorClause(row)]));
+  }
+
+  if (state.label) out.push(["label", { data: { label: state.label } }]);
+
+  if (state.dataset) {
+    const data: Raw = { dataset: state.dataset };
+    if (state.minRecords > 0) data.min_records = state.minRecords;
+    if (state.minFields > 0) data.min_fields = state.minFields;
+    out.push(["dataset", { data }]);
+  }
+  if (state.fingerprint) {
+    const data: Raw = { fingerprint: state.fingerprint };
+    if (state.minSimilarity > 0) data.min_similarity = state.minSimilarity;
+    out.push(["fingerprint", { data }]);
+  }
+
+  const destination = destinationSelector(state);
+  if (destination) {
+    out.push([
+      "destination",
+      state.destinationMode === "allow"
+        ? { not: { destination } }
+        : { destination },
+    ]);
+  }
+
+  if (state.users.length) {
+    out.push(["subject", { subject: { users: state.users } }]);
+  }
+  if (state.deviceIds.length || state.deviceOS.length) {
+    const device: Raw = {};
+    if (state.deviceIds.length) device.ids = state.deviceIds;
+    if (state.deviceOS.length) device.os = state.deviceOS;
+    out.push(["device", { device }]);
+  }
+  if (state.processes.length) {
+    out.push(["application", { application: { processes: state.processes } }]);
+  }
+
+  return out;
+}
+
+/** The match condition: the form's clauses plus every pass-through clause. */
+export function buildMatch(state: EditorState): Raw {
+  const entries = formClauses(state);
+  state.passthrough.clauses.forEach((c, i) => entries.push([`extra:${i}`, c]));
+
+  // Stored order first, then anything new in the form's default order.
+  const rank = new Map(state.passthrough.order.map((k, i) => [k, i]));
+  const ordered = entries
+    .map(([key, clause], i) => ({
+      clause,
+      rank: rank.has(key) ? rank.get(key)! : entries.length + i,
+    }))
+    .sort((a, b) => a.rank - b.rank)
+    .map((e) => e.clause);
+
+  if (ordered.length === 1 && !state.passthrough.wrapAll) return ordered[0]!;
+  return { all: ordered };
+}
+
+/**
+ * Builds the document the API stores.
+ *
+ * Every Action field is always written, zero values included, because the
+ * server echoes every one of them back (internal/policy/model.go's Action
+ * has no omitempty), and the round-trip tests compare the two byte for byte.
+ * Keys the form does not know follow, unchanged.
+ */
+export function buildDocument(state: EditorState): PolicyDocument {
+  const action: Raw = {
+    verdict: state.verdict,
+    notify_user: state.notifyUser,
+    message: state.message,
+    create_incident: state.createIncident,
+    capture_evidence: state.captureEvidence,
+    redact_content: state.redactContent,
+    sanitize_attachment: state.sanitizeAttachment,
+    ...state.passthrough.action,
+  };
+  const document: Raw = {
+    match: buildMatch(state),
+    action,
+    ...state.passthrough.document,
+  };
+  // api.ts's Condition type names the common selectors; the document built
+  // here is the full schema, so it is typed as the raw object it is.
+  return document as unknown as PolicyDocument;
+}
+
+export function toInput(state: EditorState): PolicyInput {
+  return {
+    name: state.name,
+    severity: state.severity,
+    eval_order: state.evalOrder,
+    enabled: state.enabled,
+    document: buildDocument(state),
+  };
+}
+
+// --- Document -> form ------------------------------------------------------
+
+const DETECTOR_KEYS = ["detector", "min_count", "min_confidence"] as const;
+
+function detectorRowOf(data: Raw): DetectorRow | undefined {
+  if (typeof data.detector !== "string" || !data.detector) return undefined;
+  if (!keysWithin(data, DETECTOR_KEYS)) return undefined;
+  return {
+    detector: data.detector,
+    minCount: num(data.min_count),
+    minConfidence: num(data.min_confidence),
+  };
+}
+
+function destinationOf(sel: unknown): Partial<EditorState> | undefined {
+  if (!isObject(sel) || !keysWithin(sel, DESTINATION_KEYS)) return undefined;
+  if (setKeys(sel).length === 0) return undefined;
+  const kinds = strings(sel.kinds) ?? [];
+  const domains = strings(sel.domains) ?? [];
+  const vids = strings(sel.usb_vids) ?? [];
+  const pids = strings(sel.usb_pids) ?? [];
+  const serials = strings(sel.serials) ?? [];
+  if (
+    [sel.kinds, sel.domains, sel.usb_vids, sel.usb_pids, sel.serials].some(
+      (v) => isSet(v) && strings(v) === undefined,
+    )
+  ) {
+    return undefined;
+  }
+  return {
+    destinationKinds: kinds,
+    destinationDomains: domains,
+    usbVids: vids,
+    usbPids: pids,
+    serials,
+  };
+}
+
+/** Describes a clause the form could not absorb, for the kept-list notice. */
+function describeClause(c: Raw): string {
+  const keys = setKeys(c);
+  if (keys.length !== 1) {
+    return keys.length === 0
+      ? "an empty condition"
+      : `a condition combining ${keys.join(" + ")}`;
+  }
+  const key = keys[0]!;
+  const v = c[key];
+  if (key === "all" || key === "any") {
+    const n = Array.isArray(v) ? v.length : 0;
+    return `an \`${key}\` group of ${n} condition${n === 1 ? "" : "s"}`;
+  }
+  if (key === "not") return "a `not` condition";
+  if (isObject(v)) return `${key}.${setKeys(v).join("+")}`;
+  return key;
+}
+
+/**
+ * Tries to absorb one top-level clause into the form. Returns the clause key
+ * it was stored under (for ordering), or undefined if the form cannot show
+ * it and it must pass through.
+ */
+function absorb(
+  c: Raw,
+  state: EditorState,
+  used: Set<string>,
+): string | undefined {
+  const keys = setKeys(c);
+  if (keys.length !== 1) return undefined;
+  const key = keys[0]!;
+  const v = c[key];
+
+  switch (key) {
+    case "channel": {
+      const list = strings(v);
+      if (!list || used.has("channel")) return undefined;
+      used.add("channel");
+      state.channels = list;
+      return "channel";
+    }
+    case "operation": {
+      const list = strings(v);
+      if (!list || used.has("operation")) return undefined;
+      used.add("operation");
+      state.operations = list;
+      return "operation";
+    }
+    case "any": {
+      // A group of detectors, any of which may hit. Anything else under
+      // `any` is beyond the form.
+      if (
+        !Array.isArray(v) ||
+        v.length === 0 ||
+        used.has("detectors") ||
+        used.has("detector-rows")
+      ) {
+        return undefined;
+      }
+      const rows: DetectorRow[] = [];
+      for (const member of v) {
+        if (!isObject(member) || setKeys(member).join() !== "data") {
+          return undefined;
+        }
+        const row = isObject(member.data)
+          ? detectorRowOf(member.data)
+          : undefined;
+        if (!row) return undefined;
+        rows.push(row);
+      }
+      used.add("detectors");
+      state.detectors = rows;
+      state.detectorMode = "any";
+      return "detectors";
+    }
+    case "data": {
+      if (!isObject(v)) return undefined;
+      const row = detectorRowOf(v);
+      if (row) {
+        // Rows under `all` and a row inside an `any` group cannot share one
+        // mode control, so a document mixing them keeps the leftover.
+        if (used.has("detectors")) return undefined;
+        used.add("detector-rows");
+        state.detectors = [...state.detectors, row];
+        state.detectorMode = "all";
+        return `detector:${state.detectors.length - 1}`;
+      }
+      if (typeof v.label === "string" && v.label && keysWithin(v, ["label"])) {
+        if (used.has("label")) return undefined;
+        used.add("label");
+        state.label = v.label;
+        return "label";
+      }
+      if (
+        typeof v.dataset === "string" &&
+        v.dataset &&
+        keysWithin(v, ["dataset", "min_records", "min_fields"])
+      ) {
+        if (used.has("dataset")) return undefined;
+        used.add("dataset");
+        state.dataset = v.dataset;
+        state.minRecords = num(v.min_records);
+        state.minFields = num(v.min_fields);
+        return "dataset";
+      }
+      if (
+        typeof v.fingerprint === "string" &&
+        v.fingerprint &&
+        keysWithin(v, ["fingerprint", "min_similarity"])
+      ) {
+        if (used.has("fingerprint")) return undefined;
+        used.add("fingerprint");
+        state.fingerprint = v.fingerprint;
+        state.minSimilarity = num(v.min_similarity);
+        return "fingerprint";
+      }
+      return undefined;
+    }
+    case "destination":
+    case "not": {
+      let mode: DestinationMode = "deny";
+      let sel: unknown = v;
+      if (key === "not") {
+        if (!isObject(v) || setKeys(v).join() !== "destination") {
+          return undefined;
+        }
+        mode = "allow";
+        sel = v.destination;
+      }
+      const fields = destinationOf(sel);
+      if (!fields || used.has("destination")) return undefined;
+      used.add("destination");
+      Object.assign(state, fields);
+      state.destinationMode = mode;
+      return "destination";
+    }
+    case "subject": {
+      const users =
+        isObject(v) && keysWithin(v, ["users"]) ? strings(v.users) : undefined;
+      if (!users || users.length === 0 || used.has("subject")) return undefined;
+      used.add("subject");
+      state.users = users;
+      return "subject";
+    }
+    case "device": {
+      if (!isObject(v) || !keysWithin(v, ["ids", "os"]) || used.has("device")) {
+        return undefined;
+      }
+      const ids = isSet(v.ids) ? strings(v.ids) : [];
+      const os = isSet(v.os) ? strings(v.os) : [];
+      if (!ids || !os || (ids.length === 0 && os.length === 0))
+        return undefined;
+      used.add("device");
+      state.deviceIds = ids;
+      state.deviceOS = os;
+      return "device";
+    }
+    case "application": {
+      const processes =
+        isObject(v) && keysWithin(v, ["processes"])
+          ? strings(v.processes)
+          : undefined;
+      if (!processes || processes.length === 0 || used.has("application")) {
+        return undefined;
+      }
+      used.add("application");
+      state.processes = processes;
+      return "application";
+    }
+    default:
+      return undefined;
+  }
+}
+
+const ACTION_KEYS = [
+  "verdict",
+  "notify_user",
+  "message",
+  "create_incident",
+  "capture_evidence",
+  "redact_content",
+  "sanitize_attachment",
+] as const;
+
+/**
+ * Fills the form from a stored policy -- the inverse of buildDocument, and
+ * kept beside it so the pair can be read together. What the form cannot
+ * show goes into `state.passthrough`, described in `passthrough.kept`.
+ */
+export function stateFromDetail(detail: PolicyDetail): EditorState {
+  const state = emptyEditorState();
+  state.name = detail.Name;
+  state.severity = detail.Severity || "medium";
+  state.evalOrder = detail.EvalOrder;
+  state.enabled = detail.Enabled;
+
+  const doc = (detail.document ?? {}) as unknown as Raw;
+  const kept: string[] = [];
+
+  // Match.
+  const match = doc.match;
+  let members: Raw[] = [];
+  if (isObject(match)) {
+    const only = setKeys(match);
+    if (only.length === 1 && only[0] === "all" && Array.isArray(match.all)) {
+      state.passthrough.wrapAll = true;
+      members = match.all.filter(isObject);
+    } else if (only.length > 0) {
+      members = [match];
+    }
+  }
+  const used = new Set<string>();
+  for (const clause of members) {
+    const key = absorb(clause, state, used);
+    if (key) {
+      state.passthrough.order.push(key);
+    } else {
+      const i = state.passthrough.clauses.push(clause) - 1;
+      state.passthrough.order.push(`extra:${i}`);
+      kept.push(`match: ${describeClause(clause)}`);
+    }
+  }
+
+  // Action.
+  const action = isObject(doc.action) ? doc.action : {};
+  state.verdict = typeof action.verdict === "string" ? action.verdict : "warn";
+  state.notifyUser = action.notify_user === true;
+  state.createIncident = action.create_incident === true;
+  state.message = typeof action.message === "string" ? action.message : "";
+  state.captureEvidence =
+    typeof action.capture_evidence === "string" ? action.capture_evidence : "";
+  state.redactContent = action.redact_content === true;
+  state.sanitizeAttachment = action.sanitize_attachment === true;
+  for (const key of Object.keys(action)) {
+    if (!(ACTION_KEYS as readonly string[]).includes(key)) {
+      state.passthrough.action[key] = action[key];
+      kept.push(`action.${key}`);
+    }
+  }
+
+  // Everything else on the document.
+  for (const key of Object.keys(doc)) {
+    if (key === "match" || key === "action") continue;
+    if (!isSet(doc[key])) continue;
+    state.passthrough.document[key] = doc[key];
+    const v = doc[key];
+    kept.push(
+      Array.isArray(v)
+        ? `${key} (${v.length} ${v.length === 1 ? "entry" : "entries"})`
+        : key,
+    );
+  }
+
+  state.passthrough.kept = kept;
+  return state;
+}
+
+/**
+ * Whether saving a stored rule unchanged through the form would write back
+ * the same document. With pass-through this holds for every well-formed
+ * document; the tests assert it as the invariant the module is built around
+ * rather than the console using it as a gate.
+ */
+export function editorCanRepresent(detail: PolicyDetail): boolean {
+  return (
+    canonical(detail.document) ===
+    canonical(buildDocument(stateFromDetail(detail)))
+  );
+}
+
+/**
+ * A stable string for comparing two documents by value. Keys are sorted so
+ * key order never reads as a difference; arrays are not, so clause order
+ * does -- which is what the order-preserving tests need.
+ */
+export function canonical(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === "object") {
+    const out: Raw = {};
+    for (const key of Object.keys(value as Raw).sort()) {
+      out[key] = sortKeys((value as Raw)[key]);
+    }
+    return out;
+  }
+  return value;
+}
+
+// --- Channel reasoning, ported from internal/server/api/policies.go ---------
+
+/**
+ * Whether `c` can only ever match on a channel in `safe`. The same
+ * node-by-node dispatch as the server's conditionIsChannelSafe, and the same
+ * conservative choices: an `all` is safe if any branch is, an `any` only if
+ * every branch is, a `not` never is, and a leaf other than `channel` does not
+ * restrict the channel at all.
+ */
+export function conditionIsChannelSafe(
+  c: Raw,
+  safe: ReadonlySet<string>,
+): boolean {
+  if (Array.isArray(c.all) && c.all.length > 0) {
+    return c.all.some(
+      (sub) => isObject(sub) && conditionIsChannelSafe(sub, safe),
+    );
+  }
+  if (Array.isArray(c.any) && c.any.length > 0) {
+    return c.any.every(
+      (sub) => isObject(sub) && conditionIsChannelSafe(sub, safe),
+    );
+  }
+  if (isObject(c.not)) return false;
+  const channels = strings(c.channel);
+  if (channels && channels.length > 0) {
+    return channels.every((ch) => safe.has(ch));
+  }
+  return false;
+}
+
+/**
+ * Whether `c` could ever match on `ch` -- the server's
+ * conditionCanReachChannel, with the AND/OR duality flipped to suit the
+ * inverted question: an `all` reaches it only if every branch can, an `any`
+ * if any branch can, a `not` conservatively can, a `channel` leaf only if it
+ * names it, and any other leaf or an empty condition can.
+ */
+export function conditionCanReachChannel(c: Raw, ch: string): boolean {
+  if (Array.isArray(c.all) && c.all.length > 0) {
+    return c.all.every(
+      (sub) => isObject(sub) && conditionCanReachChannel(sub, ch),
+    );
+  }
+  if (Array.isArray(c.any) && c.any.length > 0) {
+    return c.any.some(
+      (sub) => isObject(sub) && conditionCanReachChannel(sub, ch),
+    );
+  }
+  if (isObject(c.not)) return true;
+  const channels = strings(c.channel);
+  if (channels && channels.length > 0) return channels.includes(ch);
+  return true;
+}
+
+function conditionIsEmpty(c: Raw): boolean {
+  return setKeys(c).length === 0;
+}
+
+/** Whether the modifier can be turned on for the rule as currently built. */
+export function modifierAllowed(
+  state: EditorState,
+  safe: readonly string[],
+): boolean {
+  return conditionIsChannelSafe(buildMatch(state), new Set(safe));
+}
+
+// --- Validation, mirroring the server's validate() -------------------------
+
+/**
+ * What the server would refuse this document for, in the form's own words
+ * and before the request is made. The name is checked by the caller, because
+ * a simulation runs fine without one.
+ */
+export function documentProblems(state: EditorState): string[] {
+  const problems: string[] = [];
+  const match = buildMatch(state);
+
+  if (state.detectors.some((r) => !r.detector)) {
+    problems.push(
+      "Pick a detector for every detector row, or remove the empty row.",
+    );
+  }
+  if (conditionIsEmpty(match)) {
+    problems.push(
+      "Add at least one condition. A policy with no conditions would never fire.",
+    );
+  }
+  if (!POLICY_VERDICTS.some((v) => v.value === state.verdict)) {
+    problems.push(`"${state.verdict}" is not a verdict the server accepts.`);
+  }
+  if (state.captureEvidence === "full") {
+    problems.push(
+      "Full evidence capture is not available yet: it would store regulated identifiers in plaintext. Use redacted, which keeps masked values only.",
+    );
+  } else if (!["", "none", "redacted"].includes(state.captureEvidence)) {
+    problems.push(
+      `Evidence capture must be none or redacted, not "${state.captureEvidence}".`,
+    );
+  }
+  if (
+    state.verdict === "justify" &&
+    conditionCanReachChannel(match, "ai_response")
+  ) {
+    problems.push(
+      "Justify cannot hold an AI response open: the reply has already rendered by the time the agent sees it, and the event would be lost rather than merely unenforced. Scope the channels away from ai_response or pick another verdict.",
+    );
+  }
+  if (
+    state.verdict === "approve" &&
+    !conditionIsChannelSafe(match, new Set(APPROVE_SAFE_CHANNELS))
+  ) {
+    problems.push(
+      "Approve only has approval machinery on the browser_upload and ai_prompt channels; elsewhere it silently resolves to allow. Scope the channels to those or pick another verdict.",
+    );
+  }
+  if (
+    state.sanitizeAttachment &&
+    !conditionIsChannelSafe(match, new Set(SANITIZE_SAFE_CHANNELS))
+  ) {
+    problems.push(
+      "Sanitise attachment only works on the browser_upload channel; elsewhere a file has nowhere synchronous to send a disarmed copy back to. Scope the channels to browser_upload or turn it off.",
+    );
+  }
+  if (
+    state.redactContent &&
+    !conditionIsChannelSafe(match, new Set(REDACT_SAFE_CHANNELS))
+  ) {
+    problems.push(
+      "Redact content only works on the ai_prompt and browser_upload channels; elsewhere the endpoint has nowhere synchronous to send the masked content back to. Scope the channels to those or turn it off.",
+    );
+  }
+  if (state.redactContent && state.sanitizeAttachment) {
+    problems.push(
+      "Redact content and sanitise attachment cannot both be set on one rule: only the redaction would apply and the macro would still go through. Use two rules.",
+    );
+  }
+  if (
+    state.destinationKinds.some(
+      (k) => !(DESTINATION_KINDS as readonly string[]).includes(k),
+    )
+  ) {
+    problems.push(
+      "A destination kind outside the known vocabulary matches nothing.",
+    );
+  }
+  if (state.detectors.some((r) => r.minConfidence > 1)) {
+    problems.push("Minimum confidence is a fraction between 0 and 1.");
+  }
+  if (state.minSimilarity > 1) {
+    problems.push("Minimum similarity is a fraction between 0 and 1.");
+  }
+  return problems;
+}
