@@ -258,6 +258,49 @@ contexts signed in as the same user produced two real session rows, the console 
 both with exactly one marked "this session," ending the other left the session that issued
 the revoke working and made the ended session's own cookie stop authenticating.
 
+### Workspaces and the switcher
+`GET /api/v1/workspaces` and `POST /api/v1/workspaces/{slug}/switch`
+(`internal/server/api/workspaces.go`), the All workspaces page at `/workspaces` and the
+switcher behind the top bar's workspace chip (`web/console/src/components/Topbar.tsx`).
+
+There is no cross-tenant principal and this does not add one. Identity is per tenant
+(`users.email` is unique per tenant, ADR-0003), so a person who administers one tenant and
+audits another is two unrelated users that share an address. "My workspaces" is the one
+question the console asks by email across tenants: `ListMemberships`
+(`internal/server/store/workspaces.go`) is system-scoped, like `FindUser` on the login
+path, and returns only what the address proves -- which tenants, which role in each, with
+disabled users and service accounts excluded. Every number on a row is then computed
+inside that tenant under its own RLS (`WorkspaceCounts`, and `EnforcementState` reused
+from the capability endpoint): seats are devices not retired, reporting is devices seen in
+the last fifteen minutes, open and overdue incidents use the Summary's own predicates. The
+caller's current tenant takes no special path. `seats.max` is the deployment licence's cap
+where there is one and null on the multi-tenant service. Any role may call it: an auditor
+here may be an owner elsewhere.
+
+Switching is not a change of tenant on a session; it is a new session for the other user
+(`CreateSession`, exactly as OTP verification issues one), the cookie replaced and the
+session the request came in on revoked. A switch is audited twice because the audit chain
+is per tenant: `session.switch` with `direction: leave` in the tenant being left, as the
+principal leaving, and `direction: arrive` in the tenant joined, as the principal just
+issued. A slug the caller's email has no enabled user in is a 404 whether or not the
+tenant exists. The console reloads the app after a switch rather than swapping state
+under every open page.
+
+The tenant row gained `region` and `plan` (`0054_tenant_region_plan.sql`, with defaults,
+`add column if not exists` so a sibling migration adding the same columns applies
+cleanly): which of these is the European one, and which is still a trial, are the two
+questions a list of workspaces exists to answer.
+
+The page has no nav item: the switcher is how it is reached, and with a single workspace
+the chip is a plain link to it. Tabs All / I own / Needs attention, where attention means
+an overdue incident, within ten seats of the cap, or more than ten devices quiet -- the
+rule, the filters and the tiles are pure functions in `web/console/src/lib/workspaces.ts`
+with tests. Tested at the API layer: a user present in both fixture tenants sees both with
+the role held in each, a disabled account does not count, counts seeded in one tenant
+show on that row only, a switch yields a cookie that resolves to the other tenant while
+the old cookie stops authenticating, with one audit row on each side, and a non-member
+switch is a 404 that changes nothing.
+
 ## Partial
 
 ### Role-based access control

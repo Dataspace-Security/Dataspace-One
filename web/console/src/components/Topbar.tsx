@@ -1,7 +1,15 @@
-import { useEffect, useState } from "react";
-import { Building2 } from "lucide-react";
-import { api, type LicenseState, type SessionInfo } from "../lib/api";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { Building2, Check, ChevronDown, Plus, Search } from "lucide-react";
+import {
+  api,
+  type LicenseState,
+  type SessionInfo,
+  type WorkspaceRow,
+} from "../lib/api";
 import { workspaceSummary } from "../lib/workspace";
+import { filterByQuery, switcherMeta } from "../lib/workspaces";
+import { WorkspaceMark } from "../pages/Workspaces";
 import { ThemeToggle } from "./ui";
 
 /**
@@ -12,6 +20,10 @@ import { ThemeToggle } from "./ui";
  * whatever page someone happens to be on, in amber, before the day the
  * fleet stops enrolling. Everything else about the workspace belongs on its
  * own page; the chip only says where you are.
+ *
+ * With more than one workspace the chip is also the way to another: it
+ * opens a switcher listing every tenant the person's email belongs to.
+ * With one it is a plain link to the page that would list it.
  */
 export function Topbar({
   session,
@@ -23,6 +35,7 @@ export function Topbar({
   onSignOut: () => void;
 }) {
   const [license, setLicense] = useState<LicenseState | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,34 +46,205 @@ export function Topbar({
       })
       // Silent on purpose: without it the chip still names the tenant.
       .catch(() => {});
+    api
+      .workspaces()
+      .then((w) => {
+        if (!cancelled) setWorkspaces(w.workspaces);
+      })
+      // Likewise: with no list the chip is a link, which is the right
+      // fallback for one workspace and a harmless one for several.
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
 
   const ws = workspaceSummary(session, license, tenantName);
+  const current = workspaces.find((w) => w.current);
 
   return (
     <div className="topbar">
-      <span
-        className="workspace-chip"
-        data-tone={ws.tone}
-        title={ws.title}
-        aria-label={ws.title}
-      >
-        <span className="workspace-chip-mark" aria-hidden="true">
-          <Building2 size={13} strokeWidth={2.25} />
-        </span>
-        <span className="workspace-chip-name">{ws.name}</span>
-        {ws.meta ? (
-          <span className="workspace-chip-meta">{ws.meta}</span>
-        ) : null}
-      </span>
+      {workspaces.length > 1 ? (
+        <WorkspaceSwitcher
+          label={ws.name}
+          meta={ws.meta}
+          tone={ws.tone}
+          title={ws.title}
+          current={current}
+          workspaces={workspaces}
+        />
+      ) : (
+        <Link
+          className="workspace-chip"
+          data-tone={ws.tone}
+          title={ws.title}
+          aria-label={ws.title}
+          to="/workspaces"
+        >
+          <span className="workspace-chip-mark" aria-hidden="true">
+            <Building2 size={13} strokeWidth={2.25} />
+          </span>
+          <span className="workspace-chip-name">{ws.name}</span>
+          {ws.meta ? (
+            <span className="workspace-chip-meta">{ws.meta}</span>
+          ) : null}
+        </Link>
+      )}
       <span className="topbar-spacer" />
       <ThemeToggle />
       <button className="button button-small" onClick={onSignOut}>
         Sign out
       </button>
+    </div>
+  );
+}
+
+function WorkspaceSwitcher({
+  label,
+  meta,
+  tone,
+  title,
+  current,
+  workspaces,
+}: {
+  label: string;
+  meta: string;
+  tone: "neutral" | "warn";
+  title: string;
+  current: WorkspaceRow | undefined;
+  workspaces: WorkspaceRow[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [error, setError] = useState<string | undefined>();
+  const root = useRef<HTMLDivElement>(null);
+
+  // Outside click and Escape both close; the button toggles.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const pick = async (w: WorkspaceRow) => {
+    if (w.current) {
+      setOpen(false);
+      return;
+    }
+    setSwitching(w.slug);
+    setError(undefined);
+    try {
+      await api.switchWorkspace(w.slug);
+      // A switch is a new session; the one this page runs under has ended.
+      window.location.assign("/");
+    } catch (err) {
+      setSwitching(null);
+      setError(err instanceof Error ? err.message : "Could not switch");
+    }
+  };
+
+  const rows = filterByQuery(workspaces, q);
+
+  return (
+    <div className="workspace-switcher" ref={root}>
+      <button
+        type="button"
+        className="workspace-chip"
+        data-tone={tone}
+        title={title}
+        aria-label={`${title}. Switch workspace`}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {current ? (
+          <WorkspaceMark name={current.name} slug={current.slug} size="chip" />
+        ) : (
+          <span className="workspace-chip-mark" aria-hidden="true">
+            <Building2 size={13} strokeWidth={2.25} />
+          </span>
+        )}
+        <span className="workspace-chip-name">{label}</span>
+        {meta ? <span className="workspace-chip-meta">{meta}</span> : null}
+        <ChevronDown size={12} strokeWidth={2.5} aria-hidden="true" />
+      </button>
+
+      {open ? (
+        <div className="ws-menu" role="menu" aria-label="Workspaces">
+          <label className="ws-menu-search">
+            <Search size={14} strokeWidth={2} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Find a workspace"
+              aria-label="Find a workspace"
+              value={q}
+              autoFocus
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </label>
+          {error ? <div className="ws-menu-empty">{error}</div> : null}
+          {rows.length === 0 ? (
+            <div className="ws-menu-empty">No workspace matches.</div>
+          ) : (
+            rows.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                role="menuitem"
+                className="ws-menu-row"
+                aria-current={w.current ? "true" : undefined}
+                disabled={switching !== null}
+                onClick={() => void pick(w)}
+              >
+                <WorkspaceMark name={w.name} slug={w.slug} size="small" />
+                <span className="ws-menu-row-text">
+                  <span className="ws-menu-row-name">{w.name}</span>
+                  <span className="ws-menu-row-meta">{switcherMeta(w)}</span>
+                </span>
+                <span className="ws-menu-row-end">
+                  {w.open_incidents > 0 ? (
+                    <span
+                      className="ws-menu-open"
+                      title={`${w.open_incidents} open incidents`}
+                    >
+                      {w.open_incidents}
+                    </span>
+                  ) : null}
+                  {w.current ? (
+                    <Check size={14} strokeWidth={2.25} aria-label="Current" />
+                  ) : null}
+                </span>
+              </button>
+            ))
+          )}
+          <hr />
+          <Link className="ws-menu-link" to="/signup" role="menuitem">
+            <Plus size={14} strokeWidth={2.25} aria-hidden="true" /> Create a
+            workspace
+          </Link>
+          <Link
+            className="ws-menu-link"
+            to="/workspaces"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+          >
+            Manage all workspaces
+          </Link>
+        </div>
+      ) : null}
     </div>
   );
 }
