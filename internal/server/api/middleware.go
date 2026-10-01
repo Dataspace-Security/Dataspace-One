@@ -119,6 +119,18 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			if !s.checkAPIRateLimit(w, r, principal) {
 				return
 			}
+			// A scoped key is refused here, before the handler, on the
+			// method and path alone -- the handler's own role check still
+			// runs after, so a scope never adds access, only removes it.
+			// After the rate limit so a key probing for what it may reach
+			// spends its own budget doing so. See requiredScope.
+			if !scopeAllows(sa.Scopes, r.Method, r.URL.Path) {
+				s.log.Debug("service account token refused by scope",
+					"token_id", sa.TokenID, "method", r.Method, "path", r.URL.Path,
+					"request_id", RequestIDFrom(r.Context()))
+				writeError(w, r, http.StatusForbidden, "token scope does not allow this")
+				return
+			}
 			next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), principal)))
 			return
 		}

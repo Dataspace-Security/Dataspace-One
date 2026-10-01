@@ -250,6 +250,14 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/service-accounts/{id}/tokens", s.authenticated(s.handleListServiceAccountTokens))
 	s.mux.Handle("DELETE /api/v1/service-accounts/{id}/tokens/{token_id}", s.authenticated(s.handleRevokeServiceAccountToken))
 
+	// API keys: scoped service-account tokens, one account per key name,
+	// the Developers page's left column. Built on the rows above rather
+	// than beside them -- see migration 0048 and api_keys.go.
+	s.mux.Handle("POST /api/v1/api-keys", s.authenticated(s.handleCreateAPIKey))
+	s.mux.Handle("GET /api/v1/api-keys", s.authenticated(s.handleListAPIKeys))
+	s.mux.Handle("GET /api/v1/api-keys/limits", s.authenticated(s.handleAPIKeyLimits))
+	s.mux.Handle("DELETE /api/v1/api-keys/{id}", s.authenticated(s.handleRevokeAPIKey))
+
 	// What an enrollment token or a bundle publish scopes to. Both already
 	// accept a device_group_id; this is where one gets made to point at.
 	s.mux.Handle("GET /api/v1/device-groups", s.authenticated(s.handleListDeviceGroups))

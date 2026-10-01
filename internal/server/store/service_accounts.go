@@ -122,11 +122,14 @@ func (db *DB) DisableServiceAccount(ctx context.Context, tenantID, userID uuid.U
 // service account typically holds more than one over its life: rotation
 // means minting the replacement before revoking the one it replaces.
 type ServiceAccountToken struct {
-	ID         uuid.UUID
-	TenantID   uuid.UUID
-	UserID     uuid.UUID
-	Label      string
-	ExpiresAt  time.Time
+	ID       uuid.UUID
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	Label    string
+	// ExpiresAt is nil for a key minted with no expiry -- an owner-only
+	// choice, see migration 0048. Every token minted before that migration
+	// has one.
+	ExpiresAt  *time.Time
 	RevokedAt  *time.Time
 	LastUsedAt *time.Time
 	CreatedBy  *uuid.UUID
@@ -137,7 +140,7 @@ type ServiceAccountToken struct {
 // only, the same caveat EnrollmentToken.Usable carries: authentication
 // re-checks the same conditions inside its own query.
 func (t ServiceAccountToken) Usable(now time.Time) bool {
-	return t.RevokedAt == nil && now.Before(t.ExpiresAt)
+	return t.RevokedAt == nil && (t.ExpiresAt == nil || now.Before(*t.ExpiresAt))
 }
 
 // CreateServiceAccountToken stores the hash of an already-generated token.
@@ -148,7 +151,7 @@ func (t ServiceAccountToken) Usable(now time.Time) bool {
 func (db *DB) CreateServiceAccountToken(ctx context.Context, tenantID, userID uuid.UUID, hash []byte, label string, expiresAt time.Time, createdBy *uuid.UUID) (ServiceAccountToken, error) {
 	t := ServiceAccountToken{
 		ID: NewID(), TenantID: tenantID, UserID: userID,
-		Label: label, ExpiresAt: expiresAt, CreatedBy: createdBy,
+		Label: label, ExpiresAt: &expiresAt, CreatedBy: createdBy,
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
@@ -220,6 +223,9 @@ type ServiceAccountPrincipal struct {
 	Email           string
 	Role            string
 	MayViewEvidence bool
+	// Scopes is what the token may do within what its role allows. Empty
+	// is a token minted before scopes existed: everything the role allows.
+	Scopes []string
 }
 
 // LookupServiceAccountToken resolves a bearer token to a principal.
@@ -237,18 +243,18 @@ func (db *DB) LookupServiceAccountToken(ctx context.Context, hash []byte, now ti
 	var p ServiceAccountPrincipal
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			select t.id, t.tenant_id, t.user_id, u.email, u.role, u.may_view_evidence
+			select t.id, t.tenant_id, t.user_id, u.email, u.role, u.may_view_evidence, t.scopes
 			from service_account_tokens t
 			join users u on u.tenant_id = t.tenant_id and u.id = t.user_id
 			join tenants ten on ten.id = t.tenant_id
 			where t.token_hash = $1
 			  and t.revoked_at is null
-			  and t.expires_at > $2
+			  and (t.expires_at is null or t.expires_at > $2)
 			  and u.is_service_account
 			  and not u.disabled
 			  and ten.deleted_at is null`,
 			hash, now,
-		).Scan(&p.TokenID, &p.TenantID, &p.UserID, &p.Email, &p.Role, &p.MayViewEvidence)
+		).Scan(&p.TokenID, &p.TenantID, &p.UserID, &p.Email, &p.Role, &p.MayViewEvidence, &p.Scopes)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ServiceAccountPrincipal{}, ErrServiceAccountTokenInvalid

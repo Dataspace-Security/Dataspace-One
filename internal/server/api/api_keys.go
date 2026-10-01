@@ -1,0 +1,318 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// apiKeyScopes is the whole vocabulary a key can be scoped to, in the order
+// the console lists them. Small on purpose: each names one surface of the
+// API a script plausibly needs on its own, and nothing finer. A scope only
+// ever narrows what the service account's role already allows -- see
+// requiredScope.
+var apiKeyScopes = []string{
+	"events:read",
+	"incidents:read",
+	"incidents:write",
+	"devices:read",
+	"policies:read",
+	"policies:write",
+}
+
+// requiredScope maps a request to the scope a scoped token must hold to
+// make it. The second result is false when no scope covers the request at
+// all, which for a scoped token means 403: a key scoped to anything is
+// scoped away from everything else, including the tenant, user, session and
+// audit endpoints that no script-shaped scope names.
+//
+// Prefix matching is on the path segment, so /api/v1/devices covers
+// /api/v1/devices/{id}/retire but not /api/v1/device-groups. Read scopes
+// cover only safe methods: a GET-only surface such as events has no write
+// scope, and a scoped token sending a POST there is refused rather than
+// waved through on the strength of a read scope.
+func requiredScope(method, path string) (string, bool) {
+	read := method == http.MethodGet || method == http.MethodHead
+	under := func(prefix string) bool {
+		return path == prefix || strings.HasPrefix(path, prefix+"/")
+	}
+	switch {
+	case under("/api/v1/events"):
+		return "events:read", read
+	case under("/api/v1/incidents"):
+		if read {
+			return "incidents:read", true
+		}
+		return "incidents:write", true
+	case under("/api/v1/devices"):
+		return "devices:read", read
+	case under("/api/v1/policies"), under("/api/v1/bundles"):
+		if read {
+			return "policies:read", true
+		}
+		return "policies:write", true
+	}
+	return "", false
+}
+
+// scopeAllows reports whether a token holding `scopes` may make the request.
+// No scopes is a legacy token: everything its role allows.
+func scopeAllows(scopes []string, method, path string) bool {
+	if len(scopes) == 0 {
+		return true
+	}
+	need, ok := requiredScope(method, path)
+	return ok && slices.Contains(scopes, need)
+}
+
+// apiKeyRole is the role the service account behind a key gets. Scopes
+// subtract from a role, never add to it, so the role has to be the smallest
+// one that can do everything the scopes name: policies:write is an
+// administrative act (handleCreatePolicy is requireAdmin) and needs admin;
+// every other scope is within what an analyst may do.
+func apiKeyRole(scopes []string) string {
+	if slices.Contains(scopes, "policies:write") {
+		return "admin"
+	}
+	return "analyst"
+}
+
+// apiKeyAccountEmail folds a key name into the per-tenant-unique email the
+// users table identifies an account by. A fixed reserved-looking domain so
+// the account can never collide with a human's, and so it reads as what it
+// is on the Settings page's service-account list.
+func apiKeyAccountEmail(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	return b.String() + "@api-keys.invalid"
+}
+
+type createAPIKeyRequest struct {
+	Name   string   `json:"name"`
+	Scopes []string `json:"scopes"`
+	// ExpiresInDays is 0 for "never", which only an owner may ask for, and
+	// at most 400 otherwise -- the same ceiling maxServiceAccountTokenLifetime
+	// gives every other service-account token.
+	ExpiresInDays int `json:"expires_in_days"`
+}
+
+type apiKeyRow struct {
+	ID               uuid.UUID  `json:"id"`
+	Name             string     `json:"name"`
+	Prefix           string     `json:"prefix"`
+	Scopes           []string   `json:"scopes"`
+	Role             string     `json:"role"`
+	ServiceAccountID uuid.UUID  `json:"service_account_id"`
+	LastUsedAt       *time.Time `json:"last_used_at"`
+	ExpiresAt        *time.Time `json:"expires_at"`
+	RevokedAt        *time.Time `json:"revoked_at"`
+	CreatedBy        *uuid.UUID `json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
+	Usable           bool       `json:"usable"`
+}
+
+func toAPIKeyRow(k store.APIKey, now time.Time) apiKeyRow {
+	scopes := k.Scopes
+	if scopes == nil {
+		scopes = []string{}
+	}
+	return apiKeyRow{
+		ID: k.ID, Name: k.Name, Prefix: k.Prefix, Scopes: scopes, Role: k.Role,
+		ServiceAccountID: k.ServiceAccountID, LastUsedAt: k.LastUsedAt, ExpiresAt: k.ExpiresAt,
+		RevokedAt: k.RevokedAt, CreatedBy: k.CreatedBy, CreatedAt: k.CreatedAt, Usable: k.Usable(now),
+	}
+}
+
+// handleCreateAPIKey mints a scoped key: one service account per key name
+// (created on first use, reused after), one token with the scopes asked
+// for, and the plaintext returned here and never again.
+func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+
+	var req createAPIKeyRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		writeError(w, r, http.StatusBadRequest, "name is required")
+		return
+	}
+	if len(req.Name) > 64 {
+		writeError(w, r, http.StatusBadRequest, "name is longer than 64 characters")
+		return
+	}
+	if len(req.Scopes) == 0 {
+		writeError(w, r, http.StatusBadRequest, "at least one scope is required")
+		return
+	}
+	scopes := make([]string, 0, len(req.Scopes))
+	for _, sc := range req.Scopes {
+		if !slices.Contains(apiKeyScopes, sc) {
+			writeError(w, r, http.StatusBadRequest, "unknown scope "+sc)
+			return
+		}
+		if !slices.Contains(scopes, sc) {
+			scopes = append(scopes, sc)
+		}
+	}
+
+	var expiresAt *time.Time
+	switch {
+	case req.ExpiresInDays < 0:
+		writeError(w, r, http.StatusBadRequest, "expires_in_days must not be negative")
+		return
+	case req.ExpiresInDays == 0:
+		if p.Role != "owner" {
+			writeError(w, r, http.StatusForbidden, "only an owner can mint a key that never expires")
+			return
+		}
+	case time.Duration(req.ExpiresInDays)*24*time.Hour > maxServiceAccountTokenLifetime:
+		writeError(w, r, http.StatusBadRequest, "expires_in_days exceeds the 400 day maximum")
+		return
+	default:
+		t := time.Now().Add(time.Duration(req.ExpiresInDays) * 24 * time.Hour)
+		expiresAt = &t
+	}
+
+	account, err := s.db.EnsureAPIKeyAccount(r.Context(), p.TenantID, req.Name, apiKeyAccountEmail(req.Name), apiKeyRole(scopes))
+	if err != nil {
+		if errors.Is(err, store.ErrAPIKeyAccountMismatch) {
+			writeError(w, r, http.StatusConflict, "that name already belongs to a service account with a different access level or one that is disabled; pick another name")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+
+	plaintext, hash, err := pki.NewServiceAccountToken()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	body := strings.TrimPrefix(plaintext, pki.ServiceAccountTokenPrefix)
+	prefix := body[:min(8, len(body))]
+
+	key, err := s.db.CreateAPIKey(r.Context(), p.TenantID, account.ID, hash, req.Name, prefix, scopes, expiresAt, &p.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	key.Role = account.Role
+
+	detail := map[string]any{
+		"name":               key.Name,
+		"scopes":             scopes,
+		"prefix":             prefix,
+		"service_account_id": account.ID.String(),
+		"token":              pki.RedactToken(plaintext, pki.ServiceAccountTokenPrefix),
+	}
+	if expiresAt != nil {
+		detail["expires_at"] = expiresAt.UTC().Format(time.RFC3339)
+	} else {
+		detail["expires_at"] = nil
+	}
+	s.auditOn(r, p, "api_key.create", "service_account_token", key.ID.String(), detail)
+
+	writeJSON(w, r, http.StatusCreated, map[string]any{
+		// Returned here and never again, the same rule every other bearer
+		// credential this server mints follows.
+		"token": plaintext,
+		"key":   toAPIKeyRow(key, time.Now()),
+	})
+}
+
+// handleListAPIKeys is admin-only, unlike the service-account list it is
+// built on: a key's prefix is enough to match it against a credential in a
+// script, which is more than a role name is.
+func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	keys, err := s.db.ListAPIKeys(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	now := time.Now()
+	out := make([]apiKeyRow, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, toAPIKeyRow(k, now))
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"keys": out, "scopes": apiKeyScopes})
+}
+
+// handleRevokeAPIKey takes one key out of use immediately. Scripts using it
+// fail at once -- the console says exactly that before asking.
+func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed key id")
+		return
+	}
+	key, err := s.db.GetAPIKey(r.Context(), p.TenantID, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.db.RevokeServiceAccountToken(r.Context(), p.TenantID, id, time.Now()); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "api_key.revoke", "service_account_token", id.String(), map[string]any{
+		"name": key.Name, "prefix": key.Prefix, "scopes": key.Scopes,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{"revoked": true})
+}
+
+// handleAPIKeyLimits reports the throttle every authenticated call is
+// subject to, from checkAPIRateLimit's own configuration.
+//
+// `observed` is null, and honestly so: the limiter keys its fixed-window
+// counter on the calling principal (one bucket per user or key, see
+// checkAPIRateLimit), and it exposes no read of a bucket without also
+// counting a request against it. A per-workspace running total would be
+// a new counter, not a view of this one, so the page shows the ceiling
+// and says the live figure is not kept rather than showing the admin's
+// own bucket as if it were the tenant's.
+func (s *Server) handleAPIKeyLimits(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"requests": map[string]any{
+			"limit":          s.apiRateLimitMaxFor(),
+			"window_seconds": int(s.apiRateLimitWindowFor().Seconds()),
+			"scope":          "per_caller",
+			"observed":       nil,
+			"note":           "The budget is per key or user, not per workspace, and the limiter keeps no readable running total.",
+		},
+	})
+}

@@ -147,9 +147,9 @@ type createServiceAccountTokenResponse struct {
 	ID uuid.UUID `json:"id"`
 	// Token is returned here and never again, the same rule
 	// createTokenResponse follows for enrollment tokens.
-	Token     string    `json:"token"`
-	Label     string    `json:"label"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Token     string     `json:"token"`
+	Label     string     `json:"label"`
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // handleCreateServiceAccountToken mints one token for an existing service
@@ -206,7 +206,7 @@ func (s *Server) handleCreateServiceAccountToken(w http.ResponseWriter, r *http.
 
 	s.auditOn(r, p, "service_account.token.create", "user", saID.String(), map[string]any{
 		"label":      saved.Label,
-		"expires_at": saved.ExpiresAt.Format(time.RFC3339),
+		"expires_at": saved.ExpiresAt.UTC().Format(time.RFC3339),
 		"token":      pki.RedactToken(plaintext, pki.ServiceAccountTokenPrefix),
 	})
 	writeJSON(w, r, http.StatusCreated, createServiceAccountTokenResponse{
@@ -217,7 +217,7 @@ func (s *Server) handleCreateServiceAccountToken(w http.ResponseWriter, r *http.
 type serviceAccountTokenSummary struct {
 	ID         uuid.UUID  `json:"id"`
 	Label      string     `json:"label"`
-	ExpiresAt  time.Time  `json:"expires_at"`
+	ExpiresAt  *time.Time `json:"expires_at"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	Usable     bool       `json:"usable"`
