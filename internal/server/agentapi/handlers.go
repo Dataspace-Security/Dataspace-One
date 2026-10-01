@@ -16,9 +16,18 @@ import (
 
 // requireDevice rejects any request without a verified client certificate that
 // maps to a live device record.
+//
+// The chain is built here from the presented certificate, not read from
+// r.TLS.VerifiedChains: the listener verifies in VerifyPeerCertificate against
+// the issuing tenant's CA (TLSConfig), and crypto/tls records no chain for a
+// verification it did not run itself.
 func (s *Server) requireDevice(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		device, err := s.svc.Authenticate(r.Context(), r.TLS)
+		chain, err := s.issuers.verifyPeer(r.Context(), r.TLS)
+		var device tenancy.Device
+		if err == nil {
+			device, err = s.svc.AuthenticateChain(r.Context(), chain)
+		}
 		if err != nil {
 			// The agent gets one answer for all of them; the reason is logged.
 			// A device whose certificate was revoked must not be able to tell

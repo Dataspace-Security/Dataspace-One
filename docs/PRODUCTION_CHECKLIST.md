@@ -152,6 +152,9 @@ defaults to `change-me-in-production`. Confirm none of the three roles still has
 **Agent listener certificate.** `-agent-cert`/`-agent-key` is the server side of the mTLS
 listener. Agents pin the per-tenant CA for their own client certificates
 (ADR-0006); the server certificate is ordinary TLS and is renewed by redeploying the files.
+The listener advertises no client-CA names in its CertificateRequest and verifies each
+client certificate against the issuing tenant's CA alone (`docs/AGENT_PROTOCOL.md` §1), so
+the tenant count does not bound how many agents can complete a handshake.
 
 ## 4. Database
 

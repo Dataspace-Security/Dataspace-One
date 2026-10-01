@@ -55,9 +55,9 @@ type Service struct {
 	now    Clock
 
 	// onCACreated fires when a tenant's issuing CA is minted. The mTLS listener
-	// subscribes so its client-CA pool picks up the new tenant immediately;
+	// subscribes so its issuer index picks up the new tenant immediately;
 	// without it, the first agent of a new tenant enrols successfully and then
-	// cannot connect until the pool's cache happens to expire.
+	// cannot connect until the index's cache happens to expire.
 	onCACreated func(tenantID uuid.UUID)
 
 	// signingKeys may be nil; enrollment then omits the pinned bundle key.
@@ -419,8 +419,21 @@ func (s *Service) Authenticate(ctx context.Context, state *tls.ConnectionState) 
 	if state == nil || len(state.VerifiedChains) == 0 || len(state.VerifiedChains[0]) == 0 {
 		return tenancy.Device{}, ErrNoClientCert
 	}
+	return s.AuthenticateChain(ctx, state.VerifiedChains[0])
+}
 
-	chain := state.VerifiedChains[0]
+// AuthenticateChain is Authenticate for a chain the caller verified itself,
+// leaf first and trust anchor last.
+//
+// The agent listener needs this form: it verifies client certificates in
+// VerifyPeerCertificate against the issuing tenant's CA alone, so crypto/tls
+// records no VerifiedChains for it to hand over. The rules are the ones
+// Authenticate documents, and the anchor is still the only thing that decides
+// the tenant.
+func (s *Service) AuthenticateChain(ctx context.Context, chain []*x509.Certificate) (tenancy.Device, error) {
+	if len(chain) == 0 {
+		return tenancy.Device{}, ErrNoClientCert
+	}
 	leaf := chain[0]
 	anchor := chain[len(chain)-1]
 
@@ -459,17 +472,19 @@ func (s *Service) Authenticate(ctx context.Context, state *tls.ConnectionState) 
 	}, nil
 }
 
-// TrustedCAPool builds the client-CA pool for the mTLS listener.
+// TrustedCACerts returns every tenant CA the mTLS listener should accept a
+// client certificate from. The listener indexes them by subject rather than
+// pooling them, so that a handshake names none of them (agentapi.TLSConfig).
 //
 // Retired CAs are included while they still have time left, so a rotation does
 // not lock out every device that has not renewed yet.
-func (s *Service) TrustedCAPool(ctx context.Context) (*x509.CertPool, error) {
+func (s *Service) TrustedCACerts(ctx context.Context) ([]*x509.Certificate, error) {
 	records, err := s.db.TrustedCAs(ctx, s.now())
 	if err != nil {
 		return nil, err
 	}
 
-	pool := x509.NewCertPool()
+	certs := make([]*x509.Certificate, 0, len(records))
 	for _, r := range records {
 		cert, err := x509.ParseCertificate(r.Certificate)
 		if err != nil {
@@ -477,6 +492,19 @@ func (s *Service) TrustedCAPool(ctx context.Context) (*x509.CertPool, error) {
 			// other tenant.
 			continue
 		}
+		certs = append(certs, cert)
+	}
+	return certs, nil
+}
+
+// TrustedCAPool is TrustedCACerts as an x509.CertPool.
+func (s *Service) TrustedCAPool(ctx context.Context) (*x509.CertPool, error) {
+	certs, err := s.TrustedCACerts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	for _, cert := range certs {
 		pool.AddCert(cert)
 	}
 	return pool, nil

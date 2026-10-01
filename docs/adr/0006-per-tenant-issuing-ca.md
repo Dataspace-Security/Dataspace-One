@@ -52,3 +52,15 @@ many. Rejected because Go's verification would then accept any chain to that roo
 tenant would again have to be read out of the chain's intermediate rather than being the
 trust anchor itself — most of the risk of the single-CA design, with most of the complexity
 of this one.
+
+## Amendment: the pool is an index, not a `ClientCAs`
+
+The "few hundred kilobytes" cost above was right about memory and wrong about the wire.
+Handing the pool to `tls.Config.ClientCAs` makes crypto/tls name every CA in it inside the
+CertificateRequest, a field the TLS protocol caps at 65535 bytes; at roughly 700 tenant CAs
+every handshake failed. The listener now keeps the tenant CAs in an in-memory index keyed
+by subject, advertises nothing, and verifies in `VerifyPeerCertificate` against the one
+CA the presented certificate's issuer names. The decision stands: the issuer name only
+selects the candidate, the chain must verify against it, and the tenant is still the CA
+that verified the chain, never a field in the leaf. See `docs/AGENT_PROTOCOL.md` §1 and
+`internal/server/agentapi/capool.go`.

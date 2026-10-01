@@ -87,12 +87,19 @@ ring counts both exclude them. A machine that will never check in again would ot
 in the console's device list, last and greyed, because a retired device and a device that
 was never enrolled would otherwise look identical.
 
-The agent listener runs `ClientAuth: VerifyClientCertIfGiven` — enrolling agents have no
-certificate yet — and every route except `/enroll` refuses to run without one. The
-client-CA pool is rebuilt from the database on a two-minute timer and immediately when a
-new tenant's CA is minted. It is never nil: a nil `ClientCAs` makes crypto/tls fall back
-to the host's system root store, which would let any publicly trusted CA vouch for an
-agent.
+The agent listener runs `ClientAuth: RequestClientCert` — enrolling agents have no
+certificate yet — and every route except `/enroll` refuses to run without one. `ClientCAs`
+is nil on purpose and the CertificateRequest names no acceptable CAs: crypto/tls would
+otherwise list every tenant CA in a field the protocol caps at 65535 bytes, which a few
+hundred tenants exceed, and past the cap every handshake fails. Verification happens in
+`VerifyPeerCertificate` instead, against the one tenant CA whose subject is the presented
+certificate's issuer, taken from an in-memory index of the trusted CAs that is rebuilt
+from the database on a two-minute timer and immediately when a new tenant's CA is minted.
+The issuer name only picks the candidate; the chain must verify against it, and the
+tenant is derived from the CA that verified it, never from the leaf. A certificate that
+does not verify fails the handshake; no certificate completes it, and the handlers
+decide. The agent never needed the advertised list: it has one certificate and presents
+it regardless.
 
 ## 2. Steady-state operations
 

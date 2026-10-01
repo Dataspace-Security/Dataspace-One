@@ -9,6 +9,7 @@ package agentapi
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"log/slog"
 	"net/http"
 	"time"
@@ -69,7 +70,7 @@ type Server struct {
 	commands *commands.Service
 	db       *store.DB
 	log      *slog.Logger
-	pool     *caPool
+	issuers  *issuerCache
 	mux      *http.ServeMux
 	handle   http.Handler
 	reg      *metrics.Registry
@@ -117,7 +118,7 @@ func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Servic
 		commands: cmds,
 		db:       db,
 		log:      log,
-		pool:     newCAPool(svc),
+		issuers:  newIssuerCache(svc),
 		mux:      http.NewServeMux(),
 		reg:      reg,
 	}
@@ -127,10 +128,10 @@ func New(svc *enrollment.Service, bundles *bundle.Service, events *ingest.Servic
 	// r.Pattern.
 	s.handle = limitBody(metrics.Middleware(reg, "agent", s.mux))
 
-	// A new tenant's CA must reach the client-CA pool before that tenant's first
+	// A new tenant's CA must reach the issuer index before that tenant's first
 	// agent comes back to heartbeat -- otherwise it enrols successfully and is
 	// then unable to connect until the cache expires.
-	svc.OnCACreated(func(uuid.UUID) { s.pool.invalidate() })
+	svc.OnCACreated(func(uuid.UUID) { s.issuers.invalidate() })
 
 	return s
 }
@@ -193,31 +194,46 @@ func (s *Server) register() {
 
 // TLSConfig returns the listener configuration for the agent port.
 //
-// ClientAuth is VerifyClientCertIfGiven rather than RequireAndVerify because
-// enrolling agents have no certificate yet. "If given" still means "verified if
-// given" -- an unverifiable certificate fails the handshake -- and every route
-// except enrollment refuses to run without one.
+// ClientAuth is RequestClientCert rather than RequireAndVerify because
+// enrolling agents have no certificate yet, and rather than
+// VerifyClientCertIfGiven because that mode verifies against ClientCAs and
+// names every CA in the pool inside the CertificateRequest. The protocol caps
+// that list at 65535 bytes, which a few hundred tenant CAs exceed, and past it
+// every handshake fails (capool.go). So ClientCAs stays nil, nothing is
+// advertised, and VerifyPeerCertificate does the verification against the
+// one tenant CA the leaf's issuer names. A certificate that does not verify
+// still fails the handshake; a connection with no certificate still completes
+// it, and every route except enrollment then refuses to run.
+//
+// A nil ClientCAs is safe here only because RequestClientCert never consults
+// it. In VerifyClientCertIfGiven or RequireAndVerify a nil pool falls back to
+// the host's system roots, which would let any publicly trusted CA vouch for
+// an agent; TestCertificateRequestAdvertisesNoCAs pins the mode.
 func (s *Server) TLSConfig(serverCert tls.Certificate) *tls.Config {
 	base := &tls.Config{
 		Certificates: []tls.Certificate{serverCert},
 		MinVersion:   tls.VersionTLS12,
-		ClientAuth:   tls.VerifyClientCertIfGiven,
+		ClientAuth:   tls.RequestClientCert,
 	}
 
-	// GetConfigForClient runs per handshake, so a tenant created a minute ago
-	// can enrol devices without restarting the listener.
+	// GetConfigForClient runs per handshake, so the verifier closes over that
+	// handshake's context: a client that goes away cancels the index refresh
+	// its handshake started.
 	base.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 		cfg := base.Clone()
 		cfg.GetConfigForClient = nil
-		cfg.ClientCAs = s.pool.get(hello.Context())
+		ctx := hello.Context()
+		cfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			return s.issuers.verifyRaw(ctx, rawCerts)
+		}
 		return cfg, nil
 	}
 	return base
 }
 
-// RefreshCAPool forces a rebuild, so a newly provisioned tenant's first agent
-// does not wait out the cache interval.
-func (s *Server) RefreshCAPool() { s.pool.invalidate() }
+// RefreshCAPool forces a rebuild of the issuer index, so a newly provisioned
+// tenant's first agent does not wait out the cache interval.
+func (s *Server) RefreshCAPool() { s.issuers.invalidate() }
 
 // Service exposes the enrollment service for the console API and for tests,
 // which need to mint tokens through the same key encryption key.

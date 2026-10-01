@@ -88,6 +88,28 @@ advisory lock plus a unique constraint; removing the lock does not corrupt the c
 constraint catches it) but most concurrent appends then simply fail, which the test found
 by deliberately breaking it.
 
+### Agent mTLS listener that scales with the tenant count
+`internal/server/agentapi/server.go`, `capool.go`. The listener used to hand crypto/tls a
+`ClientCAs` pool holding every tenant's issuing CA, and crypto/tls named each of them in
+the handshake's CertificateRequest. That list is capped at 65535 bytes by the protocol
+itself, so at roughly 700 tenant CAs every handshake failed with `cryptobyte: pending child
+length 65596 exceeds 2-byte length prefix` — on a shared control plane, every agent of
+every tenant losing the server at once. Found because the agentapi suite failed on a
+database that many test runs had filled with tenants, and passed on a fresh one. The
+listener now runs `ClientAuth: RequestClientCert` with `ClientCAs` nil, advertises no CA
+names, and verifies in `VerifyPeerCertificate` against the one tenant CA whose subject is
+the presented leaf's issuer, found in an in-memory index of the trusted CAs (two-minute
+refresh, invalidated when a CA is minted, a bounded extra refresh on an unknown issuer so a
+tenant created on another replica is not kept waiting). The issuer name only selects the
+candidate: the chain must verify against that CA, and the tenant still comes from the CA
+that verified it, never from the leaf (ADR-0006). Requests re-verify the presented
+certificate against the same index because crypto/tls records no `VerifiedChains` for a
+verification it did not run and skips the callback on resumed sessions. The semantics are
+unchanged: no certificate still completes the handshake so `/enroll` can run, and a
+certificate that does not verify is refused at the handshake. The suite now builds a
+listener with 700 tenant CAs and handshakes through it, and asserts that the
+CertificateRequest names no acceptable CAs.
+
 ## Partial
 
 ### Disaster recovery beyond backup verification
