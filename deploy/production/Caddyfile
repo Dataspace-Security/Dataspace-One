@@ -1,0 +1,19 @@
+# Reverse proxy and TLS termination for dlp-server, which never terminates
+# TLS itself (see cmd/dlp-server/main.go and docs/PRODUCTION_CHECKLIST.md §2
+# on -addr).
+#
+# {$DOMAIN} set to a real hostname that already resolves to this host (an A
+# record pointed here) gets Caddy to obtain and renew a real Let's Encrypt
+# certificate automatically -- nothing else to configure.
+#
+# {$DOMAIN} left as its default (localhost, or this host's bare IP) makes
+# Caddy fall back to its own internal CA automatically -- it does this on its
+# own for "localhost" and IP addresses, with no "tls internal" directive
+# needed here, which is what keeps this file identical in both cases. The
+# stack still comes up and serves HTTPS for testing, but every browser will
+# warn until you set a real domain and restart. Self-serve sign-up and
+# single sign-on both need DLP_BASE_URL on the server to match this value
+# exactly (see docker-compose.yml), so change both together.
+{$DOMAIN:localhost} {
+	reverse_proxy server:8080
+}
