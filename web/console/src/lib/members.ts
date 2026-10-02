@@ -379,12 +379,7 @@ export const ROLE_MATRIX: readonly MatrixRow[] = [
 /* --- The row menu ------------------------------------------------------------ */
 
 export type MemberActionId =
-  | "resend"
-  | "revoke"
-  | "sessions"
-  | "reinstate"
-  | "suspend"
-  | "remove";
+  "resend" | "revoke" | "sessions" | "reinstate" | "suspend" | "remove";
 
 export interface MemberActionItem {
   id: MemberActionId;
