@@ -878,11 +878,7 @@ export interface NotificationFeed {
 }
 
 export type NotificationRouteKind =
-  | "slack"
-  | "teams"
-  | "email"
-  | "webhook"
-  | "pagerduty";
+  "slack" | "teams" | "email" | "webhook" | "pagerduty";
 
 export interface NotificationRoute {
   id: string;
@@ -912,12 +908,7 @@ export interface NotificationRouteInput {
  * the permissions; the console's own wording lives in lib/accountState.ts.
  */
 export type AccountMode =
-  | "active"
-  | "trial"
-  | "trial_ended"
-  | "dunning"
-  | "read_only"
-  | "suspended";
+  "active" | "trial" | "trial_ended" | "dunning" | "read_only" | "suspended";
 
 export interface AccountBanner {
   tone: "info" | "warn" | "crit";
@@ -2859,10 +2850,7 @@ export interface StatusComponent {
 }
 
 export type StatusIncidentState =
-  | "investigating"
-  | "identified"
-  | "monitoring"
-  | "resolved";
+  "investigating" | "identified" | "monitoring" | "resolved";
 
 export interface StatusUpdate {
   state: StatusIncidentState;
@@ -2946,11 +2934,7 @@ export interface WebhookSecretResponse {
 }
 
 export type WebhookDeliveryState =
-  | "queued"
-  | "delivered"
-  | "retrying"
-  | "parked"
-  | "skipped";
+  "queued" | "delivered" | "retrying" | "parked" | "skipped";
 
 /** One line of "Recent deliveries", from GET /api/v1/webhooks/deliveries. */
 export interface WebhookDelivery {
