@@ -8,6 +8,7 @@
   },
   "devDependencies": {
     "happy-dom": "^20.0.0",
+    "prettier": "^3.9.9",
     "vitest": "^5.0.2"
   }
 }
