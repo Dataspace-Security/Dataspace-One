@@ -188,7 +188,7 @@ func roleArticle(role string) string {
 // invite is, by definition, looking at the right address.
 func consoleURL(r *http.Request) string {
 	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if requestIsHTTPS(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host + "/"

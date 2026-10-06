@@ -169,7 +169,7 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		// Strict is wrong here: the cookie has to survive the IdP redirecting
 		// the browser back to us, which is a cross-site navigation.
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   requestIsHTTPS(r),
 	})
 
 	http.Redirect(w, r, result.AuthURL, http.StatusFound)
@@ -193,7 +193,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	// failed attempt be retried with a code the attacker supplies.
 	defer http.SetCookie(w, &http.Cookie{
 		Name: oidcStateCookie, Value: "", Path: RedirectPathPrefix,
-		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil,
+		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
 	})
 
 	// The IdP reports its own failures here -- a user who cancelled, or a
@@ -248,7 +248,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		Expires:  session.ExpiresAt,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   requestIsHTTPS(r),
 	})
 
 	http.Redirect(w, r, identity.RedirectTo, http.StatusFound)

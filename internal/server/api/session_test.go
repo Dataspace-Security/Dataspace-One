@@ -89,6 +89,61 @@ func TestSignInIssuesAnHttpOnlyCookie(t *testing.T) {
 	}
 }
 
+// TestSessionCookieIsSecureBehindAReverseProxy guards the fix for a real gap
+// found in review: the console listener itself never terminates TLS (every
+// documented deployment puts Caddy or nginx in front of it and forwards
+// plain HTTP -- see deploy/production/ and deploy/airgap/), so a cookie
+// whose Secure flag is set from r.TLS alone is never Secure in production.
+// The fix is requestIsHTTPS (helpers.go), which also honours
+// X-Forwarded-Proto; this proves both halves of that behaviour.
+func TestSessionCookieIsSecureBehindAReverseProxy(t *testing.T) {
+	f := newFixture(t)
+
+	signInWithProto := func(t *testing.T, proto string) *http.Cookie {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"token": "token-a"})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/session", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
+		if proto != "" {
+			req.Header.Set("X-Forwarded-Proto", proto)
+		}
+		rec := httptest.NewRecorder()
+		f.server.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("sign in: status %d, body %s", rec.Code, rec.Body)
+		}
+		for _, cookie := range rec.Result().Cookies() {
+			if cookie.Name == api.SessionCookie {
+				return cookie
+			}
+		}
+		t.Fatal("sign in returned no session cookie")
+		return nil
+	}
+
+	// No forwarded scheme and no direct TLS (httptest never sets r.TLS): the
+	// honest answer for a request that, as far as this process can tell,
+	// arrived over plain HTTP.
+	if cookie := signInWithProto(t, ""); cookie.Secure {
+		t.Error("Secure is set with no evidence of TLS anywhere on the path")
+	}
+
+	// What every documented deployment's reverse proxy actually sends: the
+	// backend never sees r.TLS, only this header.
+	if cookie := signInWithProto(t, "https"); !cookie.Secure {
+		t.Error("Secure is not set despite X-Forwarded-Proto: https; the session " +
+			"cookie would be sent over plain HTTP on every deployment this repo documents")
+	}
+
+	// Case-insensitive, per RFC 7230's header-value rule and the fact that
+	// proxies disagree on casing here.
+	if cookie := signInWithProto(t, "HTTPS"); !cookie.Secure {
+		t.Error("X-Forwarded-Proto comparison is not case-insensitive")
+	}
+}
+
 func TestSignInRejectsABadToken(t *testing.T) {
 	f := newFixture(t)
 
