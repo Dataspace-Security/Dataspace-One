@@ -612,7 +612,7 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 
 	http.SetCookie(w, &http.Cookie{
 		Name: SessionCookie, Value: token, Path: "/", Expires: session.ExpiresAt,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
 	})
 	writeJSON(w, r, http.StatusCreated, sessionResponse{
 		UserID: user.ID.String(), TenantID: user.TenantID.String(),
