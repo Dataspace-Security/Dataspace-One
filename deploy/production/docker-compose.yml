@@ -27,6 +27,13 @@ services:
     command: ["-migrate"]
     environment:
       DLP_MIGRATE_DATABASE_URL: postgres://dlp_migrate:${DLP_MIGRATE_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
+    # Lets DLP_DATABASE_HOST=host.docker.internal resolve when Postgres runs
+    # on this same machine, outside Docker -- a real shape (a single VM
+    # running both), not just a local-testing convenience. Harmless when
+    # DLP_DATABASE_HOST is a real remote host instead: nothing resolves this
+    # name unless something is configured to use it.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: "no"
 
   server:
@@ -72,6 +79,8 @@ services:
       # re-verifying the server binary. Run build.sh after `make console`
       # updates web/console/dist and this picks it up on the next restart.
       - ../../web/console/dist:/console:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       migrate:
         condition: service_completed_successfully
