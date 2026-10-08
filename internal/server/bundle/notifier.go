@@ -105,6 +105,29 @@ func (n *Notifier) Notify(tenantID uuid.UUID, groupID *uuid.UUID, version int64)
 	}
 }
 
+// NotifyTenant wakes every waiter in the tenant, whatever its group.
+//
+// A ring promotion makes an existing bundle visible to more devices without
+// publishing anything, so there is no group to address. Waking a waiter that
+// then finds nothing new for its ring is cheap: it re-polls. Not waking it
+// leaves the device on the old bundle until its long poll times out.
+func (n *Notifier) NotifyTenant(tenantID uuid.UUID, version int64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	for key, waiters := range n.waiters {
+		if key.tenantID != tenantID {
+			continue
+		}
+		for ch := range waiters {
+			select {
+			case ch <- version:
+			default:
+			}
+		}
+	}
+}
+
 // Run polls for bundles published anywhere -- including by another replica --
 // and wakes the local waiters. It returns when ctx ends.
 func (s *Service) Run(ctx context.Context, log *slog.Logger) {

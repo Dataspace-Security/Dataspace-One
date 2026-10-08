@@ -377,6 +377,9 @@ func run(cfg config, log *slog.Logger) error {
 	// ring between them.
 	rolloutSvc := rollout.New(db, time.Now).WithNotifier(notifySvc)
 	rolloutSvc.SetWebhooks(webhooksSvc)
+	if bundleSvc != nil {
+		rolloutSvc.SetOnAdvance(bundleSvc.Notifier().NotifyTenant)
+	}
 	go rolloutSvc.Run(ctx, log)
 
 	var oidcSvc *oidc.Service
