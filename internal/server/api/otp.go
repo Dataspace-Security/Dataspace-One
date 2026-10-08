@@ -62,9 +62,7 @@ func (s *Server) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	slug := strings.TrimSpace(req.Tenant)
 	if slug == "" {
-		if sole, err := s.db.SoleTenantSlug(r.Context()); err == nil {
-			slug = sole
-		}
+		slug = s.soleTenantSlug(r.Context())
 	}
 	if email == "" || slug == "" {
 		writeError(w, r, http.StatusBadRequest, "tenant and email are required")
@@ -144,9 +142,7 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	slug := strings.TrimSpace(req.Tenant)
 	if slug == "" {
-		if sole, err := s.db.SoleTenantSlug(r.Context()); err == nil {
-			slug = sole
-		}
+		slug = s.soleTenantSlug(r.Context())
 	}
 	code := strings.TrimSpace(req.Code)
 	if email == "" || slug == "" || code == "" {

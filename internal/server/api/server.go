@@ -124,6 +124,8 @@ type Server struct {
 	agentURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
+	// singleTenant lets the sign-in endpoints resolve the organisation unasked.
+	singleTenant bool
 	// webhooks may be nil (no sealer to sign with); its methods are nil-safe
 	// and Emit is then a no-op, so emission points call it unconditionally.
 	webhooks *webhooks.Service
@@ -150,6 +152,12 @@ type Server struct {
 // missing dependency makes its endpoints report themselves unconfigured rather
 // than panicking.
 type Options struct {
+	// SingleTenant is the private edition: one organisation per deployment, so
+	// the sign-in page can resolve it instead of asking which one. Left false in
+	// the multi-tenant service even while only one organisation exists yet --
+	// the page must still ask, or the second customer's sign-in is the first
+	// time anyone finds out it did not.
+	SingleTenant bool
 	Auth       TokenVerifier
 	Enrollment *enrollment.Service
 	Bundles    *bundle.Service
@@ -244,6 +252,7 @@ func New(db *store.DB, opt Options) *Server {
 		siemHost:        cmp.Or(opt.SIEMHost, "dlp"),
 		agentURL:        opt.AgentURL,
 		devTokenEnabled: opt.DevTokenEnabled,
+		singleTenant:    opt.SingleTenant,
 		selfServeSignup: opt.SelfServeSignup,
 		webhooks:        opt.Webhooks,
 		trustedProxies:  opt.TrustedProxies,
@@ -597,4 +606,20 @@ func (s *Server) routes() {
 // authenticated wraps a handler so it only runs with a valid principal.
 func (s *Server) authenticated(h http.HandlerFunc) http.Handler {
 	return s.authenticate(h)
+}
+
+// soleTenantSlug is the organisation a sign-in request means when it names none.
+//
+// Only the private edition has one to offer. In the multi-tenant service the
+// sign-in page must ask, even while there is a single customer, because the
+// answer would otherwise change the day a second one signs up.
+func (s *Server) soleTenantSlug(ctx context.Context) string {
+	if !s.singleTenant {
+		return ""
+	}
+	slug, err := s.db.SoleTenantSlug(ctx)
+	if err != nil {
+		return ""
+	}
+	return slug
 }
