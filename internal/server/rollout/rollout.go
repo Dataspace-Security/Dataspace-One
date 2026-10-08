@@ -88,7 +88,15 @@ type Service struct {
 	// webhooks announces a halt the health check decided on; nil means no
 	// subscribers. See SetWebhooks.
 	webhooks *webhooks.Service
+
+	// onAdvance runs after a promotion; see SetOnAdvance.
+	onAdvance func(tenantID uuid.UUID, version int64)
 }
+
+// SetOnAdvance registers a callback run after a rollout widens to another ring,
+// so agents waiting on a long poll can be told the bundle they may now receive
+// has changed. Set once at startup; nil-safe at the call site.
+func (s *Service) SetOnAdvance(f func(tenantID uuid.UUID, version int64)) { s.onAdvance = f }
 
 // SetWebhooks wires outbound notices for halts the promoter decides on. Set
 // once at startup; nil-safe at every call site.
@@ -217,6 +225,9 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 
 	if _, err := s.db.AdvanceRollout(ctx, r.TenantID, r.ID, s.now()); err != nil {
 		return a, fmt.Errorf("rollout: advance: %w", err)
+	}
+	if s.onAdvance != nil {
+		s.onAdvance(r.TenantID, r.BundleVersion)
 	}
 	return a, nil
 }

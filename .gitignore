@@ -44,3 +44,4 @@ coverage.*
 # End-to-end smoke test output: screenshots, the seeded summary, the server
 # binary and its log. See e2e/README.md.
 /e2e/out/
+deploy/local-secrets/

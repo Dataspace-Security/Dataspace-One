@@ -177,6 +177,10 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.bundles != nil {
+		s.bundles.Notifier().NotifyTenant(p.TenantID, active.BundleVersion)
+	}
+
 	s.auditOn(r, p, "rollout.promote", "rollout", id.String(), map[string]any{
 		"bundle_version": active.BundleVersion,
 		"from_ring":      active.Ring,
