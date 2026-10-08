@@ -47,23 +47,47 @@ services:
       DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:change-me-in-production@postgres:5432/dlp_local?sslmode=disable
       DLP_DEV_TOKEN: local-dev-token-0123456789
       DLP_CA_KEK_FILE: /secrets/ca_kek
+      # The relay's certificate (and later a local identity provider's) is
+      # self-signed, so the server's trust store has to include it. trust.pem is
+      # the system bundle plus those, built by local-up.sh.
+      SSL_CERT_FILE: /secrets/trust.pem
+      # Empty by default, so the console shows real sign-in methods. local-up.sh
+      # sets it when DLP_LOCAL_DEV=1, which adds the developer access-token tab.
+      DLP_DEV_FLAGS: ${DLP_DEV_FLAGS:-}
     command:
-      - go
-      - run
-      - ./cmd/dlp-server
-      - -addr=0.0.0.0:8080
-      - -console-dir=web/console/dist
-      - -dev-principal=acme-india:samiran@acme.in
-      - -agent-addr=0.0.0.0:8443
-      - -agent-cert=/secrets/agent.pem
-      - -agent-key=/secrets/agent-key.pem
-      - -base-url=http://127.0.0.1:18080
+      - sh
+      - -c
+      - >-
+        exec go run ./cmd/dlp-server
+        -addr=0.0.0.0:8080
+        -console-dir=web/console/dist
+        -agent-addr=0.0.0.0:8443
+        -agent-cert=/secrets/agent.pem
+        -agent-key=/secrets/agent-key.pem
+        -base-url=http://127.0.0.1:18080
+        -smtp-host=mailpit
+        -smtp-port=1025
+        -smtp-from=no-reply@dlp.local
+        $${DLP_DEV_FLAGS}
     ports:
       - "127.0.0.1:18080:8080"
       - "127.0.0.1:18443:8443"
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  # Catches every email the server sends, so sign-in codes can be read without
+  # a real mailbox. Inbox: http://127.0.0.1:18025. Offers STARTTLS, which the
+  # server insists on before it will send a code.
+  mailpit:
+    image: axllent/mailpit:latest
+    command: ["--smtp-tls-cert", "/secrets/mail.pem", "--smtp-tls-key", "/secrets/mail-key.pem"]
+    volumes:
+      - ./local-secrets:/secrets:ro
+    ports:
+      - "127.0.0.1:18025:8025"
 
   # A Linux endpoint. Not started by default:
   #   docker compose -f deploy/docker-compose.local.yml run --rm -e DLP_ENROLLMENT_TOKEN=<token> agent
