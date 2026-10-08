@@ -1,0 +1,85 @@
+# Full local stack for hands-on testing: Postgres, seed, and the control plane,
+# all built and run in containers (no Go toolchain needed on the host).
+# Console is served from web/console/dist (build it with `npm run build` first).
+#
+#   docker compose -f deploy/docker-compose.local.yml up -d --build
+#   console: http://localhost:18080   token: local-dev-token-0123456789
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: dlp_local
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - dlp-local-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dlp_local"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  seed:
+    image: golang:1.26
+    working_dir: /src
+    volumes:
+      - ..:/src
+      - dlp-local-gocache:/go
+    environment:
+      DLP_E2E_DATABASE_URL: postgres://postgres:postgres@postgres:5432/dlp_local?sslmode=disable
+    command: ["sh", "-c", "apt-get update -qq && apt-get install -y -qq postgresql-client >/dev/null && go run ./e2e/cmd/seed > /src/e2e/out/seed-local.json && cat /src/e2e/out/seed-local.json"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  server:
+    image: golang:1.26
+    working_dir: /src
+    volumes:
+      - ..:/src
+      - dlp-local-gocache:/go
+      - ./local-secrets:/secrets:ro
+    environment:
+      DLP_DATABASE_URL: postgres://dlp_app:change-me-in-production@postgres:5432/dlp_local?sslmode=disable
+      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:change-me-in-production@postgres:5432/dlp_local?sslmode=disable
+      DLP_DEV_TOKEN: local-dev-token-0123456789
+      DLP_CA_KEK_FILE: /secrets/ca_kek
+    command:
+      - go
+      - run
+      - ./cmd/dlp-server
+      - -addr=0.0.0.0:8080
+      - -console-dir=web/console/dist
+      - -dev-principal=acme-india:samiran@acme.in
+      - -agent-addr=0.0.0.0:8443
+      - -agent-cert=/secrets/agent.pem
+      - -agent-key=/secrets/agent-key.pem
+      - -base-url=http://127.0.0.1:18080
+    ports:
+      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:18443:8443"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # A Linux endpoint. Not started by default:
+  #   docker compose -f deploy/docker-compose.local.yml run --rm -e DLP_ENROLLMENT_TOKEN=<token> agent
+  agent:
+    image: golang:1.26
+    profiles: ["agent"]
+    working_dir: /src
+    volumes:
+      - ..:/src
+      - dlp-local-gocache:/go
+      - dlp-local-agent:/agent-data
+    command: ["sh", "-c", "go run ./cmd/dlp-agent enroll -server https://server:8443 -data-dir /agent-data -insecure && go run ./cmd/dlp-agent run -data-dir /agent-data -watch /agent-data/watched -insecure"]
+    depends_on:
+      - server
+
+volumes:
+  dlp-local-agent:
+  dlp-local-pgdata:
+  dlp-local-gocache:
