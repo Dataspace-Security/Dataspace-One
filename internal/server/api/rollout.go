@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/notify"
@@ -288,6 +289,7 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
+	req.Reason = strings.TrimSpace(req.Reason)
 	if req.Disabled && req.Reason == "" {
 		// Not bureaucracy: the reason is what the next person on the incident
 		// reads when they find enforcement off and have to decide whether it is

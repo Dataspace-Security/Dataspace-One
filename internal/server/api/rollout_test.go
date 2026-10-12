@@ -234,3 +234,16 @@ func TestPinningRejectsAnOutOfRangeRing(t *testing.T) {
 		t.Errorf("status = %d, want 400", rec.Code)
 	}
 }
+
+// The kill switch's reason is what the next person on the incident reads to
+// learn why blocking stopped. Spaces are not a reason.
+func TestDisablingEnforcementWithABlankReasonIsRefused(t *testing.T) {
+	f := newFixture(t)
+	for _, reason := range []string{"", "   ", "\t\n"} {
+		rec := f.sendJSON(t, http.MethodPut, "/api/v1/enforcement", "token-a",
+			map[string]any{"disabled": true, "reason": reason})
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("reason %q: status = %d, want 400 (body %s)", reason, rec.Code, rec.Body)
+		}
+	}
+}
