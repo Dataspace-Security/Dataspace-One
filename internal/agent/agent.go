@@ -52,6 +52,10 @@ type Agent struct {
 	cfg   config.Config
 	id    config.Identity
 	log   *slog.Logger
+	// user is the account the agent attributes activity to when a
+	// collector cannot say -- also what an approval request names as the
+	// person waiting on it.
+	user string
 	spool *spool.Spool
 	cache *policycache.Cache
 	loop  *decision.Loop
@@ -170,6 +174,7 @@ func New(opt Options) (*Agent, error) {
 		cfg:   opt.Config,
 		id:    opt.Identity,
 		log:   opt.Log,
+		user:  user,
 		spool: queue,
 		cache: cache,
 		loop: decision.New(cache, decision.Options{

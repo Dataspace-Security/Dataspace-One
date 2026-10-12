@@ -1,6 +1,7 @@
 package browser_test
 
 import (
+	"strings"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -96,7 +97,7 @@ func TestApprovedRetrySucceedsAndIsRecordedOnce(t *testing.T) {
 	filing := <-s.ApprovalFilings()
 
 	s.NoteApprovalFiled(filing.DedupeKey, "req-1", "pending")
-	s.NoteApprovalDecision(filing.DedupeKey, "req-1", "approved")
+	s.NoteApprovalDecision(filing.DedupeKey, "req-1", "approved", "")
 
 	req.ID = 2
 	resp := s.Handle(context.Background(), req)
@@ -131,7 +132,7 @@ func TestDeniedRetryIsRefusedAndRecorded(t *testing.T) {
 	s.Handle(context.Background(), req)
 	filing := <-s.ApprovalFilings()
 	s.NoteApprovalFiled(filing.DedupeKey, "req-1", "pending")
-	s.NoteApprovalDecision(filing.DedupeKey, "req-1", "denied")
+	s.NoteApprovalDecision(filing.DedupeKey, "req-1", "denied", "")
 
 	req.ID = 2
 	resp := s.Handle(context.Background(), req)
@@ -160,7 +161,7 @@ func TestApproveDifferentContentFilesItsOwnRequest(t *testing.T) {
 	s.Handle(context.Background(), first)
 	filingA := <-s.ApprovalFilings()
 	s.NoteApprovalFiled(filingA.DedupeKey, "req-a", "pending")
-	s.NoteApprovalDecision(filingA.DedupeKey, "req-a", "approved")
+	s.NoteApprovalDecision(filingA.DedupeKey, "req-a", "approved", "")
 
 	second := promptReq(2, "prompt B, a completely different request")
 	resp := s.Handle(context.Background(), second)
@@ -196,7 +197,7 @@ func TestApprovalCacheExpiresAndRefiles(t *testing.T) {
 	s.Handle(context.Background(), req)
 	filing := <-s.ApprovalFilings()
 	s.NoteApprovalFiled(filing.DedupeKey, "req-1", "pending")
-	s.NoteApprovalDecision(filing.DedupeKey, "req-1", "approved")
+	s.NoteApprovalDecision(filing.DedupeKey, "req-1", "approved", "")
 
 	now = now.Add(browser.ApprovalCacheTTL + time.Minute)
 
@@ -239,5 +240,82 @@ drain:
 	}
 	if n != browser.MaxPendingApprovalFilings {
 		t.Fatalf("%d filings queued, want exactly %d", n, browser.MaxPendingApprovalFilings)
+	}
+}
+
+// The person whose upload was held is the one waiting on the decision. Once
+// it is made they must be told what it was, in words about the decision --
+// not the policy's "this needs approval" text, which reads as still pending.
+func TestTheUserIsToldTheOutcomeAndTheApproversNote(t *testing.T) {
+	for _, tc := range []struct {
+		status, note string
+		allow        bool
+		wantIn       []string
+	}{
+		{"denied", "Leads must go via the CRM export, not Drive.", false,
+			[]string{"denied", "Leads must go via the CRM export, not Drive."}},
+		{"denied", "", false, []string{"denied"}},
+		{"approved", "OK for the auditor's request only.", true,
+			[]string{"pproved", "OK for the auditor's request only."}},
+		{"approved", "", true, []string{"pproved"}},
+	} {
+		d := &stubDecider{result: browser.Result{
+			Verdict: policy.Approve, Applied: true,
+			Message: "Uploading customer records needs a manager to approve it.",
+		}}
+		s := newServer(d)
+		req := uploadRequest("q3-customers.csv", "Ravi Kumar,ABCPE1234F", "https://drive.google.com/upload")
+		s.Handle(context.Background(), req)
+		filing := <-s.ApprovalFilings()
+		s.NoteApprovalFiled(filing.DedupeKey, "req-1", "pending")
+		s.NoteApprovalDecision(filing.DedupeKey, "req-1", tc.status, tc.note)
+
+		req.ID = 2
+		resp := s.Handle(context.Background(), req)
+		if resp.Allow != tc.allow {
+			t.Fatalf("%s: allow = %v, want %v", tc.status, resp.Allow, tc.allow)
+		}
+		for _, want := range tc.wantIn {
+			if !strings.Contains(resp.Message, want) {
+				t.Errorf("%s (note %q): message %q does not contain %q", tc.status, tc.note, resp.Message, want)
+			}
+		}
+		if strings.Contains(resp.Message, "needs a manager to approve") {
+			t.Errorf("%s: the decided response still reads as pending: %q", tc.status, resp.Message)
+		}
+	}
+}
+
+// The approver decides from the queue alone. "Uploading customer records needs
+// a manager to approve it" does not say which file, or where it was going --
+// metadata the Events page already shows an analyst. Content still never goes
+// in: an approval queue is not an evidence viewer.
+func TestTheApproverIsToldWhichFileAndWhere(t *testing.T) {
+	d := &stubDecider{result: browser.Result{
+		Verdict: policy.Approve, Applied: true,
+		Message: "Uploading customer records needs a manager to approve it.",
+	}}
+	s := newServer(d)
+	s.Handle(context.Background(),
+		uploadRequest("q3-customers.csv", "Ravi Kumar,ABCPE1234F,ravi@acme.in", "https://drive.google.com/upload"))
+	filing := <-s.ApprovalFilings()
+
+	for _, want := range []string{"needs a manager to approve it", "q3-customers.csv", "drive.google.com"} {
+		if !strings.Contains(filing.Message, want) {
+			t.Errorf("approver's message %q does not contain %q", filing.Message, want)
+		}
+	}
+	for _, leak := range []string{"Ravi", "ABCPE1234F", "ravi@acme.in"} {
+		if strings.Contains(filing.Message, leak) {
+			t.Errorf("approver's message carries upload content %q: %q", leak, filing.Message)
+		}
+	}
+
+	// A prompt has no file: it says where the prompt was going.
+	s2 := newServer(d)
+	s2.Handle(context.Background(), promptReq(1, "summarise Ravi Kumar's account"))
+	if p := <-s2.ApprovalFilings(); !strings.Contains(p.Message, "chat.assistant.example") ||
+		strings.Contains(p.Message, "Ravi") {
+		t.Errorf("prompt filing message = %q: want the destination, never the prompt", p.Message)
 	}
 }

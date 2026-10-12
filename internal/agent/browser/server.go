@@ -468,21 +468,26 @@ func (s *Server) handleApprove(req Request, dedupeKey string, obs collector.Obse
 	case obs.Approved:
 		resp.Allow = true
 		resp.Reason = ReasonApproved
-		resp.Message = messageOr(result.Message, "This operation was approved and has been recorded.")
+		resp.Message = decidedMessage(true, s.approvalNote(dedupeKey))
 		return resp
 	case obs.ApprovalDenied:
 		s.denied.Add(1)
 		resp.Allow = false
 		resp.Reason = ReasonApprovalDenied
-		resp.Message = messageOr(result.Message, "This operation was reviewed and denied.")
+		resp.Message = decidedMessage(false, s.approvalNote(dedupeKey))
 		return resp
 	}
 
+	// What and where first, then why: the queue shows a shortened message,
+	// and the file and its destination are what an approver decides on.
+	message := messageOr(result.Message, "An operation on this device needs approval before it can continue.")
+	if what := approverContext(obs); what != "" {
+		message = what + " \u2014 " + message
+	}
 	s.fileApproval(ApprovalFiling{
 		DedupeKey: dedupeKey,
 		Channel:   obs.Channel,
-		Message: messageOr(result.Message,
-			"An operation on this device needs approval before it can continue."),
+		Message:   message,
 	})
 
 	resp.Allow = false

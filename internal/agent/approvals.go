@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -57,7 +58,7 @@ func (a *Agent) fileApproval(ctx context.Context, filing browser.ApprovalFiling)
 	resp, err := a.api().RequestApproval(ctx, protocol.ApprovalRequest{
 		DedupeKey: filing.DedupeKey,
 		Channel:   filing.Channel,
-		ActorUser: filing.ActorUser,
+		ActorUser: cmp.Or(filing.ActorUser, a.user),
 		Message:   filing.Message,
 	})
 	if err != nil {
@@ -88,7 +89,7 @@ func (a *Agent) pollApprovals(ctx context.Context) error {
 		case err != nil:
 			a.log.Debug("approval status poll failed", "id", id, "err", err)
 		case resp.Status != protocol.ApprovalStatusPending:
-			a.browser.NoteApprovalDecision(key, id, resp.Status)
+			a.browser.NoteApprovalDecision(key, id, resp.Status, resp.Note)
 		}
 	}
 	return nil
