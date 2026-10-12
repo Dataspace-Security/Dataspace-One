@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
-import { absoluteTime, relativeTime, shortPath } from "../lib/format";
+import { absoluteTime, relativeTime, shortPath, shortText } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { useLayout } from "../lib/useMediaQuery";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
@@ -170,13 +170,13 @@ export function Approvals({
                       </span>
                     </td>
                     <td data-label="Message" data-wide title={request.message}>
-                      {phone ? request.message : shortPath(request.message, 60)}
+                      {phone ? request.message : shortText(request.message, 60)}
                     </td>
                     <td data-label="By" className="muted">
                       {request.decided_by_email || "—"}
                     </td>
                     <td data-label="Note" title={request.note}>
-                      {request.note ? shortPath(request.note, 48) : "—"}
+                      {request.note ? shortText(request.note, 48) : "—"}
                     </td>
                   </tr>
                 ))}
@@ -221,7 +221,7 @@ function ApprovalRow({
         <span className="path">{shortPath(request.actor_user ?? "—", 28)}</span>
       </td>
       <td data-label="Message" data-wide title={request.message}>
-        {full ? request.message : shortPath(request.message, 72)}
+        {full ? request.message : shortText(request.message, 72)}
       </td>
       {canDecide ? (
         <td data-wide>

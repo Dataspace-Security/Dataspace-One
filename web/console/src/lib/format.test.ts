@@ -9,6 +9,7 @@ import {
   installCommands,
   relativeTime,
   shortPath,
+  shortText,
   toneOf,
 } from "./format";
 
@@ -296,5 +297,33 @@ describe("estateSummary", () => {
   // An estate where nothing identifies itself at all.
   it("reports unidentified media with no vendors at all", () => {
     expect(estateSummary(0, true)).toBe("0 vendors · unidentified media");
+  });
+});
+
+// A sentence is read from the start. shortPath keeps a path's tail, because
+// that is where the file name is; used on a message it hid exactly the words
+// that said what was being asked ("…ustomer-master.csv to drive…").
+describe("shortText", () => {
+  it("leaves short text alone", () => {
+    expect(shortText("Approve this upload", 40)).toBe("Approve this upload");
+  });
+  it("keeps the start and cuts at a word boundary", () => {
+    const msg = "partner-list.xlsx to drive.google.com — Uploading customer records needs a manager to approve it.";
+    const short = shortText(msg, 60);
+    expect(short.startsWith("partner-list.xlsx to drive.google.com")).toBe(true);
+    expect(short.endsWith("…")).toBe(true);
+    expect(short.length).toBeLessThanOrEqual(60);
+    // Cut where a word ended: no trailing space before the ellipsis, and the
+    // next character in the original is a space.
+    const kept = short.slice(0, -1);
+    expect(kept).toBe(kept.trimEnd());
+    expect(msg.startsWith(kept)).toBe(true);
+    expect(msg.charAt(kept.length)).toBe(" ");
+  });
+  it("cuts mid-word only when there is no space to cut at", () => {
+    expect(shortText("abcdefghijklmnopqrstuvwxyz", 10)).toBe("abcdefghi…");
+  });
+  it("treats undefined as empty", () => {
+    expect(shortText(undefined, 10)).toBe("");
   });
 });

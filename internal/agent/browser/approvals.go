@@ -3,6 +3,8 @@ package browser
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dlp/internal/agent/collector"
@@ -54,6 +56,9 @@ type approvalState struct {
 	// NoteApprovalFiled.
 	requestID string
 	status    string
+	// note is the approver's comment on a decision, passed on to the person
+	// who was waiting for it. Empty while pending and when none was left.
+	note      string
 	expiresAt time.Time
 }
 
@@ -178,13 +183,59 @@ func (s *Server) PendingApprovalIDs() map[string]string {
 	return out
 }
 
-// NoteApprovalDecision records a decision learned from a status poll.
-// Refreshed the same TTL as a fresh filing: from this moment, the decision
-// is what a retry of this content gets, for ApprovalCacheTTL -- not forever.
-func (s *Server) NoteApprovalDecision(key, requestID, status string) {
+// NoteApprovalDecision records a decision learned from a status poll, with
+// the approver's note when they left one -- the user who was refused is the
+// person who most needs to read it. Refreshed the same TTL as a fresh filing:
+// from this moment, the decision is what a retry of this content gets, for
+// ApprovalCacheTTL -- not forever.
+func (s *Server) NoteApprovalDecision(key, requestID, status, note string) {
 	s.approvalMu.Lock()
 	defer s.approvalMu.Unlock()
 	s.approvals[key] = approvalState{
-		requestID: requestID, status: status, expiresAt: s.opt.Now().Add(ApprovalCacheTTL),
+		requestID: requestID, status: status, note: note, expiresAt: s.opt.Now().Add(ApprovalCacheTTL),
 	}
+}
+
+// approvalNote is the approver's note on a decided key, or empty.
+func (s *Server) approvalNote(key string) string {
+	st, ok := s.approvalStateFor(key)
+	if !ok {
+		return ""
+	}
+	return st.note
+}
+
+// decidedMessage is what the person waiting on a decision is told once it is
+// made. Not the policy's own message: that one explains why approval is
+// needed, and repeated after the decision it reads as still pending.
+func decidedMessage(approved bool, note string) string {
+	note = strings.TrimSpace(note)
+	switch {
+	case approved && note != "":
+		return "Approved after review: " + note
+	case approved:
+		return "Approved after review. This has been recorded."
+	case note != "":
+		return "Your request was denied: " + note
+	default:
+		return "Your request was reviewed and denied. Ask your administrator if you need to do this."
+	}
+}
+
+// approverContext says what was being attempted, for the person deciding:
+// the file and where it was going, or for a prompt, where it was going.
+// Metadata only -- the same the Events page shows an analyst. Never content:
+// an approval queue is not an evidence viewer.
+func approverContext(obs collector.Observation) string {
+	file := path.Base(strings.ReplaceAll(obs.Object.Path, "\\", "/"))
+	dest := obs.Destination.Domain
+	switch {
+	case obs.Object.Path != "" && dest != "":
+		return file + " to " + dest
+	case obs.Object.Path != "":
+		return file
+	case dest != "":
+		return "sent to " + dest
+	}
+	return ""
 }

@@ -95,6 +95,21 @@ export function shortPath(path: string | undefined, max = 48): string {
   return "…" + path.slice(path.length - max + 1);
 }
 
+/**
+ * Shortens prose for a table cell, keeping the start: a sentence is read from
+ * its first word. Cuts at the last word boundary that fits, so "…" never lands
+ * mid-word unless the text has no space to cut at. For a file path, which is
+ * read from its tail, use shortPath.
+ */
+export function shortText(text: string | undefined, max = 72): string {
+  if (!text) return "";
+  if (text.length <= max) return text;
+  const room = text.slice(0, max - 1);
+  const space = room.lastIndexOf(" ");
+  const kept = space > 0 ? room.slice(0, space) : room;
+  return kept.trimEnd() + "…";
+}
+
 export function pluralize(
   count: number,
   singular: string,
