@@ -3,11 +3,26 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// ErrPolicyNameTaken is a create or rename onto a name another policy in the
+// tenant already holds. Names are unique per tenant because an incident cites
+// its policy by name in every notification and ticket, and two rules that read
+// the same there are two rules nobody can tell apart.
+var ErrPolicyNameTaken = errors.New("store: a policy with that name already exists")
+
+// policyNameTaken reports whether err is the per-tenant name constraint.
+func policyNameTaken(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" &&
+		pgErr.ConstraintName == "policies_tenant_id_name_key"
+}
 
 func (db *DB) CreatePolicy(ctx context.Context, p Policy) (Policy, error) {
 	p.ID = NewID()
@@ -24,6 +39,9 @@ func (db *DB) CreatePolicy(ctx context.Context, p Policy) (Policy, error) {
 			p.ID, p.TenantID, p.Name, p.Enabled, p.Severity, p.EvalOrder)
 		return err
 	})
+	if policyNameTaken(err) {
+		return Policy{}, ErrPolicyNameTaken
+	}
 	if err != nil {
 		return Policy{}, fmt.Errorf("store: create policy: %w", err)
 	}

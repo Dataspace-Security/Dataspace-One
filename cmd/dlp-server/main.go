@@ -33,6 +33,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/detection/content"
 	"github.com/dataspace-security/dlp/internal/license"
 	"github.com/dataspace-security/dlp/internal/server/agentapi"
@@ -898,7 +899,7 @@ func loadLicense(ctx context.Context, db *store.DB, cfg config,
 func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token string, info api.ContentInfo, err error) {
 	path := cmp.Or(cfg.contentPath, os.Getenv("DLP_CONTENT_FILE"))
 	if path == "" {
-		return "", api.ContentInfo{}, nil
+		return "", api.ContentInfo{Detectors: detection.Default().IDs()}, nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -926,7 +927,8 @@ func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token str
 	reg.Gauge(metrics.ContentVersion,
 		"Detector content pack version in use; 0 is the built-in set.", nil, float64(pack.Version))
 	return strings.TrimSpace(string(raw)),
-		api.ContentInfo{Version: pack.Version, Released: pack.Released, Notes: pack.Notes}, nil
+		api.ContentInfo{Version: pack.Version, Released: pack.Released, Notes: pack.Notes,
+			Detectors: set.IDs()}, nil
 }
 
 func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,

@@ -386,11 +386,19 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := s.referencesResolve(r.Context(), p.TenantID, req.Document.Match); err != nil {
+		s.refuseReference(w, r, err)
+		return
+	}
 
 	created, err := s.db.CreatePolicy(r.Context(), store.Policy{
 		TenantID: p.TenantID, Name: strings.TrimSpace(req.Name),
 		Severity: req.Severity, EvalOrder: req.EvalOrder, Enabled: req.Enabled,
 	})
+	if errors.Is(err, store.ErrPolicyNameTaken) {
+		writeError(w, r, http.StatusConflict, nameTakenMessage(req.Name))
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -436,6 +444,10 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := s.referencesResolve(r.Context(), p.TenantID, req.Document.Match); err != nil {
+		s.refuseReference(w, r, err)
+		return
+	}
 
 	if err := s.db.UpdatePolicy(r.Context(), p.TenantID, store.Policy{
 		ID: policyID, Name: strings.TrimSpace(req.Name), Severity: req.Severity,
@@ -443,6 +455,10 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		if errors.Is(err, store.ErrPolicyNameTaken) {
+			writeError(w, r, http.StatusConflict, nameTakenMessage(req.Name))
 			return
 		}
 		s.fail(w, r, err)
@@ -564,6 +580,10 @@ func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := candidate.validate(); err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.referencesResolve(r.Context(), p.TenantID, req.Document.Match); err != nil {
+		s.refuseReference(w, r, err)
 		return
 	}
 
