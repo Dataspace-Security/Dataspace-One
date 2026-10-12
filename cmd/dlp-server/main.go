@@ -492,6 +492,7 @@ func run(cfg config, log *slog.Logger) error {
 		SIEMHost:        siemHost,
 		AgentURL:        cfg.agentURL,
 		DevTokenEnabled: cfg.devPrincipal != "",
+		SingleTenant:    cfg.tenancy == "single",
 		SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
 		Metrics:         reg,
 		Log:             log,
