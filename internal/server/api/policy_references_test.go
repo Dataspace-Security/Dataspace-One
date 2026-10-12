@@ -158,3 +158,60 @@ func TestAPolicyNameAlreadyInUseIsAConflictNotAnInternalError(t *testing.T) {
 		t.Fatalf("same name in tenant B = %d, want 201 (body %s)", rec.Code, rec.Body)
 	}
 }
+
+// Deleting a dataset an enabled policy matches on leaves that policy shipping
+// to every agent and never firing -- the same failure the save-time check
+// refuses, arriving by the other door.
+func TestDeletingADatasetAnEnabledPolicyUsesIsRefused(t *testing.T) {
+	f := newFixture(t)
+	csv, _ := customerCSV(3)
+	if up := f.upload(t, "token-a", "customers", 3, csv); up.Code != http.StatusCreated {
+		t.Fatalf("upload = %d %s", up.Code, up.Body)
+	}
+	body := referencing(map[string]any{"dataset": "customers"})
+	body["name"] = "Customer records to the web"
+	created := f.postJSON(t, "/api/v1/policies", "token-a", body)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", created.Code, created.Body)
+	}
+
+	rec := f.do(t, http.MethodDelete, "/api/v1/datasets/customers", "token-a")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("DELETE = %d, want 409 while an enabled policy uses it (body %s)", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "Customer records to the web") {
+		t.Errorf("the refusal should name the policy: %s", rec.Body)
+	}
+
+	// Disabled, it no longer ships, so the dataset may go.
+	id, _ := decode(t, created.Body)["ID"].(string)
+	if r := f.sendJSON(t, http.MethodPost, "/api/v1/policies/"+id+"/enabled", "token-a",
+		map[string]any{"enabled": false}); r.Code != http.StatusOK {
+		t.Fatalf("disable = %d %s", r.Code, r.Body)
+	}
+	if rec := f.do(t, http.MethodDelete, "/api/v1/datasets/customers", "token-a"); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE after disabling = %d, want 200 (body %s)", rec.Code, rec.Body)
+	}
+
+	// And turning the policy back on now is the same mistake as saving it.
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/policies/"+id+"/enabled", "token-a",
+		map[string]any{"enabled": true})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("enable with its dataset gone = %d, want 400 (body %s)", rec.Code, rec.Body)
+	}
+}
+
+func TestDeletingAFingerprintAnEnabledPolicyUsesIsRefused(t *testing.T) {
+	f := newFixture(t)
+	doc := strings.Repeat("The board resolved to approve the quarterly results and the dividend. ", 20)
+	if up := f.uploadFingerprint(t, "token-a", "board-minutes", doc); up.Code != http.StatusCreated {
+		t.Fatalf("fingerprint upload = %d %s", up.Code, up.Body)
+	}
+	if rec := f.postJSON(t, "/api/v1/policies", "token-a",
+		referencing(map[string]any{"fingerprint": "board-minutes"})); rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.do(t, http.MethodDelete, "/api/v1/fingerprints/board-minutes", "token-a"); rec.Code != http.StatusConflict {
+		t.Fatalf("DELETE = %d, want 409 while an enabled policy uses it (body %s)", rec.Code, rec.Body)
+	}
+}
