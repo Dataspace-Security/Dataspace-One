@@ -49,25 +49,8 @@ func NewNotifier() *Notifier {
 func (n *Notifier) Wait(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID,
 	since int64, timeout time.Duration) bool {
 
-	key := targetOf(tenantID, groupID)
-	// Buffered: Notify must never block on a waiter that has already gone away.
-	ch := make(chan int64, 1)
-
-	n.mu.Lock()
-	if n.waiters[key] == nil {
-		n.waiters[key] = make(map[chan int64]struct{})
-	}
-	n.waiters[key][ch] = struct{}{}
-	n.mu.Unlock()
-
-	defer func() {
-		n.mu.Lock()
-		delete(n.waiters[key], ch)
-		if len(n.waiters[key]) == 0 {
-			delete(n.waiters, key)
-		}
-		n.mu.Unlock()
-	}()
+	ch, unsubscribe := n.subscribe(targetOf(tenantID, groupID))
+	defer unsubscribe()
 
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -86,6 +69,77 @@ func (n *Notifier) Wait(ctx context.Context, tenantID uuid.UUID, groupID *uuid.U
 		case <-ctx.Done():
 			return false
 		}
+	}
+}
+
+// WaitUntil blocks until check reports true, the context ends, or the timeout
+// expires, and reports whether check succeeded.
+//
+// It exists because Wait cannot answer the question a policy poll actually
+// asks. Wait says "something changed for this tenant"; whether that change is a
+// bundle *this device* may now receive depends on its ring, which only the
+// caller can judge. So the caller supplies the judgement and this keeps asking:
+//
+//   - The waiter is registered before the first check, not after. Checking
+//     first and then registering loses any notification sent in between -- a
+//     promotion landing at that moment would leave the device asleep for the
+//     whole poll.
+//   - A wake-up that check rejects is not the end of the wait. A promotion that
+//     has not yet reached this device's ring wakes it, and so does a publish,
+//     which always starts at the internal ring.
+//   - check also runs every recheck interval. A promotion made on another
+//     replica reaches this one only through the database, which the notifier
+//     does not poll, so this bounds how long such a change can go unseen.
+func (n *Notifier) WaitUntil(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID,
+	timeout, recheck time.Duration, check func() bool) bool {
+
+	ch, unsubscribe := n.subscribe(targetOf(tenantID, groupID))
+	defer unsubscribe()
+
+	if check() {
+		return true
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	ticker := time.NewTicker(recheck)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ch:
+		case <-ticker.C:
+		case <-timer.C:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+		if check() {
+			return true
+		}
+	}
+}
+
+// subscribe registers a waiter on a target and returns its channel and the
+// function that removes it.
+func (n *Notifier) subscribe(key target) (<-chan int64, func()) {
+	// Buffered: Notify must never block on a waiter that has already gone away.
+	ch := make(chan int64, 1)
+
+	n.mu.Lock()
+	if n.waiters[key] == nil {
+		n.waiters[key] = make(map[chan int64]struct{})
+	}
+	n.waiters[key][ch] = struct{}{}
+	n.mu.Unlock()
+
+	return ch, func() {
+		n.mu.Lock()
+		delete(n.waiters[key], ch)
+		if len(n.waiters[key]) == 0 {
+			delete(n.waiters, key)
+		}
+		n.mu.Unlock()
 	}
 }
 
