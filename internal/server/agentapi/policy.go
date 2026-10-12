@@ -20,6 +20,11 @@ import (
 // fifteen-minute fleet distribution target.
 const longPollTimeout = 5 * time.Minute
 
+// policyRecheck is how often a held policy request looks again without being
+// woken. A promotion made on another replica is not seen by this one's
+// notifier, so without this a device could sit out the whole long poll.
+const policyRecheck = 30 * time.Second
+
 // SetPollTimeout overrides how long a policy request is held open.
 //
 // Deployments behind a load balancer that caps idle connections need this below
@@ -89,17 +94,18 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 		ring = store.RingInternal
 	}
 
-	if sent := s.tryServeBundle(w, r, device, groupID, ring, since); sent {
+	// Serve a newer bundle now if one has reached this device's ring, else hold
+	// the connection until one does. The notifier is woken by one poller per
+	// replica and by every promotion, so a fleet of held connections costs one
+	// query per wake-up rather than one per connection per interval.
+	//
+	// WaitUntil, not check-then-Wait: the waiter is in place before the first
+	// look, so a promotion that lands between the look and the wait still
+	// wakes it, and a wake-up for a ring this device is not in yet keeps it
+	// waiting instead of ending the poll.
+	serve := func() bool { return s.tryServeBundle(w, r, device, groupID, ring, since) }
+	if s.bundles.Notifier().WaitUntil(r.Context(), device.TenantID, groupID, s.pollFor(), policyRecheck, serve) {
 		return
-	}
-
-	// Nothing newer yet: hold the connection. The notifier is woken by one
-	// poller per replica, so a fleet of held connections costs one query per
-	// interval rather than one per connection.
-	if woke := s.bundles.Notifier().Wait(r.Context(), device.TenantID, groupID, since, s.pollFor()); woke {
-		if sent := s.tryServeBundle(w, r, device, groupID, ring, since); sent {
-			return
-		}
 	}
 
 	// 204: no new policy. The agent keeps enforcing what it already has.
