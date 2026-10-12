@@ -38,6 +38,7 @@ func (s *Server) handleUploadDataset(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, dataset.ErrBadName),
 		errors.Is(err, dataset.ErrNoHeader),
+		errors.Is(err, dataset.ErrHeaderLooksLikeData),
 		errors.Is(err, dataset.ErrNoRows),
 		errors.Is(err, dataset.ErrTooManyRows):
 		writeError(w, r, http.StatusBadRequest, err.Error())
@@ -96,6 +97,15 @@ func (s *Server) handleDeleteDataset(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := r.PathValue("name")
+	using, err := s.enabledPoliciesUsing(r.Context(), p.TenantID, name, "")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(using) > 0 {
+		writeError(w, r, http.StatusConflict, inUseMessage("dataset", name, using))
+		return
+	}
 	if err := s.db.DeleteDataset(r.Context(), p.TenantID, name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")

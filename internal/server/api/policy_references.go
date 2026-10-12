@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dataspace-security/dlp/internal/policy"
@@ -109,6 +111,42 @@ func collectReferences(c policy.Condition, detectors, datasets, fingerprints *[]
 	if c.Data.Fingerprint != "" {
 		*fingerprints = append(*fingerprints, c.Data.Fingerprint)
 	}
+}
+
+// enabledPoliciesUsing names the enabled policies whose current rule matches on
+// the given dataset or fingerprint (one of the two is set). Deleting what they
+// match on would leave them shipping to every agent and never firing.
+func (s *Server) enabledPoliciesUsing(ctx context.Context, tenantID uuid.UUID, dataset, fingerprint string) ([]string, error) {
+	enabled, err := s.db.EnabledPolicies(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("list enabled policies: %w", err)
+	}
+	var names []string
+	for _, p := range enabled {
+		var doc policy.PolicyDocument
+		if err := json.Unmarshal(p.Document, &doc); err != nil {
+			return nil, fmt.Errorf("policy %s: %w", p.ID, err)
+		}
+		var detectors, datasets, fingerprints []string
+		collectReferences(doc.Match, &detectors, &datasets, &fingerprints)
+		if (dataset != "" && slices.Contains(datasets, dataset)) ||
+			(fingerprint != "" && slices.Contains(fingerprints, fingerprint)) {
+			names = append(names, p.Name)
+		}
+	}
+	return names, nil
+}
+
+// inUseMessage is the 409 for deleting something an enabled policy needs.
+func inUseMessage(kind, name string, policies []string) string {
+	quoted := make([]string, len(policies))
+	for i, p := range policies {
+		quoted[i] = strconv.Quote(p)
+	}
+	return fmt.Sprintf("%s %q is used by the enabled %s %s; disable or edit %s first, "+
+		"or the rule would ship to every agent and never fire",
+		kind, name, pluralWord(len(policies), "policy", "policies"), strings.Join(quoted, ", "),
+		pluralWord(len(policies), "it", "them"))
 }
 
 // nameTakenMessage is the 409 for a create or rename onto a taken name.

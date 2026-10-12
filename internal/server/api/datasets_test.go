@@ -211,25 +211,73 @@ func TestBadDatasetNamesAreRejected(t *testing.T) {
 // TestAnExportWithTheWrongDelimiterIsReported rather than silently succeeding.
 // "50000 rows, 0 indexed" is what tells a tenant their export is semicolon
 // separated; a silent success gives them a policy that matches nothing.
-func TestAnExportWithTheWrongDelimiterIsReported(t *testing.T) {
-	f := newFixture(t)
-	semicolons := "name;email;mobile\nPriya Sharma;priya@acme-retail.in;9876543210\n"
+// Excel writes semicolon-separated CSV wherever the decimal separator is a
+// comma, and tabs and pipes are common database exports. Read as one column,
+// such a file indexes every row as a single value -- which the two-field
+// record rule can never match, so the dataset silently never fires. The
+// delimiter is read off the header line instead.
+func TestTheDelimiterIsDetectedFromTheHeader(t *testing.T) {
+	for name, body := range map[string]string{
+		"semicolon": "name;email;mobile\nPriya Sharma;priya@acme-retail.in;9876543210\n",
+		"tab":       "name\temail\tmobile\nPriya Sharma\tpriya@acme-retail.in\t9876543210\n",
+		"pipe":      "name|email|mobile\nPriya Sharma|priya@acme-retail.in|9876543210\n",
+		"comma":     "name,email,mobile\nPriya Sharma,priya@acme-retail.in,9876543210\n",
+	} {
+		f := newFixture(t)
+		rec := f.upload(t, "token-a", "customers", 1, body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s: upload = %d, body %s", name, rec.Code, rec.Body)
+		}
+		var summary dataset.Summary
+		if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
+			t.Fatal(err)
+		}
+		if len(summary.Fields) != 3 || summary.Fields[0] != "name" || summary.Fields[2] != "mobile" {
+			t.Errorf("%s: fields = %q, want [name email mobile]", name, summary.Fields)
+		}
+	}
+}
 
-	rec := f.upload(t, "token-a", "customers", 1, semicolons)
+// "CSV UTF-8" in Excel starts the file with a byte-order mark, which used to
+// end up glued to the first column's name.
+func TestAByteOrderMarkIsNotPartOfTheFirstColumn(t *testing.T) {
+	f := newFixture(t)
+	rec := f.upload(t, "token-a", "customers", 1, "\ufeffname,pan\nRavi Kumar,ABCPE1234F\n")
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("upload = %d, body %s", rec.Code, rec.Body)
 	}
-
 	var summary dataset.Summary
 	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
 		t.Fatal(err)
 	}
-	// One column, whose single value is the whole semicolon-joined row -- so it
-	// indexes, but as one field. What the tenant must be able to see is the
-	// column count.
-	if len(summary.Fields) != 1 {
-		t.Errorf("fields = %v, want one column so the tenant can see the delimiter is wrong",
-			summary.Fields)
+	if len(summary.Fields) == 0 || summary.Fields[0] != "name" {
+		t.Errorf("fields = %q, want the first to be \"name\"", summary.Fields)
+	}
+}
+
+// An export without a header row used to have its first customer read as the
+// column names -- and that customer was then not in the index at all, with
+// nothing to say so. A header cell that looks like data is refused instead.
+func TestAFirstRowThatIsDataNotColumnNamesIsRefused(t *testing.T) {
+	for name, body := range map[string]string{
+		"a PAN":    "Ravi Kumar,ABCPE1234F\nNeha Shah,BCDPS5678K\n",
+		"an email": "Ravi Kumar,ravi@acme.in\nNeha Shah,neha@acme.in\n",
+		"a phone":  "Ravi Kumar,9876543210\nNeha Shah,9123456780\n",
+	} {
+		f := newFixture(t)
+		rec := f.upload(t, "token-a", "customers", 2, body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s in the first row: upload = %d, want 400 (body %s)", name, rec.Code, rec.Body)
+			continue
+		}
+		if !strings.Contains(rec.Body.String(), "header") {
+			t.Errorf("%s: the refusal should say a header row is needed: %s", name, rec.Body)
+		}
+	}
+	// Column names with a digit in them are still column names.
+	f := newFixture(t)
+	if rec := f.upload(t, "token-a", "customers", 1, "address_line_1,pan\n12 MG Road,ABCPE1234F\n"); rec.Code != http.StatusCreated {
+		t.Errorf("a header with address_line_1 was refused: %d %s", rec.Code, rec.Body)
 	}
 }
 

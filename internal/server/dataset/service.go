@@ -9,6 +9,7 @@
 package dataset
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/csv"
@@ -41,7 +42,43 @@ var (
 	ErrNoRows      = errors.New("dataset: the file has a header and no rows")
 	ErrTooManyRows = fmt.Errorf("dataset: more than %d rows", MaxRows)
 	ErrBadName     = errors.New("dataset: name must be lowercase letters, digits, hyphen or underscore")
+	// ErrHeaderLooksLikeData is an export with no header row: its first record
+	// would be taken as the column names and silently left out of the index.
+	ErrHeaderLooksLikeData = errors.New("dataset: the first row looks like a record, not column names; " +
+		"add a header row naming the columns (for example name,pan,email)")
 )
+
+// delimiters are the separators detectDelimiter chooses between: comma, and
+// the three a spreadsheet or database export most often uses instead.
+var delimiters = []rune{',', ';', '\t', '|'}
+
+// detectDelimiter picks the separator the header line uses most. Excel writes
+// semicolons wherever a comma is the decimal separator, and read as commas
+// such a file is one column -- which the two-field record rule never matches.
+func detectDelimiter(header string) rune {
+	best, bestCount := ',', 0
+	for _, d := range delimiters {
+		if n := strings.Count(header, string(d)); n > bestCount {
+			best, bestCount = d, n
+		}
+	}
+	return best
+}
+
+// digitRun finds four or more digits in a row: part of a phone, account or
+// identity number, and in nobody's idea of a column name.
+var digitRun = regexp.MustCompile(`[0-9]{4,}`)
+
+// headerLooksLikeData reports the first header cell that is a value rather
+// than a name -- an email address, or a long run of digits.
+func headerLooksLikeData(fields []string) (string, bool) {
+	for _, f := range fields {
+		if strings.Contains(f, "@") || digitRun.MatchString(f) {
+			return f, true
+		}
+	}
+	return "", false
+}
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,62}$`)
 
@@ -87,7 +124,20 @@ func (s *Service) Build(ctx context.Context, tenantID uuid.UUID, name string,
 		return Summary{}, ErrBadName
 	}
 
-	reader := csv.NewReader(io.LimitReader(body, MaxUploadBytes))
+	// The header line is read on its own first, to learn the delimiter, and
+	// handed back to the CSV reader ahead of the rest -- one line held, never
+	// the file.
+	buffered := bufio.NewReader(io.LimitReader(body, MaxUploadBytes))
+	first, err := buffered.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return Summary{}, ErrNoHeader
+	}
+	// Excel's "CSV UTF-8" starts with a byte-order mark, which would otherwise
+	// be read as part of the first column's name.
+	first = strings.TrimPrefix(first, "\ufeff")
+
+	reader := csv.NewReader(io.MultiReader(strings.NewReader(first), buffered))
+	reader.Comma = detectDelimiter(first)
 	// Rows with the wrong number of columns are the norm in a hand-edited
 	// export; FieldsPerRecord = -1 accepts them and AddRow ignores the extras.
 	reader.FieldsPerRecord = -1
@@ -100,6 +150,9 @@ func (s *Service) Build(ctx context.Context, tenantID uuid.UUID, name string,
 	fields := make([]string, 0, len(header))
 	for _, h := range header {
 		fields = append(fields, strings.TrimSpace(h))
+	}
+	if cell, ok := headerLooksLikeData(fields); ok {
+		return Summary{}, fmt.Errorf("%w (%q)", ErrHeaderLooksLikeData, cell)
 	}
 
 	salt := make([]byte, edm.SaltBytes)

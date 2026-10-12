@@ -91,6 +91,15 @@ func (s *Server) handleDeleteFingerprint(w http.ResponseWriter, r *http.Request)
 	}
 
 	name := r.PathValue("name")
+	using, err := s.enabledPoliciesUsing(r.Context(), p.TenantID, "", name)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(using) > 0 {
+		writeError(w, r, http.StatusConflict, inUseMessage("fingerprint", name, using))
+		return
+	}
 	if err := s.db.DeleteFingerprint(r.Context(), p.TenantID, name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")

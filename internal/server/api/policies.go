@@ -715,6 +715,32 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Switching a rule on is the moment it starts shipping, so it is checked
+	// the way saving it is: a dataset or fingerprint deleted while it was off
+	// would otherwise leave it enabled and unable to fire.
+	if *req.Enabled {
+		current, err := s.db.GetPolicy(r.Context(), p.TenantID, policyID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		var doc policy.PolicyDocument
+		if len(current.Document) > 0 {
+			if err := json.Unmarshal(current.Document, &doc); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
+		if err := s.referencesResolve(r.Context(), p.TenantID, doc.Match); err != nil {
+			s.refuseReference(w, r, err)
+			return
+		}
+	}
+
 	if err := s.db.SetPolicyEnabled(r.Context(), p.TenantID, policyID, *req.Enabled); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")
