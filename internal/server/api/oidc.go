@@ -101,9 +101,7 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 	// In a single-tenant deployment there is nothing sensible to ask an
 	// operator to type, so resolve it for them.
 	if slug == "" {
-		if sole, err := s.db.SoleTenantSlug(r.Context()); err == nil {
-			slug = sole
-		}
+		slug = s.soleTenantSlug(r.Context())
 	}
 
 	methods := authMethods{DevToken: s.devTokenEnabled, EmailOTP: s.mailer != nil, Tenant: slug,
@@ -136,9 +134,7 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 
 	slug := strings.TrimSpace(r.URL.Query().Get("tenant"))
 	if slug == "" {
-		if sole, err := s.db.SoleTenantSlug(r.Context()); err == nil {
-			slug = sole
-		}
+		slug = s.soleTenantSlug(r.Context())
 	}
 	if slug == "" {
 		s.failSignIn(w, r, "Enter your organisation to continue.")
