@@ -13,6 +13,10 @@ type ContentInfo struct {
 	Version  int       `json:"version"`
 	Released time.Time `json:"released,omitzero"`
 	Notes    string    `json:"notes,omitempty"`
+	// Detectors is every detector id the agents will run: the built-in set, or
+	// the pack's when one is loaded. A policy naming any other id is refused,
+	// and the console offers exactly these.
+	Detectors []string `json:"detectors,omitempty"`
 }
 
 // handleGetContent reports the detection content this deployment distributes and

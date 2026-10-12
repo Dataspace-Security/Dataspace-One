@@ -125,6 +125,17 @@ func TestEveryShapeTheEditorWritesIsAcceptedAndStoredVerbatim(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
+			// A rule may only name a dataset or fingerprint the tenant has
+			// uploaded (policy_references_test.go), so the shape that names
+			// both needs them to exist first.
+			csv, _ := customerCSV(3)
+			if up := f.upload(t, "token-a", "customers", 3, csv); up.Code != http.StatusCreated {
+				t.Fatalf("upload dataset = %d %s", up.Code, up.Body)
+			}
+			doc := strings.Repeat("The board resolved to approve the quarterly results and the dividend. ", 20)
+			if up := f.uploadFingerprint(t, "token-a", "board-minutes", doc); up.Code != http.StatusCreated {
+				t.Fatalf("upload fingerprint = %d %s", up.Code, up.Body)
+			}
 			body := editorPolicy(tc.match, tc.action)
 			rec := f.postJSON(t, "/api/v1/policies", "token-a", body)
 			if rec.Code != http.StatusCreated {

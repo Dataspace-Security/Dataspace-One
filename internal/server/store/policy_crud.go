@@ -48,6 +48,9 @@ func (db *DB) UpdatePolicy(ctx context.Context, tenantID uuid.UUID, p Policy) er
 			set name = $2, severity = $3, eval_order = $4, enabled = $5, updated_at = now()
 			where id = $1`,
 			p.ID, p.Name, p.Severity, p.EvalOrder, p.Enabled)
+		if policyNameTaken(err) {
+			return ErrPolicyNameTaken
+		}
 		if err != nil {
 			return err
 		}
