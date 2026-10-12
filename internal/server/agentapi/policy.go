@@ -75,14 +75,12 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	// rollout has reached that ring. A device whose ring cannot be read falls
 	// back to the general ring, which is the last to receive anything -- so a
 	// lookup failure delays a bundle rather than pushing it early.
-	ring, err := s.db.DeviceRing(r.Context(), device.TenantID, device.DeviceID)
-	if err != nil {
-		s.log.Warn("resolve device ring", "err", err, "device_id", device.DeviceID)
-		ring = store.RingGeneral
-	}
-
-	// A device holding no policy at all is the one exception to staging.
 	//
+	// Read on every look, not once per poll: an administrator pinning a laptop
+	// to the pilot ring and publishing expects it on that laptop now, and the
+	// laptop is already holding a poll open from before the pin.
+	//
+	// A device holding no policy at all is the one exception to staging.
 	// Rings exist to protect a fleet from a *change*: a machine already running
 	// bundle N is, by definition, working, and the risk is that N+1 is worse.
 	// A machine holding nothing has no such position to protect -- it is
@@ -90,8 +88,16 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	// its first bundle trades a real gap in coverage for protection against a
 	// regression it cannot suffer. It gets the newest bundle that has reached
 	// any ring, and it stages normally from then on.
-	if since == 0 {
-		ring = store.RingInternal
+	ringNow := func() int16 {
+		if since == 0 {
+			return store.RingInternal
+		}
+		ring, err := s.db.DeviceRing(r.Context(), device.TenantID, device.DeviceID)
+		if err != nil {
+			s.log.Warn("resolve device ring", "err", err, "device_id", device.DeviceID)
+			return store.RingGeneral
+		}
+		return ring
 	}
 
 	// Serve a newer bundle now if one has reached this device's ring, else hold
@@ -103,7 +109,7 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	// look, so a promotion that lands between the look and the wait still
 	// wakes it, and a wake-up for a ring this device is not in yet keeps it
 	// waiting instead of ending the poll.
-	serve := func() bool { return s.tryServeBundle(w, r, device, groupID, ring, since) }
+	serve := func() bool { return s.tryServeBundle(w, r, device, groupID, ringNow(), since) }
 	if s.bundles.Notifier().WaitUntil(r.Context(), device.TenantID, groupID, s.pollFor(), policyRecheck, serve) {
 		return
 	}

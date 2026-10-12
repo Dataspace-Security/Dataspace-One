@@ -1,6 +1,7 @@
 package agentapi_test
 
 import (
+	"errors"
 	"crypto/ed25519"
 	"crypto/tls"
 	"encoding/json"
@@ -434,5 +435,101 @@ func TestHeartbeatRecordsHealth(t *testing.T) {
 	}
 	if health.MaxRSSBytes != 180<<20 {
 		t.Errorf("max rss = %d, want %d", health.MaxRSSBytes, 180<<20)
+	}
+}
+
+// TestAPinMadeWhileWaitingTakesEffectOnTheNextPublish: an administrator moves a
+// laptop into the pilot ring to try a change on it first, then publishes. The
+// laptop's agent is already holding a long-poll open. The publish must reach it
+// on that connection; reading the ring once, when the poll began, left it
+// waiting out the whole poll as a general-ring device.
+func TestAPinMadeWhileWaitingTakesEffectOnTheNextPublish(t *testing.T) {
+	f := newFixture(t)
+	f.server.SetPollTimeout(20 * time.Second)
+
+	cert, enrolled := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	f.pinRing(t, enrolled.DeviceID, store.RingGeneral)
+	first := f.addPolicyAndPublish(t, "block-usb", nil)
+
+	type result struct {
+		status  int
+		body    []byte
+		elapsed time.Duration
+	}
+	done := make(chan result, 1)
+	start := time.Now()
+	go func() {
+		resp, body := f.getPolicy(t, cert, first.Version)
+		done <- result{resp.StatusCode, body, time.Since(start)}
+	}()
+	time.Sleep(300 * time.Millisecond)
+
+	f.pinRing(t, enrolled.DeviceID, store.RingInternal)
+	second, err := f.bundles.Publish(t.Context(), f.tenant.ID, nil, nil)
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	select {
+	case got := <-done:
+		if got.status != http.StatusOK {
+			t.Fatalf("status = %d, want 200 — the pilot pin was not seen on the open poll", got.status)
+		}
+		var signed policy.SignedBundle
+		if err := json.Unmarshal(got.body, &signed); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if signed.Version != second.Version {
+			t.Errorf("version = %d, want %d", signed.Version, second.Version)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pinned device did not receive the publish on its open poll")
+	}
+}
+
+// TestANewPublishSupersedesTheRolloutStillInProgress. Bundles are cumulative:
+// v2 carries everything v1 did. Left rolling, v1's rollout kept auto-promoting
+// behind the console's back -- the console, Promote and Halt only act on the
+// newest -- so halting v2 to stop a bad rule did not stop v1 carrying the same
+// rule out to the whole fleet.
+func TestANewPublishSupersedesTheRolloutStillInProgress(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	f.addPolicyAndPublish(t, "block-usb", nil)
+	older, err := f.env.DB.ActiveRollout(ctx, f.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout after first publish: %v", err)
+	}
+
+	if _, err := f.bundles.Publish(ctx, f.tenant.ID, nil, nil); err != nil {
+		t.Fatalf("second publish: %v", err)
+	}
+	newer, err := f.env.DB.ActiveRollout(ctx, f.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout after second publish: %v", err)
+	}
+	if newer.ID == older.ID {
+		t.Fatal("the second publish did not start its own rollout")
+	}
+
+	// Nothing but the newest may still be widening: the promoter would take
+	// any rolling rollout whose soak has passed.
+	ready, err := f.env.DB.RolloutsReadyToPromote(ctx, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("rollouts ready to promote: %v", err)
+	}
+	for _, r := range ready {
+		if r.ID == older.ID {
+			t.Fatalf("the superseded v%d rollout is still eligible for auto-promotion", older.BundleVersion)
+		}
+	}
+
+	// And halting the newest leaves nothing of this tenant rolling.
+	if err := f.env.DB.HaltRollout(ctx, f.tenant.ID, newer.ID, "bad rule"); err != nil {
+		t.Fatalf("halt: %v", err)
+	}
+	if _, err := f.env.DB.ActiveRollout(ctx, f.tenant.ID); !errors.Is(err, store.ErrNoRollout) {
+		t.Fatalf("after halting the newest, ActiveRollout err = %v, want ErrNoRollout — an older rollout is still live", err)
 	}
 }

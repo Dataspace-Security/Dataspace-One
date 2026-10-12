@@ -506,13 +506,18 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                     data-tone={
                       row.status === "complete"
                         ? "good"
-                        : row.status === "rolling"
+                        : row.status === "rolling" || row.status === "superseded"
                           ? "neutral"
                           : "critical"
                     }
+                    title={
+                      row.status === "superseded"
+                        ? "A newer bundle was published before this one finished rolling out; the newer one carries every rule this one did."
+                        : undefined
+                    }
                   >
                     <span className="badge-dot" aria-hidden="true" />
-                    {row.status}
+                    {row.status === "superseded" ? "superseded by a newer bundle" : row.status}
                   </span>
                 </td>
                 <td data-label="Reached" className="muted">

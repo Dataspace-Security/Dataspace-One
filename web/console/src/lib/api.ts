@@ -468,7 +468,7 @@ export interface RolloutRow {
   bundle_version: number;
   ring: number;
   ring_name: string;
-  status: "rolling" | "complete" | "halted" | "rolled_back";
+  status: "rolling" | "complete" | "halted" | "rolled_back" | "superseded";
   halt_reason?: string;
   started_at: string;
   ring_entered_at: string;
