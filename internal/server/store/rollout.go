@@ -74,6 +74,12 @@ type Rollout struct {
 //
 // Every publish starts here. There is no path that puts a bundle in front of a
 // whole fleet in one step, which is the entire requirement in ADR-0004 §3.
+//
+// It also closes, as superseded, any rollout still in progress for the same
+// scope (tenant-wide, or the same device group). The new bundle carries every
+// rule the old one did, so the old one has nothing left to deliver -- and left
+// rolling it kept widening on its own clock where neither the console nor the
+// Halt button could reach it. See migration 0060.
 func (db *DB) CreateRollout(ctx context.Context, tenantID, bundleID uuid.UUID, autoPromote bool) (Rollout, error) {
 	r := Rollout{
 		ID: NewID(), TenantID: tenantID, BundleID: bundleID,
@@ -81,6 +87,18 @@ func (db *DB) CreateRollout(ctx context.Context, tenantID, bundleID uuid.UUID, a
 	}
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			update policy_rollouts r
+			set status = 'superseded', completed_at = now()
+			from policy_bundles older, policy_bundles newer
+			where r.tenant_id = $1
+			  and r.status = 'rolling'
+			  and older.id = r.bundle_id
+			  and newer.id = $2
+			  and older.device_group_id is not distinct from newer.device_group_id`,
+			tenantID, bundleID); err != nil {
+			return fmt.Errorf("supersede older rollouts: %w", err)
+		}
 		return tx.QueryRow(ctx, `
 			insert into policy_rollouts (id, tenant_id, bundle_id, ring, auto_promote)
 			values ($1, $2, $3, $4, $5)
