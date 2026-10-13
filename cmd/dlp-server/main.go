@@ -516,6 +516,7 @@ func run(cfg config, log *slog.Logger) error {
 		AgentURL:        cfg.agentURL,
 		DevTokenEnabled: cfg.devPrincipal != "",
 		SingleTenant:    cfg.tenancy == "single",
+		ConsoleURL:      cfg.baseURL,
 		SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
 		Metrics:         reg,
 		Log:             log,

@@ -126,6 +126,8 @@ type Server struct {
 	devTokenEnabled bool
 	// singleTenant lets the sign-in endpoints resolve the organisation unasked.
 	singleTenant bool
+	// consoleBase is Options.ConsoleURL.
+	consoleBase string
 	// webhooks may be nil (no sealer to sign with); its methods are nil-safe
 	// and Emit is then a no-op, so emission points call it unconditionally.
 	webhooks *webhooks.Service
@@ -158,6 +160,10 @@ type Options struct {
 	// the page must still ask, or the second customer's sign-in is the first
 	// time anyone finds out it did not.
 	SingleTenant bool
+	// ConsoleURL is the console's public address (-base-url). Links in
+	// email are built from it; without it they fall back to the request's
+	// own host, which is only acceptable where nobody can forge one.
+	ConsoleURL string
 	Auth       TokenVerifier
 	Enrollment *enrollment.Service
 	Bundles    *bundle.Service
@@ -253,6 +259,7 @@ func New(db *store.DB, opt Options) *Server {
 		agentURL:        opt.AgentURL,
 		devTokenEnabled: opt.DevTokenEnabled,
 		singleTenant:    opt.SingleTenant,
+		consoleBase:     opt.ConsoleURL,
 		selfServeSignup: opt.SelfServeSignup,
 		webhooks:        opt.Webhooks,
 		trustedProxies:  opt.TrustedProxies,
