@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
-import { absoluteTime, relativeTime, shortPath, shortText } from "../lib/format";
+import {
+  absoluteTime,
+  relativeTime,
+  shortPath,
+  shortText,
+} from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { useLayout } from "../lib/useMediaQuery";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
