@@ -54,7 +54,8 @@ export function Login({
     // server about that slug makes it the known tenant: the field is filled
     // and hidden, and the email box is the only thing left to complete.
     const invitedOrg =
-      new URLSearchParams(window.location.search).get("org")?.trim() || undefined;
+      new URLSearchParams(window.location.search).get("org")?.trim() ||
+      undefined;
     api
       .authMethods(invitedOrg)
       .then((m) => {
@@ -117,16 +118,7 @@ export function Login({
 
         <div className="card login-card">
           <h1>Sign in</h1>
-          <p className="sub">
-            Sessions are cookie-bound and can be ended from any device on the
-            Sign-in settings page.
-            {methods.signup ? (
-              <>
-                {" "}
-                New here? <Link to="/signup">Create a workspace</Link>
-              </>
-            ) : null}
-          </p>
+          <p className="sub">Sign in to your organisation&rsquo;s workspace.</p>
 
           {error ? <Notice>{error}</Notice> : null}
 
@@ -200,6 +192,18 @@ export function Login({
             </button>
           ) : null}
         </div>
+
+        {/* Its own line under the card, not the end of a sentence about
+          cookies: for someone arriving to try the product this is the one
+          link that matters. */}
+        {methods.signup ? (
+          <p className="login-signup">
+            New to Dataspace DLP?{" "}
+            <Link to="/signup" className="button button-small">
+              Create a workspace
+            </Link>
+          </p>
+        ) : null}
       </div>
     </div>
   );
