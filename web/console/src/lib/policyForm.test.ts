@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PolicyDocument } from "./api";
 import {
   APPROVE_SAFE_CHANNELS,
+  DETECTORS,
   POLICY_CHANNELS,
   REDACT_SAFE_CHANNELS,
   SANITIZE_SAFE_CHANNELS,
@@ -10,6 +11,7 @@ import {
   canonical,
   conditionCanReachChannel,
   conditionIsChannelSafe,
+  detectorLabel,
   documentProblems,
   editorCanRepresent,
   emptyEditorState,
@@ -784,5 +786,21 @@ describe("small helpers", () => {
     expect(new Set(POLICY_CHANNELS).size).toBe(POLICY_CHANNELS.length);
     expect(POLICY_CHANNELS).toContain("ai_prompt");
     expect(POLICY_CHANNELS).toContain("fim");
+  });
+});
+
+// The editor listed "in_bank_account" and "upi_vpa"; an administrator
+// writing a rule reads names, not identifiers.
+describe("detectorLabel", () => {
+  it("names every detector the editor offers", () => {
+    for (const d of DETECTORS) {
+      expect(detectorLabel(d), d).not.toBe(d);
+    }
+    expect(detectorLabel("in_bank_account")).toBe("Indian bank account number");
+    expect(detectorLabel("upi_vpa")).toBe("UPI ID");
+  });
+
+  it("falls back to the id for one it does not know", () => {
+    expect(detectorLabel("macros_present")).toBe("macros_present");
   });
 });

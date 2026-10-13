@@ -97,6 +97,27 @@ export const DETECTORS = [
   "jwt",
 ] as const;
 
+const DETECTOR_LABELS: Record<string, string> = {
+  aadhaar: "Aadhaar number",
+  pan: "PAN",
+  gstin: "GSTIN",
+  ifsc: "IFSC code",
+  payment_card: "Payment card number",
+  in_bank_account: "Indian bank account number",
+  upi_vpa: "UPI ID",
+  in_mobile: "Indian mobile number",
+  email: "Email address",
+  aws_access_key: "AWS access key",
+  private_key: "Private key",
+  jwt: "JSON web token",
+};
+
+/** The name an administrator reads for a detector id; the id itself for
+ *  one this console does not know (a newer server's). */
+export function detectorLabel(id: string): string {
+  return DETECTOR_LABELS[id] ?? id;
+}
+
 export const LABELS = [
   "",
   "RESTRICTED",
