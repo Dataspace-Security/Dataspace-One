@@ -5,7 +5,7 @@ go 1.26.0
 // Pinned, because a reproducible build has to name its compiler. Two Go
 // versions do not produce the same bytes from the same source, so "check the
 // hash against ours" is a meaningless instruction without this line.
-toolchain go1.27.1
+toolchain go1.27.2
 
 require (
 	github.com/Microsoft/go-winio v0.6.2
