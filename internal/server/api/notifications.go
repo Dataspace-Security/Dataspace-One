@@ -685,7 +685,7 @@ func (s *Server) notifyAssigned(r *http.Request, p tenancy.Principal, incidentID
 		Body: fmt.Sprintf("%s assigned you a %s-severity incident: %s. Risk %s (%d).",
 			p.Email, inc.Severity, notify.DescribeSubject(inc.UserRef, inc.Channel, host),
 			notify.RiskBand(inc.RiskScore), inc.RiskScore),
-		Link:      "/incidents",
+		Link:      notify.IncidentLink(incidentID),
 		Recipient: &to,
 	})
 }

@@ -345,6 +345,6 @@ func notifyOverdue(ctx context.Context, notifier *notify.Service, inc store.Esca
 		Title: "Incident past SLA",
 		Body: fmt.Sprintf("A %s-severity incident is open past its response deadline: %s. Assigned to %s.",
 			inc.Severity, notify.DescribeSubject(inc.UserRef, inc.Channel, ""), assignee),
-		Link: "/incidents",
+		Link: notify.IncidentLink(inc.ID),
 	})
 }

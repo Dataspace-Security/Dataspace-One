@@ -197,7 +197,7 @@ func TestAssigningAnIncidentNotifiesTheAssignee(t *testing.T) {
 		t.Fatalf("assignee feed = %v", feed)
 	}
 	row := feed["notifications"].([]any)[0].(map[string]any)
-	if row["title"] != "Incident assigned to you" || row["link"] != "/incidents" || row["read_at"] != nil {
+	if row["title"] != "Incident assigned to you" || row["link"] != "/incidents?id="+incidentID.String() || row["read_at"] != nil {
 		t.Fatalf("row = %v", row)
 	}
 	bodyText := row["body"].(string)

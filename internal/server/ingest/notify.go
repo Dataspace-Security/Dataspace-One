@@ -49,6 +49,14 @@ func (s *Service) announceIncident(ctx context.Context, tenantID uuid.UUID, ev s
 		Title: title,
 		Body: fmt.Sprintf("%s. Risk %s (%d), %s severity.",
 			notify.DescribeSubject(ev.ActorUser, ev.Channel, host), notify.RiskBand(res.RiskScore), res.RiskScore, severity),
-		Link: "/incidents",
+		Link: incidentLink(res),
 	})
+}
+
+// incidentLink opens the incident the event opened or reopened.
+func incidentLink(res store.IngestResult) string {
+	if res.IncidentID == nil {
+		return notify.IncidentLink(uuid.Nil)
+	}
+	return notify.IncidentLink(*res.IncidentID)
 }

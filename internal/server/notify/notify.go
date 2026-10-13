@@ -584,3 +584,12 @@ func WeeklyDue(tz string, now time.Time) (time.Time, bool) {
 	}
 	return monday.UTC(), true
 }
+
+// IncidentLink is the console path that opens one incident (the Incidents
+// page selects ?id= on arrival), or the list when there is no incident.
+func IncidentLink(id uuid.UUID) string {
+	if id == uuid.Nil {
+		return "/incidents"
+	}
+	return "/incidents?id=" + id.String()
+}
