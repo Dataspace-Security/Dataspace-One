@@ -98,6 +98,8 @@ type config struct {
 	base          float64
 	cluster       int
 	evident       func(string) bool
+	// window overrides Options.ContextWindow for this detector, 0 for none.
+	window int
 }
 
 func configOf(d Detector) config {
@@ -105,7 +107,12 @@ func configOf(d Detector) config {
 	if !ok {
 		return config{}
 	}
+	window := 0
+	if w, ok := d.(widened); ok {
+		window = w.contextWindow()
+	}
 	return config{
+		window:        window,
 		terms:         c.contextTerms(),
 		requires:      c.needsEvidence(),
 		corroborators: c.corroborators(),
@@ -154,8 +161,12 @@ func (r *Registry) Scan(text string, opt Options) Result {
 		cfgs[d.ID()] = cfg
 
 		for i := range matches {
+			window := opt.ContextWindow
+			if cfg.window > window {
+				window = cfg.window
+			}
 			matches[i].Confidence, matches[i].hasContext =
-				scoreContext(lower, matches[i], cfg.terms, opt.ContextWindow, opt.IgnoreNegativeContext, headers)
+				scoreContext(lower, matches[i], cfg.terms, window, opt.IgnoreNegativeContext, headers)
 			matches[i].strength = cfg.base
 		}
 
@@ -445,13 +456,26 @@ func isWordByte(b byte) bool {
 // Explicit file labels and tenant path rules are applied by the caller, which
 // has the file metadata this package deliberately does not see.
 func classify(r Result) Label {
-	restrictedTypes := []string{"aadhaar", "pan", "payment_card", "gstin", "private_key", "aws_access_key"}
+	restrictedTypes := []string{"aadhaar", "pan", "payment_card", "gstin", "private_key", "aws_access_key",
+		// Government identity numbers.
+		"in_passport", "in_voter_id", "in_driving_licence", "us_ssn",
+		// A health account number identifies a patient's records.
+		"abha_number",
+		// Live credentials.
+		"github_token", "google_api_key", "slack_token", "stripe_live_key", "azure_storage_key", "db_connection_string",
+	}
 	for _, t := range restrictedTypes {
 		if r.Counts[t] >= 1 {
 			return Restricted
 		}
 	}
-	confidentialTypes := []string{"ifsc", "upi_vpa", "in_bank_account", "jwt"}
+	// A patient's record number together with a diagnosis is health data
+	// about a person: protected health information, not two codes.
+	if r.Counts["medical_record_number"] >= 1 && r.Counts["icd10_code"] >= 1 {
+		return Restricted
+	}
+	confidentialTypes := []string{"ifsc", "upi_vpa", "in_bank_account", "jwt",
+		"iban", "swift_bic", "micr", "medical_record_number", "icd10_code", "us_npi", "us_dea"}
 	for _, t := range confidentialTypes {
 		if r.Counts[t] >= 1 {
 			return Confidential

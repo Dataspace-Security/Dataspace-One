@@ -31,7 +31,7 @@ A CISO at a bank or a hospital runs roughly the same evaluation:
 | # | Area | Today | Verdict |
 |---|---|---|---|
 | 1 | Content inspection | Word, Excel, PowerPoint, OpenDocument and ZIP (nested, bounded) are read for their text on every channel and at rest. No PDF text or OCR yet; encrypted files are recognised but not yet a policy condition. 8 MiB cap. | Office/ZIP **closed**; PDF and OCR still a gap. |
-| 2 | Built-in detectors | 12: Aadhaar (Verhoeff), PAN, GSTIN (checksum), IFSC, Indian bank account, UPI, payment card (Luhn), email, Indian mobile, AWS key, private key, JWT; plus macro detection. Good precision: checksums, context, test-data penalty, corroboration. | Strong for Indian BFSI basics; **nothing for healthcare**, thin internationally and for secrets. |
+| 2 | Built-in detectors | 31. India: Aadhaar (Verhoeff), PAN, GSTIN (checksum), IFSC, bank account, UPI, mobile, passport, voter ID, driving licence (state code). Banking: card (Luhn), IBAN (mod-97), SWIFT/BIC, MICR. Healthcare: ABHA, MRN/UHID, ICD-10 diagnosis codes, US NPI (checksum), DEA (check digit). US SSN. Secrets: AWS, GitHub, Google, Slack, Stripe, Azure storage, DB connection strings with passwords, private keys, JWT. Macro detection. Column headers count as context for a whole column. | Broad and precise; checked against real Excel files. Gaps: EU national IDs, NHS number, drug/lab vocabulary. |
 | 2 | Custom data | EDM (record-level, salted Bloom filter) and document fingerprinting -- both genuinely good. Tenants **cannot** add their own keyword lists or patterns. | Gap: every enterprise has project names, internal codes, customer-ID formats. |
 | 3 | Channels | Browser upload and paste, 14 AI assistants (prompts), USB/file/print/clipboard/share collectors on Windows. No email, cloud sync, Bluetooth, screenshot, messaging apps, git. macOS/Linux collectors are development aids. | Browser and AI coverage is ahead of many incumbents; **email and cloud sync are expected by every buyer.** |
 | 4 | Enforcement | **Blocking works only in the browser** (block, warn, justify, remote approve, redact, macro sanitize). USB/file/print/clipboard are monitor-only until the Windows minifilter driver exists. `quarantine` and `encrypt` verdicts have no implementation. End-user messages only in the browser. | **Blocking gap** for "stop USB copies" -- the first ask of a bank. |
@@ -55,10 +55,11 @@ and KYC packs inside PDF/XLSX/ZIP, SWIFT/BIC, IBAN, MICR, passport, voter ID,
 driving licence, CVV/expiry as their own signals, SEBI/IRDAI frameworks for
 broking and insurance.
 
-**Healthcare / hospitals / pharma (HIPAA, DPDP, ABDM).** Nothing healthcare-
-specific today: no ABHA number, no medical record number, no ICD-10 or
-procedure codes, no drug or lab vocabulary, no NPI/DEA for US exposure, no
-HIPAA framework. Patient data mostly lives in PDF discharge summaries, lab
+**Healthcare / hospitals / pharma (HIPAA, DPDP, ABDM).** ABHA numbers, medical
+record numbers (MRN/UHID), ICD-10 diagnosis codes, and US NPI and DEA numbers
+are detected; a record number together with a diagnosis is labelled
+RESTRICTED as protected health information. Still missing: drug and lab
+vocabulary, procedure codes, and a HIPAA framework mapping. Patient data mostly lives in PDF discharge summaries, lab
 reports and scanned forms, so text extraction and OCR matter even more here
 than in banking.
 

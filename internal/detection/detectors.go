@@ -39,6 +39,10 @@ type pattern struct {
 	// to stand without context or corroboration -- a country code on a phone
 	// number, say.
 	evident func(raw string) bool
+	// window widens how far context terms are looked for, for a detector
+	// whose label sits further off than usual: "Diagnosis:" heads a line of
+	// several codes. 0 keeps Options.ContextWindow.
+	window int
 	// minCluster is how many matches a document needs before an unevidenced
 	// match of this detector counts, for validators weak enough to be satisfied
 	// by chance.
@@ -269,7 +273,201 @@ func builtinsWith(t tables) []Detector {
 			redact:    maskAll,
 		},
 
+		// --- More technical secrets -----------------------------------------
+		// Vendor prefixes make these near-certain on their own.
+		&pattern{
+			id:        "github_token",
+			candidate: regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b`),
+			base:      ConfChecksum,
+			redact:    maskAll,
+		},
+		&pattern{
+			id:        "google_api_key",
+			candidate: regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`),
+			base:      ConfChecksum,
+			redact:    maskAll,
+		},
+		&pattern{
+			id:        "slack_token",
+			candidate: regexp.MustCompile(`\bxox[baprs]-[0-9A-Za-z-]{10,}`),
+			base:      ConfChecksum,
+			redact:    maskAll,
+		},
+		&pattern{
+			id:        "stripe_live_key",
+			candidate: regexp.MustCompile(`\b(?:sk|rk)_live_[0-9A-Za-z]{24,}\b`),
+			base:      ConfChecksum,
+			redact:    maskAll,
+		},
+		&pattern{
+			id:        "azure_storage_key",
+			candidate: regexp.MustCompile(`AccountKey=[A-Za-z0-9+/]{86}==`),
+			base:      ConfChecksum,
+			redact:    maskAll,
+		},
+		&pattern{
+			id: "db_connection_string",
+			// Only with a password in it: a URL naming a database host is
+			// configuration, one carrying the password is a credential.
+			candidate: regexp.MustCompile(`\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|sqlserver|mssql)://[^\s:@/]+:[^\s@/]+@[^\s/:,;"']+`),
+			validate:  connectionPasswordReal,
+			base:      ConfChecksum,
+			redact:    maskAll,
+		},
+
+		// --- Banking (international) --------------------------------------
+		&pattern{
+			id:        "iban",
+			candidate: regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`),
+			validate:  IBANValid,
+			base:      ConfChecksum,
+			context:   []string{"iban", "account", "beneficiary", "bank"},
+			redact:    maskAllButLast(4),
+		},
+		&pattern{
+			id:        "swift_bic",
+			candidate: regexp.MustCompile(`\b[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b`),
+			validate:  SWIFTValid,
+			base:      ConfStructural,
+			// Eight capital letters with a country code in the middle is also
+			// DEUTSCHE (SC) and a good part of any headline, so the label is
+			// required -- and "swift" alone is not one: it is a team, a car and
+			// a programming language.
+			context:         []string{"bic", "swift code", "swift/bic", "swift bic", "bic code", "swift no"},
+			requireEvidence: true,
+			redact:          maskAllButLast(4),
+		},
+		&pattern{
+			id:              "micr",
+			candidate:       regexp.MustCompile(`\b\d{9}\b`),
+			validate:        func(raw string) bool { return !allSameDigit(raw) },
+			base:            ConfStructural,
+			context:         []string{"micr", "micr code"},
+			requireEvidence: true,
+			redact:          maskAllButLast(3),
+		},
+
+		// --- Identity documents ---------------------------------------------
+		&pattern{
+			id:              "in_passport",
+			candidate:       regexp.MustCompile(`\b[A-PR-WY][1-9]\d{5}[1-9]\b`),
+			base:            ConfStructural,
+			context:         []string{"passport", "passport no", "passport number"},
+			requireEvidence: true,
+			redact:          maskAllButLast(3),
+		},
+		&pattern{
+			id:              "in_voter_id",
+			candidate:       regexp.MustCompile(`\b[A-Z]{3}\d{7}\b`),
+			base:            ConfStructural,
+			context:         []string{"voter", "epic", "election", "electoral"},
+			requireEvidence: true,
+			redact:          maskAllButLast(3),
+		},
+		&pattern{
+			id:              "in_driving_licence",
+			candidate:       regexp.MustCompile(`\b[A-Z]{2}[ -]?\d{2}[ -]?\d{4}[ -]?\d{7}\b`),
+			validate:        DrivingLicenceINValid,
+			base:            ConfStructural,
+			context:         []string{"driving licence", "driving license", "dl no", "licence no", "license no"},
+			requireEvidence: true,
+			redact:          maskAllButLast(4),
+		},
+		&pattern{
+			id:              "us_ssn",
+			candidate:       regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`),
+			validate:        SSNValid,
+			base:            ConfStructural,
+			context:         []string{"ssn", "social security"},
+			requireEvidence: true,
+			redact:          maskAllButLast(4),
+		},
+
+		// --- Healthcare -----------------------------------------------------
+		&pattern{
+			id:        "abha_number",
+			candidate: regexp.MustCompile(`\b\d{2}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b`),
+			validate: func(raw string) bool {
+				d := digitsOnly(raw)
+				return len(d) == 14 && !allSameDigit(d)
+			},
+			base: ConfStructural,
+			// The Ayushman Bharat Health Account number; fourteen digits are
+			// also a bank account or a tracking number without the label.
+			context:         []string{"abha", "health id", "ayushman", "abdm", "health account"},
+			requireEvidence: true,
+			redact:          maskAllButLast(4),
+		},
+		&pattern{
+			id: "medical_record_number",
+			// Hospital numbering is local -- KH2024-018734, 23/IP/0457 -- so
+			// the label is part of the match: a value only counts beside the
+			// words a hospital prints in front of it.
+			candidate: regexp.MustCompile(`(?i)\b(?:mrn|uhid|medical record (?:no|number)|patient id|hospital (?:no|number)|ipd? no|opd? no|cr no)\.?\s*[:#-]?\s*[A-Z0-9][A-Z0-9/-]{4,19}\b`),
+			validate: func(raw string) bool {
+				return strings.IndexAny(raw[len(raw)-5:], "0123456789") >= 0
+			},
+			base:    ConfStructural,
+			context: []string{"patient", "hospital", "admission", "discharge"},
+			redact:  maskAllButLast(4),
+		},
+		&pattern{
+			id:        "icd10_code",
+			candidate: regexp.MustCompile(`\b[A-TV-Z][0-9][0-9AB](?:\.[0-9A-TV-Z]{1,4})?\b`),
+			base:      ConfKeyword,
+			// B12, C10 and E11 are also a vitamin, a capsule and a grid
+			// reference; only a diagnosis makes them diagnoses. Diagnosis lines
+			// carry several codes, so the label is looked for further out.
+			context:         []string{"icd", "icd-10", "icd10", "diagnosis", "diagnosed", "dx", "impression"},
+			window:          200,
+			requireEvidence: true,
+			redact:          maskAll,
+		},
+		&pattern{
+			id:              "us_npi",
+			candidate:       regexp.MustCompile(`\b[12]\d{9}\b`),
+			validate:        NPIValid,
+			base:            ConfChecksum,
+			context:         []string{"npi", "provider", "prescriber", "physician"},
+			requireEvidence: true,
+			redact:          maskAllButLast(4),
+		},
+		&pattern{
+			id:              "us_dea",
+			candidate:       regexp.MustCompile(`\b[A-Z][A-Z9]\d{7}\b`),
+			validate:        DEAValid,
+			base:            ConfChecksum,
+			context:         []string{"dea", "prescriber", "registration"},
+			requireEvidence: true,
+			redact:          maskAllButLast(3),
+		},
+
 		// --- Active content -------------------------------------------------
 		macroDetector{},
 	}
+}
+
+// widened is implemented by detectors with their own context window.
+type widened interface{ contextWindow() int }
+
+func (p *pattern) contextWindow() int { return p.window }
+
+// connectionPasswordReal reports whether a connection string's password is
+// a value rather than a placeholder: ${VAR}, <password>, "password".
+func connectionPasswordReal(raw string) bool {
+	rest := raw[strings.Index(raw, "://")+3:]
+	at := strings.LastIndexByte(rest, '@')
+	colon := strings.IndexByte(rest, ':')
+	if at < 0 || colon < 0 || colon > at {
+		return false
+	}
+	pw := strings.ToLower(rest[colon+1 : at])
+	if strings.ContainsAny(pw, "${}<>*%") {
+		return false
+	}
+	switch pw {
+	case "", "password", "pass", "passwd", "pwd", "secret", "changeme", "xxx", "xxxx", "xxxxxx":
+		return false
+	}
+	return true
 }
