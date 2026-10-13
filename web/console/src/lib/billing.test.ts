@@ -173,14 +173,19 @@ describe("renewalLine", () => {
     expect(renewalLine({ ...base, plan: "trial", period_ends_at: null })).toBe(
       "Trial. No period, nothing invoiced.",
     );
-    expect(
-      renewalLine({
-        ...base,
-        plan: "trial",
-        period_ends_at: null,
-        trial_ends_at: "2026-11-01T00:00:00Z",
-      }),
-    ).toMatch(/^Trial ends /);
+    const trial = {
+      ...base,
+      plan: "trial",
+      period_ends_at: null,
+      trial_ends_at: "2026-11-01T00:00:00Z",
+    };
+    expect(renewalLine(trial, new Date("2026-10-13T00:00:00Z"))).toBe(
+      "Trial ends 1 Nov 2026.",
+    );
+    // Past the date the console is read-only; the line says so in the past.
+    expect(renewalLine(trial, new Date("2026-11-02T00:00:00Z"))).toBe(
+      "Trial ended 1 Nov 2026.",
+    );
     expect(renewalLine({ ...base, plan: "cancelled" })).toBe(
       "Subscription ended.",
     );

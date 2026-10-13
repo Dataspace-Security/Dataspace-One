@@ -442,7 +442,11 @@ function Shell({
               <Route
                 path="/billing"
                 element={
-                  <Billing session={session} onUnauthenticated={onSignedOut} />
+                  <Billing
+                    session={session}
+                    onUnauthenticated={onSignedOut}
+                    onPlanChanged={account.reload}
+                  />
                 }
               />
               {/* Another workspace, from inside this one. The sign-up flow
