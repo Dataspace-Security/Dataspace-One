@@ -19,8 +19,9 @@ const (
 	// Long enough that somebody can read the message, think, and find the
 	// ticket number; short enough that a browser left open overnight is not
 	// still holding the file's contents in the agent's memory. When it expires
-	// the operation is simply refused, which is the safe direction: the upload
-	// was never permitted, so nothing is lost by continuing not to permit it.
+	// the operation stays refused -- the upload was never permitted -- and the
+	// attempt is recorded as declined: somebody tried to send this, was asked
+	// why, and did not say. That is the finding, and it must not vanish.
 	PromptTTL = 5 * time.Minute
 
 	// MaxPendingPrompts bounds how many can be outstanding at once.
@@ -47,14 +48,11 @@ func (s *Server) hold(id uint64, obs collector.Observation, result Result) bool 
 	s.pendingMu.Lock()
 	defer s.pendingMu.Unlock()
 
-	// Swept on write rather than by a timer. There is no background goroutine to
-	// leak, nothing runs on an idle agent, and the only moment the size matters
-	// is the moment something is being added.
-	for key, p := range s.pending {
-		if now.After(p.deadline) {
-			delete(s.pending, key)
-		}
-	}
+	// Expired prompts are cleared here as well as by the minute sweep, so the
+	// ceiling below counts only prompts somebody could still answer. Each is
+	// recorded as abandoned once the lock is released.
+	expired := s.expiredLocked(now)
+	defer s.recordAbandoned(expired)
 	if len(s.pending) >= MaxPendingPrompts {
 		return false
 	}
@@ -73,16 +71,58 @@ func (s *Server) hold(id uint64, obs collector.Observation, result Result) bool 
 // twice.
 func (s *Server) take(id uint64) (pendingPrompt, bool) {
 	s.pendingMu.Lock()
-	defer s.pendingMu.Unlock()
-
 	p, ok := s.pending[id]
+	if ok {
+		delete(s.pending, id)
+	}
+	s.pendingMu.Unlock()
+
 	if !ok {
 		return pendingPrompt{}, false
 	}
-	delete(s.pending, id)
-
 	if s.opt.Now().After(p.deadline) {
+		// Answered too late: the answer is not accepted, but the attempt is
+		// recorded, once, as abandoned.
+		s.recordAbandoned([]pendingPrompt{p})
 		return pendingPrompt{}, false
 	}
 	return p, true
+}
+
+// SweepExpired records and forgets every prompt nobody answered in time,
+// reporting how many. Serve runs it each minute; it is exported for tests
+// and for a caller shutting the channel down.
+func (s *Server) SweepExpired() int {
+	s.pendingMu.Lock()
+	expired := s.expiredLocked(s.opt.Now())
+	s.pendingMu.Unlock()
+	s.recordAbandoned(expired)
+	return len(expired)
+}
+
+// expiredLocked removes the prompts past their deadline and returns them.
+// The caller holds pendingMu.
+func (s *Server) expiredLocked(now time.Time) []pendingPrompt {
+	var out []pendingPrompt
+	for key, p := range s.pending {
+		if now.After(p.deadline) {
+			out = append(out, p)
+			delete(s.pending, key)
+		}
+	}
+	return out
+}
+
+// recordAbandoned records each expired prompt as declined: the operation was
+// refused and never happened, and nobody gave a reason for it.
+func (s *Server) recordAbandoned(prompts []pendingPrompt) {
+	for _, p := range prompts {
+		obs := p.obs
+		obs.Declined = true
+		s.denied.Add(1)
+		if _, err := s.opt.Decider.Evaluate(obs); err != nil {
+			s.failures.Add(1)
+			s.opt.Log.Warn("could not record an abandoned prompt", "err", err)
+		}
+	}
 }

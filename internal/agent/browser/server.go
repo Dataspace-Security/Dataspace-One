@@ -163,6 +163,21 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		_ = ln.Close()
 	}()
 
+	// An unanswered justify prompt is recorded when it expires, whether or
+	// not anything else ever happens on this channel again.
+	go func() {
+		tick := time.NewTicker(time.Minute)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				s.SweepExpired()
+			}
+		}
+	}()
+
 	var wg sync.WaitGroup
 	defer wg.Wait()
 

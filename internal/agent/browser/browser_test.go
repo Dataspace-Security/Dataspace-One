@@ -800,8 +800,44 @@ func TestAnExpiredPromptCannotBeAnswered(t *testing.T) {
 	if resp.Allow {
 		t.Fatal("an expired prompt was answered and the upload permitted")
 	}
-	if len(d.recordedObs()) != 0 {
-		t.Error("an expired prompt recorded an event")
+	// The attempt itself is recorded once, as declined: the upload never
+	// happened. The late answer adds nothing -- its reason was not accepted.
+	recorded := d.recordedObs()
+	if len(recorded) != 1 || !recorded[0].Declined || recorded[0].Justification != "" {
+		t.Fatalf("recorded %+v, want the abandoned attempt once, declined, with no reason", recorded)
+	}
+}
+
+// Somebody tried to upload customer data, was asked why, and walked away --
+// closed the tab, the dialog, the laptop. The upload never happened, and the
+// attempt is exactly what a security team needs to see. It used to vanish
+// when the prompt expired. Now the minute sweep records it as declined.
+func TestAnAbandonedPromptIsRecordedAsDeclined(t *testing.T) {
+	now := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
+	d := justifyDecider()
+	s := browser.New(browser.Options{
+		Decider: d,
+		Log:     slog.New(slog.DiscardHandler),
+		Now:     func() time.Time { return now },
+	})
+
+	req := uploadRequest("patients.xlsx", "data", "https://drive.example/upload")
+	s.Handle(context.Background(), req)
+
+	if n := s.SweepExpired(); n != 0 || len(d.recordedObs()) != 0 {
+		t.Fatalf("a prompt still within its time was swept (%d) or recorded", n)
+	}
+
+	now = now.Add(browser.PromptTTL + time.Second)
+	if n := s.SweepExpired(); n != 1 {
+		t.Fatalf("swept %d prompts, want the one abandoned", n)
+	}
+	recorded := d.recordedObs()
+	if len(recorded) != 1 || !recorded[0].Declined || recorded[0].Object.Path != "patients.xlsx" {
+		t.Fatalf("recorded %+v, want the abandoned upload of patients.xlsx, declined", recorded)
+	}
+	if n := s.SweepExpired(); n != 0 || len(d.recordedObs()) != 1 {
+		t.Error("an abandoned prompt was recorded twice")
 	}
 }
 
