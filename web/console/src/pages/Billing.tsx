@@ -522,7 +522,10 @@ function ChangePlan({
         })}
       </div>
       {pending && confirm ? (
-        <div className="notice notice-warning confirm-inline" role="alertdialog">
+        <div
+          className="notice notice-warning confirm-inline"
+          role="alertdialog"
+        >
           <strong>{confirm.title}</strong>
           {confirm.lines.map((l) => (
             <span key={l}>{l}</span>
