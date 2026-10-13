@@ -62,7 +62,7 @@ type Control struct {
 // Frameworks is the catalogue.
 func Frameworks() []Framework { return catalogue }
 
-var catalogue = []Framework{dpdp, rbiCSF, certIn, iso27001, pciDSS, gdpr, ccpa, lgpd}
+var catalogue = []Framework{dpdp, rbiCSF, certIn, iso27001, pciDSS, gdpr, ccpa, lgpd, hipaa}
 
 // --- India: Digital Personal Data Protection Act 2023 + Rules --------------
 
@@ -525,6 +525,92 @@ var lgpd = Framework{
 				"self-service erasure is not built -- see 09-compliance-governance.md's own " +
 				"\"Data-subject erasure\" gap -- so nothing here evidences fulfilment of an " +
 				"actual request.",
+		},
+	},
+}
+
+// --- US: HIPAA Security and Breach Notification Rules -----------------------
+//
+// The safeguards a DLP product can speak to (45 CFR Part 164, Subparts C and
+// D), not the whole rule. Mapped to the same probes the other packs use; the
+// administrative safeguards that are paperwork -- the risk analysis, workforce
+// training, business associate agreements -- map to nothing and say so.
+
+var hipaa = Framework{
+	ID:        "hipaa",
+	Name:      "HIPAA Security Rule and Breach Notification Rule (safeguards subset)",
+	Authority: "U.S. Department of Health and Human Services, Office for Civil Rights",
+	Controls: []Control{
+		{
+			Ref:         "164.308(a)(1)(ii)(A)",
+			Title:       "Risk analysis",
+			Requirement: "Conduct an accurate and thorough assessment of the risks to the confidentiality, integrity and availability of ePHI.",
+			Severity:    SeverityHigh,
+			Note: "An organisational assessment. The data-at-rest inventory and incident history here are " +
+				"inputs to it, but whether the analysis was done is not visible to this product.",
+		},
+		{
+			Ref:         "164.308(a)(1)(ii)(D)",
+			Title:       "Information system activity review",
+			Requirement: "Regularly review records of information system activity, such as audit logs, access reports and security incident tracking reports.",
+			Probes:      []string{"audit_chain_intact", "siem_forwarding", "incident_response_active"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "164.308(a)(6)(ii)",
+			Title:       "Security incident procedures: response and reporting",
+			Requirement: "Identify and respond to suspected or known security incidents, mitigate their harmful effects, and document them and their outcomes.",
+			Probes:      []string{"incident_response_active", "audit_chain_intact"},
+			Severity:    SeverityCritical,
+		},
+		{
+			Ref:         "164.310(d)(1)",
+			Title:       "Device and media controls",
+			Requirement: "Govern the receipt and removal of hardware and electronic media that contain ePHI into and out of a facility, and their movement within it.",
+			Probes:      []string{"removable_media_policy", "fleet_reporting"},
+			Severity:    SeverityHigh,
+			Note:        "Evidences that copies of ePHI to removable media are governed by policy and that every device reports.",
+		},
+		{
+			Ref:         "164.312(a)(1)",
+			Title:       "Access control",
+			Requirement: "Allow access to ePHI only to persons or software programs that have been granted access rights.",
+			Probes:      []string{"admin_population_bounded", "evidence_access_gated"},
+			Severity:    SeverityHigh,
+			Note:        "Covers access to this product and to the evidence it holds, not to the organisation's clinical systems.",
+		},
+		{
+			Ref:         "164.312(b)",
+			Title:       "Audit controls",
+			Requirement: "Implement mechanisms that record and examine activity in information systems that contain or use ePHI.",
+			Probes:      []string{"audit_chain_intact", "clock_sanity"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "164.312(e)(1)",
+			Title:       "Transmission security",
+			Requirement: "Guard against unauthorized access to ePHI that is being transmitted over an electronic communications network.",
+			Probes:      []string{"policies_enforcing", "channel_coverage"},
+			Severity:    SeverityCritical,
+			Note:        "Evidences that ePHI leaving an endpoint by a monitored channel is detected and stopped by policy.",
+		},
+		{
+			Ref:         "164.404",
+			Title:       "Notification to individuals of a breach",
+			Requirement: "Notify each affected individual of a breach of unsecured PHI without unreasonable delay and within 60 days of discovery.",
+			Probes:      []string{"incident_response_active"},
+			Severity:    SeverityCritical,
+			Note: "Evidences that incidents are detected and worked, and the console drafts the notice. " +
+				"Whether it was sent within 60 days is outside this product, the same boundary every " +
+				"breach-notice control in this catalogue draws.",
+		},
+		{
+			Ref:         "164.316(b)(2)(i)",
+			Title:       "Documentation retention",
+			Requirement: "Retain required documentation for six years from its creation or last effective date.",
+			Severity:    SeverityMedium,
+			Note: "Concerns the organisation's policies and procedures. This product's own incident record " +
+				"defaults to seven years (Compliance › Retention).",
 		},
 	},
 }
