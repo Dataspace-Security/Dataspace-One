@@ -1,9 +1,12 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -468,5 +471,32 @@ func TestTheInvitationTellsTheInviteeWhichOrganisationToEnter(t *testing.T) {
 		if !strings.Contains(sent.Body, want) {
 			t.Errorf("invitation body lacks %q:\n%s", want, sent.Body)
 		}
+	}
+}
+
+// Anyone can sign up a workspace and invite any address. Were the link built
+// from the request's Host header, a forged Host would make our mail server
+// send a sign-in link to someone else's site. With the console's address
+// configured, the header is ignored.
+func TestAnInvitationLinksToTheConfiguredConsoleNotTheRequestHost(t *testing.T) {
+	f := newFixtureWithOptions(t, func(o *api.Options) { o.ConsoleURL = "https://dlp.bank.example/" })
+
+	raw, _ := json.Marshal(map[string]any{"emails": []string{"priya@alpha.example"}, "role": "analyst"})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/invitations", bytes.NewReader(raw))
+	req.Host = "dlp-login.evil.example"
+	req.Header.Set("Authorization", "Bearer token-a")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("invite = %d %s", rec.Code, rec.Body)
+	}
+
+	sent, _ := f.mailer.last()
+	if strings.Contains(sent.Body, "evil.example") {
+		t.Fatalf("the invitation links to the forged host:\n%s", sent.Body)
+	}
+	if !strings.Contains(sent.Body, "https://dlp.bank.example/?org="+f.tenantA.Slug) {
+		t.Errorf("the invitation does not link to the configured console:\n%s", sent.Body)
 	}
 }

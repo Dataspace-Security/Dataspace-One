@@ -164,7 +164,7 @@ func (s *Server) sendInvitation(r *http.Request, tenant store.Tenant, inviterEma
 	if s.mailer == nil {
 		return
 	}
-	link := consoleURL(r) + "?org=" + url.QueryEscape(tenant.Slug)
+	link := s.consoleURL(r) + "?org=" + url.QueryEscape(tenant.Slug)
 	body := fmt.Sprintf(
 		"%s invited you to %s on Dataspace DLP as %s.\n\n"+
 			"To accept, open %s and sign in with your email address. "+
@@ -194,7 +194,10 @@ func roleArticle(role string) string {
 // configured public URL of its own for the console (the OIDC service keeps
 // one privately for its redirect URI), and the administrator sending the
 // invite is, by definition, looking at the right address.
-func consoleURL(r *http.Request) string {
+func (s *Server) consoleURL(r *http.Request) string {
+	if s.consoleBase != "" {
+		return strings.TrimRight(s.consoleBase, "/") + "/"
+	}
 	scheme := "http"
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		scheme = "https"
