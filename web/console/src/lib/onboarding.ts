@@ -65,6 +65,15 @@ export const TEAM_PATH = "/members";
 /** sessionStorage key: the welcome page was offered once this session. */
 export const WELCOME_OFFERED_KEY = "dlp.welcome.offered";
 
+/** The marker for one person in one workspace. A tab that signs up a second
+ *  workspace, or switches to one, still gets that workspace's checklist. */
+export function welcomeOfferedKey(s: {
+  tenant_id: string;
+  user_id: string;
+}): string {
+  return `${WELCOME_OFFERED_KEY}:${s.tenant_id}:${s.user_id}`;
+}
+
 export function stepOf(
   state: OnboardingState | undefined,
   id: OnboardingStep["id"],
