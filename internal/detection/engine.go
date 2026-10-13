@@ -129,6 +129,7 @@ func (r *Registry) Scan(text string, opt Options) Result {
 	}
 
 	lower := strings.ToLower(text)
+	headers := tableHeaders(lower)
 
 	// Round one: every detector scored on its own evidence — the words around a
 	// match, its own text, and how many of its kind the document holds.
@@ -154,7 +155,7 @@ func (r *Registry) Scan(text string, opt Options) Result {
 
 		for i := range matches {
 			matches[i].Confidence, matches[i].hasContext =
-				scoreContext(lower, matches[i], cfg.terms, opt.ContextWindow, opt.IgnoreNegativeContext)
+				scoreContext(lower, matches[i], cfg.terms, opt.ContextWindow, opt.IgnoreNegativeContext, headers)
 			matches[i].strength = cfg.base
 		}
 
@@ -284,7 +285,7 @@ func resolveOverlaps(in []Match) []Match {
 // is attached to, so it is searched only within the match's own line. Letting it
 // reach across lines meant a documented placeholder suppressed a real credential
 // two lines below it, which is a false negative produced by an unrelated line.
-func scoreContext(lowerText string, m Match, positive []string, window int, ignoreNegative bool) (float64, bool) {
+func scoreContext(lowerText string, m Match, positive []string, window int, ignoreNegative bool, headers []header) (float64, bool) {
 	if window <= 0 {
 		window = 50
 	}
@@ -299,6 +300,19 @@ func scoreContext(lowerText string, m Match, positive []string, window int, igno
 			conf += 0.20
 			found = true
 			break
+		}
+	}
+	// In a table the label sits once at the top of the column, however far
+	// above: a header cell is context for every value beneath it.
+	if !found {
+		if cell := columnHeader(lowerText, m.Offset, headers); cell != "" {
+			for _, t := range positive {
+				if containsWord(cell, t) {
+					conf += 0.20
+					found = true
+					break
+				}
+			}
 		}
 	}
 
@@ -471,4 +485,86 @@ func clamp(f float64) float64 {
 		return 1
 	}
 	return f
+}
+
+// --- table headers ---------------------------------------------------------
+
+// header is a line that looks like the heading row of a table: cells split by
+// delim, mostly words rather than figures.
+type header struct {
+	start, end int
+	delim      byte
+}
+
+// tableDelims are the separators an export or an extracted spreadsheet uses.
+var tableDelims = []byte{'\t', ',', ';', '|'}
+
+// tableHeaders finds the heading rows in text, once per scan. A heading row
+// starts a table -- the line above it is not a row of the same shape (same
+// separator, same number of cells) -- and reads as words rather than
+// figures. A CSV has one at the top; an extracted workbook has one per sheet.
+// Data rows are excluded by the first rule however wordy they are.
+func tableHeaders(lower string) []header {
+	var out []header
+	prevDelim, prevCells := byte(0), -1
+	for start := 0; start < len(lower); {
+		end := strings.IndexByte(lower[start:], '\n')
+		if end < 0 {
+			end = len(lower)
+		} else {
+			end += start
+		}
+		line := lower[start:end]
+		d, n := lineDelim(line)
+		if n > 0 && (d != prevDelim || n != prevCells) && wordy(line) {
+			out = append(out, header{start: start, end: end, delim: d})
+		}
+		prevDelim, prevCells = d, n
+		start = end + 1
+	}
+	return out
+}
+
+// lineDelim is the table separator a line uses most, and how often.
+func lineDelim(line string) (byte, int) {
+	best, bestN := byte(0), 0
+	for _, d := range tableDelims {
+		if n := strings.Count(line, string(d)); n > bestN {
+			best, bestN = d, n
+		}
+	}
+	return best, bestN
+}
+
+// wordy reports whether a line is mostly letters: a heading, not figures.
+func wordy(line string) bool {
+	letters, digits := 0, 0
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+			letters++
+		case c >= '0' && c <= '9':
+			digits++
+		}
+	}
+	return letters > 0 && digits*10 <= letters+digits
+}
+
+// columnHeader returns the heading cell above the column offset sits in, or
+// "" when offset is not in a table under a heading row with that column.
+func columnHeader(lower string, offset int, headers []header) string {
+	// The nearest heading row that starts before this line.
+	lineStart := strings.LastIndexByte(lower[:offset], '\n') + 1
+	i := sort.Search(len(headers), func(i int) bool { return headers[i].start >= lineStart }) - 1
+	if i < 0 {
+		return ""
+	}
+	h := headers[i]
+	col := strings.Count(lower[lineStart:offset], string(h.delim))
+	cells := strings.Split(lower[h.start:h.end], string(h.delim))
+	if col >= len(cells) {
+		return ""
+	}
+	return strings.TrimSpace(cells[col])
 }

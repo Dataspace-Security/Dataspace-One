@@ -526,3 +526,36 @@ func TestIgnoreNegativeContextKeepsAMatchATestWordWouldHide(t *testing.T) {
 		}
 	}
 }
+
+// A real export labels a column once, at the top: "pan" heads a column of a
+// thousand rows, and only the first few sat inside the context window. A
+// header cell is context for the column beneath it, whatever the distance.
+func TestAColumnHeaderIsContextForTheWholeColumn(t *testing.T) {
+	reg := Default()
+	var b strings.Builder
+	b.WriteString("customer_name,registered_address_line_one,city,pan\n")
+	pans := []string{"ABCPS1230K", "ABCPS1231K", "ABCPS1232K", "ABCPS1233K", "ABCPS1234K", "ABCPS1235K"}
+	for i, p := range pans {
+		fmt.Fprintf(&b, "Customer %d,Flat %d Sunrise Apartments Near Station Road,Pune,%s\n", i, i, p)
+	}
+	if got := reg.Scan(b.String(), DefaultOptions()).Count("pan"); got != len(pans) {
+		t.Errorf("pan count = %d in a column headed pan, want %d", got, len(pans))
+	}
+
+	// Tab-separated, as a spreadsheet is extracted (internal/extract).
+	tsv := strings.ReplaceAll(b.String(), ",", "\t")
+	if got := reg.Scan(tsv, DefaultOptions()).Count("pan"); got != len(pans) {
+		t.Errorf("pan count = %d in a tab-separated column headed pan, want %d", got, len(pans))
+	}
+}
+
+// The header gives context to its own column only: a PAN-shaped product
+// code under "sku" is still not a PAN because another column is called pan.
+func TestAColumnHeaderDoesNotLendContextToOtherColumns(t *testing.T) {
+	text := "sku,description,pan_on_file\n" +
+		"ABCPE1234F,Steel almirah with long description text here,no\n" +
+		"ABCPE1235F,Teak dining table with long description text here,no\n"
+	if got := Default().Scan(text, DefaultOptions()).Count("pan"); got != 0 {
+		t.Errorf("pan count = %d for PAN-shaped codes under sku, want 0", got)
+	}
+}
