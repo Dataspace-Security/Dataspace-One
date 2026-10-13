@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -79,6 +80,11 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 		return
 	}
 	dest.TenantID = p.TenantID
+	// Turning a feed on is the paid part; saving one switched off is not, so
+	// a downgraded workspace can still pause or edit what it has.
+	if dest.Enabled && !s.requireFeature(w, r, p, billing.FeatureSIEM) {
+		return
+	}
 
 	if req.Secret != "" {
 		if s.sealer == nil {
@@ -136,6 +142,9 @@ func (s *Server) handleDeleteSIEMDestination(w http.ResponseWriter, r *http.Requ
 func (s *Server) handleTestSIEMDestination(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.adminOr403(w, r)
 	if !ok {
+		return
+	}
+	if !s.requireFeature(w, r, p, billing.FeatureSIEM) {
 		return
 	}
 
