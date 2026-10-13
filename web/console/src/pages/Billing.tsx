@@ -18,6 +18,7 @@ import {
   periodLabel,
   periodMonths,
   perSeatPaise,
+  planChangeConfirm,
   planName,
   regionLabel,
   renewalLine,
@@ -406,8 +407,19 @@ function ChangePlan({
   run: Runner;
 }) {
   const [cycle, setCycle] = useState<"monthly" | "yearly">(b.cycle);
+  // The plan picked and waiting for the owner to confirm what it costs.
+  const [pending, setPending] = useState<BillingPlan | null>(null);
+  const confirm = pending ? planChangeConfirm(b, pending, cycle) : null;
 
   const pick = (plan: BillingPlan) => {
+    if (planChangeConfirm(b, plan, cycle)) {
+      setPending(plan);
+      return;
+    }
+    send(plan);
+  };
+
+  const send = (plan: BillingPlan) => {
     const kind = classifyChange(b.plan, plan, b.plans);
     void run(
       () => api.changePlan({ plan: plan.key, cycle }),
@@ -439,7 +451,10 @@ function ChangePlan({
         <h2 className="card-title">Change plan</h2>
         <Segmented
           value={cycle}
-          onChange={setCycle}
+          onChange={(c) => {
+            setCycle(c);
+            setPending(null);
+          }}
           label="Billing cycle"
           kind="tabs"
           options={[
@@ -499,6 +514,37 @@ function ChangePlan({
           );
         })}
       </div>
+      {pending && confirm ? (
+        <div className="notice notice-warning confirm-inline" role="alertdialog">
+          <strong>{confirm.title}</strong>
+          {confirm.lines.map((l) => (
+            <span key={l}>{l}</span>
+          ))}
+          <div className="confirm-inline-row">
+            <button
+              type="button"
+              className="button button-small button-primary"
+              disabled={busy}
+              autoFocus
+              onClick={() => {
+                const plan = pending;
+                setPending(null);
+                send(plan);
+              }}
+            >
+              {busy ? "Working…" : confirm.confirmLabel}
+            </button>
+            <button
+              type="button"
+              className="button button-small"
+              disabled={busy}
+              onClick={() => setPending(null)}
+            >
+              Not now
+            </button>
+          </div>
+        </div>
+      ) : null}
       <span className="muted" style={{ fontSize: 12.5 }}>
         Upgrades apply now: a new period starts today and its invoice is issued.
         Downgrades apply at the end of the current period; nothing is deleted. A

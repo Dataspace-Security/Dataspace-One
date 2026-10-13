@@ -10,6 +10,7 @@ import {
   periodLabel,
   periodMonths,
   perSeatPaise,
+  planChangeConfirm,
   renewalLine,
   seatsLeft,
   shortDate,
@@ -192,5 +193,84 @@ describe("invoiceBillingAllowed", () => {
     expect(invoiceBillingAllowed("team", "monthly")).toBe(false);
     expect(invoiceBillingAllowed("enterprise", "monthly")).toBe(true);
     expect(invoiceBillingAllowed("starter", "yearly")).toBe(false);
+  });
+});
+
+// One click on "Upgrade now" used to end the trial, start a paid year and
+// issue a ₹15,000 invoice. The confirmation states what the server will do
+// with the request -- the same seat cap, period and amount -- before it does.
+describe("planChangeConfirm", () => {
+  const [starter, team, enterprise] = PLANS as [
+    BillingPlan,
+    BillingPlan,
+    BillingPlan,
+  ];
+  const now = new Date("2026-10-13T08:00:00Z");
+  const trial = {
+    plan: "trial",
+    cycle: "yearly" as const,
+    seats: { used: 0, limit: 25, left: 25, near_cap: false },
+    period_ends_at: null,
+    trial_ends_at: "2026-10-27T08:00:00Z",
+    plans: PLANS,
+  };
+
+  it("states the invoice and the trial days given up when a trial converts", () => {
+    const c = planChangeConfirm(trial, starter, "yearly", now);
+    expect(c?.title).toBe("Start Starter, billed yearly, today?");
+    expect(c?.lines).toContain(
+      "An invoice is issued now: 25 seats × ₹50 / month × 12 months = ₹15,000, plus GST.",
+    );
+    expect(c?.lines).toContain(
+      "The trial ends today rather than on 27 Oct 2026.",
+    );
+    expect(c?.confirmLabel).toBe("Start Starter for ₹15,000");
+  });
+
+  it("says one month on a monthly cycle", () => {
+    const c = planChangeConfirm(trial, team, "monthly", now);
+    expect(c?.lines).toContain(
+      "An invoice is issued now: 25 seats × ₹110 / month × 1 month = ₹2,750, plus GST.",
+    );
+  });
+
+  it("caps seats at the plan's ceiling, as the server does", () => {
+    const big = { ...trial, seats: { ...trial.seats, limit: 80 } };
+    const c = planChangeConfirm(big, starter, "monthly", now);
+    expect(c?.lines).toContain(
+      "An invoice is issued now: 50 seats × ₹60 / month × 1 month = ₹3,000, plus GST.",
+    );
+    expect(c?.lines).toContain("Seats go from 80 to 50, Starter's ceiling.");
+  });
+
+  it("warns that a paid period is not credited on an upgrade", () => {
+    const paid = {
+      ...trial,
+      plan: "starter",
+      period_ends_at: "2027-10-13T08:00:00Z",
+      trial_ends_at: null,
+    };
+    const c = planChangeConfirm(paid, team, "yearly", now);
+    expect(c?.lines).toContain(
+      "The current period, paid to 13 Oct 2027, is not credited against it.",
+    );
+    expect(c?.lines.join(" ")).not.toMatch(/trial/i);
+  });
+
+  it("schedules a downgrade without an invoice", () => {
+    const paid = {
+      ...trial,
+      plan: "team",
+      period_ends_at: "2027-10-13T08:00:00Z",
+      trial_ends_at: null,
+    };
+    const c = planChangeConfirm(paid, starter, "yearly", now);
+    expect(c?.title).toBe("Move to Starter on 13 Oct 2027?");
+    expect(c?.lines.join(" ")).not.toMatch(/invoice is issued now/);
+    expect(c?.confirmLabel).toBe("Schedule the move");
+  });
+
+  it("asks nothing for Enterprise, which only contacts sales", () => {
+    expect(planChangeConfirm(trial, enterprise, "yearly", now)).toBeNull();
   });
 });
