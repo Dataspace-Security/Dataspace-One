@@ -28,6 +28,10 @@ services:
       - ..:/src
       - dlp-local-gocache:/go
     environment:
+      # Skip Go's VCS stamping: it shells out to `git status` across the
+      # bind-mounted repo, which on Windows can take many minutes and looks
+      # exactly like a hung build. Same on every Go service below.
+      GOFLAGS: -buildvcs=false
       DLP_E2E_DATABASE_URL: postgres://postgres:postgres@postgres:5432/dlp_local?sslmode=disable
     command: ["sh", "-c", "apt-get update -qq && apt-get install -y -qq postgresql-client >/dev/null && go run ./e2e/cmd/seed > /src/e2e/out/seed-local.json && cat /src/e2e/out/seed-local.json"]
     depends_on:
@@ -43,6 +47,7 @@ services:
       - dlp-local-gocache:/go
       - ./local-secrets:/secrets:ro
     environment:
+      GOFLAGS: -buildvcs=false
       DLP_DATABASE_URL: postgres://dlp_app:change-me-in-production@postgres:5432/dlp_local?sslmode=disable
       DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:change-me-in-production@postgres:5432/dlp_local?sslmode=disable
       DLP_DEV_TOKEN: local-dev-token-0123456789
@@ -95,6 +100,8 @@ services:
     image: golang:1.26
     profiles: ["agent"]
     working_dir: /src
+    environment:
+      GOFLAGS: -buildvcs=false
     volumes:
       - ..:/src
       - dlp-local-gocache:/go
