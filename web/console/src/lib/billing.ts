@@ -186,12 +186,13 @@ export function renewalLine(
     | "trial_ends_at"
     | "plans"
   >,
+  now: Date = new Date(),
 ): string {
   if (b.plan === "cancelled") return "Subscription ended.";
   if (b.plan === "trial") {
-    return b.trial_ends_at
-      ? `Trial ends ${shortDate(b.trial_ends_at)}.`
-      : "Trial. No period, nothing invoiced.";
+    if (!b.trial_ends_at) return "Trial. No period, nothing invoiced.";
+    const ended = new Date(b.trial_ends_at).getTime() <= now.getTime();
+    return `Trial ${ended ? "ended" : "ends"} ${shortDate(b.trial_ends_at)}.`;
   }
   if (!b.period_ends_at) return "";
   const when = shortDate(b.period_ends_at);

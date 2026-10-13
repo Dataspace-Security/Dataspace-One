@@ -331,6 +331,9 @@ func (s *Server) handleChangePlan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// An owner paying their way out of an ended trial is let back in on the
+	// next request, not when the cached trial_ended state expires.
+	s.forgetAccountState(p.TenantID)
 	reason := "owner request"
 	if converting {
 		reason = "trial converted"

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dataspace-security/dlp/internal/server/api"
 	"github.com/dataspace-security/dlp/internal/server/store"
@@ -459,5 +460,28 @@ func TestATrialConvertsToThePlanItWasStartedFor(t *testing.T) {
 	}
 	if len(changes) != 1 || changes[0].FromPlan != "trial" || changes[0].ToPlan != "team" || changes[0].Reason != "trial converted" {
 		t.Errorf("plan history = %+v", changes)
+	}
+}
+
+// An owner whose trial has ended pays from the read-only console and must be
+// let back in at once, not when the account-state cache next expires. With
+// the cache at its production setting, the first read primes it with
+// trial_ended; the plan change has to drop it.
+func TestPayingForAnEndedTrialUnlocksTheConsoleAtOnce(t *testing.T) {
+	f := billingFixture(t)
+	ended := time.Now().Add(-time.Hour)
+	if err := f.env.DB.SetTenantPlan(t.Context(), f.tenantA.ID, "trial", &ended); err != nil {
+		t.Fatal(err)
+	}
+	if body := decode(t, f.do(t, http.MethodGet, "/api/v1/account", "token-a-owner").Body); body["mode"] != "trial_ended" {
+		t.Fatalf("before paying: mode = %v, want trial_ended", body["mode"])
+	}
+
+	f.upgradeToTeamYearly(t)
+
+	body := decode(t, f.do(t, http.MethodGet, "/api/v1/account", "token-a-owner").Body)
+	if body["write_allowed"] != true || body["plan"] != "team" {
+		t.Errorf("after paying: mode %v plan %v write_allowed %v, want team and writable",
+			body["mode"], body["plan"], body["write_allowed"])
 	}
 }

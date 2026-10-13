@@ -61,9 +61,13 @@ interface Loaded {
 export function Billing({
   session,
   onUnauthenticated,
+  onPlanChanged,
 }: {
   session: SessionInfo;
   onUnauthenticated: () => void;
+  /** Re-reads the account state: paying for an ended trial lifts the
+   *  read-only banner now rather than at the next minute's poll. */
+  onPlanChanged?: () => void;
 }) {
   const isOwner = session.role === "owner";
   const isAdmin = isOwner || session.role === "admin";
@@ -373,7 +377,10 @@ export function Billing({
             <ChangePlan
               billing={b}
               busy={busy}
-              onDone={() => setChanging(false)}
+              onDone={() => {
+                setChanging(false);
+                onPlanChanged?.();
+              }}
               run={run}
             />
           ) : null}
