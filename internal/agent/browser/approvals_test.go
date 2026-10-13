@@ -1,11 +1,11 @@
 package browser_test
 
 import (
-	"strings"
 	"context"
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
