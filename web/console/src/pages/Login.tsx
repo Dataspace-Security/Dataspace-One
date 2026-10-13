@@ -49,8 +49,14 @@ export function Login({
 
   useEffect(() => {
     let cancelled = false;
+    // An invitation links here with ?org=<slug>, so the invitee is not asked
+    // a question their invite never told them the answer to. Asking the
+    // server about that slug makes it the known tenant: the field is filled
+    // and hidden, and the email box is the only thing left to complete.
+    const invitedOrg =
+      new URLSearchParams(window.location.search).get("org")?.trim() || undefined;
     api
-      .authMethods()
+      .authMethods(invitedOrg)
       .then((m) => {
         if (cancelled) return;
         setMethods(m);
