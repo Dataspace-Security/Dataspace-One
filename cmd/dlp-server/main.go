@@ -64,6 +64,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/server/status"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/webhooks"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -453,7 +454,15 @@ func run(cfg config, log *slog.Logger) error {
 	// Safe to run on every replica. Draining a destination requires taking its
 	// lease first, so two replicas cannot read from the same cursor and deliver
 	// the same batch twice.
-	go siem.NewForwarder(db, siemHost, siemReach, sealer).Run(ctx, log)
+	forwarder := siem.NewForwarder(db, siemHost, siemReach, sealer)
+	if cfg.tenancy != "single" {
+		// Hosted workspaces get SIEM export with their plan; the private
+		// edition is licensed, not billed, and always forwards.
+		forwarder.WithPlanCheck(func(ctx context.Context, tenantID uuid.UUID) bool {
+			return billing.TenantAllows(ctx, db, tenantID, billing.FeatureSIEM)
+		})
+	}
+	go forwarder.Run(ctx, log)
 
 	// The public status page's probes and its five-minute sampling tick. Safe
 	// on every replica: a sample is keyed by the minute, so replicas agree

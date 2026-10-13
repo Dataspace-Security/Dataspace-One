@@ -1,5 +1,12 @@
 package billing
 
+import (
+	"context"
+
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/google/uuid"
+)
+
 // Entitlements: what each plan pays for, as the server enforces it. The
 // feature lists on Plans are the board's copy; this is the rule behind it,
 // and the two must say the same thing.
@@ -92,4 +99,16 @@ func CappedRetentionDays(plan string, configured int) int {
 		return c
 	}
 	return configured
+}
+
+// TenantAllows is Allows for a background worker that has a tenant id and a
+// store but no request: the SIEM forwarder, the ticket auto-filer. On a
+// store error it reports true, as the request path does -- a database blip
+// must not read as "this customer stopped paying".
+func TenantAllows(ctx context.Context, db *store.DB, tenantID uuid.UUID, f Feature) bool {
+	a, err := db.TenantAccount(ctx, tenantID)
+	if err != nil {
+		return true
+	}
+	return Allows(EffectivePlan(a.Plan, a.PendingPlan), f)
 }

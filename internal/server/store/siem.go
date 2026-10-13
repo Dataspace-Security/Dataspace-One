@@ -274,6 +274,18 @@ func (db *DB) RecordSIEMFailure(ctx context.Context, tenantID, destID uuid.UUID,
 	})
 }
 
+// ClearSIEMFailure drops a recorded reason, for a pause that has ended with
+// nothing new to deliver (a delivery clears it on its own).
+func (db *DB) ClearSIEMFailure(ctx context.Context, tenantID, destID uuid.UUID) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update siem_destinations
+			set last_error = null, last_error_at = null
+			where id = $1`, destID)
+		return err
+	})
+}
+
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s

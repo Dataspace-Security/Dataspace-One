@@ -490,3 +490,34 @@ func TestTheDestinationSurvivesToTheDeliveredLine(t *testing.T) {
 		t.Fatal("the event was not delivered at all")
 	}
 }
+
+// A workspace whose plan no longer includes SIEM export is paused, not
+// dropped: nothing is sent, the destination says why, and the cursor stays
+// put so an upgrade fills the gap at the forwarder's usual pace.
+func TestAPlanWithoutSIEMPausesTheFeedAndSaysWhy(t *testing.T) {
+	f := newFixture(t, 0)
+	f.ingest("ev-1", 90, time.Hour)
+	f.rewind()
+
+	allowed := false
+	f.fwd.WithPlanCheck(func(_ context.Context, tenantID uuid.UUID) bool {
+		return tenantID != f.tenant.ID || allowed
+	})
+	f.pass()
+
+	if got := f.sink.delivered(); len(got) != 0 {
+		t.Fatalf("a paused feed delivered %v", got)
+	}
+	if e := f.reload().LastError; !strings.Contains(e, "Team plan") {
+		t.Errorf("last_error = %q, want it to say the feed is paused for the plan", e)
+	}
+
+	allowed = true
+	f.pass()
+	if got := f.sink.delivered(); len(got) != 1 {
+		t.Fatalf("after upgrading delivered %v, want the event held while paused", got)
+	}
+	if e := f.reload().LastError; e != "" {
+		t.Errorf("last_error = %q after resuming, want it cleared", e)
+	}
+}

@@ -146,3 +146,30 @@ func TestPublishingOnStarterNamesTheRulesTheTrialLeftBehind(t *testing.T) {
 	rec = f.postJSON(t, "/api/v1/policies/"+id+"/enabled", "token-a", map[string]any{"enabled": true})
 	wantPlanRequired(t, rec, rec.Body.String(), "ai_prompt", "re-enable an AI rule on Starter")
 }
+
+func TestStarterCannotTurnOnASIEMFeed(t *testing.T) {
+	f := newFixture(t)
+	onPlan(t, f, "starter")
+	dest := map[string]any{"name": "soc", "kind": "syslog_tcp", "url": "collector.bank.example:514"}
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/siem", "token-a", dest)
+	wantPlanRequired(t, rec, rec.Body.String(), "siem", "an enabled SIEM destination on Starter")
+}
+
+func TestADowngradedSIEMFeedCanBeTurnedOffAndRemoved(t *testing.T) {
+	f := newFixture(t)
+	dest := map[string]any{"name": "soc", "kind": "syslog_tcp", "url": "collector.bank.example:514"}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/siem", "token-a", dest); rec.Code != http.StatusOK {
+		t.Fatalf("configure on the trial = %d %s", rec.Code, rec.Body)
+	}
+	onPlan(t, f, "starter")
+
+	dest["enabled"] = false
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/siem", "token-a", dest); rec.Code != http.StatusOK {
+		t.Fatalf("turn off after downgrade = %d %s, want 200", rec.Code, rec.Body)
+	}
+	rec := f.postJSON(t, "/api/v1/siem/soc/test", "token-a", map[string]any{})
+	wantPlanRequired(t, rec, rec.Body.String(), "siem", "a test event on Starter")
+	if rec := f.do(t, http.MethodDelete, "/api/v1/siem/soc", "token-a"); rec.Code != http.StatusOK {
+		t.Fatalf("delete after downgrade = %d %s, want 200", rec.Code, rec.Body)
+	}
+}

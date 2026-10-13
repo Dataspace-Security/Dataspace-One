@@ -68,6 +68,22 @@ type Forwarder struct {
 
 	// newSink is swappable so tests can deliver without a network.
 	newSink func(Destination) (Sink, error)
+
+	// planAllows, when set, says whether a tenant's plan includes SIEM
+	// export; nil delivers for everyone (the private edition).
+	planAllows func(context.Context, uuid.UUID) bool
+}
+
+// PausedForPlan is what a destination shows while its workspace's plan does
+// not include SIEM export.
+const PausedForPlan = "Paused: SIEM export is on the Team plan. Nothing is sent until the workspace upgrades; events in the meantime are delivered then."
+
+// WithPlanCheck makes the forwarder skip the destinations of workspaces whose
+// plan does not include SIEM export. The cursor is left where it is, so an
+// upgrade delivers what was held, at the usual MaxBatchesPerPass pace.
+func (f *Forwarder) WithPlanCheck(allows func(context.Context, uuid.UUID) bool) *Forwarder {
+	f.planAllows = allows
+	return f
 }
 
 // NewForwarder builds the worker. host is what appears in the CEF header and
@@ -117,6 +133,21 @@ func (f *Forwarder) Pass(ctx context.Context, log *slog.Logger) error {
 	for _, d := range dests {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if f.planAllows != nil {
+			if !f.planAllows(ctx, d.TenantID) {
+				if d.LastError != PausedForPlan {
+					if err := f.db.RecordSIEMFailure(ctx, d.TenantID, d.ID, PausedForPlan); err != nil {
+						log.Warn("could not record siem pause", "destination", d.Name, "err", err)
+					}
+				}
+				continue
+			}
+			if d.LastError == PausedForPlan {
+				if err := f.db.ClearSIEMFailure(ctx, d.TenantID, d.ID); err != nil {
+					log.Warn("could not clear siem pause", "destination", d.Name, "err", err)
+				}
+			}
 		}
 		if err := f.drain(ctx, d); err != nil {
 			// Recorded on the destination so the console can show the tenant
