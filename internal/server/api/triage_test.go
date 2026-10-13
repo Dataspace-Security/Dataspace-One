@@ -512,3 +512,41 @@ func TestSummaryCountsOverdueIncidents(t *testing.T) {
 		t.Errorf("incidents_overdue = %d, want 1", after.IncidentsOverdue)
 	}
 }
+
+// An incident is work for someone who can act on it. An auditor reads and
+// changes nothing, and a suspended member cannot sign in: handing either the
+// case would leave it owned and untouched, looking handled.
+func TestAnIncidentGoesOnlyToSomeoneWhoCanWorkIt(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	incidentID, _ := seedIncident(t, f, f.tenantA, nil)
+	path := "/api/v1/incidents/" + incidentID.String() + "/assign"
+
+	auditor, err := f.env.DB.UserByEmail(ctx, f.tenantA.ID, "auditor@alpha.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := f.postJSON(t, path, "token-a", map[string]any{"assigned_to": auditor.ID})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("assign to an auditor = %d %s, want 400", rec.Code, rec.Body)
+	}
+
+	analyst, err := f.env.DB.UserByEmail(ctx, f.tenantA.ID, "analyst@alpha.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.env.DB.SetUserDisabled(ctx, f.tenantA.ID, analyst.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	rec = f.postJSON(t, path, "token-a", map[string]any{"assigned_to": analyst.ID})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("assign to a suspended member = %d %s, want 400", rec.Code, rec.Body)
+	}
+
+	if err := f.env.DB.SetUserDisabled(ctx, f.tenantA.ID, analyst.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.postJSON(t, path, "token-a", map[string]any{"assigned_to": analyst.ID}); rec.Code != http.StatusOK {
+		t.Fatalf("assign to an active analyst = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
