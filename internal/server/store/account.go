@@ -29,6 +29,9 @@ type TenantAccount struct {
 	// OTPFallbackUntil is the break-glass fallback window; see
 	// SetOTPFallback.
 	OTPFallbackUntil *time.Time
+	// PendingPlan is a trial's chosen plan, or a paid plan's scheduled
+	// downgrade; billing.EffectivePlan reads it.
+	PendingPlan *string
 }
 
 // ErrSuspendReason is the one validation SuspendTenant does of its own: the
@@ -37,13 +40,13 @@ var ErrSuspendReason = errors.New("store: suspension reason must be non_payment,
 
 const accountColumns = `id, slug, name, plan, trial_ends_at, suspended_at,
 	coalesce(suspended_reason, ''), payment_failed_at, dunning_step,
-	read_only_since, otp_fallback_until`
+	read_only_since, otp_fallback_until, pending_plan`
 
 func scanAccount(row pgx.Row) (TenantAccount, error) {
 	var a TenantAccount
 	err := row.Scan(&a.ID, &a.Slug, &a.Name, &a.Plan, &a.TrialEndsAt, &a.SuspendedAt,
 		&a.SuspendedReason, &a.PaymentFailedAt, &a.DunningStep, &a.ReadOnlySince,
-		&a.OTPFallbackUntil)
+		&a.OTPFallbackUntil, &a.PendingPlan)
 	return a, err
 }
 

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/dataset"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -27,6 +28,9 @@ func (s *Server) handleUploadDataset(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.datasets == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "exact data matching is not configured")
+		return
+	}
+	if !s.requireFeature(w, r, p, billing.FeatureEDM) {
 		return
 	}
 
