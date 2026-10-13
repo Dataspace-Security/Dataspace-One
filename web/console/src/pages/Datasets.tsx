@@ -96,9 +96,12 @@ export function Datasets({
           contains none of it.
         </p>
         <p className="tile-note">
-          A file matches when two indexed values from the same record appear on
-          the same line. One value on its own is a city or a common surname; the
-          combination is a customer.
+          A file matches when two of your indexed values appear on the same line.
+          One value on its own is a city or a common surname, so it never matches
+          alone. The two values do not yet have to come from the same customer:
+          one customer&apos;s name beside another customer&apos;s PAN also matches.
+          Columns with very common values (a city, a first name) make that more
+          likely, so index the identifying ones.
         </p>
 
         {isAdmin ? (
