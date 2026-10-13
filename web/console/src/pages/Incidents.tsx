@@ -23,6 +23,8 @@ import {
   Segmented,
   StatusBadge,
 } from "../components/ui";
+import { usePlanIncludes } from "../components/PlanNotice";
+import { autoTicketPossible } from "../lib/autoTicket";
 
 const RESOLUTIONS = [
   { value: "true_positive", label: "True positive" },
@@ -84,6 +86,17 @@ export function Incidents({
   const incidents = useAsync(() => api.incidents(""), [], {
     onUnauthenticated,
   });
+  // Whether escalation could have auto-filed a ticket at all; a failure to
+  // read the destinations just leaves the hint off.
+  const ticketing = useAsync(
+    () => api.ticketing().catch(() => ({ destinations: [] })),
+    [],
+  );
+  const ticketingIncluded = usePlanIncludes("ticketing");
+  const autoTicket = autoTicketPossible(
+    ticketing.data?.destinations ?? [],
+    ticketingIncluded,
+  );
 
   // An auditor reads everything and changes nothing.
   const canResolve = session.role !== "auditor";
@@ -203,6 +216,7 @@ export function Incidents({
                       incident={incident}
                       selected={selectedId === incident.id}
                       onSelect={() => setSelectedId(incident.id)}
+                      autoTicket={autoTicket}
                     />
                   ))}
                 </tbody>
@@ -231,10 +245,13 @@ function IncidentRow({
   incident,
   selected,
   onSelect,
+  autoTicket,
 }: {
   incident: Incident;
   selected: boolean;
   onSelect: () => void;
+  /** Whether escalation could have filed a ticket in this workspace. */
+  autoTicket: boolean;
 }) {
   return (
     <tr className="clickable" aria-selected={selected} onClick={onSelect}>
@@ -256,7 +273,8 @@ function IncidentRow({
             overdue
           </div>
         ) : null}
-        {incident.escalated_at || incident.risk_threshold_breached_at ? (
+        {autoTicket &&
+        (incident.escalated_at || incident.risk_threshold_breached_at) ? (
           <div
             className="tile-note"
             title={
