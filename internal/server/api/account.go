@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -272,6 +273,11 @@ type accountResponse struct {
 	tenancy.State
 	Tenant string `json:"tenant"`
 	Slug   string `json:"slug"`
+	// Features says which gated features the plan includes, and
+	// RetentionCapDays the most days of events it keeps (0: no cap), so a
+	// page can say "on Team" before anyone fills in a form.
+	Features         map[billing.Feature]bool `json:"features"`
+	RetentionCapDays int                      `json:"retention_cap_days"`
 }
 
 // handleGetAccount reports the account's standing and the banner to show.
@@ -288,8 +294,18 @@ func (s *Server) handleGetAccount(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	plan := billing.EffectivePlan(facts.Plan, facts.PendingPlan)
+	features := map[billing.Feature]bool{}
+	for _, f := range billing.AllFeatures {
+		features[f] = s.singleTenant || billing.Allows(plan, f)
+	}
+	capDays := billing.RetentionCapDays(plan)
+	if s.singleTenant {
+		capDays = 0
+	}
 	writeJSON(w, r, http.StatusOK, accountResponse{
 		State: accountStateOf(facts, time.Now()).ForRole(p.Role), Tenant: facts.Name, Slug: facts.Slug,
+		Features: features, RetentionCapDays: capDays,
 	})
 }
 

@@ -22,6 +22,20 @@ const (
 	FeatureSSO       Feature = "sso"
 )
 
+// AllFeatures is every gated feature, in the order the console lists them.
+var AllFeatures = []Feature{FeatureAIPrompt, FeatureEDM, FeatureSIEM, FeatureTicketing, FeatureSSO}
+
+// Includes is the features a plan includes, in AllFeatures order.
+func Includes(plan string) []Feature {
+	out := []Feature{}
+	for _, f := range AllFeatures {
+		if Allows(plan, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // FeatureNames are how the console and error messages name a feature.
 var FeatureNames = map[Feature]string{
 	FeatureAIPrompt:  "AI-prompt monitoring",

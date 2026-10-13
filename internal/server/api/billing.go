@@ -76,6 +76,11 @@ type billingPlanJSON struct {
 	MaxDevices   int      `json:"max_devices"`
 	Custom       bool     `json:"custom"`
 	Features     []string `json:"features"`
+	// Includes are the gated features the plan has (billing.AllFeatures
+	// keys); RetentionCapDays is the most days of events it keeps, 0 for
+	// no cap. What the console compares to say what a downgrade stops.
+	Includes         []billing.Feature `json:"includes"`
+	RetentionCapDays int               `json:"retention_cap_days"`
 }
 
 type billingResponse struct {
@@ -125,6 +130,7 @@ func planCatalogueJSON() []billingPlanJSON {
 		out = append(out, billingPlanJSON{
 			Key: p.Key, Name: p.Name, MonthlyPaise: p.MonthlyPaise, YearlyPaise: p.YearlyPaise,
 			MaxDevices: p.MaxDevices, Custom: p.Custom, Features: p.Features,
+			Includes: billing.Includes(p.Key), RetentionCapDays: billing.RetentionCapDays(p.Key),
 		})
 	}
 	return out
