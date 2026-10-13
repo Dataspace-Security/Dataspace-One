@@ -14,6 +14,7 @@ import {
   shouldOfferWelcome,
   startersToCreate,
   stepDetail,
+  welcomeOfferedKey,
 } from "./onboarding";
 
 function state(
@@ -222,5 +223,23 @@ describe("starter policies", () => {
       ).map((s) => s.id),
     ).toEqual(["usb"]);
     expect(startersToCreate(["nope"], []).map((s) => s.id)).toEqual([]);
+  });
+});
+
+// The "offered once per browser session" marker used to be one key for the
+// whole tab. An owner who signed up a second workspace, or switched to one
+// from the workspace switcher, never got that workspace's checklist because a
+// different workspace had already used the marker. It is per workspace and
+// per person.
+describe("welcomeOfferedKey", () => {
+  const a = { tenant_id: "t-1", user_id: "u-1" };
+  it("differs between workspaces for the same person", () => {
+    expect(welcomeOfferedKey(a)).not.toBe(welcomeOfferedKey({ ...a, tenant_id: "t-2" }));
+  });
+  it("differs between people in the same workspace", () => {
+    expect(welcomeOfferedKey(a)).not.toBe(welcomeOfferedKey({ ...a, user_id: "u-2" }));
+  });
+  it("is stable for the same person and workspace", () => {
+    expect(welcomeOfferedKey(a)).toBe(welcomeOfferedKey({ ...a }));
   });
 });

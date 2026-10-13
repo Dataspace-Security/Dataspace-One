@@ -12,7 +12,7 @@ import {
   type OnboardingState,
   type SessionInfo,
 } from "./lib/api";
-import { WELCOME_OFFERED_KEY, shouldOfferWelcome } from "./lib/onboarding";
+import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
 import { LicenseBanner } from "./components/LicenseBanner";
 import {
   AccountBanner,
@@ -149,15 +149,16 @@ function Shell({
         if (welcomeConsidered.current) return;
         welcomeConsidered.current = true;
         if (location.pathname !== "/") return;
+        const offeredKey = welcomeOfferedKey(session);
         let offered = false;
         try {
-          offered = sessionStorage.getItem(WELCOME_OFFERED_KEY) === "1";
+          offered = sessionStorage.getItem(offeredKey) === "1";
         } catch {
           // Storage unavailable: offer at most once per mount instead.
         }
         if (!shouldOfferWelcome(session, state, offered)) return;
         try {
-          sessionStorage.setItem(WELCOME_OFFERED_KEY, "1");
+          sessionStorage.setItem(offeredKey, "1");
         } catch {
           // See above.
         }
