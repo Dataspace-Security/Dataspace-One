@@ -97,11 +97,18 @@ a filter, a row count, and the column names.
 
 **Matching is at record level, not value level.** A single token match is what a Bloom
 filter gets wrong and what a shared value looks like — "mumbai" is in the dataset's city
-column and in every other document in the building. Two indexed values from the same record
-**on the same line** is a customer. Line-oriented because that is the shape the data takes:
+column and in every other document in the building. Two indexed values **on the same line**
+is a customer. Line-oriented because that is the shape the data takes:
 in an export, a dump, or a statement, one record is one line. Scanning a document as a bag
 of tokens would count a name on page one and an account number on page forty as a match,
 which is how exact matching gets a reputation for firing on nothing.
+
+**Known limitation: the two values need not come from the same record.** The index is one
+Bloom filter over individual values, with nothing linking the values of a row, so one
+customer's name beside another customer's PAN matches too. Low-cardinality columns (city,
+first name) make that more likely; index the identifying ones. Record-linked matching --
+indexing value pairs per row, so only values from one record satisfy the rule -- is planned
+as its own change, since it alters the index format agents receive.
 
 Values are probed as runs of up to four consecutive words, because a field is one value in
 the dataset and several words on the page — Indian records carry three- and four-part names
