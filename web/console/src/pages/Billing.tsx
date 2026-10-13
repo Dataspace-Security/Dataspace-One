@@ -12,6 +12,7 @@ import {
   BILLING_INVOICES_CSV,
   SEAT_STEP,
   classifyChange,
+  currentPlanTitle,
   ctaLabel,
   formatINR,
   invoiceBillingAllowed,
@@ -22,6 +23,7 @@ import {
   planName,
   regionLabel,
   renewalLine,
+  retentionTile,
   shortDate,
   usedPercent,
 } from "../lib/billing";
@@ -131,6 +133,18 @@ export function Billing({
   const cycleLabel = b.cycle === "yearly" ? "billed yearly" : "billed monthly";
   const hasPeriod = !!b.period_ends_at && b.plan !== "cancelled";
   const region = regionLabel(b.region);
+  // A trial keeps what the plan it is a trial of keeps.
+  const effective = b.plans.find(
+    (p) => p.key === (b.plan === "trial" ? (b.trial_of ?? "team") : b.plan),
+  );
+  const retentionShown = retention
+    ? retentionTile(
+        retention.retention.event_days,
+        retention.retention.is_default,
+        effective?.retention_cap_days ?? 0,
+        effective?.name,
+      )
+    : undefined;
 
   return (
     <>
@@ -184,12 +198,7 @@ export function Billing({
               <div>
                 <p className="eyebrow">Current plan</p>
                 <div className="billing-plan-name">
-                  {planName(b.plan, b.plans)}{" "}
-                  {b.plan === "trial" && b.trial_of ? (
-                    <span className="muted">
-                      · of {planName(b.trial_of, b.plans)}
-                    </span>
-                  ) : null}{" "}
+                  {currentPlanTitle(b.plan, b.trial_of, b.plans)}{" "}
                   {hasPeriod ? (
                     <span className="muted">· {cycleLabel}</span>
                   ) : null}
@@ -256,20 +265,8 @@ export function Billing({
               />
               <StatTile
                 label="Retention"
-                value={
-                  retention
-                    ? retention.retention.event_days % 365 === 0
-                      ? `${retention.retention.event_days / 365} yr`
-                      : `${retention.retention.event_days} d`
-                    : "—"
-                }
-                note={
-                  retention
-                    ? retention.retention.is_default
-                      ? "shipped default"
-                      : "events, configured"
-                    : "not readable"
-                }
+                value={retentionShown?.value ?? "—"}
+                note={retentionShown?.note ?? "not readable"}
               />
               <StatTile label="Region" value={region.name} note={region.note} />
               <StatTile
@@ -717,14 +714,16 @@ function PaymentMethod({
       </p>
       {canEdit ? (
         <div className="billing-actions" style={{ marginTop: 0 }}>
-          <button
-            type="button"
-            className="button button-small"
-            disabled
-            title="No payment provider is connected yet"
-          >
-            Update card
-          </button>
+          {pm.provider !== "manual" ? (
+            <button
+              type="button"
+              className="button button-small"
+              disabled
+              title="Card payments are not available yet"
+            >
+              Update card
+            </button>
+          ) : null}
           {pm.kind === "invoice" ? (
             <button
               type="button"
