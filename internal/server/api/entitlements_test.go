@@ -210,3 +210,42 @@ func TestStarterCannotSetUpSSO(t *testing.T) {
 		t.Errorf("reading the SSO configuration on Starter = 402; it must stay readable")
 	}
 }
+
+// The console decides what to offer from the account state every page
+// already reads, and the plan cards from the catalogue.
+func TestTheAccountAndCatalogueSayWhatThePlanIncludes(t *testing.T) {
+	f := newFixture(t)
+	body := decode(t, f.do(t, http.MethodGet, "/api/v1/account", "token-a-auditor").Body)
+	feats, _ := body["features"].(map[string]any)
+	if feats["edm"] != true || feats["sso"] != true || body["retention_cap_days"] != float64(0) {
+		t.Errorf("trial of Team: features %v cap %v, want everything and no cap", feats, body["retention_cap_days"])
+	}
+
+	onPlan(t, f, "starter")
+	body = decode(t, f.do(t, http.MethodGet, "/api/v1/account", "token-a-auditor").Body)
+	feats, _ = body["features"].(map[string]any)
+	for _, k := range []string{"ai_prompt", "edm", "siem", "ticketing", "sso"} {
+		if feats[k] != false {
+			t.Errorf("Starter: features[%s] = %v, want false", k, feats[k])
+		}
+	}
+	if body["retention_cap_days"] != float64(30) {
+		t.Errorf("Starter: retention_cap_days = %v, want 30", body["retention_cap_days"])
+	}
+
+	plans, _ := decode(t, f.do(t, http.MethodGet, "/api/v1/billing", "token-a").Body)["plans"].([]any)
+	for _, raw := range plans {
+		p := raw.(map[string]any)
+		inc, _ := p["includes"].([]any)
+		switch p["key"] {
+		case "starter":
+			if len(inc) != 0 || p["retention_cap_days"] != float64(30) {
+				t.Errorf("starter card: includes %v cap %v", inc, p["retention_cap_days"])
+			}
+		case "team", "enterprise":
+			if len(inc) != 5 {
+				t.Errorf("%v card includes %v, want all five features", p["key"], inc)
+			}
+		}
+	}
+}
