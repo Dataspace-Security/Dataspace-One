@@ -26,6 +26,8 @@ const PLANS: BillingPlan[] = [
     max_devices: 50,
     custom: false,
     features: [],
+    includes: [],
+    retention_cap_days: 30,
   },
   {
     key: "team",
@@ -35,6 +37,8 @@ const PLANS: BillingPlan[] = [
     max_devices: 0,
     custom: false,
     features: [],
+    includes: ["ai_prompt", "edm", "siem", "ticketing", "sso"],
+    retention_cap_days: 0,
   },
   {
     key: "enterprise",
@@ -44,6 +48,8 @@ const PLANS: BillingPlan[] = [
     max_devices: 0,
     custom: true,
     features: [],
+    includes: ["ai_prompt", "edm", "siem", "ticketing", "sso"],
+    retention_cap_days: 0,
   },
 ];
 
@@ -277,5 +283,74 @@ describe("planChangeConfirm", () => {
 
   it("asks nothing for Enterprise, which only contacts sales", () => {
     expect(planChangeConfirm(trial, enterprise, "yearly", now)).toBeNull();
+  });
+});
+
+// A move to a plan that includes less says what stops and what is deleted,
+// in the same confirmation that states the price.
+describe("planChangeConfirm on a smaller plan", () => {
+  const [starter] = PLANS as [BillingPlan, BillingPlan, BillingPlan];
+  const now = new Date("2026-10-13T08:00:00Z");
+  const base = {
+    cycle: "yearly" as const,
+    seats: { used: 0, limit: 25, left: 25, near_cap: false },
+    plans: PLANS,
+  };
+
+  it("names what a scheduled downgrade stops and when events go", () => {
+    const c = planChangeConfirm(
+      {
+        ...base,
+        plan: "team",
+        period_ends_at: "2027-10-13T08:00:00Z",
+        trial_ends_at: null,
+      },
+      starter,
+      "yearly",
+      now,
+    );
+    expect(c?.lines).toContain(
+      "From 13 Oct 2027 these stop: AI-prompt rules, EDM datasets, SIEM export, ticketing and SSO setup. What is set up is kept, paused, not deleted.",
+    );
+    expect(c?.lines).toContain(
+      "From 13 Oct 2027 events and evidence older than 30 days are deleted. Incidents are kept.",
+    );
+  });
+
+  it("says it happens today when a trial of Team converts to Starter", () => {
+    const c = planChangeConfirm(
+      {
+        ...base,
+        plan: "trial",
+        trial_of: "team",
+        period_ends_at: null,
+        trial_ends_at: "2026-10-27T08:00:00Z",
+      },
+      starter,
+      "yearly",
+      now,
+    );
+    expect(c?.lines).toContain(
+      "From today these stop: AI-prompt rules, EDM datasets, SIEM export, ticketing and SSO setup. What is set up is kept, paused, not deleted.",
+    );
+    expect(c?.lines).toContain(
+      "From today events and evidence older than 30 days are deleted. Incidents are kept.",
+    );
+  });
+
+  it("says nothing of the kind on an upgrade", () => {
+    const c = planChangeConfirm(
+      {
+        ...base,
+        plan: "trial",
+        trial_of: "starter",
+        period_ends_at: null,
+        trial_ends_at: "2026-10-27T08:00:00Z",
+      },
+      starter,
+      "yearly",
+      now,
+    );
+    expect(c?.lines.join(" ")).not.toMatch(/stop|deleted/);
   });
 });

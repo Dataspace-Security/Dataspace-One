@@ -8,7 +8,7 @@
  * the server will do with the request. Kept out of the component so each
  * rule has a test that does not render.
  */
-import type { BillingPlan, BillingSummary } from "./api";
+import type { BillingPlan, BillingSummary, PlanFeature } from "./api";
 
 /** The CSV export, a plain link rather than a fetch: the session cookie
  *  goes with it and the browser handles the download. */
@@ -203,6 +203,53 @@ export function renewalLine(
   return `Renews ${when}`;
 }
 
+/** How a confirmation names what stops; the server's names live in
+ *  billing.FeatureNames, these read better mid-sentence. */
+const LOST_FEATURE: Record<PlanFeature, string> = {
+  ai_prompt: "AI-prompt rules",
+  edm: "EDM datasets",
+  siem: "SIEM export",
+  ticketing: "ticketing",
+  sso: "SSO setup",
+};
+
+function listJoin(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/**
+ * What moving from the plan a workspace has now (a trial counts as the plan
+ * it is a trial of) to `target` takes away, as confirmation lines starting
+ * with `when` ("From today", "From 13 Oct 2027"). Empty for an upgrade.
+ */
+function lossLines(
+  b: Pick<BillingSummary, "plan" | "trial_of" | "plans">,
+  target: BillingPlan,
+  when: string,
+): string[] {
+  const currentKey = b.plan === "trial" ? (b.trial_of ?? "team") : b.plan;
+  const current = b.plans.find((p) => p.key === currentKey);
+  if (!current) return [];
+  const lines: string[] = [];
+  const lost = current.includes.filter((f) => !target.includes.includes(f));
+  if (lost.length > 0) {
+    lines.push(
+      `${when} these stop: ${listJoin(lost.map((f) => LOST_FEATURE[f]))}. What is set up is kept, paused, not deleted.`,
+    );
+  }
+  const cap = target.retention_cap_days;
+  if (
+    cap > 0 &&
+    (current.retention_cap_days === 0 || current.retention_cap_days > cap)
+  ) {
+    lines.push(
+      `${when} events and evidence older than ${cap} days are deleted. Incidents are kept.`,
+    );
+  }
+  return lines;
+}
+
 export interface PlanChangeConfirm {
   title: string;
   lines: string[];
@@ -221,7 +268,13 @@ export interface PlanChangeConfirm {
 export function planChangeConfirm(
   b: Pick<
     BillingSummary,
-    "plan" | "cycle" | "seats" | "period_ends_at" | "trial_ends_at" | "plans"
+    | "plan"
+    | "cycle"
+    | "seats"
+    | "period_ends_at"
+    | "trial_ends_at"
+    | "plans"
+    | "trial_of"
   >,
   target: BillingPlan,
   cycle: "monthly" | "yearly",
@@ -240,6 +293,7 @@ export function planChangeConfirm(
       title: `Move to ${target.name} on ${when}?`,
       lines: [
         `Nothing changes until ${when}. The next invoice is at ${target.name} prices.`,
+        ...lossLines(b, target, `From ${when}`),
       ],
       confirmLabel: "Schedule the move",
     };
@@ -274,6 +328,7 @@ export function planChangeConfirm(
       `The current period, paid to ${shortDate(b.period_ends_at)}, is not credited against it.`,
     );
   }
+  lines.push(...lossLines(b, target, "From today"));
   return {
     title: `Start ${target.name}, billed ${cycle}, today?`,
     lines,

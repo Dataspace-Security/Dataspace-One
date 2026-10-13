@@ -1,6 +1,7 @@
 import type {
   OnboardingState,
   OnboardingStep,
+  PlanFeature,
   PolicyInput,
   SessionInfo,
 } from "./api";
@@ -186,6 +187,8 @@ export interface StarterPolicy {
   severityLabel: string;
   verdictLabel: string;
   input: PolicyInput;
+  /** The plan feature the rule needs; the server refuses it without. */
+  feature?: PlanFeature;
 }
 
 /**
@@ -265,6 +268,7 @@ export const STARTER_POLICIES: readonly StarterPolicy[] = [
   },
   {
     id: "ai",
+    feature: "ai_prompt",
     name: "Indian identifiers in AI prompts",
     desc: "Aadhaar, PAN or payment-card numbers typed into an AI assistant. Logged only, so you can see how much is already happening.",
     severityLabel: "High",
@@ -306,9 +310,13 @@ export const STARTER_POLICIES: readonly StarterPolicy[] = [
 export function startersToCreate(
   chosen: readonly string[],
   existing: readonly { Name: string }[],
+  includes: (feature: PlanFeature) => boolean = () => true,
 ): StarterPolicy[] {
   const names = new Set(existing.map((p) => p.Name));
   return STARTER_POLICIES.filter(
-    (s) => chosen.includes(s.id) && !names.has(s.name),
+    (s) =>
+      chosen.includes(s.id) &&
+      !names.has(s.name) &&
+      (!s.feature || includes(s.feature)),
   );
 }

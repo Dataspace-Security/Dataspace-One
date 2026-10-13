@@ -8,6 +8,7 @@ import {
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { PlanNotice } from "../components/PlanNotice";
 
 /**
  * SIEM forwarding.
@@ -124,6 +125,7 @@ export function Siem({
         title="SIEM forwarding"
         subtitle="Send events to the console your analysts already watch."
       />
+      <PlanNotice feature="siem" />
 
       {error ? <Notice>{error}</Notice> : null}
       {result ? <Notice tone="success">{result}</Notice> : null}

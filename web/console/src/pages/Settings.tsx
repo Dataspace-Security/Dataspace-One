@@ -20,6 +20,7 @@ import {
   PageHead,
   ProviderIcon,
 } from "../components/ui";
+import { PlanNotice } from "../components/PlanNotice";
 
 /**
  * Presets for the identity providers a tenant is most likely to already run:
@@ -74,6 +75,7 @@ export function Settings({
         title="Sign-in settings"
         subtitle="Single sign-on for this organisation — who it trusts, and who it lets in."
       />
+      <PlanNotice feature="sso" />
 
       <div className="split-layout split-layout-wide-aside">
         <div className="split-main">
