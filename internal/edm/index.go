@@ -89,6 +89,14 @@ type Index struct {
 	// happens on the endpoint, so the endpoint must be able to compute the same
 	// hashes. See the package comment for what that does and does not protect.
 	Salt []byte `json:"salt"`
+	// Linked reports that the filter also holds a token for every pair of
+	// values from one row, so a match can require its values to come from the
+	// same record rather than any two records. Omitted, and false, for an
+	// index built before linking or too large to link: matching then falls
+	// back to "any two indexed values on a line". An agent that predates the
+	// field ignores it and matches exactly as it always did -- every value
+	// token is still in the filter.
+	Linked bool `json:"linked,omitempty"`
 }
 
 // Builder accumulates tokens and produces an Index.
@@ -101,6 +109,8 @@ type Builder struct {
 	mask    uint64
 	hashes  int
 	records int
+	linked  bool
+	row     []string // scratch for AddRow's pair tokens
 }
 
 // NewBuilder sizes a filter for the expected number of rows.
@@ -123,13 +133,26 @@ func NewBuilder(dataset string, fields []string, expectedRows int, salt []byte) 
 		expectedRows = 1
 	}
 
-	// One token per field per row, plus headroom so an under-declared row count
-	// degrades gradually instead of falling off a cliff.
-	tokens := expectedRows * len(fields)
-	bytes, hashes := sizeFilter(tokens, 0.001)
-	if bytes > MaxIndexBytes {
-		return nil, fmt.Errorf("%w: %d rows x %d fields needs %d bytes, limit is %d",
-			ErrTooManyRows, expectedRows, len(fields), bytes, MaxIndexBytes)
+	// Linked first: one token per field and one per pair of fields, per row.
+	// A pair is only consulted once two values on a line have already hit,
+	// so the filter can run at a looser rate than an unlinked one without
+	// costing precision: a false record needs two value hits and a pair hit.
+	linked := len(fields) >= 2
+	var bytes, hashes int
+	if linked {
+		pairs := len(fields) * (len(fields) - 1) / 2
+		bytes, hashes = sizeFilter(expectedRows*(len(fields)+pairs), linkedFalsePositive)
+		linked = bytes <= MaxIndexBytes
+	}
+	if !linked {
+		// One token per field per row, plus headroom so an under-declared row
+		// count degrades gradually instead of falling off a cliff.
+		tokens := expectedRows * len(fields)
+		bytes, hashes = sizeFilter(tokens, 0.001)
+		if bytes > MaxIndexBytes {
+			return nil, fmt.Errorf("%w: %d rows x %d fields needs %d bytes, limit is %d",
+				ErrTooManyRows, expectedRows, len(fields), bytes, MaxIndexBytes)
+		}
 	}
 
 	return &Builder{
@@ -139,7 +162,24 @@ func NewBuilder(dataset string, fields []string, expectedRows int, salt []byte) 
 		bits:    make([]byte, bytes),
 		mask:    uint64(bytes)*8 - 1,
 		hashes:  hashes,
+		linked:  linked,
 	}, nil
+}
+
+// linkedFalsePositive is the filter rate for a linked index. Looser than the
+// 0.001 an unlinked one uses, because a linked match needs two value hits and
+// a pair hit on the same line, and the looser rate is what lets the pair
+// tokens fit inside MaxIndexBytes for the datasets tenants actually upload.
+const linkedFalsePositive = 0.01
+
+// pairToken is the filter token for two values from one row. Order-free, so
+// the matcher need not know which column each value came from, and separated
+// by a byte Normalise never emits, so no pair can collide with a value.
+func pairToken(a, b string) string {
+	if a > b {
+		a, b = b, a
+	}
+	return a + "\x00" + b
 }
 
 // sizeFilter returns a power-of-two byte count and hash count for n tokens at a
@@ -173,7 +213,7 @@ func sizeFilter(n int, p float64) (bytes int, hashes int) {
 
 // AddRow indexes one record. Values are consumed and not retained.
 func (b *Builder) AddRow(values []string) {
-	added := false
+	b.row = b.row[:0]
 	for i, v := range values {
 		if i >= len(b.fields) {
 			break
@@ -183,9 +223,16 @@ func (b *Builder) AddRow(values []string) {
 			continue
 		}
 		b.set(token)
-		added = true
+		b.row = append(b.row, token)
 	}
-	if added {
+	if b.linked {
+		for i := range b.row {
+			for j := i + 1; j < len(b.row); j++ {
+				b.set(pairToken(b.row[i], b.row[j]))
+			}
+		}
+	}
+	if len(b.row) > 0 {
 		b.records++
 	}
 }
@@ -206,7 +253,14 @@ func (b *Builder) Build() Index {
 		Bits:    b.bits,
 		Hashes:  b.hashes,
 		Salt:    b.salt,
+		Linked:  b.linked,
 	}
+}
+
+// linkedPair reports whether two values were indexed together in one row.
+func (ix *Index) linkedPair(a, b string) bool {
+	h1, h2 := hashToken(ix.Salt, pairToken(a, b))
+	return ix.contains(h1, h2, uint64(len(ix.Bits))*8-1)
 }
 
 // Contains reports whether a token was indexed.

@@ -103,12 +103,15 @@ in an export, a dump, or a statement, one record is one line. Scanning a documen
 of tokens would count a name on page one and an account number on page forty as a match,
 which is how exact matching gets a reputation for firing on nothing.
 
-**Known limitation: the two values need not come from the same record.** The index is one
-Bloom filter over individual values, with nothing linking the values of a row, so one
-customer's name beside another customer's PAN matches too. Low-cardinality columns (city,
-first name) make that more likely; index the identifying ones. Record-linked matching --
-indexing value pairs per row, so only values from one record satisfy the rule -- is planned
-as its own change, since it alters the index format agents receive.
+**Values must come from the same record.** Alongside each value, the index holds a token
+for every pair of values from one row, and a line counts only if its values pair up --
+one customer's name beside another customer's PAN does not match. A linked filter runs at a
+1% false-positive rate rather than 0.1%, since a false record now needs two value hits and
+a pair hit; that is what lets the pair tokens fit. A dataset too wide or too large to link
+inside the index limit is built unlinked and the console marks it: it matches any two of its
+values on a line, as every index did before. Agents that predate linking ignore the flag and
+match the old way against the same filter; datasets uploaded before it stay unlinked until
+re-uploaded.
 
 Values are probed as runs of up to four consecutive words, because a field is one value in
 the dataset and several words on the page — Indian records carry three- and four-part names

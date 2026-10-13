@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"hash"
+	"slices"
 	"strings"
 )
 
@@ -80,6 +81,8 @@ func (ix *Index) Scan(text string, opt Options) Result {
 	seen := make(map[string]struct{}, 64)
 	probe := newProber(ix)
 	words := make([]string, 0, MaxTokensPerLine)
+	found := make([]string, 0, 16)
+	pairs := newPairProbe(ix)
 
 	for line := range lines(text) {
 		if len(line) > MaxLineBytes {
@@ -87,7 +90,7 @@ func (ix *Index) Scan(text string, opt Options) Result {
 		}
 		words = tokenise(line, words[:0])
 
-		onThisLine := 0
+		found = found[:0]
 		for i := range words {
 			// Runs of consecutive words, because a field value is one value in
 			// the dataset and several words on the page: "Priya Sharma" is
@@ -95,13 +98,13 @@ func (ix *Index) Scan(text string, opt Options) Result {
 			// three- and four-part names routinely. Probing only single words
 			// would never match any of them.
 			if value, ok := probe.run(words, i, MaxRunWords); ok {
-				onThisLine++
+				found = append(found, value)
 				if _, dup := seen[value]; !dup {
 					seen[value] = struct{}{}
 				}
 			}
 		}
-		if onThisLine >= opt.MinFields {
+		if ix.isRecord(found, opt.MinFields, pairs) {
 			res.Records++
 		}
 	}
@@ -109,6 +112,108 @@ func (ix *Index) Scan(text string, opt Options) Result {
 	res.Fields = len(seen)
 	res.Matched = res.Records > 0
 	return res
+}
+
+// maxLinkedCandidates bounds the values isRecord considers on one line, so the
+// search for a same-record set stays small however dense the line is.
+const maxLinkedCandidates = 24
+
+// isRecord decides whether the values found on one line are one of the
+// tenant's records.
+//
+// Unlinked, any minFields values will do -- the only test an index without
+// pair tokens can make. Linked, they must be minFields values every pair of
+// which was indexed together in one row: one customer's name beside another
+// customer's PAN is two coincidences, not a customer.
+func (ix *Index) isRecord(values []string, minFields int, pp *pairProbe) bool {
+	if len(values) < minFields {
+		return false
+	}
+	if !ix.Linked || minFields < 2 {
+		return true
+	}
+	pp.distinct = pp.distinct[:0]
+	for _, v := range values {
+		if !slices.Contains(pp.distinct, v) {
+			pp.distinct = append(pp.distinct, v)
+		}
+		if len(pp.distinct) == maxLinkedCandidates {
+			break
+		}
+	}
+	if len(pp.distinct) < minFields {
+		return false
+	}
+	pp.chosen = pp.chosen[:0]
+	pp.want = minFields
+	return pp.extend(0)
+}
+
+// pairProbe is one scan's scratch space for linked matching: the HMAC state,
+// buffers and candidate lists are reused line after line, because this runs in
+// the path of a file being written and a fresh allocation per line showed up
+// as a third more allocations on a customer export.
+type pairProbe struct {
+	ix       *Index
+	mac      hash.Hash
+	buf      []byte
+	sum      []byte
+	distinct []string
+	chosen   []string
+	want     int
+}
+
+func newPairProbe(ix *Index) *pairProbe {
+	return &pairProbe{
+		ix:       ix,
+		mac:      hmac.New(sha256.New, ix.Salt),
+		buf:      make([]byte, 0, 128),
+		sum:      make([]byte, 0, sha256.Size),
+		distinct: make([]string, 0, maxLinkedCandidates),
+		chosen:   make([]string, 0, 8),
+	}
+}
+
+// extend grows chosen from distinct[from:] into a set of want values, every
+// pair of which was indexed together.
+func (pp *pairProbe) extend(from int) bool {
+	if len(pp.chosen) == pp.want {
+		return true
+	}
+	for i := from; i < len(pp.distinct); i++ {
+		candidate := pp.distinct[i]
+		linked := true
+		for _, c := range pp.chosen {
+			if !pp.linked(c, candidate) {
+				linked = false
+				break
+			}
+		}
+		if !linked {
+			continue
+		}
+		pp.chosen = append(pp.chosen, candidate)
+		if pp.extend(i + 1) {
+			return true
+		}
+		pp.chosen = pp.chosen[:len(pp.chosen)-1]
+	}
+	return false
+}
+
+// linked is linkedPair without the allocations: the same token, hashed with
+// the probe's reused HMAC state.
+func (pp *pairProbe) linked(a, b string) bool {
+	if a > b {
+		a, b = b, a
+	}
+	pp.buf = append(append(append(pp.buf[:0], a...), 0), b...)
+	pp.mac.Reset()
+	pp.mac.Write(pp.buf)
+	pp.sum = pp.mac.Sum(pp.sum[:0])
+	h1 := binary.LittleEndian.Uint64(pp.sum[0:8])
+	h2 := binary.LittleEndian.Uint64(pp.sum[8:16]) | 1
+	return pp.ix.contains(h1, h2, uint64(len(pp.ix.Bits))*8-1)
 }
 
 // lines iterates the document a line at a time without allocating a slice of

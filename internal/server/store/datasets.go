@@ -21,6 +21,10 @@ type Dataset struct {
 	Fields   []string  `json:"fields"`
 	Records  int       `json:"records"`
 	Hashes   int       `json:"hashes"`
+	// Linked is whether the index requires a match's values to come from one
+	// record (edm.Index.Linked). The console shows it, so a tenant can see
+	// which datasets still match the older, looser way.
+	Linked bool `json:"linked"`
 
 	// Bits and SaltSealed are omitted from JSON. The console has no use for
 	// either, and the filter is a megabyte that would otherwise be serialised
@@ -51,18 +55,19 @@ func (db *DB) PutDataset(ctx context.Context, d Dataset) (Dataset, error) {
 	err = db.InTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into edm_datasets (id, tenant_id, name, fields, records, bits, hashes,
-			                          salt_sealed, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			                          salt_sealed, created_by, linked)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			on conflict (tenant_id, name) do update
 			set fields      = excluded.fields,
 			    records     = excluded.records,
 			    bits        = excluded.bits,
 			    hashes      = excluded.hashes,
 			    salt_sealed = excluded.salt_sealed,
+			    linked      = excluded.linked,
 			    updated_at  = now()
 			returning id, created_at, updated_at`,
 			NewID(), d.TenantID, d.Name, fields, d.Records, d.Bits, d.Hashes,
-			d.SaltSealed, d.CreatedBy,
+			d.SaltSealed, d.CreatedBy, d.Linked,
 		).Scan(&d.ID, &d.CreatedAt, &d.UpdatedAt)
 	})
 	if err != nil {
@@ -80,7 +85,7 @@ func (db *DB) ListDatasets(ctx context.Context, tenantID uuid.UUID) ([]Dataset, 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, name, fields, records, hashes,
-			       octet_length(bits), created_at, created_by, updated_at
+			       octet_length(bits), created_at, created_by, updated_at, linked
 			from edm_datasets
 			order by name`)
 		if err != nil {
@@ -95,7 +100,7 @@ func (db *DB) ListDatasets(ctx context.Context, tenantID uuid.UUID) ([]Dataset, 
 				size   int
 			)
 			if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &fields, &d.Records,
-				&d.Hashes, &size, &d.CreatedAt, &d.CreatedBy, &d.UpdatedAt); err != nil {
+				&d.Hashes, &size, &d.CreatedAt, &d.CreatedBy, &d.UpdatedAt, &d.Linked); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(fields, &d.Fields); err != nil {
@@ -121,7 +126,7 @@ func (db *DB) LoadDatasets(ctx context.Context, tenantID uuid.UUID, names []stri
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, name, fields, records, bits, hashes, salt_sealed,
-			       created_at, created_by, updated_at
+			       created_at, created_by, updated_at, linked
 			from edm_datasets
 			where name = any($1)
 			order by name`, names)
@@ -137,7 +142,7 @@ func (db *DB) LoadDatasets(ctx context.Context, tenantID uuid.UUID, names []stri
 			)
 			if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &fields, &d.Records,
 				&d.Bits, &d.Hashes, &d.SaltSealed, &d.CreatedAt, &d.CreatedBy,
-				&d.UpdatedAt); err != nil {
+				&d.UpdatedAt, &d.Linked); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(fields, &d.Fields); err != nil {
