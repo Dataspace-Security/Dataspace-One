@@ -199,7 +199,7 @@ func (s *Server) consoleURL(r *http.Request) string {
 		return strings.TrimRight(s.consoleBase, "/") + "/"
 	}
 	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if requestIsHTTPS(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host + "/"

@@ -43,9 +43,9 @@ jobs:
       id-token: write # sign the provenance attestation
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           check-latest: false
@@ -63,7 +63,7 @@ jobs:
       - name: Confirm it reproduces
         run: scripts/verify-reproducible.sh
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: web/console/.nvmrc
           cache: npm
@@ -105,7 +105,7 @@ jobs:
       # this workflow's identity. `gh attestation verify` checks a downloaded
       # binary against it without anyone having to trust a file we also host.
       - name: Attest provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/dlp-agent-*

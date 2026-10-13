@@ -452,7 +452,7 @@ func (s *Server) handleSignupVerify(w http.ResponseWriter, r *http.Request) {
 		Expires:  result.Session.ExpiresAt,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   requestIsHTTPS(r),
 	})
 
 	writeJSON(w, r, http.StatusCreated, sessionResponse{

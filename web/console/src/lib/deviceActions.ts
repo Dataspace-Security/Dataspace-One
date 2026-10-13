@@ -11,13 +11,7 @@ import { RING_INTERNAL } from "./api";
  * people that the menu lies.
  */
 export type DeviceActionId =
-  | "details"
-  | "copy-id"
-  | "pilot"
-  | "query"
-  | "revoke"
-  | "retire"
-  | "reinstate";
+  "details" | "copy-id" | "pilot" | "query" | "revoke" | "retire" | "reinstate";
 
 export interface DeviceActionItem {
   id: DeviceActionId;

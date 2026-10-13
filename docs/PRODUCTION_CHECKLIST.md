@@ -290,12 +290,16 @@ not by the JSON API; the API's responses carry `X-Request-Id`. The proxy in fron
 add `Strict-Transport-Security`; the binary does not, because it never sees TLS on the
 console port.
 
-**Cookies** (`internal/server/api/session.go`, `oidc.go`): `HttpOnly`, `SameSite=Lax`, and
-`Secure` **only when `r.TLS != nil`**. The console listener is plain HTTP behind the proxy,
-so the session cookie is **not** marked `Secure` as the code stands. The proxy must redirect
-`http` to `https` and the console origin must only ever be served over TLS; a cookie set
-over HTTPS without `Secure` is still sent on an `http://` request to the same host if one is
-ever answered. State-changing requests with a session cookie are refused unless same-origin
+**Cookies** (`internal/server/api/session.go`, `oidc.go`, `otp.go`, `signup.go`,
+`workspaces.go`, `account.go`): `HttpOnly`, `SameSite=Lax`, and `Secure` whenever the
+request reached the console over HTTPS -- `requestIsHTTPS` (`helpers.go`), which checks
+`X-Forwarded-Proto` as well as `r.TLS`, since the console listener is plain HTTP behind the
+proxy and `r.TLS` alone is always nil there. The proxy must still redirect `http` to
+`https` and set `X-Forwarded-Proto` honestly (every proxy in `deploy/` does); a deployment
+whose proxy does neither gets a `Secure: false` cookie exactly as before this was fixed, and
+`TestSessionCookieIsSecureBehindAReverseProxy` (`session_test.go`) is what would catch a
+regression back to the `r.TLS`-only check. State-changing requests with a session cookie are
+refused unless same-origin
 (`sameOriginRequest` in `middleware.go`, 403 "cross-origin request refused"), which is why
 `Lax` is sufficient against cross-site writes. Sessions last 8 hours
 (`store.SessionLifetime`); there is no idle timeout, only `last_seen` recorded for the
