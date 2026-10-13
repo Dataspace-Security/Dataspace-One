@@ -801,6 +801,6 @@ describe("detectorLabel", () => {
   });
 
   it("falls back to the id for one it does not know", () => {
-    expect(detectorLabel("macros_present")).toBe("macros_present");
+    expect(detectorLabel("vendor_pack_detector")).toBe("vendor_pack_detector");
   });
 });
