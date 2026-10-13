@@ -14,6 +14,7 @@ import (
 	"runtime"
 
 	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dlp/internal/extract"
 	"github.com/dataspace-security/dlp/internal/detection/corpus"
 )
 
@@ -111,13 +112,17 @@ func runScan(args []string) error {
 	opt.MinConfidence = *minConf
 
 	for _, path := range fs.Args() {
-		// Text extraction for PDF/OOXML/archives is not built yet; until it is,
-		// scan treats every input as UTF-8 text.
+		// Documents and archives are read for their text the way the agent
+		// reads them (internal/extract); anything else is scanned as UTF-8.
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		res := reg.Scan(string(b), opt)
+		text, fileOpt := string(b), opt
+		if x, ok := extract.Text(b, opt.MaxBytes); ok {
+			text, fileOpt.Container = x.Text, string(b)
+		}
+		res := reg.Scan(text, fileOpt)
 
 		// The same raise-never-lower rule the decision loop and discovery
 		// scanner already apply (internal/agent/decision/loop.go,

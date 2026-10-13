@@ -31,6 +31,10 @@ type macroDetector struct{}
 
 func (macroDetector) ID() string { return "macros_present" }
 
+// readsContainer marks the macro check as reading the file's structure, so
+// Scan hands it Options.Container when the text it was given is extracted.
+func (macroDetector) readsContainer() {}
+
 // macroProjectParts is fixed by ECMA-376, not exhaustive by design choice:
 // these are the only part names a macro-enabled OOXML document uses for its
 // VBA project. A first slice checks the part name directly; reading
@@ -81,3 +85,7 @@ func (macroDetector) Find(text string) []Match {
 	}
 	return nil
 }
+
+// containerReader is a detector that inspects the file as a container rather
+// than its words; see Options.Container.
+type containerReader interface{ readsContainer() }

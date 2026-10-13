@@ -45,6 +45,7 @@ import (
 
 	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/edm"
+	"github.com/dataspace-security/dlp/internal/extract"
 	"github.com/dataspace-security/dlp/internal/fingerprint"
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/protocol"
@@ -424,8 +425,17 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	}
 	s.bytes.Add(int64(len(content)))
 
+	// A document or an archive is read for its text, as the decision loop
+	// does; the macro check still reads the file itself.
+	container := ""
+	if x, ok := extract.Text([]byte(content), int(s.opt.MaxFileBytes)); ok {
+		container, content = content, x.Text
+		truncated = truncated || x.Truncated
+	}
+
 	opts := detection.DefaultOptions()
 	opts.MaxBytes = int(s.opt.MaxFileBytes)
+	opts.Container = container
 	found := s.detect.Scan(content, opts)
 
 	datasets := s.matchDatasets(content)
@@ -614,14 +624,15 @@ func readBounded(path string, max int64) (content string, truncated bool, err er
 }
 
 // skipExtension mirrors the decision loop's cheap filter: formats with no
-// extractable text are not worth opening.
+// extractable text are not worth opening. ZIP is read (internal/extract);
+// gzip, 7z and disk images are not, yet.
 var skipExtensions = map[string]bool{
 	".exe": true, ".dll": true, ".sys": true, ".msi": true, ".cab": true,
 	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".bmp": true, ".ico": true,
 	".mp3": true, ".mp4": true, ".avi": true, ".mov": true, ".wav": true,
 	".ttf": true, ".otf": true, ".woff": true, ".woff2": true,
 	".pyc": true, ".class": true, ".o": true, ".obj": true, ".pdb": true,
-	".zip": true, ".gz": true, ".7z": true, ".iso": true, ".vmdk": true,
+	".gz": true, ".7z": true, ".iso": true, ".vmdk": true,
 }
 
 func skipExtension(path string) bool {

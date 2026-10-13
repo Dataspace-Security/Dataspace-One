@@ -153,13 +153,13 @@ common case, since this detector runs on every file the agent inspects), or trun
 `Options.MaxBytes` — a zip's central directory lives at the end of the file, so a
 macro-enabled document past the 8 MiB scan cap is invisible to this detector.
 
-This works without a text-extraction step because there is not one anywhere in the pipeline
-yet for any format — every detector runs on raw file bytes today (§1's "Extract" stage is
-the target design, not the current one; `cmd/dsctl`'s own scan command reads a file straight
-into `Registry.Scan` with a comment stating extraction "is not built yet"). A structural
-detector inspects the container format directly, so the missing extraction step does not
-block it the way it blocks every text-pattern detector from reaching content inside a PDF,
-an archive, or any other non-plain-text format.
+Text extraction now exists for Office Open XML (.docx/.xlsx/.pptx), OpenDocument and ZIP
+archives (`internal/extract`, wired into the decision loop, the discovery scanner and
+`dsctl scan`): the pattern detectors, EDM and fingerprints see the extracted text, rows on
+their own lines and cells tab-separated. A structural detector still needs the file itself,
+so `Options.Container` carries the original bytes to any detector marked as reading the
+container (`containerReader`); the macro check is the first. PDF, OCR, gzip/7z and legacy
+binary Office formats are not extracted yet; those are still scanned as raw bytes.
 
 A structural match's offset-0/length-0 span still passes through the same context scoring
 and overlap resolution every pattern match does (§3), and both degrade harmlessly against

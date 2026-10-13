@@ -74,14 +74,21 @@ detector to reuse. Fails closed on anything that is not a well-formed zip. A pol
 on the result today with zero engine changes — `{"data": {"detector": "macros_present"}}` —
 since `DataCondition.Detector` already takes any registered detector ID.
 
-This works with no text-extraction step because there is not one anywhere in the pipeline
-yet, for any file format: every detector, including the text-pattern ones, runs on raw file
-bytes (`cmd/dsctl`'s own scan command reads a file and passes it straight to `Registry.Scan`
-as a string, with a comment stating extraction "is not built yet"). That gap is a real
-limitation — a card number inside an actual PDF or a compressed archive is invisible to
-every detector in this package today, not only this one — and is unaffected by this item;
-what a structural detector like this one buys is the ability to work despite the gap,
-because it inspects the container format directly rather than needing extracted text.
+Now that documents are read for their text (below), the detectors see the words while the
+macro check keeps reading the file itself through `Options.Container`.
+
+### Text extraction from documents and archives
+`internal/extract` reads Word, Excel and PowerPoint (OOXML), OpenDocument and ZIP archives
+-- nested documents and archives included, three levels deep -- into text: paragraphs and
+spreadsheet rows on their own lines, table cells tab-separated, so record-level EDM still
+sees one record per line. Shared strings in a workbook are resolved; headers, footers,
+comments and speaker notes are included. Bounded by the inspection budget (a zip bomb stops
+at it and is marked truncated) and by a member limit. Encrypted ZIP members and
+password-protected Office files cannot be read and are reported as encrypted. Used by the
+decision loop (every channel), the discovery scanner (ZIP is no longer skipped) and
+`dsctl scan`. Redaction is not offered for an extracted document: match positions are in
+the text, and a plain-text "redaction" would replace the file. Not yet: PDF, OCR of images,
+gzip/7z, legacy .doc/.xls, and surfacing "encrypted" as a policy condition.
 
 ### Document fingerprinting
 Named in DETECTION.md as v2. Real code now, not the "no code" this entry used to say:
