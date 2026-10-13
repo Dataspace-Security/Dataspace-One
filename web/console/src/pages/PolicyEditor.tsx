@@ -26,6 +26,7 @@ import {
   toggle,
   type DetectorRow,
   type EditorState,
+  detectorLabel,
 } from "../lib/policyForm";
 
 // The form's state and its mapping to and from the stored document live in
@@ -511,7 +512,7 @@ export function PolicyEditor({
                       <option value="">choose…</option>
                       {DETECTORS.map((d) => (
                         <option key={d} value={d}>
-                          {d}
+                          {detectorLabel(d)}
                         </option>
                       ))}
                       {row.detector &&
