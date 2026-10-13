@@ -14,7 +14,7 @@ interface; the ledger does not change shape for it.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
+| Shipped | 6 |
 | Partial | 1 |
 | Not started | 3 |
 
@@ -72,6 +72,35 @@ sales); an inline cancel confirmation that demands a reason; the invoice table w
 export; the payment-method card and billing-details form. Pure rules -- Indian digit
 grouping (₹13,80,000), the near-cap rule, upgrade-versus-downgrade -- live in
 `src/lib/billing.ts` with tests.
+
+### Plan entitlements
+`internal/server/billing/entitlements.go` is the rule; the API, the workers and the
+console apply it. What a workspace has is its *effective* plan: a trial has the
+entitlements of the plan it is a trial of (`pending_plan`, Team when none was recorded); a
+paid plan's scheduled downgrade changes nothing until the period ends. Cancelled and
+unknown plans include nothing. **The private edition is never plan-gated** -- it is
+licensed, not billed, and its `trial` is a column default -- so every check below is
+skipped when `-tenancy single`.
+
+| Feature | Starter | Refused with 402 | What a downgrade leaves |
+| --- | --- | --- | --- |
+| AI-prompt rules | no | a rule naming `ai_prompt`/`ai_response`, at save and enable; publishing while one is enabled (names the rules) | rules kept, must be turned off before the next publish |
+| EDM datasets | no | upload; a rule on a dataset | datasets kept and deletable; same publish rule |
+| SIEM export | no | switching a destination on; a test event | destination kept; the forwarder pauses it ("Paused: SIEM export is on the Team plan"), cursor held so an upgrade delivers what was held |
+| Ticketing | no | switching a destination on; filing a ticket | destination kept; the escalation sweep does not auto-file |
+| SSO | no | setting up or changing the provider | **an existing provider keeps signing people in** -- taking it away could lock a company out |
+| Retention | 30 days | -- | the sweeper caps events and evidence at 30 days; **incidents are never cut by a plan**; if the plan cannot be read, no cap |
+
+Rules that name no channel still see AI events, and a clipboard rule still sees a paste
+into an AI app: those are Starter's channels, and gating them would open a hole. The 402
+body is `{error, feature, required_plan, request_id}`. `GET /api/v1/account` carries
+`features` and `retention_cap_days`; each catalogue plan carries `includes` and
+`retention_cap_days`. The console shows an "on the Team plan" notice on Datasets, SIEM,
+Ticketing and Sign-in settings, skips the AI starter in onboarding, and the plan picker
+confirms every change first -- the invoice amount, trial days given up, no credit for a
+paid period, and, on a move down, what stops and what is deleted.
+
+SCIM and audit export (listed on Enterprise) do not exist yet, so there is nothing to gate.
 
 ## Partial
 
