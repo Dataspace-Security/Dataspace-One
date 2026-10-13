@@ -313,7 +313,7 @@ func (p *fleetReporting) Question() string {
 //
 // Coverage only. Whether what those endpoints recorded arrived is fleetDelivery.
 func (p *fleetReporting) Run(ctx context.Context, tenantID uuid.UUID) (Finding, error) {
-	devices, err := p.db.ListDevices(ctx, tenantID)
+	devices, err := activeDevices(ctx, p.db, tenantID)
 	if err != nil {
 		return Finding{}, err
 	}
@@ -433,7 +433,7 @@ func (p *agentVersionsCurrent) Question() string {
 // that is a release fact, not a database one. A fleet on four versions is
 // still worth surfacing: it means an update is stuck somewhere.
 func (p *agentVersionsCurrent) Run(ctx context.Context, tenantID uuid.UUID) (Finding, error) {
-	devices, err := p.db.ListDevices(ctx, tenantID)
+	devices, err := activeDevices(ctx, p.db, tenantID)
 	if err != nil {
 		return Finding{}, err
 	}
@@ -477,7 +477,7 @@ func (p *clockSanity) Question() string {
 // backdates nothing but forward-dates everything, which quietly reorders an
 // incident timeline an investigator is reading.
 func (p *clockSanity) Run(ctx context.Context, tenantID uuid.UUID) (Finding, error) {
-	devices, err := p.db.ListDevices(ctx, tenantID)
+	devices, err := activeDevices(ctx, p.db, tenantID)
 	if err != nil {
 		return Finding{}, err
 	}
@@ -1439,4 +1439,24 @@ func (p *transportVerified) Run(ctx context.Context, tenantID uuid.UUID) (Findin
 	return finding(p.ID(), StatusSatisfied,
 		fmt.Sprintf("all %d devices verify this control plane's certificate",
 			health.Devices), detail), nil
+}
+
+// activeDevices is the fleet a control is about: every enrolled device that
+// has not been retired. A retired laptop never checks in again and keeps the
+// last version and clock it reported -- by design -- so counting it held
+// controls open for a machine the tenant had already dealt with, with nothing
+// on the page that could close them. fleetDelivery filters the same way in
+// its query.
+func activeDevices(ctx context.Context, db *store.DB, tenantID uuid.UUID) ([]store.Device, error) {
+	all, err := db.ListDevices(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	active := all[:0]
+	for _, d := range all {
+		if d.RetiredAt == nil {
+			active = append(active, d)
+		}
+	}
+	return active, nil
 }

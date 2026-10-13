@@ -104,13 +104,20 @@ export function Compliance({
             >
               Export PDF
             </a>{" "}
-            <button
-              className="button button-small"
-              onClick={record}
-              disabled={recording}
-            >
-              {recording ? "Recording…" : "Record today"}
-            </button>{" "}
+            {/* Recording a snapshot is an owner/admin action (the server
+                refuses anyone else), so an auditor or analyst is not offered
+                a button that can only fail. */}
+            {canEdit ? (
+              <>
+                <button
+                  className="button button-small"
+                  onClick={record}
+                  disabled={recording}
+                >
+                  {recording ? "Recording…" : "Record today"}
+                </button>{" "}
+              </>
+            ) : null}
             <button
               className="button button-small"
               onClick={() => {
