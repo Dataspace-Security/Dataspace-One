@@ -318,3 +318,84 @@ func TestEmptyIndexMatchesNothing(t *testing.T) {
 		t.Error("a zero-value index matched")
 	}
 }
+
+// --- Record-linked matching ------------------------------------------------
+
+// linkedCustomers builds a small index the way an upload does today.
+func linkedCustomers(t *testing.T) edm.Index {
+	t.Helper()
+	b, err := edm.NewBuilder("customers", []string{"name", "pan", "email"}, 3, newSalt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.AddRow([]string{"Ravi Kumar", "ABCPE1234F", "ravi@acme.in"})
+	b.AddRow([]string{"Neha Shah", "BCDPS5678K", "neha@acme.in"})
+	b.AddRow([]string{"Asha Rao", "CDEPR9012L", "asha@acme.in"})
+	return b.Build()
+}
+
+// Two values from the same record on one line is a customer. One customer's
+// name beside another customer's PAN is two coincidences, and with columns
+// like city or first name it is every second line of ordinary text -- the
+// false positive record-level matching promised not to make.
+func TestALinkedIndexMatchesOnlyValuesFromTheSameRecord(t *testing.T) {
+	ix := linkedCustomers(t)
+	if !ix.Linked {
+		t.Fatal("a small dataset built with no size pressure is not linked")
+	}
+	for text, want := range map[string]bool{
+		"Ravi Kumar, ABCPE1234F":         true,
+		"ravi@acme.in paid; Ravi Kumar":  true,
+		"Ravi Kumar, BCDPS5678K":         false, // Ravi's name, Neha's PAN
+		"Neha Shah wrote to ravi@acme.in": false,
+		"ABCPE1234F and BCDPS5678K":      false,
+	} {
+		if got := ix.Scan(text, edm.DefaultMatchOptions()).Matched; got != want {
+			t.Errorf("%q: matched = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// With min_fields 3, every pair among the three must come from one record.
+func TestALinkedIndexNeedsEveryValueFromOneRecord(t *testing.T) {
+	ix := linkedCustomers(t)
+	opt := edm.DefaultMatchOptions()
+	opt.MinFields = 3
+	if !ix.Scan("Ravi Kumar ABCPE1234F ravi@acme.in", opt).Matched {
+		t.Error("all three of Ravi's values did not match at min_fields 3")
+	}
+	if ix.Scan("Ravi Kumar ABCPE1234F neha@acme.in", opt).Matched {
+		t.Error("two of Ravi's values and Neha's email matched at min_fields 3")
+	}
+}
+
+// An agent that predates linking reads the same index without the flag. The
+// value tokens are all still there, so it keeps matching what it always did.
+func TestAnAgentThatIgnoresLinkingStillMatchesARecord(t *testing.T) {
+	ix := linkedCustomers(t)
+	old := ix
+	old.Linked = false
+	if !old.Scan("Ravi Kumar, ABCPE1234F", edm.DefaultMatchOptions()).Matched {
+		t.Error("an unlinked read of a linked index lost a same-record match")
+	}
+}
+
+// A dataset too wide or too large for pair tokens to fit still builds, unlinked,
+// and says so -- a refused upload would be worse than the old matching, and a
+// silent downgrade would be the bug this replaces.
+func TestADatasetTooLargeToLinkStillBuildsAndSaysSo(t *testing.T) {
+	fields := make([]string, 16)
+	for i := range fields {
+		fields[i] = fmt.Sprintf("col%d", i)
+	}
+	b, err := edm.NewBuilder("wide", fields, 60_000, newSalt(t))
+	if err != nil {
+		t.Fatalf("a dataset that fits unlinked was refused: %v", err)
+	}
+	if b.Build().Linked {
+		t.Error("a 16-column, 60,000-row dataset claims to be linked inside the size limit")
+	}
+	if got := len(b.Build().Bits); got > edm.MaxIndexBytes {
+		t.Errorf("index is %d bytes, over the %d limit", got, edm.MaxIndexBytes)
+	}
+}

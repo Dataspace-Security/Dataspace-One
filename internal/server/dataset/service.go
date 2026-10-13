@@ -107,6 +107,11 @@ type Summary struct {
 	// short to index. Reported because a tenant whose export has the wrong
 	// delimiter gets "50000 rows, 0 indexed" rather than a silent success.
 	Skipped int `json:"skipped"`
+	// Linked is whether matches will require their values to come from one
+	// record. False only when the dataset was too wide or too large for the
+	// pair tokens to fit in an index, and then the console says so: such a
+	// dataset matches any two of its values on a line.
+	Linked bool `json:"linked"`
 }
 
 // Build reads a CSV and stores the resulting index.
@@ -204,6 +209,7 @@ func (s *Service) Build(ctx context.Context, tenantID uuid.UUID, name string,
 	index := builder.Build()
 	summary.Indexed = index.Records
 	summary.SizeBytes = len(index.Bits)
+	summary.Linked = index.Linked
 
 	sealed, err := s.sealer.Seal(ctx, salt)
 	if err != nil {
@@ -213,7 +219,7 @@ func (s *Service) Build(ctx context.Context, tenantID uuid.UUID, name string,
 	if _, err := s.db.PutDataset(ctx, store.Dataset{
 		TenantID: tenantID, Name: name, Fields: fields,
 		Records: index.Records, Bits: index.Bits, Hashes: index.Hashes,
-		SaltSealed: sealed, CreatedBy: by,
+		SaltSealed: sealed, CreatedBy: by, Linked: index.Linked,
 	}); err != nil {
 		return Summary{}, err
 	}
@@ -241,6 +247,7 @@ func (s *Service) Indexes(ctx context.Context, tenantID uuid.UUID, names []strin
 			Bits:    d.Bits,
 			Hashes:  d.Hashes,
 			Salt:    salt,
+			Linked:  d.Linked,
 		})
 	}
 	return out, nil

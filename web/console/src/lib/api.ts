@@ -552,6 +552,8 @@ export interface DatasetSummary {
   fields: string[];
   records: number;
   size_bytes: number;
+  /** Matches need values from one customer's row, not any two values. */
+  linked: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -640,6 +642,7 @@ export interface DatasetUpload {
   indexed: number;
   size_bytes: number;
   skipped: number;
+  linked: boolean;
 }
 
 /** What a fingerprint upload produced. A count, never the document. */

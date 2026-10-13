@@ -86,10 +86,9 @@ func (s *Server) handleListDatasets(w http.ResponseWriter, r *http.Request) {
 
 // handleDeleteDataset removes an index.
 //
-// Policies naming it keep working and stop matching rather than failing: the
-// data condition treats an absent dataset as "did not match". A policy that
-// began blocking everything because its dataset was deleted would be the worse
-// outcome by a wide margin.
+// Refused while an enabled policy matches on it (enabledPoliciesUsing): that
+// policy would keep shipping and never fire. A disabled policy naming it does
+// not hold the delete up, and enabling one later re-checks its references.
 func (s *Server) handleDeleteDataset(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.adminOr403(w, r)
 	if !ok {

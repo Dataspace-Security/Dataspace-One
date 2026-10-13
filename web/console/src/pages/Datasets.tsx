@@ -53,7 +53,10 @@ export function Datasets({
           `across ${summary.fields.length} columns (${Math.round(summary.size_bytes / 1024)} KB index).` +
           (summary.skipped > 0
             ? ` ${summary.skipped.toLocaleString()} rows contributed nothing — check the delimiter.`
-            : ""),
+            : "") +
+          (summary.linked
+            ? " A match needs two values from the same customer."
+            : " Too large to link its columns: this dataset matches any two of its values on a line. Upload fewer columns to match by customer."),
       );
       form.reset();
       datasets.reload();
@@ -96,12 +99,12 @@ export function Datasets({
           contains none of it.
         </p>
         <p className="tile-note">
-          A file matches when two of your indexed values appear on the same line.
-          One value on its own is a city or a common surname, so it never matches
-          alone. The two values do not yet have to come from the same customer:
-          one customer&apos;s name beside another customer&apos;s PAN also matches.
-          Columns with very common values (a city, a first name) make that more
-          likely, so index the identifying ones.
+          A file matches when two values from the same customer appear on the
+          same line: a name and that person&apos;s PAN, not one customer&apos;s
+          name beside another&apos;s. One value on its own is a city or a common
+          surname, so it never matches alone. A dataset too wide or too large to
+          link its columns is marked below; it matches any two of its values on
+          a line, so index the identifying columns.
         </p>
 
         {isAdmin ? (
@@ -162,6 +165,7 @@ export function Datasets({
                   <th>Name</th>
                   <th>Columns</th>
                   <th className="num">Records</th>
+                  <th>Matching</th>
                   <th className="num">Index size</th>
                   <th>Updated</th>
                   {isAdmin ? <th /> : null}
@@ -175,6 +179,16 @@ export function Datasets({
                     </td>
                     <td className="muted">{d.fields.join(", ")}</td>
                     <td className="num">{d.records.toLocaleString()}</td>
+                    <td
+                      className="muted"
+                      title={
+                        d.linked
+                          ? "A line matches only when two of its values come from one customer's row."
+                          : "Uploaded before same-customer matching, or too large to link: any two of its values on a line match. Re-upload to link it."
+                      }
+                    >
+                      {d.linked ? "same customer" : "any two values"}
+                    </td>
                     <td className="num">
                       {Math.round(d.size_bytes / 1024).toLocaleString()} KB
                     </td>
