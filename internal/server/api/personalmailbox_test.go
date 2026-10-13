@@ -5,6 +5,8 @@ import "testing"
 // The one list of consumer mailbox providers, tested as addresses: every
 // provider the sign-up form must refuse, in the spellings people use, and
 // the company domains that merely resemble one and must get through.
+// The sign-up page keeps a copy of these lists and checks the same addresses
+// (web/console/src/lib/signup.test.ts); change one, change both.
 func TestIsPersonalMailbox(t *testing.T) {
 	refused := []string{
 		"a@gmail.com", "a@GMAIL.COM", "a@googlemail.com", "a@mail.gmail.com",

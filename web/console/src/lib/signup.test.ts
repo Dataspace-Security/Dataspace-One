@@ -33,6 +33,91 @@ describe("isPersonalMailbox", () => {
     expect(isPersonalMailbox("ops@gmail-reseller.example")).toBe(false);
     expect(isPersonalMailbox("not-an-address")).toBe(false);
   });
+
+  // The page used to check six brand names against the first label only, so
+  // it disagreed with the server (internal/server/api/signup.go) both ways:
+  // a Rediffmail user filled in the whole workspace step before the server
+  // refused them, and a company's own outlook.acme.com host was blocked.
+  // The two lists below are TestIsPersonalMailbox's, verbatim: change one,
+  // change both.
+  it("refuses everything the server refuses", () => {
+    for (const email of [
+      "a@gmail.com",
+      "a@GMAIL.COM",
+      "a@googlemail.com",
+      "a@mail.gmail.com",
+      "a@yahoo.com",
+      "a@yahoo.co.in",
+      "a@Yahoo.co.uk",
+      "a@yahoo.fr",
+      "a@mail.yahoo.com",
+      "a@ymail.com",
+      "a@rocketmail.com",
+      "a@outlook.com",
+      "a@outlook.in",
+      "a@outlook.co.uk",
+      "a@outlook.de",
+      "a@hotmail.com",
+      "a@hotmail.co.uk",
+      "a@hotmail.fr",
+      "a@live.com",
+      "a@live.in",
+      "a@live.co.uk",
+      "a@msn.com",
+      "a@icloud.com",
+      "a@me.com",
+      "a@mac.com",
+      "a@proton.me",
+      "a@protonmail.com",
+      "a@protonmail.ch",
+      "a@pm.me",
+      "a@aol.com",
+      "a@gmx.de",
+      "a@gmx.com",
+      "a@gmx.net",
+      "a@gmx.co.uk",
+      "a@mail.com",
+      "a@yandex.ru",
+      "a@yandex.com",
+      "a@zoho.com",
+      "a@fastmail.com",
+      "a@hey.com",
+      "a@tutanota.com",
+      "a@tuta.io",
+      "a@mail.ru",
+      "a@qq.com",
+      "a@163.com",
+      "a@126.com",
+      "a@rediffmail.com",
+      "a@gmail.com.",
+    ]) {
+      expect(isPersonalMailbox(email), email).toBe(true);
+    }
+  });
+
+  it("lets through everything the server lets through", () => {
+    for (const email of [
+      "ceo@acme.in",
+      "ceo@acme.co.in",
+      "ceo@acme.co.uk",
+      "ceo@acme.example",
+      "it@outlook.acme.com",
+      "it@mail.acme.com",
+      "it@gmail.acme.com",
+      "it@yahoo-inc.example",
+      "it@mail.example.ru",
+      "it@protonmail.example",
+      "it@me.acme.com",
+      "it@live.acme.co.uk",
+      "it@acme.gmx",
+      "nobody",
+      "it@localhost",
+      "it@co.uk",
+      "it@qq.com.cn",
+    ]) {
+      expect(isPersonalMailbox(email), email).toBe(false);
+    }
+  });
 });
 
 describe("isWorkEmail", () => {

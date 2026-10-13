@@ -7,17 +7,76 @@
  * and is the one that counts.
  */
 
-/** The consumer providers a workspace cannot be owned from. Mirrors
- *  personalMailboxDomains on the server; the registrable label is matched,
- *  so gmail.co.uk and proton.me are both caught. */
-export const PERSONAL_MAILBOX_DOMAINS = [
-  "gmail",
+/** The consumer providers a workspace cannot be owned from: a copy of
+ *  personalMailboxDomains in internal/server/api/signup.go. Exact
+ *  registrable domains. */
+const PERSONAL_MAILBOX_DOMAINS: ReadonlySet<string> = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "ymail.com",
+  "rocketmail.com",
+  "msn.com",
+  "icloud.com",
+  "me.com",
+  "mac.com",
+  "proton.me",
+  "protonmail.com",
+  "protonmail.ch",
+  "pm.me",
+  "aol.com",
+  "mail.com",
+  "zoho.com",
+  "fastmail.com",
+  "hey.com",
+  "tutanota.com",
+  "tuta.io",
+  "mail.ru",
+  "qq.com",
+  "163.com",
+  "126.com",
+  "rediffmail.com",
+]);
+
+/** Providers with a mailbox under every country TLD (yahoo.co.in,
+ *  yahoo.fr), matched on the registrable domain's first label: a copy of
+ *  personalMailboxBrands on the server. */
+const PERSONAL_MAILBOX_BRANDS: ReadonlySet<string> = new Set([
   "yahoo",
   "outlook",
   "hotmail",
-  "icloud",
-  "proton",
-] as const;
+  "live",
+  "gmx",
+  "yandex",
+]);
+
+/** Country registries' second levels (co.uk, com.au, co.in): a copy of
+ *  countrySecondLevels on the server. */
+const COUNTRY_SECOND_LEVELS: ReadonlySet<string> = new Set([
+  "co",
+  "com",
+  "net",
+  "org",
+  "edu",
+  "gov",
+  "ac",
+  "ne",
+  "or",
+  "go",
+]);
+
+/** The part of a host someone could have registered, as the server's
+ *  registrableDomain computes it: the last two labels, or three under a
+ *  country registry's second level. */
+export function registrableDomain(host: string): string {
+  const labels = host.trim().toLowerCase().replace(/\.$/, "").split(".");
+  const tld = labels[labels.length - 1] ?? "";
+  const second = labels[labels.length - 2] ?? "";
+  const n =
+    labels.length >= 3 && COUNTRY_SECOND_LEVELS.has(second) && tld.length === 2
+      ? 3
+      : 2;
+  return labels.slice(-n).join(".");
+}
 
 export const PERSONAL_MAILBOX_MESSAGE =
   "Personal mailboxes can't own a workspace. Use a company domain.";
@@ -39,8 +98,9 @@ export function looksLikeEmail(email: string): boolean {
 export function isPersonalMailbox(email: string): boolean {
   const domain = emailDomain(email);
   if (!domain) return false;
-  const label = domain.split(".")[0] ?? "";
-  return (PERSONAL_MAILBOX_DOMAINS as readonly string[]).includes(label);
+  const registrable = registrableDomain(domain);
+  if (PERSONAL_MAILBOX_DOMAINS.has(registrable)) return true;
+  return PERSONAL_MAILBOX_BRANDS.has(registrable.split(".")[0] ?? "");
 }
 
 /** A work email: well-formed and not at a consumer provider. */
