@@ -91,7 +91,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		// follows a link to an incident from an email or a chat message, which
 		// is exactly how incidents get triaged.
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   requestIsHTTPS(r),
 	})
 
 	writeJSON(w, r, http.StatusCreated, sessionResponse{
@@ -138,7 +138,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   requestIsHTTPS(r),
 	})
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"signed_out": true})

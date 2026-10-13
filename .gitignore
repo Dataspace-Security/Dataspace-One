@@ -45,3 +45,10 @@ coverage.*
 # binary and its log. See e2e/README.md.
 /e2e/out/
 deploy/local-secrets/
+
+# Local secrets an operator creates beside a deploy manifest -- the key
+# encryption key, a license file, agent TLS material. deploy/*/README.md
+# has each manifest create this directory itself; it must never be the
+# thing that makes a secret look safe to commit because the repo didn't
+# complain.
+deploy/*/secrets/
