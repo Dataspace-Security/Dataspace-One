@@ -36,7 +36,7 @@ A CISO at a bank or a hospital runs roughly the same evaluation:
 | 3 | Channels | Browser upload and paste, 14 AI assistants (prompts), USB/file/print/clipboard/share collectors on Windows. No email, cloud sync, Bluetooth, screenshot, messaging apps, git. macOS/Linux collectors are development aids. | Browser and AI coverage is ahead of many incumbents; **email and cloud sync are expected by every buyer.** |
 | 4 | Enforcement | **Blocking works only in the browser** (block, warn, justify, remote approve, redact, macro sanitize). USB/file/print/clipboard are monitor-only until the Windows minifilter driver exists. `quarantine` and `encrypt` verdicts have no implementation. End-user messages only in the browser. | **Blocking gap** for "stop USB copies" -- the first ask of a bank. |
 | 5 | Agent hardening | No tamper or uninstall protection, no self-update, unsigned binary, MSI built but never installed, agent never run on real Windows. | **Blocking gap** for any production rollout. |
-| 6 | Compliance | DPDP, RBI CSF, CERT-In, ISO 27001, PCI DSS v4, GDPR, CCPA, LGPD -- each mapped to live probes, not checkboxes. SHA-256 hash-chained audit log. Evidence is masked values only, and every view is audited. | Strong for India BFSI. **No HIPAA, SOC 2, SEBI, IRDAI.** |
+| 6 | Compliance | DPDP, RBI CSF, CERT-In, ISO 27001, PCI DSS v4, GDPR, CCPA, LGPD, HIPAA (safeguards subset) -- each mapped to live probes, not checkboxes. SHA-256 hash-chained audit log. Evidence is masked values only, and every view is audited. | Strong for India BFSI and now healthcare. **No SOC 2, SEBI, IRDAI.** |
 | 7 | Integration | OIDC SSO, email codes, 4 fixed roles, scoped API keys, CEF/syslog and signed-webhook SIEM, webhook ticketing, Slack/Teams/PagerDuty notifications. | No SAML, SCIM, custom roles, native Splunk/Sentinel/ServiceNow/Jira, no Purview labels. |
 | 8 | Scale | Sandbox benchmarks only (~4k events/s ingest). No pilot yet. | Needs a measured pilot before any enterprise claim. |
 
@@ -58,8 +58,9 @@ broking and insurance.
 **Healthcare / hospitals / pharma (HIPAA, DPDP, ABDM).** ABHA numbers, medical
 record numbers (MRN/UHID), ICD-10 diagnosis codes, and US NPI and DEA numbers
 are detected; a record number together with a diagnosis is labelled
-RESTRICTED as protected health information. Still missing: drug and lab
-vocabulary, procedure codes, and a HIPAA framework mapping. Patient data mostly lives in PDF discharge summaries, lab
+RESTRICTED as protected health information, and the HIPAA Security and
+Breach Notification safeguards are mapped to live evidence in the Compliance
+Center. Still missing: drug and lab vocabulary and procedure codes. Patient data mostly lives in PDF discharge summaries, lab
 reports and scanned forms, so text extraction and OCR matter even more here
 than in banking.
 
