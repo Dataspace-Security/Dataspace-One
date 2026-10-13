@@ -125,3 +125,13 @@ func (db *DB) ListPolicyVersions(ctx context.Context, tenantID, policyID uuid.UU
 	}
 	return out, nil
 }
+
+// PolicySeverity is the severity an administrator gave a policy, which an
+// incident it produces takes on (internal/server/ingest severityCache).
+func (db *DB) PolicySeverity(ctx context.Context, tenantID, policyID uuid.UUID) (string, error) {
+	var sev string
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select severity from policies where id = $1`, policyID).Scan(&sev)
+	})
+	return sev, err
+}

@@ -30,8 +30,11 @@ func (s *Service) announceIncident(ctx context.Context, tenantID uuid.UUID, ev s
 	if s.notifier == nil {
 		return
 	}
+	// Critical by score, or because an administrator marked the policy that
+	// produced it critical: a rule written as "this must wake somebody" should
+	// not stay quiet because the event happened to score 71.
 	kind, title := notify.IncidentHigh, "High incident opened"
-	if res.RiskScore >= 80 {
+	if res.RiskScore >= 80 || ev.Severity == "critical" {
 		kind, title = notify.IncidentCritical, "Critical incident opened"
 	}
 	if res.Reopened {

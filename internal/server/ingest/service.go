@@ -263,6 +263,9 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	// dedupe it anyway, but reporting it as both accepted and duplicate in the
 	// same acknowledgement would be incoherent.
 	seen := make(map[string]bool, len(batch.Events))
+	// One policy lookup per policy per batch: a burst of a hundred blocks
+	// under one rule is a hundred events and one query.
+	policySeverities := severityCache{}
 
 	// Read once per batch, not per event: it is one row and it does not change
 	// between two events that arrived together. A tenant whose row cannot be
@@ -302,6 +305,11 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			ack.Rejected[id] = err.Error()
 			s.countRejected(err)
 			continue
+		}
+		if incoming.PolicyID != nil {
+			if sev := policySeverities.lookup(ctx, s.db, device.TenantID, *incoming.PolicyID); sev != "" {
+				incoming.Severity = sev
+			}
 		}
 
 		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged))
