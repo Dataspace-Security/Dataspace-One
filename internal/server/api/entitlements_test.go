@@ -173,3 +173,40 @@ func TestADowngradedSIEMFeedCanBeTurnedOffAndRemoved(t *testing.T) {
 		t.Fatalf("delete after downgrade = %d %s, want 200", rec.Code, rec.Body)
 	}
 }
+
+func TestStarterCannotTurnOnTicketingOrFileATicket(t *testing.T) {
+	f := newFixture(t)
+	dest := map[string]any{"name": "jira", "url": "https://tickets.bank.example/webhook"}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/ticketing", "token-a", dest); rec.Code != http.StatusOK {
+		t.Fatalf("configure on the trial = %d %s", rec.Code, rec.Body)
+	}
+	onPlan(t, f, "starter")
+
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/ticketing", "token-a", dest)
+	wantPlanRequired(t, rec, rec.Body.String(), "ticketing", "an enabled ticketing destination on Starter")
+
+	rec = f.postJSON(t, "/api/v1/incidents/"+"01a13584-0000-7000-8000-000000000000"+"/ticket", "token-a", map[string]any{})
+	wantPlanRequired(t, rec, rec.Body.String(), "ticketing", "filing a ticket on Starter")
+
+	dest["enabled"] = false
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/ticketing", "token-a", dest); rec.Code != http.StatusOK {
+		t.Fatalf("turn off after downgrade = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := f.do(t, http.MethodDelete, "/api/v1/ticketing/jira", "token-a"); rec.Code != http.StatusOK {
+		t.Fatalf("delete after downgrade = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+// Setting up SSO is refused on Starter before anything else is looked at
+// (the body is not even read), and reading the configuration still works so
+// a downgraded workspace can see what it has.
+func TestStarterCannotSetUpSSO(t *testing.T) {
+	f := newFixture(t)
+	onPlan(t, f, "starter")
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/auth/oidc/config", "token-a",
+		map[string]any{"issuer": "https://login.bank.example", "client_id": "dlp"})
+	wantPlanRequired(t, rec, rec.Body.String(), "sso", "SSO setup on Starter")
+	if rec := f.do(t, http.MethodGet, "/api/v1/auth/oidc/config", "token-a"); rec.Code == http.StatusPaymentRequired {
+		t.Errorf("reading the SSO configuration on Starter = 402; it must stay readable")
+	}
+}

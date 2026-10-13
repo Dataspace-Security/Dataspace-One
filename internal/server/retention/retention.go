@@ -113,6 +113,32 @@ type Sweeper struct {
 	// metrics may be nil. A worker that silently stops is the failure this
 	// codebase has already shipped twice, so each pass reports that it happened.
 	metrics *metrics.Registry
+
+	// planCap, when set, is the most days of events and evidence a tenant's
+	// plan keeps, 0 for no cap. Nil applies none (the private edition).
+	planCap func(context.Context, uuid.UUID) int
+}
+
+// WithPlanCap makes each pass shorten a tenant's event and evidence windows
+// to what its plan keeps. See CapToPlan for what is and is not cut.
+func (s *Sweeper) WithPlanCap(capDays func(context.Context, uuid.UUID) int) *Sweeper {
+	s.planCap = capDays
+	return s
+}
+
+// CapToPlan shortens the event and evidence windows to capDays (0: no cap).
+//
+// Incidents are never cut. They are the record of what happened -- what an
+// auditor or a regulator asks for years later -- and a plan change is not a
+// decision to destroy it; the board's "30-day retention" is about the raw
+// event stream.
+func CapToPlan(s store.RetentionSettings, capDays int) store.RetentionSettings {
+	if capDays <= 0 {
+		return s
+	}
+	s.EventDays = min(s.EventDays, capDays)
+	s.EvidenceDays = min(s.EvidenceDays, capDays)
+	return s
 }
 
 func NewSweeper(db *store.DB, now func() time.Time, log *slog.Logger, reg *metrics.Registry) *Sweeper {
@@ -249,7 +275,11 @@ func (s *Sweeper) Pass(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		report, err := s.Tenant(ctx, tenantID, SettingsFor(stored, tenantID))
+		settings := SettingsFor(stored, tenantID)
+		if s.planCap != nil {
+			settings = CapToPlan(settings, s.planCap(ctx, tenantID))
+		}
+		report, err := s.Tenant(ctx, tenantID, settings)
 		if err != nil {
 			// One tenant's failure must not stop the rest, for the same reason
 			// the snapshot worker keeps going: a tenant missed is one tenant's

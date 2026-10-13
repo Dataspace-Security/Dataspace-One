@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/oidc"
 	"github.com/dataspace-security/dlp/internal/server/store"
 )
@@ -371,6 +372,13 @@ func (s *Server) handleGetOIDCConfig(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	// Setting up or changing SSO is the paid part. Sign-in through a
+	// configuration a workspace already has is deliberately not gated: taking
+	// SSO away after a downgrade could sign a whole company out, and on a
+	// deployment with no mail relay there is no other way back in.
+	if !s.requireFeature(w, r, p, billing.FeatureSSO) {
 		return
 	}
 	if s.sealer == nil {

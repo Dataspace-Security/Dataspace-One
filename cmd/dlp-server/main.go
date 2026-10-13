@@ -362,6 +362,11 @@ func run(cfg config, log *slog.Logger) error {
 	go maintenance.RunNotificationTicks(ctx, notifySvc, log, reg)
 
 	go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
+	if cfg.tenancy != "single" {
+		maintenance.TicketingPlanAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
+			return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
+		}
+	}
 	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
 	go maintenance.RunFleetGauges(ctx, db, log, reg)
 	// Account clocks: dunning steps, read-only marks, day-30 suspension.
@@ -413,7 +418,15 @@ func run(cfg config, log *slog.Logger) error {
 	// row a second sweeper already deleted is not an error, and the batches are
 	// taken with `for update skip locked` so two of them do disjoint work rather
 	// than queueing behind each other. See internal/server/retention.
-	go retention.NewSweeper(db, time.Now, log, reg).Run(ctx, log)
+	sweeper := retention.NewSweeper(db, time.Now, log, reg)
+	if cfg.tenancy != "single" {
+		// Starter keeps 30 days of events and evidence; incidents are never
+		// cut by a plan. The private edition keeps what it configures.
+		sweeper.WithPlanCap(func(ctx context.Context, tenantID uuid.UUID) int {
+			return billing.TenantRetentionCap(ctx, db, tenantID)
+		})
+	}
+	go sweeper.Run(ctx, log)
 
 	// Exact data matching needs a sealer for the per-dataset salt, so it is only
 	// available where key management is configured.

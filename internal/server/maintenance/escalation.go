@@ -22,6 +22,12 @@ import (
 // not sit unescalated for most of an hour after it breaches.
 const EscalationSweepInterval = 5 * time.Minute
 
+// TicketingPlanAllows, when set, says whether a tenant's plan includes
+// ticketing; auto-filing skips the tenants it refuses. Nil files for every
+// tenant -- the private edition, and tests that do not care. Set once at
+// startup, before the sweep runs.
+var TicketingPlanAllows func(context.Context, uuid.UUID) bool
+
 // RunEscalationSweep marks overdue incidents escalated until ctx ends,
 // emails whoever is assigned to one, and files a ticket to any destination a
 // tenant has opted in with auto_file_ticket.
@@ -187,6 +193,11 @@ func fileTicketOnce(ctx context.Context, db *store.DB, log *slog.Logger, filedTh
 // destination health reads the same regardless of whether a human or the
 // sweep filed the ticket.
 func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, tenantID, incidentID uuid.UUID, sealer pki.Sealer, reach siem.Reach) {
+	if TicketingPlanAllows != nil && !TicketingPlanAllows(ctx, tenantID) {
+		// The destination is kept and the console says why it is quiet; the
+		// incident is still escalated and its people still told.
+		return
+	}
 	dests, err := db.ListTicketingDestinations(ctx, tenantID)
 	if err != nil {
 		log.Warn("auto-file ticket: list destinations failed", "incident", incidentID, "err", err)

@@ -112,3 +112,14 @@ func TenantAllows(ctx context.Context, db *store.DB, tenantID uuid.UUID, f Featu
 	}
 	return Allows(EffectivePlan(a.Plan, a.PendingPlan), f)
 }
+
+// TenantRetentionCap is RetentionCapDays for a tenant, for the retention
+// sweeper. On a store error it reports no cap: the safe direction for a
+// worker that deletes is to keep, and the next pass will apply the cap.
+func TenantRetentionCap(ctx context.Context, db *store.DB, tenantID uuid.UUID) int {
+	a, err := db.TenantAccount(ctx, tenantID)
+	if err != nil {
+		return 0
+	}
+	return RetentionCapDays(EffectivePlan(a.Plan, a.PendingPlan))
+}

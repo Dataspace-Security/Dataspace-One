@@ -481,3 +481,37 @@ func TestEscalationSweepAutoFileFailsClosedWithNoSealerConfigured(t *testing.T) 
 		t.Errorf("tickets_created = %+v, want 0 -- nothing should have been recorded as sent", dests)
 	}
 }
+
+// A workspace whose plan no longer includes ticketing (a downgrade, or a
+// trial of Starter) keeps its destination but nothing is auto-filed to it.
+func TestEscalationSweepDoesNotAutoFileWhenThePlanExcludesTicketing(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "escalationplanticket")
+	db := env.DB
+	ctx := context.Background()
+
+	tenant := env.NewTenant(t, "alpha-escalation-plan")
+	seedOverdueIncident(t, env, tenant, "ESC-PLAN")
+
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	if _, err := db.PutTicketingDestination(ctx, store.TicketingDestination{
+		TenantID: tenant.ID, Name: "jira", URL: srv.URL, Enabled: true, AutoFileTicket: true,
+	}, nil); err != nil {
+		t.Fatalf("configure destination: %v", err)
+	}
+
+	TicketingPlanAllows = func(_ context.Context, id uuid.UUID) bool { return id != tenant.ID }
+	t.Cleanup(func() { TicketingPlanAllows = nil })
+
+	escalationSweepOnce(ctx, db, slog.New(slog.DiscardHandler), metrics.New(), nil, "", nil, siem.ReachPrivate, nil)
+
+	time.Sleep(200 * time.Millisecond)
+	if hit {
+		t.Error("a ticket was auto-filed for a workspace whose plan does not include ticketing")
+	}
+}
