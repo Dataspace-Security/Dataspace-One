@@ -58,8 +58,20 @@ func (s *Server) handleAssignIncident(w http.ResponseWriter, r *http.Request) {
 	// tenant's id simply does not resolve, so this check reports it as a bad
 	// request rather than letting the foreign key fail as a 500.
 	if req.AssignedTo != nil {
-		if _, err := s.db.FindUserByID(r.Context(), p.TenantID, *req.AssignedTo); err != nil {
+		u, err := s.db.FindUserByID(r.Context(), p.TenantID, *req.AssignedTo)
+		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "no such user in this tenant")
+			return
+		}
+		// Only someone who can work the case: an auditor changes nothing, and
+		// a suspended member cannot sign in. Either would leave the incident
+		// owned and untouched, looking handled.
+		switch {
+		case u.Disabled:
+			writeError(w, r, http.StatusBadRequest, u.Email+" is suspended and cannot work an incident")
+			return
+		case !canTriageRole(u.Role):
+			writeError(w, r, http.StatusBadRequest, u.Email+" is an "+u.Role+" and cannot work an incident; assign an owner, admin or analyst")
 			return
 		}
 	}
@@ -251,4 +263,10 @@ func (s *Server) handleEventEvidence(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(evidence)
+}
+
+// canTriageRole is the roles triageOr403 lets work an incident, for the
+// other side of an assignment: who it may be handed to.
+func canTriageRole(role string) bool {
+	return role == "owner" || role == "admin" || role == "analyst"
 }
