@@ -18,10 +18,7 @@ import type {
  *  (enforcement_mode, siem_or_ticketing) that are optional and shown as
  *  facts rather than steps. */
 export type StepID =
-  | "install_agent"
-  | "publish_bundle"
-  | "first_event"
-  | "invite_team";
+  "install_agent" | "publish_bundle" | "first_event" | "invite_team";
 
 export interface StepCopy {
   id: StepID;

@@ -234,10 +234,14 @@ describe("starter policies", () => {
 describe("welcomeOfferedKey", () => {
   const a = { tenant_id: "t-1", user_id: "u-1" };
   it("differs between workspaces for the same person", () => {
-    expect(welcomeOfferedKey(a)).not.toBe(welcomeOfferedKey({ ...a, tenant_id: "t-2" }));
+    expect(welcomeOfferedKey(a)).not.toBe(
+      welcomeOfferedKey({ ...a, tenant_id: "t-2" }),
+    );
   });
   it("differs between people in the same workspace", () => {
-    expect(welcomeOfferedKey(a)).not.toBe(welcomeOfferedKey({ ...a, user_id: "u-2" }));
+    expect(welcomeOfferedKey(a)).not.toBe(
+      welcomeOfferedKey({ ...a, user_id: "u-2" }),
+    );
   });
   it("is stable for the same person and workspace", () => {
     expect(welcomeOfferedKey(a)).toBe(welcomeOfferedKey({ ...a }));
