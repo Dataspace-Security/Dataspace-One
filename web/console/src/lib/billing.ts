@@ -202,6 +202,84 @@ export function renewalLine(
   return `Renews ${when}`;
 }
 
+export interface PlanChangeConfirm {
+  title: string;
+  lines: string[];
+  confirmLabel: string;
+}
+
+/**
+ * What the owner is told before a plan change is sent, or null where there
+ * is nothing to confirm (Enterprise only records interest; a request the
+ * server will refuse gets its refusal instead). Mirrors handleChangePlan in
+ * internal/server/api/billing.go: a trial converts now; a downgrade with a
+ * paid period waits for its end; anything else starts a new period today,
+ * invoiced in full for the current seats capped at the plan's ceiling, with
+ * no credit for the period it replaces.
+ */
+export function planChangeConfirm(
+  b: Pick<
+    BillingSummary,
+    "plan" | "cycle" | "seats" | "period_ends_at" | "trial_ends_at" | "plans"
+  >,
+  target: BillingPlan,
+  cycle: "monthly" | "yearly",
+  now: Date = new Date(),
+): PlanChangeConfirm | null {
+  const kind = classifyChange(b.plan, target, b.plans);
+  if (kind === "contact") return null;
+  const converting = b.plan === "trial";
+  if (!converting && kind === "current") {
+    if (cycle === b.cycle) return null;
+    if (cycle === "monthly" && b.period_ends_at) return null;
+  }
+  if (!converting && kind === "downgrade" && b.period_ends_at) {
+    const when = shortDate(b.period_ends_at);
+    return {
+      title: `Move to ${target.name} on ${when}?`,
+      lines: [
+        `Nothing changes until ${when}. The next invoice is at ${target.name} prices.`,
+      ],
+      confirmLabel: "Schedule the move",
+    };
+  }
+
+  const seats =
+    target.max_devices > 0
+      ? Math.min(b.seats.limit, target.max_devices)
+      : b.seats.limit;
+  const per = perSeatPaise(target, cycle);
+  const months = cycle === "yearly" ? 12 : 1;
+  const amount = formatINR(per * seats * months);
+  const lines = [
+    `An invoice is issued now: ${seats} seats × ${formatINR(per)} / month × ${months} ${months === 1 ? "month" : "months"} = ${amount}, plus GST.`,
+  ];
+  if (seats < b.seats.limit) {
+    lines.push(
+      `Seats go from ${b.seats.limit} to ${seats}, ${target.name}'s ceiling.`,
+    );
+  }
+  if (
+    converting &&
+    b.trial_ends_at &&
+    new Date(b.trial_ends_at).getTime() > now.getTime()
+  ) {
+    lines.push(
+      `The trial ends today rather than on ${shortDate(b.trial_ends_at)}.`,
+    );
+  }
+  if (!converting && b.period_ends_at) {
+    lines.push(
+      `The current period, paid to ${shortDate(b.period_ends_at)}, is not credited against it.`,
+    );
+  }
+  return {
+    title: `Start ${target.name}, billed ${cycle}, today?`,
+    lines,
+    confirmLabel: `Start ${target.name} for ${amount}`,
+  };
+}
+
 /** Invoice billing (NEFT, net 30) is offered on yearly Team and on
  *  Enterprise; the server enforces the same rule. */
 export function invoiceBillingAllowed(plan: string, cycle: string): boolean {
