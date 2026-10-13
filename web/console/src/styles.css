@@ -6071,3 +6071,14 @@ table[data-compact="true"] .col-opt {
     border: 0;
   }
 }
+
+/* Sign-up, under the sign-in card. */
+.login-signup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
