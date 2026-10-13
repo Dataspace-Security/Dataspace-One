@@ -1412,3 +1412,37 @@ func TestACustomTenantLabelNotInTheBundleIsNotRecognised(t *testing.T) {
 		t.Error("UserApplied = true for a label not carried by the current bundle")
 	}
 }
+
+// A test word next to a card number used to hide it from an AI prompt or a
+// web upload -- text the user writes themselves -- while still suppressing the
+// same line in a file, where fixtures full of sample numbers are the norm.
+func TestATestWordDoesNotHideAnIdentifierTheUserIsSending(t *testing.T) {
+	l := newLoop(bundleWith(policy.Block, ""))
+	text := "for example my aadhaar is " + synthAadhaar(t)
+
+	for _, ch := range []string{collector.ChannelAIPrompt, collector.ChannelBrowserUpload} {
+		res, err := l.Evaluate(collector.Observation{
+			Channel: ch, OccurredAt: time.Now().UTC(),
+			Destination: collector.Destination{Kind: "external", Domain: "chatgpt.com"},
+			Inline:      []byte(text),
+		})
+		if err != nil {
+			t.Fatalf("%s: evaluate: %v", ch, err)
+		}
+		if res.Verdict != policy.Block {
+			t.Errorf("%s: verdict = %q, want block — \"for example\" hid the identifier", ch, res.Verdict)
+		}
+	}
+
+	res, err := l.Evaluate(collector.Observation{
+		Channel: collector.ChannelClipboard, Operation: collector.OpCopyOut,
+		OccurredAt: time.Now().UTC(), Destination: collector.Destination{Kind: "internal"},
+		Inline: []byte(text),
+	})
+	if err != nil {
+		t.Fatalf("clipboard: evaluate: %v", err)
+	}
+	if res.Verdict == policy.Block {
+		t.Error("clipboard: a test-word line was blocked; the test-data rule should still apply off the authored channels")
+	}
+}

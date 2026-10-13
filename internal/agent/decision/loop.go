@@ -187,6 +187,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	// 3. Detection and classification.
 	opts := detection.DefaultOptions()
 	opts.MaxBytes = int(l.opt.MaxInspectBytes)
+	opts.IgnoreNegativeContext = authoredByUser(obs.Channel)
 	// The detector set comes from the bundle, not from the process: a content
 	// pack reaches an endpoint the same way a policy does, so a fleet picks up
 	// new detection on the next bundle rather than on the next upgrade.
@@ -622,4 +623,14 @@ func fingerprintHits(fingerprints map[string]policy.FingerprintHit) []protocol.F
 		})
 	}
 	return out
+}
+
+// authoredByUser reports whether a channel carries text the person typed or
+// chose to send themselves -- an AI prompt, or a paste or upload into a web
+// page -- rather than a file that happened to be copied. On these the
+// test-data rule (detection.Options.IgnoreNegativeContext) is off: a word
+// like "test" or "example" is how people phrase a request, not a fixtures
+// marker, and honouring it let a real identifier through.
+func authoredByUser(channel string) bool {
+	return channel == collector.ChannelAIPrompt || channel == collector.ChannelBrowserUpload
 }

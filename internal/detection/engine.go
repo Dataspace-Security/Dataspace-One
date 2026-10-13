@@ -16,6 +16,13 @@ type Options struct {
 	// ContextWindow is how many bytes either side of a match are searched for
 	// context terms.
 	ContextWindow int
+	// IgnoreNegativeContext switches off the test-data rule (negativeContext)
+	// for text the user authored themselves -- an AI prompt, a paste, a web
+	// upload. In a file, "sample" or "test" beside a card number usually marks
+	// a fixture; typed into an assistant, "can you test whether this card
+	// works" or "for example, my card is" is how people talk, and the rule
+	// turned it into a way to send a real number past an enforcing policy.
+	IgnoreNegativeContext bool
 }
 
 func DefaultOptions() Options {
@@ -137,7 +144,7 @@ func (r *Registry) Scan(text string, opt Options) Result {
 
 		for i := range matches {
 			matches[i].Confidence, matches[i].hasContext =
-				scoreContext(lower, matches[i], cfg.terms, opt.ContextWindow)
+				scoreContext(lower, matches[i], cfg.terms, opt.ContextWindow, opt.IgnoreNegativeContext)
 			matches[i].strength = cfg.base
 		}
 
@@ -267,7 +274,7 @@ func resolveOverlaps(in []Match) []Match {
 // is attached to, so it is searched only within the match's own line. Letting it
 // reach across lines meant a documented placeholder suppressed a real credential
 // two lines below it, which is a false negative produced by an unrelated line.
-func scoreContext(lowerText string, m Match, positive []string, window int) (float64, bool) {
+func scoreContext(lowerText string, m Match, positive []string, window int, ignoreNegative bool) (float64, bool) {
 	if window <= 0 {
 		window = 50
 	}
@@ -285,6 +292,9 @@ func scoreContext(lowerText string, m Match, positive []string, window int) (flo
 		}
 	}
 
+	if ignoreNegative {
+		return clamp(conf), found
+	}
 	line := lineAround(lowerText, m.Offset, m.Offset+m.Length, window)
 	for _, t := range negativeContext {
 		if containsWord(line, t) {
