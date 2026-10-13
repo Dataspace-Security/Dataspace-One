@@ -424,3 +424,60 @@ func TestFloorsMatchTheDatabase(t *testing.T) {
 		t.Errorf("the database refused the floor this package advertises: %v", err)
 	}
 }
+
+func TestCapToPlanShortensEventsAndEvidenceButNeverIncidents(t *testing.T) {
+	s := Defaults // 400 / 90 / 7 years
+	got := CapToPlan(s, 30)
+	if got.EventDays != 30 || got.EvidenceDays != 30 {
+		t.Errorf("capped to 30: events %d evidence %d, want 30 and 30", got.EventDays, got.EvidenceDays)
+	}
+	if got.IncidentDays != s.IncidentDays {
+		t.Errorf("incidents %d, want %d: the incident record is never cut by a plan", got.IncidentDays, s.IncidentDays)
+	}
+	if got := CapToPlan(store.RetentionSettings{EventDays: 30, EvidenceDays: 14, IncidentDays: 365}, 30); got.EvidenceDays != 14 {
+		t.Errorf("a window already inside the cap was changed to %d", got.EvidenceDays)
+	}
+	if got := CapToPlan(s, 0); got != s {
+		t.Errorf("no cap changed the settings: %+v", got)
+	}
+}
+
+// The plan cap is the one path in the product that deletes data because of
+// billing; it must take events past the cap and leave the incident record.
+func TestAPlanCapIsAppliedByThePassAndKeepsIncidents(t *testing.T) {
+	f := setup(t)
+	f.ingest(t, "sixty-days", 60*24*time.Hour, nil, true)
+	f.ingest(t, "ten-days", 10*24*time.Hour, nil, false)
+
+	conn := f.env.AdminConn(t)
+	count := func() int {
+		var n int
+		if err := conn.QueryRow(context.Background(),
+			`select count(*) from incidents where tenant_id = $1`, f.tenant.ID).Scan(&n); err != nil {
+			t.Fatalf("count incidents: %v", err)
+		}
+		return n
+	}
+	before := count()
+	if before == 0 {
+		t.Fatal("the fixture opened no incident")
+	}
+
+	f.sweeper().WithPlanCap(func(_ context.Context, id uuid.UUID) int {
+		if id == f.tenant.ID {
+			return 30
+		}
+		return 0
+	}).Pass(context.Background())
+
+	left := f.events(t)
+	if left["sixty-days"] {
+		t.Error("an event past the plan's 30 days survived the pass")
+	}
+	if !left["ten-days"] {
+		t.Error("an event inside the plan's window was deleted")
+	}
+	if after := count(); after != before {
+		t.Errorf("incidents %d -> %d: the plan cap must not delete the incident record", before, after)
+	}
+}

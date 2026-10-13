@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/siem"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
@@ -74,6 +75,11 @@ func (s *Server) handlePutTicketingDestination(w http.ResponseWriter, r *http.Re
 		return
 	}
 	dest.TenantID = p.TenantID
+	// As with SIEM: switching a destination on is the paid part; saving it
+	// off is how a downgraded workspace pauses what it has.
+	if dest.Enabled && !s.requireFeature(w, r, p, billing.FeatureTicketing) {
+		return
+	}
 
 	if req.Secret != "" {
 		if s.sealer == nil {
@@ -136,6 +142,9 @@ type createTicketRequest struct {
 func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.investigatorOr403(w, r)
 	if !ok {
+		return
+	}
+	if !s.requireFeature(w, r, p, billing.FeatureTicketing) {
 		return
 	}
 
