@@ -28,6 +28,7 @@ import {
 } from "../lib/onboarding";
 import { useAsync } from "../lib/useAsync";
 import { Loading, Notice, PageHead } from "../components/ui";
+import { usePlanIncludes } from "../components/PlanNotice";
 
 /**
  * The first-run checklist, at /welcome.
@@ -448,7 +449,9 @@ function PublishStep({
 
   const existing = policies.data ?? [];
   const existingNames = new Set(existing.map((p) => p.Name));
-  const toCreate = startersToCreate(chosen, existing);
+  const aiIncluded = usePlanIncludes("ai_prompt");
+  const included = (f: string) => f !== "ai_prompt" || aiIncluded;
+  const toCreate = startersToCreate(chosen, existing, included);
   const enabledCount = existing.filter((p) => p.Enabled).length;
   const done = stepDone(state, "publish_bundle");
 
@@ -503,13 +506,14 @@ function PublishStep({
       <div className="onboarding-starters">
         {STARTER_POLICIES.map((s) => {
           const exists = existingNames.has(s.name);
-          const on = exists || chosen.includes(s.id);
+          const offPlan = !!s.feature && !included(s.feature);
+          const on = exists || (!offPlan && chosen.includes(s.id));
           return (
             <label key={s.id} className="card onboarding-starter" data-on={on}>
               <input
                 type="checkbox"
                 checked={on}
-                disabled={exists || !isAdmin}
+                disabled={exists || offPlan || !isAdmin}
                 onChange={() => toggle(s.id)}
                 aria-label={s.name}
               />
@@ -517,6 +521,7 @@ function PublishStep({
                 <span className="onboarding-starter-name">{s.name}</span>
                 <span className="onboarding-starter-desc">
                   {exists ? "Already on the Policies page. " : ""}
+                  {offPlan ? "On the Team plan. " : ""}
                   {s.desc}
                 </span>
               </span>

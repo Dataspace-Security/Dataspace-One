@@ -14,6 +14,7 @@ import {
   PageHead,
   Switch,
 } from "../components/ui";
+import { PlanNotice } from "../components/PlanNotice";
 
 /**
  * Ticketing.
@@ -117,6 +118,7 @@ export function Ticketing({
         title="Ticketing"
         subtitle="File an incident as a ticket in whatever tracker your team already uses."
       />
+      <PlanNotice feature="ticketing" />
 
       {error ? <Notice>{error}</Notice> : null}
       {result ? <Notice tone="success">{result}</Notice> : null}

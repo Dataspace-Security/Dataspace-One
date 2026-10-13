@@ -13,6 +13,7 @@ import {
   type SessionInfo,
 } from "./lib/api";
 import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
+import { PlanContext } from "./components/PlanNotice";
 import { LicenseBanner } from "./components/LicenseBanner";
 import {
   AccountBanner,
@@ -268,214 +269,242 @@ function Shell({
             key={location.pathname}
             hidden={showGate(account, location.pathname)}
           >
-            <Routes>
-              <Route
-                path="/"
-                element={<Dashboard onUnauthenticated={onSignedOut} />}
-              />
-              <Route
-                path="/incidents"
-                element={
-                  <Incidents
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/approvals"
-                element={
-                  <Approvals
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/events"
-                element={<Events onUnauthenticated={onSignedOut} />}
-              />
-              <Route
-                path="/devices"
-                element={
-                  <Devices session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/enrollment"
-                element={
-                  <Enrollment
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/policies"
-                element={
-                  <Policies session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/bundles"
-                element={
-                  <Bundles session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/rollout"
-                element={
-                  <Rollout session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/datasets"
-                element={
-                  <Datasets session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/fingerprints"
-                element={
-                  <Fingerprints
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/inventory"
-                element={
-                  <Inventory
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/data-flow"
-                element={<DataFlow onUnauthenticated={onSignedOut} />}
-              />
-              <Route
-                path="/my-activity"
-                element={
-                  <MyActivity
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/software"
-                element={<Software onUnauthenticated={onSignedOut} />}
-              />
-              <Route
-                path="/compliance"
-                element={
-                  <Compliance
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/audit"
-                element={
-                  <Audit session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/siem"
-                element={
-                  <Siem session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/ticketing"
-                element={
-                  <Ticketing
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/settings"
-                element={
-                  <Settings session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/workspaces"
-                element={<Workspaces onUnauthenticated={onSignedOut} />}
-              />
-              <Route
-                path="/developers"
-                element={
-                  <Developers
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/welcome"
-                element={
-                  <Onboarding
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-              <Route
-                path="/usage"
-                element={
-                  <Usage session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/members"
-                element={
-                  <Members session={session} onUnauthenticated={onSignedOut} />
-                }
-              />
-              <Route
-                path="/billing"
-                element={
-                  <Billing
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                    onPlanChanged={account.reload}
-                  />
-                }
-              />
-              {/* Another workspace, from inside this one. The sign-up flow
+            <PlanContext.Provider
+              value={{
+                account: account.state,
+                isOwner: session.role === "owner",
+              }}
+            >
+              <Routes>
+                <Route
+                  path="/"
+                  element={<Dashboard onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/incidents"
+                  element={
+                    <Incidents
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/approvals"
+                  element={
+                    <Approvals
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/events"
+                  element={<Events onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/devices"
+                  element={
+                    <Devices
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/enrollment"
+                  element={
+                    <Enrollment
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/policies"
+                  element={
+                    <Policies
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/bundles"
+                  element={
+                    <Bundles
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/rollout"
+                  element={
+                    <Rollout
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/datasets"
+                  element={
+                    <Datasets
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/fingerprints"
+                  element={
+                    <Fingerprints
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/inventory"
+                  element={
+                    <Inventory
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/data-flow"
+                  element={<DataFlow onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/my-activity"
+                  element={
+                    <MyActivity
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/software"
+                  element={<Software onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/compliance"
+                  element={
+                    <Compliance
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/audit"
+                  element={
+                    <Audit session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/siem"
+                  element={
+                    <Siem session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/ticketing"
+                  element={
+                    <Ticketing
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    <Settings
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/workspaces"
+                  element={<Workspaces onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/developers"
+                  element={
+                    <Developers
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/welcome"
+                  element={
+                    <Onboarding
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/usage"
+                  element={
+                    <Usage session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/members"
+                  element={
+                    <Members
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/billing"
+                  element={
+                    <Billing
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                      onPlanChanged={account.reload}
+                    />
+                  }
+                />
+                {/* Another workspace, from inside this one. The sign-up flow
                 creates the tenant and signs this browser into it, so when it
                 finishes the cookie names the new tenant and the whole console
                 reloads under it, the same as a workspace switch. */}
-              <Route
-                path="/signup"
-                element={
-                  <Signup
-                    embedded
-                    onSignedIn={() => window.location.assign("/")}
-                  />
-                }
-              />
-              <Route path="*" element={<Navigate to="/" replace />} />
-              {/* Every role: the bell in the Topbar lands here, and personal
+                <Route
+                  path="/signup"
+                  element={
+                    <Signup
+                      embedded
+                      onSignedIn={() => window.location.assign("/")}
+                    />
+                  }
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+                {/* Every role: the bell in the Topbar lands here, and personal
                 preferences are each person's own. Only the sidebar entry is
                 admin-gated, through the Organization group. */}
-              <Route
-                path="/notifications"
-                element={
-                  <Notifications
-                    session={session}
-                    onUnauthenticated={onSignedOut}
-                  />
-                }
-              />
-            </Routes>
+                <Route
+                  path="/notifications"
+                  element={
+                    <Notifications
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+              </Routes>
+            </PlanContext.Provider>
           </div>
         </main>
       </div>

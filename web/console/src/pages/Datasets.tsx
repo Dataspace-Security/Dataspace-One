@@ -3,6 +3,7 @@ import { api, type DatasetSummary, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { PlanNotice } from "../components/PlanNotice";
 
 /**
  * Exact-match datasets.
@@ -85,6 +86,7 @@ export function Datasets({
         title="Exact data matching"
         subtitle="Detect your own records, not anything shaped like a record."
       />
+      <PlanNotice feature="edm" />
 
       {error ? <Notice>{error}</Notice> : null}
       {result ? <Notice tone="success">{result}</Notice> : null}

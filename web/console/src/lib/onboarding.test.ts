@@ -247,3 +247,21 @@ describe("welcomeOfferedKey", () => {
     expect(welcomeOfferedKey(a)).toBe(welcomeOfferedKey({ ...a }));
   });
 });
+
+describe("starters on a plan without AI-prompt monitoring", () => {
+  it("are tagged with the feature they need", () => {
+    const ai = STARTER_POLICIES.find((s) => s.id === "ai");
+    expect(ai?.feature).toBe("ai_prompt");
+    expect(STARTER_POLICIES.find((s) => s.id === "usb")?.feature).toBe(
+      undefined,
+    );
+  });
+
+  it("are not created when the plan does not include their feature", () => {
+    const starterPlan = (f: string) => f !== "ai_prompt";
+    expect(
+      startersToCreate(["pii-web", "ai"], [], starterPlan).map((s) => s.id),
+    ).toEqual(["pii-web"]);
+    expect(startersToCreate(["ai"], []).map((s) => s.id)).toEqual(["ai"]);
+  });
+});
