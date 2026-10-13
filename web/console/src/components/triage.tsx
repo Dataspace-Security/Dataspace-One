@@ -5,6 +5,7 @@ import {
   type Incident,
   type SessionInfo,
 } from "../lib/api";
+import { assignableMembers, memberLabel } from "../lib/assign";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
@@ -27,6 +28,11 @@ export function TriagePanel({
   onChanged: () => void;
 }) {
   const notes = useAsync(() => api.incidentNotes(incident.id), [incident.id]);
+  // Who else the case can go to; only fetched for someone who may assign.
+  const members = useAsync(
+    () => (canTriage ? api.users() : Promise.resolve([])),
+    [canTriage],
+  );
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState("");
@@ -48,6 +54,11 @@ export function TriagePanel({
   const takeIt = () =>
     act(() => api.assignIncident(incident.id, session.user_id));
   const release = () => act(() => api.assignIncident(incident.id, null));
+  const handTo = (userId: string) =>
+    act(() => api.assignIncident(incident.id, userId));
+  const others = assignableMembers(members.data ?? [], session.user_id).filter(
+    (u) => u.id !== incident.assigned_to,
+  );
   const reopen = () =>
     act(() => api.setIncidentStatus(incident.id, "investigating"));
 
@@ -91,6 +102,25 @@ export function TriagePanel({
           >
             Release
           </button>
+        ) : null}
+        {canTriage && others.length > 0 ? (
+          <select
+            className="select"
+            style={{ width: "auto", minHeight: 30, fontSize: 12.5 }}
+            aria-label="Assign to someone else"
+            value=""
+            disabled={busy}
+            onChange={(e) => {
+              if (e.target.value) void handTo(e.target.value);
+            }}
+          >
+            <option value="">Assign to…</option>
+            {others.map((u) => (
+              <option key={u.id} value={u.id}>
+                {memberLabel(u)}
+              </option>
+            ))}
+          </select>
         ) : null}
 
         {canTriage && incident.status === "resolved" ? (
