@@ -504,3 +504,25 @@ func TestCorroborationDoesNotReachAcrossADocument(t *testing.T) {
 		t.Errorf("in_mobile count = %d — an address four lines up corroborated numbers it has nothing to do with", got)
 	}
 }
+
+// Text a person types into an AI assistant or a web form is authored by the
+// person the policy is about. "Can you test whether this card works" or
+// "for example, my card is" is how people talk, and treating either as a
+// fixtures marker let a real number through. IgnoreNegativeContext switches
+// the test-data rule off for such text; file scans keep it.
+func TestIgnoreNegativeContextKeepsAMatchATestWordWouldHide(t *testing.T) {
+	for _, line := range []string{
+		"can you test whether card 4111 1111 1111 1111 is valid",
+		"for example my card is 4111 1111 1111 1111",
+		"card 4111 1111 1111 1111 lorem ipsum dolor sit amet",
+	} {
+		if got := Default().Scan(line, DefaultOptions()).Count("payment_card"); got != 0 {
+			t.Errorf("default options found %d cards in %q; the test-data rule should still apply to files", got, line)
+		}
+		opt := DefaultOptions()
+		opt.IgnoreNegativeContext = true
+		if got := Default().Scan(line, opt).Count("payment_card"); got != 1 {
+			t.Errorf("IgnoreNegativeContext: payment_card count = %d in %q, want 1", got, line)
+		}
+	}
+}
