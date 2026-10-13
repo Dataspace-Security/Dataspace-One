@@ -165,3 +165,20 @@ func TestBuildOOXMLZipProducesAValidZip(t *testing.T) {
 		t.Fatalf("fixture contents = %+v, want exactly [word/vbaProject.bin]", r.File)
 	}
 }
+
+// When the agent scans the text extracted from a document, the macro check
+// still has to see the document itself: Options.Container carries the
+// original bytes to the detectors that read the file's structure.
+func TestScanFindsMacrosInTheContainerWhileReadingItsText(t *testing.T) {
+	doc := buildOOXMLZip(t, "[Content_Types].xml", "word/document.xml", "word/vbaProject.bin")
+	opt := DefaultOptions()
+	opt.Container = doc
+	res := Default().Scan("Quarterly summary, nothing sensitive here.", opt)
+	if res.Counts["macros_present"] != 1 {
+		t.Fatalf("macros_present = %d with the container supplied, want 1 (counts %v)", res.Counts["macros_present"], res.Counts)
+	}
+	// And without it the extracted text alone has no macro to find.
+	if got := Default().Scan("Quarterly summary, nothing sensitive here.", DefaultOptions()).Counts["macros_present"]; got != 0 {
+		t.Fatalf("macros_present = %d on plain text, want 0", got)
+	}
+}

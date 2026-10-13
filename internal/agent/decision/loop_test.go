@@ -1446,3 +1446,110 @@ func TestATestWordDoesNotHideAnIdentifierTheUserIsSending(t *testing.T) {
 		t.Error("clipboard: a test-word line was blocked; the test-data rule should still apply off the authored channels")
 	}
 }
+
+// --- Inside documents ------------------------------------------------------
+
+// zipBytes builds an archive from name -> content pairs.
+func zipBytes(t *testing.T, files ...string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for i := 0; i+1 < len(files); i += 2 {
+		f, err := w.Create(files[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(files[i+1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// customerWorkbook is an .xlsx with an Aadhaar number in a cell. Inside the
+// file the number is deflated XML; before extraction no detector saw it.
+func customerWorkbook(t *testing.T, aadhaar string) []byte {
+	return zipBytes(t,
+		"[Content_Types].xml", `<Types/>`,
+		"xl/sharedStrings.xml", `<sst><si><t>name</t></si><si><t>aadhaar</t></si><si><t>A Sharma</t></si><si><t>`+aadhaar+`</t></si></sst>`,
+		"xl/worksheets/sheet1.xml", `<worksheet><sheetData>`+
+			`<row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row>`+
+			`<row><c t="s"><v>2</v></c><c t="s"><v>3</v></c></row>`+
+			`</sheetData></worksheet>`,
+	)
+}
+
+func TestARestrictedSpreadsheetToUSBIsBlocked(t *testing.T) {
+	book := customerWorkbook(t, synthAadhaar(t))
+	if bytes.Contains(book, []byte("aadhaar")) {
+		t.Fatal("fixture: the workbook should be compressed, not carry its text in the clear")
+	}
+	path, size := writeFile(t, "customers.xlsx", string(book))
+
+	got, err := newLoop(blockRestrictedToUSB()).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != policy.Block || got.Event.Classification.Label != "RESTRICTED" {
+		t.Errorf("verdict %q label %q, want block and RESTRICTED for an Aadhaar number in a spreadsheet",
+			got.Verdict, got.Event.Classification.Label)
+	}
+}
+
+func TestAZipOfCustomerRecordsToUSBIsBlocked(t *testing.T) {
+	archive := zipBytes(t,
+		"export/readme.txt", "monthly export",
+		"export/customers.xlsx", string(customerWorkbook(t, synthAadhaar(t))),
+	)
+	path, size := writeFile(t, "export.zip", string(archive))
+
+	got, err := newLoop(blockRestrictedToUSB()).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != policy.Block {
+		t.Errorf("verdict %q, want block for an Aadhaar number in a spreadsheet inside a zip", got.Verdict)
+	}
+}
+
+// Redaction rewrites content by position. For a document the positions are
+// in the extracted text, not the file, so a "redacted" copy would replace a
+// Word upload with plain text. It is not offered; the verdict still stands.
+func TestRedactionIsNotAppliedToAnExtractedDocument(t *testing.T) {
+	doc := zipBytes(t,
+		"[Content_Types].xml", `<Types/>`,
+		"word/document.xml", `<w:document xmlns:w="w"><w:p><w:r><w:t>Aadhaar `+synthAadhaar(t)+`</w:t></w:r></w:p></w:document>`,
+	)
+	loop := newLoop(&policy.Bundle{
+		Version: 1,
+		Policies: []policy.Policy{{
+			ID: "pol-redact", Version: 1, Name: "redact", Enabled: true, Order: 100,
+			Match: policy.Condition{All: []policy.Condition{
+				{Channel: []policy.Channel{policy.BrowserUpload}},
+				{Data: &policy.DataCondition{Detector: "aadhaar", MinCount: 1}},
+			}},
+			Action: policy.Action{Verdict: policy.Warn, RedactContent: true},
+		}},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+	})
+	got, err := loop.Evaluate(collector.Observation{
+		Channel: collector.ChannelBrowserUpload, Operation: collector.OpUpload,
+		OccurredAt: time.Now().UTC(),
+		Actor:      collector.Actor{User: "samiran@bank.example"},
+		Object:     collector.Object{Path: "kyc.docx", Size: int64(len(doc))},
+		Inline:     doc,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != policy.Warn {
+		t.Errorf("verdict %q, want warn: the Aadhaar number inside the document was not seen", got.Verdict)
+	}
+	if got.RedactedContent != "" {
+		t.Errorf("a plain-text redaction was produced for a .docx upload: %q", got.RedactedContent)
+	}
+}

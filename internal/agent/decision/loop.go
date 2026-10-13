@@ -24,6 +24,7 @@ import (
 	"github.com/dataspace-security/dlp/internal/agent/collector"
 	"github.com/dataspace-security/dlp/internal/cdr"
 	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dlp/internal/extract"
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/protocol"
 	"github.com/google/uuid"
@@ -184,10 +185,21 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil, nil), "", false, nil, nil, false), nil
 	}
 
+	// 2a. A document or an archive is read for its text: a spreadsheet is
+	// deflated XML, and scanned as bytes it hides every number in it.
+	// Detection, EDM and fingerprints all see the extracted text; the macro
+	// check still reads the file itself (Options.Container).
+	container := ""
+	if x, ok := extract.Text([]byte(content), int(l.opt.MaxInspectBytes)); ok {
+		container, content = content, x.Text
+		truncated = truncated || x.Truncated
+	}
+
 	// 3. Detection and classification.
 	opts := detection.DefaultOptions()
 	opts.MaxBytes = int(l.opt.MaxInspectBytes)
 	opts.IgnoreNegativeContext = authoredByUser(obs.Channel)
+	opts.Container = container
 	// The detector set comes from the bundle, not from the process: a content
 	// pack reaches an endpoint the same way a policy does, so a fleet picks up
 	// new detection on the next bundle rather than on the next upgrade.
@@ -444,7 +456,9 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	}
 
 	var redactedContent string
-	if verdict.RedactContent && len(obs.Inline) > 0 && len(found.Matches) > 0 {
+	// Not for a document or an archive: the match positions are in its
+	// extracted text, and a plain-text "redaction" would replace the file.
+	if verdict.RedactContent && len(obs.Inline) > 0 && len(found.Matches) > 0 && !extract.IsContainer(obs.Inline) {
 		redactedContent = redactContent(string(obs.Inline), found.Matches)
 	}
 

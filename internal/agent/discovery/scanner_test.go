@@ -1,6 +1,8 @@
 package discovery_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -184,7 +186,7 @@ func TestUnreadableFormatsAreNotOpened(t *testing.T) {
 	body := "aadhaar: " + synthAadhaar(t) + "\n"
 
 	// The detector would match the bytes; the extension says not to look.
-	for _, name := range []string{"image.png", "installer.msi", "archive.zip", "lib.dll"} {
+	for _, name := range []string{"image.png", "installer.msi", "archive.7z", "lib.dll"} {
 		tr.write(t, "Downloads/"+name, body)
 	}
 	tr.write(t, "Downloads/export.csv", body)
@@ -411,5 +413,32 @@ func TestEveryBatchInAScanSharesAGeneration(t *testing.T) {
 		if b.Final != (i == len(tr.rec.batches)-1) {
 			t.Errorf("batch %d final = %v", i, b.Final)
 		}
+	}
+}
+
+// TestADocumentAtRestIsReadForItsText: a customer list kept as a spreadsheet
+// is the commonest form sensitive data takes on a laptop, and as raw bytes
+// it is deflated XML no detector can read.
+func TestADocumentAtRestIsReadForItsText(t *testing.T) {
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, part := range [][2]string{
+		{"[Content_Types].xml", "<Types/>"},
+		{"xl/sharedStrings.xml", "<sst><si><t>aadhaar</t></si><si><t>" + synthAadhaar(t) + "</t></si></sst>"},
+		{"xl/worksheets/sheet1.xml", `<worksheet><sheetData><row><c t="s"><v>0</v></c></row><row><c t="s"><v>1</v></c></row></sheetData></worksheet>`},
+	} {
+		f, _ := w.Create(part[0])
+		f.Write([]byte(part[1]))
+	}
+	w.Close()
+
+	tr := newTree(t)
+	tr.write(t, "Documents/customers.xlsx", buf.String())
+	if err := tr.scanner(t).ScanOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	found := tr.rec.findings()
+	if len(found) != 1 || found[0].Label != "RESTRICTED" {
+		t.Fatalf("findings %v, want customers.xlsx as RESTRICTED", tr.rec.paths())
 	}
 }

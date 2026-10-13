@@ -23,6 +23,12 @@ type Options struct {
 	// works" or "for example, my card is" is how people talk, and the rule
 	// turned it into a way to send a real number past an enforcing policy.
 	IgnoreNegativeContext bool
+	// Container is the original file when text is the text extracted from
+	// it (internal/extract): a Word document's words, an archive's members.
+	// Detectors that read a file's structure rather than its words -- the
+	// macro check -- are given this instead of text. Empty when text is the
+	// file itself.
+	Container string
 }
 
 func DefaultOptions() Options {
@@ -134,7 +140,11 @@ func (r *Registry) Scan(text string, opt Options) Result {
 	cfgs := make(map[string]config, len(r.all))
 
 	for _, d := range r.all {
-		matches := d.Find(text)
+		input := text
+		if _, structural := d.(containerReader); structural && opt.Container != "" {
+			input = opt.Container
+		}
+		matches := d.Find(input)
 		if len(matches) == 0 {
 			continue
 		}
