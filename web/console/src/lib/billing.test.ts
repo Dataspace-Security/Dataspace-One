@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BillingPlan } from "./api";
 import {
   classifyChange,
+  currentPlanTitle,
   ctaLabel,
   formatINR,
   groupIndian,
@@ -12,6 +13,7 @@ import {
   perSeatPaise,
   planChangeConfirm,
   renewalLine,
+  retentionTile,
   seatsLeft,
   shortDate,
   usedPercent,
@@ -352,5 +354,35 @@ describe("planChangeConfirm on a smaller plan", () => {
       now,
     );
     expect(c?.lines.join(" ")).not.toMatch(/stop|deleted/);
+  });
+});
+
+// The tile said "400 d, shipped default" on Starter, which keeps 30.
+describe("retentionTile", () => {
+  it("shows what is actually kept, and why", () => {
+    expect(retentionTile(400, true, 0)).toEqual({
+      value: "400 d",
+      note: "default",
+    });
+    expect(retentionTile(730, false, 0)).toEqual({
+      value: "2 yr",
+      note: "your setting",
+    });
+    expect(retentionTile(400, true, 30, "Starter")).toEqual({
+      value: "30 d",
+      note: "Starter keeps 30 days",
+    });
+    expect(retentionTile(14, false, 30, "Starter")).toEqual({
+      value: "14 d",
+      note: "your setting",
+    });
+  });
+});
+
+describe("currentPlanTitle", () => {
+  it("names a trial by the plan it is a trial of", () => {
+    expect(currentPlanTitle("trial", "team", PLANS)).toBe("Team trial");
+    expect(currentPlanTitle("trial", null, PLANS)).toBe("Trial");
+    expect(currentPlanTitle("starter", null, PLANS)).toBe("Starter");
   });
 });

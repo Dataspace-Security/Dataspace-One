@@ -350,3 +350,35 @@ export function regionLabel(region: string): { name: string; note: string } {
   };
   return { name: names[region] ?? region, note: `${region} · fixed` };
 }
+
+/** The current-plan heading: "Team trial" rather than "Trial · of Team". */
+export function currentPlanTitle(
+  plan: string,
+  trialOf: string | null | undefined,
+  plans: readonly BillingPlan[],
+): string {
+  if (plan === "trial" && trialOf) return `${planName(trialOf, plans)} trial`;
+  return planName(plan, plans);
+}
+
+/**
+ * The retention tile: the days of events actually kept -- the configured
+ * window shortened to the plan's cap, as the sweeper applies it -- and why.
+ */
+export function retentionTile(
+  eventDays: number,
+  isDefault: boolean,
+  capDays: number,
+  planLabel = "This plan",
+): { value: string; note: string } {
+  const capped = capDays > 0 && eventDays > capDays;
+  const days = capped ? capDays : eventDays;
+  return {
+    value: days % 365 === 0 ? `${days / 365} yr` : `${days} d`,
+    note: capped
+      ? `${planLabel} keeps ${capDays} days`
+      : isDefault
+        ? "default"
+        : "your setting",
+  };
+}
