@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"strings"
 	"time"
 
@@ -141,7 +142,7 @@ func (s *Server) handleCreateInvitations(w http.ResponseWriter, r *http.Request)
 		s.auditOn(r, p, "invitation.create", "invitation", inv.ID.String(), map[string]any{
 			"email": inv.Email, "role": inv.Role, "expires_at": inv.ExpiresAt.Format(time.RFC3339),
 		})
-		s.sendInvitation(r, tenant.Name, p.Email, inv)
+		s.sendInvitation(r, tenant, p.Email, inv)
 		created = append(created, toInvitationRow(inv, now))
 	}
 
@@ -154,18 +155,25 @@ func (s *Server) handleCreateInvitations(w http.ResponseWriter, r *http.Request)
 // mail takes. A nil mailer is not an error: the rows exist, the response
 // says mail is not configured, and the administrator can pass the sign-in
 // instructions on by hand.
-func (s *Server) sendInvitation(r *http.Request, tenantName, inviterEmail string, inv store.Invitation) {
+//
+// The sign-in page asks for the organisation first, so the mail names it --
+// the slug, which is what the field takes, not the display name -- and links
+// to a sign-in page with it already filled in. Without that, an invitee's
+// first step was a field they had no way to answer.
+func (s *Server) sendInvitation(r *http.Request, tenant store.Tenant, inviterEmail string, inv store.Invitation) {
 	if s.mailer == nil {
 		return
 	}
+	link := consoleURL(r) + "?org=" + url.QueryEscape(tenant.Slug)
 	body := fmt.Sprintf(
 		"%s invited you to %s on Dataspace DLP as %s.\n\n"+
 			"To accept, open %s and sign in with your email address. "+
 			"A one-time code will be sent to %s; there is no password to set.\n\n"+
+			"Organisation: %s\n\n"+
 			"This invitation expires in %d days. If you were not expecting it, you can ignore this email.",
-		inviterEmail, tenantName, roleArticle(inv.Role), consoleURL(r), inv.Email,
+		inviterEmail, tenant.Name, roleArticle(inv.Role), link, inv.Email, tenant.Slug,
 		int(store.InvitationLifetime.Hours()/24))
-	subject := fmt.Sprintf("You're invited to %s on Dataspace DLP", tenantName)
+	subject := fmt.Sprintf("You're invited to %s on Dataspace DLP", tenant.Name)
 	if err := s.mailer.Send(r.Context(), inv.Email, subject, body); err != nil {
 		s.log.Warn("could not send an invitation", "err", err, "tenant", inv.TenantID)
 	}
@@ -258,7 +266,7 @@ func (s *Server) handleResendInvitation(w http.ResponseWriter, r *http.Request) 
 	s.auditOn(r, p, "invitation.resend", "invitation", id.String(), map[string]any{
 		"email": inv.Email, "role": inv.Role, "expires_at": inv.ExpiresAt.Format(time.RFC3339),
 	})
-	s.sendInvitation(r, tenant.Name, p.Email, inv)
+	s.sendInvitation(r, tenant, p.Email, inv)
 
 	mailStatus := "sent"
 	if s.mailer == nil {

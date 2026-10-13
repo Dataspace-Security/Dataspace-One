@@ -454,3 +454,19 @@ func TestInvitationsAreTenantScoped(t *testing.T) {
 		t.Error("a code was issued for an invitation in another tenant")
 	}
 }
+
+// The sign-in page asks for the organisation before anything else, and an
+// invitation that only names the tenant's display name ("Alpha Bank") leaves
+// the new member stuck at the first field: what they must type is the slug.
+// The mail says it, and links to a sign-in page with it already filled in.
+func TestTheInvitationTellsTheInviteeWhichOrganisationToEnter(t *testing.T) {
+	f := newFixture(t)
+	f.invite(t, "token-a", "analyst", "new.hire@alpha.example")
+	sent, _ := f.mailer.last()
+	slug := f.tenantA.Slug
+	for _, want := range []string{"Organisation: " + slug, "/?org=" + slug} {
+		if !strings.Contains(sent.Body, want) {
+			t.Errorf("invitation body lacks %q:\n%s", want, sent.Body)
+		}
+	}
+}
