@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -35,6 +36,15 @@ func (e unresolvedReference) Error() string { return e.msg }
 func (s *Server) referencesResolve(ctx context.Context, tenantID uuid.UUID, match policy.Condition) error {
 	var detectors, datasets, fingerprints []string
 	collectReferences(match, &detectors, &datasets, &fingerprints)
+
+	// What the plan includes comes first: "upgrade" is the answer to a rule on
+	// a dataset a Starter workspace kept from its trial, not "fix the name".
+	if len(datasets) > 0 && !s.planAllows(ctx, tenantID, billing.FeatureEDM) {
+		return planRequired{billing.FeatureEDM}
+	}
+	if namesAIChannel(match) && !s.planAllows(ctx, tenantID, billing.FeatureAIPrompt) {
+		return planRequired{billing.FeatureAIPrompt}
+	}
 
 	// An empty list means the server was built without one (some tests), not
 	// that no detector exists; checking against it would refuse everything.
@@ -84,7 +94,42 @@ func (s *Server) refuseReference(w http.ResponseWriter, r *http.Request, err err
 		writeError(w, r, http.StatusBadRequest, bad.Error())
 		return
 	}
+	var plan planRequired
+	if errors.As(err, &plan) {
+		writePlanRequired(w, r, plan.feature)
+		return
+	}
 	s.fail(w, r, err)
+}
+
+// planRequired is a rule that uses something the workspace's plan does not
+// include; refuseReference answers it with 402.
+type planRequired struct{ feature billing.Feature }
+
+func (e planRequired) Error() string { return string(e.feature) + " is not on this plan" }
+
+// namesAIChannel reports whether a rule is written for the AI channels: it
+// names ai_prompt or ai_response anywhere in its match. A rule that names no
+// channel still sees AI events, and a clipboard rule still sees a paste into
+// an AI app -- those are Starter's channels doing their job, and gating them
+// would open a hole rather than close an upsell.
+func namesAIChannel(c policy.Condition) bool {
+	for _, ch := range c.Channel {
+		if ch == policy.AIPrompt || ch == policy.AIResponse {
+			return true
+		}
+	}
+	for _, sub := range c.All {
+		if namesAIChannel(sub) {
+			return true
+		}
+	}
+	for _, sub := range c.Any {
+		if namesAIChannel(sub) {
+			return true
+		}
+	}
+	return c.Not != nil && namesAIChannel(*c.Not)
 }
 
 // collectReferences walks a condition the way the evaluator does, so a name

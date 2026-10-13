@@ -1,0 +1,95 @@
+package billing
+
+// Entitlements: what each plan pays for, as the server enforces it. The
+// feature lists on Plans are the board's copy; this is the rule behind it,
+// and the two must say the same thing.
+
+// Feature is something a plan includes or does not.
+type Feature string
+
+const (
+	FeatureAIPrompt  Feature = "ai_prompt"
+	FeatureEDM       Feature = "edm"
+	FeatureSIEM      Feature = "siem"
+	FeatureTicketing Feature = "ticketing"
+	FeatureSSO       Feature = "sso"
+)
+
+// FeatureNames are how the console and error messages name a feature.
+var FeatureNames = map[Feature]string{
+	FeatureAIPrompt:  "AI-prompt monitoring",
+	FeatureEDM:       "EDM datasets",
+	FeatureSIEM:      "SIEM export",
+	FeatureTicketing: "Ticketing",
+	FeatureSSO:       "Single sign-on",
+}
+
+// teamFeatures are the board's "AI-prompt channel, EDM datasets" and "SIEM,
+// ticketing, SSO": on Team and above, not on Starter.
+var teamFeatures = map[Feature]bool{
+	FeatureAIPrompt: true, FeatureEDM: true, FeatureSIEM: true,
+	FeatureTicketing: true, FeatureSSO: true,
+}
+
+// starterRetentionDays is the board's "30-day retention".
+const starterRetentionDays = 30
+
+// EffectivePlan is the plan whose entitlements a workspace has now. A trial
+// has those of the plan it is a trial of -- sign-up's choice, held in
+// pending_plan -- or Team when none was recorded. A paid plan's pending_plan
+// is a downgrade waiting for the period to end and changes nothing yet.
+func EffectivePlan(plan string, pendingPlan *string) string {
+	if plan != PlanTrial {
+		return plan
+	}
+	if pendingPlan != nil {
+		if _, ok := Find(*pendingPlan); ok {
+			return *pendingPlan
+		}
+	}
+	return PlanTeam
+}
+
+// Allows reports whether an effective plan includes a feature. Cancelled and
+// unknown plans include nothing: a typo in the column must never unlock what
+// was not paid for.
+func Allows(plan string, f Feature) bool {
+	switch plan {
+	case PlanTeam, PlanEnterprise:
+		return true
+	case PlanStarter:
+		return !teamFeatures[f]
+	default:
+		return false
+	}
+}
+
+// RequiredPlan is the cheapest plan that includes a feature, for the
+// "available on Team" message.
+func RequiredPlan(f Feature) Plan {
+	for _, p := range Plans {
+		if Allows(p.Key, f) {
+			return p
+		}
+	}
+	return Plans[len(Plans)-1]
+}
+
+// RetentionCapDays is the most days of history a plan keeps, 0 for no cap.
+// Only Starter is capped: Team's "1-year" and Enterprise's "7-year" are
+// promises of at least that much, and the shipped default already meets
+// Team's, so a cap there could only ever delete what a customer paid to keep.
+func RetentionCapDays(plan string) int {
+	if plan == PlanStarter {
+		return starterRetentionDays
+	}
+	return 0
+}
+
+// CappedRetentionDays is configured retention shortened to the plan's cap.
+func CappedRetentionDays(plan string, configured int) int {
+	if c := RetentionCapDays(plan); c > 0 && (configured <= 0 || configured > c) {
+		return c
+	}
+	return configured
+}

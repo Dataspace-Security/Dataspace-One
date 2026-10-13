@@ -3,9 +3,12 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/bundle"
 	"github.com/dataspace-security/dlp/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -52,6 +55,20 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, "malformed request")
 			return
 		}
+	}
+
+	// Rules a trial or a higher plan left enabled would ship again; say which,
+	// so the admin turns them off or upgrades knowingly.
+	feature, beyond, err := s.rulesBeyondPlan(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(beyond) > 0 {
+		writePlanRequiredMsg(w, r, feature, fmt.Sprintf(
+			"Not published: %s use%s %s, which this plan does not include. Turn %s off, or an owner can upgrade under Billing & plan.",
+			strings.Join(beyond, ", "), pluralWord(len(beyond), "s", ""), billing.FeatureNames[feature], pluralWord(len(beyond), "it", "them")))
+		return
 	}
 
 	record, err := s.bundles.Publish(r.Context(), p.TenantID, req.DeviceGroupID, &p.UserID)
