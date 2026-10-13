@@ -344,11 +344,11 @@ func TestALinkedIndexMatchesOnlyValuesFromTheSameRecord(t *testing.T) {
 		t.Fatal("a small dataset built with no size pressure is not linked")
 	}
 	for text, want := range map[string]bool{
-		"Ravi Kumar, ABCPE1234F":         true,
-		"ravi@acme.in paid; Ravi Kumar":  true,
-		"Ravi Kumar, BCDPS5678K":         false, // Ravi's name, Neha's PAN
+		"Ravi Kumar, ABCPE1234F":          true,
+		"ravi@acme.in paid; Ravi Kumar":   true,
+		"Ravi Kumar, BCDPS5678K":          false, // Ravi's name, Neha's PAN
 		"Neha Shah wrote to ravi@acme.in": false,
-		"ABCPE1234F and BCDPS5678K":      false,
+		"ABCPE1234F and BCDPS5678K":       false,
 	} {
 		if got := ix.Scan(text, edm.DefaultMatchOptions()).Matched; got != want {
 			t.Errorf("%q: matched = %v, want %v", text, got, want)

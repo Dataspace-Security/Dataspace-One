@@ -1,10 +1,10 @@
 package agentapi_test
 
 import (
-	"errors"
 	"crypto/ed25519"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"

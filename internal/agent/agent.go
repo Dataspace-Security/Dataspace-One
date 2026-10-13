@@ -49,13 +49,13 @@ const observationBuffer = 1024
 
 // Agent is a running endpoint agent.
 type Agent struct {
-	cfg   config.Config
-	id    config.Identity
-	log   *slog.Logger
+	cfg config.Config
+	id  config.Identity
+	log *slog.Logger
 	// user is the account the agent attributes activity to when a
 	// collector cannot say -- also what an approval request names as the
 	// person waiting on it.
-	user string
+	user  string
 	spool *spool.Spool
 	cache *policycache.Cache
 	loop  *decision.Loop
