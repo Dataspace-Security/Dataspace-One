@@ -105,6 +105,30 @@ func IsContainer(data []byte) bool {
 	return bytes.HasPrefix(data, zipMagic) || bytes.HasPrefix(data, oleMagic) || bytes.HasPrefix(data, pdfMagic)
 }
 
+// IsEncrypted reports whether data is a password-protected ZIP (any member
+// flagged encrypted), Office file (an OLE container holding an
+// EncryptedPackage) or PDF (an /Encrypt dictionary). It reads only the
+// archive directory or scans for the marker; nothing is decompressed.
+func IsEncrypted(data []byte) bool {
+	switch {
+	case bytes.HasPrefix(data, oleMagic):
+		return bytes.Contains(data, encPackage)
+	case bytes.HasPrefix(data, pdfMagic):
+		return bytes.Contains(data, []byte("/Encrypt"))
+	case bytes.HasPrefix(data, zipMagic):
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return false
+		}
+		for _, f := range zr.File {
+			if f.Flags&0x1 != 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // writer accumulates text up to the budget.
 type writer struct {
 	b         strings.Builder

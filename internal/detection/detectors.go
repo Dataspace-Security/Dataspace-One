@@ -447,6 +447,7 @@ func builtinsWith(t tables) []Detector {
 
 		// --- Active content -------------------------------------------------
 		macroDetector{},
+		encryptedDetector{},
 	}
 }
 
