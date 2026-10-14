@@ -1554,3 +1554,36 @@ func TestRedactionIsNotAppliedToAnExtractedDocument(t *testing.T) {
 		t.Errorf("a plain-text redaction was produced for a .docx upload: %q", got.RedactedContent)
 	}
 }
+
+// --- an organisation's own detectors ------------------------------------------
+
+// A tenant's keyword detector arrives in the signed bundle and is matched
+// like a built-in: a term sheet naming the code-named deal is restricted and
+// stopped at the USB port.
+func TestATenantKeywordDetectorFromTheBundleDecides(t *testing.T) {
+	bundle := &policy.Bundle{
+		Version: 1,
+		CustomDetectors: []detection.PatternSpec{{
+			ID: "custom_project_falcon", Keywords: []string{"Project Falcon"},
+			Redact: detection.RedactAll, Label: "RESTRICTED",
+		}},
+		Policies: []policy.Policy{{
+			ID: "pol-falcon", Version: 1, Name: "falcon", Enabled: true, Order: 100,
+			Match: policy.Condition{All: []policy.Condition{
+				{Channel: []policy.Channel{policy.USB}},
+				{Data: &policy.DataCondition{Detector: "custom_project_falcon", MinCount: 1}},
+			}},
+			Action: policy.Action{Verdict: policy.Block, CreateIncident: true},
+		}},
+		DefaultVerdict: policy.Log, FailOpen: true,
+	}
+	path, size := writeFile(t, "termsheet.txt", "Draft term sheet -- Project Falcon, valuation to follow.\n")
+	got, err := newLoop(bundle).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != policy.Block || got.Event.Classification.Label != "RESTRICTED" {
+		t.Errorf("verdict %q label %q, want block and RESTRICTED from the tenant's own detector",
+			got.Verdict, got.Event.Classification.Label)
+	}
+}

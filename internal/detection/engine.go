@@ -234,6 +234,15 @@ func (r *Registry) Scan(text string, opt Options) Result {
 	}
 
 	res.Label = classify(res)
+	// A detector that carries its own label raises the content to it.
+	for id, n := range res.Counts {
+		if n == 0 {
+			continue
+		}
+		if p, ok := r.byID[id].(*pattern); ok && p.label != nil && p.label.Rank > res.Label.Rank {
+			res.Label = *p.label
+		}
+	}
 	return res
 }
 

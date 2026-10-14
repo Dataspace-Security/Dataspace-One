@@ -323,6 +323,15 @@ type Bundle struct {
 	// detector set; content packs add to it rather than constituting it.
 	Content string `json:"content,omitempty"`
 
+	// CustomDetectors are the tenant's own detectors -- keyword lists and
+	// patterns its administrators defined (ids prefixed "custom_"). Signed
+	// with the bundle, like the policies that name them, rather than by the
+	// vendor: they are the tenant's data. They can only add detection --
+	// detection.Extend refuses to redefine a built-in, and with no validator
+	// a tenant detector cannot claim more than structural confidence -- so a
+	// control plane cannot use them to blind the fleet.
+	CustomDetectors []detection.PatternSpec `json:"custom_detectors,omitempty"`
+
 	// Labels are the tenant's own custom classification levels, beyond the
 	// four built-in ones detection.Label ships with -- the hierarchy that
 	// struct's own doc comment has always promised a tenant could define

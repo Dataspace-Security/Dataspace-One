@@ -78,14 +78,43 @@ const (
 	MaxRegexLength  = 512
 	MaxTermsPerList = 256
 	MaxTableEntries = 4096
+
+	// CustomPrefix starts every tenant-defined detector id, so it can never
+	// collide with a built-in or a pack's.
+	CustomPrefix = "custom_"
+	// MaxCustomDetectors bounds a tenant's own detectors (With), on top of
+	// a pack's MaxPatterns.
+	MaxCustomDetectors = 100
+	// MaxKeywords and MaxKeywordLength bound one keyword detector.
+	MaxKeywords      = 500
+	MaxKeywordLength = 120
 )
+
+// With returns a copy of the extension with a tenant's own detectors added:
+// a vendor pack and an organisation's detectors are one set on the endpoint.
+func (e Extension) With(custom []PatternSpec) Extension {
+	out := e
+	out.Patterns = append(append([]PatternSpec{}, e.Patterns...), custom...)
+	return out
+}
 
 // PatternSpec is a detector defined entirely by data: a shape, some terms, and
 // the confidence knobs. No validator, which is exactly what limits it to
 // structural confidence.
 type PatternSpec struct {
 	ID    string `json:"id"`
-	Regex string `json:"regex"`
+	Regex string `json:"regex,omitempty"`
+
+	// Keywords is the alternative to Regex for a detector that is a list of
+	// words or phrases -- project code names, deal names, a document
+	// marking. Matched as whole words, case-insensitively. Exactly one of
+	// Regex and Keywords is set.
+	Keywords []string `json:"keywords,omitempty"`
+
+	// Label raises the content's classification when this detector matches:
+	// "CONFIDENTIAL" or "RESTRICTED", or empty for none. How a tenant says
+	// "anything mentioning Project Falcon is restricted".
+	Label string `json:"label,omitempty"`
 
 	// Base confidence. Capped at ConfStructural: without a validator there is
 	// nothing to justify a checksum-grade score, and letting a pack claim one
@@ -204,8 +233,21 @@ func Extend(e Extension) (*Registry, error) {
 // Validate checks an extension is coherent, without building anything. Used at
 // signing time so a broken pack fails on the vendor's machine.
 func (e Extension) Validate() error {
-	if len(e.Patterns) > MaxPatterns {
-		return fmt.Errorf("detection: %d patterns, limit is %d", len(e.Patterns), MaxPatterns)
+	// A pack's own patterns and a tenant's (With, ids prefixed "custom_")
+	// are limited separately.
+	var packN, customN int
+	for _, p := range e.Patterns {
+		if strings.HasPrefix(p.ID, CustomPrefix) {
+			customN++
+		} else {
+			packN++
+		}
+	}
+	if packN > MaxPatterns {
+		return fmt.Errorf("detection: %d patterns, limit is %d", packN, MaxPatterns)
+	}
+	if customN > MaxCustomDetectors {
+		return fmt.Errorf("detection: %d custom detectors, limit is %d", customN, MaxCustomDetectors)
 	}
 	for id, terms := range e.Terms {
 		if len(terms) > MaxTermsPerList {
@@ -244,11 +286,27 @@ func (s PatternSpec) build() (*pattern, error) {
 		return nil, fmt.Errorf("detection: %q is not a usable detector id "+
 			"(lowercase letters, digits and underscores)", s.ID)
 	}
-	if len(s.Regex) > MaxRegexLength {
+	source := s.Regex
+	switch {
+	case s.Regex != "" && len(s.Keywords) > 0:
+		return nil, fmt.Errorf("detection: %s: give a regex or keywords, not both", s.ID)
+	case len(s.Keywords) > 0:
+		kw, err := keywordRegex(s.Keywords)
+		if err != nil {
+			return nil, fmt.Errorf("detection: %s: %w", s.ID, err)
+		}
+		source = kw
+	case s.Regex == "":
+		return nil, fmt.Errorf("detection: %s: give a regex or a list of keywords", s.ID)
+	case len(s.Regex) > MaxRegexLength:
 		return nil, fmt.Errorf("detection: %s: regex is %d bytes, limit is %d",
 			s.ID, len(s.Regex), MaxRegexLength)
 	}
-	re, err := regexp.Compile(s.Regex)
+	label, err := labelFor(s.Label)
+	if err != nil {
+		return nil, fmt.Errorf("detection: %s: %w", s.ID, err)
+	}
+	re, err := regexp.Compile(source)
 	if err != nil {
 		return nil, fmt.Errorf("detection: %s: %w", s.ID, err)
 	}
@@ -295,7 +353,55 @@ func (s PatternSpec) build() (*pattern, error) {
 		corroboratedBy:  slices.Clone(s.CorroboratedBy),
 		minCluster:      s.MinCluster,
 		redact:          redact,
+		label:           label,
 	}, nil
+}
+
+// keywordRegex compiles a keyword list into one case-insensitive pattern of
+// whole words. A word boundary is only asserted at an end that is a word
+// character: "c++" has none after its last "+", and a boundary there would never
+// match.
+func keywordRegex(keywords []string) (string, error) {
+	if len(keywords) > MaxKeywords {
+		return "", fmt.Errorf("%d keywords, limit is %d", len(keywords), MaxKeywords)
+	}
+	alts := make([]string, 0, len(keywords))
+	for _, k := range keywords {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			return "", fmt.Errorf("an empty keyword matches everywhere")
+		}
+		if len(k) > MaxKeywordLength {
+			return "", fmt.Errorf("keyword %q is longer than %d characters", k[:20]+"...", MaxKeywordLength)
+		}
+		q := regexp.QuoteMeta(k)
+		// Any run of whitespace in a phrase matches any run in the text: a
+		// line break inside "Project\nFalcon" is still the phrase.
+		q = strings.Join(strings.Fields(q), `\s+`)
+		if isWordByte(k[0]) {
+			q = `\b` + q
+		}
+		if isWordByte(k[len(k)-1]) {
+			q += `\b`
+		}
+		alts = append(alts, q)
+	}
+	return "(?i)(?:" + strings.Join(alts, "|") + ")", nil
+}
+
+// labelFor resolves a detector's label: none, CONFIDENTIAL or RESTRICTED.
+func labelFor(name string) (*Label, error) {
+	switch strings.ToUpper(strings.TrimSpace(name)) {
+	case "":
+		return nil, nil
+	case Confidential.Name:
+		l := Confidential
+		return &l, nil
+	case Restricted.Name:
+		l := Restricted
+		return &l, nil
+	}
+	return nil, fmt.Errorf("label %q is not CONFIDENTIAL or RESTRICTED", name)
 }
 
 // redactorFor resolves a named masking strategy. A fixed set rather than a

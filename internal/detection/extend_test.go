@@ -293,3 +293,72 @@ func TestAddingATermTwiceIsIdempotent(t *testing.T) {
 		t.Fatalf("re-adding an existing term changed behaviour: %d vs %d", got, want)
 	}
 }
+
+// --- tenant-defined detectors ------------------------------------------------
+
+// A keyword list is how most organisations describe their own secrets:
+// project code names, deal names, "Board -- strictly confidential". It is
+// matched on whole words, case-insensitively, and may carry a label.
+func TestAKeywordDetectorMatchesWholeWordsAndRaisesTheLabel(t *testing.T) {
+	reg, err := detection.Extend(detection.Extension{Patterns: []detection.PatternSpec{{
+		ID:       "custom_project_falcon",
+		Keywords: []string{"Project Falcon", "FALCON-DEAL", "c++ roadmap"},
+		Redact:   detection.RedactAll,
+		Label:    "RESTRICTED",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := reg.Scan("Minutes: project falcon pricing, see FALCON-DEAL and the C++ roadmap.", detection.DefaultOptions())
+	if got := res.Count("custom_project_falcon"); got != 3 {
+		t.Errorf("count = %d, want 3 (all three keywords, any case)", got)
+	}
+	if res.Label.Name != detection.Restricted.Name {
+		t.Errorf("label = %s, want RESTRICTED from the detector's own label", res.Label.Name)
+	}
+	if got := reg.Scan("The falconry club meets on Friday.", detection.DefaultOptions()).Count("custom_project_falcon"); got != 0 {
+		t.Errorf("matched inside a longer word: count %d", got)
+	}
+}
+
+func TestAPatternDetectorCanCarryALabel(t *testing.T) {
+	reg, err := detection.Extend(detection.Extension{Patterns: []detection.PatternSpec{{
+		ID: "custom_customer_id", Regex: `\bCUST-\d{8}\b`, Redact: "mask_all_but_last_4", Label: "CONFIDENTIAL",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := reg.Scan("Ticket for CUST-00412345", detection.DefaultOptions()); res.Label.Name != detection.Confidential.Name {
+		t.Errorf("label = %s, want CONFIDENTIAL", res.Label.Name)
+	}
+}
+
+func TestATenantDetectorIsValidated(t *testing.T) {
+	for name, spec := range map[string]detection.PatternSpec{
+		"both a regex and keywords": {ID: "custom_x", Regex: `x`, Keywords: []string{"x"}, Redact: detection.RedactAll},
+		"neither":                   {ID: "custom_x", Redact: detection.RedactAll},
+		"an unknown label":          {ID: "custom_x", Keywords: []string{"x"}, Redact: detection.RedactAll, Label: "TOP SECRET"},
+		"an empty keyword":          {ID: "custom_x", Keywords: []string{"  "}, Redact: detection.RedactAll},
+	} {
+		if _, err := detection.Extend(detection.Extension{Patterns: []detection.PatternSpec{spec}}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// A vendor pack and a tenant's own detectors are one detector set on the
+// endpoint.
+func TestWithAddsTenantDetectorsToAPack(t *testing.T) {
+	pack := detection.Extension{Terms: map[string][]string{"pan": {"permanent account"}}}
+	ext := pack.With([]detection.PatternSpec{{ID: "custom_falcon", Keywords: []string{"falcon"}, Redact: detection.RedactAll}})
+	if len(pack.Patterns) != 0 {
+		t.Error("With changed the pack it was given")
+	}
+	reg, err := detection.Extend(ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reg.Scan("falcon", detection.DefaultOptions()).Count("custom_falcon") != 1 {
+		t.Error("the tenant detector is missing from the merged set")
+	}
+}
