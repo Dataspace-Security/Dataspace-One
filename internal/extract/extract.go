@@ -7,9 +7,10 @@
 // the data that actually leaves an organisation.
 //
 // Read: Word (.docx), Excel (.xlsx), PowerPoint (.pptx), OpenDocument
-// (.odt/.ods/.odp), ZIP archives (member by member, nested documents and
-// archives included, to a bounded depth). Reported but not read: encrypted
-// ZIP members and password-protected Office files -- encrypting before
+// (.odt/.ods/.odp), PDF (pdf.go: text through each font's ToUnicode map),
+// ZIP archives (member by member, nested documents and archives included,
+// to a bounded depth). Reported but not read: encrypted ZIP members,
+// password-protected Office files and encrypted PDFs -- encrypting before
 // exfiltrating is the oldest trick, so its presence is a signal in itself.
 //
 // Everything is bounded by the caller's byte budget: a 40 KB archive that
@@ -45,7 +46,7 @@ type Result struct {
 	// and table cells separated by tabs, so record-level matching (EDM)
 	// still sees one record per line.
 	Text string
-	// Kind names the container: docx, xlsx, pptx, odf, zip, or
+	// Kind names the container: docx, xlsx, pptx, odf, pdf, zip, or
 	// office-encrypted.
 	Kind string
 	// Members counts the top-level entries of a plain archive.
@@ -78,6 +79,9 @@ func Text(data []byte, limit int) (Result, bool) {
 		}
 		return Result{}, false
 	}
+	if bytes.HasPrefix(data, pdfMagic) {
+		return pdfText(data, limit)
+	}
 	if !bytes.HasPrefix(data, zipMagic) {
 		return Result{}, false
 	}
@@ -98,7 +102,7 @@ func Text(data []byte, limit int) (Result, bool) {
 // callers that only need to know, such as a redaction that must not rewrite
 // a document as plain text.
 func IsContainer(data []byte) bool {
-	return bytes.HasPrefix(data, zipMagic) || bytes.HasPrefix(data, oleMagic)
+	return bytes.HasPrefix(data, zipMagic) || bytes.HasPrefix(data, oleMagic) || bytes.HasPrefix(data, pdfMagic)
 }
 
 // writer accumulates text up to the budget.
