@@ -178,3 +178,9 @@ func bundleOr(b *policy.Bundle) policy.Bundle {
 	}
 	return *b
 }
+
+// Detectors is the detector set for the current bundle, for other scanners
+// on the endpoint (discovery) to use the same one the live channels do.
+func (l *Loop) Detectors() *detection.Registry {
+	return l.detectorsFor(bundleOr(l.bundles.Bundle()))
+}
