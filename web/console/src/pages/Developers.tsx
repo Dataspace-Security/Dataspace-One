@@ -4,6 +4,7 @@ import { api, type APIKey, type SessionInfo } from "../lib/api";
 import { WebhooksSection } from "./Webhooks";
 import {
   API_KEY_SCOPES,
+  scimBaseUrl,
   DEFAULT_SCOPES,
   EXPIRY_OPTIONS,
   canCreate,
@@ -207,6 +208,17 @@ function APIKeysCard({
                 </label>
               ))}
             </div>
+            {scopes.includes("scim") ? (
+              <p className="muted dev-scim-hint">
+                In Okta or Entra ID, set the SCIM base URL (Entra: Tenant URL)
+                to{" "}
+                <span className="mono">
+                  {scimBaseUrl(window.location.origin)}
+                </span>{" "}
+                and use this key as the bearer token. Users it creates sign in
+                with an emailed code or SSO; owners are still made here.
+              </p>
+            ) : null}
           </fieldset>
           <div className="dev-create-actions">
             <button

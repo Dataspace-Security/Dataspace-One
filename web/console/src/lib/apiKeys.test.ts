@@ -4,6 +4,8 @@ import {
   canCreate,
   expiryState,
   keyPrefixDisplay,
+  directorySync,
+  scimBaseUrl,
   scopeNote,
   scopesLabel,
   toggleScope,
@@ -49,7 +51,8 @@ describe("scopeNote", () => {
     expect(scopeNote("events:read")).toBe("pull events, no contents");
     expect(scopeNote("policies:write")).toBe("admins only");
     expect(scopeNote("devices:read")).toBe("");
-    expect(API_KEY_SCOPES).toHaveLength(6);
+    expect(scopeNote("scim")).toContain("Okta");
+    expect(API_KEY_SCOPES).toHaveLength(7);
   });
 });
 
@@ -103,5 +106,29 @@ describe("canCreate", () => {
     expect(canCreate("  ", ["events:read"])).toBe(false);
     expect(canCreate("splunk-pull", [])).toBe(false);
     expect(canCreate("splunk-pull", ["events:read"])).toBe(true);
+  });
+});
+
+describe("scimBaseUrl", () => {
+  it("is the console's origin plus /scim/v2, without a doubled slash", () => {
+    expect(scimBaseUrl("https://dlp.bank.example")).toBe(
+      "https://dlp.bank.example/scim/v2",
+    );
+    expect(scimBaseUrl("https://dlp.bank.example/")).toBe(
+      "https://dlp.bank.example/scim/v2",
+    );
+  });
+});
+
+describe("directorySync", () => {
+  it("names the usable SCIM keys and ignores revoked or other keys", () => {
+    expect(
+      directorySync([
+        { name: "okta-scim", scopes: ["scim"], usable: true },
+        { name: "old-scim", scopes: ["scim"], usable: false },
+        { name: "splunk-pull", scopes: ["events:read"], usable: true },
+      ]),
+    ).toEqual(["okta-scim"]);
+    expect(directorySync([])).toEqual([]);
   });
 });

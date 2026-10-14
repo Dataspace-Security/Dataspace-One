@@ -45,6 +45,22 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, summary)
 }
 
+// apiPrefixes are the paths the API owns when the console shares its origin.
+// Everything else is the console's, so its router can resolve deep links. A
+// new top-level API path that is missing here is served the page shell with
+// a 200 -- which a script reads as success.
+var apiPrefixes = []string{"/api/", "/scim/", "/healthz", "/readyz"}
+
+// WithConsole puts the API and the built console on one origin.
+func WithConsole(apiHandler, console http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	for _, p := range apiPrefixes {
+		mux.Handle(p, apiHandler)
+	}
+	mux.Handle("/", console)
+	return mux
+}
+
 // ConsoleHandler serves the built console with a single-page-app fallback.
 //
 // The security headers matter more than the file serving. This origin holds a

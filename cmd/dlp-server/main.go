@@ -544,14 +544,9 @@ func run(cfg config, log *slog.Logger) error {
 		if err != nil {
 			return fmt.Errorf("serve console from %s: %w", cfg.consoleDir, err)
 		}
-		// The API owns its prefixes; everything else is the console's, because
-		// the console router needs deep links to resolve.
-		mux := http.NewServeMux()
-		mux.Handle("/api/", consoleAPI)
-		mux.Handle("/healthz", consoleAPI)
-		mux.Handle("/readyz", consoleAPI)
-		mux.Handle("/", console)
-		handler = mux
+		// The API owns its prefixes (/api/, /scim/, the probes); everything
+		// else is the console's, because its router needs deep links to resolve.
+		handler = api.WithConsole(consoleAPI, console)
 		log.Info("serving console", "dir", cfg.consoleDir)
 	}
 

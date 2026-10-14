@@ -2547,6 +2547,11 @@ tr[aria-selected="true"] td {
   padding: 0;
   margin: 0;
 }
+.dev-scim-hint {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+}
+
 .dev-scopes-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

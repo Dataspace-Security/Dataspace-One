@@ -297,10 +297,44 @@ account as actor. The request and verify responses are byte-for-byte what an unk
 address gets: inviting someone does not make the endpoint say so.
 
 What the board shows and this does not: an MFA column and "Reset MFA" (no MFA exists);
-seats-left on a plan (no plan); SCIM/directory sync (the card is reduced to the tenant's
-sign-in state and a link to Sign-in settings); "outside members can only be auditors
+seats-left on a plan (no plan); "outside members can only be auditors
 unless an owner approves" (the warning is shown, the rule is not enforced -- there is no
 tenant domain to enforce it against beyond SSO's allowed-domains list).
+
+### SCIM 2.0 user provisioning
+
+How Okta, Azure AD / Entra ID and OneLogin create an account the day someone joins and
+suspend it the day they leave, so a leaver does not keep console access until someone
+remembers to remove them. `internal/server/api/scim.go`, `internal/server/store/scim.go`.
+
+- **Credential.** An API key scoped `scim` (Developers > New key), sent as a bearer token.
+  A key without the scope, an unscoped legacy key, and a human's own token all get 403:
+  provisioning is a machine credential's job and is audited as that key's service account.
+  Ticking `scim` on the create form shows the base URL to paste into the identity provider
+  (`<console origin>/scim/v2`; Entra calls it the Tenant URL).
+- **Endpoints.** `ServiceProviderConfig`, `ResourceTypes`, `Schemas`, and `Users` with
+  GET (list, `filter=userName eq "..."` case-insensitive, `startIndex`/`count`), POST,
+  GET/PUT/PATCH/DELETE by id. Responses are `application/scim+json`; errors are SCIM
+  error objects (`uniqueness` on a duplicate, `invalidFilter`, `invalidValue`). PATCH
+  accepts Azure's spellings: `"op": "Replace"`, `"value": "False"` as a string, and
+  path-less operations whose value is an attribute object.
+- **What maps.** `userName` (or the primary email) is the address; `displayName`, else
+  `name.formatted`, else given + family name; `active`; the primary `roles` value. A user
+  created without a role is an **analyst**. Other attributes are accepted and ignored.
+- **Rules are the Members page's.** `active: false` suspends and ends every session at
+  once (`scim.user.deactivate`, with the count); DELETE removes the account (the row stays
+  for the audit log) and ends its sessions; provisioning the same address again brings a
+  removed account back. SCIM cannot grant **owner** (400 -- owners are made in the console
+  by an owner), cannot change an owner's role, and cannot suspend or remove the **last
+  owner** (409). An identity provider vouches for the address, so it is marked verified.
+- **Members page.** The Sign-in card shows "Directory sync: SCIM, key okta-scim" while a
+  usable SCIM key exists, and says a change made in the console to a synced person may be
+  undone at the next sync.
+- **Same origin.** The server routes `/api/`, `/scim/` and the probes to the API and the
+  rest to the console (`api.WithConsole`); a missing prefix would answer an identity
+  provider with the page shell and a 200, which is what the routing test pins.
+
+Not yet: Groups (role by group membership), bulk, ETags, and seat limits on provisioning.
 
 ### End-user transparency / self-service (narrow slice)
 `GET /api/v1/me/events` (`internal/server/api/myactivity.go`), the "My activity" page —

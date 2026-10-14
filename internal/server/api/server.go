@@ -477,6 +477,16 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/webhooks/{id}/resume", s.authenticated(s.handleResumeWebhook))
 	// labels -- see detection.ParseLabelNameIn. Read open to every role,
 	// write admin-only, the same split fingerprints and datasets draw.
+	// SCIM 2.0 user provisioning for identity providers; see scim.go.
+	s.mux.Handle("GET /scim/v2/ServiceProviderConfig", s.authenticated(s.handleSCIMServiceProviderConfig))
+	s.mux.Handle("GET /scim/v2/ResourceTypes", s.authenticated(s.handleSCIMResourceTypes))
+	s.mux.Handle("GET /scim/v2/Schemas", s.authenticated(s.handleSCIMSchemas))
+	s.mux.Handle("GET /scim/v2/Users", s.authenticated(s.handleSCIMListUsers))
+	s.mux.Handle("POST /scim/v2/Users", s.authenticated(s.handleSCIMCreateUser))
+	s.mux.Handle("GET /scim/v2/Users/{id}", s.authenticated(s.handleSCIMGetUser))
+	s.mux.Handle("PUT /scim/v2/Users/{id}", s.authenticated(s.handleSCIMReplaceUser))
+	s.mux.Handle("PATCH /scim/v2/Users/{id}", s.authenticated(s.handleSCIMPatchUser))
+	s.mux.Handle("DELETE /scim/v2/Users/{id}", s.authenticated(s.handleSCIMDeleteUser))
 	// An organisation's own detectors; see custom_detectors.go.
 	s.mux.Handle("GET /api/v1/detectors/custom", s.authenticated(s.handleListCustomDetectors))
 	s.mux.Handle("PUT /api/v1/detectors/custom", s.authenticated(s.handlePutCustomDetector))

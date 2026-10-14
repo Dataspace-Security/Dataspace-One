@@ -19,6 +19,10 @@ export const API_KEY_SCOPES: readonly { name: string; note: string }[] = [
   { name: "devices:read", note: "" },
   { name: "policies:read", note: "" },
   { name: "policies:write", note: "admins only" },
+  {
+    name: "scim",
+    note: "user provisioning from Okta or Entra ID; admins only",
+  },
 ];
 
 /** The two scopes a fresh create form starts with. */
@@ -107,4 +111,26 @@ export function expiryState(
 /** Whether the form can submit: a name, at least one scope. */
 export function canCreate(name: string, scopes: readonly string[]): boolean {
   return name.trim().length > 0 && scopes.length > 0;
+}
+
+/**
+ * The SCIM base URL an identity provider is given (Okta: "SCIM connector
+ * base URL"; Entra ID: "Tenant URL"). The console and the API share an
+ * origin, so it is this page's origin.
+ */
+export function scimBaseUrl(origin: string): string {
+  return `${origin.replace(/\/+$/, "")}/scim/v2`;
+}
+
+/**
+ * The Members page's "Directory sync" line: the usable keys scoped "scim",
+ * by name. Empty means no identity provider can create or suspend accounts,
+ * and the page says removals there are the only removals.
+ */
+export function directorySync(
+  keys: readonly { name: string; scopes: string[]; usable: boolean }[],
+): string[] {
+  return keys
+    .filter((k) => k.usable && k.scopes.includes("scim"))
+    .map((k) => k.name);
 }

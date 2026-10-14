@@ -25,6 +25,8 @@ var apiKeyScopes = []string{
 	"devices:read",
 	"policies:read",
 	"policies:write",
+	// scim is user provisioning from an identity provider (scim.go).
+	"scim",
 }
 
 // requiredScope maps a request to the scope a scoped token must hold to
@@ -53,6 +55,8 @@ func requiredScope(method, path string) (string, bool) {
 		return "incidents:write", true
 	case under("/api/v1/devices"):
 		return "devices:read", read
+	case under("/scim/v2"):
+		return "scim", true
 	case under("/api/v1/policies"), under("/api/v1/bundles"):
 		if read {
 			return "policies:read", true
@@ -78,7 +82,8 @@ func scopeAllows(scopes []string, method, path string) bool {
 // administrative act (handleCreatePolicy is requireAdmin) and needs admin;
 // every other scope is within what an analyst may do.
 func apiKeyRole(scopes []string) string {
-	if slices.Contains(scopes, "policies:write") {
+	// Provisioning users is an administrative act, like writing policy.
+	if slices.Contains(scopes, "policies:write") || slices.Contains(scopes, "scim") {
 		return "admin"
 	}
 	return "analyst"
