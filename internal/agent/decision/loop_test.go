@@ -1483,10 +1483,11 @@ func customerWorkbook(t *testing.T, aadhaar string) []byte {
 }
 
 func TestARestrictedSpreadsheetToUSBIsBlocked(t *testing.T) {
+	// Before extraction this file was labelled INTERNAL and only logged: the
+	// number sits inside the workbook's XML parts, which the detectors never
+	// saw as text. (Whether deflate happens to emit a short part as literal
+	// bytes varies by Go release, so the fixture is not asserted on that.)
 	book := customerWorkbook(t, synthAadhaar(t))
-	if bytes.Contains(book, []byte("aadhaar")) {
-		t.Fatal("fixture: the workbook should be compressed, not carry its text in the clear")
-	}
 	path, size := writeFile(t, "customers.xlsx", string(book))
 
 	got, err := newLoop(blockRestrictedToUSB()).Evaluate(usbCopy(path, size))
