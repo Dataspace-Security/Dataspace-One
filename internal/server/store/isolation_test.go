@@ -32,7 +32,7 @@ var tenantScopedTables = []string{
 	"siem_destinations", "compliance_snapshots", "retention_settings",
 	"device_software", "device_commands", "approval_requests", "login_otps",
 	"service_account_tokens", "ticketing_destinations", "fingerprints",
-	"tenant_labels", "invitations",
+	"tenant_labels", "invitations", "custom_detectors",
 	"notification_preferences", "notification_quiet_hours", "notifications", "notification_routes",
 	"webhook_endpoints", "webhook_deliveries",
 	"invoices", "billing_details", "plan_changes",
