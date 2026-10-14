@@ -114,11 +114,23 @@ type Decision struct {
 	ExceptionTicket string
 }
 
-// Evaluate applies first-match-wins over the bundle's policies.
+// Evaluate applies the most restrictive verdict among every enabled policy
+// that matches.
 //
-// First match rather than most-severe: it is easier to explain to a customer
-// staring at a blocked file, and it makes exceptions behave the way admins
-// expect. The cost is that order matters, which the console must make visible.
+// It used to be first match by order, chosen as easier to explain. In
+// practice a lenient rule placed early silently overrode a strict one --
+// found end to end, where a Block on patient health IDs never ran because an
+// older Justify rule matched first -- and an admin adding a strict rule had
+// no way to know it was dead. Strictest-wins is what enterprise DLPs do and
+// what an admin assumes: adding a rule can only tighten. Order now breaks
+// ties and nothing else.
+//
+// An allow rule therefore cannot override a stricter one; a deliberate
+// carve-out is an Exception on the strict policy, which is scoped, ticketed
+// and expires. An exception removes its own policy from the running and
+// nothing else. If any matching rule asks for an incident, one is opened, at
+// the highest severity among the matches; the rest of the decision -- message,
+// evidence, redaction, sanitising -- is the deciding policy's.
 func Evaluate(b *Bundle, in Input) Decision {
 	ordered := make([]Policy, 0, len(b.Policies))
 	for _, p := range b.Policies {
@@ -133,37 +145,105 @@ func Evaluate(b *Bundle, in Input) Decision {
 		return ordered[i].ID < ordered[j].ID
 	})
 
-	for _, p := range ordered {
+	var (
+		winner     *Policy
+		incident   bool
+		severity   string
+		suppressed *Policy
+		ticket     string
+	)
+	for i := range ordered {
+		p := &ordered[i]
 		if !p.Match.eval(in) {
 			continue
 		}
-		if ex, ok := suppressedBy(p, in); ok {
-			// Record the suppression rather than silently continuing: an
-			// exception that fires is exactly what an auditor asks to see.
-			return Decision{
-				Verdict:         defaultVerdict(b),
-				PolicyID:        p.ID,
-				PolicyVersion:   p.Version,
-				Matched:         false,
-				ExceptionTicket: ex.Ticket,
+		if ex, ok := suppressedBy(*p, in); ok {
+			// Remembered so a decision that ends at the default still says
+			// which exception waived what: an exception that fires is exactly
+			// what an auditor asks to see.
+			if suppressed == nil {
+				suppressed, ticket = p, ex.Ticket
 			}
+			continue
 		}
-		return Decision{
-			Verdict:            p.Action.Verdict,
-			PolicyID:           p.ID,
-			PolicyVersion:      p.Version,
-			Severity:           p.Severity,
-			Message:            p.Action.Message,
-			Evidence:           p.Action.CaptureEvidence,
-			Incident:           p.Action.CreateIncident,
-			NotifyUser:         p.Action.NotifyUser,
-			RedactContent:      p.Action.RedactContent,
-			SanitizeAttachment: p.Action.SanitizeAttachment,
-			Matched:            true,
+		if p.Action.CreateIncident {
+			incident = true
+		}
+		if severityRank(p.Severity) > severityRank(severity) {
+			severity = p.Severity
+		}
+		// Strictly greater: an equally strict later policy does not displace
+		// an earlier one, so order breaks the tie.
+		if winner == nil || verdictRank(p.Action.Verdict) > verdictRank(winner.Action.Verdict) {
+			winner = p
 		}
 	}
 
-	return Decision{Verdict: defaultVerdict(b)}
+	if winner == nil {
+		if suppressed != nil {
+			return Decision{
+				Verdict:         defaultVerdict(b),
+				PolicyID:        suppressed.ID,
+				PolicyVersion:   suppressed.Version,
+				Matched:         false,
+				ExceptionTicket: ticket,
+			}
+		}
+		return Decision{Verdict: defaultVerdict(b)}
+	}
+	return Decision{
+		Verdict:            winner.Action.Verdict,
+		PolicyID:           winner.ID,
+		PolicyVersion:      winner.Version,
+		Severity:           severity,
+		Message:            winner.Action.Message,
+		Evidence:           winner.Action.CaptureEvidence,
+		Incident:           incident,
+		NotifyUser:         winner.Action.NotifyUser,
+		RedactContent:      winner.Action.RedactContent,
+		SanitizeAttachment: winner.Action.SanitizeAttachment,
+		Matched:            true,
+	}
+}
+
+// verdictRank orders verdicts from least to most restrictive.
+func verdictRank(v Verdict) int {
+	switch v {
+	case Allow:
+		return 0
+	case Log:
+		return 1
+	case Warn:
+		return 2
+	case Justify:
+		return 3
+	case Approve:
+		return 4
+	case Encrypt:
+		return 5
+	case Quarantine:
+		return 6
+	case Block:
+		return 7
+	default:
+		return 1 // unknown: no stronger than log, never able to win by typo
+	}
+}
+
+// severityRank orders incident severities; empty ranks lowest.
+func severityRank(s string) int {
+	switch s {
+	case "low":
+		return 1
+	case "medium":
+		return 2
+	case "high":
+		return 3
+	case "critical":
+		return 4
+	default:
+		return 0
+	}
 }
 
 func defaultVerdict(b *Bundle) Verdict {

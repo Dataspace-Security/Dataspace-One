@@ -46,9 +46,10 @@ visibly in use rather than competing for I/O with the user.
 `internal/server/store` (replay), `internal/server/api` (publish-time validation),
 `web/console/src/pages/PolicyEditor.tsx`. A policy can now name
 `collector.Observation.Operation` directly — a read-only USB rule is two ordinary
-policies (allow `operation: [read]`, block everything else on the same channel) rather
-than a new verdict shape; first-match-wins, section 3 of
-[POLICY_MODEL.md](../POLICY_MODEL.md), already resolves the pair correctly. Verified at
+policies (allow `operation: [read]`; block the write operations -- `file_copy`, `create`,
+`modify` -- on the same channel) rather than a new verdict shape. Under strictest-wins
+(section 3 of [POLICY_MODEL.md](../POLICY_MODEL.md)) the block must name the writes: a block
+on the whole channel would also match reads and win. Verified at
 every software layer a live server touches: the evaluator, the decision loop with a real
 `Observation`, event replay/simulation against real Postgres, API publish-time validation,
 and — live, against a running console and server, not only Vitest — the guided editor's

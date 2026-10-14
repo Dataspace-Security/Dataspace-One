@@ -602,7 +602,7 @@ func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSimulateBundle replays the whole enabled policy set, which is what the
-// fleet would actually enforce once first-match-wins is applied across it.
+// fleet would actually enforce once the strictest match is taken across it.
 func (s *Server) handleSimulateBundle(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAdmin(w, r)
 	if !ok {
