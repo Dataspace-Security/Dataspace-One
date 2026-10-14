@@ -33,6 +33,10 @@ type Principal struct {
 	// among several a service account holds needs it, the same reason
 	// SessionID exists.
 	ServiceAccountTokenID uuid.UUID
+	// Scopes are the API key's scopes when ServiceAccountTokenID is set
+	// (nil for an unscoped key). Middleware already refuses a request no
+	// scope covers; a handler that must insist on a scope (SCIM) reads it.
+	Scopes []string
 	// BreakGlass is set when the session was issued through the SSO
 	// recovery code rather than the identity provider. The one endpoint
 	// that may only be called from such a session (the email-code fallback)

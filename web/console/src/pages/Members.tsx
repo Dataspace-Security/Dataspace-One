@@ -4,6 +4,7 @@ import { UserPlus } from "lucide-react";
 import { ApiError, api, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { directorySync } from "../lib/apiKeys";
 import {
   ConfirmReason,
   Loading,
@@ -73,6 +74,15 @@ export function Members({
     [isAdmin],
     { onUnauthenticated },
   );
+
+  // A key scoped "scim" means an identity provider creates and suspends
+  // accounts; the sign-in panel says so rather than claiming nothing syncs.
+  const keys = useAsync(
+    () => (isAdmin ? api.apiKeys() : Promise.resolve(undefined)),
+    [isAdmin],
+    { onUnauthenticated },
+  );
+  const syncedBy = directorySync(keys.data?.keys ?? []);
 
   const [tab, setTab] = useState<MemberTab>("all");
   const [query, setQuery] = useState("");
@@ -453,16 +463,34 @@ export function Members({
                 <div>
                   <dt>New accounts</dt>
                   <dd>
-                    {sso.data.issuer && sso.data.provision_users
-                      ? `created at first sign-in as ${sso.data.default_role}`
-                      : "by invitation only"}
+                    {syncedBy.length
+                      ? "provisioned by your identity provider (SCIM)"
+                      : sso.data.issuer && sso.data.provision_users
+                        ? `created at first sign-in as ${sso.data.default_role}`
+                        : "by invitation only"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Directory sync</dt>
+                  <dd>
+                    {syncedBy.length ? (
+                      <>
+                        SCIM, key{" "}
+                        <span className="mono">{syncedBy.join(", ")}</span>
+                      </>
+                    ) : (
+                      "off"
+                    )}
                   </dd>
                 </div>
               </dl>
               <p className="tile-note" style={{ margin: "0 0 10px" }}>
                 {sso.data.issuer
                   ? "Members sign in through the identity provider; an invitee with no account yet signs in with an emailed code the first time."
-                  : "Every member signs in with a one-time code emailed to their address. Nothing syncs from a directory; removals here are the only removals."}
+                  : "Every member signs in with a one-time code emailed to their address."}
+                {syncedBy.length
+                  ? " Your identity provider creates and suspends accounts; a change made here to a synced person may be undone at its next sync, so make it there."
+                  : " Nothing syncs from a directory; removals here are the only removals."}
               </p>
               <Link to="/settings" style={{ fontSize: 12.5, fontWeight: 600 }}>
                 Sign-in settings →

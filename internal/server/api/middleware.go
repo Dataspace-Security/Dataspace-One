@@ -116,6 +116,7 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 				UserID: sa.UserID, TenantID: sa.TenantID, Email: sa.Email,
 				Role: sa.Role, MayViewEvidence: sa.MayViewEvidence,
 				ServiceAccountTokenID: sa.TokenID,
+				Scopes:                sa.Scopes,
 			}
 			if !s.checkAPIRateLimit(w, r, principal) {
 				return

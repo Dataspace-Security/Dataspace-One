@@ -149,3 +149,29 @@ func TestConsoleHandlerRejectsAMissingDirectory(t *testing.T) {
 		t.Error("a missing console directory was accepted")
 	}
 }
+
+// TestTheAPIOwnsItsPrefixesBesideTheConsole: with the console served from the
+// same origin, the API's paths must reach the API. SCIM once fell through to
+// the page shell, so an identity provider got HTML with a 200 for every call.
+func TestTheAPIOwnsItsPrefixesBesideTheConsole(t *testing.T) {
+	console, err := api.ConsoleHandler(consoleDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiHit := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	h := api.WithConsole(apiHit, console)
+	for _, path := range []string{"/api/v1/incidents", "/scim/v2/Users", "/scim/v2/ServiceProviderConfig", "/healthz", "/readyz"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusTeapot {
+			t.Errorf("%s went to the console (%d), not the API", path, rec.Code)
+		}
+	}
+	for _, path := range []string{"/", "/incidents/42", "/developers"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "id=root") {
+			t.Errorf("%s = %d, want the console shell", path, rec.Code)
+		}
+	}
+}
