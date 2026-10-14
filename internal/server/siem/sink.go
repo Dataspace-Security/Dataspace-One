@@ -66,6 +66,8 @@ func NewSink(d Destination) (Sink, error) {
 		return &syslogSink{dest: d}, nil
 	case KindWebhook:
 		return newWebhookSink(d)
+	case KindSplunkHEC:
+		return newSplunkSink(d)
 	default:
 		return nil, fmt.Errorf("siem: unknown destination kind %q", d.Kind)
 	}
