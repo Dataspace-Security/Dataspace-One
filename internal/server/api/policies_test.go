@@ -77,7 +77,7 @@ func TestEveryShapeTheEditorWritesIsAcceptedAndStoredVerbatim(t *testing.T) {
 				map[string]any{"channel": []string{"email"}},
 				map[string]any{"any": []any{
 					map[string]any{"data": map[string]any{"detector": "aadhaar", "min_count": 5}},
-					map[string]any{"data": map[string]any{"detector": "pan", "min_count": 1, "min_confidence": 0.9}},
+					map[string]any{"data": map[string]any{"detector": "pan", "min_count": 1, "min_confidence": 0.6}},
 				}},
 			}},
 		},
@@ -343,7 +343,7 @@ func TestTheEditorsVocabularyMatchesTheServer(t *testing.T) {
 		}
 	}
 	for _, v := range []policy.Verdict{policy.Allow, policy.Log, policy.Warn, policy.Justify,
-		policy.Approve, policy.Block, policy.Quarantine, policy.Encrypt} {
+		policy.Approve, policy.Block, policy.Quarantine} {
 		if !listHas(verdicts, string(v)) {
 			t.Errorf("the policy model has verdict %q but the editor does not offer it", v)
 		}
@@ -401,4 +401,18 @@ func listHas(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// Encrypt is refused at save: nothing on the endpoint can encrypt a file
+// yet, and a rule promising it would read as protection that is not there.
+func TestAnEncryptVerdictIsRefused(t *testing.T) {
+	f := newFixture(t)
+	rec := f.postJSON(t, "/api/v1/policies", "token-a",
+		policyWithVerdict(map[string]any{"channel": []string{"usb"}}, "encrypt"))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("create = %d, want 400 for encrypt (body %s)", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "cannot encrypt") {
+		t.Errorf("the refusal should say why: %s", rec.Body)
+	}
 }
