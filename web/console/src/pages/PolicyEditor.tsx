@@ -1,11 +1,13 @@
 import { Fragment, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Eye, PencilLine, Plus, SlidersHorizontal, X } from "lucide-react";
 import {
+  api,
   DESTINATION_KINDS,
   policyApi,
   type SimulationResult,
 } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
 import { Notice, Segmented } from "../components/ui";
 import {
   APPROVE_SAFE_CHANNELS,
@@ -223,7 +225,11 @@ export function PolicyEditor({
       0,
   );
 
-  const problems = documentProblems(state);
+  const content = useAsync(() => api.content(), []);
+  const problems = documentProblems(
+    state,
+    content.data?.distributing.confidence_ceilings,
+  );
   const document = buildDocument(state);
   const kept = state.passthrough.kept;
 
@@ -345,8 +351,9 @@ export function PolicyEditor({
           </div>
 
           <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
-            Lower runs first. The first policy that matches decides the verdict,
-            so an earlier rule shadows later ones.
+            When several policies match, the strictest verdict wins; order only
+            breaks a tie. An allow rule cannot override a stricter one; use an
+            exception on that policy instead.
           </p>
 
           <fieldset className="fieldset">
@@ -545,6 +552,8 @@ export function PolicyEditor({
                       step={0.05}
                       min={0}
                       max={1}
+                      placeholder="0 = detector default"
+                      title="0 uses the detector's own threshold. Detectors without a checksum (PAN, IFSC, passport, ABHA) score about 0.7 with their label beside them."
                       value={row.minConfidence}
                       onChange={(e) =>
                         setDetector(i, {

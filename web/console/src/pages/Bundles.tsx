@@ -122,8 +122,8 @@ export function Bundles({
         <div className="card" style={{ marginBottom: 20 }}>
           <h2 className="card-title">If this bundle were in force</h2>
           <p className="tile-note" style={{ marginTop: -6 }}>
-            Against {preview.evaluated.toLocaleString()} recent events, with
-            first-match-wins applied across every enabled policy in order.
+            Against {preview.evaluated.toLocaleString()} recent events, with the
+            strictest matching policy applied across every enabled policy.
           </p>
           <div className="tile-row" style={{ marginBottom: 0 }}>
             <div className="tile">

@@ -73,17 +73,81 @@ func TestDisabledPolicyIsSkipped(t *testing.T) {
 	}
 }
 
-func TestFirstMatchWins(t *testing.T) {
+// When several policies match, the most restrictive verdict decides. Order
+// used to decide, and a lenient rule placed earlier silently overrode a
+// strict one -- found end to end: a Block on patient health IDs never ran
+// because an older Justify rule on "customer records to personal cloud"
+// matched first. Order now only breaks ties.
+func TestTheStrictestMatchingPolicyDecides(t *testing.T) {
+	lenientFirst := Policy{
+		ID: "pol_justify", Version: 1, Enabled: true, Order: 10, Severity: "medium",
+		Match:  Condition{Channel: []Channel{USB}},
+		Action: Action{Verdict: Justify, CreateIncident: false},
+	}
+	d := Evaluate(bundle(lenientFirst, aadhaarToUSB()), usbInput())
+	if d.Verdict != Block || d.PolicyID != "pol_usb_003" {
+		t.Errorf("verdict = %q from %q, want block from pol_usb_003: the stricter rule must not be shadowed",
+			d.Verdict, d.PolicyID)
+	}
+}
+
+// An allow rule cannot override a stricter one. A deliberate carve-out is
+// an exception on the strict policy, which is scoped, ticketed and expires.
+func TestAnAllowRuleDoesNotOverrideABlock(t *testing.T) {
 	allowFirst := Policy{
 		ID: "pol_allow", Version: 1, Enabled: true, Order: 10,
 		Match:  Condition{Subject: &Subject{Groups: []string{"retail-ops"}}},
 		Action: Action{Verdict: Allow},
 	}
+	if d := Evaluate(bundle(aadhaarToUSB(), allowFirst), usbInput()); d.Verdict != Block {
+		t.Errorf("verdict = %q from %q, want block", d.Verdict, d.PolicyID)
+	}
+}
 
-	d := Evaluate(bundle(aadhaarToUSB(), allowFirst), usbInput())
-	if d.Verdict != Allow || d.PolicyID != "pol_allow" {
-		t.Errorf("verdict = %q from %q, want allow from pol_allow (lower Order runs first)",
-			d.Verdict, d.PolicyID)
+// Between equally strict policies, order still decides which is credited.
+func TestOrderBreaksATie(t *testing.T) {
+	early := aadhaarToUSB()
+	early.ID, early.Order = "pol_early", 5
+	late := aadhaarToUSB()
+	late.ID, late.Order = "pol_late", 50
+	if d := Evaluate(bundle(late, early), usbInput()); d.PolicyID != "pol_early" {
+		t.Errorf("credited %q, want pol_early (lower order wins a tie)", d.PolicyID)
+	}
+}
+
+// An incident is opened if any matching rule asks for one, at the highest
+// severity among the matches, even when a different rule decides the verdict.
+func TestAnyMatchingRuleCanOpenTheIncident(t *testing.T) {
+	strictQuiet := aadhaarToUSB()
+	strictQuiet.Action.CreateIncident = false
+	strictQuiet.Severity = "medium"
+	lenientLoud := Policy{
+		ID: "pol_warn", Version: 1, Enabled: true, Order: 200, Severity: "critical",
+		Match:  Condition{Channel: []Channel{USB}},
+		Action: Action{Verdict: Warn, CreateIncident: true},
+	}
+	d := Evaluate(bundle(strictQuiet, lenientLoud), usbInput())
+	if d.Verdict != Block || !d.Incident || d.Severity != "critical" {
+		t.Errorf("verdict %q incident %v severity %q, want block, an incident, critical", d.Verdict, d.Incident, d.Severity)
+	}
+}
+
+// An exception takes its own policy out of the running and nothing else:
+// another matching rule still applies.
+func TestAnExceptionDoesNotWaiveOtherPolicies(t *testing.T) {
+	strict := aadhaarToUSB()
+	expiry := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	strict.Exceptions = []Exception{{
+		Subject: Subject{Users: []string{"samiran@bank.example"}},
+		Expires: &expiry, Ticket: "GRC-4471",
+	}}
+	warnAll := Policy{
+		ID: "pol_warn", Version: 1, Enabled: true, Order: 200,
+		Match:  Condition{Channel: []Channel{USB}},
+		Action: Action{Verdict: Warn},
+	}
+	if d := Evaluate(bundle(strict, warnAll), usbInput()); d.Verdict != Warn || d.PolicyID != "pol_warn" {
+		t.Errorf("verdict = %q from %q, want warn from pol_warn", d.Verdict, d.PolicyID)
 	}
 }
 

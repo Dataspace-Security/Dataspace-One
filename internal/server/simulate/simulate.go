@@ -83,7 +83,7 @@ func New(db *store.DB, now func() time.Time) *Service {
 // The candidate is evaluated alone, in a bundle of one, rather than in
 // sequence with the tenant's other rules. That answers "what does this rule
 // do", which is the question being asked while writing it. What the fleet
-// would end up enforcing is first-match-wins across the whole ordered set, and
+// would end up enforcing is the strictest match across the whole set, and
 // RunBundle answers that separately.
 func (s *Service) Run(ctx context.Context, tenantID uuid.UUID, candidate policy.Policy, window time.Duration) (Result, error) {
 	if window <= 0 {

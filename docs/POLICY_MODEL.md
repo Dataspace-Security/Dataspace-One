@@ -9,7 +9,7 @@ id: pol_01HZ...
 name: Block Aadhaar to removable media
 enabled: true
 severity: high
-order: 100                 # lower runs first; ties broken by id
+order: 100                 # breaks ties between equally strict policies; then id
 
 match:
   all:
@@ -101,9 +101,15 @@ Event ─► candidate policies (indexed by channel, cheap pre-filter)
       ─► if none match: default verdict (tenant setting, default = allow+log)
 ```
 
-**First match wins**, rather than most-severe-wins. It is easier to reason about, easier to
-debug in front of a customer, and makes exceptions behave the way admins expect. The cost
-is that ordering matters, so the console must show effective order and provide a simulator.
+**The strictest matching policy wins** (block > quarantine > encrypt > approve > justify >
+warn > log > allow); order only breaks ties. This was first-match-wins until a lenient rule
+placed early was found silently overriding a strict one end to end -- an older Justify rule
+beat a new Block on patient health IDs, and nothing told the admin. Strictest-wins is what
+enterprise DLPs do and what admins assume: adding a rule can only tighten. Consequences:
+an allow rule cannot override a stricter one (a deliberate carve-out is an exception on
+the strict policy -- scoped, ticketed, expiring); an exception takes only its own policy
+out of the running; an incident opens if any matching rule asks for one, at the highest
+matching severity.
 
 ### Non-negotiable tooling
 
