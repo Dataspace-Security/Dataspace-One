@@ -116,6 +116,7 @@ export const DETECTORS = [
   "azure_storage_key",
   "db_connection_string",
   "macros_present",
+  "encrypted_file",
 ] as const;
 
 const DETECTOR_LABELS: Record<string, string> = {
@@ -150,6 +151,7 @@ const DETECTOR_LABELS: Record<string, string> = {
   azure_storage_key: "Azure storage key",
   db_connection_string: "Database password in a connection string",
   macros_present: "Office document with macros",
+  encrypted_file: "Password-protected file (ZIP, Office, PDF)",
 };
 
 /** The name an administrator reads for a detector id; the id itself for

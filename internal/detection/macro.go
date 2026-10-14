@@ -1,6 +1,8 @@
 package detection
 
 import (
+	"github.com/dataspace-security/dlp/internal/extract"
+
 	"archive/zip"
 	"strings"
 )
@@ -89,3 +91,20 @@ func (macroDetector) Find(text string) []Match {
 // containerReader is a detector that inspects the file as a container rather
 // than its words; see Options.Container.
 type containerReader interface{ readsContainer() }
+
+// encryptedDetector reports a password-protected ZIP, Office file or PDF as
+// one whole-file match, by the same offset-0 convention as the macro check.
+// Encrypting before exfiltrating is the oldest way around content
+// inspection: the content cannot be read, but that it was locked can, and a
+// policy can act on it ("block encrypted files to personal cloud").
+type encryptedDetector struct{}
+
+func (encryptedDetector) ID() string      { return "encrypted_file" }
+func (encryptedDetector) readsContainer() {}
+
+func (encryptedDetector) Find(text string) []Match {
+	if extract.IsEncrypted([]byte(text)) {
+		return []Match{{Detector: "encrypted_file", Confidence: ConfStructural}}
+	}
+	return nil
+}

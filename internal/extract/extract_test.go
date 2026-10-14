@@ -195,3 +195,33 @@ func TestPlainTextIsNotAContainer(t *testing.T) {
 		t.Error("a corrupt zip should fall back to scanning the raw bytes")
 	}
 }
+
+// IsEncrypted is the cheap question a detector asks of a whole file: is
+// this a password-protected archive, Office file or PDF?
+func TestIsEncrypted(t *testing.T) {
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	hdr := &zip.FileHeader{Name: "secret.txt", Method: zip.Store}
+	hdr.Flags |= 0x1
+	f, _ := w.CreateRaw(hdr)
+	f.Write([]byte("ciphertext"))
+	w.Close()
+	ole := append([]byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}, make([]byte, 64)...)
+	ole = append(ole, []byte("E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00")...)
+	pdf := []byte("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R /Encrypt 2 0 R >>\n")
+
+	for name, data := range map[string][]byte{"zip": buf.Bytes(), "office": ole, "pdf": pdf} {
+		if !IsEncrypted(data) {
+			t.Errorf("%s: not reported encrypted", name)
+		}
+	}
+	plainZip := zipOf(t, "a.txt", "hello")
+	for name, data := range map[string][]byte{
+		"plain zip": plainZip, "text": []byte("hello"),
+		"plain pdf": []byte("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"),
+	} {
+		if IsEncrypted(data) {
+			t.Errorf("%s: reported encrypted", name)
+		}
+	}
+}

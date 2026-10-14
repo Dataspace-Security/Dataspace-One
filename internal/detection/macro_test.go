@@ -182,3 +182,27 @@ func TestScanFindsMacrosInTheContainerWhileReadingItsText(t *testing.T) {
 		t.Fatalf("macros_present = %d on plain text, want 0", got)
 	}
 }
+
+// An encrypted archive, Office file or PDF is reported as one whole-file
+// match, so a policy can act on it: encrypting before exfiltrating is the
+// oldest way around content inspection.
+func TestAnEncryptedFileIsDetected(t *testing.T) {
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	hdr := &zip.FileHeader{Name: "payroll.xlsx", Method: zip.Store}
+	hdr.Flags |= 0x1
+	f, _ := w.CreateRaw(hdr)
+	f.Write([]byte("ciphertext"))
+	w.Close()
+
+	opt := DefaultOptions()
+	opt.Container = buf.String()
+	if got := Default().Scan("", opt).Count("encrypted_file"); got != 1 {
+		t.Errorf("encrypted_file = %d for a password-protected zip, want 1", got)
+	}
+	plain := buildOOXMLZip(t, "[Content_Types].xml", "word/document.xml")
+	opt.Container = plain
+	if got := Default().Scan("ordinary text", opt).Count("encrypted_file"); got != 0 {
+		t.Errorf("encrypted_file = %d for an ordinary document, want 0", got)
+	}
+}
