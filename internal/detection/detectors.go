@@ -39,6 +39,9 @@ type pattern struct {
 	// to stand without context or corroboration -- a country code on a phone
 	// number, say.
 	evident func(raw string) bool
+	// label, when set, is the classification a match raises the content to
+	// (a tenant's "anything mentioning Project Falcon is restricted").
+	label *Label
 	// window widens how far context terms are looked for, for a detector
 	// whose label sits further off than usual: "Diagnosis:" heads a line of
 	// several codes. 0 keeps Options.ContextWindow.

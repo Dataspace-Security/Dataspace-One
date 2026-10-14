@@ -1,6 +1,9 @@
 package decision
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"log/slog"
 	"sync/atomic"
 
@@ -56,44 +59,63 @@ type contentSet struct {
 // and content rarely, and recompiling a detector set on every policy publish
 // would put regex compilation on the path of every file the fleet touches.
 func (l *Loop) detectorsFor(b policy.Bundle) *detection.Registry {
-	if b.Content == "" {
-		// No pack. The built-in set, which is what every deployment ran before
-		// packs existed.
+	if b.Content == "" && len(b.CustomDetectors) == 0 {
+		// No pack and no tenant detectors. The built-in set, which is what
+		// every deployment ran before either existed.
 		return l.detect
 	}
-	if cur := l.content.Load(); cur != nil && cur.token == b.Content {
+	key := b.Content + "|" + customKey(b.CustomDetectors)
+	if cur := l.content.Load(); cur != nil && cur.token == key {
 		return cur.reg
 	}
 
-	set := &contentSet{token: b.Content, reg: l.detect}
-	if reg, version, err := l.buildContent(b.Content); err == nil {
-		set.reg, set.version = reg, version
-		l.log().Info("detector content updated",
-			"pack_version", version, "detectors", len(reg.IDs()))
+	set := &contentSet{token: key, reg: l.detect}
+	var ext detection.Extension
+	if b.Content != "" {
+		if pack, err := l.parsePack(b.Content); err == nil {
+			ext, set.version = pack.Extension, pack.Version
+		} else {
+			// Loud, and then carry on with the built-ins (and the tenant's own
+			// detectors, which do not depend on the pack). See the package
+			// comment.
+			set.rejected = true
+			l.log().Error("detector content rejected; continuing with the built-in detector set",
+				"err", err)
+		}
+	}
+	if reg, err := detection.Extend(ext.With(b.CustomDetectors)); err == nil {
+		set.reg = reg
+		l.log().Info("detector content updated", "pack_version", set.version,
+			"custom_detectors", len(b.CustomDetectors), "detectors", len(reg.IDs()))
+	} else if reg, err2 := detection.Extend(ext); err2 == nil {
+		// The tenant's detectors would not build -- the server validates them,
+		// so this is a defect, not a user error. Keep the pack.
+		set.reg = reg
+		l.log().Error("custom detectors rejected; continuing without them", "err", err)
 	} else {
-		// Loud, and then carry on with the built-ins. See the package comment.
-		set.rejected = true
-		l.log().Error("detector content rejected; continuing with the built-in detector set",
-			"err", err)
+		l.log().Error("detector content rejected; continuing with the built-in detector set", "err", err2)
 	}
 	l.content.Store(set)
 	return set.reg
 }
 
-func (l *Loop) buildContent(token string) (*detection.Registry, int, error) {
+// customKey identifies a tenant detector set, so an unchanged one reuses the
+// registry already built and a changed one rebuilds it.
+func customKey(specs []detection.PatternSpec) string {
+	if len(specs) == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal(specs)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8])
+}
+
+func (l *Loop) parsePack(token string) (content.Pack, error) {
 	key, _, err := license.VendorKey()
 	if err != nil {
-		return nil, 0, err
+		return content.Pack{}, err
 	}
-	pack, err := content.Parse(key, token)
-	if err != nil {
-		return nil, 0, err
-	}
-	reg, err := pack.Registry()
-	if err != nil {
-		return nil, 0, err
-	}
-	return reg, pack.Version, nil
+	return content.Parse(key, token)
 }
 
 // ContentState reports the detector content pack in use -- 0 for the built-in
