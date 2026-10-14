@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dataspace-security/dlp/internal/detection"
 	"github.com/dataspace-security/dlp/internal/policy"
 	"github.com/dataspace-security/dlp/internal/server/billing"
 	"github.com/dataspace-security/dlp/internal/server/store"
@@ -51,8 +52,27 @@ func (s *Server) referencesResolve(ctx context.Context, tenantID uuid.UUID, matc
 	if err := s.confidenceReachable(match); err != nil {
 		return err
 	}
+	// A tenant's own detectors are named "custom_<slug>" and exist only in
+	// that tenant.
+	var custom []string
+	if slices.ContainsFunc(detectors, func(id string) bool { return strings.HasPrefix(id, detection.CustomPrefix) }) {
+		ids, err := s.customDetectorIDs(ctx, tenantID)
+		if err != nil {
+			return fmt.Errorf("list custom detectors: %w", err)
+		}
+		custom = ids
+		for _, id := range detectors {
+			if strings.HasPrefix(id, detection.CustomPrefix) && !slices.Contains(custom, id) {
+				return unresolvedReference{fmt.Sprintf("data.detector: %q is not a detector defined in this "+
+					"workspace, so the rule could never fire; define it under Custom detectors first", id)}
+			}
+		}
+	}
 	if known := s.content.Detectors; len(known) > 0 {
 		for _, id := range detectors {
+			if strings.HasPrefix(id, detection.CustomPrefix) {
+				continue
+			}
 			if !slices.Contains(known, id) {
 				sorted := slices.Sorted(slices.Values(known))
 				return unresolvedReference{fmt.Sprintf("data.detector: %q is not a detector this deployment "+

@@ -1,0 +1,251 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// An organisation's own detectors: keyword lists and patterns its
+// administrators define, compiled to detection.PatternSpec, shipped in the
+// signed bundle as "custom_<slug>" and usable in policies like a built-in.
+// Validation is the engine's own: a definition is accepted only if
+// detection.Extend builds it, so what the console saves is what the fleet
+// can run.
+
+var customSlugRE = regexp.MustCompile(`^[a-z][a-z0-9_]{1,40}$`)
+
+// maxTrySample bounds the text "try it" scans.
+const maxTrySample = 64 << 10
+
+type customDetectorRequest struct {
+	Slug           string   `json:"slug"`
+	Name           string   `json:"name"`
+	Keywords       []string `json:"keywords"`
+	Pattern        string   `json:"pattern"`
+	Context        []string `json:"context"`
+	RequireContext bool     `json:"require_context"`
+	Label          string   `json:"label"`
+	// Sample is the text "try it" scans; ignored when saving.
+	Sample string `json:"sample,omitempty"`
+}
+
+// detector validates a request and returns the detector it describes, with
+// a registry that runs it beside the built-ins.
+func (req customDetectorRequest) detector(tenantID uuid.UUID) (store.CustomDetector, *detection.Registry, error) {
+	c := store.CustomDetector{
+		TenantID:       tenantID,
+		Slug:           strings.TrimSpace(req.Slug),
+		Name:           strings.TrimSpace(req.Name),
+		Pattern:        strings.TrimSpace(req.Pattern),
+		RequireContext: req.RequireContext,
+		Label:          strings.ToUpper(strings.TrimSpace(req.Label)),
+	}
+	for _, k := range req.Keywords {
+		if k = strings.TrimSpace(k); k != "" {
+			c.Keywords = append(c.Keywords, k)
+		}
+	}
+	for _, k := range req.Context {
+		if k = strings.TrimSpace(k); k != "" {
+			c.Context = append(c.Context, k)
+		}
+	}
+	switch {
+	case !customSlugRE.MatchString(c.Slug):
+		return c, nil, errors.New("slug must be 2-41 lowercase letters, digits or underscores, starting with a letter")
+	case c.Name == "" || len(c.Name) > 80:
+		return c, nil, errors.New("name must be 1-80 characters")
+	case len(req.Keywords) > 0 && len(c.Keywords) == 0:
+		return c, nil, errors.New("every keyword is blank; an empty keyword would match everywhere")
+	}
+	reg, err := detection.Extend(detection.Extension{Patterns: []detection.PatternSpec{c.Spec()}})
+	if err != nil {
+		// The engine's messages are written for an operator ("regex matches
+		// the empty string", "give a regex or keywords, not both"); the
+		// "detection: custom_x: " prefix is not.
+		msg := err.Error()
+		if i := strings.Index(msg, c.DetectorID()+": "); i >= 0 {
+			msg = msg[i+len(c.DetectorID())+2:]
+		}
+		return c, nil, errors.New(strings.TrimPrefix(msg, "detection: "))
+	}
+	return c, reg, nil
+}
+
+// handlePutCustomDetector creates or replaces a detector. Admin-only and
+// audited: it changes what every endpoint treats as sensitive.
+func (s *Server) handlePutCustomDetector(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	var req customDetectorRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	c, _, err := req.detector(p.TenantID)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	existing, err := s.db.ListCustomDetectors(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(existing) >= detection.MaxCustomDetectors &&
+		!slices.ContainsFunc(existing, func(e store.CustomDetector) bool { return e.Slug == c.Slug }) {
+		writeError(w, r, http.StatusBadRequest,
+			fmt.Sprintf("a workspace can define at most %d detectors", detection.MaxCustomDetectors))
+		return
+	}
+	c.CreatedBy = &p.UserID
+	saved, err := s.db.PutCustomDetector(r.Context(), c)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The keywords themselves are not in the audit detail: a list of deal
+	// names is sensitive, and the audit log is read more widely than this.
+	s.auditOn(r, p, "detector.put", "custom_detector", saved.Slug, map[string]any{
+		"name": saved.Name, "keywords": len(saved.Keywords), "pattern": saved.Pattern != "",
+		"label": saved.Label,
+	})
+	writeJSON(w, r, http.StatusOK, customDetectorJSON(saved))
+}
+
+// handleTryCustomDetector runs a draft detector over sample text without
+// saving it, so an administrator sees what it catches before the fleet does.
+func (s *Server) handleTryCustomDetector(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	var req customDetectorRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTrySample+16<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if len(req.Sample) > maxTrySample {
+		writeError(w, r, http.StatusBadRequest, "sample text is limited to 64 KB")
+		return
+	}
+	c, reg, err := req.detector(p.TenantID)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	res := reg.Scan(req.Sample, detection.DefaultOptions())
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"matches": res.Count(c.DetectorID()),
+		"label":   res.Label.Name,
+	})
+}
+
+func (s *Server) handleListCustomDetectors(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	list, err := s.db.ListCustomDetectors(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		out = append(out, customDetectorJSON(c))
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"detectors": out})
+}
+
+// handleDeleteCustomDetector removes a detector, refusing while an enabled
+// policy matches on it: the rule would ship and never fire.
+func (s *Server) handleDeleteCustomDetector(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	slug := r.PathValue("slug")
+	using, err := s.enabledPoliciesNamingDetector(r.Context(), p.TenantID, detection.CustomPrefix+slug)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(using) > 0 {
+		writeError(w, r, http.StatusConflict, fmt.Sprintf(
+			"in use by %s; turn %s off or change %s first",
+			strings.Join(using, ", "), pluralWord(len(using), "it", "them"), pluralWord(len(using), "it", "them")))
+		return
+	}
+	if err := s.db.DeleteCustomDetector(r.Context(), p.TenantID, slug); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "no such detector")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "detector.delete", "custom_detector", slug, nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": slug})
+}
+
+func customDetectorJSON(c store.CustomDetector) map[string]any {
+	return map[string]any{
+		"id": c.DetectorID(), "slug": c.Slug, "name": c.Name,
+		"keywords": c.Keywords, "pattern": c.Pattern, "context": c.Context,
+		"require_context": c.RequireContext, "label": c.Label,
+		"created_at": c.CreatedAt, "updated_at": c.UpdatedAt,
+	}
+}
+
+// enabledPoliciesNamingDetector names the enabled policies whose rule
+// matches on the given detector id.
+func (s *Server) enabledPoliciesNamingDetector(ctx context.Context, tenantID uuid.UUID, id string) ([]string, error) {
+	enabled, err := s.db.EnabledPolicies(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("list enabled policies: %w", err)
+	}
+	var names []string
+	for _, p := range enabled {
+		var doc policy.PolicyDocument
+		if err := json.Unmarshal(p.Document, &doc); err != nil {
+			return nil, fmt.Errorf("policy %s: %w", p.ID, err)
+		}
+		var detectors, datasets, fingerprints []string
+		collectReferences(doc.Match, &detectors, &datasets, &fingerprints)
+		if slices.Contains(detectors, id) {
+			names = append(names, fmt.Sprintf("%q", p.Name))
+		}
+	}
+	return names, nil
+}
+
+// customDetectorIDs lists the ids a tenant's policies may name beyond the
+// deployment's detector set.
+func (s *Server) customDetectorIDs(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	list, err := s.db.ListCustomDetectors(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(list))
+	for _, c := range list {
+		ids = append(ids, c.DetectorID())
+	}
+	return ids, nil
+}
