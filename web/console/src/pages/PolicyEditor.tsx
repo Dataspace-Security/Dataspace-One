@@ -226,6 +226,8 @@ export function PolicyEditor({
   );
 
   const content = useAsync(() => api.content(), []);
+  // The workspace's own detectors, offered beside the built-ins.
+  const customs = useAsync(() => api.customDetectors(), []);
   const problems = documentProblems(
     state,
     content.data?.distributing.confidence_ceilings,
@@ -522,9 +524,17 @@ export function PolicyEditor({
                           {detectorLabel(d)}
                         </option>
                       ))}
+                      {(customs.data ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} (custom)
+                        </option>
+                      ))}
                       {row.detector &&
                       !(DETECTORS as readonly string[]).includes(
                         row.detector,
+                      ) &&
+                      !(customs.data ?? []).some(
+                        (c) => c.id === row.detector,
                       ) ? (
                         <option value={row.detector}>{row.detector}</option>
                       ) : null}

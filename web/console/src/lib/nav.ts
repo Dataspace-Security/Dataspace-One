@@ -26,6 +26,7 @@ import {
   UserPlus,
   Users,
   type LucideIcon,
+  ScanText,
 } from "lucide-react";
 import type { OnboardingState } from "./api";
 
@@ -87,6 +88,7 @@ export const GROUPS: readonly NavGroup[] = [
       { to: "/bundles", label: "Bundles", icon: Boxes },
       { to: "/rollout", label: "Rollout", icon: Rocket },
       { to: "/fingerprints", label: "Fingerprints", icon: FingerprintPattern },
+      { to: "/detectors", label: "Custom detectors", icon: ScanText },
     ],
   },
   {

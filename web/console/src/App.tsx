@@ -34,6 +34,7 @@ import { Bundles } from "./pages/Bundles";
 import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
+import { CustomDetectors } from "./pages/CustomDetectors";
 import { Inventory } from "./pages/Inventory";
 import { Notifications } from "./pages/Notifications";
 import { Status } from "./pages/Status";
@@ -351,6 +352,15 @@ function Shell({
                   path="/datasets"
                   element={
                     <Datasets
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/detectors"
+                  element={
+                    <CustomDetectors
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />

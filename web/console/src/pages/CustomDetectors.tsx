@@ -1,0 +1,362 @@
+import { useState } from "react";
+import { api, type CustomDetector, type SessionInfo } from "../lib/api";
+import {
+  requestFor,
+  slugFromName,
+  tryResultText,
+  type CustomDetectorForm,
+} from "../lib/customDetectors";
+import { absoluteTime, relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+import {
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+  Segmented,
+} from "../components/ui";
+
+/**
+ * Custom detectors: what an organisation calls sensitive that no vendor
+ * could ship -- deal code names, internal customer-ID formats, a document
+ * marking. Each is a keyword list or a pattern, shipped to the fleet in the
+ * next published bundle and usable in any policy as "custom_<id>".
+ */
+export function CustomDetectors({
+  session,
+  onUnauthenticated,
+}: {
+  session: SessionInfo;
+  onUnauthenticated: () => void;
+}) {
+  const list = useAsync(() => api.customDetectors(), [], {
+    onUnauthenticated,
+  });
+  const isAdmin = session.role === "owner" || session.role === "admin";
+
+  const empty: CustomDetectorForm = {
+    name: "",
+    slug: "",
+    mode: "keywords",
+    keywords: "",
+    pattern: "",
+    context: "",
+    requireContext: false,
+    label: "",
+  };
+  const [form, setForm] = useState<CustomDetectorForm>(empty);
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [sample, setSample] = useState("");
+  const [tried, setTried] = useState<string | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [result, setResult] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  const set = <K extends keyof CustomDetectorForm>(
+    key: K,
+    value: CustomDetectorForm[K],
+  ) => {
+    setForm((f) => {
+      const next = { ...f, [key]: value };
+      if (key === "name" && !slugTouched)
+        next.slug = slugFromName(String(value));
+      return next;
+    });
+    setTried(undefined);
+  };
+
+  const tryIt = async () => {
+    setError(undefined);
+    setTried(undefined);
+    try {
+      const r = await api.tryCustomDetector({ ...requestFor(form), sample });
+      setTried(tryResultText(r.matches, r.label));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not try it");
+    }
+  };
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setResult(undefined);
+    try {
+      const saved = await api.putCustomDetector(requestFor(form));
+      setResult(
+        `Saved. Policies can use "${saved.id}"; it reaches the fleet with the next published bundle.`,
+      );
+      setForm(empty);
+      setSlugTouched(false);
+      setSample("");
+      setTried(undefined);
+      list.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const edit = (d: CustomDetector) => {
+    setForm({
+      name: d.name,
+      slug: d.slug,
+      mode: d.pattern ? "pattern" : "keywords",
+      keywords: d.keywords.join("\n"),
+      pattern: d.pattern,
+      context: d.context.join(", "),
+      requireContext: d.require_context,
+      label: d.label,
+    });
+    setSlugTouched(true);
+    setTried(undefined);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const remove = async (slug: string) => {
+    setError(undefined);
+    try {
+      await api.deleteCustomDetector(slug);
+      list.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete");
+    }
+  };
+
+  const rows = list.data ?? [];
+
+  return (
+    <>
+      <PageHead
+        title="Custom detectors"
+        subtitle="What your organisation calls sensitive: deal code names, internal ID formats, document markings."
+      />
+
+      {error ? <Notice>{error}</Notice> : null}
+      {result ? <Notice tone="success">{result}</Notice> : null}
+
+      {isAdmin ? (
+        <form className="card" style={{ marginBottom: 20 }} onSubmit={save}>
+          <h2 className="card-title">Define a detector</h2>
+          <div className="inline-form" style={{ alignItems: "flex-end" }}>
+            <div className="field" style={{ margin: 0, flex: 1 }}>
+              <label htmlFor="cd-name">Name</label>
+              <input
+                id="cd-name"
+                className="input"
+                value={form.name}
+                onChange={(e) => set("name", e.target.value)}
+                placeholder="Project Falcon (acquisition)"
+                required
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="cd-slug">Id used in policies</label>
+              <input
+                id="cd-slug"
+                className="input"
+                value={form.slug}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  set("slug", e.target.value);
+                }}
+                placeholder="project_falcon"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <label>Match on</label>
+            <Segmented
+              value={form.mode}
+              onChange={(v) => set("mode", v)}
+              label="Match on"
+              options={[
+                { value: "keywords", label: "Keywords" },
+                { value: "pattern", label: "Pattern" },
+              ]}
+            />
+          </div>
+
+          {form.mode === "keywords" ? (
+            <div className="field">
+              <label htmlFor="cd-keywords">
+                Keywords or phrases — one per line
+              </label>
+              <textarea
+                id="cd-keywords"
+                className="input"
+                rows={4}
+                value={form.keywords}
+                onChange={(e) => set("keywords", e.target.value)}
+                placeholder={
+                  "Project Falcon\nFALCON-DEAL\nBoard – strictly confidential"
+                }
+              />
+              <p className="tile-note">
+                Whole words, any capitalisation. "Falcon" does not match
+                "falconry".
+              </p>
+            </div>
+          ) : (
+            <div className="field">
+              <label htmlFor="cd-pattern">Pattern (regular expression)</label>
+              <input
+                id="cd-pattern"
+                className="input mono"
+                value={form.pattern}
+                onChange={(e) => set("pattern", e.target.value)}
+                placeholder="\bCUST-\d{8}\b"
+              />
+              <p className="tile-note">
+                For an ID format, such as an internal customer number. Checked
+                when saved: a pattern that matches empty text is refused.
+              </p>
+            </div>
+          )}
+
+          <div className="inline-form" style={{ alignItems: "flex-end" }}>
+            <div className="field" style={{ margin: 0, flex: 1 }}>
+              <label htmlFor="cd-context">
+                Words that usually appear nearby
+              </label>
+              <input
+                id="cd-context"
+                className="input"
+                value={form.context}
+                onChange={(e) => set("context", e.target.value)}
+                placeholder="customer, account"
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="cd-label">Label content as</label>
+              <select
+                id="cd-label"
+                className="select"
+                value={form.label}
+                onChange={(e) =>
+                  set("label", e.target.value as CustomDetectorForm["label"])
+                }
+              >
+                <option value="">No change</option>
+                <option value="CONFIDENTIAL">Confidential</option>
+                <option value="RESTRICTED">Restricted</option>
+              </select>
+            </div>
+          </div>
+          <label className="checkbox" style={{ marginTop: 10 }}>
+            <input
+              type="checkbox"
+              checked={form.requireContext}
+              onChange={(e) => set("requireContext", e.target.checked)}
+            />{" "}
+            Only count a match when one of those words is nearby (for short or
+            common-looking patterns)
+          </label>
+
+          <div className="field" style={{ marginTop: 14 }}>
+            <label htmlFor="cd-sample">Try it on sample text</label>
+            <textarea
+              id="cd-sample"
+              className="input"
+              rows={3}
+              value={sample}
+              onChange={(e) => {
+                setSample(e.target.value);
+                setTried(undefined);
+              }}
+              placeholder="Paste a paragraph this should (or should not) catch."
+            />
+          </div>
+          {tried ? <Notice tone="success">{tried}</Notice> : null}
+
+          <div className="billing-actions">
+            <button
+              type="button"
+              className="button"
+              onClick={tryIt}
+              disabled={busy || !sample.trim()}
+            >
+              Try it
+            </button>
+            <button
+              className="button button-primary"
+              type="submit"
+              disabled={busy}
+            >
+              {busy ? "Saving…" : "Save detector"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p className="tile-note attention">
+          Defining a detector requires an admin role.
+        </p>
+      )}
+
+      {list.loading && !list.data ? (
+        <Loading />
+      ) : list.error ? (
+        <Notice>{list.error}</Notice>
+      ) : rows.length === 0 ? (
+        <EmptyState>
+          No custom detectors yet. The built-in detectors cover regulated
+          identifiers; add one here for what only your organisation knows is
+          sensitive.
+        </EmptyState>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Id</th>
+                <th>Matches on</th>
+                <th>Label</th>
+                <th>Updated</th>
+                {isAdmin ? <th /> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((d) => (
+                <tr key={d.slug}>
+                  <td>{d.name}</td>
+                  <td>
+                    <code>{d.id}</code>
+                  </td>
+                  <td className="muted">
+                    {d.pattern
+                      ? "Pattern"
+                      : `${d.keywords.length} keyword${d.keywords.length === 1 ? "" : "s"}`}
+                  </td>
+                  <td>{d.label || "—"}</td>
+                  <td className="muted" title={absoluteTime(d.updated_at)}>
+                    {relativeTime(d.updated_at)}
+                  </td>
+                  {isAdmin ? (
+                    <td>
+                      <button
+                        className="button button-small"
+                        onClick={() => edit(d)}
+                      >
+                        Edit
+                      </button>{" "}
+                      <button
+                        className="button button-small button-danger"
+                        onClick={() => remove(d.slug)}
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}

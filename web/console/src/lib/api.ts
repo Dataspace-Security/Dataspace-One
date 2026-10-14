@@ -570,6 +570,31 @@ export interface FingerprintSummary {
 /** A tenant's own classification level, beyond the four built-in ones
  *  (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED). Only `rank` is meaningful
  *  to the policy evaluator and the label-floor raise-never-lower rule. */
+/** An organisation's own detector, from GET /api/v1/detectors/custom. */
+export interface CustomDetector {
+  /** What policies name: "custom_<slug>". */
+  id: string;
+  slug: string;
+  name: string;
+  keywords: string[];
+  pattern: string;
+  context: string[];
+  require_context: boolean;
+  label: "" | "CONFIDENTIAL" | "RESTRICTED";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomDetectorInput {
+  slug: string;
+  name: string;
+  keywords: string[];
+  pattern: string;
+  context: string[];
+  require_context: boolean;
+  label: string;
+}
+
 export interface TenantLabel {
   id: string;
   name: string;
@@ -1474,6 +1499,30 @@ export const api = {
   deleteFingerprint: (name: string) =>
     request<{ deleted: string }>(
       "/api/v1/fingerprints/" + encodeURIComponent(name),
+      { method: "DELETE" },
+    ),
+
+  customDetectors: () =>
+    request<{ detectors: CustomDetector[] | null }>(
+      "/api/v1/detectors/custom",
+    ).then((r) => r.detectors ?? []),
+
+  putCustomDetector: (input: CustomDetectorInput) =>
+    request<CustomDetector>("/api/v1/detectors/custom", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+
+  /** Runs a draft on sample text without saving it. */
+  tryCustomDetector: (input: CustomDetectorInput & { sample: string }) =>
+    request<{ matches: number; label: string }>(
+      "/api/v1/detectors/custom/try",
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  deleteCustomDetector: (slug: string) =>
+    request<{ deleted: string }>(
+      `/api/v1/detectors/custom/${encodeURIComponent(slug)}`,
       { method: "DELETE" },
     ),
 
