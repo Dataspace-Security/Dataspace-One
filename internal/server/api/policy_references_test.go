@@ -215,3 +215,23 @@ func TestDeletingAFingerprintAnEnabledPolicyUsesIsRefused(t *testing.T) {
 		t.Fatalf("DELETE = %d, want 409 while an enabled policy uses it (body %s)", rec.Code, rec.Body)
 	}
 }
+
+// Found end to end: an editor-made rule on ABHA numbers carried a minimum
+// confidence of 0.8; an ABHA match scores 0.7, and the rule never fired.
+func TestAMinimumConfidenceTheDetectorCannotReachIsRefused(t *testing.T) {
+	f := newFixture(t)
+	body := referencing(map[string]any{"detector": "pan", "min_confidence": 0.8})
+	rec := f.postJSON(t, "/api/v1/policies", "token-a", body)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("POST = %d, want 400 for a minimum PAN can never reach (body %s)", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "at most 0.70") {
+		t.Errorf("the refusal should say how high the detector goes: %s", rec.Body)
+	}
+
+	body = referencing(map[string]any{"detector": "pan", "min_confidence": 0.7})
+	body["name"] = "pan at its ceiling"
+	if rec := f.postJSON(t, "/api/v1/policies", "token-a", body); rec.Code != http.StatusCreated {
+		t.Fatalf("POST at the ceiling = %d %s, want 201", rec.Code, rec.Body)
+	}
+}

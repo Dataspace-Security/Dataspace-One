@@ -2624,7 +2624,14 @@ export interface LicenseState {
  * worth acting on.
  */
 export interface ContentState {
-  distributing: { version: number; released?: string; notes?: string };
+  distributing: {
+    version: number;
+    released?: string;
+    notes?: string;
+    /** The most confidence each detector can report; a policy minimum above
+     *  it can never be met. */
+    confidence_ceilings?: Record<string, number>;
+  };
   fleet: {
     reporting: number;
     on_version: number;
