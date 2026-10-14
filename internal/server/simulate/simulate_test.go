@@ -261,15 +261,16 @@ func TestSimulationAgreesWithTheEvaluator(t *testing.T) {
 	}
 }
 
-// TestBundleSimulationUsesFirstMatchWins: what the fleet enforces is the whole
-// ordered set, and an earlier allow shadows a later block. Simulating a rule in
-// isolation would miss that entirely.
-func TestBundleSimulationUsesFirstMatchWins(t *testing.T) {
+// TestBundleSimulationUsesTheStrictestMatch: what the fleet enforces is the
+// whole set with the strictest matching verdict taken, so an earlier allow
+// does not shadow a later block -- the preview must agree with the agent.
+func TestBundleSimulationUsesTheStrictestMatch(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	h.record(t, 5, nil)
 
-	// An allow that runs first and shadows the block behind it.
+	// An allow that runs first. Under strictest-wins it no longer shadows the
+	// block behind it: the bundle preview must say what the fleet will do.
 	allow, err := h.env.DB.CreatePolicy(ctx, store.Policy{
 		TenantID: h.tenant.ID, Name: "allow-kyc-team", Enabled: true, EvalOrder: 10,
 	})
@@ -303,15 +304,14 @@ func TestBundleSimulationUsesFirstMatchWins(t *testing.T) {
 		t.Fatalf("simulate bundle: %v", err)
 	}
 
-	if result.ByVerdict["block"] != 0 {
-		t.Errorf("block count = %d, want 0 — the earlier allow shadows it", result.ByVerdict["block"])
+	if result.ByVerdict["block"] != 5 {
+		t.Errorf("block count = %d, want 5 -- the stricter block wins over the earlier allow", result.ByVerdict["block"])
 	}
-	if result.ByVerdict["allow"] != 5 {
-		t.Errorf("allow count = %d, want 5", result.ByVerdict["allow"])
+	if result.ByVerdict["allow"] != 0 {
+		t.Errorf("allow count = %d, want 0", result.ByVerdict["allow"])
 	}
 
-	// The same block rule on its own does match, which is what makes the
-	// shadowing above worth surfacing.
+	// The same block rule on its own matches the same five.
 	alone, err := h.svc.Run(ctx, h.tenant.ID, blockAadhaar(), 0)
 	if err != nil {
 		t.Fatal(err)
