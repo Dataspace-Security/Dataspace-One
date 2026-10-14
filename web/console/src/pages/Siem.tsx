@@ -36,7 +36,15 @@ const KINDS: { value: SIEMKind; label: string; hint: string }[] = [
     label: "Webhook",
     hint: "an https:// URL — JSON, HMAC-signed",
   },
+  {
+    value: "splunk_hec",
+    label: "Splunk (HTTP Event Collector)",
+    hint: "your HEC URL, e.g. https://splunk.example.com:8088 — one event per object, sourcetype dataspace:dlp:event",
+  },
 ];
+
+/** Kinds addressed by URL (the rest by host:port). */
+const URL_KINDS: SIEMKind[] = ["webhook", "splunk_hec"];
 
 export function Siem({
   session,
@@ -177,16 +185,18 @@ export function Siem({
               </div>
               <div className="field" style={{ margin: 0, flex: 1 }}>
                 <label htmlFor="siem-url">
-                  {kind === "webhook" ? "URL" : "Address"}
+                  {URL_KINDS.includes(kind) ? "URL" : "Address"}
                 </label>
                 <input
                   id="siem-url"
                   name="url"
                   className="input"
                   placeholder={
-                    kind === "webhook"
-                      ? "https://siem.example.com/hooks/dlp"
-                      : "collector.example.com:6514"
+                    kind === "splunk_hec"
+                      ? "https://splunk.example.com:8088"
+                      : kind === "webhook"
+                        ? "https://siem.example.com/hooks/dlp"
+                        : "collector.example.com:6514"
                   }
                   required
                 />
@@ -207,16 +217,22 @@ export function Siem({
                   style={{ width: 110 }}
                 />
               </div>
-              {kind === "webhook" ? (
+              {URL_KINDS.includes(kind) ? (
                 <div className="field" style={{ margin: 0, flex: 1 }}>
-                  <label htmlFor="siem-secret">Signing secret</label>
+                  <label htmlFor="siem-secret">
+                    {kind === "splunk_hec" ? "HEC token" : "Signing secret"}
+                  </label>
                   <input
                     id="siem-secret"
                     name="secret"
                     className="input"
                     type="password"
                     autoComplete="new-password"
-                    placeholder="used to HMAC each delivery"
+                    placeholder={
+                      kind === "splunk_hec"
+                        ? "the token from Splunk's HTTP Event Collector"
+                        : "used to HMAC each delivery"
+                    }
                   />
                 </div>
               ) : null}
@@ -231,7 +247,7 @@ export function Siem({
 
             <p className="tile-note" style={{ marginBottom: 0 }}>
               {KINDS.find((k) => k.value === kind)?.hint}.{" "}
-              {kind === "webhook"
+              {URL_KINDS.includes(kind)
                 ? "The secret is stored sealed and cannot be read back — re-enter it to rotate, or leave it blank to keep the current one."
                 : "Events below the minimum risk are not forwarded; a feed that carries every allowed file read stops being read."}
             </p>

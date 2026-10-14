@@ -626,3 +626,76 @@ func TestTheWebhookCarriesTheDestination(t *testing.T) {
 		}
 	}
 }
+
+// --- Splunk HTTP Event Collector ---------------------------------------------
+
+// Splunk's HEC takes one JSON object per event on /services/collector/event,
+// authorised by "Splunk <token>". A SOC configures a URL and a token and the
+// events land with their own timestamps, host and sourcetype.
+func TestSplunkHECDelivery(t *testing.T) {
+	type received struct {
+		path, auth string
+		body       []byte
+	}
+	got := make(chan received, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got <- received{path: r.URL.Path, auth: r.Header.Get("Authorization"), body: body}
+		w.Write([]byte(`{"text":"Success","code":0}`))
+	}))
+	defer srv.Close()
+
+	sink, err := siem.NewSink(siem.Destination{
+		Kind: siem.KindSplunkHEC, URL: srv.URL, Secret: []byte("hec-token-123"), Reach: siem.ReachPrivate,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Send(context.Background(), "edge-01", []store.Event{event(`C:\a.csv`), event(`C:\b.csv`)}); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	r := <-got
+	if r.path != "/services/collector/event" {
+		t.Errorf("path = %q, want the HEC event endpoint appended to a bare URL", r.path)
+	}
+	if r.auth != "Splunk hec-token-123" {
+		t.Errorf("Authorization = %q", r.auth)
+	}
+	lines := strings.Split(strings.TrimSpace(string(r.body)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("%d lines, want one JSON object per event:\n%s", len(lines), r.body)
+	}
+	var first map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+		t.Fatalf("line is not JSON: %v", err)
+	}
+	if first["sourcetype"] != "dataspace:dlp:event" || first["host"] != "edge-01" || first["time"] == nil {
+		t.Errorf("envelope = %v", first)
+	}
+	ev, _ := first["event"].(map[string]any)
+	if ev["object_path"] != `C:\a.csv` {
+		t.Errorf("event = %v", ev)
+	}
+	if strings.Contains(string(r.body), "evidence") {
+		t.Error("the HEC payload carries evidence")
+	}
+}
+
+func TestSplunkHECNeedsATokenAndReportsRefusals(t *testing.T) {
+	if _, err := siem.NewSink(siem.Destination{Kind: siem.KindSplunkHEC, URL: "https://splunk.bank.example:8088", Reach: siem.ReachPublic}); err == nil {
+		t.Error("a HEC destination without a token was accepted")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"text":"Invalid token","code":4}`))
+	}))
+	defer srv.Close()
+	sink, err := siem.NewSink(siem.Destination{Kind: siem.KindSplunkHEC, URL: srv.URL + "/services/collector/event", Secret: []byte("bad"), Reach: siem.ReachPrivate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = sink.Send(context.Background(), "h", []store.Event{event(`C:\a.csv`)})
+	if err == nil || !strings.Contains(err.Error(), "Invalid token") {
+		t.Errorf("err = %v, want Splunk's own reason", err)
+	}
+}

@@ -80,6 +80,15 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 		return
 	}
 	dest.TenantID = p.TenantID
+	// A HEC destination is useless without its token. A re-save may leave it
+	// out (the stored one is kept, as a webhook secret is), but one must exist.
+	if dest.Kind == siem.KindSplunkHEC && req.Secret == "" {
+		stored, err := s.siemByName(r, p.TenantID, dest.Name)
+		if err != nil || len(stored.SecretSealed) == 0 {
+			writeError(w, r, http.StatusBadRequest, "a Splunk HEC destination needs its token (the HEC token from Splunk)")
+			return
+		}
+	}
 	// Turning a feed on is the paid part; saving one switched off is not, so
 	// a downgraded workspace can still pause or edit what it has.
 	if dest.Enabled && !s.requireFeature(w, r, p, billing.FeatureSIEM) {
@@ -269,19 +278,19 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 		if err := s.siemAddrOK(host); err != nil {
 			return store.SIEMDestination{}, err
 		}
-	case siem.KindWebhook:
+	case siem.KindWebhook, siem.KindSplunkHEC:
 		u, err := url.Parse(d.URL)
 		if err != nil || u.Host == "" {
-			return store.SIEMDestination{}, fmt.Errorf("webhook url is not a URL")
+			return store.SIEMDestination{}, fmt.Errorf("%s url is not a URL", req.Kind)
 		}
 		if u.Scheme != "https" && !(u.Scheme == "http" && s.siemReach == siem.ReachPrivate) {
-			return store.SIEMDestination{}, fmt.Errorf("webhook url must be https")
+			return store.SIEMDestination{}, fmt.Errorf("%s url must be https", req.Kind)
 		}
 		if err := s.siemAddrOK(u.Hostname()); err != nil {
 			return store.SIEMDestination{}, err
 		}
 	default:
-		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook")
+		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook, splunk_hec")
 	}
 	return d, nil
 }

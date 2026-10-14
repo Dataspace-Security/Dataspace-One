@@ -273,3 +273,28 @@ func TestConfiguringADestinationIsAudited(t *testing.T) {
 		t.Fatalf("the audit entry does not name the destination: %s", trail)
 	}
 }
+
+// A Splunk HEC destination is a URL and a token. The token is sealed like a
+// webhook secret and, like one, kept when the destination is saved again
+// without it -- but a destination can never exist without one.
+func TestASplunkHECDestinationNeedsItsToken(t *testing.T) {
+	f := newFixture(t)
+	body := map[string]any{"name": "splunk", "kind": "splunk_hec", "url": "https://splunk.bank.example:8088"}
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/siem", "token-a", body)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "token") {
+		t.Fatalf("no token = %d %s, want 400 asking for the token", rec.Code, rec.Body)
+	}
+	body["secret"] = "hec-token-123"
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/siem", "token-a", body); rec.Code != http.StatusOK {
+		t.Fatalf("with a token = %d %s", rec.Code, rec.Body)
+	}
+	delete(body, "secret")
+	body["min_risk"] = 60
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/siem", "token-a", body); rec.Code != http.StatusOK {
+		t.Fatalf("re-saving without the token = %d %s, want 200 (the stored token is kept)", rec.Code, rec.Body)
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/siem", "token-a",
+		map[string]any{"name": "plain", "kind": "splunk_hec", "url": "http://splunk.bank.example:8088", "secret": "t"}); rec.Code != http.StatusBadRequest {
+		t.Errorf("plaintext HEC on the hosted service = %d, want 400", rec.Code)
+	}
+}
