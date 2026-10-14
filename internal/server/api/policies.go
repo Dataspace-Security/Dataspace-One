@@ -49,6 +49,9 @@ func (r policyRequest) validate() error {
 	if r.Document.Action.Verdict == "" {
 		return errors.New("an action verdict is required")
 	}
+	if r.Document.Action.Verdict == policy.Encrypt {
+		return errEncryptUnavailable
+	}
 	if !validVerdict(r.Document.Action.Verdict) {
 		return errors.New("unknown action verdict")
 	}
@@ -125,11 +128,18 @@ func (r policyRequest) validate() error {
 func validVerdict(v policy.Verdict) bool {
 	switch v {
 	case policy.Allow, policy.Log, policy.Warn, policy.Justify,
-		policy.Approve, policy.Block, policy.Quarantine, policy.Encrypt:
+		policy.Approve, policy.Block, policy.Quarantine:
 		return true
 	}
 	return false
 }
+
+// errEncryptUnavailable refuses the one verdict the schema has and the
+// endpoint cannot carry out: an encrypt rule read as protection that was not
+// there, and let the data through in the clear.
+var errEncryptUnavailable = errors.New("action.verdict: encrypt is not available yet -- the agent " +
+	"cannot encrypt files, so the rule would not protect anything; use block, or approve for a " +
+	"reviewed exception")
 
 // conditionIsFeedable refuses selectors no endpoint can answer.
 //

@@ -345,9 +345,13 @@ type Bundle struct {
 // quietly meant a policy set to Quarantine permitted the operation: the file
 // was not blocked, was not moved, and the console reported it as enforced. An
 // admin reading the policy editor had every reason to think otherwise.
+//
+// Encrypt is here because nothing on the endpoint can encrypt yet: a rule
+// that asked for encryption must not let the data through in the clear.
+// The server refuses new encrypt rules; this covers any already stored.
 func (v Verdict) Blocks() bool {
 	switch v {
-	case Block, Quarantine:
+	case Block, Quarantine, Encrypt:
 		return true
 	default:
 		return false

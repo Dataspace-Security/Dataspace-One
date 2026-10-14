@@ -498,3 +498,12 @@ func TestFingerprintConditionWithNoMinSimilarityUsesThePackageDefault(t *testing
 		t.Error("an unset min_similarity refused a hit above the package default floor")
 	}
 }
+
+// Encrypt is in the schema and no agent can encrypt yet. A rule that said
+// "encrypt" used to let the data through in the clear -- the opposite of
+// what its author asked for. Until encryption exists it stops the operation.
+func TestEncryptFailsClosed(t *testing.T) {
+	if !Encrypt.Blocks() {
+		t.Error("Encrypt does not block: an encrypt rule would let the data through unencrypted")
+	}
+}

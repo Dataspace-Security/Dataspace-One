@@ -67,7 +67,7 @@ export const CHANNEL_LABELS: Record<string, string> = {
 /**
  * Every verdict the server's validVerdict accepts. `allow` is here for a
  * rule that should be logged as allowed (it never overrides a stricter
- * policy: the strictest match wins); `approve` and `encrypt` are here because the
+ * policy: the strictest match wins); `approve` is here because the
  * schema has them, with the same publish-time refusals the server applies
  * mirrored in documentProblems so the form says no before the server does.
  */
@@ -78,8 +78,10 @@ export const POLICY_VERDICTS = [
   { value: "justify", label: "Justify" },
   { value: "approve", label: "Approve" },
   { value: "block", label: "Block" },
-  { value: "quarantine", label: "Quarantine" },
-  { value: "encrypt", label: "Encrypt" },
+  // Blocks like Block. Named for the quarantine copy it will keep, which is
+  // not built yet -- the label says so rather than promise a folder.
+  { value: "quarantine", label: "Quarantine (blocks; no copy kept yet)" },
+  // No "encrypt": the agent cannot encrypt files, and the server refuses it.
 ] as const;
 
 export const DETECTORS = [
