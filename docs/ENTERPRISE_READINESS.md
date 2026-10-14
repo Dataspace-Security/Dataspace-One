@@ -32,7 +32,7 @@ A CISO at a bank or a hospital runs roughly the same evaluation:
 |---|---|---|---|
 | 1 | Content inspection | Word, Excel, PowerPoint, OpenDocument, PDF (Unicode-mapped subset fonts, compressed object streams) and ZIP (nested, bounded) are read for their text on every channel and at rest; checked against real Chrome-printed statements and lab reports. Encrypted files are recognised but not yet a policy condition. No OCR of scanned images yet. 8 MiB cap. | Documents **closed**; OCR of scans still a gap. |
 | 2 | Built-in detectors | 31. India: Aadhaar (Verhoeff), PAN, GSTIN (checksum), IFSC, bank account, UPI, mobile, passport, voter ID, driving licence (state code). Banking: card (Luhn), IBAN (mod-97), SWIFT/BIC, MICR. Healthcare: ABHA, MRN/UHID, ICD-10 diagnosis codes, US NPI (checksum), DEA (check digit). US SSN. Secrets: AWS, GitHub, Google, Slack, Stripe, Azure storage, DB connection strings with passwords, private keys, JWT. Macro detection. Column headers count as context for a whole column. | Broad and precise; checked against real Excel files. Gaps: EU national IDs, NHS number, drug/lab vocabulary. |
-| 2 | Custom data | EDM (record-level, salted Bloom filter) and document fingerprinting -- both genuinely good. Tenants **cannot** add their own keyword lists or patterns. | Gap: every enterprise has project names, internal codes, customer-ID formats. |
+| 2 | Custom data | EDM (record-level, salted Bloom filter), document fingerprinting, and **custom detectors**: admins define keyword lists or patterns (with context words and a label) on a console page, try them on sample text, and use them in policies; they ship in the signed bundle. | Closed. Checked end to end: a term-sheet PDF naming a deal code name was blocked by the organisation's own detector. |
 | 3 | Channels | Browser upload and paste, 14 AI assistants (prompts), USB/file/print/clipboard/share collectors on Windows. No email, cloud sync, Bluetooth, screenshot, messaging apps, git. macOS/Linux collectors are development aids. | Browser and AI coverage is ahead of many incumbents; **email and cloud sync are expected by every buyer.** |
 | 4 | Enforcement | **Blocking works only in the browser** (block, warn, justify, remote approve, redact, macro sanitize). USB/file/print/clipboard are monitor-only until the Windows minifilter driver exists. `quarantine` and `encrypt` verdicts have no implementation. End-user messages only in the browser. | **Blocking gap** for "stop USB copies" -- the first ask of a bank. |
 | 5 | Agent hardening | No tamper or uninstall protection, no self-update, unsigned binary, MSI built but never installed, agent never run on real Windows. | **Blocking gap** for any production rollout. |
@@ -84,7 +84,7 @@ outside dependencies:
    with context), banking (IBAN mod-97, SWIFT/BIC, MICR), identity (passport,
    voter ID, driving licence), secrets (GitHub, GCP, Azure, connection strings);
    plus a HIPAA framework mapping.
-3. **Tenant keyword and pattern detectors** from the console.
+3. ~~Tenant keyword and pattern detectors from the console.~~ Done.
 4. **A real Windows run of the agent** -- needs a Windows machine where
    monitoring is acceptable; it is the gate for everything on the endpoint.
 5. **Minifilter driver, signing, tamper protection, self-update, MDM

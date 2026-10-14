@@ -99,6 +99,17 @@ so kerning inside a word does not split it. Encrypted PDFs are reported. Checked
 Chrome-printed statements and lab reports: every PAN, card, IFSC, ABHA, UHID and ICD-10
 code found. Not yet: form XObjects, OCR of scanned pages.
 
+### Custom detectors (an organisation's own)
+Admins define detectors on the Custom detectors page (`/detectors`): a keyword list (whole
+words, any case, phrases across any whitespace) or a pattern (RE2), words that usually sit
+nearby, whether a match needs them, and a label (CONFIDENTIAL or RESTRICTED) a match raises
+content to. "Try it" scans sample text without saving. Stored in `custom_detectors`
+(migration 0062, row-level security), validated by building them with the engine, named
+`custom_<slug>` in policies (only the workspace's own), carried in the signed bundle as
+`CustomDetectors` and merged by the agent with any vendor content pack. They can only add
+detection: a built-in cannot be redefined and a tenant detector is capped at structural
+confidence. One in use by an enabled policy cannot be deleted.
+
 ### Document fingerprinting
 Named in DETECTION.md as v2. Real code now, not the "no code" this entry used to say:
 `internal/fingerprint` recognises a specific document — or a verbatim excerpt of one,
