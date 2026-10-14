@@ -477,6 +477,11 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/webhooks/{id}/resume", s.authenticated(s.handleResumeWebhook))
 	// labels -- see detection.ParseLabelNameIn. Read open to every role,
 	// write admin-only, the same split fingerprints and datasets draw.
+	// An organisation's own detectors; see custom_detectors.go.
+	s.mux.Handle("GET /api/v1/detectors/custom", s.authenticated(s.handleListCustomDetectors))
+	s.mux.Handle("PUT /api/v1/detectors/custom", s.authenticated(s.handlePutCustomDetector))
+	s.mux.Handle("POST /api/v1/detectors/custom/try", s.authenticated(s.handleTryCustomDetector))
+	s.mux.Handle("DELETE /api/v1/detectors/custom/{slug}", s.authenticated(s.handleDeleteCustomDetector))
 	s.mux.Handle("GET /api/v1/labels", s.authenticated(s.handleListLabels))
 	s.mux.Handle("POST /api/v1/labels", s.authenticated(s.handlePutLabel))
 	s.mux.Handle("DELETE /api/v1/labels/{name}", s.authenticated(s.handleDeleteLabel))

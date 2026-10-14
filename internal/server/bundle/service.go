@@ -176,8 +176,17 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 	if err != nil {
 		return store.Bundle{}, err
 	}
+	// The tenant's own detectors travel with the policies that name them.
+	customs, err := s.db.ListCustomDetectors(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: custom detectors: %w", err)
+	}
+	specs := make([]detection.PatternSpec, 0, len(customs))
+	for _, c := range customs {
+		specs = append(specs, c.Spec())
+	}
 
-	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, labels, key.ID, signer)
+	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, labels, specs, key.ID, signer)
 	if err != nil {
 		return store.Bundle{}, err
 	}
@@ -202,7 +211,7 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // different version.
 func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
 	policies []policy.Policy, indexes []edm.Index, fingerprints []fingerprint.Index,
-	labels []detection.Label, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
+	labels []detection.Label, customs []detection.PatternSpec, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
 
 	var built []byte
 	record, err := s.db.InsertBundleFunc(ctx, tenantID, groupID, author, keyID, len(policies),
@@ -215,11 +224,12 @@ func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID,
 				DefaultVerdict: policy.Log,
 				// Fail open unless the tenant has explicitly chosen otherwise;
 				// see docs/adr/0004-agent-safety.md.
-				FailOpen:     true,
-				Datasets:     indexes,
-				Fingerprints: fingerprints,
-				Labels:       labels,
-				Content:      s.content,
+				FailOpen:        true,
+				Datasets:        indexes,
+				Fingerprints:    fingerprints,
+				Labels:          labels,
+				Content:         s.content,
+				CustomDetectors: customs,
 			}
 			if groupID != nil {
 				b.DeviceGroupID = groupID.String()
