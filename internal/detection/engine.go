@@ -592,3 +592,39 @@ func columnHeader(lower string, offset int, headers []header) string {
 	}
 	return strings.TrimSpace(cells[col])
 }
+
+// ConfidenceCeiling is the highest confidence a detector can report: its
+// base, plus a context word (+0.20), plus a corroborating match (+0.20) when
+// it has corroborators, plus a volume of checksum-valid matches (+0.10) when
+// eligible -- the same arithmetic Scan applies, clamped to 1. A policy that
+// requires more than this can never fire. ok is false for an unknown id.
+func (r *Registry) ConfidenceCeiling(id string) (float64, bool) {
+	d, ok := r.byID[id]
+	if !ok {
+		return 0, false
+	}
+	cfg := configOf(d)
+	if _, contextual := d.(contextual); !contextual {
+		return ConfStructural, true // a structural whole-file match, e.g. macros
+	}
+	c := cfg.base
+	if len(cfg.terms) > 0 {
+		c += 0.20
+	}
+	if len(cfg.corroborators) > 0 {
+		c += 0.20
+	}
+	if cfg.volume {
+		c += 0.10
+	}
+	return clamp(c), true
+}
+
+// ConfidenceCeilings is ConfidenceCeiling for every detector, for the console.
+func (r *Registry) ConfidenceCeilings() map[string]float64 {
+	out := make(map[string]float64, len(r.all))
+	for _, d := range r.all {
+		out[d.ID()], _ = r.ConfidenceCeiling(d.ID())
+	}
+	return out
+}

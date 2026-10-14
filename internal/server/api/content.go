@@ -17,6 +17,10 @@ type ContentInfo struct {
 	// the pack's when one is loaded. A policy naming any other id is refused,
 	// and the console offers exactly these.
 	Detectors []string `json:"detectors,omitempty"`
+	// ConfidenceCeilings is the most confidence each detector can report. A
+	// policy minimum above it can never be met, so one is refused, and the
+	// policy editor says why before saving.
+	ConfidenceCeilings map[string]float64 `json:"confidence_ceilings,omitempty"`
 }
 
 // handleGetContent reports the detection content this deployment distributes and

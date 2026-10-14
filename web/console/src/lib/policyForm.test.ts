@@ -14,6 +14,7 @@ import {
   detectorLabel,
   documentProblems,
   editorCanRepresent,
+  emptyDetectorRow,
   emptyEditorState,
   modifierAllowed,
   parseList,
@@ -802,5 +803,40 @@ describe("detectorLabel", () => {
 
   it("falls back to the id for one it does not know", () => {
     expect(detectorLabel("vendor_pack_detector")).toBe("vendor_pack_detector");
+  });
+});
+
+// Found end to end: a "Block patient health IDs" rule written in the editor
+// never fired. New detector rows defaulted to a minimum confidence of 0.8,
+// and an ABHA match -- like PAN, IFSC, a passport or any detector without a
+// checksum -- scores about 0.7 with its label beside it.
+describe("minimum confidence", () => {
+  it("defaults to the detector's own threshold, which writes nothing", () => {
+    expect(emptyDetectorRow().minConfidence).toBe(0);
+    const state = {
+      ...emptyEditorState(),
+      detectors: [{ ...emptyDetectorRow(), detector: "abha_number" }],
+    };
+    expect(JSON.stringify(buildMatch(state))).not.toMatch(/min_confidence/);
+  });
+
+  it("refuses a minimum the detector can never reach", () => {
+    const rule = (detector: string, minConfidence: number) => ({
+      ...emptyEditorState(),
+      channels: ["browser_upload"],
+      detectors: [{ detector, minCount: 1, minConfidence }],
+    });
+    // As GET /api/v1/content reports them.
+    const ceilings = { pan: 0.7, icd10_code: 0.5, aadhaar: 1 };
+    expect(documentProblems(rule("pan", 0.8), ceilings).join(" ")).toMatch(
+      /PAN can score at most 0\.70/,
+    );
+    expect(
+      documentProblems(rule("icd10_code", 0.6), ceilings).join(" "),
+    ).toMatch(/at most 0\.50/);
+    expect(documentProblems(rule("pan", 0.7), ceilings)).toEqual([]);
+    expect(documentProblems(rule("aadhaar", 0.95), ceilings)).toEqual([]);
+    // Before the server has answered there is nothing to check against.
+    expect(documentProblems(rule("pan", 0.8))).toEqual([]);
   });
 });

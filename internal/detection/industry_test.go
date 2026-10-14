@@ -104,3 +104,27 @@ func TestConnectionStringsWithoutARealPasswordAreQuiet(t *testing.T) {
 		"DOCS=mysql://user:<password>@host/db\n")
 	wantCounts(t, r, map[string]int{"db_connection_string": 0})
 }
+
+// A policy's minimum confidence is only meaningful if the detector can reach
+// it. The ceiling is the engine's own arithmetic: base, a context word, a
+// corroborating match, a volume of checksum-valid matches.
+func TestConfidenceCeiling(t *testing.T) {
+	reg := Default()
+	for id, want := range map[string]float64{
+		"aadhaar":      1.0, // checksum 0.75 + context + volume + corroboration, clamped
+		"pan":          0.7, // structural 0.5 + context; nothing corroborates a PAN
+		"in_mobile":    0.9, // structural + context + an email beside it
+		"icd10_code":   0.5, // keyword 0.3 + context
+		"in_passport":  0.7,
+		"abha_number":  0.7,
+		"payment_card": 1.0,
+	} {
+		got, ok := reg.ConfidenceCeiling(id)
+		if !ok || got < want-1e-9 || got > want+1e-9 {
+			t.Errorf("ConfidenceCeiling(%s) = %v, %v; want %v", id, got, ok, want)
+		}
+	}
+	if _, ok := reg.ConfidenceCeiling("no_such_detector"); ok {
+		t.Error("an unknown detector reported a ceiling")
+	}
+}

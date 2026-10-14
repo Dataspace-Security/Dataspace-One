@@ -922,7 +922,8 @@ func loadLicense(ctx context.Context, db *store.DB, cfg config,
 func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token string, info api.ContentInfo, err error) {
 	path := cmp.Or(cfg.contentPath, os.Getenv("DLP_CONTENT_FILE"))
 	if path == "" {
-		return "", api.ContentInfo{Detectors: detection.Default().IDs()}, nil
+		def := detection.Default()
+		return "", api.ContentInfo{Detectors: def.IDs(), ConfidenceCeilings: def.ConfidenceCeilings()}, nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -951,7 +952,7 @@ func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token str
 		"Detector content pack version in use; 0 is the built-in set.", nil, float64(pack.Version))
 	return strings.TrimSpace(string(raw)),
 		api.ContentInfo{Version: pack.Version, Released: pack.Released, Notes: pack.Notes,
-			Detectors: set.IDs()}, nil
+			Detectors: set.IDs(), ConfidenceCeilings: set.ConfidenceCeilings()}, nil
 }
 
 func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,

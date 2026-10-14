@@ -48,6 +48,9 @@ func (s *Server) referencesResolve(ctx context.Context, tenantID uuid.UUID, matc
 
 	// An empty list means the server was built without one (some tests), not
 	// that no detector exists; checking against it would refuse everything.
+	if err := s.confidenceReachable(match); err != nil {
+		return err
+	}
 	if known := s.content.Detectors; len(known) > 0 {
 		for _, id := range detectors {
 			if !slices.Contains(known, id) {
@@ -197,4 +200,36 @@ func inUseMessage(kind, name string, policies []string) string {
 // nameTakenMessage is the 409 for a create or rename onto a taken name.
 func nameTakenMessage(name string) string {
 	return fmt.Sprintf("a policy named %q already exists; choose a different name", strings.TrimSpace(name))
+}
+
+// confidenceReachable refuses a data condition whose min_confidence the
+// detector can never report. Found end to end: a rule written in the editor
+// on ABHA numbers carried a 0.8 minimum, an ABHA match scores 0.7, and the
+// rule shipped, looked enabled and never fired.
+func (s *Server) confidenceReachable(c policy.Condition) error {
+	for _, sub := range c.All {
+		if err := s.confidenceReachable(sub); err != nil {
+			return err
+		}
+	}
+	for _, sub := range c.Any {
+		if err := s.confidenceReachable(sub); err != nil {
+			return err
+		}
+	}
+	if c.Not != nil {
+		if err := s.confidenceReachable(*c.Not); err != nil {
+			return err
+		}
+	}
+	if c.Data == nil || c.Data.Detector == "" || c.Data.MinConfidence <= 0 {
+		return nil
+	}
+	ceiling, ok := s.content.ConfidenceCeilings[c.Data.Detector]
+	if !ok || c.Data.MinConfidence <= ceiling+1e-9 {
+		return nil
+	}
+	return unresolvedReference{fmt.Sprintf("data.min_confidence: %q can score at most %.2f, so a "+
+		"minimum of %.2f means the rule could never fire; leave it unset to use the detector's own "+
+		"threshold", c.Data.Detector, ceiling, c.Data.MinConfidence)}
 }

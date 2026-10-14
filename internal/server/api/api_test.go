@@ -188,7 +188,7 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 		AgentURL:        testAgentURL,
 		// The built-in detector set, as cmd/dlp-server reports it when no
 		// content pack is loaded, so a policy naming any other id is refused.
-		Content: api.ContentInfo{Detectors: detection.Default().IDs()},
+		Content: api.ContentInfo{Detectors: detection.Default().IDs(), ConfidenceCeilings: detection.Default().ConfidenceCeilings()},
 		// ReachPrivate so a webhook test can receive on a loopback httptest
 		// server; the public-reach refusals are covered in the webhooks
 		// package's own tests. Independent of SIEMReach, which stays public

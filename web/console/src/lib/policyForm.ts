@@ -65,9 +65,9 @@ export const CHANNEL_LABELS: Record<string, string> = {
 };
 
 /**
- * Every verdict the server's validVerdict accepts. `allow` is here because an
- * early allow is how a read-only USB rule's "let reads through" half is
- * written (first match wins); `approve` and `encrypt` are here because the
+ * Every verdict the server's validVerdict accepts. `allow` is here for a
+ * rule that should be logged as allowed (it never overrides a stricter
+ * policy: the strictest match wins); `approve` and `encrypt` are here because the
  * schema has them, with the same publish-time refusals the server applies
  * mirrored in documentProblems so the form says no before the server does.
  */
@@ -277,7 +277,10 @@ export function emptyPassthrough(): Passthrough {
 }
 
 export function emptyDetectorRow(): DetectorRow {
-  return { detector: "", minCount: 1, minConfidence: 0.8 };
+  // 0 leaves the threshold to the detector. A fixed 0.8 here silently
+  // disabled every rule on a detector without a checksum (PAN, IFSC, ABHA,
+  // passport...), which scores about 0.7 with its label beside it.
+  return { detector: "", minCount: 1, minConfidence: 0 };
 }
 
 export function emptyEditorState(): EditorState {
@@ -929,7 +932,10 @@ export function modifierAllowed(
  * and before the request is made. The name is checked by the caller, because
  * a simulation runs fine without one.
  */
-export function documentProblems(state: EditorState): string[] {
+export function documentProblems(
+  state: EditorState,
+  ceilings: Record<string, number> = {},
+): string[] {
   const problems: string[] = [];
   const match = buildMatch(state);
 
@@ -1003,6 +1009,16 @@ export function documentProblems(state: EditorState): string[] {
   }
   if (state.detectors.some((r) => r.minConfidence > 1)) {
     problems.push("Minimum confidence is a fraction between 0 and 1.");
+  }
+  // The ceilings come from the server (GET /api/v1/content), which computes
+  // them from the engine's own scoring; the server refuses the same thing.
+  for (const r of state.detectors) {
+    const ceiling = ceilings[r.detector];
+    if (ceiling !== undefined && r.minConfidence > ceiling + 1e-9) {
+      problems.push(
+        `${detectorLabel(r.detector)} can score at most ${ceiling.toFixed(2)}, so a minimum confidence of ${r.minConfidence} means this rule would never fire. Leave it at 0 to use the detector's own threshold.`,
+      );
+    }
   }
   if (state.minSimilarity > 1) {
     problems.push("Minimum similarity is a fraction between 0 and 1.");
