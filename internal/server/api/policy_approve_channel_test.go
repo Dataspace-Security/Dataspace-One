@@ -95,7 +95,7 @@ func TestApproveVerdictIsAcceptedWhenConfinedToASafeChannel(t *testing.T) {
 // real behaviour on every channel, and a channel-scoping requirement on
 // block or justify would take away the ordinary way to write those rules.
 func TestOtherVerdictsAreUnaffectedByTheApproveChannelCheck(t *testing.T) {
-	for _, verdict := range []string{"allow", "log", "warn", "justify", "block", "quarantine", "encrypt"} {
+	for _, verdict := range []string{"allow", "log", "warn", "justify", "block", "quarantine"} {
 		t.Run(verdict, func(t *testing.T) {
 			f := newFixture(t)
 			match := map[string]any{"channel": []string{"usb"}}

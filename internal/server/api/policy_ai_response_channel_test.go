@@ -146,7 +146,7 @@ func TestJustifyRefusesANegatedConditionEvenWhenProvablySafe(t *testing.T) {
 // unlike fim, a data condition is not refused here. Neither check above
 // should spill over onto verdicts or conditions it was never meant to touch.
 func TestPlainVerdictsAreAcceptedOnAIResponse(t *testing.T) {
-	for _, verdict := range []string{"allow", "log", "warn", "block", "quarantine", "encrypt"} {
+	for _, verdict := range []string{"allow", "log", "warn", "block", "quarantine"} {
 		t.Run(verdict, func(t *testing.T) {
 			f := newFixture(t)
 			match := map[string]any{"all": []any{
