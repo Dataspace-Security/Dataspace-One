@@ -90,6 +90,15 @@ decision loop (every channel), the discovery scanner (ZIP is no longer skipped) 
 the text, and a plain-text "redaction" would replace the file. Not yet: PDF, OCR of images,
 gzip/7z, legacy .doc/.xls, and surfacing "encrypted" as a policy condition.
 
+PDF is read too (`internal/extract/pdf.go`): objects are indexed by scanning (a damaged
+xref does not matter), compressed object streams are unpacked, content streams inflated
+within the budget, and each page's fonts resolved to their ToUnicode maps so Identity-H
+subset fonts -- what every modern producer embeds -- decode to text. A move down the page
+is a new line; a move along it is a space only when clearly wider than the text just shown,
+so kerning inside a word does not split it. Encrypted PDFs are reported. Checked against
+Chrome-printed statements and lab reports: every PAN, card, IFSC, ABHA, UHID and ICD-10
+code found. Not yet: form XObjects, OCR of scanned pages.
+
 ### Document fingerprinting
 Named in DETECTION.md as v2. Real code now, not the "no code" this entry used to say:
 `internal/fingerprint` recognises a specific document — or a verbatim excerpt of one,
