@@ -14,8 +14,8 @@ import (
 	"runtime"
 
 	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/extract"
 	"github.com/dataspace-security/dlp/internal/detection/corpus"
+	"github.com/dataspace-security/dlp/internal/extract"
 )
 
 // Stamped at link time by scripts/build-release.sh, so an operator can tell
