@@ -108,10 +108,14 @@ type BundleSource interface {
 
 // Options configure a scanner.
 type Options struct {
-	Roots     []string
-	DataDir   string
-	DeviceID  string
-	Bundles   BundleSource
+	Roots    []string
+	DataDir  string
+	DeviceID string
+	Bundles  BundleSource
+	// Detectors returns the detector set to scan with -- the decision
+	// loop's, which follows the bundle: built-ins, any vendor content pack,
+	// and the organisation's own detectors. Nil uses the built-ins.
+	Detectors func() *detection.Registry
 	Publisher Publisher
 	Log       *slog.Logger
 
@@ -436,7 +440,13 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	opts := detection.DefaultOptions()
 	opts.MaxBytes = int(s.opt.MaxFileBytes)
 	opts.Container = container
-	found := s.detect.Scan(content, opts)
+	detect := s.detect
+	if s.opt.Detectors != nil {
+		if reg := s.opt.Detectors(); reg != nil {
+			detect = reg
+		}
+	}
+	found := detect.Scan(content, opts)
 
 	datasets := s.matchDatasets(content)
 	if len(datasets) > 0 && found.Label.Rank < detection.Restricted.Rank {

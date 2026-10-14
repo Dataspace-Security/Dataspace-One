@@ -442,3 +442,28 @@ func TestADocumentAtRestIsReadForItsText(t *testing.T) {
 		t.Fatalf("findings %v, want customers.xlsx as RESTRICTED", tr.rec.paths())
 	}
 }
+
+// The inventory uses the same detector set the live channels do: the
+// organisation's own detectors from the bundle find "Project Falcon" files
+// at rest as well as in flight.
+func TestTheInventoryUsesTheBundlesDetectors(t *testing.T) {
+	reg, err := detection.Extend(detection.Extension{Patterns: []detection.PatternSpec{{
+		ID: "custom_project_falcon", Keywords: []string{"Project Falcon"},
+		Redact: detection.RedactAll, Label: "RESTRICTED",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newTree(t)
+	tr.write(t, "Documents/termsheet.txt", "Draft term sheet for Project Falcon.\n")
+	s := tr.scanner(t, func(o *discovery.Options) {
+		o.Detectors = func() *detection.Registry { return reg }
+	})
+	if err := s.ScanOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	found := tr.rec.findings()
+	if len(found) != 1 || found[0].Label != "RESTRICTED" {
+		t.Fatalf("findings %v, want termsheet.txt as RESTRICTED from the custom detector", tr.rec.paths())
+	}
+}

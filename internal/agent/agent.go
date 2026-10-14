@@ -197,6 +197,7 @@ func New(opt Options) (*Agent, error) {
 		DataDir:   opt.Config.DataDir,
 		DeviceID:  opt.Identity.DeviceID,
 		Bundles:   cache,
+		Detectors: a.loop.Detectors,
 		Publisher: findingPublisher{a},
 		Log:       opt.Log,
 		Interval:  opt.Config.ScanInterval,
