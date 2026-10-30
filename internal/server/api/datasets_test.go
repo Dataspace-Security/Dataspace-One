@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/server/dataset"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/dataset"
 )
 
 // customerCSV builds an export of a tenant's customers.

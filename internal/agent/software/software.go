@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // Item is one installed application or package.

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"net/http"
 
-	fingerprintsvc "github.com/dataspace-security/dlp/internal/server/fingerprint"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/jackc/pgx/v5"
 )
 

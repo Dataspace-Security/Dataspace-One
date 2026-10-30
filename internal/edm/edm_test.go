@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/edm"
+	"github.com/dataspace-security/dssone/internal/edm"
 )
 
 func newSalt(t *testing.T) []byte {

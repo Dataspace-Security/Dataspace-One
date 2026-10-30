@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // The pure parts: the quiet-hours window and the weekly schedule. The

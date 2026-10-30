@@ -45,9 +45,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/server/deploykey"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/deploykey"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // Check is one question and its answer.

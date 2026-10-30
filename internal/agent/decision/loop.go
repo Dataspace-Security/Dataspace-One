@@ -21,12 +21,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/cdr"
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/extract"
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/cdr"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/extract"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/google/uuid"
 )
 

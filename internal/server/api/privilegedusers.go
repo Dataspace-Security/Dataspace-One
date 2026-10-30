@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // privilegedUsersRequest is the settings body. A console form always submits

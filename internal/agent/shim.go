@@ -5,10 +5,10 @@ import (
 	"errors"
 	"net"
 
-	"github.com/dataspace-security/dlp/internal/agent/browser"
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/agent/decision"
-	"github.com/dataspace-security/dlp/internal/agent/verdict"
+	"github.com/dataspace-security/dssone/internal/agent/browser"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/decision"
+	"github.com/dataspace-security/dssone/internal/agent/verdict"
 )
 
 // shimDecider answers the kernel shim from the same decision loop the

@@ -5,13 +5,13 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // requestIsHTTPS reports whether this request reached the console over
 // HTTPS, honouring the proxy's forwarded scheme as well as a direct TLS
 // connection. The console listener itself never terminates TLS (-addr
-// speaks plain HTTP, by design: see cmd/dlp-server/main.go); every
+// speaks plain HTTP, by design: see cmd/dssone-server/main.go); every
 // documented deployment puts Caddy or nginx in front of it and forwards
 // plain HTTP, so r.TLS alone is always nil in production and anything
 // gated on it alone -- a cookie's Secure flag, a redirect URI's scheme --

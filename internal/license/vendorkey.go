@@ -8,7 +8,7 @@ import (
 // VendorPublicKeyBase64 is stamped at link time by the release build, the same
 // way the version and commit are:
 //
-//	-X github.com/dataspace-security/dlp/internal/license.VendorPublicKeyBase64=<base64>
+//	-X github.com/dataspace-security/dssone/internal/license.VendorPublicKeyBase64=<base64>
 //
 // It is empty in a development build, and empty means no licence can be
 // verified at all -- which is the right answer for a binary somebody compiled

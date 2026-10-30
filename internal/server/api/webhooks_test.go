@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/webhooks"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
 )
 
 // --- Helpers ---------------------------------------------------------------

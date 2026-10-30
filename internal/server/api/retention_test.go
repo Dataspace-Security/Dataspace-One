@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/retention"
+	"github.com/dataspace-security/dssone/internal/server/retention"
 )
 
 // countAudit and lastAuditDetail read the table rather than an endpoint: the

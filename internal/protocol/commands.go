@@ -69,7 +69,7 @@ type CommandResult struct {
 // nothing beyond assembling what a heartbeat already carries.
 //
 // No OSVersion field, deliberately: the detailed version probe
-// (RtlGetVersion on Windows, `uname -r` elsewhere) lives in cmd/dlp-agent's
+// (RtlGetVersion on Windows, `uname -r` elsewhere) lives in cmd/dssone-agent's
 // enrollment path today and is not yet shared with the running agent
 // package. A field that answering never fills would be exactly the
 // "declared and fed by nothing" shape this codebase's own history keeps

@@ -8,8 +8,8 @@ import (
 	"io"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/deploykey"
-	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/deploykey"
+	"github.com/dataspace-security/dssone/internal/server/pki"
 )
 
 // Moving a live deployment onto the customer's own key manager, and back off it.

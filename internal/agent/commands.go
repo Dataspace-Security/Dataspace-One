@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/client"
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/client"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // commandLoop long-polls for operator commands and answers each one.

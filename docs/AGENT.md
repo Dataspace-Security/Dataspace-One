@@ -194,5 +194,5 @@ writable by the user it is watching.
 For development on macOS or Linux the same commands work with the polling collectors:
 
 ```bash
-go run ./cmd/dlp-agent enroll -server https://localhost:8443 -token dsdlp_ent_... -insecure
+go run ./cmd/dssone-agent enroll -server https://localhost:8443 -token dsdlp_ent_... -insecure
 ```

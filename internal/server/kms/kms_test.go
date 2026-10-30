@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/kms"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/kms"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
 )
 
 // A stand-in for Vault's Transit engine. Small enough to read: what matters is

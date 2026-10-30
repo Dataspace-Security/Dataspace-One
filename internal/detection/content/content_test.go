@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/detection/content"
-	"github.com/dataspace-security/dlp/internal/license"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection/content"
+	"github.com/dataspace-security/dssone/internal/license"
 )
 
 func keypair(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {

@@ -1,7 +1,7 @@
 # Production go-live checklist
 
 What to check, set and watch before the multi-tenant service takes real tenants, written
-from what `cmd/dlp-server` and `internal/server` do today rather than from the target
+from what `cmd/dssone-server` and `internal/server` do today rather than from the target
 architecture. Every claim names the file it was read from. Where the code is honest about
 a gap, this document repeats the gap rather than papering over it; see "Known gaps".
 
@@ -26,7 +26,7 @@ Every gate below exists and runs today. None of them is optional for a productio
 | Extension | `npm ci`, prettier, `npm run test` in `web/extension` | job `extension` | The content script against a real DOM. |
 | Reproducible build | `scripts/verify-reproducible.sh` | job `reproducible` | Two builds from two directories produce identical bytes; the published checksums mean something. |
 | Dependency vulnerabilities | `make vulncheck`, `npm audit --audit-level=high` | `.github/workflows/vulnerabilities.yml`, on every push and weekly | Reachable CVEs in the Go module graph and the two npm trees. |
-| Deployment manifests | `go test ./deploy` | part of `make test-ci` | Every `DLP_` variable and every flag in `deploy/docker-compose.yml` and `deploy/airgap/compose.yml` exists in `cmd/dlp-server`. |
+| Deployment manifests | `go test ./deploy` | part of `make test-ci` | Every `DLP_` variable and every flag in `deploy/docker-compose.yml` and `deploy/airgap/compose.yml` exists in `cmd/dssone-server`. |
 | End-to-end smoke | `make e2e` | **by hand; not in CI** (`e2e/README.md`, "Why this is not in CI yet") | The real server, a real PostgreSQL, the real console build in a headless Chromium: every route in both colour schemes and three write-through flows, each confirmed against the API. |
 
 Before the release is tagged:
@@ -52,7 +52,7 @@ Before the release is tagged:
 
 ## 2. Configuration matrix
 
-Everything `cmd/dlp-server/main.go` reads, with what happens when it is absent. The server
+Everything `cmd/dssone-server/main.go` reads, with what happens when it is absent. The server
 starts with almost nothing set; the cost of a missing value is a feature that is quietly off,
 logged once at start-up. Read the start-up log on the first deploy and compare it to this
 table.
@@ -104,7 +104,7 @@ anything that can list it.
 | `TZ`, `ZONEINFO` | from the image | `UTC`; `/usr/share/zoneinfo.tar.gz` | The image is `FROM scratch` with no tzdata; without `ZONEINFO` a tenant's `Asia/Kolkata` working hours resolve to UTC. `deploy/Dockerfile` sets it. |
 
 `DLP_TEST_DATABASE_URL` is read only by the test suites and `DLP_ENROLLMENT_TOKEN` only by
-`cmd/dlp-agent`; neither belongs on a server.
+`cmd/dssone-agent`; neither belongs on a server.
 
 ## 3. Secrets and keys
 

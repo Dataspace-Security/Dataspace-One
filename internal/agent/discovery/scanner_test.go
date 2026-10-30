@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/discovery"
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/discovery"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // recorder captures what a scan published.

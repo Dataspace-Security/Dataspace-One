@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // Reading the audit log.

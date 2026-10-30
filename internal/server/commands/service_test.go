@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/commands"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/commands"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 )
 
 // Run is the cross-replica half of this package: a command created by

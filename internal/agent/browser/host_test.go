@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/browser"
+	"github.com/dataspace-security/dssone/internal/agent/browser"
 )
 
 // End to end through the real relay binary: extension framing in on one side,
@@ -199,7 +199,7 @@ func buildHost(t *testing.T) string {
 		// Named so that a leftover binary is obviously a test artefact.
 		hostPath = filepath.Join(dir, "dlp-browser-host-test")
 		out, err := exec.Command("go", "build", "-o", hostPath,
-			"github.com/dataspace-security/dlp/cmd/dlp-browser-host").CombinedOutput()
+			"github.com/dataspace-security/dssone/cmd/dssone-browser-host").CombinedOutput()
 		if err != nil {
 			hostErr = err
 			t.Fatalf("build the host: %v\n%s", err, out)

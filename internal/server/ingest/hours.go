@@ -3,7 +3,7 @@ package ingest
 import (
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // WorkingHours is a tenant's ordinary working week.

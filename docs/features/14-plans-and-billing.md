@@ -60,7 +60,7 @@ over a pending plan, a pending plan takes effect, otherwise the plan renews; the
 rolls forward from the boundary, not from when the sweep noticed -- proven without a
 database in `transition_test.go`. `sweep.go` applies it hourly to every tenant whose
 `period_ends_at` has passed, records the plan change and issues the new period's invoice
-through the provider. Started from `cmd/dlp-server/main.go`; safe on every replica.
+through the provider. Started from `cmd/dssone-server/main.go`; safe on every replica.
 
 ### Console page
 `web/console/src/pages/Billing.tsx` at `/billing`, under Organization as "Billing & plan".

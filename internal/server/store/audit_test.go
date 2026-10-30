@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // The audit log is evidence, not a convenience log. These tests check the

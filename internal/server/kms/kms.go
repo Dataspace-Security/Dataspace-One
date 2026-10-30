@@ -38,7 +38,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
 )
 
 // Defaults. The timeout is per attempt, not per call.

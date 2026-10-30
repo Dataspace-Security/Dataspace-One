@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // ContentInfo describes the detector content pack this deployment distributes.

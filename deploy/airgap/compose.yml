@@ -47,7 +47,7 @@ services:
       POSTGRES_INITDB_ARGS: "--data-checksums"
       # The three application role passwords, read by bootstrap.sh and handed
       # to bootstrap.sql -- not DLP_APP_PASSWORD etc. directly. Those names are
-      # what cmd/dlp-server itself reads for DLP_DATABASE_URL and
+      # what cmd/dssone-server itself reads for DLP_DATABASE_URL and
       # DLP_MIGRATE_DATABASE_URL on the server and migrate services below;
       # bootstrap.sh's own header explains why this postgres-only,
       # bootstrap-only value does not get the same prefix.
@@ -88,7 +88,7 @@ services:
   # foreign key on `events` under ACCESS EXCLUSIVE, and finding that out from a
   # server that appears to hang is worse than finding it out from a job.
   migrate:
-    image: ghcr.io/dataspace-security/dlp-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: ghcr.io/dataspace-security/dssone-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
     pull_policy: never
     command: ["-migrate"]
     environment:
@@ -99,7 +99,7 @@ services:
     restart: "no"
 
   server:
-    image: ghcr.io/dataspace-security/dlp-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: ghcr.io/dataspace-security/dssone-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
     pull_policy: never
     restart: unless-stopped
     command:
@@ -147,7 +147,8 @@ services:
       # /readyz, not /healthz: the first says the process is alive and the second
       # says it can reach its database, and a container that is alive but cannot
       # serve is one compose should be restarting.
-      test: ["CMD", "/dlp-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
       interval: 10s
       timeout: 5s
       retries: 6

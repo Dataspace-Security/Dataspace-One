@@ -9,8 +9,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/api"
-	"github.com/dataspace-security/dlp/internal/server/siem"
+	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/siem"
 )
 
 func (f *fixture) putTicketing(t *testing.T, token string, body map[string]any) *httptest.ResponseRecorder {

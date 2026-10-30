@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/billing"
-	"github.com/dataspace-security/dlp/internal/server/oidc"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/oidc"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // oidcStateCookie holds the in-flight sign-in. Distinct from the session

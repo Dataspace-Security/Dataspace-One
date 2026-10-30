@@ -72,7 +72,7 @@ The console is on `https://<DOMAIN>/` (port 443, via Caddy). Metrics are on
 ## 5. Verify
 
 ```sh
-docker compose exec server /dlp-server -verify
+docker compose exec server /dssone-server -verify
 ```
 
 Must report `schema`, `deployment`, `sealed` and `audit` all clean before

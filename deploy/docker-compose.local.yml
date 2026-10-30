@@ -63,7 +63,7 @@ services:
       - sh
       - -c
       - >-
-        exec go run ./cmd/dlp-server
+        exec go run ./cmd/dssone-server
         -addr=0.0.0.0:8080
         -console-dir=web/console/dist
         -agent-addr=0.0.0.0:8443
@@ -106,7 +106,7 @@ services:
       - ..:/src
       - dlp-local-gocache:/go
       - dlp-local-agent:/agent-data
-    command: ["sh", "-c", "go run ./cmd/dlp-agent enroll -server https://server:8443 -data-dir /agent-data -insecure && go run ./cmd/dlp-agent run -data-dir /agent-data -watch /agent-data/watched -insecure"]
+    command: ["sh", "-c", "go run ./cmd/dssone-agent enroll -server https://server:8443 -data-dir /agent-data -insecure && go run ./cmd/dssone-agent run -data-dir /agent-data -watch /agent-data/watched -insecure"]
     depends_on:
       - server
 

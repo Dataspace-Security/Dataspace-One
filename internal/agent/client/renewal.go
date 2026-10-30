@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/config"
 )
 
 // Checking a renewed credential before anything is allowed to depend on it.

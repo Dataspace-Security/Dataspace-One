@@ -6,9 +6,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/browser"
-	"github.com/dataspace-security/dlp/internal/agent/client"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/browser"
+	"github.com/dataspace-security/dssone/internal/agent/client"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // approvalPollInterval is how often pending remote-approval requests are

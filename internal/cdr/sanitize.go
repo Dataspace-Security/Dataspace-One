@@ -29,7 +29,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 )
 
 // Sanitize reads an OOXML zip container and returns a copy with every VBA

@@ -3,7 +3,7 @@ package browser
 import (
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
 )
 
 // Limits on outstanding justification prompts.

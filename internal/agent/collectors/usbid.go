@@ -3,7 +3,7 @@ package collectors
 import (
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // Reading a USB device's identity out of a Windows device instance id.

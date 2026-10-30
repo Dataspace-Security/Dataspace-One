@@ -14,20 +14,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/server/api"
-	"github.com/dataspace-security/dlp/internal/server/bundle"
-	"github.com/dataspace-security/dlp/internal/server/commands"
-	"github.com/dataspace-security/dlp/internal/server/dataset"
-	"github.com/dataspace-security/dlp/internal/server/enrollment"
-	fingerprintsvc "github.com/dataspace-security/dlp/internal/server/fingerprint"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/siem"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
-	"github.com/dataspace-security/dlp/internal/server/webhooks"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/commands"
+	"github.com/dataspace-security/dssone/internal/server/dataset"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/siem"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
 )
 
 // stubVerifier stands in for the IdP. Tokens map to principals; anything else is
@@ -186,7 +186,7 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 		Mailer:          mail,
 		DevTokenEnabled: true,
 		AgentURL:        testAgentURL,
-		// The built-in detector set, as cmd/dlp-server reports it when no
+		// The built-in detector set, as cmd/dssone-server reports it when no
 		// content pack is loaded, so a policy naming any other id is refused.
 		Content: api.ContentInfo{Detectors: detection.Default().IDs(), ConfidenceCeilings: detection.Default().ConfidenceCeilings()},
 		// ReachPrivate so a webhook test can receive on a loopback httptest

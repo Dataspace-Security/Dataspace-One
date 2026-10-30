@@ -1,8 +1,8 @@
 package decision
 
 import (
-	"github.com/dataspace-security/dlp/internal/fingerprint"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // matchFingerprints runs the bundle's document fingerprints over the

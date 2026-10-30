@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/google/uuid"
 )
 

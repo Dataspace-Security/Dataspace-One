@@ -78,7 +78,7 @@ else
 fi
 
 log "building the server"
-go build -o "$OUT/dlp-server" ./cmd/dlp-server
+go build -o "$OUT/dssone-server" ./cmd/dssone-server
 
 # --- Server -----------------------------------------------------------------
 PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
@@ -97,11 +97,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-log "starting dlp-server on ${BASE_URL} as ${DEV_PRINCIPAL}"
+log "starting dssone-server on ${BASE_URL} as ${DEV_PRINCIPAL}"
 DLP_DATABASE_URL="$(as_role dlp_app)" \
 DLP_SYSTEM_DATABASE_URL="$(as_role dlp_system)" \
 DLP_DEV_TOKEN="$DEV_TOKEN" \
-  "$OUT/dlp-server" \
+  "$OUT/dssone-server" \
     -addr "127.0.0.1:${PORT}" \
     -console-dir web/console/dist \
     -dev-principal "$DEV_PRINCIPAL" \
@@ -116,14 +116,14 @@ for _ in $(seq 1 60); do
   fi
   if ! kill -0 "$SERVER_PID" 2>/dev/null; then
     tail -30 "$OUT/server.log" >&2
-    log "dlp-server exited before it was ready; see $OUT/server.log"
+    log "dssone-server exited before it was ready; see $OUT/server.log"
     exit 1
   fi
   sleep 0.5
 done
 if ! curl -fsS "${BASE_URL}/readyz" >/dev/null 2>&1; then
   tail -30 "$OUT/server.log" >&2
-  log "dlp-server did not become ready within 30s; see $OUT/server.log"
+  log "dssone-server did not become ready within 30s; see $OUT/server.log"
   exit 1
 fi
 
