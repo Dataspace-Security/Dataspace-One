@@ -6,13 +6,13 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/mailer"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/notify"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/siem"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/ticketing"
+	"github.com/dataspace-security/dssone/internal/server/mailer"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/siem"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/ticketing"
 	"github.com/google/uuid"
 )
 

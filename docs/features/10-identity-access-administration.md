@@ -106,7 +106,7 @@ and this package has no clear-text fallback.
 
 ### Service accounts / API tokens
 The gap this closed had a concrete symptom, not a theoretical one:
-`cmd/dlp-server/main.go`'s `buildVerifier` returns `auth.Disabled{}` — reject everything —
+`cmd/dssone-server/main.go`'s `buildVerifier` returns `auth.Disabled{}` — reject everything —
 unless `-dev-principal` is set, so a production deployment with no identity provider yet
 configured had *no* credential a script or integration could ever authenticate with. The
 console's own `authenticate` middleware comment has named "a bearer token, used by scripts

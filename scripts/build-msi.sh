@@ -23,7 +23,7 @@ SRC="deploy/msi/dataspace-dlp-agent.wxs"
 # The MSI carries binaries rather than building them, so that what ships is what
 # `make release` produced and verified reproducible -- not a second build with
 # its own timestamps.
-need=(dist/dlp-agent-windows-amd64.exe dist/dlp-browser-host-windows-amd64.exe)
+need=(dist/dssone-agent-windows-amd64.exe dist/dssone-browser-host-windows-amd64.exe)
 for f in "${need[@]}"; do
     if [[ ! -f "$f" ]]; then
         echo "build-msi: missing $f; run 'make release' first" >&2

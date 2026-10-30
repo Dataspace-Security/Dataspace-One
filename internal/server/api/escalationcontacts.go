@@ -6,7 +6,7 @@ import (
 	"net/mail"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // escalationContactsRequest is the settings body. A console form always

@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // Component names. Stable strings: they are the keys status_samples is

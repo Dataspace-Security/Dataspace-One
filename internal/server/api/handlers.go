@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/jackc/pgx/v5"
 )
 

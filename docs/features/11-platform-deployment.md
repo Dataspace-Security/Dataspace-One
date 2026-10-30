@@ -122,7 +122,7 @@ and what to alert on, restart steps, and the restore-from-backup sequence
 (`-verify`, then `-accept-kek-change` only for a permanently lost key). It also corrects a
 premature assumption in this entry's own earlier wording: a runbook "for the ingest tier
 itself failing over" presupposes a separately deployed ingest tier, and `-role ingest`
-returns "not implemented yet" (`cmd/dlp-server/main.go`) — there is no such tier running
+returns "not implemented yet" (`cmd/dssone-server/main.go`) — there is no such tier running
 anywhere today, air-gap bundle included, only a single `-role=api` process that does
 everything. The runbook is written for that process, honestly, rather than for a topology
 that does not exist yet.

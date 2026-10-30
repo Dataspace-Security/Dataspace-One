@@ -14,14 +14,14 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/bundle"
-	"github.com/dataspace-security/dlp/internal/server/commands"
-	"github.com/dataspace-security/dlp/internal/server/enrollment"
-	"github.com/dataspace-security/dlp/internal/server/ingest"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/notify"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/webhooks"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/commands"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 

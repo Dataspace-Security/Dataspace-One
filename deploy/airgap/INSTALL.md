@@ -27,7 +27,7 @@ transit fails here rather than at start.
 
 ```bash
 docker load < images.tar.gz
-docker image inspect --format '{{.Id}}' ghcr.io/dataspace-security/dlp-server:<version>
+docker image inspect --format '{{.Id}}' ghcr.io/dataspace-security/dssone-server:<version>
 ```
 
 Compare that digest against `IMAGES.txt` and against the one pinned in
@@ -79,7 +79,7 @@ docker compose ps
 ## 6. Confirm
 
 ```bash
-docker compose exec server /dlp-server -verify
+docker compose exec server /dssone-server -verify
 ```
 
 This is the check worth running before anyone connects. `pg_restore` and

@@ -20,9 +20,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/config"
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 const (

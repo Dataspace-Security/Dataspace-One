@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // blockRestrictedOnUSB mirrors blockRestrictedToUSB but matches on the

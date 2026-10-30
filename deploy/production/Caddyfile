@@ -1,5 +1,5 @@
-# Reverse proxy and TLS termination for dlp-server, which never terminates
-# TLS itself (see cmd/dlp-server/main.go and docs/PRODUCTION_CHECKLIST.md §2
+# Reverse proxy and TLS termination for dssone-server, which never terminates
+# TLS itself (see cmd/dssone-server/main.go and docs/PRODUCTION_CHECKLIST.md §2
 # on -addr).
 #
 # {$DOMAIN} set to a real hostname that already resolves to this host (an A

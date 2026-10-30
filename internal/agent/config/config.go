@@ -94,7 +94,7 @@ type Config struct {
 
 	// InsecureSkipVerify disables verification of the control plane's server
 	// certificate. Development only, and enforced as such: see
-	// cmd/dlp-agent.refuseInsecureRelease.
+	// cmd/dssone-agent.refuseInsecureRelease.
 	//
 	// What it does and does not expose, because "insecure" on its own invites
 	// both panic and complacency.

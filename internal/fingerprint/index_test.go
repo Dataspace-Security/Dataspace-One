@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
 )
 
 func newSalt(t *testing.T) []byte {

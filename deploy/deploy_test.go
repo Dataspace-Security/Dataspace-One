@@ -14,7 +14,7 @@
 // Neither mistake is catchable by running the manifest here, because there is no
 // container runtime in this environment and there is certainly not a bank's. So
 // the check is textual and structural: every DLP_ variable and every flag the
-// manifests use has to exist in cmd/dlp-server, and the test fails the build if
+// manifests use has to exist in cmd/dssone-server, and the test fails the build if
 // one drifts.
 //
 // It is the same technique as TestTheConsoleFilterOffersOnlyRealChannels, and for
@@ -52,20 +52,20 @@ func readManifests(t *testing.T) map[string]string {
 	return out
 }
 
-// serverSource is cmd/dlp-server, which is where both the flags and the
+// serverSource is cmd/dssone-server, which is where both the flags and the
 // environment variables are read.
 func serverSource(t *testing.T) string {
 	t.Helper()
 	var b strings.Builder
-	entries, err := os.ReadDir(filepath.Join("..", "cmd", "dlp-server"))
+	entries, err := os.ReadDir(filepath.Join("..", "cmd", "dssone-server"))
 	if err != nil {
-		t.Fatalf("read cmd/dlp-server: %v", err)
+		t.Fatalf("read cmd/dssone-server: %v", err)
 	}
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".go") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join("..", "cmd", "dlp-server", e.Name()))
+		raw, err := os.ReadFile(filepath.Join("..", "cmd", "dssone-server", e.Name()))
 		if err != nil {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
@@ -108,7 +108,7 @@ func TestEveryFlagInAManifestExists(t *testing.T) {
 		for _, m := range manifestFlag.FindAllStringSubmatch(body, -1) {
 			flag := strings.TrimPrefix(m[1], "-")
 			if !declared[flag] {
-				t.Errorf("%s passes -%s, which cmd/dlp-server does not declare; "+
+				t.Errorf("%s passes -%s, which cmd/dssone-server does not declare; "+
 					"the container would exit with a usage dump and restart for ever",
 					name, flag)
 			}
@@ -153,7 +153,7 @@ func TestEveryEnvironmentVariableInAManifestIsRead(t *testing.T) {
 			found++
 			v := m[1]
 			if !read[v] {
-				t.Errorf("%s sets %s, which cmd/dlp-server never reads; the server would "+
+				t.Errorf("%s sets %s, which cmd/dssone-server never reads; the server would "+
 					"start with that configuration silently ignored", name, v)
 			}
 		}

@@ -6,8 +6,8 @@
 # is run against it separately (see README.md §1) rather than as an
 # init-script on a container this file owns.
 #
-# TLS is terminated by Caddy, not by dlp-server (it never terminates TLS
-# itself -- see cmd/dlp-server/main.go's own comment on -addr). With
+# TLS is terminated by Caddy, not by dssone-server (it never terminates TLS
+# itself -- see cmd/dssone-server/main.go's own comment on -addr). With
 # ${DOMAIN} set to a real hostname that resolves to this host, Caddy gets a
 # real Let's Encrypt certificate automatically. Left unset or pointed at an
 # IP/localhost, Caddy issues a locally-trusted self-signed one instead, so
@@ -94,7 +94,8 @@ services:
       # /readyz, not /healthz: alive is not the same as able to reach its
       # database, and a container that is alive but cannot serve is the one
       # compose should be restarting.
-      test: ["CMD", "/dlp-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
       interval: 10s
       timeout: 5s
       retries: 6

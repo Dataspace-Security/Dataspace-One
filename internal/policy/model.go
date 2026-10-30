@@ -9,9 +9,9 @@ package policy
 import (
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/edm"
-	"github.com/dataspace-security/dlp/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
 )
 
 // Verdict is what the agent does with an intercepted operation.

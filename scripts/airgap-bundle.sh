@@ -27,7 +27,7 @@ cd "$root"
 
 version="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)}"
 out="${OUT:-dist/airgap}"
-image="${IMAGE:-ghcr.io/dataspace-security/dlp-server}"
+image="${IMAGE:-ghcr.io/dataspace-security/dssone-server}"
 postgres_image="${POSTGRES_IMAGE:-postgres:16.4-alpine}"
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -47,7 +47,7 @@ echo "==> building the release binary"
 # compiling here rather than inside a container keeps the one deterministic
 # build path this repository has.
 GOOS=linux GOARCH=amd64 scripts/build-release.sh >/dev/null
-binary="dist/dlp-server-linux-amd64"
+binary="dist/dssone-server-linux-amd64"
 if [ ! -f "$binary" ]; then
     echo "airgap-bundle: expected $binary from build-release.sh" >&2
     exit 1
@@ -56,7 +56,7 @@ fi
 echo "==> assembling the image context"
 ctx="$stage/ctx"
 mkdir -p "$ctx"
-cp "$binary" "$ctx/dlp-server"
+cp "$binary" "$ctx/dssone-server"
 cp deploy/Dockerfile "$ctx/Dockerfile"
 
 # Certificates and zone data, copied from the build host rather than installed

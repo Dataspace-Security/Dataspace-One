@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 

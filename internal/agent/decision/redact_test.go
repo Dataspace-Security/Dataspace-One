@@ -3,7 +3,7 @@ package decision
 import (
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 )
 
 func TestRedactContentMasksEverySpan(t *testing.T) {

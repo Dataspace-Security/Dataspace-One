@@ -250,7 +250,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         `x509.Verify` checks validity itself -- and load-bearing only on the unpinned path
         an older agent takes. The test now covers both, and says which one is doing the work.
 - [x] **Standalone agent deployment: one command per endpoint** -- `internal/agent/service`,
-      `cmd/dlp-agent` install/uninstall, `deploy/msi`, `scripts/build-release.sh`.
+      `cmd/dssone-agent` install/uninstall, `deploy/msi`, `scripts/build-release.sh`.
       - **The agent forgot where it enrolled.** The control plane address was a flag on
         `enroll` and was then discarded, so `run` demanded it again -- meaning any service
         definition had to carry a second copy of the URL, and the symptom of the two
@@ -303,7 +303,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         real machine is whether [SERVER] and [TOKEN] substitute into a deferred custom
         action's ExeCommand.
 - [x] **The agent that stopped verifying, and the comment that said it could not** --
-      `0027_insecure_transport.sql`, `cmd/dlp-agent`, `console/src/pages/Devices.tsx`.
+      `0027_insecure_transport.sql`, `cmd/dssone-agent`, `console/src/pages/Devices.tsx`.
       - `config.InsecureSkipVerify` carried, from the day it was written: *"Development
         only; the agent refuses to start with it set outside a dev build."* Nothing
         implemented it. The phrase "dev build" appeared nowhere else in the repository.
@@ -1048,7 +1048,7 @@ under 1 false positive per endpoint per week.
       policy references. The uploaded CSV is streamed into a Bloom filter and discarded;
       nothing holds the dataset, on the server or the endpoint.
 - [x] **Browser upload control** (extension-based; see ADR-0005 for why not TLS
-      interception) -- `internal/agent/browser`, `cmd/dlp-browser-host`, `web/extension`.
+      interception) -- `internal/agent/browser`, `cmd/dssone-browser-host`, `web/extension`.
       After USB this is the channel data actually leaves by, and it was the last
       uncovered one that needs no kernel driver and no Apple entitlement. Files chosen
       in a picker and text pasted into a page are held, inspected by the same decision

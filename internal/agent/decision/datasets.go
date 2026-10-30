@@ -1,8 +1,8 @@
 package decision
 
 import (
-	"github.com/dataspace-security/dlp/internal/edm"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // matchDatasets runs the bundle's exact-match indexes over the content.

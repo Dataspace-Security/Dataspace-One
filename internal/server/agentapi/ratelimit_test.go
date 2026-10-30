@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/google/uuid"
 )
 

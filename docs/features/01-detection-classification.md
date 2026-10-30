@@ -214,7 +214,7 @@ policy bundle: raises the label, changes the verdict, and an ordinary file with 
 behaves exactly as it did before this shipped.
 
 There is now one write path: `dsctl label set <file> <PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED>`
-(`cmd/dsctl/label.go`), plus `show` and `clear`. It validates the name against
+(`cmd/dssonectl/label.go`), plus `show` and `clear`. It validates the name against
 `detection.ParseLabelName` -- the exact lookup `LabelFloor` itself applies to a sidecar's
 contents, exported for this reason rather than duplicated -- refuses to write beside a file
 that does not exist, and reads the sidecar back through `LabelFloor` before reporting
@@ -239,7 +239,7 @@ out what it means, so an analyst sees a Restricted row and knows immediately whe
 a detector's finding or an operator's own sidecar label -- the "shown with nothing
 explaining why" gap this entry described is closed for the two places a label is surfaced.
 
-`dsctl scan` now applies the same floor `runScan` (`cmd/dsctl/main.go`) used to bypass: the
+`dsctl scan` now applies the same floor `runScan` (`cmd/dssonectl/main.go`) used to bypass: the
 same "raise, never lower" check the decision loop and discovery scanner already run
 (`res.Label.Rank < floor.Rank`), so the preview tool's output matches what actually happens
 on the endpoint for the same file instead of silently pretending the sidecar was not there

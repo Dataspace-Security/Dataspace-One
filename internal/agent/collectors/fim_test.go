@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
 )
 
 func writeFIMFile(t *testing.T, dir, name, content string) string {

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/google/uuid"
 )
 

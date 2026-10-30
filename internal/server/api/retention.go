@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/dataspace-security/dlp/internal/server/retention"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/retention"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // retentionRequest is the settings body. Pointers so that omitting a field

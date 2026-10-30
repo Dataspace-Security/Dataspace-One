@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/google/uuid"
 )
 

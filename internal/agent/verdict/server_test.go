@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/agent/verdict"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/verdict"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // deciderFunc adapts a function to the Decider interface.

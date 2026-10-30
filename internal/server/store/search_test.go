@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // The palette's search is a LIKE under the hood, and LIKE has metacharacters.

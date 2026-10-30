@@ -7,9 +7,9 @@ not" below for where the two diverge and why that matters.
 ## The topology this covers
 
 `docs/ARCHITECTURE.md` describes a target state of two independently scaled deployments,
-API and ingest. That is not what runs today. `cmd/dlp-server -role` accepts `api | ingest |
+API and ingest. That is not what runs today. `cmd/dssone-server -role` accepts `api | ingest |
 worker`, but only `api` is implemented — `ingest` and `worker` fail to start with "role
-%q is not implemented yet" (`cmd/dlp-server/main.go`). Every deployment that exists today,
+%q is not implemented yet" (`cmd/dssone-server/main.go`). Every deployment that exists today,
 including the air-gap reference bundle (`deploy/airgap/compose.yml`), runs one process —
 `-role=api` — that serves the console API, the agent mTLS listener, event ingestion, and
 every background worker (escalation, retention, quarantine, fleet gauges) together.
@@ -105,7 +105,7 @@ infrastructure, not aspirational:
 
 If `-verify` reports the KEK does not match, `-accept-kek-change` exists for the case where
 the old key is genuinely and permanently lost — read its own flag description in
-`cmd/dlp-server/main.go` before using it: everything sealed under the old key stays
+`cmd/dssone-server/main.go` before using it: everything sealed under the old key stays
 unreadable forever, which is a deliberate, irreversible trade-off, not a routine step.
 
 ## A drill has actually been run

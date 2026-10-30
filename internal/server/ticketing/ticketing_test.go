@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/siem"
-	"github.com/dataspace-security/dlp/internal/server/ticketing"
+	"github.com/dataspace-security/dssone/internal/server/siem"
+	"github.com/dataspace-security/dssone/internal/server/ticketing"
 	"github.com/google/uuid"
 )
 

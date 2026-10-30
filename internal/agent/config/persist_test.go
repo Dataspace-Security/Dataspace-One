@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/config"
 )
 
 // Remembering where the agent enrolled.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/api"
 )
 
 // consoleDir builds a minimal dist tree the way `npm run build` would.

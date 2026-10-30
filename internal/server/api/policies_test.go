@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // The console's guided editor (web/console/src/lib/policyForm.ts) now sends

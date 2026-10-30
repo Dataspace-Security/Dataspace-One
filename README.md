@@ -117,7 +117,7 @@ make extension-test
 Try the detection engine against a file:
 
 ```bash
-go run ./cmd/dsctl scan path/to/file.txt
+go run ./cmd/dssonectl scan path/to/file.txt
 ```
 
 Measure detection accuracy against the labelled corpus. This is a release gate, not a
@@ -258,7 +258,7 @@ has a `-health-check` flag: the container healthcheck has nothing else to call.
 
 **`go test ./deploy` is the gate that matters here.** There is no container runtime in CI
 and certainly not a customer's, so the manifests are checked against the binary textually:
-every flag they pass must be one `cmd/dlp-server` declares, every `DLP_*` variable they set
+every flag they pass must be one `cmd/dssone-server` declares, every `DLP_*` variable they set
 must be one it reads, every image must carry a digest, the metrics port must stay on
 loopback, and the server must never be handed the schema-owning role. A compose file that
 sets `DLP_DB_URL` when the binary reads `DLP_DATABASE_URL` parses, starts, and silently
@@ -374,11 +374,11 @@ psql "postgres://postgres:postgres@127.0.0.1:5433/dlp" -f deploy/bootstrap.sql
 ```
 
 ```bash
-DLP_MIGRATE_DATABASE_URL="postgres://dlp_migrate:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dlp-server -migrate
+DLP_MIGRATE_DATABASE_URL="postgres://dlp_migrate:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dssone-server -migrate
 ```
 
 ```bash
-DLP_DATABASE_URL="postgres://dlp_app:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" DLP_SYSTEM_DATABASE_URL="postgres://dlp_system:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dlp-server -addr :8080
+DLP_DATABASE_URL="postgres://dlp_app:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" DLP_SYSTEM_DATABASE_URL="postgres://dlp_system:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dssone-server -addr :8080
 ```
 
 Started this way the server has no identity provider, so it serves `/healthz` and `/readyz`
@@ -461,7 +461,7 @@ stays off: there is nowhere safe to keep a signing key, and sealing under a defa
 be worse than not offering the feature.
 
 ```bash
-DLP_CA_KEK="$(openssl rand -base64 32)" DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... go run ./cmd/dlp-server -addr :8080 -agent-addr :8443 -agent-cert agent.pem -agent-key agent-key.pem
+DLP_CA_KEK="$(openssl rand -base64 32)" DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... go run ./cmd/dssone-server -addr :8080 -agent-addr :8443 -agent-cert agent.pem -agent-key agent-key.pem
 ```
 
 **Generate the key once and keep it.** It seals every secret the platform holds at rest —

@@ -23,10 +23,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/server/risk"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/risk"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -296,7 +296,7 @@ func seedPolicies(ctx context.Context, db *store.DB, tenantID, author uuid.UUID)
 // The signing key is a placeholder: without DLP_CA_KEK the server starts
 // with no sealer and no bundle service, so nothing ever unseals it. Keeping
 // the smoke test KEK-free is deliberate -- it is the configuration a first
-// `go run ./cmd/dlp-server` lands in, and the one most likely to be broken by
+// `go run ./cmd/dssone-server` lands in, and the one most likely to be broken by
 // a change nobody ran locally.
 func seedBundle(ctx context.Context, db *store.DB, tenantID, author uuid.UUID, policies []store.Policy) (store.Bundle, error) {
 	key, err := db.InsertSigningKey(ctx, store.SigningKeyRecord{

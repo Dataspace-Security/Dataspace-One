@@ -24,7 +24,7 @@ test-ci:
 # detector, a validator, or the confidence model -- docs/DETECTION.md §3 makes it
 # a release gate, and the same numbers are asserted by the corpus test suite.
 accuracy:
-	go run ./cmd/dsctl accuracy -v
+	go run ./cmd/dssonectl accuracy -v
 
 # Ingest-tier and console-API-tier throughput against a real Postgres -- see
 # BenchmarkIngestThroughput and BenchmarkConsoleEventsList's own comments in
@@ -144,8 +144,8 @@ verify-reproducible:
 # Cross-compiled agent binaries, unstamped, for a quick local check. Use
 # `make release` for anything anyone else will run.
 agent-windows:
-	GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o bin/dlp-agent-amd64.exe ./cmd/dlp-agent
-	GOOS=windows GOARCH=386 go build -ldflags "-s -w" -o bin/dlp-agent-386.exe ./cmd/dlp-agent
+	GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o bin/dssone-agent-amd64.exe ./cmd/dssone-agent
+	GOOS=windows GOARCH=386 go build -ldflags "-s -w" -o bin/dssone-agent-386.exe ./cmd/dssone-agent
 
 # A long-lived local database, as an alternative to a container per test run.
 # Point tests at it with DLP_TEST_DATABASE_URL.

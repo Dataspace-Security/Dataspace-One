@@ -39,8 +39,8 @@ COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY zoneinfo.tar.gz /usr/share/zoneinfo.tar.gz
 ENV ZONEINFO=/usr/share/zoneinfo.tar.gz
 
-ARG BINARY=dlp-server
-COPY ${BINARY} /dlp-server
+ARG BINARY=dssone-server
+COPY ${BINARY} /dssone-server
 
 # Non-root by number, because there is no /etc/passwd to name a user in.
 USER 65532:65532
@@ -49,4 +49,4 @@ USER 65532:65532
 # metrics port carries no authentication and must never be exposed by default.
 EXPOSE 8080 9100
 
-ENTRYPOINT ["/dlp-server"]
+ENTRYPOINT ["/dssone-server"]

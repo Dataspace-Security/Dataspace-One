@@ -213,7 +213,7 @@ func statusClass(code int) string {
 // Handler serves the exposition format.
 //
 // Deliberately not mounted on the console or the agent listener. See
-// cmd/dlp-server's -metrics-addr.
+// cmd/dssone-server's -metrics-addr.
 func Handler(reg *Registry) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")

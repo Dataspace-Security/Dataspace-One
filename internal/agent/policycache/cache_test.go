@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/agent/policycache"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/agent/policycache"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 type signer struct {

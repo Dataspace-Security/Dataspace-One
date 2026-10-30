@@ -3,8 +3,8 @@ package corpus_test
 import (
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/detection/corpus"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection/corpus"
 )
 
 // Release gates from docs/DETECTION.md §3.

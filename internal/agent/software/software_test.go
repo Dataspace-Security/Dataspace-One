@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/software"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/software"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // --- Test doubles -----------------------------------------------------------
