@@ -36,6 +36,10 @@ var tenantScopedTables = []string{
 	"notification_preferences", "notification_quiet_hours", "notifications", "notification_routes",
 	"webhook_endpoints", "webhook_deliveries",
 	"invoices", "billing_details", "plan_changes",
+	// Commercial core (0070-0071). feature_prices (0069) is the deployment-wide
+	// price catalogue: it has no tenant_id and no RLS, so it is deliberately
+	// absent here, like deployment_key and patch_signing_key.
+	"tenant_entitlements", "feature_assignments",
 	// Patch domain (0064-0067). patch_signing_key (0068) is deployment-wide,
 	// has no tenant_id and no RLS, so it is deliberately absent here.
 	"patch_bundles", "patch_source_sequences", "patch_packages",
