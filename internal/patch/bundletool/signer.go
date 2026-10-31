@@ -4,8 +4,8 @@
 // kept now live here as library functions over the untagged internal/patch
 // packages (manifest for sign/verify/bundle I/O, transfer for the one-way
 // drop/command send adapter), with no dependency on the acquisition zone
-// (fetch/auto/intel and the Authenticode re-verification stay behind
-// //go:build dssone_patch_legacy for a later re-home).
+// (fetch/auto/intel and the Authenticode re-verification stay behind the
+// dssone_patch_legacy build tag for a later re-home).
 package bundletool
 
 import (
