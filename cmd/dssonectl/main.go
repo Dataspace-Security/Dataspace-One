@@ -64,6 +64,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "dsctl:", err)
 			os.Exit(1)
 		}
+	case "patch":
+		if err := runPatch(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			os.Exit(1)
+		}
 	case "detectors":
 		for _, id := range detection.Default().IDs() {
 			fmt.Println(id)
@@ -87,6 +92,7 @@ Usage:
   dsctl content sign | show
   dsctl label set | show | clear
   dsctl sanitize -out <file> <file>
+  dsctl patch keygen | build | inspect | send
   dsctl detectors
   dsctl version
 `)

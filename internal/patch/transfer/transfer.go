@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package transfer abstracts the network transfer boundary. Adapters send
 // only bundle files (and their receipts) — no general-purpose relay and no
 // reverse channel. The drop-directory adapter stands in for a data diode or
