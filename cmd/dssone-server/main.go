@@ -176,8 +176,9 @@ func main() {
 	flag.StringVar(&cfg.licensePath, "license", "",
 		"path to the signed licence file; required with -tenancy single "+
 			"(or set DLP_LICENSE_FILE)")
-	flag.StringVar(&cfg.platformAdminToken, "platform-admin-token", "",
-		"shared secret for the platform account operations (POST /api/v1/account/suspend and friends); empty disables them")
+	flag.StringVar(&cfg.platformAdminToken, "platform-admin-token", os.Getenv("DLP_PLATFORM_ADMIN_TOKEN"),
+		"shared secret for the platform account operations (POST /api/v1/account/suspend and friends) "+
+			"(or set DLP_PLATFORM_ADMIN_TOKEN; empty disables them)")
 	flag.StringVar(&cfg.contentPath, "content", "",
 		"path to a signed detector content pack; adds to the built-in detectors "+
 			"(or set DLP_CONTENT_FILE)")

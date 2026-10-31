@@ -125,12 +125,20 @@ services:
       # DLP_KMS_* variables instead and leaves this unset; the two together are
       # a hard error, deliberately.
       DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      # Turns on the patch control plane for the private edition. This rides the
+      # same dssone-server image and the same DLP_CA_KEK_FILE sealer already set
+      # above, so one air-gap install delivers both products. It is a literal
+      # mount path, not a ${DLP_...} substitution, so .env.example stays as-is.
+      # Set it to empty to ship a DLP-only deployment with the patch role off.
+      DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo
       TZ: UTC
     secrets:
       - ca_kek
       - license
       - agent_cert
       - agent_key
+    volumes:
+      - patch-repo:/var/lib/dssone/patch-repo
     depends_on:
       postgres:
         condition: service_healthy
@@ -168,3 +176,4 @@ secrets:
 
 volumes:
   pgdata:
+  patch-repo:
