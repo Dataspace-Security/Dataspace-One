@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -13,7 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // Facts describe the endpoint for applicability and fleet reporting.
@@ -37,12 +35,12 @@ type Result struct {
 type Platform interface {
 	Name() string
 	Facts() (Facts, error)
-	Inventory() (items []store.InventoryItem, rebootPending bool, err error)
+	Inventory() (items []patchtypes.InventoryItem, rebootPending bool, err error)
 	Install(ctx context.Context, p manifest.Package, file string) Result
 	// Reboot schedules a restart (with user warning where the OS supports it).
 	Reboot(ctx context.Context, reason string) error
 	// Health runs fixed post-install checks; no arbitrary commands.
-	Health(ctx context.Context, checks []store.HealthCheck) (ok bool, detail string)
+	Health(ctx context.Context, checks []patchtypes.HealthCheck) (ok bool, detail string)
 }
 
 // tcpListening is shared by platforms for the tcp_listening check.
@@ -56,7 +54,7 @@ func tcpListening(port string) bool {
 }
 
 // runHealth evaluates checks using a platform-specific service probe.
-func runHealth(checks []store.HealthCheck, serviceRunning func(string) (bool, error)) (bool, string) {
+func runHealth(checks []patchtypes.HealthCheck, serviceRunning func(string) (bool, error)) (bool, string) {
 	var bad []string
 	for _, c := range checks {
 		switch c.Type {
@@ -85,12 +83,12 @@ func runHealth(checks []store.HealthCheck, serviceRunning func(string) (bool, er
 // machine (model, CPU, RAM, disks...). It runs at every check-in, or every
 // inventoryTTL on slowInventory platforms.
 type hardwareReporter interface {
-	Hardware(ctx context.Context) store.Hardware
+	Hardware(ctx context.Context) patchtypes.Hardware
 }
 
 // fillNetwork adds non-loopback IP addresses, the MAC address of the first
 // interface carrying an IPv4 address, and the local time zone.
-func fillNetwork(h *store.Hardware) {
+func fillNetwork(h *patchtypes.Hardware) {
 	ifs, _ := net.Interfaces()
 	for _, i := range ifs {
 		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
@@ -123,7 +121,7 @@ func fillNetwork(h *store.Hardware) {
 }
 
 // windowsProductName corrects the registry ProductName, which still reads
-// "Windows 10 …" on Windows 11 (first Windows 11 build: 22000).
+// "Windows 10 â€¦" on Windows 11 (first Windows 11 build: 22000).
 func windowsProductName(product string, build int) string {
 	if build >= 22000 && strings.HasPrefix(product, "Windows 10") {
 		return "Windows 11" + strings.TrimPrefix(product, "Windows 10")

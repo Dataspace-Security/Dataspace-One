@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (linux)
+//go:build linux
 
 package agent
 

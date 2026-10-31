@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (windows)
+//go:build windows
 
 package agent
 
@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // Per-user installers (kind exe, exe.scope user; agents 0.10.0+). Run as
@@ -145,7 +145,7 @@ func (w *Windows) installPerUser(ctx context.Context, p manifest.Package, file s
 }
 
 // userUninstallItems is the user's own Apps & features (their loaded hive).
-func userUninstallItems(sid string) []store.InventoryItem {
+func userUninstallItems(sid string) []patchtypes.InventoryItem {
 	items, _ := scanUninstall(registry.USERS, sid+`\`+userUninstallKey, 0)
 	return items
 }

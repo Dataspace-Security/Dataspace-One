@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -12,7 +10,7 @@ import (
 	"unicode"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // EXE-kind packages (plain exe, Inno Setup, NSIS, WiX Burn) are vendor
@@ -27,7 +25,7 @@ const (
 	// sigCheckFailed prefixes Authenticode failures. "possible tampering"
 	// makes the server treat it as critical, like a hash mismatch.
 	sigCheckFailed  = "signature check failed: "
-	sigTampering    = " — possible tampering"
+	sigTampering    = " â€” possible tampering"
 	burnLogHeader   = "\nburn log (last lines):\n"
 	maxExeArgs      = 32
 	maxExeArgLen    = 256
@@ -335,11 +333,11 @@ func exeDetect(p manifest.Package) manifest.ExeDetect {
 // installs, with the server's rule (internal/store/exe.go): by ARP key
 // (detect.product_code) when known, as long as the architectures the names
 // (or the item's registry view) mention agree (both Notepad++ builds use
-// the key "Notepad++"); else by display name (store.SameAppName) with a
+// the key "Notepad++"); else by display name (patchtypes.SameAppName) with a
 // compatible architecture: a name without one ("7-Zip") matches either.
 // A machine-wide package counts per-machine entries only, a per-user
 // installer (exe.scope user) per-user entries only.
-func exeAppMatch(p manifest.Package, it store.InventoryItem) bool {
+func exeAppMatch(p manifest.Package, it patchtypes.InventoryItem) bool {
 	if p.Kind != manifest.KindExe || it.Kind != "product" || (it.Scope == "user") != perUserExe(p) {
 		return false
 	}
@@ -356,7 +354,7 @@ func arpNameMatch(want, name, view string) bool {
 	if strings.TrimSpace(want) == "" || strings.TrimSpace(name) == "" {
 		return false
 	}
-	return store.SameAppName(name, want) && itemArchOK(name, view, want)
+	return patchtypes.SameAppName(name, want) && itemArchOK(name, view, want)
 }
 
 // itemArchOK: the architecture an installed entry's name (or registry
@@ -394,13 +392,13 @@ func exeWantVersion(p manifest.Package) string {
 // Mirrors the server's exePresent (internal/store/exe.go) exactly: if this
 // diverged, the agent could skip installing (and so never attempt it) for a
 // package the server can never independently verify as present, leaving the
-// target stuck "installed · confirming by inventory" forever.
-func exeUpToDate(p manifest.Package, it store.InventoryItem) bool {
+// target stuck "installed Â· confirming by inventory" forever.
+func exeUpToDate(p manifest.Package, it patchtypes.InventoryItem) bool {
 	if !exeAppMatch(p, it) {
 		return false
 	}
 	want := exeWantVersion(p)
-	return want != "" && it.Version != "" && store.VersionAtLeast(it.Version, want)
+	return want != "" && it.Version != "" && patchtypes.VersionAtLeast(it.Version, want)
 }
 
 // newestLog returns the most recently written *.log directly in dir ("" if

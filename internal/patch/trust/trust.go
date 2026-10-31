@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package trust implements signed trust documents: the list of bundle-signing
 // keys the isolated zone accepts, signed by an offline ROOT key. Rotating or
 // revoking a bundle key is done by issuing a new document (higher sequence),

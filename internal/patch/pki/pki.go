@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package pki is the small internal certificate authority used inside the
 // isolated zone: it issues the server's TLS certificate and per-endpoint
 // client certificates (mTLS) at enrollment and renewal.

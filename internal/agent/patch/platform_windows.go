@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (windows)
+//go:build windows
 
 package agent
 
@@ -20,7 +20,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // Windows installs .msu via wusa.exe and .msi via msiexec.exe. It reboots
@@ -132,7 +132,7 @@ var rebootKeys = []string{
 	`SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired`,
 }
 
-func (w *Windows) Inventory() ([]store.InventoryItem, bool, error) {
+func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	out, err := powershell(ctx, kbScript)
@@ -143,9 +143,9 @@ func (w *Windows) Inventory() ([]store.InventoryItem, bool, error) {
 	if err := json.Unmarshal(out, &kbs); err != nil {
 		return nil, false, fmt.Errorf("inventory: %w", err)
 	}
-	items := []store.InventoryItem{}
+	items := []patchtypes.InventoryItem{}
 	for _, kb := range mergeKBs(kbs, servicingKBs(ctx)) {
-		items = append(items, store.InventoryItem{Kind: "kb", ID: kb})
+		items = append(items, patchtypes.InventoryItem{Kind: "kb", ID: kb})
 	}
 	prods, err := msiProducts()
 	if err != nil {
@@ -175,7 +175,7 @@ func servicingKBs(ctx context.Context) []string {
 // storeApps is the Microsoft Store / MSIX part of the inventory. Best
 // effort: if PowerShell cannot list them (Server Core, policy), the rest of
 // the inventory is still reported.
-func storeApps(ctx context.Context) []store.InventoryItem {
+func storeApps(ctx context.Context) []patchtypes.InventoryItem {
 	out, err := powershell(ctx, appxScript)
 	if err != nil {
 		return nil
@@ -192,8 +192,8 @@ var productKeyRe = regexp.MustCompile(`^\{[0-9A-Fa-f-]{36}\}$`)
 // msiProducts lists installed programs from the 64-bit and 32-bit registry
 // views: Windows Installer products (keys named by a product code) and
 // EXE-installed apps that Apps & features shows (keys named by the app).
-func msiProducts() ([]store.InventoryItem, error) {
-	var items []store.InventoryItem
+func msiProducts() ([]patchtypes.InventoryItem, error) {
+	var items []patchtypes.InventoryItem
 	for i, path := range uninstallKeys {
 		found, err := scanUninstall(registry.LOCAL_MACHINE, path, registry.WOW64_64KEY)
 		if err != nil {
@@ -212,7 +212,7 @@ func msiProducts() ([]store.InventoryItem, error) {
 // (HKU\<SID>\Software\...\Uninstall). It is best effort: a hive that cannot
 // be read (unloaded meanwhile, access denied) is skipped, and the machine
 // inventory is still reported.
-func userProducts() []store.InventoryItem {
+func userProducts() []patchtypes.InventoryItem {
 	k, err := registry.OpenKey(registry.USERS, "", registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
 		return nil
@@ -222,7 +222,7 @@ func userProducts() []store.InventoryItem {
 	if err != nil {
 		return nil
 	}
-	var items []store.InventoryItem
+	var items []patchtypes.InventoryItem
 	for _, sid := range sids {
 		if !isUserHive(sid) {
 			continue
@@ -239,7 +239,7 @@ func userProducts() []store.InventoryItem {
 
 // scanUninstall reads one Uninstall key. A missing key is not an error (no
 // WOW6432Node on 32-bit Windows, no per-user installs in a profile).
-func scanUninstall(root registry.Key, path string, view uint32) ([]store.InventoryItem, error) {
+func scanUninstall(root registry.Key, path string, view uint32) ([]patchtypes.InventoryItem, error) {
 	k, err := registry.OpenKey(root, path, registry.ENUMERATE_SUB_KEYS|view)
 	if errors.Is(err, registry.ErrNotExist) {
 		return nil, nil
@@ -252,10 +252,10 @@ func scanUninstall(root registry.Key, path string, view uint32) ([]store.Invento
 	if err != nil {
 		return nil, fmt.Errorf("enumerate %s: %w", path, err)
 	}
-	var items []store.InventoryItem
+	var items []patchtypes.InventoryItem
 	for _, n := range names {
 		isMSI := productKeyRe.MatchString(n)
-		it := store.InventoryItem{Kind: "product", ID: n}
+		it := patchtypes.InventoryItem{Kind: "product", ID: n}
 		if isMSI {
 			it.ID = strings.ToUpper(n)
 		}
@@ -271,7 +271,7 @@ func scanUninstall(root registry.Key, path string, view uint32) ([]store.Invento
 		sysComp, _, _ := sk.GetIntegerValue("SystemComponent")
 		_, _, perr := sk.GetStringValue("ParentKeyName")
 		sk.Close()
-		// EXE-installed apps (Chrome's EXE setup, Firefox, VLC…) appear under
+		// EXE-installed apps (Chrome's EXE setup, Firefox, VLCâ€¦) appear under
 		// their own key names; keep those Apps & features shows, and hidden
 		// ones with a version (WebView2), marked Hidden.
 		if keepUninstallEntry(isMSI, it.Name, it.Version, sysComp, perr == nil) {
@@ -458,7 +458,7 @@ func (w *Windows) Reboot(ctx context.Context, reason string) error {
 	return nil
 }
 
-func (w *Windows) Health(ctx context.Context, checks []store.HealthCheck) (bool, string) {
+func (w *Windows) Health(ctx context.Context, checks []patchtypes.HealthCheck) (bool, string) {
 	return runHealth(checks, func(name string) (bool, error) {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()

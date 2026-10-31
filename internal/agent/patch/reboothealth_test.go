@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -13,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 func TestRebootHealthDue(t *testing.T) {
@@ -106,14 +104,14 @@ func (b *bootFake) BootTime() (time.Time, error) {
 	return b.boot, nil
 }
 
-func (b *bootFake) Inventory() ([]store.InventoryItem, bool, error) {
+func (b *bootFake) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	inv, _, err := b.fakePlat.Inventory()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return inv, b.pending, err
 }
 
-func (b *bootFake) Health(context.Context, []store.HealthCheck) (bool, string) {
+func (b *bootFake) Health(context.Context, []patchtypes.HealthCheck) (bool, string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.healthRun++
@@ -132,7 +130,7 @@ func (b *bootFake) set(f func(*bootFake)) {
 type reportRecorder struct {
 	mu      sync.Mutex
 	paths   []string
-	reports []store.Report
+	reports []patchtypes.Report
 	status  int // answer to /api/agent/report (0 = 200)
 }
 
@@ -142,7 +140,7 @@ func (rr *reportRecorder) server(t *testing.T) *httptest.Server {
 		defer rr.mu.Unlock()
 		rr.paths = append(rr.paths, r.URL.Path)
 		if r.URL.Path == "/api/agent/report" {
-			var rep store.Report
+			var rep patchtypes.Report
 			json.NewDecoder(r.Body).Decode(&rep)
 			rr.reports = append(rr.reports, rep)
 			if rr.status != 0 {
@@ -157,10 +155,10 @@ func (rr *reportRecorder) server(t *testing.T) *httptest.Server {
 	return s
 }
 
-func (rr *reportRecorder) snapshot() ([]string, []store.Report) {
+func (rr *reportRecorder) snapshot() ([]string, []patchtypes.Report) {
 	rr.mu.Lock()
 	defer rr.mu.Unlock()
-	return append([]string(nil), rr.paths...), append([]store.Report(nil), rr.reports...)
+	return append([]string(nil), rr.paths...), append([]patchtypes.Report(nil), rr.reports...)
 }
 
 func (rr *reportRecorder) reset(status int) {
@@ -175,7 +173,7 @@ func shortSettle(t *testing.T, settle, retry time.Duration) {
 	t.Cleanup(func() { postRebootSettle, postRebootRetryEvery = s, r })
 }
 
-var spooler = []store.HealthCheck{{Type: "service_running", Name: "Spooler"}}
+var spooler = []patchtypes.HealthCheck{{Type: "service_running", Name: "Spooler"}}
 
 func TestPostRebootHealthReportedBeforeCheckin(t *testing.T) {
 	shortSettle(t, time.Second, 10*time.Millisecond)
@@ -183,13 +181,13 @@ func TestPostRebootHealthReportedBeforeCheckin(t *testing.T) {
 	srv := rr.server(t)
 	p := &bootFake{fakePlat: &fakePlat{}, boot: time.Now().Add(-time.Hour), pending: true}
 	a := testAgent(t, p, srv)
-	as := store.Assignment{DeploymentID: "d1", PackageID: "kb1", HealthChecks: spooler}
+	as := patchtypes.Assignment{DeploymentID: "d1", PackageID: "kb1", HealthChecks: spooler}
 
 	// Installed, restart required, health checks: remembered. Without health
 	// checks, or without a restart: not remembered.
 	a.afterInstall(context.Background(), as, Result{State: "pending_reboot", ExitCode: 3010, Detail: "installed; reboot required"}, 10)
-	a.afterInstall(context.Background(), store.Assignment{DeploymentID: "d1", PackageID: "kb2"}, Result{State: "pending_reboot"}, 10)
-	a.afterInstall(context.Background(), store.Assignment{DeploymentID: "d1", PackageID: "kb3", HealthChecks: spooler}, Result{State: "installed"}, 10)
+	a.afterInstall(context.Background(), patchtypes.Assignment{DeploymentID: "d1", PackageID: "kb2"}, Result{State: "pending_reboot"}, 10)
+	a.afterInstall(context.Background(), patchtypes.Assignment{DeploymentID: "d1", PackageID: "kb3", HealthChecks: spooler}, Result{State: "installed"}, 10)
 	if l := a.loadRebootHealth(); len(l) != 1 || l[0].PackageID != "kb1" || l[0].ExitCode != 3010 {
 		t.Fatalf("remembered: %+v", l)
 	}
@@ -251,7 +249,7 @@ func TestPostRebootHealthFailureAndServerAnswers(t *testing.T) {
 	srv := rr.server(t)
 	p := &bootFake{fakePlat: &fakePlat{}, boot: time.Now().Add(-time.Hour), okFrom: 1 << 30} // never healthy
 	a := testAgent(t, p, srv)
-	a.rememberRebootHealth(store.Assignment{DeploymentID: "d", PackageID: "p", HealthChecks: spooler},
+	a.rememberRebootHealth(patchtypes.Assignment{DeploymentID: "d", PackageID: "p", HealthChecks: spooler},
 		Result{State: "pending_reboot", ExitCode: 3010, Detail: "installed; reboot required"})
 	p.set(func(b *bootFake) { b.boot = time.Now().Add(time.Minute) }) // restarted after the install
 
@@ -283,13 +281,13 @@ func TestRememberRebootHealthReplacesAndBounds(t *testing.T) {
 	defer srv.Close()
 	a := testAgent(t, &fakePlat{}, srv)
 	res := Result{State: "pending_reboot", ExitCode: 3010}
-	a.rememberRebootHealth(store.Assignment{DeploymentID: "d", PackageID: "p", HealthChecks: spooler}, res)
-	a.rememberRebootHealth(store.Assignment{DeploymentID: "d", PackageID: "p", HealthChecks: spooler}, Result{State: "pending_reboot", ExitCode: 1641})
+	a.rememberRebootHealth(patchtypes.Assignment{DeploymentID: "d", PackageID: "p", HealthChecks: spooler}, res)
+	a.rememberRebootHealth(patchtypes.Assignment{DeploymentID: "d", PackageID: "p", HealthChecks: spooler}, Result{State: "pending_reboot", ExitCode: 1641})
 	if l := a.loadRebootHealth(); len(l) != 1 || l[0].ExitCode != 1641 {
 		t.Fatalf("same target: replaced, %+v", l)
 	}
 	for i := 0; i < maxRebootHealth+5; i++ {
-		a.rememberRebootHealth(store.Assignment{DeploymentID: "d", PackageID: fmt.Sprintf("pkg%d", i), HealthChecks: spooler}, res)
+		a.rememberRebootHealth(patchtypes.Assignment{DeploymentID: "d", PackageID: fmt.Sprintf("pkg%d", i), HealthChecks: spooler}, res)
 	}
 	if l := a.loadRebootHealth(); len(l) != maxRebootHealth || l[len(l)-1].PackageID != fmt.Sprintf("pkg%d", maxRebootHealth+4) {
 		t.Fatalf("bounded to the %d newest: %d", maxRebootHealth, len(l))

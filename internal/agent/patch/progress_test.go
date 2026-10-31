@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -17,7 +15,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // noJitter pins the hint jitter to 0 for the test.
@@ -53,7 +51,7 @@ func TestNextWaitJitter(t *testing.T) {
 	lo, hi := time.Duration(float64(10*s)*0.8), time.Duration(float64(10*s)*1.2)
 	for range 200 {
 		if got := nextWait(m, 10*s, 0); got < lo || got > hi {
-			t.Fatalf("random jitter out of ±20%%: %s", got)
+			t.Fatalf("random jitter out of Â±20%%: %s", got)
 		}
 	}
 }
@@ -102,7 +100,7 @@ func TestDownloadPct(t *testing.T) {
 }
 
 func TestSnapshotPerStage(t *testing.T) {
-	as := store.Assignment{DeploymentID: "d1", PackageID: "p1"}
+	as := patchtypes.Assignment{DeploymentID: "d1", PackageID: "p1"}
 	lp := newLive(as, stageDownloading, 25, 100)
 	if p := lp.snapshot(); p.Pct != 25 || p.BytesDone != 25 || p.BytesTotal != 100 || p.Stage != stageDownloading || p.DeploymentID != "d1" || p.PackageID != "p1" {
 		t.Fatalf("downloading: %+v", p)
@@ -185,7 +183,7 @@ func TestKeepAliveCadence(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.handle(w, r) }))
 	defer srv.Close()
 	a := testAgent(t, &fakePlat{}, srv)
-	as := store.Assignment{DeploymentID: "d", PackageID: "p"}
+	as := patchtypes.Assignment{DeploymentID: "d", PackageID: "p"}
 
 	// Downloading: immediate + roughly every 40 ms.
 	lp := newLive(as, stageDownloading, 0, 1000)
@@ -255,7 +253,7 @@ func TestStageChangeSentBeforeStop(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.handle(w, r) }))
 	defer srv.Close()
 	a := testAgent(t, &fakePlat{}, srv)
-	lp := newLive(store.Assignment{DeploymentID: "d", PackageID: "p"}, stageDownloading, 0, 10)
+	lp := newLive(patchtypes.Assignment{DeploymentID: "d", PackageID: "p"}, stageDownloading, 0, 10)
 	stop := a.keepAlive(context.Background(), lp)
 	lp.setStage(stageVerifying)
 	stop() // immediately: verifying must still go out exactly once
@@ -282,7 +280,7 @@ func TestHeartbeatFailureDoesNotBlock(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 	a := testAgent(t, &fakePlat{}, srv)
-	lp := newLive(store.Assignment{DeploymentID: "d", PackageID: "p"}, stageDownloading, 0, 10)
+	lp := newLive(patchtypes.Assignment{DeploymentID: "d", PackageID: "p"}, stageDownloading, 0, 10)
 	start := time.Now()
 	stop := a.keepAlive(context.Background(), lp)
 	lp.add(10) // the download path never waits on the heartbeat
@@ -317,7 +315,7 @@ func TestDownloadEmitsProgress(t *testing.T) {
 	}))
 	defer srv.Close()
 	a := testAgent(t, &fakePlat{}, srv)
-	as := store.Assignment{DeploymentID: "d", PackageID: "p", URL: "/api/agent/content/" + sha}
+	as := patchtypes.Assignment{DeploymentID: "d", PackageID: "p", URL: "/api/agent/content/" + sha}
 	p := manifest.Package{File: manifest.FileRef{Name: "payload/x.msu", Size: int64(len(data)), SHA256: sha}}
 	lp := newLive(as, stageDownloading, 0, p.File.Size)
 	stop := a.keepAlive(context.Background(), lp)
@@ -389,9 +387,9 @@ func TestNextCheckinHintAndWaitingReboot(t *testing.T) {
 
 	// waiting_reboot: sent right after the install, then once per cycle
 	// while the reboot is pending, and forgotten after it.
-	as := store.Assignment{DeploymentID: "d", PackageID: "p"}
+	as := patchtypes.Assignment{DeploymentID: "d", PackageID: "p"}
 	a.afterInstall(context.Background(), as, Result{State: "pending_reboot"}, 42)
-	a.afterInstall(context.Background(), store.Assignment{DeploymentID: "d", PackageID: "q"}, Result{State: "installed"}, 1)
+	a.afterInstall(context.Background(), patchtypes.Assignment{DeploymentID: "d", PackageID: "q"}, Result{State: "installed"}, 1)
 	a.reportAwaitingReboot(context.Background(), true)
 	a.reportAwaitingReboot(context.Background(), false)
 	a.reportAwaitingReboot(context.Background(), true) // forgotten: nothing sent

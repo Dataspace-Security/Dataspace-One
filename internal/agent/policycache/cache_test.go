@@ -49,6 +49,29 @@ func (s signer) sign(t *testing.T, version int64, policies ...policy.Policy) pol
 	}
 }
 
+// signFeatures builds a signed bundle that also carries an effective feature
+// set, so FeatureOn has a verified bundle to read from.
+func (s signer) signFeatures(t *testing.T, version int64, features map[string]map[string]bool) policy.SignedBundle {
+	t.Helper()
+
+	payload, err := json.Marshal(policy.Bundle{
+		TenantID:       "tenant",
+		Version:        version,
+		Policies:       []policy.Policy{blockUSB()},
+		DefaultVerdict: policy.Log,
+		FailOpen:       true,
+		Features:       features,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policy.SignedBundle{
+		Version:   version,
+		Payload:   payload,
+		Signature: ed25519.Sign(s.private, payload),
+	}
+}
+
 func blockUSB() policy.Policy {
 	return policy.Policy{
 		ID: "pol-1", Version: 1, Name: "block-usb", Enabled: true, Order: 100,
@@ -305,6 +328,88 @@ func TestSelfTestRejectsAnUnevaluableBundle(t *testing.T) {
 	}
 	if cache.Version() != 1 {
 		t.Errorf("version = %d, want 1", cache.Version())
+	}
+}
+
+// TestFeatureOnFailsClosedWithNoBundle: a device holding no verified bundle
+// has no entitlements, so every paid add-on reads off. This is the fail-closed
+// half of the gate -- paid add-ons stay dark until a signed bundle says
+// otherwise (the DLP core path is gated elsewhere and stays fail-open).
+func TestFeatureOnFailsClosedWithNoBundle(t *testing.T) {
+	s := newSigner(t)
+	cache, err := policycache.Open(t.TempDir(), s.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cache.Bundle() != nil {
+		t.Fatal("a fresh cache reports a bundle")
+	}
+	for _, f := range []string{"ai_prompt", "edm", "discovery", "staged_rollout", "multi_os", "auto_approve"} {
+		if cache.FeatureOn("dlp", f) {
+			t.Errorf("FeatureOn(dlp, %q) = true with no verified bundle, want false", f)
+		}
+		if cache.FeatureOn("patcher", f) {
+			t.Errorf("FeatureOn(patcher, %q) = true with no verified bundle, want false", f)
+		}
+	}
+}
+
+// TestFeatureOnReadsTheVerifiedBundle: once a signed bundle carrying a feature
+// set is installed, FeatureOn returns the carried value -- true for an
+// effective feature, false for one the bundle does not turn on and for an
+// unknown product/feature. Because the cache only ever stores a bundle that
+// passed Verify, a true here means effective-and-verified.
+func TestFeatureOnReadsTheVerifiedBundle(t *testing.T) {
+	s := newSigner(t)
+	cache, err := policycache.Open(t.TempDir(), s.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := cache.Install(s.signFeatures(t, 1, map[string]map[string]bool{
+		"dlp":     {"ai_prompt": true, "edm": false, "discovery": true},
+		"patcher": {"staged_rollout": true, "auto_approve": false},
+	})); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+
+	cases := []struct {
+		product, feature string
+		want             bool
+	}{
+		{"dlp", "ai_prompt", true},
+		{"dlp", "discovery", true},
+		{"dlp", "edm", false},        // carried but off
+		{"dlp", "siem", false},       // absent feature
+		{"patcher", "staged_rollout", true},
+		{"patcher", "auto_approve", false},
+		{"other", "whatever", false}, // absent product
+	}
+	for _, c := range cases {
+		if got := cache.FeatureOn(c.product, c.feature); got != c.want {
+			t.Errorf("FeatureOn(%q, %q) = %v, want %v", c.product, c.feature, got, c.want)
+		}
+	}
+}
+
+// TestFeatureOnWithNilFeatureMapIsOff: a verified bundle that carries no
+// feature set at all (an un-upgraded compile path, or an older signature) must
+// leave every paid add-on off rather than panic on a nil map.
+func TestFeatureOnWithNilFeatureMapIsOff(t *testing.T) {
+	s := newSigner(t)
+	cache, err := policycache.Open(t.TempDir(), s.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.Install(s.sign(t, 1, blockUSB())); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if b := cache.Bundle(); b == nil {
+		t.Fatal("bundle not served after install")
+	}
+	if cache.FeatureOn("dlp", "ai_prompt") {
+		t.Error("FeatureOn returned true for a bundle with no feature set")
 	}
 }
 

@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -15,7 +13,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // ErrRestart tells the caller the agent replaced its own binary and must
@@ -160,8 +158,8 @@ func (a *Agent) upgradeHealthy(ctx context.Context, checkedIn bool) {
 		a.log.Info("agent upgrade confirmed healthy", "version", Version)
 		clearMarker(a.dir)
 	case m.State == "failed" && !m.Reported && checkedIn:
-		as := store.Assignment{DeploymentID: m.DeploymentID, PackageID: m.PackageID}
-		if err := a.do(ctx, "POST", "/api/agent/report", store.Report{DeploymentID: as.DeploymentID, PackageID: as.PackageID, State: "failed", ExitCode: -1, Detail: m.Reason}, nil); err != nil {
+		as := patchtypes.Assignment{DeploymentID: m.DeploymentID, PackageID: m.PackageID}
+		if err := a.do(ctx, "POST", "/api/agent/report", patchtypes.Report{DeploymentID: as.DeploymentID, PackageID: as.PackageID, State: "failed", ExitCode: -1, Detail: m.Reason}, nil); err != nil {
 			a.log.Warn("report of failed upgrade not delivered; will retry", "err", err)
 			return
 		}
@@ -214,7 +212,7 @@ func (a *Agent) selfUpgrade(ctx context.Context, deploymentID string, p manifest
 		return Result{State: "failed", ExitCode: -1, Detail: err.Error()}
 	}
 	a.restart = true
-	return Result{State: "installed", Detail: fmt.Sprintf("agent %s → %s staged; restarting (%s)", Version, p.Version, runtime.GOOS)}
+	return Result{State: "installed", Detail: fmt.Sprintf("agent %s â†’ %s staged; restarting (%s)", Version, p.Version, runtime.GOOS)}
 }
 
 // verifyBinary runs `<bin> version` and requires it to print want. This

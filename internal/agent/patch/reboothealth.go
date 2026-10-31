@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -15,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // Post-restart health: an install that needs a restart is health-checked
@@ -51,7 +49,7 @@ var (
 type rebootHealth struct {
 	DeploymentID string              `json:"deployment_id"`
 	PackageID    string              `json:"package_id"`
-	Checks       []store.HealthCheck `json:"checks"`
+	Checks       []patchtypes.HealthCheck `json:"checks"`
 	ExitCode     int                 `json:"exit_code"`
 	Detail       string              `json:"detail"`
 	RecordedAt   time.Time           `json:"recorded_at"`
@@ -155,7 +153,7 @@ func (a *Agent) saveRebootHealth(l []rebootHealth) {
 
 // rememberRebootHealth records a target that installed, waits for a restart
 // and has health checks to run after it.
-func (a *Agent) rememberRebootHealth(as store.Assignment, res Result) {
+func (a *Agent) rememberRebootHealth(as patchtypes.Assignment, res Result) {
 	if res.State != "pending_reboot" || len(as.HealthChecks) == 0 {
 		return
 	}
@@ -254,7 +252,7 @@ func (a *Agent) reportRebootHealth(ctx context.Context, e rebootHealth, boot tim
 	}
 	rctx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
-	err := a.do(rctx, "POST", "/api/agent/report", store.Report{DeploymentID: e.DeploymentID, PackageID: e.PackageID, State: "installed",
+	err := a.do(rctx, "POST", "/api/agent/report", patchtypes.Report{DeploymentID: e.DeploymentID, PackageID: e.PackageID, State: "installed",
 		ExitCode: e.ExitCode, Detail: restartedDetail(e.Detail), Health: health, HealthDetail: "after restart: " + detail}, nil)
 	var se *serverError
 	switch {

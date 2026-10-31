@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (linux)
+//go:build linux
 
 package agent
 
@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 func readTrim(path string) string {
@@ -23,8 +23,8 @@ func readTrim(path string) string {
 	return strings.TrimSpace(string(b))
 }
 
-func (l *Linux) Hardware(ctx context.Context) store.Hardware {
-	h := store.Hardware{
+func (l *Linux) Hardware(ctx context.Context) patchtypes.Hardware {
+	h := patchtypes.Hardware{
 		Manufacturer: readTrim("/sys/class/dmi/id/sys_vendor"),
 		Model:        readTrim("/sys/class/dmi/id/product_name"),
 		SerialNumber: readTrim("/sys/class/dmi/id/product_serial"), // root only
@@ -74,7 +74,7 @@ func (l *Linux) Hardware(ctx context.Context) store.Hardware {
 			var st syscall.Statfs_t
 			if syscall.Statfs(fs[1], &st) == nil && st.Blocks > 0 {
 				seen[fs[0]] = true
-				h.Disks = append(h.Disks, store.DiskInfo{Mount: fs[1], TotalBytes: int64(st.Blocks) * int64(st.Bsize), FreeBytes: int64(st.Bavail) * int64(st.Bsize)})
+				h.Disks = append(h.Disks, patchtypes.DiskInfo{Mount: fs[1], TotalBytes: int64(st.Blocks) * int64(st.Bsize), FreeBytes: int64(st.Bavail) * int64(st.Bsize)})
 			}
 		}
 		f.Close()

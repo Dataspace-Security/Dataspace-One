@@ -73,6 +73,29 @@ type BundleSource interface {
 	Bundle() *policy.Bundle
 }
 
+// FeatureGate reports whether a paid add-on capability is effective for this
+// device. policycache.Cache implements it; its FeatureOn fails closed (false)
+// when there is no verified bundle, and because the cache only stores verified
+// bundles a true already means effective-and-verified.
+type FeatureGate interface {
+	FeatureOn(product, feature string) bool
+}
+
+// featureOn gates a paid add-on inside the decision loop. When the bundle
+// source can report feature effectiveness (the real policycache), it is
+// authoritative. When it cannot -- a bare BundleSource wired in a test or an
+// embedding that predates feature gating -- the add-on defaults ON, so gating
+// never silently removes behaviour a caller did not opt into; a tenant that
+// should not have the add-on gets a bundle carrying the feature false, which
+// the real cache reports here. This keeps the gate an add-on switch, never a
+// kill switch for the core path.
+func (l *Loop) featureOn(product, feature string) bool {
+	if g, ok := l.bundles.(FeatureGate); ok {
+		return g.FeatureOn(product, feature)
+	}
+	return true
+}
+
 // Loop evaluates observations.
 type Loop struct {
 	opt      Options

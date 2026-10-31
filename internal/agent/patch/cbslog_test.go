@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -114,7 +112,7 @@ func TestCbsLogPathFor(t *testing.T) {
 	// Deterministic parts: the path joins under SystemRoot.
 	t.Setenv("SystemRoot", "X:")
 	if got := cbsLogPathFor(); got != filepath.Join("X:", "Logs", "CBS", "CBS.log") && got != "" {
-		// The file does not exist, so the function reports "" — that is
+		// The file does not exist, so the function reports "" â€” that is
 		// the documented contract when the log cannot be determined.
 		t.Logf("SystemRoot with no log file: %q", got)
 	}

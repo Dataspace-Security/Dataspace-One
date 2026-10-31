@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -10,7 +8,7 @@ import (
 
 // Regression: simID used to read p.Exe.Detect.DisplayName/ProductCode raw,
 // bypassing exeDetect's package_name fallback. For a package with no
-// product_code and no detect.display_name, this made simID return "" —
+// product_code and no detect.display_name, this made simID return "" â€”
 // colliding with any other such package in FailKBs/FailUninstall lookups
 // and in the simulated inventory's own item id/name, so the simulator could
 // never recognise its own "installed" app as present on a later check-in.

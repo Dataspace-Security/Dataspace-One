@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (linux)
+//go:build linux
 
 package agent
 
@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // Linux installs .deb (dpkg) and .rpm (rpm) packages from the internal
@@ -62,14 +62,14 @@ func (l *Linux) Facts() (Facts, error) {
 	if name == "" {
 		name = "Linux"
 	}
-	// Edition carries the distribution ID (debian, ubuntu, rhel, rocky…) so
+	// Edition carries the distribution ID (debian, ubuntu, rhel, rockyâ€¦) so
 	// packages can be restricted with applicability.editions.
 	return Facts{Hostname: host, OS: "linux", OSVersion: name, Arch: goArch(), Edition: r["ID"]}, nil
 }
 
 func have(cmd string) bool { _, err := exec.LookPath(cmd); return err == nil }
 
-func (l *Linux) Inventory() ([]store.InventoryItem, bool, error) {
+func (l *Linux) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	var out []byte
@@ -85,13 +85,13 @@ func (l *Linux) Inventory() ([]store.InventoryItem, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("package inventory: %w", err)
 	}
-	items := []store.InventoryItem{}
+	items := []patchtypes.InventoryItem{}
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Split(line, "\t")
 		if len(f) != 3 || !strings.HasPrefix(f[0], "ii") {
 			continue // only fully installed packages
 		}
-		items = append(items, store.InventoryItem{Kind: "pkg", ID: f[1], Name: f[1], Version: f[2]})
+		items = append(items, patchtypes.InventoryItem{Kind: "pkg", ID: f[1], Name: f[1], Version: f[2]})
 	}
 	return items, rebootRequired(ctx), nil
 }
@@ -196,7 +196,7 @@ func (l *Linux) Reboot(ctx context.Context, reason string) error {
 	return nil
 }
 
-func (l *Linux) Health(ctx context.Context, checks []store.HealthCheck) (bool, string) {
+func (l *Linux) Health(ctx context.Context, checks []patchtypes.HealthCheck) (bool, string) {
 	return runHealth(checks, func(name string) (bool, error) {
 		if !have("systemctl") {
 			return false, errors.New("systemctl not available")

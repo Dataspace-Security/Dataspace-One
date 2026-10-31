@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (!windows && !linux && !darwin)
+//go:build !windows && !linux && !darwin
 
 package agent
 

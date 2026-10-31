@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -20,7 +18,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 func exeBlock(typ string) *manifest.ExeInstall {
@@ -318,12 +316,12 @@ func TestPESignerUnsignedAndNotPE(t *testing.T) {
 
 func TestExeInventoryMatching(t *testing.T) {
 	p := exePkg(manifest.ExeTypeInno)
-	item := func(id, name, ver string) store.InventoryItem {
-		return store.InventoryItem{Kind: "product", ID: id, Name: name, Version: ver}
+	item := func(id, name, ver string) patchtypes.InventoryItem {
+		return patchtypes.InventoryItem{Kind: "product", ID: id, Name: name, Version: ver}
 	}
 	cases := []struct {
 		name     string
-		it       store.InventoryItem
+		it       patchtypes.InventoryItem
 		match    bool
 		upToDate bool
 	}{
@@ -333,8 +331,8 @@ func TestExeInventoryMatching(t *testing.T) {
 		{"no version", item("Example App_is1", "Example App", ""), true, false},
 		{"name with version suffix", item("x", "Example App 2.1.0", "2.1.0"), true, true},
 		{"other app", item("y", "Example Tools", "9.0"), false, false},
-		{"kb", store.InventoryItem{Kind: "kb", ID: "KB1", Name: "Example App"}, false, false},
-		{"user scope", store.InventoryItem{Kind: "product", ID: "x", Name: "Example App", Version: "2.1.0", Scope: "user"}, false, false},
+		{"kb", patchtypes.InventoryItem{Kind: "kb", ID: "KB1", Name: "Example App"}, false, false},
+		{"user scope", patchtypes.InventoryItem{Kind: "product", ID: "x", Name: "Example App", Version: "2.1.0", Scope: "user"}, false, false},
 	}
 	for _, c := range cases {
 		if got := exeAppMatch(p, c.it); got != c.match {
@@ -364,7 +362,7 @@ func TestExeInventoryMatching(t *testing.T) {
 		t.Error("package version fallback")
 	}
 	// Neither detect.display_version nor the package version known: nothing
-	// proves presence, so the installer must run — matching the server's
+	// proves presence, so the installer must run â€” matching the server's
 	// exePresent (internal/store/exe.go), which also requires want != "".
 	// Regression: exeUpToDate used to return true here ("want == "" ||"),
 	// which let the agent report "installed" without installing while the
@@ -376,7 +374,7 @@ func TestExeInventoryMatching(t *testing.T) {
 }
 
 // Regression: an exe package with detect.display_name empty (but
-// package_name set) used to make exeAppMatch match nothing at all — the
+// package_name set) used to make exeAppMatch match nothing at all â€” the
 // agent could never recognise the app as already installed, no matter what
 // was really there. exeDetect falls back to package_name here exactly as it
 // already does when the whole exe: block is missing, matching the server's
@@ -384,7 +382,7 @@ func TestExeInventoryMatching(t *testing.T) {
 func TestExeAppMatchFallsBackToPackageName(t *testing.T) {
 	p := manifest.Package{PackageID: "GHDesktop", Kind: manifest.KindExe, Version: "3.6.9", PackageName: "GitHub Desktop",
 		Exe: &manifest.ExeInstall{InstallerType: "msi", Detect: manifest.ExeDetect{DisplayVersion: "3.6.9"}}} // no display_name
-	it := store.InventoryItem{Kind: "product", ID: "{random-product-code}", Name: "GitHub Desktop", Version: "3.6.7"}
+	it := patchtypes.InventoryItem{Kind: "product", ID: "{random-product-code}", Name: "GitHub Desktop", Version: "3.6.7"}
 	if !exeAppMatch(p, it) {
 		t.Fatal("exeAppMatch must fall back to package_name when detect.display_name is empty")
 	}
@@ -418,7 +416,7 @@ func TestChooseARPEntry(t *testing.T) {
 	}
 	// Regression: chooseARPEntry used to read p.Exe.Detect raw instead of
 	// through exeDetect, so a package relying on the package_name fallback
-	// (detect.display_name empty) could never find its ARP entry — a
+	// (detect.display_name empty) could never find its ARP entry â€” a
 	// rollback would silently report "not installed; nothing to remove"
 	// for an app exeAppMatch itself already recognises as present.
 	p.Exe.Detect = manifest.ExeDetect{} // no display_name; p.PackageName == "Example App"
@@ -464,7 +462,7 @@ func TestSimExeInstallAndRollback(t *testing.T) {
 	p.Exe.Detect.ProductCode = "Example App_is1"
 	// An older version is present; the install replaces its entry.
 	st := sim.load()
-	st.Products = append(st.Products, store.InventoryItem{Kind: "product", ID: "Example App_is1", Name: "Example App", Version: "1.0"})
+	st.Products = append(st.Products, patchtypes.InventoryItem{Kind: "product", ID: "Example App_is1", Name: "Example App", Version: "1.0"})
 	sim.save(st)
 	if r := sim.Install(context.Background(), p, file); r.State != "installed" {
 		t.Fatalf("install: %+v", r)

@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (windows)
+//go:build windows
 
 package agent
 
@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 const (
@@ -49,7 +49,7 @@ func appInstallDirs(p manifest.Package) []string {
 			un, _, _ := sk.GetStringValue("UninstallString")
 			sk.Close()
 			match := (p.Kind == "msi" && p.ProductCode != "" && strings.EqualFold(n, p.ProductCode)) ||
-				(p.PackageName != "" && name != "" && store.SameAppName(name, p.PackageName))
+				(p.PackageName != "" && name != "" && patchtypes.SameAppName(name, p.PackageName))
 			if !match {
 				continue
 			}
