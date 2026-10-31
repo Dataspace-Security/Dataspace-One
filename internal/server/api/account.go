@@ -278,6 +278,15 @@ type accountResponse struct {
 	// page can say "on Team" before anyone fills in a form.
 	Features         map[billing.Feature]bool `json:"features"`
 	RetentionCapDays int                      `json:"retention_cap_days"`
+	// Products is the per-product effective feature set the tenant holds: the
+	// product key (dlp|patcher) to each feature's on/off state, resolved by
+	// billing.EffectiveFeatures with the platform kill switch applied. It is
+	// the console's source of truth for which products are purchased (a key
+	// present here is a product the tenant holds an entitlement for) and which
+	// per-product features are entitled, so nav/routes can be gated off it.
+	// The plan-based Features field above is kept intact for backward
+	// compatibility; this is the per-product commercial view beside it.
+	Products map[string]map[string]bool `json:"products"`
 }
 
 // handleGetAccount reports the account's standing and the banner to show.
@@ -313,7 +322,77 @@ func (s *Server) handleGetAccount(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, accountResponse{
 		State: accountStateOf(facts, time.Now()).ForRole(p.Role), Tenant: facts.Name, Slug: facts.Slug,
 		Features: features, RetentionCapDays: capDays,
+		Products: s.tenantProducts(r.Context(), p.TenantID, kills, features),
 	})
+}
+
+// tenantProducts is the per-product effective feature set the tenant holds,
+// for the console's product/feature gating. A product appears here only when
+// the tenant has an entitlement row for it (a product it purchased); its map
+// is the product's always-on defaults plus every paid feature the tenant is
+// entitled to, each with the platform kill switch applied as the final word --
+// a killed feature or product reads as off here just as it does on the agent
+// bundle path (bundle/features.go) and the metering path (usage.go).
+//
+// This is a tenant-level view: it answers "may this tenant use this feature at
+// all", which is what the nav gate needs, rather than the per-device/group
+// resolution billing.EffectiveFeatures does for a signed bundle. Defaults are
+// resolved through EffectiveFeatures with empty scope (no assignments apply),
+// and entitled paid features are added on top -- entitlement, not assignment,
+// is what a console gate turns on. Fails soft: a store error logs and still
+// returns the plan-derived DLP view rather than failing the account view.
+//
+// DLP is always present. A DLP tenant is gated by its PLAN today
+// (billing.Allows), and many such tenants have no per-product entitlement row
+// yet, so the "dlp" entry is seeded from the already-computed plan feature
+// map (planFeatures, the same kill-switch-aware map the Features field
+// carries) and then any per-product entitlement is layered on top. This keeps
+// existing DLP nav gating (siem, ticketing) reading exactly as the plan
+// already hides them, and adds patcher only when the tenant holds it.
+func (s *Server) tenantProducts(ctx context.Context, tenantID uuid.UUID, kills billing.KillSet, planFeatures map[billing.Feature]bool) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+
+	// DLP, from the plan: the backward-compatible gate. Mirrors the Features
+	// field so a plan-based tenant with no entitlement row still sees the
+	// features its plan includes, and hides the ones it does not.
+	dlp := map[string]bool{}
+	for f, on := range planFeatures {
+		dlp[string(f)] = on
+	}
+	// DLP always-on defaults, with the kill switch applied like everywhere.
+	for _, f := range billing.DefaultFeatures(billing.ProductDLP) {
+		dlp[string(f)] = !kills.Killed(billing.ProductDLP, f)
+	}
+	out[string(billing.ProductDLP)] = dlp
+
+	ents, err := s.db.TenantEntitlements(ctx, tenantID)
+	if err != nil {
+		s.log.Warn("could not load entitlements for the account view; reporting plan DLP only",
+			"tenant", tenantID, "err", err)
+		return out
+	}
+	for _, ent := range ents {
+		product := billing.Product(ent.Product)
+		view := billing.NewEntitlementView(product, ent.AllowedFeatures)
+		fs := out[ent.Product]
+		if fs == nil {
+			fs = map[string]bool{}
+		}
+		// Defaults, resolved through the pure resolver with empty scope so the
+		// kill switch is applied exactly as it is everywhere else.
+		for f, on := range billing.EffectiveFeatures(view, nil, kills, "", "") {
+			fs[string(f)] = on
+		}
+		// Entitled paid features, on unless killed. A feature the tenant did
+		// not buy is left as the plan/default decided (DLP) or absent (patcher).
+		for _, f := range billing.PaidFeatures(product) {
+			if view.Allowed[f] {
+				fs[string(f)] = !kills.Killed(product, f)
+			}
+		}
+		out[ent.Product] = fs
+	}
+	return out
 }
 
 // --- Platform operations --------------------------------------------------

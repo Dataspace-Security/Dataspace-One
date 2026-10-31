@@ -839,6 +839,21 @@ export interface UsageReport {
   };
   quotas: UsageQuota[];
   ingest: { throttle_drops_events: boolean; retry_after_seconds: number };
+  /**
+   * Metered paid-feature charges for the current period, priced by the live
+   * price source with the platform kill switch applied: a killed feature
+   * yields no line. In paise. See internal/server/api/usage.go.
+   */
+  metering: {
+    lines: {
+      product: string;
+      feature: string;
+      distinct_endpoints: number;
+      unit_paise: number;
+      amount_paise: number;
+    }[];
+    total_paise: number;
+  };
 }
 
 /* --- Endpoints ------------------------------------------------------------ */
@@ -967,6 +982,16 @@ export interface AccountState {
   features?: Record<PlanFeature, boolean>;
   /** Most days of events the plan keeps, 0 for no cap. */
   retention_cap_days?: number;
+  /**
+   * The per-product effective feature set the tenant holds (GET
+   * /api/v1/account only): the product key ("dlp" | "patcher") to each
+   * feature's on/off state, with the platform kill switch applied. A product
+   * key present here is one the tenant purchased; its features are the ones
+   * it is entitled to. The console's source of truth for product/feature
+   * gating -- see lib/nav.ts. The plan-based `features` above is kept beside
+   * it for backward compatibility.
+   */
+  products?: Record<string, Record<string, boolean>>;
 }
 
 /** A feature some plans include and others do not (billing.AllFeatures). */
