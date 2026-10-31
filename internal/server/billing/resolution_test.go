@@ -118,7 +118,7 @@ func TestEffectiveFeaturesDefaultsAlwaysOnNeverMetered(t *testing.T) {
 	const dev, grp = "dev-1", "grp-1"
 	ent := dlpEnt() // bought nothing
 
-	got := EffectiveFeatures(ent, nil, dev, grp)
+	got := EffectiveFeatures(ent, nil, KillSet{}, dev, grp)
 	if !got[FeatureDLPCore] {
 		t.Error("DLP core default is not on for a tenant that bought nothing")
 	}

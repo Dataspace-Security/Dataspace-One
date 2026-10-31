@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/dataspace-security/dssone/internal/license"
 	"github.com/dataspace-security/dssone/internal/server/api"
 )
 
@@ -240,6 +242,63 @@ func TestPlatformAuditIsReadableAndChainIntact(t *testing.T) {
 	// The chain verifies end to end.
 	if _, err := f.env.DB.VerifyPlatformAuditChain(t.Context()); err != nil {
 		t.Errorf("platform audit chain does not verify: %v", err)
+	}
+}
+
+// TestPlatformCatalogueOnPremReadsFromLicence pins review finding 3: a
+// licence-governed (on-prem) deployment serves the catalogue from the signed
+// dslic2 grant, not the (empty, on a fresh install) feature_prices table. The
+// read reports source "licence" and lists the grant's paid features plus the
+// product's free defaults; the DB catalogue is never consulted for the read.
+func TestPlatformCatalogueOnPremReadsFromLicence(t *testing.T) {
+	grant := license.Grant{
+		Product:      license.ProductDLP,
+		PaidFeatures: []string{"siem", "edm"},
+		Seats:        10,
+		NotBefore:    time.Now().Add(-time.Hour),
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	}
+	f := uncachedFixture(t, func(o *api.Options) {
+		o.PlatformAdminToken = platformSecret
+		o.LicenceGoverned = true
+		o.LicenceGrant = grant
+	})
+	with := map[string]string{"X-Platform-Token": platformSecret}
+
+	rec := f.accountJSON(t, http.MethodGet, "/api/v1/platform/features", "", nil, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("on-prem list features = %d (%s)", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	if body["source"] != "licence" {
+		t.Errorf("on-prem catalogue source = %v, want \"licence\"", body["source"])
+	}
+	rows, ok := body["features"].([]any)
+	if !ok || len(rows) == 0 {
+		t.Fatalf("on-prem catalogue has no rows (should be grant-derived): %v", body["features"])
+	}
+	// The grant's paid features must be present; a fresh DB catalogue would be
+	// empty, so finding them proves the read came from the grant.
+	paid := map[string]bool{}
+	for _, r := range rows {
+		m, _ := r.(map[string]any)
+		if isDefault, _ := m["is_default"].(bool); !isDefault {
+			if name, _ := m["feature"].(string); name != "" {
+				paid[name] = true
+			}
+		}
+	}
+	for _, want := range []string{"siem", "edm"} {
+		if !paid[want] {
+			t.Errorf("on-prem catalogue missing granted paid feature %q", want)
+		}
+	}
+
+	// On-prem catalogue WRITES stay refused with 409.
+	rec = f.accountJSON(t, http.MethodPut, "/api/v1/platform/features/dlp/siem", "",
+		map[string]any{"price_paise": 4200}, with)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("on-prem catalogue write = %d, want 409", rec.Code)
 	}
 }
 

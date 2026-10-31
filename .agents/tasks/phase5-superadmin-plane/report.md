@@ -1,5 +1,49 @@
 # Phase 5 — Superadmin Plane — Implementation Report (UNVERIFIED)
 
+## Review-fix pass (addresses review.json verdict CHANGES_REQUESTED)
+
+This revision fixes every finding in
+`.agents/tasks/phase5-superadmin-plane/review.json`:
+
+1. **(blocking) Stale `EffectiveFeatures` caller broke the build** —
+   `internal/server/billing/resolution_test.go`, in
+   `TestEffectiveFeaturesDefaultsAlwaysOnNeverMetered`, called
+   `EffectiveFeatures(ent, nil, dev, grp)` (4 args) against the new 5-arg
+   signature. **Fixed**: now `EffectiveFeatures(ent, nil, KillSet{}, dev, grp)`.
+   This was the one caller missed in the original commit; all six callers now
+   pass a `KillSet`.
+2. **(non-blocking, confirm) Kill switch / price source not on the metering or
+   enforcement path** — **Confirmed intended and deferred.** Phase 5's scope is
+   the superadmin plane plus the account-view reflection of a kill switch
+   (`handleGetAccount`). The metering sweep and per-endpoint enforcement do not
+   yet exist as live request paths in-tree (`billing.MeteringLines`/
+   `MeteringLine` have no non-test caller anywhere), so there is nothing to
+   thread a `KillSet` or `priceSource` through yet. Both are pre-positioned
+   seams for the metering sweep, deferred to Phase 6 along with the sweep
+   itself. A kill switch today correctly shows a feature as off in
+   `GET /api/v1/account`.
+3. **(likely) On-prem catalogue reads hit the DB, not the grant** — **Fixed.**
+   `handlePlatformListFeatures` now branches on `s.licenceGoverned`: on-prem it
+   synthesises the catalogue from the signed dslic2 grant via the new
+   `licenceCatalogue(grant)` helper (the product's free defaults plus the
+   grant's paid features, each priced from the grant or the compiled-in
+   placeholder, consistent with `licensePriceSource`), and reports
+   `"source":"licence"`. SaaS still reads `feature_prices` and reports
+   `"source":"catalogue"`. The read no longer returns empty DB rows on a fresh
+   on-prem install.
+4. **(possible) `go vet` unused-wiring risk on `priceSource`** — **Confirmed
+   not a build/vet error.** Go's compiler and `go vet` do not flag an unused
+   unexported method (only unused locals/imports), and there is no
+   `golangci-lint` config in the repo that would enable an `unused`/`deadcode`
+   linter. `s.priceSource` is an intentional seam for the deferred metering
+   sweep (finding 2). It remains to be confirmed on a host with the toolchain,
+   but no code change is warranted or made for it.
+
+The design (routes behind `platformAuthorized`, cross-tenant acts on
+`platform_audit`, deployment-wide tables absent from `tenantScopedTables`,
+on-prem reads honouring the grant, no weakening of `platformAuthorized`) is
+unchanged except for fixes 1 and 3 above.
+
 ## Verification status: NOT BUILT, NOT VETTED, NOT TESTED
 
 This host is a locked-down corporate Windows machine with **no Go toolchain, no
@@ -80,12 +124,17 @@ No new Go module dependency was introduced, so `go mod tidy` should not change
   tenant create, kill switch (`GET/POST/DELETE`), and audit read. On-prem
   (licence-governed) catalogue/entitlement **writes** return 409 "governed by
   licence"; the kill switch is allowed on-prem (an operational override). Also
-  adds `killSetFor`, consumed by the account features map.
+  adds `killSetFor`, consumed by the account features map. Review-fix pass:
+  `handlePlatformListFeatures` now serves the on-prem catalogue from the licence
+  grant (`licenceCatalogue`) instead of the DB when `licenceGoverned` (finding 3).
 - `internal/server/api/pricesource.go` — concrete `billing.PriceSource`
   implementations: `dbPriceSource` (SaaS `feature_prices`) and
   `licensePriceSource` (on-prem `license.Grant.Prices`), with a `s.priceSource`
   selector choosing by `licenceGoverned`. Keeps the store/license-backed
   concretes out of `billing/resolution.go` (the Phase-4 purity invariant).
+  Review-fix pass adds `licenceCatalogue(grant)` and the `catalogueView` shape,
+  used by `handlePlatformListFeatures` to render the on-prem catalogue from the
+  grant (finding 3).
 
 ### Changed files
 
@@ -99,9 +148,10 @@ No new Go module dependency was introduced, so `go mod tidy` should not change
 - `internal/server/billing/resolution.go` — adds `KillSet` (plain data,
   `NewKillSet`/`Killed`) and threads it through `EffectiveFeatures` as a final
   override. File stays free of store/license imports.
-- `internal/server/billing/resolution_test.go` — updates the existing six
-  `EffectiveFeatures` callers for the new signature and adds
-  `TestEffectiveFeaturesKillSwitchOverrides`.
+- `internal/server/billing/resolution_test.go` — updates all six
+  `EffectiveFeatures` callers for the new signature (the sixth,
+  `TestEffectiveFeaturesDefaultsAlwaysOnNeverMetered`, was fixed in this
+  review-fix pass) and adds `TestEffectiveFeaturesKillSwitchOverrides`.
 - `internal/server/store/entitlements.go` — fixes Phase-4 review note (b): the
   patcher branch of `MeterFeature` now does a delimiter-aware whole-token match
   (`' ' || target_id || ' '` against a space-padded `groups`) so `g1` no longer
@@ -151,6 +201,8 @@ No new Go module dependency was introduced, so `go mod tidy` should not change
   is not yet wired into a live request path); confirm `go build ./...` finds no
   other caller.
 - `pricesource.go`'s selector (`s.priceSource`) is defined for the on-prem
-  wiring but is not yet consumed by a metering request path in this phase;
-  confirm `go vet` does not flag anything and that this is acceptable as a seam
-  for the metering sweep to adopt.
+  wiring but is not yet consumed by a metering request path in this phase
+  (review finding 4). Go does not flag an unused unexported method and there is
+  no `golangci-lint` config in the repo, so `go build`/`go vet` are not expected
+  to flag it; confirm on a host with the toolchain. It is an intentional seam
+  for the deferred metering sweep (finding 2).
