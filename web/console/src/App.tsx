@@ -52,6 +52,10 @@ import { Onboarding } from "./pages/Onboarding";
 import { Signup } from "./pages/Signup";
 import { Workspaces } from "./pages/Workspaces";
 import { Developers } from "./pages/Developers";
+import { PatchesNeeded } from "./pages/patch/Needed";
+import { PatchesCatalog } from "./pages/patch/Catalog";
+import { PatchesApprove } from "./pages/patch/Approve";
+import { PatchesDeploy } from "./pages/patch/Deploy";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
@@ -241,6 +245,7 @@ function Shell({
         session={session}
         tenantName={tenantName}
         onboarding={onboarding}
+        products={account.state?.products}
         onSignOut={signOut}
       />
 
@@ -499,6 +504,27 @@ function Shell({
                       onSignedIn={() => window.location.assign("/")}
                     />
                   }
+                />
+                {/* The Patcher pillar. The routes exist for every tenant --
+                a route table is not a permission -- but the sidebar only
+                offers them when the tenant holds Patcher (lib/nav.ts's
+                "patches" group gate), the same way other product views are
+                reached by path but listed only when entitled. */}
+                <Route
+                  path="/patches/needed"
+                  element={<PatchesNeeded onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/patches/catalog"
+                  element={<PatchesCatalog onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/patches/approve"
+                  element={<PatchesApprove onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/patches/deploy"
+                  element={<PatchesDeploy onUnauthenticated={onSignedOut} />}
                 />
                 <Route path="*" element={<Navigate to="/" replace />} />
                 {/* Every role: the bell in the Topbar lands here, and personal

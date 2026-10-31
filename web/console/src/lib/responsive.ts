@@ -1,5 +1,13 @@
 import { Laptop, type LucideIcon } from "lucide-react";
-import { PINNED, groupOf, groupsFor, matches, type NavItem } from "./nav";
+import {
+  PINNED,
+  groupOf,
+  groupsFor,
+  matches,
+  showsGroup,
+  type NavContext,
+  type NavItem,
+} from "./nav";
 
 /**
  * The three layouts the console shell takes, by viewport width.
@@ -83,11 +91,15 @@ export interface SheetGroup {
  * What the More sheet lists for a role: every group the sidebar would show
  * them, in sidebar order, minus the pages that already have a tab. A group
  * emptied by that (none today) is dropped rather than shown as a bare
- * heading.
+ * heading, and a whole-group product gate (showsGroup) drops a pillar the
+ * tenant has not purchased -- the phone sheet gates the Patcher pillar the
+ * same way the desktop sidebar does. The per-item feature gate is applied
+ * where the sheet renders its items (visibleItems with the same context).
  */
-export function moreSheetGroups(role: string): SheetGroup[] {
+export function moreSheetGroups(role: string, ctx: NavContext = {}): SheetGroup[] {
   const tabbed = new Set(PHONE_TABS.map((t) => t.to));
   return groupsFor(role)
+    .filter((g) => showsGroup(g, ctx))
     .map((g) => ({
       id: g.id,
       label: g.label,
