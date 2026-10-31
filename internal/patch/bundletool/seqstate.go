@@ -1,12 +1,9 @@
-//go:build dssone_patch_legacy
-
-package main
+package bundletool
 
 // Bundle sequence state. The isolated server accepts a bundle only if its
 // sequence is above the last one it accepted for that source, so a sequence
-// must never be reused or lowered. pmctl build and pmctl auto share the same
-// state file per source (auto: acquire.json "sequence_state", default
-// <work_dir>/sequence.json; build: -state, or -config acquire.json).
+// must never be reused or lowered. `dssonectl patch build` records the
+// per-source sequence in a state file (-state, default ./.dssonectl-state.json).
 //
 // A number is reserved (written) before the bundle is signed, under a lock:
 // a build that fails afterwards leaves a gap, which the server accepts; two
@@ -21,14 +18,14 @@ import (
 	"time"
 )
 
-type pmctlState struct {
+type seqState struct {
 	Sequences map[string]int64 `json:"sequences"`
 }
 
 // readSeqState loads path; a missing file is empty state, an unreadable or
 // unparseable one is an error (never silently restart at 1).
-func readSeqState(path string) (pmctlState, error) {
-	st := pmctlState{Sequences: map[string]int64{}}
+func readSeqState(path string) (seqState, error) {
+	st := seqState{Sequences: map[string]int64{}}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
@@ -45,10 +42,10 @@ func readSeqState(path string) (pmctlState, error) {
 	return st, nil
 }
 
-// reserveSequence returns the sequence for the next bundle of source and
-// records it in path. explicit (pmctl build -seq) must be above the stored
+// ReserveSequence returns the sequence for the next bundle of source and
+// records it in path. explicit (patch build -seq) must be above the stored
 // value; 0 means "next". The stored value only ever grows.
-func reserveSequence(path, source string, explicit int64) (int64, error) {
+func ReserveSequence(path, source string, explicit int64) (int64, error) {
 	if explicit < 0 {
 		return 0, fmt.Errorf("sequence must be positive (got %d)", explicit)
 	}
@@ -83,20 +80,16 @@ func reserveSequence(path, source string, explicit int64) (int64, error) {
 	return seq, nil
 }
 
-// knownSequenceStates lists other places a sequence for this source may be
-// recorded: the defaults of pmctl build and pmctl auto in the current
-// directory, and the state named by ./acquire.json.
+// knownSequenceStates lists other default places a sequence for this source
+// may be recorded (the pmctl-era default and the current dssonectl default),
+// so a build run against a fresh state file can warn about an existing one.
 func knownSequenceStates() []string {
-	cands := []string{".pmctl-state.json", "sequence.json", filepath.Join("work", "sequence.json")}
-	if c, err := loadAutoConfig("acquire.json"); err == nil {
-		cands = append(cands, c.SequenceState)
-	}
-	return cands
+	return []string{".dssonectl-state.json", ".pmctl-state.json", "sequence.json", filepath.Join("work", "sequence.json")}
 }
 
-// sequenceStateWarnings explains a likely mistake before a manual build:
+// SequenceStateWarnings explains a likely mistake before a manual build:
 // path has no sequence for source, but another known state file does.
-func sequenceStateWarnings(path, source string) []string {
+func SequenceStateWarnings(path, source string) []string {
 	st, err := readSeqState(path)
 	if err != nil || st.Sequences[source] != 0 {
 		return nil
@@ -112,7 +105,7 @@ func sequenceStateWarnings(path, source string) []string {
 		if err != nil || other.Sequences[source] == 0 {
 			continue
 		}
-		out = append(out, fmt.Sprintf("%s has no sequence for source %q, but %s records %d: this bundle would get sequence 1 and the server would reject it as a replay; pass -state %s (or -config acquire.json)",
+		out = append(out, fmt.Sprintf("%s has no sequence for source %q, but %s records %d: this bundle would get sequence 1 and the server would reject it as a replay; pass -state %s",
 			path, source, p, other.Sequences[source], p))
 	}
 	return out

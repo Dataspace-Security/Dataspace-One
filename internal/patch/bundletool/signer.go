@@ -1,6 +1,12 @@
-//go:build dssone_patch_legacy
-
-package main
+// Package bundletool holds the reusable acquisition-zone bundle tooling that
+// cmd/dssonectl exposes as `dssonectl patch keygen|build|inspect|send`. It
+// was folded out of the retired cmd/pmctl (Phase 6): the four verbs the brief
+// kept now live here as library functions over the untagged internal/patch
+// packages (manifest for sign/verify/bundle I/O, transfer for the one-way
+// drop/command send adapter), with no dependency on the acquisition zone
+// (fetch/auto/intel and the Authenticode re-verification stay behind
+// //go:build dssone_patch_legacy for a later re-home).
+package bundletool
 
 import (
 	"bytes"
@@ -14,7 +20,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
-// signer abstracts where the Ed25519 private key lives.
+// Signer abstracts where the Ed25519 private key lives.
 //
 //   - a key file (development, or a hardened acquisition host)
 //   - exec:<command>: an external program, typically the HSM/KMS vendor's
@@ -23,8 +29,8 @@ import (
 //     key never touches this process. Every signature is verified against
 //     -pub before use, so a misbehaving signer cannot produce a bad bundle.
 //     Quote a program path containing spaces: exec:"C:\Program Files\x.exe" -k 1.
-//     Each call is killed after signerTimeout.
-type signer interface {
+//     Each call is killed after SignerTimeout.
+type Signer interface {
 	KeyID() string
 	Public() ed25519.PublicKey
 	Sign(msg []byte) (string, error)
@@ -44,12 +50,12 @@ type execSigner struct {
 func (e execSigner) KeyID() string             { return manifest.KeyID(e.pub) }
 func (e execSigner) Public() ed25519.PublicKey { return e.pub }
 
-// signerTimeout bounds one external signer call (an HSM that waits for a
+// SignerTimeout bounds one external signer call (an HSM that waits for a
 // PIN or a dead network HSM must not hang the scheduled run).
-var signerTimeout = 60 * time.Second
+var SignerTimeout = 60 * time.Second
 
 func (e execSigner) Sign(msg []byte) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), signerTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), SignerTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.argv[0], e.argv[1:]...)
 	cmd.WaitDelay = 5 * time.Second
@@ -58,7 +64,7 @@ func (e execSigner) Sign(msg []byte) (string, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if ctx.Err() == context.DeadlineExceeded {
-		return "", fmt.Errorf("external signer timed out after %s: %s", signerTimeout, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("external signer timed out after %s: %s", SignerTimeout, strings.TrimSpace(stderr.String()))
 	}
 	if err != nil {
 		return "", fmt.Errorf("external signer: %v: %s", err, strings.TrimSpace(stderr.String()))
@@ -70,12 +76,15 @@ func (e execSigner) Sign(msg []byte) (string, error) {
 	return sig, nil
 }
 
-func openSigner(key, pub string) (signer, error) {
+// OpenSigner resolves a -key value to a Signer: a key file, or exec:<command>
+// backed by the public key in pub (required for the exec form, so every
+// signature is checked before use).
+func OpenSigner(key, pub string) (Signer, error) {
 	if key == "" {
 		return nil, fmt.Errorf("a signing key is required")
 	}
 	if cmd, ok := strings.CutPrefix(key, "exec:"); ok {
-		argv, err := splitArgs(cmd)
+		argv, err := SplitArgs(cmd)
 		if err != nil {
 			return nil, fmt.Errorf("exec: signer: %w", err)
 		}
@@ -96,4 +105,14 @@ func openSigner(key, pub string) (signer, error) {
 		return nil, err
 	}
 	return fileSigner{k}, nil
+}
+
+// GenerateKeypair mints an Ed25519 signing keypair and returns its public,
+// private encodings and key id, mirroring pmctl keygen.
+func GenerateKeypair() (pubEnc, privEnc []byte, keyID string, err error) {
+	pub, priv, err := manifest.GenerateKey()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return manifest.EncodePublic(pub), manifest.EncodePrivate(priv), manifest.KeyID(pub), nil
 }

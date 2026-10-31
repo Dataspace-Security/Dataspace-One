@@ -1,6 +1,4 @@
-//go:build dssone_patch_legacy
-
-package main
+package bundletool
 
 import (
 	"errors"
@@ -71,17 +69,17 @@ func lockFile(path string, wait, staleAfter time.Duration) (func(), error) {
 			continue
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("%s is held by another pmctl process (remove it if none is running)", path)
+			return nil, fmt.Errorf("%s is held by another process (remove it if none is running)", path)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 }
 
-// splitArgs splits a command line into arguments. Whitespace separates
+// SplitArgs splits a command line into arguments. Whitespace separates
 // arguments; "double" or 'single' quotes group text containing spaces (e.g.
 // "C:\Program Files\HSM\sign.exe"). Backslashes are literal, so Windows
 // paths need no escaping.
-func splitArgs(s string) ([]string, error) {
+func SplitArgs(s string) ([]string, error) {
 	var out []string
 	var cur strings.Builder
 	inArg := false
