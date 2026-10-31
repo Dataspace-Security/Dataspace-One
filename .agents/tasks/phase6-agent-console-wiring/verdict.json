@@ -1,0 +1,26 @@
+{
+  "verdict": "APPROVED",
+  "summary": "Source review of branch phase1-rename-unify (Phase 6 commits bfbda79..746d287) against the full reviewer checklist. No Go/npm/Docker was run on this host, as required; the judgement is source correctness plus honesty of the UNVERIFIED reporting. All five checklist items pass: (1) the effective feature set rides the EXISTING signed bundle as policy.Bundle.Features inside the single json.Marshal that signer.Sign covers (no second channel, no second signature; policy package imports no billing), and policycache.FeatureOn fails closed (nil/absent bundle or feature => false) while the cache only ever stores bundles that passed SignedBundle.Verify, so a true means effective-AND-verified. (2) Patch install is fail-safe: CommandEngine.InstallOne/UninstallOne refuse with ErrUnverifiedPatch and install nothing because the command channel carries no signed manifest/hash/approval/entitlement; it is a distinct path from the fail-open DLP core, which starts collectors+decision loop unconditionally and only withholds the paid add-ons (discovery, ai_prompt assistant channel, edm index matching); decision.featureOn defaults ON for a bare BundleSource so gating never silently disables core behaviour, and production wires the real policycache. (3) cmd/pmagent (6 files) and cmd/pmctl (43 files) are really deleted with no remaining Go importers (only doc/comment mentions remain); the four kept verbs are folded into `dssonectl patch keygen|build|inspect|send` over the untagged internal/patch/bundletool; the dssone_patch_legacy tag is fully removed from internal/agent/patch. (4) The kill switch withholds a feature end to end on all three paths: the bundle path (features.go, which fails the publish rather than failing open on a store error), the account view (account.go), and the metering path (usage.go drops a killed feature from the counts map AND skips it on emit, so it produces no invoice line). (5) No new migration and no new tenant-scoped table were added in Phase 6, so nothing rides past the existing forced-RLS gate TestEveryTenantScopedTableForcesRLS; deployment-wide feature_kill_switches/platform_audit stay out of tenantScopedTables. The UNVERIFIED reporting is honest: every FEAT file and plan.md state plainly that nothing was built/vetted/tested here and enumerate the deferred CI commands (go build/vet/test ./..., the store suite with the forced-RLS gate on PostgreSQL, and cd web/console && npm ci && npm test && npm run build). Phase-4 carry-overs claimed 'verified present, no change' were confirmed in-tree: migration 0075_fix_trial_of_starter.sql exists and store.MeterFeature uses the space-padded whole-token patcher match.",
+  "findings": [
+    {
+      "severity": "minor",
+      "detail": "Patch update/uninstall over the command channel is fail-safe-REFUSE only: InstallOne/UninstallOne always return ErrUnverifiedPatch because FEAT-001's UpdatePayload/UninstallPayload carry only package_id+KB with no signed-manifest reference, content hash, approval or entitlement proof, and the DLP agent holds no pinned patch trust keys. This is the correct fail-safe posture, not a defect, and is openly recorded as a follow-up; but it means the end-to-end install path is not exercisable until a later phase threads a signed-manifest reference and trust material. No action required for this phase; track the follow-up.",
+      "file": "internal/agent/patch/command.go"
+    },
+    {
+      "severity": "minor",
+      "detail": "The embedded feature set is GROUP-level (deviceID passed empty to billing.EffectiveFeatures), so device-scope assignment overrides do not resolve into the signed bundle. This is a deliberate, recorded limitation to preserve the per-group signed-bundle storage/serve model; the named gating targets (ai_prompt, edm, discovery; staged_rollout, multi_os, auto_approve) are tenant/group-level in practice. No action required; confirm the limitation is acceptable for the phase's gating goals.",
+      "file": "internal/server/bundle/features.go"
+    },
+    {
+      "severity": "minor",
+      "detail": "internal/patch/e2e remains behind //go:build dssone_patch_legacy and still imports the Phase-3-deleted internal/patch/store plus acquisition-zone packages, so it will not compile under -tags dssone_patch_legacy. This tag path was already broken before Phase 6 and does not affect the default build (go build ./...); it is explicitly out of scope and flagged for later cleanup. No action required for this phase.",
+      "file": "internal/patch/e2e/acq_policy_test.go"
+    },
+    {
+      "severity": "minor",
+      "detail": "Coverage gap honestly recorded by FEAT-003: the exec:<HSM> signer round-trip (old cmd/pmctl/signer_test.go TestExecSigner) was not re-homed because it needs a built fakehsm helper, which cannot run on this host. The exec-signer code is folded verbatim into bundletool/signer.go and the file-key signer + SplitArgs are tested. A CI reviewer with Go can re-add a fakehsm-backed test. No blocking impact.",
+      "file": "internal/patch/bundletool/bundletool_test.go"
+    }
+  ]
+}
