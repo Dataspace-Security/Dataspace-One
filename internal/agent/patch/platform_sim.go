@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -14,7 +12,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // SimConfig controls the simulated Windows endpoint used for demos and tests
@@ -46,7 +44,7 @@ type SimConfig struct {
 
 type simState struct {
 	KBs             []string              `json:"kbs"`
-	Products        []store.InventoryItem `json:"products"`
+	Products        []patchtypes.InventoryItem `json:"products"`
 	RebootCountdown int                   `json:"reboot_countdown"`
 	Reboots         int                   `json:"reboots"`
 	AgentVersion    string                `json:"agent_version"`
@@ -91,13 +89,13 @@ func (s *Sim) Facts() (Facts, error) {
 	return Facts{Hostname: s.cfg.Hostname, OS: "windows", OSVersion: fmt.Sprintf("Windows 10 22H2 (simulated, build %d)", s.cfg.Build), Build: s.cfg.Build, Arch: s.cfg.Arch, Edition: ed}, nil
 }
 
-func (s *Sim) Inventory() ([]store.InventoryItem, bool, error) {
+func (s *Sim) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.load()
-	items := []store.InventoryItem{}
+	items := []patchtypes.InventoryItem{}
 	for _, kb := range st.KBs {
-		items = append(items, store.InventoryItem{Kind: "kb", ID: kb, Name: "Update for Windows (" + kb + ")"})
+		items = append(items, patchtypes.InventoryItem{Kind: "kb", ID: kb, Name: "Update for Windows (" + kb + ")"})
 	}
 	items = append(items, st.Products...)
 	reboot := st.RebootCountdown > 0
@@ -156,14 +154,14 @@ func (s *Sim) Install(ctx context.Context, p manifest.Package, file string) Resu
 		if _, res := installPortableFiles(p, file, env); res != nil {
 			return *res
 		}
-		st.Products = slices.DeleteFunc(st.Products, func(it store.InventoryItem) bool { return portableMatch(p, it) })
-		st.Products = append(st.Products, store.InventoryItem{Kind: "product", ID: p.Portable.ARPKey, Name: p.Portable.DisplayName, Version: formatWantVersion(p)})
+		st.Products = slices.DeleteFunc(st.Products, func(it patchtypes.InventoryItem) bool { return portableMatch(p, it) })
+		st.Products = append(st.Products, patchtypes.InventoryItem{Kind: "product", ID: p.Portable.ARPKey, Name: p.Portable.DisplayName, Version: formatWantVersion(p)})
 	} else if p.Kind == manifest.KindMsix {
 		if p.Msix == nil {
 			return Result{State: "failed", ExitCode: -1, Detail: "msix package without an msix block"}
 		}
-		st.Products = slices.DeleteFunc(st.Products, func(it store.InventoryItem) bool { return msixMatch(p, it) })
-		st.Products = append(st.Products, store.InventoryItem{Kind: "appx", ID: p.Msix.PackageFamilyName, Name: p.Msix.Name, Version: p.Msix.Version, Source: "provisioned"})
+		st.Products = slices.DeleteFunc(st.Products, func(it patchtypes.InventoryItem) bool { return msixMatch(p, it) })
+		st.Products = append(st.Products, patchtypes.InventoryItem{Kind: "appx", ID: p.Msix.PackageFamilyName, Name: p.Msix.Name, Version: p.Msix.Version, Source: "provisioned"})
 	} else if p.Kind == manifest.KindExe {
 		if p.Exe == nil {
 			return Result{State: "failed", ExitCode: -1, Detail: "exe package without an exe block"}
@@ -175,8 +173,8 @@ func (s *Sim) Install(ctx context.Context, p manifest.Package, file string) Resu
 			return aggregateUserRuns(nil)
 		}
 		// Like the EXE installer: an older version's ARP entry is replaced.
-		st.Products = slices.DeleteFunc(st.Products, func(it store.InventoryItem) bool { return exeAppMatch(p, it) })
-		it := store.InventoryItem{Kind: "product", ID: id, Name: exeDetect(p).DisplayName, Version: exeWantVersion(p)}
+		st.Products = slices.DeleteFunc(st.Products, func(it patchtypes.InventoryItem) bool { return exeAppMatch(p, it) })
+		it := patchtypes.InventoryItem{Kind: "product", ID: id, Name: exeDetect(p).DisplayName, Version: exeWantVersion(p)}
 		if perUserExe(p) {
 			it.Scope = "user"
 		}
@@ -184,8 +182,8 @@ func (s *Sim) Install(ctx context.Context, p manifest.Package, file string) Resu
 	} else {
 		// An MSI upgrade replaces the product's entry (one per product code),
 		// as Windows Installer does.
-		st.Products = slices.DeleteFunc(st.Products, func(it store.InventoryItem) bool { return msiCopy(p, it) })
-		st.Products = append(st.Products, store.InventoryItem{Kind: "product", ID: p.ProductCode, Name: p.Title, Version: p.Version})
+		st.Products = slices.DeleteFunc(st.Products, func(it patchtypes.InventoryItem) bool { return msiCopy(p, it) })
+		st.Products = append(st.Products, patchtypes.InventoryItem{Kind: "product", ID: p.ProductCode, Name: p.Title, Version: p.Version})
 	}
 	res := Result{State: "installed", ExitCode: 0, Detail: "simulated install succeeded"}
 	if s.cfg.Reboot {
@@ -215,7 +213,7 @@ func (s *Sim) Uninstall(ctx context.Context, p manifest.Package) Result {
 	st := s.load()
 	n := len(st.KBs) + len(st.Products)
 	st.KBs = slices.DeleteFunc(st.KBs, func(k string) bool { return strings.EqualFold(k, id) })
-	st.Products = slices.DeleteFunc(st.Products, func(it store.InventoryItem) bool {
+	st.Products = slices.DeleteFunc(st.Products, func(it patchtypes.InventoryItem) bool {
 		return strings.EqualFold(it.ID, id) || (p.Kind == manifest.KindExe && exeAppMatch(p, it)) || portableMatch(p, it)
 	})
 	if p.Kind == manifest.KindPortable && p.Portable != nil {
@@ -300,7 +298,7 @@ func (s *Sim) Reboot(ctx context.Context, reason string) error {
 	return s.save(st)
 }
 
-func (s *Sim) Health(ctx context.Context, checks []store.HealthCheck) (bool, string) {
+func (s *Sim) Health(ctx context.Context, checks []patchtypes.HealthCheck) (bool, string) {
 	return runHealth(checks, func(name string) (bool, error) {
 		for _, u := range s.cfg.UnhealthyServices {
 			if strings.EqualFold(u, name) {
@@ -330,7 +328,7 @@ func (s *Sim) SelfUpgrade(p manifest.Package) Result {
 }
 
 // Hardware returns a plausible, stable fake machine per simulated host.
-func (s *Sim) Hardware(ctx context.Context) store.Hardware {
+func (s *Sim) Hardware(ctx context.Context) patchtypes.Hardware {
 	n := 0
 	for _, c := range s.cfg.Hostname {
 		n = n*31 + int(c)
@@ -340,10 +338,10 @@ func (s *Sim) Hardware(ctx context.Context) store.Hardware {
 	}
 	ram := []int64{8, 16, 16, 32}[n%4] << 30
 	total := []int64{256, 512, 512, 1024}[n/4%4] << 30
-	return store.Hardware{
+	return patchtypes.Hardware{
 		Manufacturer: "Simulated", Model: "Virtual PC " + []string{"G5", "G7", "G8"}[n%3], SerialNumber: fmt.Sprintf("SIM%07d", n%10000000),
 		CPU: "Simulated x64 CPU @ 2.60GHz", CPUCores: []int{4, 8, 8, 16}[n/16%4], MemoryBytes: ram,
-		Disks:       []store.DiskInfo{{Mount: "C:", TotalBytes: total, FreeBytes: total * int64(10+n%60) / 100}},
+		Disks:       []patchtypes.DiskInfo{{Mount: "C:", TotalBytes: total, FreeBytes: total * int64(10+n%60) / 100}},
 		BootTime:    time.Now().Add(-time.Duration(1+n%200) * time.Hour).UTC().Truncate(time.Hour).Format(time.RFC3339),
 		Timezone:    "UTC",
 		IPAddresses: []string{fmt.Sprintf("10.20.%d.%d", n/256%256, n%254+1)},

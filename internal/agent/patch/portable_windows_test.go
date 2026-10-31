@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (windows)
+//go:build windows
 
 package agent
 
@@ -54,6 +54,6 @@ func TestWritePortableARPOwnership(t *testing.T) {
 	un, _, _ := k.GetStringValue("UninstallString")
 	args := splitCommandLine(un)
 	if ver != "1.1" || len(args) != 3 || args[1] != "portable-remove" || args[2] != key {
-		t.Errorf("entry: version %q, uninstall %q → %q", ver, un, args)
+		t.Errorf("entry: version %q, uninstall %q â†’ %q", ver, un, args)
 	}
 }

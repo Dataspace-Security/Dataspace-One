@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -76,7 +74,7 @@ func installDirFrom(installLocation, displayIcon, uninstallString string) string
 }
 
 // serviceExe is the program path of a service's ImagePath
-// (`"C:\Program Files\App\svc.exe" -k x` → `C:\Program Files\App\svc.exe`).
+// (`"C:\Program Files\App\svc.exe" -k x` â†’ `C:\Program Files\App\svc.exe`).
 func serviceExe(binaryPath string) string {
 	if m := exePathRe.FindStringSubmatch(binaryPath); m != nil {
 		return strings.TrimSpace(m[1])
@@ -169,7 +167,7 @@ func appendDetail(r Result, note string) Result {
 	if r.Detail == "" {
 		r.Detail = note
 	} else {
-		r.Detail += " · " + note
+		r.Detail += " Â· " + note
 	}
 	return r
 }

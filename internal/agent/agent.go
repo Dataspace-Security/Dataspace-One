@@ -30,6 +30,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/decision"
 	"github.com/dataspace-security/dssone/internal/agent/discovery"
+	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
@@ -73,6 +74,13 @@ type Agent struct {
 	// decision loop answers: not "did sensitive data move" but "what is on
 	// this device".
 	software *software.Reporter
+	// patch installs OS updates/applications. It is the absorbed offline
+	// patcher engine, folded in so there is one agent binary that does both
+	// DLP and patch install. It is a DISTINCT path from the DLP decision loop
+	// above: command-driven (update/uninstall/patch_status over the long-poll
+	// channel) and FAIL-SAFE (it installs nothing without a verified, approved,
+	// entitled patch), the opposite posture to the fail-open DLP core.
+	patch *patchengine.CommandEngine
 
 	// client is replaced on certificate renewal, so it is guarded.
 	clientMu sync.RWMutex
@@ -191,6 +199,12 @@ func New(opt Options) (*Agent, error) {
 	a.browser = browser.New(browser.Options{
 		Decider: browserDecider{a}, Log: opt.Log,
 		AssistantHosts: opt.Config.AssistantHosts,
+		// ai_prompt is a paid DLP add-on. The assistant channels are watched
+		// only when the verified bundle makes the feature effective; the base
+		// web-channel enforcement (uploads, pastes) is never gated here, so the
+		// core DLP path stays fail-open (ADR-0004). Consulted live so a bundle
+		// change takes effect on the next request.
+		AIAssistantEnabled: func() bool { return a.cache.FeatureOn("dlp", "ai_prompt") },
 	})
 	a.scanner = discovery.New(discovery.Options{
 		Roots:     opt.Config.ScanPaths,
@@ -208,6 +222,17 @@ func New(opt Options) (*Agent, error) {
 		Log:       opt.Log,
 		Interval:  opt.Config.SoftwareInventoryInterval,
 	})
+
+	// Fold in the OS patch install engine. It is command-driven (no loop of
+	// its own; see Run) and fail-safe. The platform is the per-OS integration;
+	// its logs live under the agent data dir alongside everything else. A
+	// platform that cannot be built on this OS leaves a.patch able to refuse
+	// cleanly rather than nil-panic, so the agent still runs DLP.
+	plat, perr := patchengine.NativePlatform(opt.Config.DataDir + string(os.PathSeparator) + "patch-logs")
+	if perr != nil {
+		opt.Log.Warn("patch install engine unavailable on this platform; patch commands will fail safe", "err", perr)
+	}
+	a.patch = patchengine.NewCommandEngine(plat, opt.Log)
 	return a, nil
 }
 
@@ -254,8 +279,16 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("policy", func() { a.policyLoop(ctx) })
 	start("commands", func() { a.commandLoop(ctx) })
 	start("shim", func() { a.shimLoop(ctx) })
-	if !a.cfg.ScanDisabled {
+	// Discovery (data-at-rest scanning) is a paid DLP add-on. It runs only
+	// when the operator has not disabled it AND the verified bundle makes the
+	// feature effective for this device. FeatureOn fails closed with no
+	// verified bundle. This gate withholds only the add-on scanner; the
+	// collectors and decision loop (the core DLP path) start unconditionally
+	// above, so gating never turns core protection off (ADR-0004 fail-open).
+	if !a.cfg.ScanDisabled && a.cache.FeatureOn("dlp", "discovery") {
 		start("discovery", func() { a.scanner.Run(ctx) })
+	} else if !a.cfg.ScanDisabled {
+		a.log.Info("discovery scanner not started: feature not effective for this device")
 	}
 	if !a.cfg.SoftwareInventoryDisabled {
 		start("software", func() { a.software.Run(ctx) })

@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -17,7 +15,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/safezip"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // App formats (agent 0.10.0; internal/manifest/formats.go). The pure parts
@@ -44,7 +42,7 @@ func perUserExe(p manifest.Package) bool {
 
 // portableMatch: it is the portable app p installs (per machine: the
 // Uninstall key the agent writes, or a machine entry with the same name).
-func portableMatch(p manifest.Package, it store.InventoryItem) bool {
+func portableMatch(p manifest.Package, it patchtypes.InventoryItem) bool {
 	if p.Kind != manifest.KindPortable || p.Portable == nil || it.Kind != "product" || it.Scope == "user" {
 		return false
 	}
@@ -53,7 +51,7 @@ func portableMatch(p manifest.Package, it store.InventoryItem) bool {
 
 // msixMatch: it is the appx package family of p (a machine-wide package:
 // never a per-user entry).
-func msixMatch(p manifest.Package, it store.InventoryItem) bool {
+func msixMatch(p manifest.Package, it patchtypes.InventoryItem) bool {
 	return p.Kind == manifest.KindMsix && p.Msix != nil && it.Kind == "appx" && it.Scope != "user" && strings.EqualFold(it.ID, p.Msix.PackageFamilyName)
 }
 
@@ -69,20 +67,20 @@ func formatWantVersion(p manifest.Package) string {
 }
 
 // formatAppMatch: it is the app of a portable or MSIX package.
-func formatAppMatch(p manifest.Package, it store.InventoryItem) bool {
+func formatAppMatch(p manifest.Package, it patchtypes.InventoryItem) bool {
 	return portableMatch(p, it) || msixMatch(p, it)
 }
 
 // formatUpToDate: a portable or MSIX app is installed at (at least) the
 // package's version.
-func formatUpToDate(p manifest.Package, it store.InventoryItem) bool {
+func formatUpToDate(p manifest.Package, it patchtypes.InventoryItem) bool {
 	want := formatWantVersion(p)
-	return formatAppMatch(p, it) && want != "" && it.Version != "" && store.VersionAtLeast(it.Version, want)
+	return formatAppMatch(p, it) && want != "" && it.Version != "" && patchtypes.VersionAtLeast(it.Version, want)
 }
 
 // msiCopy: it is the machine-wide entry of MSI package p's product code.
 // A per-user entry never proves a per-machine MSI.
-func msiCopy(p manifest.Package, it store.InventoryItem) bool {
+func msiCopy(p manifest.Package, it patchtypes.InventoryItem) bool {
 	return p.ProductCode != "" && it.Kind == "product" && it.Scope != "user" && strings.EqualFold(it.ID, p.ProductCode)
 }
 
@@ -91,8 +89,8 @@ func msiCopy(p manifest.Package, it store.InventoryItem) bool {
 // entries for a machine-wide package, per-user entries for a per-user
 // installer. An app can have several (both registry views, a copy left by
 // another installer, several user profiles).
-func appCopies(p manifest.Package, inv []store.InventoryItem) []store.InventoryItem {
-	var out []store.InventoryItem
+func appCopies(p manifest.Package, inv []patchtypes.InventoryItem) []patchtypes.InventoryItem {
+	var out []patchtypes.InventoryItem
 	for _, it := range inv {
 		if msiCopy(p, it) || (p.Kind == manifest.KindExe && exeAppMatch(p, it)) || formatAppMatch(p, it) {
 			out = append(out, it)
@@ -102,12 +100,12 @@ func appCopies(p manifest.Package, inv []store.InventoryItem) []store.InventoryI
 }
 
 // copyUpToDate: one copy of p's app is at (at least) p's version.
-func copyUpToDate(p manifest.Package, it store.InventoryItem) bool {
+func copyUpToDate(p manifest.Package, it patchtypes.InventoryItem) bool {
 	switch {
 	case msiCopy(p, it):
 		// Some MSIs keep their product code across versions (Chrome's): an
 		// older version under the same code is an update.
-		return p.Version == "" || it.Version == "" || store.VersionAtLeast(it.Version, p.Version)
+		return p.Version == "" || it.Version == "" || patchtypes.VersionAtLeast(it.Version, p.Version)
 	case p.Kind == manifest.KindExe:
 		return exeUpToDate(p, it)
 	}
@@ -120,7 +118,7 @@ func copyUpToDate(p manifest.Package, it store.InventoryItem) bool {
 // up-to-date copy (say, the one the portable path wrote) must not hide an
 // older, vulnerable MSI/EXE copy of the same app; the server decides the
 // same way (internal/store appPresentOn).
-func appUpToDate(p manifest.Package, inv []store.InventoryItem) bool {
+func appUpToDate(p manifest.Package, inv []patchtypes.InventoryItem) bool {
 	proved := false
 	for _, it := range appCopies(p, inv) {
 		switch {
@@ -136,13 +134,13 @@ func appUpToDate(p manifest.Package, inv []store.InventoryItem) bool {
 // msixProvisionedOnly: the MSIX package is provisioned at (at least) its
 // version, but users still run an older one until their next sign-in. The
 // detail says so ("" when that is not the case).
-func msixProvisionedOnly(p manifest.Package, inv []store.InventoryItem) string {
+func msixProvisionedOnly(p manifest.Package, inv []patchtypes.InventoryItem) string {
 	want := formatWantVersion(p)
 	if p.Kind != manifest.KindMsix || want == "" {
 		return ""
 	}
 	for _, it := range inv {
-		if msixMatch(p, it) && it.Provisioned != "" && store.VersionAtLeast(it.Provisioned, want) && !formatUpToDate(p, it) {
+		if msixMatch(p, it) && it.Provisioned != "" && patchtypes.VersionAtLeast(it.Provisioned, want) && !formatUpToDate(p, it) {
 			have := it.Version
 			if have == "" {
 				have = "unknown version"
@@ -407,8 +405,8 @@ type userRun struct {
 }
 
 // aggregateUserRuns turns the per-user outcomes into the target's result:
-// no session → deferred (waiting for the user to sign in); any failure →
-// failed (a busy one: retry later); a restart needed by any → pending
+// no session â†’ deferred (waiting for the user to sign in); any failure â†’
+// failed (a busy one: retry later); a restart needed by any â†’ pending
 // reboot; else installed.
 func aggregateUserRuns(runs []userRun) Result {
 	if len(runs) == 0 {
@@ -461,7 +459,7 @@ func listOrNone(s []string) string {
 // userHasVersion: the user's own inventory (their HKU Uninstall entries)
 // shows the per-user app, and every entry of it is at the package's
 // version or later (an old second copy still needs the installer).
-func userHasVersion(p manifest.Package, items []store.InventoryItem) bool {
+func userHasVersion(p manifest.Package, items []patchtypes.InventoryItem) bool {
 	found := false
 	for _, it := range items {
 		it.Scope = "user"
@@ -621,7 +619,7 @@ func classifyMsix(out []byte, err error) Result {
 // family name is <DisplayName>_<PublisherId>. Provisioned packages reach
 // existing users at their next sign-in, so the provisioned version is the
 // version the machine is at.
-func parseProvisioned(out []byte) []store.InventoryItem {
+func parseProvisioned(out []byte) []patchtypes.InventoryItem {
 	var raw []struct {
 		Name        string `json:"name"`
 		Version     string `json:"version"`
@@ -630,12 +628,12 @@ func parseProvisioned(out []byte) []store.InventoryItem {
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil
 	}
-	var items []store.InventoryItem
+	var items []patchtypes.InventoryItem
 	for _, r := range raw {
 		if r.Name == "" || r.PublisherID == "" {
 			continue
 		}
-		items = append(items, store.InventoryItem{Kind: "appx", ID: r.Name + "_" + r.PublisherID, Name: r.Name, Version: r.Version, Source: "provisioned"})
+		items = append(items, patchtypes.InventoryItem{Kind: "appx", ID: r.Name + "_" + r.PublisherID, Name: r.Name, Version: r.Version, Source: "provisioned"})
 	}
 	return items
 }
@@ -646,8 +644,8 @@ func parseProvisioned(out []byte) []store.InventoryItem {
 // and until then they run the old build, so only the lower version is
 // proven. A provisioned version above the users' is kept in Provisioned,
 // so the console can say "provisioned 1.22, users get it at next sign-in".
-func mergeAppx(installed, provisioned []store.InventoryItem) []store.InventoryItem {
-	out := append([]store.InventoryItem{}, installed...)
+func mergeAppx(installed, provisioned []patchtypes.InventoryItem) []patchtypes.InventoryItem {
+	out := append([]patchtypes.InventoryItem{}, installed...)
 	idx := map[string]int{}
 	for i, it := range out {
 		idx[strings.ToLower(it.ID)] = i
@@ -665,7 +663,7 @@ func mergeAppx(installed, provisioned []store.InventoryItem) []store.InventoryIt
 		case it.Version == "" || it.Version == cur.Version:
 		case cur.Version == "":
 			cur.Version = it.Version
-		case store.VersionAtLeast(it.Version, cur.Version):
+		case patchtypes.VersionAtLeast(it.Version, cur.Version):
 			cur.Provisioned = it.Version // users get it at their next sign-in
 		default:
 			cur.Version = it.Version // new users would get the older provisioned build

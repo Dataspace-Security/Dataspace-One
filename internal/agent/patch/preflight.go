@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -11,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // PowerStatus describes the endpoint's power source. HasBattery=false
@@ -35,17 +33,17 @@ func (nativeConditions) FreeDisk(path string) (int64, error)            { return
 func (nativeConditions) Power(ctx context.Context) (PowerStatus, error) { return readPower(ctx) }
 
 // defaultPreinstall applies when the server sends no policy (older server).
-func defaultPreinstall(osName string) store.PreinstallPolicy {
+func defaultPreinstall(osName string) patchtypes.PreinstallPolicy {
 	mb := map[string]int{"windows": 5120, "macos": 2048, "linux": 1024}[osName]
 	if mb == 0 {
 		mb = 1024
 	}
-	return store.PreinstallPolicy{MinFreeDiskMB: mb, MinBatteryPct: 40}
+	return patchtypes.PreinstallPolicy{MinFreeDiskMB: mb, MinBatteryPct: 40}
 }
 
 // preflight returns "" when the endpoint may install now, or why not. size
-// is the package size (0 for an uninstall): the disk needs max(2×size, the
-// configured minimum) free — room for the cached download plus what the
+// is the package size (0 for an uninstall): the disk needs max(2Ã—size, the
+// configured minimum) free â€” room for the cached download plus what the
 // installer unpacks.
 func (a *Agent) preflight(ctx context.Context, size int64, osName string) string {
 	pol := defaultPreinstall(osName)
@@ -73,7 +71,7 @@ func (a *Agent) preflight(ctx context.Context, size int64, osName string) string
 			continue
 		}
 		if free < need {
-			return fmt.Sprintf("not enough free disk space on %s: %s free, need %s (max of 2 × %s package and %s minimum); will retry at the next check-in",
+			return fmt.Sprintf("not enough free disk space on %s: %s free, need %s (max of 2 Ã— %s package and %s minimum); will retry at the next check-in",
 				path, fmtSize(free), fmtSize(need), fmtSize(size), fmtSize(int64(pol.MinFreeDiskMB)<<20))
 		}
 	}

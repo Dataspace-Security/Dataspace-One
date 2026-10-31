@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (darwin)
+//go:build darwin
 
 package agent
 
@@ -48,7 +48,7 @@ func TestMacInventoryReadOnly(t *testing.T) {
 func TestNormalizeAppVersion(t *testing.T) {
 	for in, want := range map[string]string{"7.2.2 (88465)": "7.2.2.88465", "155.0.8059.80": "155.0.8059.80", "1.0.0 (117)": "1.0.0.117"} {
 		if got := normalizeAppVersion(in); got != want {
-			t.Errorf("%q → %q, want %q", in, got, want)
+			t.Errorf("%q â†’ %q, want %q", in, got, want)
 		}
 	}
 	items := appBundles(t.Context(), "/Applications")

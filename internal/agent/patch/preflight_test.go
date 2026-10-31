@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -11,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 func TestParsePmsetBatt(t *testing.T) {
@@ -72,13 +70,13 @@ func TestPreflight(t *testing.T) {
 		t.Fatalf("6 GB free, 1 GB package, 5 GB minimum: %s", why)
 	}
 	if why := a.preflight(context.Background(), 4<<30, "windows"); !strings.Contains(why, "need 8.0 GB") {
-		t.Fatalf("2 × 4 GB package should need 8 GB: %q", why)
+		t.Fatalf("2 Ã— 4 GB package should need 8 GB: %q", why)
 	}
-	a.preinstall = &store.PreinstallPolicy{MinFreeDiskMB: 10240, MinBatteryPct: 50}
+	a.preinstall = &patchtypes.PreinstallPolicy{MinFreeDiskMB: 10240, MinBatteryPct: 50}
 	if why := a.preflight(context.Background(), 0, "windows"); !strings.Contains(why, "need 10.0 GB") {
 		t.Fatalf("server minimum ignored: %q", why)
 	}
-	a.preinstall = &store.PreinstallPolicy{MinFreeDiskMB: 0, MinBatteryPct: 50}
+	a.preinstall = &patchtypes.PreinstallPolicy{MinFreeDiskMB: 0, MinBatteryPct: 50}
 	sim.SetConditions(6<<30, true, 49)
 	if why := a.preflight(context.Background(), 0, "windows"); !strings.Contains(why, "battery at 49%") {
 		t.Fatalf("battery: %q", why)

@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -28,7 +26,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/pki"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -333,18 +331,18 @@ func (p *fakePlat) Name() string { return "fake" }
 func (p *fakePlat) Facts() (Facts, error) {
 	return Facts{Hostname: "h", OS: "windows", Build: 19045, Arch: "x64"}, nil
 }
-func (p *fakePlat) Inventory() ([]store.InventoryItem, bool, error) {
+func (p *fakePlat) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.invRuns++
 	if p.invErr != nil {
 		return nil, false, p.invErr
 	}
-	return []store.InventoryItem{{Kind: "kb", ID: "KB1"}}, false, nil
+	return []patchtypes.InventoryItem{{Kind: "kb", ID: "KB1"}}, false, nil
 }
 func (p *fakePlat) Install(context.Context, manifest.Package, string) Result { return Result{} }
 func (p *fakePlat) Reboot(context.Context, string) error                     { return nil }
-func (p *fakePlat) Health(context.Context, []store.HealthCheck) (bool, string) {
+func (p *fakePlat) Health(context.Context, []patchtypes.HealthCheck) (bool, string) {
 	return true, ""
 }
 
@@ -355,7 +353,7 @@ func (slowFake) slowInventory() {}
 type recorder struct {
 	mu    sync.Mutex
 	paths []string
-	inv   [][]store.InventoryItem
+	inv   [][]patchtypes.InventoryItem
 }
 
 func (rc *recorder) server(t *testing.T) *httptest.Server {
@@ -364,7 +362,7 @@ func (rc *recorder) server(t *testing.T) *httptest.Server {
 		defer rc.mu.Unlock()
 		rc.paths = append(rc.paths, r.URL.Path)
 		if r.URL.Path == "/api/agent/checkin" {
-			var req store.CheckinRequest
+			var req patchtypes.CheckinRequest
 			json.NewDecoder(r.Body).Decode(&req)
 			rc.inv = append(rc.inv, req.Inventory)
 		}
@@ -450,7 +448,7 @@ func TestDownloadStallAborts(t *testing.T) {
 	defer close(release)
 	a := testAgent(t, &fakePlat{}, srv)
 	sha := strings.Repeat("a", 64)
-	as := store.Assignment{URL: "/api/agent/content/" + sha}
+	as := patchtypes.Assignment{URL: "/api/agent/content/" + sha}
 	p := manifest.Package{File: manifest.FileRef{Name: "payload/x.msu", Size: 1000, SHA256: sha}}
 	start := time.Now()
 	_, err := a.download(context.Background(), as, p, nil)

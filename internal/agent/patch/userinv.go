@@ -1,12 +1,10 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
 	"regexp"
 	"strings"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // Per-user installs (Zoom, Teams, VS Code user setup, ...) register under
@@ -17,7 +15,7 @@ import (
 // userUninstallKey is relative to HKU\<SID>.
 const userUninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall`
 
-// sidRe accepts a SID string (S-1-5-21-…, S-1-12-1-… for Entra ID users).
+// sidRe accepts a SID string (S-1-5-21-â€¦, S-1-12-1-â€¦ for Entra ID users).
 var sidRe = regexp.MustCompile(`^S-1-[0-9]+(-[0-9]+)+$`)
 
 // wellKnownServiceSIDs: LocalSystem, LocalService, NetworkService. Their
@@ -52,21 +50,21 @@ func keepUninstallEntry(isMSI bool, displayName, displayVersion string, systemCo
 	return systemComponent != 1 || strings.TrimSpace(displayVersion) != ""
 }
 
-func inventoryKey(it store.InventoryItem) string { return it.Kind + "\x00" + strings.ToUpper(it.ID) }
+func inventoryKey(it patchtypes.InventoryItem) string { return it.Kind + "\x00" + strings.ToUpper(it.ID) }
 
 // mergeUserInventory adds per-user entries (marked Scope "user") to the
 // machine inventory. A product also installed machine-wide is reported once,
 // as the machine entry: after a per-machine install the endpoint verifies.
 // The same product in several user profiles is reported once, with the
 // lowest version, so an outdated copy still shows as needing the update.
-func mergeUserInventory(machine, user []store.InventoryItem) []store.InventoryItem {
-	out := make([]store.InventoryItem, 0, len(machine)+len(user))
+func mergeUserInventory(machine, user []patchtypes.InventoryItem) []patchtypes.InventoryItem {
+	out := make([]patchtypes.InventoryItem, 0, len(machine)+len(user))
 	seen := make(map[string]bool, len(machine))
 	for _, it := range machine {
 		seen[inventoryKey(it)] = true
 		out = append(out, it)
 	}
-	idx := map[string]int{} // key → index in out for user entries
+	idx := map[string]int{} // key â†’ index in out for user entries
 	for _, it := range user {
 		k := inventoryKey(it)
 		if seen[k] {
@@ -95,5 +93,5 @@ func lowerVersion(a, b string) bool {
 	case b == "":
 		return true
 	}
-	return !store.VersionAtLeast(a, b)
+	return !patchtypes.VersionAtLeast(a, b)
 }

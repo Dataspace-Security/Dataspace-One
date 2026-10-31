@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
@@ -14,7 +12,7 @@ import (
 
 // A failed msiexec run says why only in its verbose log (/l*v). The last
 // meaningful lines of that log go into the failure detail, so the operator
-// sees "Error 1722 … CustomAction X returned 1603" in the console instead of
+// sees "Error 1722 â€¦ CustomAction X returned 1603" in the console instead of
 // a bare exit code.
 
 const (
@@ -57,7 +55,7 @@ var knownConflicts = []struct {
 	substr, reason string
 }{
 	{1603, "already installed on this system using a standalone executable installer",
-		"blocked: already installed via a different (non-MSI) installer — uninstall it manually, then retry"},
+		"blocked: already installed via a different (non-MSI) installer â€” uninstall it manually, then retry"},
 }
 
 func knownConflictReason(exitCode int, tail string) string {
@@ -164,7 +162,7 @@ func meaningfulLines(text string) []string {
 			continue
 		}
 		if utf8.RuneCountInString(l) > msiLogLineMax {
-			l = string([]rune(l)[:msiLogLineMax]) + "…"
+			l = string([]rune(l)[:msiLogLineMax]) + "â€¦"
 		}
 		out = append(out, l)
 	}
@@ -187,7 +185,7 @@ func meaningfulTail(text string, maxLines, maxChars int) string {
 	for i, l := range lines[:start] {
 		if strings.Contains(l, returnValueBad) {
 			lead = append(lead, lines[max(i+1-msiLogContext, 0):i+1]...)
-			lead = append(lead, "…")
+			lead = append(lead, "â€¦")
 			keep := max(maxLines-len(lead), 1)
 			tail = lines[len(lines)-keep:]
 			break

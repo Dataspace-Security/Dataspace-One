@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (darwin)
+//go:build darwin
 
 package agent
 
@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 var (
 	macStaticOnce sync.Once
-	macStatic     store.Hardware
+	macStatic     patchtypes.Hardware
 	bootSecRe     = regexp.MustCompile(`sec = ([0-9]+)`)
 )
 
@@ -34,8 +34,8 @@ func sysctl(ctx context.Context, name string) string {
 
 // macStaticHardware reads what never changes while the agent runs. The
 // model name needs system_profiler (about a second), so it runs once.
-func macStaticHardware(ctx context.Context) store.Hardware {
-	h := store.Hardware{Manufacturer: "Apple", CPU: sysctl(ctx, "machdep.cpu.brand_string"), Model: sysctl(ctx, "hw.model")}
+func macStaticHardware(ctx context.Context) patchtypes.Hardware {
+	h := patchtypes.Hardware{Manufacturer: "Apple", CPU: sysctl(ctx, "machdep.cpu.brand_string"), Model: sysctl(ctx, "hw.model")}
 	h.CPUCores, _ = strconv.Atoi(sysctl(ctx, "hw.ncpu"))
 	h.MemoryBytes, _ = strconv.ParseInt(sysctl(ctx, "hw.memsize"), 10, 64)
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -58,7 +58,7 @@ func macStaticHardware(ctx context.Context) store.Hardware {
 	return h
 }
 
-func (m *MacOS) Hardware(ctx context.Context) store.Hardware {
+func (m *MacOS) Hardware(ctx context.Context) patchtypes.Hardware {
 	macStaticOnce.Do(func() { macStatic = macStaticHardware(ctx) })
 	h := macStatic
 	h.Disks, h.IPAddresses = nil, nil
@@ -66,7 +66,7 @@ func (m *MacOS) Hardware(ctx context.Context) store.Hardware {
 	for _, mnt := range []string{"/System/Volumes/Data", "/"} {
 		var st syscall.Statfs_t
 		if syscall.Statfs(mnt, &st) == nil && st.Blocks > 0 {
-			h.Disks = append(h.Disks, store.DiskInfo{Mount: "/", TotalBytes: int64(st.Blocks) * int64(st.Bsize), FreeBytes: int64(st.Bavail) * int64(st.Bsize)})
+			h.Disks = append(h.Disks, patchtypes.DiskInfo{Mount: "/", TotalBytes: int64(st.Blocks) * int64(st.Bsize), FreeBytes: int64(st.Bavail) * int64(st.Bsize)})
 			break
 		}
 	}

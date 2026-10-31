@@ -1,11 +1,9 @@
-//go:build dssone_patch_legacy
-
 package agent
 
 import (
 	"testing"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 func TestIsUserHive(t *testing.T) {
@@ -57,12 +55,12 @@ func TestKeepUninstallEntry(t *testing.T) {
 }
 
 func TestMergeUserInventory(t *testing.T) {
-	machine := []store.InventoryItem{
+	machine := []patchtypes.InventoryItem{
 		{Kind: "kb", ID: "KB5000001"},
 		{Kind: "product", ID: "{11111111-1111-1111-1111-111111111111}", Name: "Agent", Version: "2.0"},
 		{Kind: "product", ID: "Google Chrome", Name: "Google Chrome", Version: "130.0"},
 	}
-	user := []store.InventoryItem{
+	user := []patchtypes.InventoryItem{
 		// also installed machine-wide (case differs): the machine entry wins
 		{Kind: "product", ID: "{11111111-1111-1111-1111-111111111111}", Name: "Agent", Version: "1.0"},
 		{Kind: "product", ID: "google chrome", Name: "Google Chrome", Version: "129.0"},

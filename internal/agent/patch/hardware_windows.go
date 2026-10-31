@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (windows)
+//go:build windows
 
 package agent
 
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // One CIM query for everything; numbers come back as JSON numbers.
@@ -19,8 +19,8 @@ const hardwareScript = `$cs = Get-CimInstance Win32_ComputerSystem; $bios = Get-
 	`cores = ($cpu | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum; mem = [int64]$cs.TotalPhysicalMemory; ` +
 	`user = $cs.UserName; boot = $os.LastBootUpTime.ToUniversalTime().ToString('o'); disks = $disks } | ConvertTo-Json -Compress -Depth 4`
 
-func (w *Windows) Hardware(ctx context.Context) store.Hardware {
-	var h store.Hardware
+func (w *Windows) Hardware(ctx context.Context) patchtypes.Hardware {
+	var h patchtypes.Hardware
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if out, err := powershell(cctx, hardwareScript); err == nil {
@@ -34,12 +34,12 @@ func (w *Windows) Hardware(ctx context.Context) store.Hardware {
 			}
 		}
 		if json.Unmarshal(out, &r) == nil {
-			h = store.Hardware{Manufacturer: r.MF, Model: r.Model, SerialNumber: r.Serial, CPU: strings.TrimSpace(r.CPU), CPUCores: r.Cores, MemoryBytes: r.Mem, LoggedInUser: r.User}
+			h = patchtypes.Hardware{Manufacturer: r.MF, Model: r.Model, SerialNumber: r.Serial, CPU: strings.TrimSpace(r.CPU), CPUCores: r.Cores, MemoryBytes: r.Mem, LoggedInUser: r.User}
 			if t, err := time.Parse(time.RFC3339Nano, r.Boot); err == nil {
 				h.BootTime = t.UTC().Format(time.RFC3339)
 			}
 			for _, d := range r.Disks {
-				h.Disks = append(h.Disks, store.DiskInfo{Mount: d.M, TotalBytes: d.T, FreeBytes: d.F})
+				h.Disks = append(h.Disks, patchtypes.DiskInfo{Mount: d.M, TotalBytes: d.T, FreeBytes: d.F})
 			}
 		}
 	}

@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (darwin)
+//go:build darwin
 
 package agent
 
@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // MacOS installs signed .pkg installers via /usr/sbin/installer. It does not
@@ -51,23 +51,23 @@ func parsePkgInfo(out string) string {
 	return ""
 }
 
-func (m *MacOS) Inventory() ([]store.InventoryItem, bool, error) {
+func (m *MacOS) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "/usr/sbin/pkgutil", "--pkgs").Output()
 	if err != nil {
 		return nil, false, fmt.Errorf("pkgutil: %w", err)
 	}
-	items := []store.InventoryItem{}
+	items := []patchtypes.InventoryItem{}
 	for _, id := range strings.Fields(string(out)) {
 		info, err := exec.CommandContext(ctx, "/usr/sbin/pkgutil", "--pkg-info", id).Output()
 		if err != nil {
 			continue
 		}
-		items = append(items, store.InventoryItem{Kind: "pkg", ID: id, Name: id, Version: parsePkgInfo(string(info))})
+		items = append(items, patchtypes.InventoryItem{Kind: "pkg", ID: id, Name: id, Version: parsePkgInfo(string(info))})
 	}
 	// Drag-installed apps have no package receipt; report them by bundle ID so
-	// updates can be matched (e.g. com.google.Chrome 155 → 156).
+	// updates can be matched (e.g. com.google.Chrome 155 â†’ 156).
 	items = append(items, appBundles(ctx, "/Applications")...)
 	return items, false, nil
 }
@@ -109,7 +109,7 @@ func (m *MacOS) Reboot(ctx context.Context, reason string) error {
 	return nil
 }
 
-func (m *MacOS) Health(ctx context.Context, checks []store.HealthCheck) (bool, string) {
+func (m *MacOS) Health(ctx context.Context, checks []patchtypes.HealthCheck) (bool, string) {
 	return runHealth(checks, func(label string) (bool, error) {
 		out, err := exec.CommandContext(ctx, "/bin/launchctl", "print", "system/"+label).Output()
 		if err != nil {
@@ -121,12 +121,12 @@ func (m *MacOS) Health(ctx context.Context, checks []store.HealthCheck) (bool, s
 
 // appBundles lists *.app bundles in dir as inventory items of kind "app"
 // (ID = CFBundleIdentifier, Version = CFBundleShortVersionString).
-func appBundles(ctx context.Context, dir string) []store.InventoryItem {
+func appBundles(ctx context.Context, dir string) []patchtypes.InventoryItem {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	var out []store.InventoryItem
+	var out []patchtypes.InventoryItem
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".app") {
 			continue
@@ -143,7 +143,7 @@ func appBundles(ctx context.Context, dir string) []store.InventoryItem {
 		if id == "" {
 			continue
 		}
-		it := store.InventoryItem{Kind: "app", ID: id, Name: strings.TrimSuffix(e.Name(), ".app"), Version: normalizeAppVersion(read("CFBundleShortVersionString"))}
+		it := patchtypes.InventoryItem{Kind: "app", ID: id, Name: strings.TrimSuffix(e.Name(), ".app"), Version: normalizeAppVersion(read("CFBundleShortVersionString"))}
 		if _, err := os.Stat(dir + "/" + e.Name() + "/Contents/_MASReceipt/receipt"); err == nil {
 			it.Source = "appstore"
 		}

@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package agent is the endpoint agent: enroll, check in with inventory,
 // download approved content from the internal server only, re-verify the
 // signed manifest and payload hash, install, and report each stage.
@@ -29,7 +27,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/pki"
-	"github.com/dataspace-security/dssone/internal/patch/store"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/trust"
 )
 
@@ -41,7 +39,7 @@ type State struct {
 	ServerURL   string            `json:"server_url"`
 	EndpointID  string            `json:"endpoint_id"`
 	Secret      string            `json:"secret"`
-	TrustedKeys map[string]string `json:"trusted_keys"`       // key_id → PEM public key
+	TrustedKeys map[string]string `json:"trusted_keys"`       // key_id â†’ PEM public key
 	CAFile      string            `json:"ca_file"`            // relative to the state dir
 	CertFile    string            `json:"cert_file"`          // mTLS client certificate (relative)
 	KeyFile     string            `json:"key_file"`           // mTLS client key (relative)
@@ -189,18 +187,18 @@ type Agent struct {
 	interval time.Duration
 	rateKbps int // download limit from the server (0 = unlimited)
 	// preinstall: disk/battery thresholds from the server (nil = built-in defaults).
-	preinstall *store.PreinstallPolicy
+	preinstall *patchtypes.PreinstallPolicy
 	lastBoot   time.Time
 	restart    bool // set after a self-upgrade
 
 	// Collected data, cached between check-ins on platforms where collecting
 	// is expensive (slowInventory) and reused when a collection fails.
 	facts    *Facts
-	inv      []store.InventoryItem
+	inv      []patchtypes.InventoryItem
 	invOK    bool
 	invBoot  bool
 	invAt    time.Time // last inventory attempt; zero forces a refresh
-	hw       *store.Hardware
+	hw       *patchtypes.Hardware
 	hwAt     time.Time
 	started  time.Time
 	cleanAt  time.Time
@@ -209,7 +207,7 @@ type Agent struct {
 	// (0 = use interval); it shortens the wait while a deployment is active.
 	nextHint time.Duration
 	// awaitingReboot: targets installed but waiting for a reboot (progress
-	// key → waiting_reboot progress), re-sent while the reboot is pending.
+	// key â†’ waiting_reboot progress), re-sent while the reboot is pending.
 	awaitingReboot map[string]Progress
 	// recheckSoon: an installer (or uninstaller) ran this cycle: check in
 	// again after postInstallRecheck with a fresh inventory, so the server
@@ -356,7 +354,7 @@ func Enroll(serverURL, token, caFile, dir string, pubKeys []string, rootPEM stri
 	if err != nil {
 		return nil, err
 	}
-	req := store.EnrollRequest{Token: token, Hostname: f.Hostname, OS: f.OS, OSVersion: f.OSVersion, Build: f.Build, Arch: f.Arch, AgentVersion: Version}
+	req := patchtypes.EnrollRequest{Token: token, Hostname: f.Hostname, OS: f.OS, OSVersion: f.OSVersion, Build: f.Build, Arch: f.Arch, AgentVersion: Version}
 	tlsMode := strings.HasPrefix(serverURL, "https://")
 	keyPath := ""
 	if tlsMode {
@@ -548,12 +546,12 @@ func (a *Agent) do(ctx context.Context, method, path string, in, out any) error 
 	return nil
 }
 
-func (a *Agent) report(ctx context.Context, as store.Assignment, state string, code int, detail string) {
+func (a *Agent) report(ctx context.Context, as patchtypes.Assignment, state string, code int, detail string) {
 	a.reportHealth(ctx, as, state, code, detail, "", "")
 }
 
-func (a *Agent) reportHealth(ctx context.Context, as store.Assignment, state string, code int, detail, health, hdetail string) {
-	err := a.do(ctx, "POST", "/api/agent/report", store.Report{DeploymentID: as.DeploymentID, PackageID: as.PackageID, State: state, ExitCode: code, Detail: detail, Health: health, HealthDetail: hdetail}, nil)
+func (a *Agent) reportHealth(ctx context.Context, as patchtypes.Assignment, state string, code int, detail, health, hdetail string) {
+	err := a.do(ctx, "POST", "/api/agent/report", patchtypes.Report{DeploymentID: as.DeploymentID, PackageID: as.PackageID, State: state, ExitCode: code, Detail: detail, Health: health, HealthDetail: hdetail}, nil)
 	if err != nil {
 		a.log.Warn("report failed", "package", as.PackageID, "state", state, "err", err)
 	}
@@ -616,7 +614,7 @@ func backoffDelay(interval time.Duration, failures int) time.Duration {
 // platforms. A failed collection falls back to the last good data; with
 // none, it fails (a check-in replaces the server's inventory, so sending an
 // empty one would wrongly verify rollbacks and reopen installs).
-func (a *Agent) collect() (Facts, []store.InventoryItem, bool, error) {
+func (a *Agent) collect() (Facts, []patchtypes.InventoryItem, bool, error) {
 	f, err := a.plat.Facts()
 	switch {
 	case err == nil:
@@ -649,7 +647,7 @@ func (a *Agent) cacheTTL() time.Duration {
 	return 0
 }
 
-func (a *Agent) hardware(ctx context.Context) *store.Hardware {
+func (a *Agent) hardware(ctx context.Context) *patchtypes.Hardware {
 	hr, ok := a.plat.(hardwareReporter)
 	if !ok {
 		return nil
@@ -685,19 +683,19 @@ func (a *Agent) Cycle(ctx context.Context) error {
 	// Before the check-in: the check-in verifies targets, after which the
 	// server takes no more reports for them.
 	a.postRebootHealth(ctx, reboot)
-	inv = append(inv, store.InventoryItem{Kind: "agent", ID: "offpatch-agent", Name: "offpatch agent", Version: a.agentVersion()})
+	inv = append(inv, patchtypes.InventoryItem{Kind: "agent", ID: "offpatch-agent", Name: "offpatch agent", Version: a.agentVersion()})
 	var resp struct {
-		Assignments            []store.Assignment      `json:"assignments"`
+		Assignments            []patchtypes.Assignment      `json:"assignments"`
 		CheckinIntervalSeconds int                     `json:"checkin_interval_seconds"`
 		RebootNow              bool                    `json:"reboot_now"`
 		Trust                  *trust.Signed           `json:"trust"`
 		DownloadRateKbps       int                     `json:"download_rate_kbps"`
-		Preinstall             *store.PreinstallPolicy `json:"preinstall"`
-		// Decoded here rather than via store.CheckinResult so the agent does
+		Preinstall             *patchtypes.PreinstallPolicy `json:"preinstall"`
+		// Decoded here rather than via patchtypes.CheckinResult so the agent does
 		// not depend on the server's struct; unknown fields are ignored.
 		NextCheckinSeconds int `json:"next_checkin_seconds"`
 	}
-	req := store.CheckinRequest{Hostname: f.Hostname, OSVersion: f.OSVersion, Build: f.Build, Arch: f.Arch, AgentVersion: a.agentVersion(), RebootPending: reboot, Inventory: inv, Edition: f.Edition,
+	req := patchtypes.CheckinRequest{Hostname: f.Hostname, OSVersion: f.OSVersion, Build: f.Build, Arch: f.Arch, AgentVersion: a.agentVersion(), RebootPending: reboot, Inventory: inv, Edition: f.Edition,
 		Hardware: a.hardware(ctx)}
 	if err := a.do(ctx, "POST", "/api/agent/checkin", req, &resp); err != nil {
 		return fmt.Errorf("checkin: %w", err)
@@ -754,7 +752,7 @@ func (a *Agent) reboot(ctx context.Context) {
 }
 
 // process handles one assignment and reports whether a reboot is pending.
-func (a *Agent) process(ctx context.Context, as store.Assignment, f Facts, inv []store.InventoryItem) (rebootPending bool) {
+func (a *Agent) process(ctx context.Context, as patchtypes.Assignment, f Facts, inv []patchtypes.InventoryItem) (rebootPending bool) {
 	log := a.log.With("deployment", as.DeploymentID, "package", as.PackageID)
 
 	// 1. Signed manifest: the server tells us what to install, but the
@@ -773,7 +771,7 @@ func (a *Agent) process(ctx context.Context, as store.Assignment, f Facts, inv [
 	if as.Operation == "rollback" {
 		return a.rollback(ctx, as, pkg, f, inv)
 	}
-	if pkg.Kind == "agent" && store.VersionAtLeast(a.agentVersion(), pkg.Version) {
+	if pkg.Kind == "agent" && patchtypes.VersionAtLeast(a.agentVersion(), pkg.Version) {
 		a.report(ctx, as, "installed", 0, "agent already at "+a.agentVersion())
 		return
 	}
@@ -796,7 +794,7 @@ func (a *Agent) process(ctx context.Context, as store.Assignment, f Facts, inv [
 	}
 	for _, it := range inv {
 		if (pkg.KB != "" && it.Kind == "kb" && strings.EqualFold(it.ID, pkg.KB)) ||
-			(pkg.PackageName != "" && (it.Kind == "pkg" || (it.Kind == "app" && pkg.Kind == "pkg")) && it.ID == pkg.PackageName && store.VersionAtLeast(it.Version, pkg.Version)) {
+			(pkg.PackageName != "" && (it.Kind == "pkg" || (it.Kind == "app" && pkg.Kind == "pkg")) && it.ID == pkg.PackageName && patchtypes.VersionAtLeast(it.Version, pkg.Version)) {
 			a.report(ctx, as, "installed", 0, "already present in local inventory")
 			return
 		}
@@ -900,7 +898,7 @@ type uninstaller interface {
 
 // rollback runs the platform uninstaller for a rollback assignment. Nothing
 // is downloaded; the signed manifest identifies what to remove.
-func (a *Agent) rollback(ctx context.Context, as store.Assignment, pkg manifest.Package, f Facts, inv []store.InventoryItem) (rebootPending bool) {
+func (a *Agent) rollback(ctx context.Context, as patchtypes.Assignment, pkg manifest.Package, f Facts, inv []patchtypes.InventoryItem) (rebootPending bool) {
 	log := a.log.With("deployment", as.DeploymentID, "package", as.PackageID, "operation", "rollback")
 	u, ok := a.plat.(uninstaller)
 	if !ok {
@@ -945,7 +943,7 @@ func (a *Agent) rollback(ctx context.Context, as store.Assignment, pkg manifest.
 
 // afterInstall: an install that needs a reboot reports waiting_reboot
 // progress now and at every cycle until the reboot has happened.
-func (a *Agent) afterInstall(ctx context.Context, as store.Assignment, res Result, size int64) {
+func (a *Agent) afterInstall(ctx context.Context, as patchtypes.Assignment, res Result, size int64) {
 	if res.State != "pending_reboot" {
 		return
 	}
@@ -958,7 +956,7 @@ func (a *Agent) afterInstall(ctx context.Context, as store.Assignment, res Resul
 }
 
 // finish runs post-install health checks and reports the final state.
-func (a *Agent) finish(ctx context.Context, as store.Assignment, res Result) {
+func (a *Agent) finish(ctx context.Context, as patchtypes.Assignment, res Result) {
 	health, hdetail := "", ""
 	if (res.State == "installed" || res.State == "pending_reboot") && len(as.HealthChecks) > 0 {
 		ok, d := a.plat.Health(ctx, as.HealthChecks)
@@ -970,7 +968,7 @@ func (a *Agent) finish(ctx context.Context, as store.Assignment, res Result) {
 	a.reportHealth(ctx, as, res.State, res.ExitCode, res.Detail, health, hdetail)
 }
 
-func (a *Agent) signedPackage(ctx context.Context, as store.Assignment) (manifest.Package, error) {
+func (a *Agent) signedPackage(ctx context.Context, as patchtypes.Assignment) (manifest.Package, error) {
 	if _, err := a.sameOrigin(as.ManifestURL, "/api/agent/manifest/"); err != nil {
 		return manifest.Package{}, err
 	}
@@ -1048,7 +1046,7 @@ func locallyApplicable(p manifest.Package, f Facts) (bool, string) {
 // download fetches into <dir>/cache/<sha>.part, resuming with Range, then
 // verifies size and SHA-256 before renaming into place.
 // lp (may be nil) receives byte counts and the verifying stage.
-func (a *Agent) download(ctx context.Context, as store.Assignment, p manifest.Package, lp *liveProgress) (string, error) {
+func (a *Agent) download(ctx context.Context, as patchtypes.Assignment, p manifest.Package, lp *liveProgress) (string, error) {
 	path, err := a.sameOrigin(as.URL, "/api/agent/content/")
 	if err != nil {
 		return "", err
@@ -1134,7 +1132,7 @@ func (a *Agent) download(ctx context.Context, as store.Assignment, p manifest.Pa
 	}
 	if n != p.File.Size || h != p.File.SHA256 {
 		os.Remove(part)
-		return "", fmt.Errorf("content does not match signed manifest (size %d/%d, sha256 %s) — possible tampering", n, p.File.Size, h[:16])
+		return "", fmt.Errorf("content does not match signed manifest (size %d/%d, sha256 %s) â€” possible tampering", n, p.File.Size, h[:16])
 	}
 	return final, os.Rename(part, final)
 }

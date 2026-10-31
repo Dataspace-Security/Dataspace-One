@@ -97,6 +97,32 @@ func (c *Cache) load() error {
 // Bundle returns the active bundle, or nil when none is installed.
 func (c *Cache) Bundle() *policy.Bundle { return c.current.Load() }
 
+// FeatureOn reports whether a paid add-on capability is effective for this
+// device, failing CLOSED.
+//
+// It returns true only when a verified bundle is installed AND that bundle's
+// carried feature set has product->feature set to true. With no bundle (nil),
+// a bundle that carries no feature set, or a product/feature the set does not
+// mention, it returns false.
+//
+// The fail-closed-to-verified guarantee is structural, not a second check
+// here: this cache only ever Stores a bundle that passed SignedBundle.Verify --
+// load() verifies before the first Store and Install() verifies before every
+// later Store -- so a *policy.Bundle reachable through Bundle() has already been
+// signature-checked. A true from FeatureOn therefore already means "effective
+// AND signature verified"; callers need not re-verify.
+//
+// This gate withholds PAID add-ons only. Core DLP enforcement must never be
+// turned off by it (ADR-0004 fail-open): callers gate the add-on, not the
+// decision loop.
+func (c *Cache) FeatureOn(product, feature string) bool {
+	b := c.current.Load()
+	if b == nil || b.Features == nil {
+		return false
+	}
+	return b.Features[product][feature]
+}
+
 // Version reports what the agent holds, for the policy long-poll and heartbeat.
 func (c *Cache) Version() int64 {
 	if b := c.current.Load(); b != nil {

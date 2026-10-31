@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (darwin)
+//go:build darwin
 
 package agent
 
