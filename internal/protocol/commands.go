@@ -23,6 +23,84 @@ const CommandKindQuery = "query"
 // classification").
 const CommandKindLabel = "label"
 
+// CommandKindUpdate, CommandKindUninstall and CommandKindPatchStatus are the
+// patch-management command kinds the console dispatches to an endpoint
+// running the folded offline-patcher install engine (internal/agent/patch).
+// Named here rather than left as bare strings for the same reason
+// CommandKindQuery and CommandKindLabel are -- so docs/AGENT_PROTOCOL.md's
+// "update, uninstall" are honestly checkable against a constant, not a
+// scattered literal. The agent-side dispatch is deliberately NOT wired here:
+// FEAT-002 adds the answerCommand switch cases once the install engine is
+// untagged, so these constants and their payload/result types can land
+// without depending on that engine compiling.
+const (
+	// CommandKindUpdate asks the agent to install a specific approved,
+	// entitled patch package. Fail-safe: the agent installs only a package
+	// it can verify against the signed bundle's entitlements, never an
+	// arbitrary one (ADR-0004).
+	CommandKindUpdate = "update"
+	// CommandKindUninstall asks the agent to roll a package back off the
+	// endpoint (wusa /uninstall, msiexec /x), the inverse of an update.
+	CommandKindUninstall = "uninstall"
+	// CommandKindPatchStatus asks the agent to report the current install
+	// state of one or more packages without changing anything -- the patch
+	// counterpart of the read-only query command.
+	CommandKindPatchStatus = "patch_status"
+)
+
+// UpdatePayload is a Command's payload when Kind is CommandKindUpdate. Like
+// QueryPayload it is a fixed, agent-known shape -- never an arbitrary command
+// line. The agent resolves PackageID against the packages the folded install
+// engine already knows (internal/patch/manifest.Package.PackageID); KB is the
+// Windows update identifier the same engine tracks (Package.KB), carried so a
+// console that only has the KB can still name the target.
+type UpdatePayload struct {
+	// PackageID is the manifest package to install, matching
+	// manifest.Package.PackageID.
+	PackageID string `json:"package_id"`
+	// KB is the Windows update identifier (e.g. "KB5031234"), matching
+	// manifest.Package.KB. Empty for non-Windows or non-KB packages.
+	KB string `json:"kb,omitempty"`
+}
+
+// UninstallPayload is a Command's payload when Kind is CommandKindUninstall.
+// Same fixed shape as UpdatePayload: the package to remove, by the same
+// identifiers the install engine tracks.
+type UninstallPayload struct {
+	// PackageID is the manifest package to remove, matching
+	// manifest.Package.PackageID.
+	PackageID string `json:"package_id"`
+	// KB is the Windows update identifier, matching manifest.Package.KB.
+	// Empty for non-Windows or non-KB packages.
+	KB string `json:"kb,omitempty"`
+}
+
+// PatchStatusResult is the answer to a patch_status command: the per-package
+// states the folded install engine already tracks. The fields mirror the
+// engine's own install Result (internal/agent/patch: State, ExitCode, Detail)
+// plus the package identifiers (PackageID, KB) so a console can tie each state
+// back to the package it asked about.
+type PatchStatusResult struct {
+	Packages []PackageState `json:"packages"`
+}
+
+// PackageState is one package's install state, mirroring the install engine's
+// Result (State/ExitCode/Detail) with the identifiers the engine keys on.
+type PackageState struct {
+	// PackageID is the manifest package this state is for.
+	PackageID string `json:"package_id"`
+	// KB is the Windows update identifier, empty when not applicable.
+	KB string `json:"kb,omitempty"`
+	// State is the install engine's own target state: one of "installed",
+	// "pending_reboot", "failed" or "not_applicable" (see
+	// internal/agent/patch.Result).
+	State string `json:"state"`
+	// ExitCode is the installer exit code the engine recorded (0 on success).
+	ExitCode int `json:"exit_code,omitempty"`
+	// Detail is the engine's human-readable note for this state.
+	Detail string `json:"detail,omitempty"`
+}
+
 // Command is one operator command, as the agent's long-poll receives it.
 type Command struct {
 	ID        string          `json:"id"`

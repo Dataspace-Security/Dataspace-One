@@ -214,6 +214,72 @@ func decodeBundle(t *testing.T, record store.Bundle) *policy.Bundle {
 	return &b
 }
 
+// TestPublishCarriesEffectiveFeatures: the per-device feature set rides inside
+// the signed bundle (FEAT-001). A DLP paid feature the tenant is entitled to
+// and has assigned at group scope resolves on; a paid feature it is not
+// entitled to resolves off even though it is assigned; and the bundle carrying
+// the feature map still verifies under the tenant's signing key -- the map is
+// inside the exact bytes the signature covers.
+func TestPublishCarriesEffectiveFeatures(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.addPolicy(t, "block-usb", 100, policy.Block)
+
+	group, err := h.env.DB.CreateDeviceGroup(ctx, h.tenant.ID, "laptops")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Entitle the tenant to one DLP paid feature (ai_prompt) but not another
+	// (edm), for the DLP product.
+	if err := h.env.DB.SetTenantEntitlement(ctx, h.tenant.ID, store.Entitlement{
+		TenantID: h.tenant.ID, Product: "dlp",
+		AllowedFeatures: []string{"ai_prompt"},
+	}); err != nil {
+		t.Fatalf("set entitlement: %v", err)
+	}
+	// Assign both features on at group scope. Only the entitled one may
+	// resolve on; the un-entitled assignment must not switch anything on.
+	for _, feature := range []string{"ai_prompt", "edm"} {
+		if err := h.env.DB.SetFeatureAssignment(ctx, h.tenant.ID, store.FeatureAssignment{
+			TenantID: h.tenant.ID, Scope: "group", TargetID: group.ID.String(),
+			Product: "dlp", Feature: feature, Enabled: true,
+		}); err != nil {
+			t.Fatalf("set assignment %s: %v", feature, err)
+		}
+	}
+
+	h.publish(t, &group.ID)
+
+	signed, err := h.svc.LatestForRing(ctx, h.tenant.ID, &group.ID, 0)
+	if err != nil {
+		t.Fatalf("latest for ring: %v", err)
+	}
+	b, err := signed.Verify(h.publicKey(t), 0)
+	if err != nil {
+		t.Fatalf("verify: %v — the feature map broke the signed payload", err)
+	}
+
+	dlp := b.Features["dlp"]
+	if dlp == nil {
+		t.Fatal("bundle carries no dlp feature set")
+	}
+	if !dlp["ai_prompt"] {
+		t.Error("ai_prompt is entitled and assigned but resolved off")
+	}
+	if dlp["edm"] {
+		t.Error("edm is assigned but not entitled; it must resolve off")
+	}
+	// A DLP default is always on regardless of entitlement.
+	if !dlp["core"] {
+		t.Error("the dlp default feature resolved off")
+	}
+	// Both products are resolved; the patcher set is present with its defaults.
+	if b.Features["patcher"] == nil {
+		t.Error("bundle carries no patcher feature set")
+	}
+}
+
 // --- Signing and verification --------------------------------------------
 
 func TestBundleVerifiesUnderThePinnedKey(t *testing.T) {
