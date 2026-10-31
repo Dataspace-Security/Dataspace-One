@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package manifest
 
 // Native Go fuzz tests for the untrusted-input surface of the manifest

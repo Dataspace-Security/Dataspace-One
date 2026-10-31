@@ -1,0 +1,220 @@
+package patch
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// reimport is a rejected or purged package delivered again in a validated
+// bundle: it goes back to quarantine for a new review.
+type reimport struct {
+	p                   manifest.Package
+	prevSHA, prevBundle string
+	prevState           string // "rejected" or "purged"
+}
+
+// IngestBundle runs the stateful intake checks (replay, duplicate, catalog
+// conflict) and atomically records the bundle and its quarantined packages.
+// If an earlier stateless check failed (in.Manifest nil, or a check !OK) the
+// bundle is recorded rejected. Packages are NEVER auto-approved.
+//
+// Everything runs in one tenant transaction, so the bundle row, the sequence
+// bump, the package rows and every audit event commit together. Replay uses the
+// per-tenant patch_source_sequences unique key; composite inserts set tenant_id
+// explicitly (RLS supplies it on reads).
+func (s *Service) IngestBundle(ctx context.Context, tenantID uuid.UUID, in Intake) (Bundle, error) {
+	b := in.Bundle
+	b.ReceivedAt = s.now().UTC()
+	failed := in.Manifest == nil
+	for _, c := range b.Checks {
+		if !c.OK {
+			failed = true
+		}
+	}
+
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var newPkgs []manifest.Package
+		var again []reimport
+
+		if !failed {
+			m := in.Manifest
+
+			// Replay: sequence must strictly increase per source.
+			var last int64
+			err := tx.QueryRow(ctx, `select last_sequence from patch_source_sequences where source = $1`, m.Source).Scan(&last)
+			if err != nil && !noRows(err) {
+				return err
+			}
+			if m.Sequence <= last {
+				b.Checks = append(b.Checks, Check{"replay", false, fmt.Sprintf("sequence %d not greater than last accepted %d for source %s", m.Sequence, last, m.Source)})
+				failed = true
+			} else {
+				b.Checks = append(b.Checks, Check{"replay", true, fmt.Sprintf("sequence %d > %d", m.Sequence, last)})
+			}
+
+			// Duplicate bundle_id already validated.
+			var n int
+			if err := tx.QueryRow(ctx, `select count(*) from patch_bundles where bundle_id = $1 and state = 'validated'`, m.BundleID).Scan(&n); err != nil {
+				return err
+			}
+			if n > 0 {
+				b.Checks = append(b.Checks, Check{"duplicate_bundle", false, "bundle_id already accepted"})
+				failed = true
+			} else {
+				b.Checks = append(b.Checks, Check{"duplicate_bundle", true, "new bundle_id"})
+			}
+
+			// Catalog conflicts: same package_id, different content is fatal;
+			// identical content is a harmless duplicate. rejected/purged =>
+			// reimport for a fresh review; revoked => skip (security decision).
+			conflict := false
+			var dups []string
+			for _, p := range m.Packages {
+				var sha, state, oldBundle string
+				e := tx.QueryRow(ctx, `select sha256, state, bundle_id from patch_packages where package_id = $1`, p.PackageID).Scan(&sha, &state, &oldBundle)
+				switch {
+				case noRows(e):
+					newPkgs = append(newPkgs, p)
+				case e != nil:
+					return e
+				case state == "rejected", state == "purged":
+					again = append(again, reimport{p: p, prevSHA: sha, prevBundle: oldBundle, prevState: state})
+				case state == "revoked":
+					dups = append(dups, p.PackageID+" (revoked; not imported again)")
+				case sha == p.File.SHA256:
+					dups = append(dups, p.PackageID)
+				default:
+					conflict = true
+					b.Checks = append(b.Checks, Check{"catalog_conflict", false, fmt.Sprintf("package %s already in catalog with different sha256", p.PackageID)})
+				}
+			}
+			if conflict {
+				failed = true
+			} else {
+				d := "no conflicts"
+				if len(dups) > 0 {
+					d = fmt.Sprintf("identical duplicates skipped: %v", dups)
+				}
+				if len(again) > 0 {
+					ids := make([]string, 0, len(again))
+					for _, r := range again {
+						ids = append(ids, r.p.PackageID)
+					}
+					d += fmt.Sprintf("; rejected/purged packages imported again for a new review: %v", ids)
+				}
+				b.Checks = append(b.Checks, Check{"catalog_conflict", true, d})
+			}
+		}
+
+		if failed {
+			b.State = "rejected"
+			if b.Error == "" {
+				for _, c := range b.Checks {
+					if !c.OK {
+						b.Error = c.Name + ": " + c.Detail
+						break
+					}
+				}
+			}
+		} else {
+			b.State = "validated"
+			b.PackageCount = len(in.Manifest.Packages)
+		}
+
+		b.ID = store.NewID()
+		if _, err := tx.Exec(ctx, `
+			insert into patch_bundles (id, tenant_id, bundle_id, source, sequence, key_id, state, filename,
+				file_sha256, file_size, received_at, package_count, checks, error, manifest, signature)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			b.ID, tenantID, b.BundleID, b.Source, b.Sequence, b.KeyID, b.State, b.Filename,
+			b.FileSHA256, b.FileSize, b.ReceivedAt, b.PackageCount, mustJSON(b.Checks), b.Error, in.ManifestBytes, in.Signature); err != nil {
+			return err
+		}
+
+		details := map[string]any{"intake_id": b.ID.String(), "filename": b.Filename, "file_sha256": b.FileSHA256,
+			"file_size": b.FileSize, "source": b.Source, "sequence": b.Sequence, "key_id": b.KeyID, "adapter": "dropdir"}
+		if failed {
+			details["error"] = b.Error
+			// The offpatch "bundle_rejected" alert is folded into the audit
+			// Detail (no alerts table in this phase).
+			details["alert"] = "bundle_rejected"
+			return s.audit(ctx, tx, tenantID, ev{Actor: "system:intake", Action: "bundle.rejected", ObjectType: "bundle", ObjectID: b.BundleID, Failure: true, Details: details})
+		}
+
+		m := in.Manifest
+		if _, err := tx.Exec(ctx, `
+			insert into patch_source_sequences (tenant_id, source, last_sequence)
+			values ($1, $2, $3)
+			on conflict (tenant_id, source) do update set last_sequence = excluded.last_sequence`,
+			tenantID, m.Source, m.Sequence); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:intake", Action: "bundle.validated", ObjectType: "bundle", ObjectID: b.BundleID, Details: details}); err != nil {
+			return err
+		}
+
+		now := s.nowStr()
+		for _, p := range newPkgs {
+			qpath := filepath.Join(in.QuarantineDir, "payload", filepath.Base(p.File.Name))
+			if _, err := tx.Exec(ctx, `
+				insert into patch_packages (id, tenant_id, package_id, bundle_id, title, vendor, kind, version, kb,
+					product_code, severity, release_date, supersedes, applicability, file_name, size, sha256,
+					source_url, vendor_signature, quarantine_path, state, state_reason, state_by, state_at,
+					created_at, superseded_by, package_name, prerequisites, expected_ubr, exe, formats)
+				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
+					'quarantined','', 'system:intake', $21, $22, '', $23, $24, $25, $26, $27)`,
+				store.NewID(), tenantID, p.PackageID, m.BundleID, p.Title, p.Vendor, p.Kind, p.Version, p.KB,
+				p.ProductCode, p.Severity, p.ReleaseDate, mustJSON(nonNil(p.Supersedes)), mustJSON(p.Applicability),
+				filepath.Base(p.File.Name), p.File.Size, p.File.SHA256, p.SourceURL, mustJSON(p.VendorSignature),
+				qpath, now, now, p.PackageName, mustJSON(nonNil(p.Prerequisites)), p.ExpectedUBR, exeJSON(p.Exe), formatsJSON(p)); err != nil {
+				return err
+			}
+			if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:intake", Action: "package.quarantined", ObjectType: "package", ObjectID: p.PackageID, PackageID: p.PackageID,
+				Details: map[string]any{"bundle_id": m.BundleID, "sha256": p.File.SHA256, "size": p.File.Size, "kb": p.KB, "product_code": p.ProductCode, "vendor_signature": p.VendorSignature.Status}}); err != nil {
+				return err
+			}
+		}
+		for _, r := range again {
+			if err := s.reimportRejected(ctx, tx, tenantID, m.BundleID, in.QuarantineDir, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return b, err
+}
+
+// reimportRejected puts a rejected or purged package back in quarantine for a
+// new review: every field comes from the new bundle, earlier approvals are
+// cleared, and the audit event records what changed.
+func (s *Service) reimportRejected(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, bundleID, quarantineDir string, r reimport) error {
+	p, now := r.p, s.nowStr()
+	qpath := filepath.Join(quarantineDir, "payload", filepath.Base(p.File.Name))
+	if _, err := tx.Exec(ctx, `
+		update patch_packages set bundle_id = $2, title = $3, vendor = $4, kind = $5, version = $6, kb = $7,
+			product_code = $8, severity = $9, release_date = $10, supersedes = $11, applicability = $12,
+			file_name = $13, size = $14, sha256 = $15, source_url = $16, vendor_signature = $17,
+			quarantine_path = $18, state = 'quarantined', state_reason = '', state_by = 'system:intake',
+			state_at = $19, package_name = $20, prerequisites = $21, expected_ubr = $22, exe = $23, formats = $24
+		where package_id = $1 and state = $25`,
+		p.PackageID, bundleID, p.Title, p.Vendor, p.Kind, p.Version, p.KB, p.ProductCode, p.Severity, p.ReleaseDate,
+		mustJSON(nonNil(p.Supersedes)), mustJSON(p.Applicability), filepath.Base(p.File.Name), p.File.Size, p.File.SHA256,
+		p.SourceURL, mustJSON(p.VendorSignature), qpath, now, p.PackageName, mustJSON(nonNil(p.Prerequisites)),
+		p.ExpectedUBR, exeJSON(p.Exe), formatsJSON(p), r.prevState); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `delete from patch_package_approvals where package_id = $1`, p.PackageID)
+	if err != nil {
+		return err
+	}
+	return s.audit(ctx, tx, tenantID, ev{Actor: "system:intake", Action: "package.reimported", ObjectType: "package", ObjectID: p.PackageID, PackageID: p.PackageID,
+		Details: map[string]any{"bundle_id": bundleID, "previous_bundle_id": r.prevBundle, "sha256": p.File.SHA256, "previous_sha256": r.prevSHA,
+			"content_changed": r.prevSHA != p.File.SHA256, "approvals_cleared": tag.RowsAffected(), "from": r.prevState, "to": "quarantined",
+			"size": p.File.Size, "vendor_signature": p.VendorSignature.Status}})
+}

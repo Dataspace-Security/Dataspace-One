@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package manifest defines the signed bundle manifest (schema v1), Ed25519
 // key handling, and validation rules shared by pmctl, pmserver and pmagent.
 // See docs/04-bundle-format.md.

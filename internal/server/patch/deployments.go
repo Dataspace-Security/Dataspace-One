@@ -1,0 +1,763 @@
+package patch
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// unverifiedDetail prefixes the detail of an install the agent reported done
+// that inventory never confirmed. Such a target counts as a failure for the
+// auto-pause threshold -- the verification/tamper check. The time-based sweep
+// that sets it is in sweep.go; the constant is shared so the evaluate query and
+// the sweep agree on what "unverified" looks like.
+const unverifiedDetail = "installed but not confirmed by inventory"
+
+var unverifiedLike = unverifiedDetail + "%"
+
+// depCols lists the patch_deployments columns in scan order.
+const depCols = `id, deployment_id, package_id, name, state, emergency, justification, rings, current_ring,
+	max_failure_pct, max_retries, window_start, window_end, created_by, created_at, updated_at, state_reason,
+	deadline, max_concurrent, reboot_policy, ignore_windows, health_checks, operation, auto_advance,
+	approvals_required, rejected_by, rejected_at, activated_at, keep_apps_open`
+
+func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
+	var d Deployment
+	var rings, hc string
+	err := sc.Scan(&d.ID, &d.DeploymentID, &d.PackageID, &d.Name, &d.State, &d.Emergency, &d.Justification, &rings,
+		&d.CurrentRing, &d.MaxFailurePct, &d.MaxRetries, &d.WindowStart, &d.WindowEnd, &d.CreatedBy, &d.CreatedAt,
+		&d.UpdatedAt, &d.StateReason, &d.Deadline, &d.MaxConcurrent, &d.RebootPolicy, &d.IgnoreWindows, &hc,
+		&d.Operation, &d.AutoAdvance, &d.ApprovalsRequired, &d.RejectedBy, &d.RejectedAt, &d.ActivatedAt, &d.KeepAppsOpen)
+	if err != nil {
+		return d, err
+	}
+	json.Unmarshal([]byte(rings), &d.Rings)
+	json.Unmarshal([]byte(hc), &d.HealthChecks)
+	if d.HealthChecks == nil {
+		d.HealthChecks = []HealthCheck{}
+	}
+	d.Counts = map[string]int{}
+	d.Approvals = []Approval{}
+	return d, nil
+}
+
+func getDeployment(ctx context.Context, tx pgx.Tx, id string) (Deployment, error) {
+	d, err := scanDeployment(tx.QueryRow(ctx, `select `+depCols+` from patch_deployments where deployment_id = $1`, id))
+	if noRows(err) {
+		return d, errf(ErrNotFound, "deployment %s", id)
+	}
+	return d, err
+}
+
+func (s *Service) getDeploymentCounted(ctx context.Context, tx pgx.Tx, id string) (Deployment, error) {
+	d, err := getDeployment(ctx, tx, id)
+	if err != nil {
+		return d, err
+	}
+	return d, s.fillCounts(ctx, tx, &d)
+}
+
+func (s *Service) fillCounts(ctx context.Context, tx pgx.Tx, d *Deployment) error {
+	if err := s.fillApprovals(ctx, tx, d); err != nil {
+		return err
+	}
+	if err := fillScope(ctx, tx, d); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `select state, count(*) from patch_targets where deployment_id = $1 group by state`, d.DeploymentID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var st string
+		var n int
+		if err := rows.Scan(&st, &n); err != nil {
+			return err
+		}
+		d.Counts[st] = n
+	}
+	return rows.Err()
+}
+
+// ListDeployments returns deployments newest first.
+func (s *Service) ListDeployments(ctx context.Context, tenantID uuid.UUID) ([]Deployment, error) {
+	out := []Deployment{}
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select `+depCols+` from patch_deployments order by created_at desc`)
+		if err != nil {
+			return err
+		}
+		ds := []Deployment{}
+		for rows.Next() {
+			d, err := scanDeployment(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			ds = append(ds, d)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i := range ds {
+			if err := s.fillCounts(ctx, tx, &ds[i]); err != nil {
+				return err
+			}
+		}
+		out = ds
+		return nil
+	})
+	return out, err
+}
+
+// GetDeployment returns one deployment with counts, approvals and targets.
+func (s *Service) GetDeployment(ctx context.Context, tenantID uuid.UUID, id string) (Deployment, []Target, error) {
+	var d Deployment
+	var ts []Target
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		d, err = s.getDeploymentCounted(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		ts, err = queryTargets(ctx, tx, `t.deployment_id = $1`, id)
+		return err
+	})
+	return d, ts, err
+}
+
+func queryTargets(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]Target, error) {
+	rows, err := tx.Query(ctx, `
+		select t.deployment_id, d.state, t.package_id, t.endpoint_id, e.hostname, t.ring, t.state, t.attempts,
+		       t.detail, t.exit_code, t.updated_at, t.health, t.health_detail, d.operation, t.evidence
+		from patch_targets t
+		  join patch_endpoints e on e.endpoint_id = t.endpoint_id
+		  join patch_deployments d on d.deployment_id = t.deployment_id
+		where `+where+` order by t.ring, e.hostname`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Target{}
+	for rows.Next() {
+		var t Target
+		if err := rows.Scan(&t.DeploymentID, &t.DeploymentState, &t.PackageID, &t.EndpointID, &t.Hostname, &t.Ring,
+			&t.State, &t.Attempts, &t.Detail, &t.ExitCode, &t.UpdatedAt, &t.Health, &t.HealthDetail, &t.Operation, &t.Evidence); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// --- validation -----------------------------------------------------------
+
+var (
+	svcNameRe = regexp.MustCompile(`^[A-Za-z0-9_.$ -]{1,80}$`)
+	hhmm      = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+)
+
+func cleanGroups(gs []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, g := range gs {
+		g = strings.TrimSpace(g)
+		if g != "" && !seen[g] {
+			seen[g] = true
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func (n *NewDeployment) validate() error {
+	var errs []string
+	n.Name = strings.TrimSpace(n.Name)
+	if n.Name == "" {
+		errs = append(errs, "name required")
+	}
+	if len(n.Rings) == 0 || len(n.Rings) > 10 {
+		errs = append(errs, "1-10 rings required")
+	}
+	for i := range n.Rings {
+		n.Rings[i].Name = strings.TrimSpace(n.Rings[i].Name)
+		n.Rings[i].Groups = cleanGroups(n.Rings[i].Groups)
+		if n.Rings[i].Name == "" || len(n.Rings[i].Groups) == 0 {
+			errs = append(errs, fmt.Sprintf("ring %d needs a name and at least one group", i+1))
+		}
+	}
+	if n.MaxFailurePct < 0 || n.MaxFailurePct > 100 {
+		errs = append(errs, "max_failure_pct must be 0-100")
+	}
+	if n.MaxRetries < 0 || n.MaxRetries > 10 {
+		errs = append(errs, "max_retries must be 0-10")
+	}
+	if (n.WindowStart == "") != (n.WindowEnd == "") {
+		errs = append(errs, "window_start and window_end must both be set or both empty")
+	} else if n.WindowStart != "" && (!hhmm.MatchString(n.WindowStart) || !hhmm.MatchString(n.WindowEnd)) {
+		errs = append(errs, "window times must be HH:MM (UTC)")
+	}
+	if n.Emergency && strings.TrimSpace(n.Justification) == "" {
+		errs = append(errs, "emergency deployments require a justification")
+	}
+	if n.Deadline != "" {
+		dl, err := time.Parse(time.RFC3339, n.Deadline)
+		if err != nil {
+			errs = append(errs, "deadline must be RFC 3339")
+		} else {
+			n.Deadline = dl.UTC().Format(time.RFC3339)
+		}
+	}
+	if n.MaxConcurrent < 0 {
+		errs = append(errs, "max_concurrent must be >= 0")
+	}
+	switch n.RebootPolicy {
+	case "":
+		n.RebootPolicy = "never"
+	case "never", "in_window", "at_deadline":
+	default:
+		errs = append(errs, "reboot_policy must be never, in_window or at_deadline")
+	}
+	if n.RebootPolicy == "at_deadline" && n.Deadline == "" {
+		errs = append(errs, "reboot_policy at_deadline needs a deadline")
+	}
+	switch n.Operation {
+	case "":
+		n.Operation = "install"
+	case "install":
+	case "rollback":
+		if strings.TrimSpace(n.Justification) == "" {
+			errs = append(errs, "rollback deployments require a justification")
+		}
+	default:
+		errs = append(errs, "operation must be install or rollback")
+	}
+	if n.HealthChecks == nil {
+		n.HealthChecks = []HealthCheck{}
+	}
+	if len(n.HealthChecks) > 20 {
+		errs = append(errs, "at most 20 health checks")
+	}
+	for i, h := range n.HealthChecks {
+		switch h.Type {
+		case "service_running":
+			if !svcNameRe.MatchString(h.Name) {
+				errs = append(errs, fmt.Sprintf("health_checks[%d]: invalid service name", i))
+			}
+		case "tcp_listening":
+			if p, err := strconv.Atoi(h.Name); err != nil || p < 1 || p > 65535 {
+				errs = append(errs, fmt.Sprintf("health_checks[%d]: name must be a port number", i))
+			}
+		default:
+			errs = append(errs, fmt.Sprintf("health_checks[%d]: type must be service_running or tcp_listening", i))
+		}
+	}
+	if len(errs) > 0 {
+		return errf(ErrInvalid, "%s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// InWindow reports whether now (UTC) falls in [start,end); wraps midnight.
+func InWindow(start, end string, now time.Time) bool {
+	if start == "" {
+		return true
+	}
+	cur := now.UTC().Format("15:04")
+	if start <= end {
+		return cur >= start && cur < end
+	}
+	return cur >= start || cur < end
+}
+
+// --- create ---------------------------------------------------------------
+
+func awaitingReason(have, need int) string {
+	return fmt.Sprintf("waiting for approval (%d of %d people)", have+1, need+1)
+}
+
+// CreateDeployment validates and records a deployment in pending_approval with
+// no targets (nothing dispatches until the two-person rule is satisfied).
+func (s *Service) CreateDeployment(ctx context.Context, tenantID uuid.UUID, actor string, n NewDeployment) (Deployment, error) {
+	if err := n.validate(); err != nil {
+		return Deployment{}, err
+	}
+	var out Deployment
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		p, err := s.loadPackage(ctx, tx, n.PackageID)
+		if err != nil {
+			return err
+		}
+		rollback := n.Operation == "rollback"
+		switch {
+		case rollback && p.State != "approved" && p.State != "revoked":
+			return errf(ErrConflict, "package %s is %s; only approved or revoked packages can be rolled back", p.PackageID, p.State)
+		case !rollback && p.State != "approved":
+			return errf(ErrConflict, "package %s is %s; only approved packages can be deployed", p.PackageID, p.State)
+		}
+		if rollback {
+			if why := RollbackUnsupported(p); why != "" {
+				return errf(ErrConflict, "rollback not supported for %s: %s", p.PackageID, why)
+			}
+		}
+		// An install and a rollback of the same package would undo each other.
+		var other string
+		e := tx.QueryRow(ctx, `
+			select deployment_id from patch_deployments
+			where package_id = $1 and state in ('pending_approval','active','paused') and operation != $2 limit 1`,
+			n.PackageID, n.Operation).Scan(&other)
+		if e == nil {
+			return errf(ErrConflict, "deployment %s of this package is still waiting, active or paused; cancel it first", other)
+		} else if !noRows(e) {
+			return e
+		}
+		if err := s.overlappingDeployment(ctx, tx, n); err != nil {
+			return err
+		}
+		if s.policy.SeparationOfDuties {
+			for _, a := range p.Approvals {
+				if a.By == actor {
+					return errf(ErrConflict, "separation of duties: %s approved this package, so a different operator must deploy it", actor)
+				}
+			}
+		}
+
+		id := newBusinessID("d-")
+		now := s.nowStr()
+		need := s.policy.RequiredDeploymentApprovals()
+		action := "deployment.created"
+		if n.Emergency {
+			action = "deployment.created_emergency"
+		}
+		if rollback {
+			action = "deployment.created_rollback"
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into patch_deployments (id, tenant_id, deployment_id, package_id, name, state, emergency,
+				justification, rings, current_ring, max_failure_pct, max_retries, window_start, window_end,
+				created_by, created_at, updated_at, state_reason, deadline, max_concurrent, reboot_policy,
+				ignore_windows, health_checks, operation, auto_advance, approvals_required, rejected_by,
+				rejected_at, activated_at, scope_at, keep_apps_open)
+			values ($1,$2,$3,$4,$5,'pending_approval',$6,$7,$8,0,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17,$18,
+				$19,$20,$21,$22,$23,'','','','',$24)`,
+			store.NewID(), tenantID, id, n.PackageID, n.Name, n.Emergency, n.Justification, mustJSON(n.Rings),
+			n.MaxFailurePct, n.MaxRetries, n.WindowStart, n.WindowEnd, actor, now, awaitingReason(0, need),
+			n.Deadline, n.MaxConcurrent, n.RebootPolicy, n.IgnoreWindows, mustJSON(n.HealthChecks), n.Operation,
+			n.AutoAdvance, need, n.KeepAppsOpen); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: action, ObjectType: "deployment", ObjectID: id, PackageID: n.PackageID,
+			Details: map[string]any{"name": n.Name, "rings": n.Rings, "max_failure_pct": n.MaxFailurePct, "max_retries": n.MaxRetries,
+				"window": n.WindowStart + "-" + n.WindowEnd, "emergency": n.Emergency, "operation": n.Operation,
+				"auto_advance": n.AutoAdvance, "approvals_required": need, "alert": "deployment_awaiting_approval"}}); err != nil {
+			return err
+		}
+		out, err = s.getDeploymentCounted(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+// DeploymentAction applies pause/resume/cancel/advance.
+//
+// advance takes a row lock (select ... for update) like the host's
+// AdvanceRollout, so two replicas cannot both advance the same deployment.
+func (s *Service) DeploymentAction(ctx context.Context, tenantID uuid.UUID, actor, id, action, reason string) (Deployment, error) {
+	if action != "advance" {
+		if err := requireReason(reason); err != nil {
+			return Deployment{}, err
+		}
+	}
+	var out Deployment
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Lock the row: advance/pause/resume/cancel must not race a replica.
+		if _, err := tx.Exec(ctx, `select 1 from patch_deployments where deployment_id = $1 for update`, id); err != nil {
+			return err
+		}
+		d, err := s.getDeploymentCounted(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		to := d.State
+		ring := d.CurrentRing
+		switch action {
+		case "pause":
+			if d.State != "active" {
+				return errf(ErrConflict, "can only pause an active deployment (is %s)", d.State)
+			}
+			to = "paused"
+		case "resume":
+			if d.State != "paused" {
+				return errf(ErrConflict, "can only resume a paused deployment (is %s)", d.State)
+			}
+			to = "active"
+		case "cancel":
+			if d.State != "active" && d.State != "paused" && d.State != "pending_approval" {
+				return errf(ErrConflict, "cannot cancel a %s deployment", d.State)
+			}
+			to = "cancelled"
+		case "advance":
+			if d.State != "active" {
+				return errf(ErrConflict, "can only advance an active deployment (is %s)", d.State)
+			}
+			if d.CurrentRing >= len(d.Rings)-1 {
+				return errf(ErrConflict, "already on the last ring")
+			}
+			var busy int
+			if err := tx.QueryRow(ctx, `
+				select count(*) from patch_targets
+				where deployment_id = $1 and ring = $2 and state in ('downloading','downloaded','installing')`,
+				id, d.CurrentRing).Scan(&busy); err != nil {
+				return err
+			}
+			if busy > 0 {
+				return errf(ErrConflict, "%d endpoint(s) in the current ring are still downloading or installing", busy)
+			}
+			ring++
+		default:
+			return errf(ErrInvalid, "unknown action %s", action)
+		}
+		if _, err := tx.Exec(ctx, `
+			update patch_deployments set state = $2, current_ring = $3, state_reason = $4, updated_at = $5
+			where deployment_id = $1`, id, to, ring, reason, s.nowStr()); err != nil {
+			return err
+		}
+		evAction := "deployment." + map[string]string{"pause": "paused", "resume": "resumed", "cancel": "cancelled", "advance": "advanced"}[action]
+		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: evAction, ObjectType: "deployment", ObjectID: id, PackageID: d.PackageID,
+			Details: map[string]any{"from": d.State, "to": to, "ring": ring, "reason": reason, "counts": d.Counts}}); err != nil {
+			return err
+		}
+		if action == "advance" {
+			if err := s.ensureTargetsForDeployment(ctx, tx, tenantID, id); err != nil {
+				return err
+			}
+		}
+		if action == "advance" || action == "resume" {
+			if err := s.evaluate(ctx, tx, tenantID, id, -1); err != nil {
+				return err
+			}
+		}
+		out, err = s.getDeploymentCounted(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+// --- targeting and scope --------------------------------------------------
+
+// ringFor returns the first ring whose groups match the endpoint, or -1.
+func ringFor(rings []Ring, groups []string, endpointID string) int {
+	gs := map[string]bool{"endpoint:" + endpointID: true}
+	for _, g := range groups {
+		gs[g] = true
+	}
+	for i, r := range rings {
+		for _, g := range r.Groups {
+			if g == "all" || gs[g] {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// listEndpoints returns the tenant's endpoints with their inventory.
+func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
+	rows, err := tx.Query(ctx, `
+		select endpoint_id, hostname, os, os_version, build, arch, groups, site, edition, agent_version,
+		       inventory_at, retired_at, inventory
+		from patch_endpoints`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Endpoint
+	for rows.Next() {
+		var e Endpoint
+		var groups, inv string
+		if err := rows.Scan(&e.EndpointID, &e.Hostname, &e.OS, &e.OSVersion, &e.Build, &e.Arch, &groups, &e.Site,
+			&e.Edition, &e.AgentVersion, &e.InventoryAt, &e.RetiredAt, &inv); err != nil {
+			return nil, err
+		}
+		json.Unmarshal([]byte(groups), &e.Groups)
+		json.Unmarshal([]byte(inv), &e.Inventory)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// supersedingKBs returns KBs that supersede kb, transitively, from the catalog.
+func supersedingKBs(ctx context.Context, tx pgx.Tx, kb string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if kb == "" {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, `select kb, supersedes from patch_packages where kb != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	by := map[string][]string{}
+	for rows.Next() {
+		var pkb, sup string
+		if err := rows.Scan(&pkb, &sup); err != nil {
+			return nil, err
+		}
+		var ss []string
+		json.Unmarshal([]byte(sup), &ss)
+		for _, k := range ss {
+			by[strings.ToUpper(k)] = append(by[strings.ToUpper(k)], strings.ToUpper(pkb))
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	frontier := []string{strings.ToUpper(kb)}
+	start := strings.ToUpper(kb)
+	for len(frontier) > 0 && len(out) < 1000 {
+		cur := frontier[0]
+		frontier = frontier[1:]
+		for _, k := range by[cur] {
+			if k != start && !out[k] {
+				out[k] = true
+				frontier = append(frontier, k)
+			}
+		}
+	}
+	return out, nil
+}
+
+// ensureTargetsForDeployment creates any missing targets for d's scope.
+func (s *Service) ensureTargetsForDeployment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, depID string) error {
+	eps, err := listEndpoints(ctx, tx)
+	if err != nil {
+		return err
+	}
+	d, err := getDeployment(ctx, tx, depID)
+	if err != nil {
+		return err
+	}
+	for _, e := range eps {
+		if err := s.ensureTarget(ctx, tx, tenantID, d, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureTarget creates one target for endpoint e in deployment d, deciding its
+// initial state from applicability and verification-by-evidence.
+func (s *Service) ensureTarget(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, d Deployment, e Endpoint) error {
+	if e.RetiredAt != "" {
+		return nil
+	}
+	ring := ringFor(d.Rings, e.Groups, e.EndpointID)
+	if ring < 0 {
+		return nil
+	}
+	if ok, err := inScope(ctx, tx, d.DeploymentID, e.EndpointID); err != nil {
+		return err
+	} else if !ok {
+		return s.excludeFromScope(ctx, tx, tenantID, d, e, ring)
+	}
+	if ring > d.CurrentRing {
+		return nil
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `select count(*) from patch_targets where deployment_id = $1 and endpoint_id = $2`, d.DeploymentID, e.EndpointID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	p, err := getPackage(ctx, tx, d.PackageID)
+	if err != nil {
+		return err
+	}
+	state, detail, evidence := "pending", "", ""
+	if ok, why := applicable(p, e); !ok {
+		state, detail = "not_applicable", why
+	} else if e.InventoryAt != "" {
+		sup, err := supersedingKBs(ctx, tx, p.KB)
+		if err != nil {
+			return err
+		}
+		os := osFacts(e.OSVersion, e.Build)
+		os.Arch = e.Arch
+		if ok, why, ev := presentOn(e.Inventory, os, p, sup); ok {
+			state, detail, evidence = "verified", "already present: "+why, ev
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		insert into patch_targets (tenant_id, deployment_id, endpoint_id, package_id, ring, state, detail, updated_at, evidence)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		tenantID, d.DeploymentID, e.EndpointID, d.PackageID, ring, state, detail, s.nowStr(), evidence); err != nil {
+		return err
+	}
+	return s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "target." + state, ObjectType: "target", ObjectID: d.DeploymentID + "/" + e.EndpointID, PackageID: d.PackageID,
+		Details: map[string]any{"hostname": e.Hostname, "ring": ring, "detail": detail}})
+}
+
+// --- evaluation (auto-pause / auto-advance / complete) --------------------
+
+// evaluate drives the staged-rollout engine. failRing -1 = no new failure;
+// else that ring's failure threshold is checked (auto-pause). The auto-pause
+// UPDATE is guarded by state = 'active', so a second replica's update affects
+// zero rows and cannot re-pause or race.
+func (s *Service) evaluate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id string, failRing int) error {
+	d, err := getDeployment(ctx, tx, id)
+	if err != nil || d.State != "active" {
+		return err
+	}
+	if failRing > d.CurrentRing {
+		failRing = d.CurrentRing
+	}
+
+	count := func(ring int) (total, skipped, verified, exhausted, unhealthy, lost, restart, unverified int, err error) {
+		err = tx.QueryRow(ctx, `
+			select count(*),
+			  coalesce(sum(case when state in ('not_applicable','exception') then 1 else 0 end),0),
+			  coalesce(sum(case when state = 'verified' then 1 else 0 end),0),
+			  coalesce(sum(case when state = 'failed' and attempts > $1 then 1 else 0 end),0),
+			  coalesce(sum(case when health = 'failed' and state not in ('failed','lost_after_install') then 1 else 0 end),0),
+			  coalesce(sum(case when state = 'lost_after_install' then 1 else 0 end),0),
+			  coalesce(sum(case when state = 'pending_reboot' then 1 else 0 end),0),
+			  coalesce(sum(case when state = 'installed' and detail like $2 and health != 'failed' then 1 else 0 end),0)
+			from patch_targets where deployment_id = $3 and ring = $4`,
+			d.MaxRetries, unverifiedLike, id, ring).Scan(&total, &skipped, &verified, &exhausted, &unhealthy, &lost, &restart, &unverified)
+		return
+	}
+
+	if failRing >= 0 {
+		total, skipped, _, exhausted, unhealthy, lost, _, unverified, err := count(failRing)
+		if err != nil {
+			return err
+		}
+		considered := total - skipped
+		if bad := exhausted + unhealthy + lost + unverified; considered > 0 && bad*100 > d.MaxFailurePct*considered {
+			return s.autoPause(ctx, tx, tenantID, d, fmt.Sprintf(
+				"auto-pause: %d/%d endpoints failed (%d install, %d health check, %d lost after install, %d not confirmed by inventory) in ring %q (threshold %d%%)",
+				bad, considered, exhausted, unhealthy, lost, unverified, d.Rings[failRing].Name, d.MaxFailurePct))
+		}
+	}
+
+	total, skipped, verified, exhausted, unhealthy, lost, restart, unverified, err := count(d.CurrentRing)
+	if err != nil {
+		return err
+	}
+	terminal := skipped + verified + exhausted
+	advanceable := d.AutoAdvance && d.CurrentRing < len(d.Rings)-1 && terminal+restart == total
+	if terminal != total && !advanceable {
+		return nil
+	}
+	if d.AutoAdvance && (total > 0 || d.CurrentRing > 0) && d.CurrentRing < len(d.Rings)-1 {
+		considered := total - skipped
+		if bad := exhausted + unhealthy + lost + unverified; considered > 0 && bad*100 > d.MaxFailurePct*considered {
+			return nil // stayed over threshold: wait for an operator
+		}
+		return s.autoAdvance(ctx, tx, tenantID, d)
+	}
+
+	reason := ""
+	if d.CurrentRing == len(d.Rings)-1 && total > 0 {
+		reason = "all targets in final ring finished"
+	} else {
+		done, err := s.remainingRingsEmpty(ctx, tx, d)
+		if err != nil {
+			return err
+		}
+		if done && d.CurrentRing == 0 && total == 0 {
+			reason = "no endpoint was in the ring groups when it was approved (the approved scope is empty)"
+		} else if done {
+			reason = "all targets finished; remaining rings have no endpoints"
+		}
+	}
+	if reason != "" {
+		if err := s.fillCounts(ctx, tx, &d); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			update patch_deployments set state = 'completed', state_reason = $2, updated_at = $3
+			where deployment_id = $1 and state = 'active'`, id, reason, s.nowStr()); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "deployment.completed", ObjectType: "deployment", ObjectID: id, PackageID: d.PackageID,
+			Details: map[string]any{"counts": d.Counts}})
+	}
+	return nil
+}
+
+func (s *Service) autoAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, d Deployment) error {
+	ring := d.CurrentRing + 1
+	reason := fmt.Sprintf("ring %q finished within the failure threshold; started ring %q automatically", d.Rings[d.CurrentRing].Name, d.Rings[ring].Name)
+	if err := s.fillCounts(ctx, tx, &d); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		update patch_deployments set current_ring = $2, state_reason = $3, updated_at = $4
+		where deployment_id = $1 and state = 'active'`, d.DeploymentID, ring, reason, s.nowStr()); err != nil {
+		return err
+	}
+	if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "deployment.advanced", ObjectType: "deployment", ObjectID: d.DeploymentID, PackageID: d.PackageID,
+		Details: map[string]any{"ring": ring, "ring_name": d.Rings[ring].Name, "auto": true, "counts": d.Counts}}); err != nil {
+		return err
+	}
+	d.CurrentRing = ring
+	if err := s.ensureTargetsForDeployment(ctx, tx, tenantID, d.DeploymentID); err != nil {
+		return err
+	}
+	return s.evaluate(ctx, tx, tenantID, d.DeploymentID, -1)
+}
+
+func (s *Service) autoPause(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, d Deployment, reason string) error {
+	tag, err := tx.Exec(ctx, `
+		update patch_deployments set state = 'paused', state_reason = $2, updated_at = $3
+		where deployment_id = $1 and state = 'active'`, d.DeploymentID, reason, s.nowStr())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		// A second replica already paused it: nothing to audit.
+		return nil
+	}
+	return s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "deployment.auto_paused", ObjectType: "deployment", ObjectID: d.DeploymentID, PackageID: d.PackageID,
+		Details: map[string]any{"reason": reason, "alert": "deployment_auto_paused"}})
+}
+
+// remainingRingsEmpty reports whether no endpoint of d's approved scope (still
+// active) belongs to a ring after the current one.
+func (s *Service) remainingRingsEmpty(ctx context.Context, tx pgx.Tx, d Deployment) (bool, error) {
+	if d.CurrentRing >= len(d.Rings)-1 {
+		return true, nil
+	}
+	rows, err := tx.Query(ctx, `
+		select e.endpoint_id, e.groups from patch_deployment_scope s
+		  join patch_endpoints e on e.endpoint_id = s.endpoint_id
+		where s.deployment_id = $1 and s.in_scope = true and e.retired_at = ''`, d.DeploymentID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, gs string
+		if err := rows.Scan(&id, &gs); err != nil {
+			return false, err
+		}
+		var groups []string
+		json.Unmarshal([]byte(gs), &groups)
+		if ringFor(d.Rings, groups, id) > d.CurrentRing {
+			return false, nil
+		}
+	}
+	return true, rows.Err()
+}

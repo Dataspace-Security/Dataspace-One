@@ -23,7 +23,34 @@ var genesisHash = make([]byte, sha256.Size)
 // inherently sequential -- two concurrent appends reading the same predecessor
 // would produce two rows claiming the same position, and the chain would verify
 // for only one of them. The lock is per tenant, so tenants do not contend.
+//
+// This is the one-shot form: it opens its own tenant transaction. A caller that
+// must write its audit row in the same transaction as the change it is
+// recording -- the invariant the absorbed patch domain relies on, where every
+// state change and its audit event commit together -- uses AppendAuditTx
+// instead, passing the transaction it is already in.
 func (db *DB) AppendAudit(ctx context.Context, e AuditEntry) (AuditEntry, error) {
+	err := db.InTenant(ctx, e.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		e, err = db.AppendAuditTx(ctx, tx, e)
+		return err
+	})
+	if err != nil {
+		return AuditEntry{}, err
+	}
+	return e, nil
+}
+
+// AppendAuditTx writes one audit row inside an existing tenant transaction,
+// chained to the tenant's previous row, and returns the completed entry.
+//
+// The caller must already be inside db.InTenant for e.TenantID (so RLS scopes
+// the reads and the insert, and the advisory lock serialises this tenant's
+// chain). Use this when the audit event must commit atomically with the
+// mutation it records: if the surrounding transaction rolls back, so does the
+// audit row, and no gap is left in the chain. AppendAudit is the convenience
+// wrapper that supplies its own transaction.
+func (db *DB) AppendAuditTx(ctx context.Context, tx pgx.Tx, e AuditEntry) (AuditEntry, error) {
 	e.ID = NewID()
 	detail, err := canonicalJSON(e.Detail)
 	if err != nil {
@@ -38,40 +65,37 @@ func (db *DB) AppendAudit(ctx context.Context, e AuditEntry) (AuditEntry, error)
 	// value here would produce a row that never verifies again once it has been
 	// read back, so round to what the column can actually store.
 	e.OccurredAt = e.OccurredAt.UTC().Truncate(time.Microsecond)
-	err = db.InTenant(ctx, e.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`,
-			e.TenantID.String()); err != nil {
-			return fmt.Errorf("lock audit chain: %w", err)
-		}
 
-		// No tenant predicate needed; RLS scopes this to the caller's tenant.
-		var (
-			prevSeq  *int64
-			prevHash []byte
-		)
-		if err := tx.QueryRow(ctx, `
-			select seq, row_hash from audit_log order by seq desc limit 1`,
-		).Scan(&prevSeq, &prevHash); err != nil && err != pgx.ErrNoRows {
-			return fmt.Errorf("read audit head: %w", err)
-		}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		e.TenantID.String()); err != nil {
+		return AuditEntry{}, fmt.Errorf("store: append audit: lock audit chain: %w", err)
+	}
 
-		e.Seq = 1
-		e.PrevHash = genesisHash
-		if prevSeq != nil {
-			e.Seq = *prevSeq + 1
-			e.PrevHash = prevHash
-		}
-		e.RowHash = auditRowHash(e)
+	// No tenant predicate needed; RLS scopes this to the caller's tenant.
+	var (
+		prevSeq  *int64
+		prevHash []byte
+	)
+	if err := tx.QueryRow(ctx, `
+		select seq, row_hash from audit_log order by seq desc limit 1`,
+	).Scan(&prevSeq, &prevHash); err != nil && err != pgx.ErrNoRows {
+		return AuditEntry{}, fmt.Errorf("store: append audit: read audit head: %w", err)
+	}
 
-		_, err := tx.Exec(ctx, `
-			insert into audit_log (id, tenant_id, seq, occurred_at, actor_id, actor_email,
-			                       action, target_type, target_id, detail, prev_hash, row_hash)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			e.ID, e.TenantID, e.Seq, e.OccurredAt, e.ActorID, e.ActorEmail,
-			e.Action, e.TargetType, e.TargetID, e.Detail, e.PrevHash, e.RowHash)
-		return err
-	})
-	if err != nil {
+	e.Seq = 1
+	e.PrevHash = genesisHash
+	if prevSeq != nil {
+		e.Seq = *prevSeq + 1
+		e.PrevHash = prevHash
+	}
+	e.RowHash = auditRowHash(e)
+
+	if _, err := tx.Exec(ctx, `
+		insert into audit_log (id, tenant_id, seq, occurred_at, actor_id, actor_email,
+		                       action, target_type, target_id, detail, prev_hash, row_hash)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		e.ID, e.TenantID, e.Seq, e.OccurredAt, e.ActorID, e.ActorEmail,
+		e.Action, e.TargetType, e.TargetID, e.Detail, e.PrevHash, e.RowHash); err != nil {
 		return AuditEntry{}, fmt.Errorf("store: append audit: %w", err)
 	}
 	return e, nil

@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package safezip reads vendor zip archives without trusting them: the
 // entry rules shared by pmctl (acquisition zone, internal/acquire) and the
 // agent (endpoints, archive and portable packages). Every entry is checked

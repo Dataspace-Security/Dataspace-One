@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package repo is the internal content repository: approved package
 // binaries stored immutably by SHA-256. Quarantine is a separate directory
 // and is never served.
