@@ -36,6 +36,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/detection/content"
 	"github.com/dataspace-security/dssone/internal/license"
+	patchrepo "github.com/dataspace-security/dssone/internal/patch/repo"
 	"github.com/dataspace-security/dssone/internal/server/agentapi"
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/auth"
@@ -55,6 +56,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
+	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/preflight"
 	"github.com/dataspace-security/dssone/internal/server/retention"
@@ -140,6 +142,13 @@ type config struct {
 	// address read from X-Forwarded-For; empty ignores the header entirely.
 	// Keys the per-source throttles and the session list, never authorisation.
 	trustedProxies string
+	// patchRepoDir is the filesystem directory the patch control plane stores
+	// approved package binaries under (content-addressed by SHA-256). Empty
+	// disables the patch role entirely: the module is still compiled in, but
+	// no patch.Service is constructed and the api role behaves as it does
+	// today. The deployment-wide bundle-signing key also needs a sealer, so
+	// the role additionally requires DLP_CA_KEK.
+	patchRepoDir string
 }
 
 func main() {
@@ -194,6 +203,9 @@ func main() {
 		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
 	flag.StringVar(&cfg.trustedProxies, "trusted-proxies", "",
 		"comma-separated CIDRs of the load balancers in front of this process; X-Forwarded-For is believed only from them (empty: never)")
+	flag.StringVar(&cfg.patchRepoDir, "patch-repo-dir", os.Getenv("DLP_PATCH_REPO_DIR"),
+		"directory the patch control plane stores approved package binaries under (or set DLP_PATCH_REPO_DIR; "+
+			"empty disables the patch role; also needs DLP_CA_KEK)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -452,6 +464,33 @@ func run(cfg config, log *slog.Logger) error {
 		log.Warn("DLP_CA_KEK is not set; document fingerprinting is unavailable")
 	}
 
+	// The patch control plane: intake, approval, staged rollout and
+	// verification over the patch_* tables. Folded into this binary as a
+	// constructed module rather than a separate pmserver, so the patch role is
+	// structurally part of dssone-server. It needs two things, for the same
+	// reasons datasets and fingerprints do -- a sealer for the deployment-wide
+	// bundle-signing key, and somewhere to keep the approved binaries. Missing
+	// either leaves patchSvc nil, which the api role treats exactly as "this
+	// feature is not configured". Its HTTP surface lands in a later phase, so
+	// nothing is routed on it yet.
+	var patchSvc *patchsvc.Service
+	switch {
+	case cfg.patchRepoDir == "":
+		log.Info("-patch-repo-dir is not set; the patch control plane is disabled")
+	case sealer == nil:
+		log.Warn("-patch-repo-dir is set but DLP_CA_KEK is not; the patch control plane is disabled")
+	default:
+		patchRepo, err := patchrepo.New(cfg.patchRepoDir)
+		if err != nil {
+			return fmt.Errorf("open patch repository at %s: %w", cfg.patchRepoDir, err)
+		}
+		patchSvc, err = patchsvc.New(db, patchRepo, sealer, patchsvc.Options{Now: time.Now})
+		if err != nil {
+			return fmt.Errorf("start patch control plane: %w", err)
+		}
+		log.Info("patch control plane available", "repo_dir", cfg.patchRepoDir)
+	}
+
 	// SIEM forwarding. The address policy follows the deployment: in the
 	// multi-tenant service a tenant's destination URL is untrusted input to our
 	// own network, and in the customer-hosted edition the collector is
@@ -506,6 +545,7 @@ func run(cfg config, log *slog.Logger) error {
 		Rollouts:        rolloutSvc,
 		Datasets:        datasetSvc,
 		Fingerprints:    fingerprintSvc,
+		Patch:           patchSvc,
 		Sealer:          sealer,
 		Compliance:      complianceSvc,
 		Snapshotter:     snapshotter,

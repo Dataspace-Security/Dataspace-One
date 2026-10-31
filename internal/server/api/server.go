@@ -26,6 +26,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
+	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/siem"
@@ -131,6 +132,12 @@ type Server struct {
 	// webhooks may be nil (no sealer to sign with); its methods are nil-safe
 	// and Emit is then a no-op, so emission points call it unconditionally.
 	webhooks *webhooks.Service
+	// patch is the Postgres-backed patch control plane. Nil when no patch
+	// repository directory is configured (or no sealer): the patch HTTP
+	// surface, which lands in a later phase, then reports itself unconfigured
+	// rather than panicking -- the same nil-safety every other optional
+	// service here follows.
+	patch *patchsvc.Service
 	// status probes the platform for the public status page. Never nil: New
 	// builds one from the other options when none is given.
 	status *status.Service
@@ -228,6 +235,11 @@ type Options struct {
 	StatusAdminToken string
 	// Webhooks delivers outbound notices; nil disables them.
 	Webhooks *webhooks.Service
+	// Patch is the Postgres-backed patch control plane. Nil when no patch
+	// repository directory is configured; the patch role is then structurally
+	// absent and the api role behaves exactly as it does today. Its HTTP
+	// surface lands in a later phase, so no route is registered on it here.
+	Patch *patchsvc.Service
 	// TrustedProxies (-trusted-proxies) are the address ranges of the load
 	// balancers and reverse proxies in front of this process. A request
 	// whose direct peer is in one of them has its client address read from
@@ -262,6 +274,7 @@ func New(db *store.DB, opt Options) *Server {
 		consoleBase:     opt.ConsoleURL,
 		selfServeSignup: opt.SelfServeSignup,
 		webhooks:        opt.Webhooks,
+		patch:           opt.Patch,
 		trustedProxies:  opt.TrustedProxies,
 		log:             log, mux: http.NewServeMux(),
 	}
