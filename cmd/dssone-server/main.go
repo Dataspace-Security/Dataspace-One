@@ -567,6 +567,16 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	// Set outside the literal so the aligned block above stays as it was.
 	consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+	// On-prem (a licensed, single-tenant deployment) the signed dslic2 licence
+	// is the authority on entitlement and prices, not a live catalogue: the
+	// superadmin plane reads prices from the grant and refuses catalogue/
+	// entitlement writes. licenseSvc is a typed nil on an unlicensed service,
+	// where DLPGrant reports false and the api layer keeps the DB-catalogue
+	// path. See internal/server/api/pricesource.go.
+	if grant, ok := licenseSvc.DLPGrant(); ok {
+		consoleOpts.LicenceGoverned = true
+		consoleOpts.LicenceGrant = grant
+	}
 	// A bad CIDR is a startup error, not a warning: a deployment that meant
 	// to trust its load balancer and silently trusts nothing would throttle
 	// every tenant behind it as one source.

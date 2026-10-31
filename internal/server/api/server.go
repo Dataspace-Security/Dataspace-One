@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/license"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/compliance"
@@ -113,6 +114,16 @@ type Server struct {
 	// platformAdminToken guards the platform operations on an account
 	// (suspend, unsuspend, record a failed charge); empty disables them.
 	platformAdminToken string
+	// licenceGoverned is the on-prem deployment: the signed dslic2 licence is
+	// the authority on entitlement and prices, so the superadmin plane's
+	// catalogue and entitlement WRITES are refused (409) and reads come from
+	// the licence grant rather than the DB catalogue. False in SaaS, where the
+	// live feature_prices catalogue and tenant_entitlements are the authority.
+	licenceGoverned bool
+	// licenceGrant is the DLP grant read from the licence when licenceGoverned;
+	// the price-source selector reads features, seats and prices from it. The
+	// zero value is fine when licenceGoverned is false (it is never read then).
+	licenceGrant license.Grant
 	// accountCache holds each tenant's billing row for accountStateCacheTTL;
 	// accountCacheTTL overrides that for tests. See account.go.
 	accountCacheMu  sync.Mutex
@@ -190,6 +201,15 @@ type Options struct {
 	// on an account -- suspend, unsuspend, record a failed charge. Empty on
 	// a deployment that has none, where those endpoints answer 503.
 	PlatformAdminToken string
+	// LicenceGoverned marks the on-prem deployment whose entitlement and prices
+	// are fixed by the signed dslic2 licence rather than a live catalogue. Set
+	// by main.go when a licence is configured (-tenancy single). On such a
+	// deployment the superadmin plane refuses catalogue/entitlement writes and
+	// reads prices from LicenceGrant. Left false in the multi-tenant service.
+	LicenceGoverned bool
+	// LicenceGrant is the DLP grant the price-source selector reads on-prem.
+	// Only read when LicenceGoverned is true.
+	LicenceGrant license.Grant
 	Fingerprints       *fingerprintsvc.Service
 	Sealer             pki.Sealer
 	Compliance         *compliance.Service
@@ -293,6 +313,8 @@ func New(db *store.DB, opt Options) *Server {
 		})
 	}
 	s.platformAdminToken = opt.PlatformAdminToken
+	s.licenceGoverned = opt.LicenceGoverned
+	s.licenceGrant = opt.LicenceGrant
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
@@ -536,6 +558,27 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/account/payment-recovered", s.handlePlatformPaymentRecovered)
 	s.mux.HandleFunc("POST /api/v1/auth/recovery", s.handleRecovery)
 	s.mux.Handle("POST /api/v1/auth/oidc/fallback", s.authenticated(s.handleOIDCFallback))
+
+	// The superadmin plane (platform.go). Like the /api/v1/account/* platform
+	// operations above, these are NOT s.authenticated: they carry no tenant
+	// session and are registered with HandleFunc so each handler calls
+	// s.platformAuthorized(w, r) first, checking the shared -platform-admin-token
+	// (X-Platform-Token) behind the same per-source throttle. They are platform
+	// acts -- a superadmin controlling feature access, pricing, tenant lifecycle
+	// and a global kill switch across every tenant -- never a tenant console
+	// role, and every success is recorded on the deployment-wide platform_audit
+	// chain (0073), distinct from any tenant's own audit log.
+	s.mux.HandleFunc("GET /api/v1/platform/features", s.handlePlatformListFeatures)
+	s.mux.HandleFunc("PUT /api/v1/platform/features/{product}/{feature}", s.handlePlatformPutFeature)
+	s.mux.HandleFunc("DELETE /api/v1/platform/features/{product}/{feature}", s.handlePlatformDeleteFeature)
+	s.mux.HandleFunc("POST /api/v1/platform/entitlements/grant", s.handlePlatformGrantEntitlement)
+	s.mux.HandleFunc("POST /api/v1/platform/entitlements/revoke", s.handlePlatformRevokeEntitlement)
+	s.mux.HandleFunc("PUT /api/v1/platform/entitlements/seats", s.handlePlatformSetSeats)
+	s.mux.HandleFunc("POST /api/v1/platform/tenants", s.handlePlatformCreateTenant)
+	s.mux.HandleFunc("GET /api/v1/platform/kill-switch", s.handlePlatformListKillSwitches)
+	s.mux.HandleFunc("POST /api/v1/platform/kill-switch", s.handlePlatformSetKillSwitch)
+	s.mux.HandleFunc("DELETE /api/v1/platform/kill-switch", s.handlePlatformClearKillSwitch)
+	s.mux.HandleFunc("GET /api/v1/platform/audit", s.handlePlatformListAudit)
 
 	// Notifications. The /me/ routes are every role's own settings and
 	// feed; workspace routing reaches channels other people read, so it is

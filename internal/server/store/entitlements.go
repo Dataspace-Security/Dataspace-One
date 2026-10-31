@@ -259,7 +259,15 @@ func (db *DB) MeterFeature(ctx context.Context, tenantID uuid.UUID, product, fea
 				 and a.enabled = true
 				 and (
 				      (a.scope = 'device' and a.target_id = e.endpoint_id)
-				   or (a.scope = 'group'  and position(a.target_id in e.groups) > 0)
+				   or (a.scope = 'group'
+				       -- e.groups is a space-joined list (patch domain stores it
+				       -- with strings.Join(groups, " ")). A bare substring match
+				       -- (position(a.target_id in e.groups) > 0) over-counts when
+				       -- one group id is a substring of another -- "g1" would
+				       -- match inside "g12". Pad both the haystack and the needle
+				       -- with a single space so a whole-token match is required:
+				       -- " g1 " is not found inside " g12 g13 ".
+				       and position(' ' || a.target_id || ' ' in ' ' || e.groups || ' ') > 0)
 				 )
 				where e.tenant_id = $1 and e.retired_at = ''`, tenantID, product, feature).Scan(&n)
 		default:

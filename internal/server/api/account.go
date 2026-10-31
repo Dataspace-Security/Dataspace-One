@@ -295,9 +295,16 @@ func (s *Server) handleGetAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plan := billing.EffectivePlan(facts.Plan, facts.PendingPlan)
+	// A platform kill switch is the final word: a killed DLP feature reads as
+	// off here regardless of plan, so a tenant sees the platform act reflected
+	// in its own account view (the GET /api/v1/account features map). The set
+	// is loaded once per request; killSetFor fails open (kills nothing) on a
+	// store error.
+	kills := s.killSetFor(r.Context())
 	features := map[billing.Feature]bool{}
 	for _, f := range billing.AllFeatures {
-		features[f] = s.singleTenant || billing.Allows(plan, f)
+		features[f] = (s.singleTenant || billing.Allows(plan, f)) &&
+			!kills.Killed(billing.ProductDLP, f)
 	}
 	capDays := billing.RetentionCapDays(plan)
 	if s.singleTenant {

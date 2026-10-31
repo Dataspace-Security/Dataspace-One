@@ -23,7 +23,7 @@ func TestEffectiveFeaturesIntersectsAssignedAndEntitled(t *testing.T) {
 		ent := dlpEnt() // bought nothing
 		got := EffectiveFeatures(ent, []Assignment{
 			{Scope: "group", TargetID: grp, Feature: FeatureSIEM, Enabled: true},
-		}, dev, grp)
+		}, KillSet{}, dev, grp)
 		if got[FeatureSIEM] {
 			t.Error("SIEM on without entitlement")
 		}
@@ -32,7 +32,7 @@ func TestEffectiveFeaturesIntersectsAssignedAndEntitled(t *testing.T) {
 	// Entitled but NOT assigned => off.
 	t.Run("entitled not assigned", func(t *testing.T) {
 		ent := dlpEnt(FeatureSIEM)
-		got := EffectiveFeatures(ent, nil, dev, grp)
+		got := EffectiveFeatures(ent, nil, KillSet{}, dev, grp)
 		if got[FeatureSIEM] {
 			t.Error("SIEM on without an assignment")
 		}
@@ -43,7 +43,7 @@ func TestEffectiveFeaturesIntersectsAssignedAndEntitled(t *testing.T) {
 		ent := dlpEnt(FeatureSIEM)
 		got := EffectiveFeatures(ent, []Assignment{
 			{Scope: "group", TargetID: grp, Feature: FeatureSIEM, Enabled: true},
-		}, dev, grp)
+		}, KillSet{}, dev, grp)
 		if !got[FeatureSIEM] {
 			t.Error("SIEM off with both entitlement and assignment")
 		}
@@ -58,7 +58,7 @@ func TestEffectiveFeaturesDeviceOverridesGroup(t *testing.T) {
 	off := EffectiveFeatures(ent, []Assignment{
 		{Scope: "group", TargetID: grp, Feature: FeatureEDM, Enabled: true},
 		{Scope: "device", TargetID: dev, Feature: FeatureEDM, Enabled: false},
-	}, dev, grp)
+	}, KillSet{}, dev, grp)
 	if off[FeatureEDM] {
 		t.Error("device off did not override group on")
 	}
@@ -67,7 +67,7 @@ func TestEffectiveFeaturesDeviceOverridesGroup(t *testing.T) {
 	off2 := EffectiveFeatures(ent, []Assignment{
 		{Scope: "device", TargetID: dev, Feature: FeatureEDM, Enabled: false},
 		{Scope: "group", TargetID: grp, Feature: FeatureEDM, Enabled: true},
-	}, dev, grp)
+	}, KillSet{}, dev, grp)
 	if off2[FeatureEDM] {
 		t.Error("device off did not override group on regardless of order")
 	}
@@ -76,9 +76,41 @@ func TestEffectiveFeaturesDeviceOverridesGroup(t *testing.T) {
 	on := EffectiveFeatures(ent, []Assignment{
 		{Scope: "group", TargetID: grp, Feature: FeatureEDM, Enabled: false},
 		{Scope: "device", TargetID: dev, Feature: FeatureEDM, Enabled: true},
-	}, dev, grp)
+	}, KillSet{}, dev, grp)
 	if !on[FeatureEDM] {
 		t.Error("device on did not override group off")
+	}
+}
+
+// TestEffectiveFeaturesKillSwitchOverrides pins the platform kill switch as the
+// final word: a killed feature is off even when entitled and assigned, and a
+// killed product takes its defaults down with it.
+func TestEffectiveFeaturesKillSwitchOverrides(t *testing.T) {
+	const dev, grp = "dev-1", "grp-1"
+	ent := dlpEnt(FeatureEDM)
+	assignments := []Assignment{
+		{Scope: "group", TargetID: grp, Feature: FeatureEDM, Enabled: true},
+	}
+
+	// Without a kill switch, EDM is on (entitled and assigned).
+	if got := EffectiveFeatures(ent, assignments, KillSet{}, dev, grp); !got[FeatureEDM] {
+		t.Fatal("precondition: EDM should be on with entitlement and assignment")
+	}
+
+	// Kill EDM specifically: off despite entitlement and assignment.
+	killEDM := NewKillSet(map[Product][]Feature{ProductDLP: {FeatureEDM}})
+	if got := EffectiveFeatures(ent, assignments, killEDM, dev, grp); got[FeatureEDM] {
+		t.Error("EDM on even though it is killed")
+	}
+
+	// Kill the whole product with the sentinel: even the always-on default off.
+	killProduct := NewKillSet(map[Product][]Feature{ProductDLP: {"*"}})
+	got := EffectiveFeatures(ent, assignments, killProduct, dev, grp)
+	if got[FeatureEDM] {
+		t.Error("EDM on even though the whole product is killed")
+	}
+	if got[FeatureDLPCore] {
+		t.Error("DLP core default on even though the whole product is killed")
 	}
 }
 
