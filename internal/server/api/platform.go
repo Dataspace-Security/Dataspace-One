@@ -76,10 +76,20 @@ type featurePriceBody struct {
 }
 
 // handlePlatformListFeatures: GET /api/v1/platform/features. Reads the whole
-// catalogue. On-prem this reflects the licence-derived prices; SaaS the live
-// feature_prices table. Reads are allowed on both.
+// catalogue. On-prem the authority is the signed dslic2 grant, so the read is
+// synthesised from the grant (features it pays for plus the product's free
+// defaults, priced from the grant or the placeholder) rather than the DB
+// feature_prices table, which is empty on a fresh on-prem install. SaaS reads
+// the live feature_prices table. Reads are allowed on both.
 func (s *Server) handlePlatformListFeatures(w http.ResponseWriter, r *http.Request) {
 	if !s.platformAuthorized(w, r) {
+		return
+	}
+	if s.licenceGoverned {
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"features": licenceCatalogue(s.licenceGrant),
+			"source":   "licence",
+		})
 		return
 	}
 	rows, err := s.db.ListFeaturePrices(r.Context())
@@ -87,7 +97,7 @@ func (s *Server) handlePlatformListFeatures(w http.ResponseWriter, r *http.Reque
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"features": rows})
+	writeJSON(w, r, http.StatusOK, map[string]any{"features": rows, "source": "catalogue"})
 }
 
 // handlePlatformPutFeature: PUT /api/v1/platform/features/{product}/{feature}.

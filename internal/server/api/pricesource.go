@@ -80,6 +80,49 @@ func (s licensePriceSource) UnitPaise(_ billing.Product, feature billing.Feature
 	return billing.PlaceholderPaise(feature)
 }
 
+// catalogueView is the shape a catalogue read returns: a product's feature,
+// whether it is a free default, and the per-endpoint price in paise. It is the
+// store.FeaturePrice shape without importing the store, so the on-prem read can
+// synthesise rows from the licence grant and the SaaS read can map DB rows into
+// the same JSON the handler emits.
+type catalogueView struct {
+	Product    string `json:"product"`
+	Feature    string `json:"feature"`
+	PricePaise int64  `json:"price_paise"`
+	IsDefault  bool   `json:"is_default"`
+}
+
+// licenceCatalogue synthesises the catalogue an on-prem operator should see
+// from the signed dslic2 grant rather than the (empty, on a fresh install) DB
+// feature_prices table. The grant is the authority on-prem: a feature is in the
+// catalogue only if the grant pays for it (a paid feature) or it is a free
+// default of the grant's product; the price is the grant's price when it lists
+// one and the compiled-in placeholder otherwise -- exactly the fallback the
+// licencePriceSource uses, so the catalogue a licensed operator reads agrees
+// with what a metered line is priced at. Defaults are shown with is_default
+// true and no price, as in the SaaS catalogue.
+func licenceCatalogue(grant license.Grant) []catalogueView {
+	product := billing.Product(grant.Product)
+	out := []catalogueView{}
+	// Free defaults of the product first, in catalogue order, to match the
+	// SaaS read's product,feature ordering intent (defaults then paid).
+	for _, f := range billing.DefaultFeatures(product) {
+		out = append(out, catalogueView{
+			Product: string(product), Feature: string(f), PricePaise: 0, IsDefault: true,
+		})
+	}
+	src := licensePriceSource{grant: grant}
+	for _, f := range grant.PaidFeatures {
+		out = append(out, catalogueView{
+			Product:    string(product),
+			Feature:    f,
+			PricePaise: src.UnitPaise(product, billing.Feature(f)),
+			IsDefault:  false,
+		})
+	}
+	return out
+}
+
 // priceSource selects the price source for this deployment: the licence grant
 // when one is configured (on-prem), the DB catalogue otherwise (SaaS). It is
 // deliberately small and total so a caller can use it without error handling;
