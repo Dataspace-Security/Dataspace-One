@@ -12,7 +12,7 @@
 # real Let's Encrypt certificate automatically. Left unset or pointed at an
 # IP/localhost, Caddy issues a locally-trusted self-signed one instead, so
 # the stack still comes up for testing -- see Caddyfile's own comment.
-name: dataspace-dlp
+name: dssone
 
 services:
   # Schema migrations, as a service that runs once and exits before the
@@ -23,7 +23,7 @@ services:
   # something an operator watches, not something folded silently into
   # start-up.
   migrate:
-    image: dataspace-dlp:${TAG:-local}
+    image: dssone:${TAG:-local}
     command: ["-migrate"]
     environment:
       DLP_MIGRATE_DATABASE_URL: postgres://dlp_migrate:${DLP_MIGRATE_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
@@ -37,7 +37,7 @@ services:
     restart: "no"
 
   server:
-    image: dataspace-dlp:${TAG:-local}
+    image: dssone:${TAG:-local}
     restart: unless-stopped
     command:
       - "-role=api"
@@ -71,6 +71,15 @@ services:
       DLP_PLATFORM_ADMIN_TOKEN: ${DLP_PLATFORM_ADMIN_TOKEN:?set it in .env}
       DLP_STATUS_ADMIN_TOKEN: ${DLP_STATUS_ADMIN_TOKEN:?set it in .env}
       TZ: UTC
+      # The Patcher (patch control plane) rides this same dssone-server image
+      # and the same dssone-agent -- there is no pmserver/pmagent/pmctl. It is
+      # OFF here by default. To turn it on, mirror the air-gap wiring: give the
+      # server a patch-repo directory and point DLP_PATCH_REPO_DIR at it. Patch
+      # content is sealed with the DLP_CA_KEK above (DLP_CA_KEK_FILE), which is
+      # already set, so no second secret is needed. Kept commented because this
+      # manifest points at your own Postgres and the opt-in is a deliberate
+      # operator decision:
+      # DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo
     secrets:
       - ca_kek
     volumes:
@@ -79,6 +88,9 @@ services:
       # re-verifying the server binary. Run build.sh after `make console`
       # updates web/console/dist and this picks it up on the next restart.
       - ../../web/console/dist:/console:ro
+      # Patcher opt-in (see DLP_PATCH_REPO_DIR above). Uncomment to give the
+      # patch control plane a content-addressed repo on a named volume:
+      # - patch-repo:/var/lib/dssone/patch-repo
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -125,3 +137,5 @@ secrets:
 volumes:
   caddy_data:
   caddy_config:
+  # Uncomment alongside the server's patch-repo mount to enable the Patcher:
+  # patch-repo:

@@ -86,7 +86,7 @@ mkdir -p "$out"
 docker save "${image}:${version}" "$postgres_image" | gzip -9 > "$stage/images.tar.gz"
 
 echo "==> assembling the bundle"
-bundle="$stage/dataspace-dlp-${version}"
+bundle="$stage/dssone-${version}"
 mkdir -p "$bundle/secrets"
 cp "$stage/images.tar.gz" "$bundle/"
 cp deploy/airgap/compose.yml "$bundle/compose.yml"
@@ -128,12 +128,12 @@ echo "==> writing checksums"
 ( cd "$bundle" && find . -type f ! -name SHA256SUMS -print0 | sort -z |
     xargs -0 shasum -a 256 > SHA256SUMS )
 
-tar -C "$stage" -czf "${out}/dataspace-dlp-${version}-airgap.tar.gz" "dataspace-dlp-${version}"
-shasum -a 256 "${out}/dataspace-dlp-${version}-airgap.tar.gz" \
-    > "${out}/dataspace-dlp-${version}-airgap.tar.gz.sha256"
+tar -C "$stage" -czf "${out}/dssone-${version}-airgap.tar.gz" "dssone-${version}"
+shasum -a 256 "${out}/dssone-${version}-airgap.tar.gz" \
+    > "${out}/dssone-${version}-airgap.tar.gz.sha256"
 
 echo
-echo "bundle:  ${out}/dataspace-dlp-${version}-airgap.tar.gz"
+echo "bundle:  ${out}/dssone-${version}-airgap.tar.gz"
 echo "image:   ${image}:${version}"
 echo "digest:  ${digest}"
 echo
