@@ -50,17 +50,17 @@ mkdir -p "$OUT"
 # wixl resolves File/@Source relative to its working directory.
 staging="$OUT/staging"
 mkdir -p "$staging"
-cp "${need[0]}" "$staging/dlp-agent.exe"
-cp "${need[1]}" "$staging/dlp-browser-host.exe"
+cp "${need[0]}" "$staging/dssone-agent.exe"
+cp "${need[1]}" "$staging/dssone-browser-host.exe"
 cp "$SRC" "$staging/"
 
 # -a x64: the package installs a 64-bit binary into ProgramFiles64Folder, and a
 # 32-bit MSI doing that is redirected to Program Files (x86) by the installer.
 # The default template is Intel, which msiinfo reports and nothing else would.
-( cd "$staging" && wixl -a x64 -D Version="$VERSION" -o "../DataspaceDLPAgent.msi" \
+( cd "$staging" && wixl -a x64 -D Version="$VERSION" -o "../DataspaceOneAgent.msi" \
     "$(basename "$SRC")" )
 
-echo "build-msi: wrote $OUT/DataspaceDLPAgent.msi"
+echo "build-msi: wrote $OUT/DataspaceOneAgent.msi"
 echo "build-msi: NOT VERIFIED -- this package has never been installed on Windows."
 
 # Check the package rather than trusting the exit code above.
@@ -70,12 +70,12 @@ echo "build-msi: NOT VERIFIED -- this package has never been installed on Window
 # DLL that was not in the package, which builds cleanly and fails on every
 # install.
 if command -v msiinfo >/dev/null 2>&1; then
-    actions=$(msiinfo export "$OUT/DataspaceDLPAgent.msi" CustomAction 2>/dev/null || true)
+    actions=$(msiinfo export "$OUT/DataspaceOneAgent.msi" CustomAction 2>/dev/null || true)
     if grep -q "WixCA" <<<"$actions"; then
         echo "build-msi: a custom action references WixCA, which is not shipped in this package" >&2
         exit 1
     fi
-    if ! grep -q "dlp_agent.exe" <<<"$actions"; then
+    if ! grep -q "dssone_agent.exe" <<<"$actions"; then
         echo "build-msi: no custom action runs the agent, so the package installs files and enrols nothing" >&2
         exit 1
     fi
@@ -83,12 +83,12 @@ if command -v msiinfo >/dev/null 2>&1; then
     # grep -q exits early, SIGPIPEs msiinfo, and the pipeline reports failure
     # for a check that passed. That cost ten minutes; it is written down so it
     # costs nobody else any.
-    props=$(msiinfo export "$OUT/DataspaceDLPAgent.msi" Property 2>/dev/null || true)
+    props=$(msiinfo export "$OUT/DataspaceOneAgent.msi" Property 2>/dev/null || true)
     if ! grep -q "MsiHiddenProperties.*TOKEN" <<<"$props"; then
         echo "build-msi: TOKEN is not hidden, so the enrollment token would be written to the world-readable installer log" >&2
         exit 1
     fi
-    summary=$(msiinfo suminfo "$OUT/DataspaceDLPAgent.msi" 2>/dev/null || true)
+    summary=$(msiinfo suminfo "$OUT/DataspaceOneAgent.msi" 2>/dev/null || true)
     if ! grep -q "Template: x64" <<<"$summary"; then
         echo "build-msi: not an x64 package, so ProgramFiles64Folder would be redirected to Program Files (x86)" >&2
         exit 1

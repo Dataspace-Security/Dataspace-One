@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Windows installer for the Dataspace DLP agent.
+  Windows installer for the Dataspace One agent.
 
   # Verification status
 
@@ -28,7 +28,7 @@
 
   # What it does, and why it is this thin
 
-  It lays down two files and calls `dlp-agent.exe install`, which is the same
+  It lays down two files and calls `dssone-agent.exe install`, which is the same
   command a Jamf policy or an Ansible play would run. Everything real (enrol,
   persist the control plane address, register the service, start it, and wait
   for it to actually reach Running) lives in the agent binary, where it is one
@@ -43,13 +43,13 @@
     SERVER   required   https://dlp.bank.example:8443
     TOKEN    required   dsdlp_ent_...
 
-      msiexec /i DataspaceDLPAgent.msi ^
+      msiexec /i DataspaceOneAgent.msi ^
         SERVER=https://dlp.bank.example:8443 ^
         TOKEN=dsdlp_ent_... /quiet
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*"
-           Name="Dataspace DLP Agent"
+           Name="Dataspace One Agent"
            Language="1033"
            Version="0.0.0.0"
            Manufacturer="Dataspace"
@@ -58,14 +58,14 @@
     <Package InstallerVersion="500"
              Compressed="yes"
              InstallScope="perMachine"
-             Description="Dataspace DLP endpoint agent" />
+             Description="Dataspace One endpoint agent" />
 
     <MediaTemplate EmbedCab="yes" />
 
     <!-- Block a downgrade rather than allowing one silently: an older agent may
          not understand the policy bundle the fleet is on, and would fail closed
          into monitoring while the console shows it enrolled. -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of the Dataspace DLP agent is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of the Dataspace One agent is already installed." />
 
     <Property Id="SERVER" Secure="yes" />
     <Property Id="TOKEN" Secure="yes" />
@@ -88,24 +88,24 @@
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLFOLDER" Name="Dataspace DLP" />
+        <Directory Id="INSTALLFOLDER" Name="Dataspace One" />
       </Directory>
     </Directory>
 
     <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
       <Component Id="AgentExe" Guid="*">
-        <File Id="dlp_agent.exe" Source="dlp-agent.exe" KeyPath="yes" />
+        <File Id="dssone_agent.exe" Source="dssone-agent.exe" KeyPath="yes" />
       </Component>
       <!-- The browser extension's native host. Shipped alongside because the
            browser spawns it, and an agent without it is blind to uploads and
            pastes, which is the channel most people actually exfiltrate
            through. -->
       <Component Id="BrowserHostExe" Guid="*">
-        <File Id="dlp_browser_host.exe" Source="dlp-browser-host.exe" KeyPath="yes" />
+        <File Id="dssone_browser_host.exe" Source="dssone-browser-host.exe" KeyPath="yes" />
       </Component>
     </ComponentGroup>
 
-    <Feature Id="Agent" Title="Dataspace DLP Agent" Level="1">
+    <Feature Id="Agent" Title="Dataspace One Agent" Level="1">
       <ComponentGroupRef Id="AgentFiles" />
     </Feature>
 
@@ -129,14 +129,14 @@
          message rather than doing something wrong quietly, which is the right
          way round for an untested assumption. -->
     <CustomAction Id="RunAgentInstall"
-                  FileKey="dlp_agent.exe"
+                  FileKey="dssone_agent.exe"
                   ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="check" />
 
     <CustomAction Id="RunAgentUninstall"
-                  FileKey="dlp_agent.exe"
+                  FileKey="dssone_agent.exe"
                   ExeCommand="uninstall"
                   Execute="deferred"
                   Impersonate="no"
