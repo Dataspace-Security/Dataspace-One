@@ -1,7 +1,13 @@
-# Installing Dataspace DLP on a disconnected host
+# Installing Dataspace One on a disconnected host
 
 Everything needed is in this bundle. Nothing here reaches the internet, and the
 stack is configured so that an attempt to would be an error rather than a hang.
+
+One install, two products. This bundle delivers both the endpoint **DLP** and
+the **Patcher** (OS/application patch control plane) from a single
+`dssone-server` image and a single `dssone-agent` — there is no separate
+server, agent or CLI for the Patcher. See *The patch (Patcher) control plane*
+below for how it is wired and how to ship DLP-only if that is all you want.
 
 ## Before you start
 
@@ -14,9 +20,9 @@ stack is configured so that an attempt to would be an error rather than a hang.
 ## 1. Verify the bundle
 
 ```bash
-shasum -a 256 -c dataspace-dlp-<version>-airgap.tar.gz.sha256
-tar -xzf dataspace-dlp-<version>-airgap.tar.gz
-cd dataspace-dlp-<version>
+shasum -a 256 -c dssone-<version>-airgap.tar.gz.sha256
+tar -xzf dssone-<version>-airgap.tar.gz
+cd dssone-<version>
 shasum -a 256 -c SHA256SUMS
 ```
 
@@ -91,6 +97,25 @@ chain.
 The console is on `:8080` and the agent listener on `:8443`. Metrics are on
 `127.0.0.1:9100` and are deliberately not published anywhere else — that port has
 no authentication.
+
+## The patch (Patcher) control plane
+
+The Patcher is the second product this one install delivers, and in this private
+edition it is **on**. It rides the same `dssone-server` image and the same
+`dssone-agent` as the DLP control plane — there is no `pmserver`, no `pmagent`
+and no `pmctl`. Patch packaging is done with `dssonectl patch keygen|build|inspect|send`,
+and the OS install engine is folded into `dssone-agent`.
+
+What turns it on is already in `compose.yml` (added for this edition): the
+`patch-repo` named volume mounted at `/var/lib/dssone/patch-repo`, and
+`DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo` in the server's environment.
+Patch content is stored content-addressed in that repo and sealed with the same
+`secrets/ca_kek` (`DLP_CA_KEK`/`DLP_CA_KEK_FILE`) the deployment already holds —
+the same key described in §3 — so there is no second secret to manage.
+
+To ship **DLP-only**, set `DLP_PATCH_REPO_DIR` to empty in `compose.yml` (the
+server logs `patch control plane disabled` and nothing else about the deployment
+changes). The `patch-repo` volume is then simply unused.
 
 ## Binding a licence
 

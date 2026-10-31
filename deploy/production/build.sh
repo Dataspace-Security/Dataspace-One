@@ -46,10 +46,10 @@ echo "==> building the console"
 ( cd web/console && npm ci && npm run build )
 
 echo "==> building the image"
-docker build --quiet --tag "dataspace-dlp:${tag}" "$stage" >/dev/null
+docker build --quiet --tag "dssone:${tag}" "$stage" >/dev/null
 
 echo
-echo "image: dataspace-dlp:${tag}"
+echo "image: dssone:${tag}"
 echo "console: web/console/dist (mounted by docker-compose.yml, not baked in)"
 echo
 echo "Next: deploy/production/README.md"

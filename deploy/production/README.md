@@ -33,7 +33,10 @@ cp .env.example .env
 
 Fill in `.env`: your Postgres host and the three passwords from step 1,
 your ZeptoMail SMTP host/from-address/username/password, and generate the
-two platform tokens (`openssl rand -base64 32`, twice). Leave `DOMAIN` and
+two platform tokens (`openssl rand -base64 32`, twice). Both are now read by
+the binary: `DLP_PLATFORM_ADMIN_TOKEN` (tenant suspend/payment ops) and
+`DLP_STATUS_ADMIN_TOKEN` (status-page incidents) each back their respective
+flag, so what you set here actually takes effect. Leave `DOMAIN` and
 `DLP_BASE_URL` as the defaults for now if you don't have a domain pointed
 here yet — see the comments in `.env.example` and in `Caddyfile` for
 exactly what changes when you do.
@@ -55,7 +58,7 @@ somewhere that is not beside your database backups.
 ```
 
 Builds the server binary deterministically, builds the console, and
-produces a local `dataspace-dlp:local` image. Re-run this whenever you pull
+produces a local `dssone:local` image. Re-run this whenever you pull
 a new commit.
 
 ## 4. Run migrations and start
@@ -90,6 +93,15 @@ lines and the `8443` port once you have one, and set `DLP_AGENT_URL`.
 and redirect URIs from `DLP_BASE_URL`; until that's a real, publicly
 resolvable domain matching `DOMAIN`, treat this as a working build to test
 against, not something to send a customer a link to.
+
+**The Patcher.** The patch control plane is the platform's second product,
+and it rides this same `dssone:local` image and the same `dssone-agent` —
+there is no separate `pmserver`, `pmagent` or `pmctl` (patch packaging is
+`dssonectl patch keygen|build|inspect|send`). It is off here by default;
+turn it on with the commented `patch-repo` volume and
+`DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo` block in
+`docker-compose.yml`. Patch content is sealed with the `DLP_CA_KEK` you
+already hold (`secrets/ca_kek`), so there is no extra secret to manage.
 
 ## Updating later
 
