@@ -1,0 +1,7 @@
+{
+  "task_id": "task-phase6-agent-console-wiring",
+  "task_description": "Phase 6 of merging the offline-patcher into the Dataspace One Go monorepo, on the existing branch phase1-rename-unify. Carry each device's effective feature set (billing.EffectiveFeatures) inside the EXISTING signed policy bundle; gate DLP paid features (fail-open) and patch capabilities (fail-safe) agent-side on the verified bundle; fold the OS patch install engine into cmd/dssone-agent and pmctl's bundle tools into cmd/dssonectl, deleting cmd/pmagent and cmd/pmctl; add the update/uninstall/patch_status command kinds; close the Phase-5 deferred metering/enforcement seams (kill switch + price source); and gate the React console to purchased products + entitled features, adding the Patcher pillar views. End with ONE commit whose message starts 'Phase 6:'. ENVIRONMENT: locked-down Windows host, NO Go toolchain/make/Docker, unstable shell, no worktree ops; all work is source edits + named-file git add/commit; NOTHING is built, vetted, or tested locally and no green-build claim may be made.",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004"],
+  "blocked_reason": null
+}
