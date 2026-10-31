@@ -1,0 +1,7 @@
+{
+  "task_id": "task-phase3-patch-postgres-rls",
+  "task_description": "Phase 3: port the offline-patcher DOMAIN (intake/quarantine, catalog, approvals, immutable repository, deployments/staged-rollout rings, verification state) onto Postgres with forced per-tenant RLS; fold the patch audit onto the host per-tenant hash-chained audit; port the patch service logic into a new internal/server/patch package in the host service style; seal the deployment-wide bundle-signing key via the existing Sealer; fold the patch server role into cmd/dssone-server (not mounted live yet); delete cmd/pmserver, internal/patch/store, dead internal/patch/server SQLite code; remove modernc.org/sqlite and SQLite-only transitive deps from go.mod (go.sum left to CI); remove the dssone_patch_legacy build tag from the now-active repo/manifest packages. Source-edit only: no Go toolchain, make, or Docker on this host, so builds/tests are deferred to CI and must NOT be claimed to pass.",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004"],
+  "blocked_reason": null
+}
