@@ -186,7 +186,15 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 		specs = append(specs, c.Spec())
 	}
 
-	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, labels, specs, key.ID, signer)
+	// The group's effective feature set rides inside the same signed payload,
+	// resolved before signing for the same reason the indexes are: a device
+	// that verifies the bundle holds its entitlements too (see features.go).
+	features, err := s.featuresFor(ctx, tenantID, groupID)
+	if err != nil {
+		return store.Bundle{}, err
+	}
+
+	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, labels, specs, features, key.ID, signer)
 	if err != nil {
 		return store.Bundle{}, err
 	}
@@ -211,7 +219,8 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // different version.
 func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
 	policies []policy.Policy, indexes []edm.Index, fingerprints []fingerprint.Index,
-	labels []detection.Label, customs []detection.PatternSpec, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
+	labels []detection.Label, customs []detection.PatternSpec, features map[string]map[string]bool,
+	keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
 
 	var built []byte
 	record, err := s.db.InsertBundleFunc(ctx, tenantID, groupID, author, keyID, len(policies),
@@ -230,6 +239,11 @@ func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID,
 				Labels:          labels,
 				Content:         s.content,
 				CustomDetectors: customs,
+				// Features is part of this single json.Marshal, so it is inside
+				// the exact bytes signer.Sign covers -- no new signature or
+				// channel. MaxBundleBytes still applies below (the feature maps
+				// are tiny).
+				Features: features,
 			}
 			if groupID != nil {
 				b.DeviceGroupID = groupID.String()

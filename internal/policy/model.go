@@ -345,6 +345,22 @@ type Bundle struct {
 	// content-based classification, which still only ever produces a
 	// built-in label. See docs/features/01-detection-classification.md.
 	Labels []detection.Label `json:"labels,omitempty"`
+
+	// Features is the device's effective feature set, per product -- the
+	// commercial entitlements the group this bundle was compiled for has
+	// resolved to on. Keyed product string ("dlp", "patcher") -> feature
+	// string -> on. Carried inside the bundle for the same reason Datasets
+	// and Labels are: a device holding a verified bundle holds its
+	// entitlements too, so there is no second distribution channel and no
+	// second signature -- this map marshals into the exact byte slice
+	// SignedBundle.Signature already covers (see bundle.go Verify).
+	//
+	// omitempty so an un-upgraded compile path and the existing fixtures and
+	// signatures are unaffected: a bundle that carries no feature map is
+	// byte-identical to one cut before this field existed. The policy
+	// package imports no billing package -- this is plain map data, and
+	// internal/server/bundle does the billing resolution that fills it.
+	Features map[string]map[string]bool `json:"features,omitempty"`
 }
 
 // Blocks reports whether a verdict stops the operation.
