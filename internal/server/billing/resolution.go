@@ -42,6 +42,51 @@ const (
 	scopeDevice = "device"
 )
 
+// KillSet is the platform-wide force-disable the superadmin plane controls: a
+// set of (product, feature) pairs, plus whole products killed with the '*'
+// sentinel, that resolve to off everywhere regardless of entitlement or
+// assignment. It is plain data threaded into EffectiveFeatures the same way
+// assignments and the entitlement view are -- resolution.go stays free of any
+// store or license import. The concrete rows come from feature_kill_switches
+// (store/platform.go); the api layer maps them into this shape.
+type KillSet struct {
+	// features is the set of individually killed (product, feature) pairs.
+	features map[killKey]bool
+	// products is the set of wholly killed products (the '*' sentinel).
+	products map[Product]bool
+}
+
+type killKey struct {
+	product Product
+	feature Feature
+}
+
+// NewKillSet builds a kill set from raw (product, feature) pairs. A feature of
+// "*" kills the whole product; any other value kills just that feature.
+func NewKillSet(pairs map[Product][]Feature) KillSet {
+	ks := KillSet{features: map[killKey]bool{}, products: map[Product]bool{}}
+	for p, fs := range pairs {
+		for _, f := range fs {
+			if f == "*" {
+				ks.products[p] = true
+				continue
+			}
+			ks.features[killKey{product: p, feature: f}] = true
+		}
+	}
+	return ks
+}
+
+// Killed reports whether a product's feature is force-disabled, either
+// directly or because its whole product is killed. The zero KillSet (no rows)
+// kills nothing, so a caller with no kill switches passes KillSet{} safely.
+func (ks KillSet) Killed(product Product, f Feature) bool {
+	if ks.products[product] {
+		return true
+	}
+	return ks.features[killKey{product: product, feature: f}]
+}
+
 // EffectiveFeatures resolves what is actually on for one endpoint: the
 // product's always-on defaults, plus every paid feature that is both
 // ASSIGNED to this endpoint and ENTITLED to the tenant.
@@ -56,12 +101,17 @@ const (
 // assignment says: you cannot switch on what you did not buy. Defaults are
 // always on and are not gated by assignment or entitlement; they are also
 // never metered (that is MeteringLines' concern, which skips them).
-func EffectiveFeatures(ent EntitlementView, assignments []Assignment, deviceID, groupID string) map[Feature]bool {
+//
+// A killed feature or product is the final word: it resolves to off even for a
+// default and even when entitled and assigned, mirroring the enforcement kill
+// switch but at feature/product granularity. The kill set is plain data (see
+// KillSet) so this function keeps its no-store, no-license purity.
+func EffectiveFeatures(ent EntitlementView, assignments []Assignment, kills KillSet, deviceID, groupID string) map[Feature]bool {
 	out := map[Feature]bool{}
 
-	// Defaults for the product are always on.
+	// Defaults for the product are always on -- unless killed.
 	for _, f := range DefaultFeatures(ent.Product) {
-		out[f] = true
+		out[f] = !kills.Killed(ent.Product, f)
 	}
 
 	// Collect this endpoint's assignments, device scope winning over group.
@@ -75,9 +125,11 @@ func EffectiveFeatures(ent EntitlementView, assignments []Assignment, deviceID, 
 		case scopeDevice:
 			if deviceID != "" && a.TargetID == deviceID {
 				// A default is never reassignable; a paid feature is on only
-				// when the device row says enabled AND the tenant is entitled.
+				// when the device row says enabled AND the tenant is entitled
+				// AND the feature is not killed.
 				if !isDefault(ent.Product, a.Feature) {
-					out[a.Feature] = a.Enabled && entitledPaid(ent, a.Feature)
+					out[a.Feature] = a.Enabled && entitledPaid(ent, a.Feature) &&
+						!kills.Killed(ent.Product, a.Feature)
 					decidedByDevice[a.Feature] = true
 				}
 			}
@@ -96,7 +148,7 @@ func EffectiveFeatures(ent EntitlementView, assignments []Assignment, deviceID, 
 		if isDefault(ent.Product, f) {
 			continue
 		}
-		out[f] = on && entitledPaid(ent, f)
+		out[f] = on && entitledPaid(ent, f) && !kills.Killed(ent.Product, f)
 	}
 
 	return out

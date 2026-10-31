@@ -161,6 +161,21 @@ type State struct {
 	EffectiveAt time.Time `json:"effective_at,omitzero"`
 }
 
+// DLPGrant is the v2-shaped DLP entitlement this licence carries, for the
+// on-prem price/entitlement source selector in the api layer (Phase 5). It
+// maps the loaded dslic1 licence through License.ToDLPGrant so a private-
+// edition deployment has a Grant to read features, seats and prices from
+// without a live catalogue -- the signed licence is the authority on-prem.
+//
+// The second return is false on the unlicensed deployment (a nil *Service, or
+// one with no licence): the caller then uses the DB catalogue instead.
+func (s *Service) DLPGrant() (license.Grant, bool) {
+	if s == nil {
+		return license.Grant{}, false
+	}
+	return s.lic.ToDLPGrant(), true
+}
+
 // State computes the licence's standing, including live seat usage.
 func (s *Service) State(ctx context.Context) (State, error) {
 	if s == nil {

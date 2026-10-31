@@ -40,6 +40,11 @@ var tenantScopedTables = []string{
 	// price catalogue: it has no tenant_id and no RLS, so it is deliberately
 	// absent here, like deployment_key and patch_signing_key.
 	"tenant_entitlements", "feature_assignments",
+	// Superadmin plane (0073-0074). platform_audit (0073) and
+	// feature_kill_switches (0074) are deployment-wide: they have no tenant_id
+	// and no RLS, so they are deliberately absent here, like deployment_key,
+	// patch_signing_key and feature_prices. The len(seen) == len(...) assertion
+	// below stays green only because neither appears in the pg_class scan.
 	// Patch domain (0064-0067). patch_signing_key (0068) is deployment-wide,
 	// has no tenant_id and no RLS, so it is deliberately absent here.
 	"patch_bundles", "patch_source_sequences", "patch_packages",

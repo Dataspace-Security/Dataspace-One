@@ -1,0 +1,261 @@
+package api_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/dataspace-security/dssone/internal/server/api"
+)
+
+// The superadmin plane. The guard is the same one the account operations
+// prove (TestPlatformOperationsNeedTheToken): unconfigured -> 503, absent or
+// wrong token -> 401, a tenant session is not a platform credential. These
+// tests add the plane's own surface -- catalogue CRUD, entitlement grant/
+// revoke reflected in the account features map, the kill switch, and that
+// every success lands on the platform_audit chain and none in a tenant chain.
+
+const platformSecret = "platform-secret-for-tests"
+
+// platformFixture is an uncached fixture with the platform token configured,
+// so a grant made through the plane is seen by the next GET /api/v1/account.
+func platformFixture(t *testing.T) *fixture {
+	t.Helper()
+	return uncachedFixture(t, func(o *api.Options) { o.PlatformAdminToken = platformSecret })
+}
+
+func (f *fixture) countPlatformAudit(t *testing.T, action string) int {
+	t.Helper()
+	var n int
+	if err := f.env.AdminConn(t).QueryRow(t.Context(),
+		`select count(*) from platform_audit where action = $1`, action).Scan(&n); err != nil {
+		t.Fatalf("count platform_audit rows: %v", err)
+	}
+	return n
+}
+
+func TestPlatformPlaneNeedsTheToken(t *testing.T) {
+	f := platformFixture(t)
+
+	// Unconfigured deployment answers 503 even with a token header.
+	unconfigured := newFixture(t)
+	rec := unconfigured.accountJSON(t, http.MethodGet, "/api/v1/platform/features", "", nil,
+		map[string]string{"X-Platform-Token": "anything"})
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("unconfigured features = %d, want 503", rec.Code)
+	}
+
+	// Absent token -> 401.
+	rec = f.accountJSON(t, http.MethodGet, "/api/v1/platform/features", "", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("no token = %d, want 401", rec.Code)
+	}
+	// Wrong token -> 401.
+	rec = f.accountJSON(t, http.MethodGet, "/api/v1/platform/features", "", nil,
+		map[string]string{"X-Platform-Token": "wrong"})
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("wrong token = %d, want 401", rec.Code)
+	}
+	// A tenant admin's own bearer is not a platform credential.
+	rec = f.accountJSON(t, http.MethodGet, "/api/v1/platform/features", "token-a", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("tenant admin = %d, want 401", rec.Code)
+	}
+}
+
+func TestPlatformCatalogueCRUD(t *testing.T) {
+	f := platformFixture(t)
+	with := map[string]string{"X-Platform-Token": platformSecret}
+
+	// The seed catalogue (migration 0069) is readable.
+	rec := f.accountJSON(t, http.MethodGet, "/api/v1/platform/features", "", nil, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list features = %d (%s)", rec.Code, rec.Body)
+	}
+
+	// Upsert a DLP feature's price.
+	rec = f.accountJSON(t, http.MethodPut, "/api/v1/platform/features/dlp/siem", "",
+		map[string]any{"price_paise": 4200, "is_default": false}, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put feature = %d (%s)", rec.Code, rec.Body)
+	}
+	if f.countPlatformAudit(t, "platform.feature.upsert") != 1 {
+		t.Error("catalogue upsert not recorded on the platform chain")
+	}
+
+	// A bad product is a 400, not a 500.
+	rec = f.accountJSON(t, http.MethodPut, "/api/v1/platform/features/nope/x", "",
+		map[string]any{"price_paise": 1}, with)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("bad product = %d, want 400", rec.Code)
+	}
+
+	// Delete it.
+	rec = f.accountJSON(t, http.MethodDelete, "/api/v1/platform/features/dlp/siem", "", nil, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete feature = %d (%s)", rec.Code, rec.Body)
+	}
+	if f.countPlatformAudit(t, "platform.feature.delete") != 1 {
+		t.Error("catalogue delete not recorded on the platform chain")
+	}
+}
+
+func TestPlatformEntitlementGrantReflectsInAccount(t *testing.T) {
+	f := platformFixture(t)
+	with := map[string]string{"X-Platform-Token": platformSecret}
+	ctx := context.Background()
+
+	// Put tenant A on starter: none of the five gated features is allowed.
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "starter", nil); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	if feat := accountFeatures(t, rec)["siem"]; feat != false {
+		t.Fatalf("precondition: starter should not have siem, got %v", feat)
+	}
+
+	// Grant SIEM through the plane. The account features map reflects it.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/platform/entitlements/grant", "",
+		map[string]any{"tenant": f.tenantA.Slug, "product": "dlp", "feature": "siem"}, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("grant = %d (%s)", rec.Code, rec.Body)
+	}
+	if f.countPlatformAudit(t, "platform.entitlement.grant") != 1 {
+		t.Error("grant not recorded on the platform chain")
+	}
+	if f.countAudit(t, "platform.entitlement.grant") != 0 {
+		t.Error("a platform act leaked into tenant A's own audit chain")
+	}
+
+	rec = f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	if feat := accountFeatures(t, rec)["siem"]; feat != true {
+		t.Errorf("siem not on after grant: %v", feat)
+	}
+
+	// Revoke it again.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/platform/entitlements/revoke", "",
+		map[string]any{"tenant": f.tenantA.Slug, "product": "dlp", "feature": "siem"}, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("revoke = %d (%s)", rec.Code, rec.Body)
+	}
+	rec = f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	if feat := accountFeatures(t, rec)["siem"]; feat != false {
+		t.Errorf("siem still on after revoke: %v", feat)
+	}
+
+	// A default or unknown feature is refused.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/platform/entitlements/grant", "",
+		map[string]any{"tenant": f.tenantA.Slug, "product": "dlp", "feature": "core"}, with)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("granting a default = %d, want 400", rec.Code)
+	}
+	// An unknown tenant is a 404.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/platform/entitlements/grant", "",
+		map[string]any{"tenant": "no-such", "product": "dlp", "feature": "siem"}, with)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unknown tenant = %d, want 404", rec.Code)
+	}
+}
+
+func TestPlatformKillSwitchForcesFeatureOff(t *testing.T) {
+	f := platformFixture(t)
+	with := map[string]string{"X-Platform-Token": platformSecret}
+	ctx := context.Background()
+
+	// Team plan has all five gated features on by plan.
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "team", nil); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	if feat := accountFeatures(t, rec)["siem"]; feat != true {
+		t.Fatalf("precondition: team should have siem, got %v", feat)
+	}
+
+	// Kill SIEM across the deployment: the account map reads it off.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/platform/kill-switch", "",
+		map[string]any{"product": "dlp", "feature": "siem", "reason": "incident"}, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set kill switch = %d (%s)", rec.Code, rec.Body)
+	}
+	if f.countPlatformAudit(t, "platform.kill_switch.set") != 1 {
+		t.Error("kill switch set not recorded on the platform chain")
+	}
+	rec = f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	if feat := accountFeatures(t, rec)["siem"]; feat != false {
+		t.Errorf("siem on even though it is killed: %v", feat)
+	}
+
+	// Lift it: SIEM comes back.
+	rec = f.accountJSON(t, http.MethodDelete, "/api/v1/platform/kill-switch", "",
+		map[string]any{"product": "dlp", "feature": "siem"}, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear kill switch = %d (%s)", rec.Code, rec.Body)
+	}
+	rec = f.do(t, http.MethodGet, "/api/v1/account", "token-a")
+	if feat := accountFeatures(t, rec)["siem"]; feat != true {
+		t.Errorf("siem still off after the kill switch was lifted: %v", feat)
+	}
+}
+
+func TestPlatformCreateTenant(t *testing.T) {
+	f := platformFixture(t)
+	with := map[string]string{"X-Platform-Token": platformSecret}
+
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/platform/tenants", "",
+		map[string]any{"slug": "gamma-corp", "name": "Gamma Corp"}, with)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create tenant = %d (%s)", rec.Code, rec.Body)
+	}
+	if body := decode(t, rec.Body); body["slug"] != "gamma-corp" {
+		t.Errorf("create response = %v", body)
+	}
+	if f.countPlatformAudit(t, "platform.tenant.create") != 1 {
+		t.Error("tenant create not recorded on the platform chain")
+	}
+
+	// A missing slug is a 400.
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/platform/tenants", "",
+		map[string]any{"name": "No Slug"}, with)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("missing slug = %d, want 400", rec.Code)
+	}
+}
+
+func TestPlatformAuditIsReadableAndChainIntact(t *testing.T) {
+	f := platformFixture(t)
+	with := map[string]string{"X-Platform-Token": platformSecret}
+
+	// Make two acts.
+	f.accountJSON(t, http.MethodPost, "/api/v1/platform/kill-switch", "",
+		map[string]any{"product": "patcher", "feature": "*", "reason": "maintenance"}, with)
+	f.accountJSON(t, http.MethodDelete, "/api/v1/platform/kill-switch", "",
+		map[string]any{"product": "patcher", "feature": "*"}, with)
+
+	rec := f.accountJSON(t, http.MethodGet, "/api/v1/platform/audit", "", nil, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list platform audit = %d (%s)", rec.Code, rec.Body)
+	}
+
+	// The chain verifies end to end.
+	if _, err := f.env.DB.VerifyPlatformAuditChain(t.Context()); err != nil {
+		t.Errorf("platform audit chain does not verify: %v", err)
+	}
+}
+
+// accountFeatures pulls the features map out of a GET /api/v1/account response
+// as a plain map[string]bool keyed by feature name.
+func accountFeatures(t *testing.T, rec *httptest.ResponseRecorder) map[string]bool {
+	t.Helper()
+	body := decode(t, rec.Body)
+	raw, ok := body["features"].(map[string]any)
+	if !ok {
+		t.Fatalf("no features map in account response: %v", body)
+	}
+	out := make(map[string]bool, len(raw))
+	for k, v := range raw {
+		b, _ := v.(bool)
+		out[k] = b
+	}
+	return out
+}
