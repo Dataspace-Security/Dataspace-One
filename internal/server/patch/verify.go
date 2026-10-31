@@ -1,0 +1,447 @@
+package patch
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
+)
+
+// Verification by inventory/evidence (ported from internal/patch/store
+// presence.go, windows.go, exe.go, formats.go, safety.go). The question every
+// caller shares is "what does package p mean for endpoint e?", answered from
+// the endpoint's reported inventory. An install the inventory never confirms is
+// not a success: it counts as a failure for the auto-pause threshold, which is
+// the tamper/verification check the rollout engine relies on.
+//
+// One simplification from the SQLite original: application-name matching here
+// is exact (case-insensitive) rather than going through the update-intelligence
+// normaliser (intel.Normalize). The normaliser, and the acquisition/update
+// intelligence it belongs to, are deferred to a later phase; exact-name
+// matching preserves the per-architecture and per-version safety that
+// verification depends on, and never counts a different app as proof.
+
+// OSFacts is what verification needs about a Windows endpoint besides
+// inventory: the build and its revision (UBR), and the architecture/edition
+// used to resolve a KB's revision.
+type OSFacts struct {
+	Build, UBR int
+	Arch       string
+	Server     bool
+}
+
+var ubrRe = regexp.MustCompile(`\((\d{4,6})\.(\d+)\)`)
+
+// osFacts parses the UBR out of an os_version like "Windows 11 Pro (26300.9711)".
+func osFacts(osVersion string, build int) OSFacts {
+	f := OSFacts{Build: build}
+	if m := ubrRe.FindStringSubmatch(osVersion); m != nil {
+		if b, _ := strconv.Atoi(m[1]); b == build || build == 0 {
+			f.UBR, _ = strconv.Atoi(m[2])
+		}
+	}
+	f.Server = strings.Contains(strings.ToLower(osVersion), "server")
+	return f
+}
+
+// VersionAtLeast compares dotted versions numerically segment by segment.
+// Non-numeric suffixes are compared as strings when numeric parts are equal.
+func VersionAtLeast(have, want string) bool {
+	have = strings.TrimPrefix(strings.TrimPrefix(have, "v"), "V")
+	want = strings.TrimPrefix(strings.TrimPrefix(want, "v"), "V")
+	split := func(v string) []string {
+		return strings.FieldsFunc(v, func(r rune) bool {
+			return r == '.' || r == '-' || r == '+' || r == '~' || r == ':'
+		})
+	}
+	h, w := split(have), split(want)
+	for i := 0; i < len(w); i++ {
+		if i >= len(h) {
+			return false
+		}
+		hn, herr := strconv.Atoi(h[i])
+		wn, werr := strconv.Atoi(w[i])
+		if herr == nil && werr == nil {
+			if hn != wn {
+				return hn > wn
+			}
+			continue
+		}
+		if h[i] != w[i] {
+			return h[i] > w[i]
+		}
+	}
+	return true
+}
+
+// RollbackUnsupported returns why a package cannot be rolled back, or "".
+func RollbackUnsupported(p Package) string {
+	switch p.Kind {
+	case "msu":
+		if p.KB == "" {
+			return "the package has no KB number"
+		}
+	case "msi":
+		if p.ProductCode == "" {
+			return "the package has no MSI product code"
+		}
+	case "deb", "rpm":
+		if p.PackageName == "" {
+			return "the package has no package name"
+		}
+	case manifest.KindExe:
+		if perUserExe(p) {
+			return "rollback not supported for per-user installers (each user removes the app in Apps & features)"
+		}
+		if p.Exe == nil || !p.Exe.Uninstall.QuietUninstall {
+			return "rollback not supported for this installer (no silent uninstall)"
+		}
+	case manifest.KindPortable:
+		if p.Portable == nil {
+			return "the package has no portable block"
+		}
+	case manifest.KindMsix:
+		return "rollback not supported for MSIX packages (remove with Remove-AppxProvisionedPackage and Remove-AppxPackage)"
+	case "pkg":
+		return "macOS .pkg installers have no uninstall; deploy the previous version's .pkg instead"
+	case "agent":
+		return "the agent cannot be rolled back by a deployment; reinstall the previous agent version"
+	default:
+		return "unknown package kind " + p.Kind
+	}
+	return ""
+}
+
+// evidenceLine renders the inventory line that proved an install.
+func evidenceLine(it InventoryItem) string {
+	s := it.Kind + " " + it.ID
+	if it.Name != "" && it.Name != it.ID {
+		s += " \"" + it.Name + "\""
+	}
+	if it.Version != "" {
+		s += " " + it.Version
+	}
+	if it.Scope != "" {
+		s += " (" + it.Scope + ")"
+	}
+	return s
+}
+
+// presentIn reports whether inventory shows p (or a superseding KB, or a
+// same-or-newer version) installed, without the OS revision path.
+func presentIn(inv []InventoryItem, p Package, sup map[string]bool) (bool, string) {
+	ok, why, _ := presentOn(inv, OSFacts{}, p, sup)
+	return ok, why
+}
+
+// presentOn is presentIn plus the endpoint's OS revision, and returns the
+// evidence: the matching inventory line, or the OS revision for a Windows
+// cumulative update verified by build revision. Windows app packages (MSI,
+// EXE, portable, MSIX) are decided from every copy of their app (appPresentOn).
+func presentOn(inv []InventoryItem, os OSFacts, p Package, sup map[string]bool) (bool, string, string) {
+	if windowsAppKind(p.Kind) {
+		return appPresentOn(inv, p)
+	}
+	for _, it := range inv {
+		switch {
+		case p.Kind == "agent" && it.Kind == "agent" && VersionAtLeast(it.Version, p.Version):
+			return true, "agent version " + it.Version, evidenceLine(it)
+		case p.Kind == "pkg" && it.Kind == "app" && it.ID == p.PackageName && VersionAtLeast(it.Version, p.Version):
+			return true, "inventory shows app " + it.Name + " " + it.Version, evidenceLine(it)
+		case (p.Kind == "deb" || p.Kind == "rpm" || p.Kind == "pkg") && it.Kind == "pkg" && it.ID == p.PackageName && VersionAtLeast(it.Version, p.Version):
+			return true, "inventory shows " + p.PackageName + " " + it.Version, evidenceLine(it)
+		case it.Kind == "kb" && p.KB != "" && strings.EqualFold(it.ID, p.KB):
+			return true, "inventory shows " + p.KB, evidenceLine(it)
+		case it.Kind == "kb" && sup[strings.ToUpper(it.ID)]:
+			return true, "inventory shows superseding " + it.ID, evidenceLine(it)
+		case it.Kind == "product" && p.ProductCode != "" && strings.EqualFold(it.ID, p.ProductCode) &&
+			(p.Version == "" || it.Version == "" || VersionAtLeast(it.Version, p.Version)):
+			return true, "inventory shows product " + p.ProductCode, evidenceLine(it)
+		}
+	}
+	if p.Kind == "msu" && os.UBR > 0 {
+		if want := kbUBR(p, os); want > 0 && os.UBR >= want {
+			rev := fmt.Sprintf("%d.%d", os.Build, os.UBR)
+			return true, fmt.Sprintf("Windows reports build %s, at or past %d.%d (%s)", rev, os.Build, want, p.KB), "os_version build " + rev
+		}
+	}
+	return false, "", ""
+}
+
+// windowsAppKind: Windows app packages, decided from every copy of the app.
+func windowsAppKind(kind string) bool {
+	return kind == "msi" || kind == manifest.KindExe || kind == manifest.KindPortable || kind == manifest.KindMsix
+}
+
+// appPresentOn: Windows app package p is present when some copy of its app
+// proves the version and no copy with a known version is older.
+func appPresentOn(inv []InventoryItem, p Package) (bool, string, string) {
+	var proof *InventoryItem
+	for i, it := range inv {
+		if !presenceCopy(p, it) {
+			continue
+		}
+		if copyCurrent(p, it) {
+			if proof == nil {
+				proof = &inv[i]
+			}
+			continue
+		}
+		if it.Version != "" {
+			return false, "", "" // an older copy: the package is still needed
+		}
+	}
+	if proof == nil {
+		return false, "", ""
+	}
+	why := "inventory shows " + firstNonEmpty(proof.Name, proof.ID) + " " + proof.Version
+	if msiCodeMatch(p, *proof) && (proof.Version == "" || p.Version == "") {
+		why = "inventory shows product " + p.ProductCode
+	}
+	return true, why, evidenceLine(*proof)
+}
+
+// presenceCopy: it is a copy of p's app that decides presence.
+func presenceCopy(p Package, it InventoryItem) bool {
+	switch p.Kind {
+	case "msi":
+		if it.Scope == "user" {
+			return false
+		}
+		return msiCodeMatch(p, it) || (p.Version != "" && p.PackageName != "" && msiAppMatch(Package{Kind: "msi", PackageName: p.PackageName}, it))
+	case manifest.KindExe:
+		return exeAppMatch(p, it)
+	case manifest.KindPortable, manifest.KindMsix:
+		return formatAppMatch(p, it)
+	}
+	return false
+}
+
+// copyCurrent: copy it of p's app is at p's version or later.
+func copyCurrent(p Package, it InventoryItem) bool {
+	switch p.Kind {
+	case "msi":
+		if msiCodeMatch(p, it) && (p.Version == "" || it.Version == "" || VersionAtLeast(it.Version, p.Version)) {
+			return true
+		}
+		return p.Version != "" && it.Version != "" && VersionAtLeast(it.Version, p.Version)
+	case manifest.KindExe:
+		return exePresent(p, it)
+	}
+	return formatPresent(p, it)
+}
+
+// --- application matching -------------------------------------------------
+
+var exeArchTagRe = regexp.MustCompile(`(?i)\b(x64|x86|amd64|arm64|64-bit|32-bit|ia64)\b`)
+
+// exeArchTag is the architecture an app name mentions ("" if none).
+func exeArchTag(name string) string {
+	m := exeArchTagRe.FindString(name)
+	switch strings.ToLower(m) {
+	case "x64", "amd64", "64-bit":
+		return "x64"
+	case "x86", "32-bit":
+		return "x86"
+	}
+	return strings.ToLower(m)
+}
+
+// archCompatible: a name that mentions an architecture only matches a name
+// that mentions the same one or none.
+func archCompatible(a, b string) bool {
+	ta, tb := exeArchTag(a), exeArchTag(b)
+	return ta == tb || ta == "" || tb == ""
+}
+
+// itemArchCompatible is archCompatible for an inventory item and a package
+// name, using the item's registry view when its name mentions no architecture.
+func itemArchCompatible(it InventoryItem, name string) bool {
+	if !archCompatible(it.Name, name) {
+		return false
+	}
+	pt := exeArchTag(name)
+	if pt == "" || exeArchTag(it.Name) != "" {
+		return true
+	}
+	switch it.View {
+	case "32":
+		return pt == "x86"
+	case "64":
+		return pt != "x86"
+	}
+	return true
+}
+
+// sameAppName: exact (case-insensitive) display-name match. The SQLite
+// original also accepted an intel-normalised match; that nuance is deferred
+// with the acquisition/update-intelligence phase.
+func sameAppName(installed, packageName string) bool {
+	return strings.EqualFold(strings.TrimSpace(installed), strings.TrimSpace(packageName))
+}
+
+func exeDetect(p Package) manifest.ExeDetect { return manifest.DetectFor(p.Exe, p.PackageName) }
+
+func perUserExe(p Package) bool {
+	return p.Kind == manifest.KindExe && p.Exe != nil && p.Exe.Scope == manifest.ExeScopeUser
+}
+
+// exeAppMatch: inventory item it is the app EXE package p installs.
+func exeAppMatch(p Package, it InventoryItem) bool {
+	if p.Kind != manifest.KindExe || it.Kind != "product" || (it.Scope == "user") != perUserExe(p) {
+		return false
+	}
+	d := exeDetect(p)
+	if d.ProductCode != "" && strings.EqualFold(it.ID, d.ProductCode) {
+		return strings.TrimSpace(it.Name) == "" || strings.TrimSpace(d.DisplayName) == "" || itemArchCompatible(it, d.DisplayName)
+	}
+	if strings.TrimSpace(d.DisplayName) == "" || strings.TrimSpace(it.Name) == "" {
+		return false
+	}
+	return sameAppName(it.Name, d.DisplayName) && itemArchCompatible(it, d.DisplayName)
+}
+
+func exeWantVersion(p Package) string {
+	if d := exeDetect(p); d.DisplayVersion != "" {
+		return d.DisplayVersion
+	}
+	return p.Version
+}
+
+func exePresent(p Package, it InventoryItem) bool {
+	want := exeWantVersion(p)
+	return exeAppMatch(p, it) && want != "" && it.Version != "" && VersionAtLeast(it.Version, want)
+}
+
+func msiCodeMatch(p Package, it InventoryItem) bool {
+	return p.Kind == "msi" && p.ProductCode != "" && it.Kind == "product" && it.Scope != "user" && strings.EqualFold(it.ID, p.ProductCode)
+}
+
+func msiAppMatch(p Package, it InventoryItem) bool {
+	if p.Kind != "msi" || it.Kind != "product" {
+		return false
+	}
+	if p.ProductCode != "" && strings.EqualFold(it.ID, p.ProductCode) {
+		return true
+	}
+	return p.PackageName != "" && strings.TrimSpace(it.Name) != "" && sameAppName(it.Name, p.PackageName) && itemArchCompatible(it, p.PackageName)
+}
+
+func portableMatch(p Package, it InventoryItem) bool {
+	if p.Kind != manifest.KindPortable || p.Portable == nil || it.Kind != "product" || it.Scope == "user" {
+		return false
+	}
+	if strings.EqualFold(it.ID, p.Portable.ARPKey) {
+		return true
+	}
+	n := p.Portable.DisplayName
+	return strings.TrimSpace(it.Name) != "" && sameAppName(it.Name, n) && itemArchCompatible(it, n)
+}
+
+func portableWantVersion(p Package) string {
+	if p.Portable != nil && p.Portable.DisplayVersion != "" {
+		return p.Portable.DisplayVersion
+	}
+	return p.Version
+}
+
+func msixMatch(p Package, it InventoryItem) bool {
+	return p.Kind == manifest.KindMsix && p.Msix != nil && it.Kind == "appx" && it.Scope != "user" && strings.EqualFold(it.ID, p.Msix.PackageFamilyName)
+}
+
+func msixWantVersion(p Package) string {
+	if p.Msix != nil && p.Msix.Version != "" {
+		return p.Msix.Version
+	}
+	return p.Version
+}
+
+func formatAppMatch(p Package, it InventoryItem) bool {
+	return portableMatch(p, it) || msixMatch(p, it)
+}
+
+func formatWantVersion(p Package) string {
+	if p.Kind == manifest.KindMsix {
+		return msixWantVersion(p)
+	}
+	return portableWantVersion(p)
+}
+
+func formatPresent(p Package, it InventoryItem) bool {
+	want := formatWantVersion(p)
+	return formatAppMatch(p, it) && want != "" && it.Version != "" && VersionAtLeast(it.Version, want)
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, v := range s {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// --- Windows build revision -----------------------------------------------
+
+var checkpointUBR = map[string]map[int]int{
+	"KB5043080": {26100: 1742, 26200: 1742},
+}
+
+// titleUBR is the revision a catalog title names for build, 0 if none.
+func titleUBR(title string, build int) int {
+	for _, m := range ubrRe.FindAllStringSubmatch(title, -1) {
+		if b, _ := strconv.Atoi(m[1]); b == build {
+			u, _ := strconv.Atoi(m[2])
+			return u
+		}
+	}
+	return 0
+}
+
+// kbUBR is the revision a Windows cumulative update brings the build to, 0 when
+// unknown: the package's expected_ubr (for its min_build), the known checkpoint
+// updates, then the catalog title. The update-intelligence hint the SQLite
+// store consulted after these is deferred with the acquisition phase.
+func kbUBR(p Package, os OSFacts) int {
+	if os.Build <= 0 || p.KB == "" {
+		return 0
+	}
+	if p.ExpectedUBR > 0 && p.Applicability.MinBuild > 0 && os.Build == p.Applicability.MinBuild {
+		return p.ExpectedUBR
+	}
+	if u := checkpointUBR[strings.ToUpper(p.KB)][os.Build]; u > 0 {
+		return u
+	}
+	return titleUBR(p.Title, os.Build)
+}
+
+// applicable reports whether package p applies to endpoint e and, if not, why.
+func applicable(p Package, e Endpoint) (bool, string) {
+	a := p.Applicability
+	if !strings.EqualFold(e.OS, a.OS) {
+		return false, fmt.Sprintf("os %s != %s", e.OS, a.OS)
+	}
+	if a.Arch != "any" && a.Arch != e.Arch {
+		return false, fmt.Sprintf("arch %s != %s", e.Arch, a.Arch)
+	}
+	if a.MinBuild > 0 && e.Build < a.MinBuild {
+		return false, fmt.Sprintf("build %d < %d", e.Build, a.MinBuild)
+	}
+	if a.MaxBuild > 0 && e.Build > a.MaxBuild {
+		return false, fmt.Sprintf("build %d > %d", e.Build, a.MaxBuild)
+	}
+	if len(a.Editions) > 0 && e.Edition != "" {
+		ok := false
+		for _, ed := range a.Editions {
+			if strings.EqualFold(ed, e.Edition) {
+				ok = true
+			}
+		}
+		if !ok {
+			return false, fmt.Sprintf("edition %s not in %v", e.Edition, a.Editions)
+		}
+	}
+	return true, ""
+}

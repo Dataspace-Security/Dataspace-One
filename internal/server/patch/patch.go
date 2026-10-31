@@ -1,0 +1,222 @@
+package patch
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/patch/repo"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Sentinels mirror the SQLite domain's error vocabulary so callers can
+// errors.Is() the same way the HTTP layer did. They are re-homed here rather
+// than taken from the host store, whose only exported sentinel is ErrNoTenant.
+var (
+	ErrNotFound  = errors.New("patch: not found")
+	ErrConflict  = errors.New("patch: conflict")
+	ErrInvalid   = errors.New("patch: invalid")
+	ErrForbidden = errors.New("patch: forbidden")
+)
+
+// errf wraps a sentinel with detail so callers can errors.Is() it.
+func errf(sentinel error, format string, a ...any) error {
+	return fmt.Errorf("%w: %s", sentinel, fmt.Sprintf(format, a...))
+}
+
+// Policy holds the organisation rules the service enforces: the two-person
+// rules for packages and deployments, and separation of duties. Ported from
+// the subset of store.Policy that survives into this phase; MFA, setup codes,
+// network limits and acquisition stale-after are deferred to later phases.
+type Policy struct {
+	// ApprovalsRequired by package severity (default 1). critical: 2 means two
+	// distinct approvers must approve before publication.
+	ApprovalsRequired map[string]int
+	// SeparationOfDuties: whoever approved a package may not deploy it.
+	SeparationOfDuties bool
+	// Deadlines from vendor release to required install, by severity.
+	Deadlines map[string]time.Duration
+	// DeploymentApprovals: distinct approvers (not the creator) a deployment
+	// needs before it activates. 0 means DefaultDeploymentApprovals.
+	DeploymentApprovals int
+}
+
+// DefaultDeploymentApprovals is the approval count when none is configured:
+// the creator plus one other person, i.e. the two-person rule.
+const DefaultDeploymentApprovals = 1
+
+// RequiredDeploymentApprovals is the configured deployment-approval count.
+func (p Policy) RequiredDeploymentApprovals() int {
+	if p.DeploymentApprovals > 0 {
+		return p.DeploymentApprovals
+	}
+	return DefaultDeploymentApprovals
+}
+
+// required is how many approvers a package of this severity needs (>= 1).
+func (p Policy) required(severity string) int {
+	if n := p.ApprovalsRequired[severity]; n > 1 {
+		return n
+	}
+	return 1
+}
+
+// Service is the Postgres-backed patch control plane. It is the host-service
+// analogue of the SQLite *store.Store: stateless across replicas, every
+// mutation scoped to a tenant through db.InTenant and audited in the same
+// transaction through db.AppendAuditTx.
+type Service struct {
+	db     *store.DB
+	repo   *repo.Repo
+	sealer pki.Sealer
+	signer *pki.SigningKey
+	now    func() time.Time
+	policy Policy
+}
+
+// Options configure New. The zero value is valid: Policy defaults are filled
+// the way internal/patch/server.New defaulted store.Policy.
+type Options struct {
+	Policy Policy
+	// Now overrides the clock (tests). Defaults to time.Now.
+	Now func() time.Time
+}
+
+// New builds the service, loading or creating the deployment-wide
+// bundle-signing key against patch_signing_key (sealed under the KEK). Modelled
+// on the host services' New (e.g. internal/server/rollout): dependencies in,
+// options applied, invariants established before the first request.
+func New(db *store.DB, rp *repo.Repo, sealer pki.Sealer, opts Options) (*Service, error) {
+	if db == nil {
+		return nil, errors.New("patch: nil store")
+	}
+	s := &Service{
+		db:     db,
+		repo:   rp,
+		sealer: sealer,
+		now:    opts.Now,
+		policy: opts.Policy,
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.policy.DeploymentApprovals == 0 {
+		s.policy.DeploymentApprovals = DefaultDeploymentApprovals
+	}
+	if sealer != nil {
+		signer, err := s.loadOrCreateSigningKey(context.Background())
+		if err != nil {
+			return nil, fmt.Errorf("patch: bundle signing key: %w", err)
+		}
+		s.signer = signer
+	}
+	return s, nil
+}
+
+// SetPolicy replaces the policy (used by the server on config reload).
+func (s *Service) SetPolicy(p Policy) {
+	if p.DeploymentApprovals == 0 {
+		p.DeploymentApprovals = DefaultDeploymentApprovals
+	}
+	s.policy = p
+}
+
+// nowStr is the RFC 3339 string the SQLite schema used for its text
+// timestamp columns, which the ported text columns in the patch_* tables keep.
+func (s *Service) nowStr() string { return s.now().UTC().Format(time.RFC3339Nano) }
+
+// --- audit fold -----------------------------------------------------------
+
+// ev is what a ported method supplies; audit maps it onto the host's
+// store.AuditEntry and writes it on the host's single per-tenant hash chain.
+type ev struct {
+	Actor      string         // "user:alice@acme" or "system:intake"
+	Action     string         // e.g. "package.approved"
+	ObjectType string         // -> AuditEntry.TargetType
+	ObjectID   string         // -> AuditEntry.TargetID
+	Failure    bool           // -> Detail.outcome = "failure"
+	PackageID  string         // -> Detail.package_id
+	Details    map[string]any // -> Detail (merged)
+}
+
+// audit folds one patch-domain event onto the host audit_log inside the caller's
+// transaction, so the state change and its audit row commit together (or roll
+// back together). It never opens a second chain.
+//
+// # Field mapping (SQLite store.Ev -> host store.AuditEntry)
+//
+//	Ev.Actor "user:<email>"  -> AuditEntry.ActorEmail (the "user:" prefix is
+//	                            stripped; a "system:*" actor leaves ActorEmail
+//	                            empty and is recorded under detail.actor).
+//	Ev.Action                -> AuditEntry.Action
+//	Ev.ObjectType            -> AuditEntry.TargetType
+//	Ev.ObjectID              -> AuditEntry.TargetID
+//	Ev.PackageID             -> detail.package_id (when non-empty)
+//	Ev.Failure               -> detail.outcome = "failure" (else "success")
+//	Ev.Details               -> detail.* (merged; the offpatch "alert" signal is
+//	                            folded in here, there being no alerts table).
+//
+// ActorID is left nil: the patch domain identifies actors by email/subject,
+// and resolving a host users row for every event is deferred. The email still
+// records who acted, which is what ListAuditEntries filters on.
+func (s *Service) audit(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, e ev) error {
+	detail := map[string]any{}
+	for k, v := range e.Details {
+		detail[k] = v
+	}
+	if e.PackageID != "" {
+		detail["package_id"] = e.PackageID
+	}
+	if e.Failure {
+		detail["outcome"] = "failure"
+	} else {
+		detail["outcome"] = "success"
+	}
+
+	email := ""
+	if rest, ok := strings.CutPrefix(e.Actor, "user:"); ok {
+		email = rest
+	} else if e.Actor != "" {
+		// A machine actor ("system:intake"): no email, but keep who acted.
+		detail["actor"] = e.Actor
+	}
+
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return fmt.Errorf("patch: marshal audit detail: %w", err)
+	}
+
+	_, err = s.db.AppendAuditTx(ctx, tx, store.AuditEntry{
+		TenantID:   tenantID,
+		OccurredAt: s.now(),
+		ActorEmail: email,
+		Action:     e.Action,
+		TargetType: e.ObjectType,
+		TargetID:   e.ObjectID,
+		Detail:     raw,
+	})
+	return err
+}
+
+// requireReason refuses an empty reason, as the SQLite domain did.
+func requireReason(reason string) error {
+	if strings.TrimSpace(reason) == "" {
+		return errf(ErrInvalid, "a reason is required")
+	}
+	return nil
+}
+
+// newBusinessID returns a short business key with a prefix ("d-", "w-"), the
+// way store.NewID did for deployments. The uuid surrogate is store.NewID().
+func newBusinessID(prefix string) string {
+	return prefix + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+}
+
+// noRows reports whether err is pgx's no-row sentinel.
+func noRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
