@@ -1,0 +1,25 @@
+{
+  "id": "FEAT-005",
+  "type": "chore",
+  "description": "Reconcile the GitHub Actions release artifact list to the FOUR real binaries, so the signed provenance attestation covers every binary that actually ships. GROUND TRUTH (read): .github/workflows/ci.yml invokes only make targets (go tests, vet-windows, accuracy, console, extension, reproducible) \u2014 it names NO pm*/dlp-* binaries and needs NO change. .github/workflows/release.yml builds via scripts/build-release.sh and then attests with actions/attest-build-provenance, `subject-path:` listing dist/dssone-agent-*, dist/dssone-server-*, dist/dssonectl-*, dist/console-*.tar.gz, dist/sbom.json, dist/console-sbom.json \u2014 it OMITS dist/dssone-browser-host-*, even though scripts/build-release.sh DOES build dssone-browser-host (windows amd64 + 386) and it is one of the four real binaries. So the browser-host binary ships in the release (gh release create dist/*) but is NOT covered by the SLSA attestation. No pm*/dlp-* binary names remain in either workflow (confirmed by reading build-release.sh too \u2014 all targets are dssone-*). FIX: add dist/dssone-browser-host-* to the release.yml attest subject-path so all four binary families are attested, and confirm nothing else drifts. Self-contained; independent of FEAT-001..004.",
+  "status": "completed",
+  "steps": [
+    "In .github/workflows/release.yml, in the 'Attest provenance' step's `subject-path:` multiline list, add a line `dist/dssone-browser-host-*` alongside the existing dssone-agent-*/dssone-server-*/dssonectl-* lines (keep the console-*.tar.gz, sbom.json, console-sbom.json lines). Preserve YAML indentation/order; this is the only functional change.",
+    "Re-read release.yml end to end to confirm the four real binaries (dssone-server, dssone-agent, dssonectl, dssone-browser-host) are now all in subject-path, that `gh release create ... dist/*` still publishes everything build-release.sh produced, and that no pm*/dlp-* artifact name remains. Re-read ci.yml to confirm it needs no change (make targets only).",
+    "Cross-check scripts/build-release.sh's targets[] (read) against the attestation list to confirm every built binary family is attested and no attested glob matches nothing: dssone-agent-* (win amd64/386, darwin arm64/amd64, linux amd64), dssone-browser-host-* (win amd64/386), dssone-server-* (linux amd64/arm64), dssonectl-* (linux amd64, darwin arm64, win amd64). Note in findings that SHA256SUMS (binaries only) and the console tarball/SBOM handling are unchanged.",
+    "Record in findings: the exact line added to release.yml; confirmation ci.yml is unchanged and why; the mapping from build-release.sh targets to attested globs; and the deferred CI verification (a tag build / workflow_dispatch exercises release.yml; `actions/attest-build-provenance` must receive at least one file per glob \u2014 in particular dist/dssone-browser-host-windows-amd64.exe and -386.exe). State this cannot be run on this host."
+  ],
+  "acceptance_criteria": [
+    ".github/workflows/release.yml's attest subject-path includes dist/dssone-browser-host-* so all four real binary families are covered by the SLSA provenance attestation.",
+    "No pm*/dlp-* artifact name remains in either workflow, and ci.yml is unchanged (confirmed to need no change).",
+    "Every binary scripts/build-release.sh emits maps to an attested subject-path glob (no un-attested shipped binary, no glob matching nothing).",
+    "SHA256SUMS, the console tarball, and the SBOM steps are unchanged."
+  ],
+  "verification": [
+    "SOURCE REVIEW (no local run): read release.yml and confirm the new dist/dssone-browser-host-* line and the full four-binary coverage; read ci.yml and confirm no binary-name reconciliation is needed.",
+    "SOURCE REVIEW: diff the attest globs against build-release.sh targets[] and confirm one-to-one coverage.",
+    "DEFERRED to CI: a tag push or workflow_dispatch runs release.yml end to end; confirm actions/attest-build-provenance resolves every subject-path glob (fails if a glob matches no file). NOT runnable on this host."
+  ],
+  "blocked_reason": null,
+  "findings": "UNVERIFIED (source review only; nothing built/run on this host). Touched ONLY .github/workflows/release.yml: added line `dist/dssone-browser-host-*` to the attest-build-provenance subject-path, after dist/dssone-agent-*. subject-path now: dssone-agent-*, dssone-browser-host-*, dssone-server-*, dssonectl-*, console-*.tar.gz, sbom.json, console-sbom.json. ci.yml unchanged (make targets only, no binary names). No pm*/dlp-* names in release.yml; `gh release create ... dist/*` unchanged. build-release.sh targets map to globs: dssone-agent (win amd64/386, darwin arm64/amd64, linux amd64), dssone-browser-host (win amd64/386), dssone-server (linux amd64/arm64), dssonectl (linux amd64, darwin arm64, win amd64) -> one-to-one, no empty glob. SHA256SUMS, console tarball, SBOM steps unchanged. DEFERRED to CI: tag push or workflow_dispatch of release.yml; attest-build-provenance must resolve every glob, notably dist/dssone-browser-host-windows-amd64.exe and -386.exe."
+}
