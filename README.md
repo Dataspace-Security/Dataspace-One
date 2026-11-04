@@ -1,12 +1,54 @@
-# Dataspace DLP
+# Dataspace One
 
-Endpoint data-loss-prevention and data-security platform. One endpoint agent, one
-control plane, two deployment models (multi-tenant SaaS and customer-hosted private).
+One platform, two products: endpoint data-loss-prevention (DLP) and the Patcher. One
+endpoint agent, one control plane, one CLI, two deployment models (multi-tenant SaaS and
+customer-hosted private).
 
 **Status:** pre-alpha, monitor only. The control plane, the agent, and the console work end
 to end — enrol a device, publish signed policy, and watch scored incidents arrive. Nothing
 is blocked yet: enforcement needs the kernel filter in M2, and the agent's Windows-native
 collectors have not yet run on Windows.
+
+**UNVERIFIED:** the merge of the Patcher into this platform (Phases 1-7) has not been
+built or tested on real infrastructure. The deploy manifests, the MSI and the patch paths
+described below were written without a Go toolchain, Docker or msitools available and are
+awaiting CI. Treat every merged-platform claim as unproven until CI and a real-endpoint
+pilot say otherwise.
+
+## One platform, two products
+
+Dataspace One is sold a-la-carte, per endpoint: a tenant is entitled to features of the DLP
+product and of the Patcher product, and each endpoint is assigned the features it should
+run. The effective feature set for a device is resolved on the server and carried in the
+signed policy bundle, so the agent cannot grant itself a feature. See
+[ADR-0012](docs/adr/0012-per-endpoint-feature-entitlement.md).
+
+- **Superadmin / platform plane.** `/api/v1/platform/*`, behind `platformAuthorized`,
+  manages the product and feature catalogue and per-tenant entitlements. It is audited
+  (`platform_audit`) and has per-feature kill switches (`feature_kill_switches`).
+- **Topology.** Exactly one server, one agent and one CLI. The Patcher is not a separate
+  deployment: its control plane is folded into `dssone-server`, its OS install engine into
+  `dssone-agent`, and its operator verbs into `dssonectl patch keygen|build|inspect|send`.
+  There are no separate patcher binaries.
+- **Patch is off by default.** The patch control plane starts only when `-patch-repo-dir`
+  (`DLP_PATCH_REPO_DIR`) is set and a key sealer is configured; a DLP-only deployment is
+  unchanged.
+- **Fail directions differ.** DLP fails open; patch fails safe. See
+  [ADR-0011](docs/adr/0011-one-agent-two-capabilities.md).
+- **Naming.** The `DLP_*` environment variables and the `dlp_*` database roles are kept
+  as they are on purpose. See [ADR-0013](docs/adr/0013-dssone-naming.md).
+- **Deferred:** the Phase-6 acquisition-zone Authenticode re-homing is not done; the
+  Windows agent is unsigned (see Releases below and
+  [ADR-0009](docs/adr/0009-build-integrity.md)).
+
+Decision records for the merge:
+
+| ADR | Decision |
+| --- | --- |
+| [0010](docs/adr/0010-patch-domain-on-postgres-rls.md) | Patch domain on PostgreSQL + forced RLS, folded into `dssone-server` |
+| [0011](docs/adr/0011-one-agent-two-capabilities.md) | One agent, two capabilities: DLP fails open, patch fails safe |
+| [0012](docs/adr/0012-per-endpoint-feature-entitlement.md) | Per-endpoint feature entitlement (a-la-carte commercial model) |
+| [0013](docs/adr/0013-dssone-naming.md) | dssone naming: one platform, two products, one server/agent/CLI |
 
 ## Start here
 
@@ -30,10 +72,13 @@ collectors have not yet run on Windows.
 
 ```text
 cmd/
-  dlp-server/        Control plane: serves the API role                        partial
-  dlp-agent/         Endpoint agent: enroll, run, status                       working
-  dsctl/             Operator/developer CLI                                    working
-  dlp-browser-host/  Relay: browser extension -> agent, spawned by the browser  working
+  dssone-server/        Control plane: serves the API role (DLP + Patcher)     partial
+  dssone-agent/         Endpoint agent: enroll, run, status (DLP + Patcher)    working
+  dssonectl/            Operator/developer CLI, incl. `patch` verbs            working
+  dssone-browser-host/  Relay: browser extension -> agent, spawned by browser  working
+internal/patch/          Patch domain model (Patcher product)                   UNVERIFIED
+internal/server/patch/   Patch control plane, folded into dssone-server         UNVERIFIED
+internal/agent/patch/    OS patch install engine, folded into dssone-agent      UNVERIFIED
 internal/agent/
   collector/         Observation types and the Collector interface
   collectors/        Per-platform watchers (Windows native + portable)
@@ -157,7 +202,7 @@ what is still missing.
 Migrations are forward-only and applied by the binary itself:
 
 ```bash
-DLP_MIGRATE_DATABASE_URL=... dlp-server -migrate
+DLP_MIGRATE_DATABASE_URL=... dssone-server -migrate
 ```
 
 Safe to run from more than one replica and safe to re-run: each migration is recorded in
@@ -176,7 +221,7 @@ backfill in `0009_triage.sql` had never done anything, in any deployment.
 ### After a restore
 
 ```bash
-DLP_CA_KEK=... DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... dlp-server -verify
+DLP_CA_KEK=... DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... dssone-server -verify
 ```
 
 Checks and exits, non-zero on any failure, before anything reconnects:
@@ -490,9 +535,9 @@ A key policy that says "rotate annually" is satisfied by this, and it loses noth
 ```bash
 # 1. Stop the control plane. A running replica still holds the old key.
 # 2. Re-seal everything.
-DLP_CA_KEK="$OLD" DLP_CA_KEK_NEXT="$NEW" dlp-server -rekey
+DLP_CA_KEK="$OLD" DLP_CA_KEK_NEXT="$NEW" dssone-server -rekey
 # 3. Start with DLP_CA_KEK="$NEW", then confirm:
-DLP_CA_KEK="$NEW" dlp-server -verify
+DLP_CA_KEK="$NEW" dssone-server -verify
 ```
 
 Every sealed value is opened with the old key, re-sealed with the new one, and written back
@@ -553,7 +598,7 @@ a question nobody answered.
 Moving an existing deployment on or off managed keys is the same `-rekey` as any rotation:
 
 ```bash
-DLP_CA_KEK="$OLD" DLP_KMS_NEXT_ADDR=... DLP_KMS_NEXT_KEY=... dlp-server -rekey
+DLP_CA_KEK="$OLD" DLP_KMS_NEXT_ADDR=... DLP_KMS_NEXT_KEY=... dssone-server -rekey
 ```
 
 Values sealed against a key manager carry a `DSKW` prefix, so a deployment pointed at the
@@ -617,7 +662,7 @@ behaves identically wherever it runs.
 ## Observability
 
 ```bash
-dlp-server -metrics-addr 127.0.0.1:9100    # then scrape http://127.0.0.1:9100/metrics
+dssone-server -metrics-addr 127.0.0.1:9100    # then scrape http://127.0.0.1:9100/metrics
 ```
 
 Prometheus text format, hand-rolled — `internal/server/metrics`. Off unless you pass the
@@ -735,11 +780,11 @@ at all, so there is no licence server: the vendor signs a file, the customer cop
 and the binary verifies it against an Ed25519 public key stamped in at link time.
 
 ```bash
-dsctl license keygen -out vendor.key                 # vendor, once
-dsctl license issue -key vendor.key \
+dssonectl license keygen -out vendor.key             # vendor, once
+dssonectl license issue -key vendor.key \
   -customer "Alpha Bank Ltd" -devices 500 -days 365 \
   -deployment <id> -out alpha.lic                    # vendor, per agreement
-dsctl license show alpha.lic                         # either side
+dssonectl license show alpha.lic                     # either side
 ```
 
 The `-deployment` id is printed by the server on every start (`"msg":"deployment"`) and
@@ -808,10 +853,10 @@ detection moves anyway — a new payments provider, a new term on a remittance a
 token format. A **content pack** delivers those as a signed file rather than a release.
 
 ```bash
-dsctl content sign -key vendor.key -in pack.json -out pack.dscon   # vendor
-dsctl content show pack.dscon                                      # what it changes
-dsctl accuracy -content pack.dscon                                 # what it costs
-dlp-server -content pack.dscon                                     # customer
+dssonectl content sign -key vendor.key -in pack.json -out pack.dscon   # vendor
+dssonectl content show pack.dscon                                      # what it changes
+dssonectl accuracy -content pack.dscon                                 # what it costs
+dssone-server -content pack.dscon                                      # customer
 ```
 
 A pack is JSON: `tables` (lookup entries such as UPI handles), `terms` (context terms added
@@ -853,7 +898,7 @@ it. On the *server*, by contrast, a pack that is present and unreadable is fatal
 an operator who has just copied a file in should find out immediately, not from a detection
 rate that quietly never improved.
 
-**Measure before shipping.** `dsctl accuracy -content` scores the pack against the labelled
+**Measure before shipping.** `dssonectl accuracy -content` scores the pack against the labelled
 corpus. A pack that gains recall on one identifier and costs precision on another is
 invisible otherwise, and is a hundred false positives a day in somebody's SOC.
 

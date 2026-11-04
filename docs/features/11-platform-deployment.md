@@ -9,9 +9,9 @@ it in this repository.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
-| Partial | 1 |
-| Not started | 1 |
+| Shipped | 6 |
+| Partial | 2 |
+| Not started | 2 |
 
 ## Shipped
 
@@ -25,7 +25,12 @@ a hard failure, so an unverified tenant boundary can never pass as a green build
 
 ### SaaS and customer-hosted private edition, one image
 `deploy/`, `deploy/airgap`. The private edition runs the identical containers with
-`TENANCY_MODE=single` — not a fork. Air-gapped install is a real, complete path: images
+`-tenancy single` (a `dssone-server` flag) — not a fork. The single image and the single
+agent also carry the Patcher product: one install, two products, with the patch repo
+directory (`-patch-repo-dir` / `DLP_PATCH_REPO_DIR`) as the enable switch and patch off
+when it is empty ([ADR-0010](../adr/0010-patch-domain-on-postgres-rls.md),
+[ADR-0013](../adr/0013-dssone-naming.md)). The merged deploy manifests and the MSI are
+UNVERIFIED on real infrastructure and awaiting CI. Air-gapped install is a real, complete path: images
 pinned by digest with `pull_policy: never`, secrets as files rather than environment
 variables (`docker inspect` prints environment to anyone in the docker group), migrations
 as their own container running under a role the long-running server does not hold. `go test
@@ -78,7 +83,8 @@ mismatched key rather than silently sealing new data half-openable — see READM
 every change via `verify-reproducible.sh`, not only at tag time. Tagged releases carry a
 signed SLSA provenance attestation. The Windows agent itself is not yet Authenticode-signed
 — blocked on EV certificate procurement, an M0 item with a months-long lead time, not an
-engineering gap; see [docs/adr/0009-build-integrity.md](../adr/0009-build-integrity.md).
+engineering gap; the Phase-6 acquisition-zone Authenticode re-homing is likewise DEFERRED.
+See [docs/adr/0009-build-integrity.md](../adr/0009-build-integrity.md).
 
 ### Stateless, horizontally-scaled replicas
 `internal/server/store`. No leader election, no special replica — proven rather than

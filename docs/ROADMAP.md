@@ -3,6 +3,23 @@
 Sequenced by risk and by what makes the product sellable, not by the architecture diagram's
 reading order. Each milestone ends in something demonstrable.
 
+## Platform merge (Dataspace One)
+
+The offline patcher has been merged into Dataspace One as a second product across Phases
+1-7: rename and absorb, primitives, patch domain on Postgres + RLS, commercial core,
+superadmin plane, agent and console wiring, and packaging / deploy / docs. The separate
+patcher server, agent and CLI are deleted; the platform has four binaries (`dssone-server`,
+`dssone-agent`, `dssonectl`, `dssone-browser-host`). Decisions:
+[ADR-0010](adr/0010-patch-domain-on-postgres-rls.md),
+[ADR-0011](adr/0011-one-agent-two-capabilities.md),
+[ADR-0012](adr/0012-per-endpoint-feature-entitlement.md),
+[ADR-0013](adr/0013-dssone-naming.md).
+
+**The whole merge is UNVERIFIED on real infrastructure, pending CI** (`go build ./...`,
+`go vet ./...`, `go test ./deploy`, `CI=1 go test -race -count=1 ./...`, manifest parsing
+and the MSI build). The Phase-6 acquisition-zone Authenticode re-homing remains DEFERRED
+(see M0).
+
 ## M0 — Foundations (start now, runs in parallel with everything)
 
 Two items here have **external lead times measured in months**. They are the first thing to
@@ -18,6 +35,10 @@ start and they are not engineering work:
       SLSA attestation. **Signing is the exception**: Authenticode needs the EV certificate
       above, so the Windows agent ships unsigned until that arrives. See
       [ADR-0009](adr/0009-build-integrity.md), which also names what is still missing.
+      **Still DEFERRED:** the Phase-6 acquisition-zone Authenticode re-homing (signing the
+      merged platform's Windows binaries under the new identity) has not been done; it
+      depends on the same EV certificate. See ADR-0009 and
+      `.agents/tasks/phase6-agent-console-wiring/report.md`.
 - [x] The cross-tenant isolation test suite (before the first API handler) —
       `internal/server/store/isolation_test.go`, `make test-isolation`.
       `TestEveryTenantScopedTableForcesRLS` reads the catalogue rather than a list, so a new

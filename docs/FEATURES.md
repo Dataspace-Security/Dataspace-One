@@ -7,7 +7,8 @@ file in [`docs/features/`](features/): what's shipped and where it lives, what's
 and exactly what's missing, what's not started and what it would take. This file is the
 table of contents.
 
-Thirteen pillars today. The count is not fixed — a pillar gets added the same way an item
+Thirteen pillars today, across the two products of Dataspace One (endpoint DLP and the
+Patcher; pillar 8 is the Patcher's home). The count is not fixed — a pillar gets added the same way an item
 does: when it names a real, distinct piece of the product, it gets its own file.
 
 Status per item, used consistently across every file in `docs/features/`:
@@ -30,13 +31,13 @@ Status per item, used consistently across every file in `docs/features/`:
 | 5 | [Incident response & risk](features/05-incident-response-risk.md) | 5 | 1 | 1 |
 | 6 | [Fleet visibility & endpoint security](features/06-fleet-visibility.md) | 3 | 0 | 2 |
 | 7 | [Device management (MDM/UEM)](features/07-device-management-mdm-uem.md) | 0 | 0 | 3 |
-| 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 0 | 0 | 3 |
+| 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 4 | 1 | 2 |
 | 9 | [Compliance & governance](features/09-compliance-governance.md) | 9 | 1 | 1 |
 | 10 | [Identity, access & administration](features/10-identity-access-administration.md) | 7 | 1 | 1 |
-| 11 | [Platform & deployment](features/11-platform-deployment.md) | 5 | 1 | 2 |
+| 11 | [Platform & deployment](features/11-platform-deployment.md) | 6 | 2 | 2 |
 | 12 | [Integrations](features/12-integrations.md) | 1 | 0 | 3 |
 | 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 0 | 5 | 2 |
-| | **Total** | **55** | **14** | **39** |
+| | **Total** | **60** | **16** | **40** |
 
 Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
 risk and sellability — the earliest pillars are the ones a customer already runs in
@@ -54,9 +55,10 @@ These are product-boundary decisions, not gaps waiting to be filled — see
 - Email gateway (MTA-level) integration
 - Native mobile endpoint agents
 - Building an MDM/UEM rather than integrating with one (pillar 7)
-- Building a vulnerability scanner rather than, eventually, integrating with one — pillar 8
-  is the one pillar where "integrate instead of build" is a genuinely live open question,
-  not yet decided either way
+- Building a vulnerability scanner rather than, eventually, integrating with one — in
+  pillar 8, patch *deployment* is now built (the Patcher product, UNVERIFIED on real
+  infrastructure), but CVE-feed vulnerability visibility is still an "integrate instead of
+  build" question, not yet decided either way
 
 ## How to use this
 
