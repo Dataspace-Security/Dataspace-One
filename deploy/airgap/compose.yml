@@ -103,7 +103,12 @@ services:
     pull_policy: never
     restart: unless-stopped
     command:
-      - "-role=api"
+      # Everything in one process: console, the agent mTLS listener, event
+      # ingest and every background worker. This is the single-box private
+      # edition, so `combined` is the role it needs -- `api` is console-only
+      # now that the ingest tier can run on its own (see the optional `ingest`
+      # service below, off by default).
+      - "-role=combined"
       # The private edition. This is what makes the licence mandatory rather
       # than optional, which is the point of the edition.
       - "-tenancy=single"
@@ -155,6 +160,82 @@ services:
       # /readyz, not /healthz: the first says the process is alive and the second
       # says it can reach its database, and a container that is alive but cannot
       # serve is one compose should be restarting.
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # The ingest tier, as an optional service that scales on its own.
+  #
+  # Off by default: `profiles: [ingest]` means a plain `docker compose up` does
+  # not start it, so the single-box install above is unchanged -- the combined
+  # server still serves console, agent intake, ingest and workers in one
+  # process. Turn this on, and add replicas, only when one box's ingest can no
+  # longer keep up with the fleet: `docker compose --profile ingest up -d`.
+  # It then runs the agent mTLS listener and the event pipeline (`-role=ingest`)
+  # and nothing else; the combined server keeps serving the console.
+  #
+  # Same digest-pinned image, same `pull_policy: never`, same secrets and same
+  # database env as the server -- it is the same binary in a different role. It
+  # is NOT given the schema-owning migrate role: migrations are the migrate
+  # service's job (it depends on that having completed), and a long-running
+  # replica must not hold DDL rights. Its own agent listener binds 8443 inside
+  # the container; put a load balancer in front of the fleet and point agents
+  # at it. The metrics port is published to the host's loopback only, like the
+  # server's, on 9101 so the two do not collide when both run.
+  ingest:
+    image: ghcr.io/dataspace-security/dssone-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    pull_policy: never
+    profiles: [ingest]
+    restart: unless-stopped
+    command:
+      - "-role=ingest"
+      - "-tenancy=single"
+      # The primary listener. An ingest-only process serves no console; it
+      # answers only the health probe (/healthz, /readyz) here, so the
+      # container healthcheck below has something to call. Kept off the agent
+      # port so the two listeners do not collide inside one process.
+      - "-addr=0.0.0.0:8080"
+      - "-agent-addr=0.0.0.0:8443"
+      - "-agent-cert=/run/secrets/agent_cert"
+      - "-agent-key=/run/secrets/agent_key"
+      - "-license=/run/secrets/license"
+      # Bound to the container's own interface and published only to the host's
+      # loopback below. There is no authentication on this port.
+      - "-metrics-addr=0.0.0.0:9100"
+    environment:
+      DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
+      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
+      # The key encryption key, read from the mounted file rather than passed
+      # inline -- the agent listener unseals each tenant CA to verify client
+      # certificates, exactly as the combined server does.
+      DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      TZ: UTC
+    secrets:
+      - ca_kek
+      - license
+      - agent_cert
+      - agent_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      # The agent listener for this tier. Published on host 8444 so it does not
+      # collide with the combined server's own 8443 when both run on one box;
+      # in a real scaled-out deployment this tier sits behind a load balancer on
+      # its own host and 8443 is free. Point agents at whichever address the
+      # fleet should reach (-agent-url on the console).
+      - "8444:8443"
+      # Metrics, loopback only; a distinct host port from the server's 9100 so
+      # both can run at once. Scrape it from the host or a sidecar.
+      - "127.0.0.1:9101:9100"
+    healthcheck:
+      # /readyz is served on the primary (-addr) listener for an ingest-only
+      # process (cmd/dssone-server/health.go), not on the agent port.
       test:
         ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
       interval: 10s

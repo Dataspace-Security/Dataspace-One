@@ -66,7 +66,7 @@ anything that can list it.
 
 | Flag | Required | Production value | When missing or wrong |
 | --- | --- | --- | --- |
-| `-role` | yes (default `api`) | `api` | `ingest` and `worker` refuse to start: "role %q is not implemented yet". One process serves the console API, the agent listener, ingest and every background worker. |
+| `-role` | yes (default `combined`) | `combined` for a single box; `api` + `ingest` to split the tiers | `api` = console only (no agent listener, no ingest pipeline); `ingest` = the agent mTLS listener + event pipeline, scaled on its own; `combined` = everything in one process (the single-box default). An unknown value refuses to start naming the valid set. The `worker` role is still unimplemented. The deploy manifests ship `ingest` as an off-by-default, profiles-gated service. |
 | `-tenancy` | yes (default `multi`) | `multi` for the service; `single` for the private edition | `single` makes `-license` mandatory, lets SIEM, webhook and notification routes reach private addresses and plain `http` (`siem.ReachFor`), and ignores `-signup`. `multi` refuses private and link-local destinations: a tenant's URL is input to our own network. |
 | `-addr` | yes (default `:8443`) | an internal bind address behind the TLS-terminating proxy, e.g. `0.0.0.0:8080` | The console listener is plain HTTP; the binary never terminates TLS on it. The image documents 8080 (`deploy/Dockerfile` `EXPOSE`); the default `:8443` is the one to change. |
 | `-agent-addr` | yes, for a fleet | `0.0.0.0:8443` | Empty disables the agent listener: no enrollment, no heartbeat, no ingest, no bundle distribution. Setting it without `DLP_CA_KEK` or without `-agent-cert`/`-agent-key` is a start-up error. |
@@ -75,6 +75,7 @@ anything that can list it.
 | `-base-url` | yes | this deployment's public console origin, e.g. `https://dlp.example.com` | Single sign-on is unavailable ("the redirect URI cannot be built"). Links in notification emails, webhook notices and SLA escalation emails have no origin. The SIEM forwarder identifies itself by the machine's hostname instead. |
 | `-console-dir` | yes, for the console | the `web/console/dist` of the same release | Empty serves the API only. The status page's Console component then reports ok with a note; a configured directory with no `index.html` reports an outage. |
 | `-metrics-addr` | recommended | an interface only the scraper reaches, e.g. `0.0.0.0:9100` published to loopback | Empty disables `/metrics`. The port has **no authentication**; the server logs a warning saying so. Never on the console or agent listener. |
+| `-ingest-max-events-per-minute` / `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap; a soft backpressure threshold is derived from it | `0` (the default) keeps the ingest package's built-in cap, so an unset value leaves every deployment's behaviour unchanged. Over the soft threshold a batch is still accepted but the agent is asked to slow (`dlp_ingest_backpressure_total`); over the hard cap it is refused with 429 + Retry-After (`dlp_ingest_throttled_total`). Read only on roles that run ingest (`ingest`, `combined`). |
 | `-license` / `DLP_LICENSE_FILE` | `single` only | the signed entitlement file | `single` without it is a start-up error that quotes the deployment id to ask for one. `multi` runs unlicensed: seat and expiry limits are not enforced and `GET /api/v1/license` says so. A present but unreadable or unverifiable file is fatal in both modes; an expired one is never fatal. |
 | `-content` / `DLP_CONTENT_FILE` | no | a signed detector content pack, when one has been issued | The built-in detector set runs. A present but unverifiable pack is fatal at start, by design. |
 | `-smtp-host`, `-smtp-port` (default `587`), `-smtp-from` | yes, for the service | the relay, its STARTTLS port, and a From address the relay will send for | **Without SMTP there is no email sign-in** (`email_otp: false`, the two OTP endpoints answer 503), **no self-serve sign-up** (503 "sign-up needs email configured"), **invitations are created but not sent** (the response says `mail: "not configured"`), **no notification email** (the in-console feed and bell still work), no SLA-breach email, no cancellation email, and the **account sweep does not run** (see section 5). `-smtp-host` without `-smtp-from` logs a warning and behaves as unset. Credentials are `DLP_SMTP_USERNAME` / `DLP_SMTP_PASSWORD`, never flags. |
@@ -93,6 +94,7 @@ anything that can list it.
 | `DLP_DATABASE_URL` | yes | `dlp_app` connection string | `store.Open` fails; the process does not start. |
 | `DLP_SYSTEM_DATABASE_URL` | yes | `dlp_system` connection string | `store.Open` accepts its absence, but every cross-tenant operation then fails with "no system pool configured": tenant creation, enrollment token resolution, sign-in lookups, sign-up, retention, the status sampler, `-verify`'s schema check. Treat it as required. |
 | `DLP_MIGRATE_DATABASE_URL` | for `-migrate` | `dlp_migrate` connection string | `-migrate` refuses to run. Never give it to the long-running process: the request path has no DDL rights by design. |
+| `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap (see the `-ingest-max-events-per-minute` flag) | Unset or `0` keeps the built-in default, so no deployment's behaviour changes. Read only on roles that run ingest. |
 | `DLP_CA_KEK` or `DLP_CA_KEK_FILE` | yes, unless a key manager is used | base64 of 32 random bytes (`openssl rand -base64 32`) | **Without a key**: no agent enrollment, no bundle signing or distribution, no exact data matching, no document fingerprinting, no SSO, and webhook deliveries fail "cannot sign" (`webhooks.post` fails closed). Each is logged at start. `-agent-addr` is refused. |
 | `DLP_KMS_ADDR`, `_MOUNT`, `_KEY`, `_TOKEN` or `_TOKEN_FILE`, `_CA_CERT`, `_TIMEOUT` | alternative to the KEK | a Vault Transit key the process wraps data keys with (`internal/server/kms`) | Setting both `DLP_CA_KEK` and `DLP_KMS_ADDR` is a hard error: a deployment has one key. The key manager is checked for reachability before the deployment-key check, so a bad token reads as an outage, never as a key mismatch. |
 | `DLP_CA_KEK_NEXT` / `DLP_KMS_NEXT_*` | `-rekey` only | the key to move to | Only read by `-rekey`. Must not be set on a serving process. |
@@ -444,8 +446,9 @@ Stated in the code and in `docs/features/`; repeated here so go-live does not di
 - **Rate limiting at the gateway, an SLA and support tiers, a third-party security audit, a
   load test on production-shaped hardware, an RTO/RPO** are the unfilled items in
   `docs/features/13-production-readiness-operations.md` and
-  `runbooks/disaster-recovery.md`. `-role ingest` and `-role worker` do not exist; the
-  architecture's split tiers are one process today.
+  `runbooks/disaster-recovery.md`. `-role ingest` now runs as its own tier (off by default in
+  the manifests); `-role worker` still does not exist, so the periodic workers run inside the
+  console-serving roles.
 - **`make e2e` is not in CI** and does not exercise the KEK-, SMTP- or licence-dependent
   paths (section 1).
 

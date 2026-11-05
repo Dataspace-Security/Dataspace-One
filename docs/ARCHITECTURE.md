@@ -92,8 +92,8 @@ no service may assume more than one tenant exists. Both are enforced in tests.
    └──────────┴──────────┴─────┬─────┴───────────┴──────────┴──────────┘
                                │
                     ┌──────────▼──────────┐
-                    │ Ingest (in the API  │
-                    │ role today)         │
+                    │ Ingest (own role;   │
+                    │ combined by default)│
                     │  auth, validate,    │
                     │  dedupe, enrich,    │
                     │  score              │
@@ -114,9 +114,13 @@ read the design target in [DATA_MODEL.md](DATA_MODEL.md) as a description of wha
 
 The design intent is two independently scaled deployments, **API** (bursty, human-driven,
 latency-sensitive) and **ingest** (steady, machine-driven, throughput-sensitive), so that a
-console outage never stops event ingestion. Today only `-role api` runs and it does
-everything; `-role ingest` returns "not implemented yet". The separation is a target, not a
-property of the current deployment.
+console outage never stops event ingestion. `-role` now selects which surfaces a process
+runs: `combined` (the single-box default) does everything in one process; `api` serves the
+console only; `ingest` runs the agent mTLS listener and the event pipeline on their own and
+can be scaled independently. The air-gap and production manifests ship the ingest tier as an
+optional, profiles-gated service that is off by default, so the single-box deployment is
+unchanged until an operator opts in. The further scale targets — object storage, a log/search
+tier, `events` partitioning — remain deferred (Stage 3-4).
 
 The Patcher's control plane is folded into the same API role rather than being another
 service: it stores its `patch_*` tables in the same PostgreSQL under forced row-level

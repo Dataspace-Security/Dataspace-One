@@ -127,11 +127,12 @@ as an actual procedure: what is and is not at risk, the `/healthz` vs `/readyz` 
 and what to alert on, restart steps, and the restore-from-backup sequence
 (`-verify`, then `-accept-kek-change` only for a permanently lost key). It also corrects a
 premature assumption in this entry's own earlier wording: a runbook "for the ingest tier
-itself failing over" presupposes a separately deployed ingest tier, and `-role ingest`
-returns "not implemented yet" (`cmd/dssone-server/main.go`) — there is no such tier running
-anywhere today, air-gap bundle included, only a single `-role=api` process that does
-everything. The runbook is written for that process, honestly, rather than for a topology
-that does not exist yet.
+itself failing over" presupposes a separately deployed ingest tier. `-role ingest` is now
+implemented (`cmd/dssone-server/main.go`, `role.go`) and the deploy manifests ship it as an
+optional, off-by-default service, so that tier can be run and failed over — but the default
+deployment, air-gap bundle included, is still a single `-role=combined` process that does
+everything. The runbook is written for that process, and notes that its failure modes apply
+unchanged to a separately deployed ingest replica.
 
 The runbook's "A drill has actually been run" section is no longer hypothetical: backup,
 total loss (a real `DROP DATABASE`, not a simulation), restore, `-verify`, and the process

@@ -85,8 +85,9 @@ verification + rekey; retention; SIEM export; compliance probes; metrics; reprod
 - **Unverified** — never compiled/tested. go.sum unreconciled.
 - **DLP cannot block** — monitor only; kernel enforcement shim is M2/Tier B.
 - **Never run on real Windows/macOS** — agent, MSI, patch install compile+vet only.
-- **No SaaS storage/distribution tier** — events Postgres-only; patch repo is local filesystem;
-  `-role ingest` stubbed.
+- **No SaaS storage/distribution tier** — events Postgres-only; patch repo is local filesystem.
+  (`-role ingest` itself is now implemented and scales independently; the storage/search/
+  partitioning tiers it will eventually feed are still Stage 3-4.)
 - **No real billing** — provider collects nothing.
 - **Acquisition-zone Authenticode** re-verification deferred (kept behind build tag).
 
@@ -188,9 +189,16 @@ Vendor patch → (SaaS: you acquire / on-prem: acquisition host) → signed .pmb
 - **Exit:** both editions boot, enroll an agent, publish policy, serve a signed bundle.
 
 ### Stage 2 — Event pipeline for scale
-- Implement `-role ingest` (today returns "not implemented").
-- Independent ingest autoscaling; API outage must not stop intake.
-- Harden dedupe/correlation; per-tenant quotas, rate limits, backpressure.
+- `-role ingest` **implemented**: the agent mTLS listener + event pipeline run as their own
+  process; `combined` (default) is everything-in-one and `api` is console-only. The ingest
+  tier ships in the air-gap and production manifests as an optional, profiles-gated service
+  (off by default), so independent ingest autoscaling is a `docker compose --profile ingest`
+  opt-in without changing the single-box deployment.
+- Per-tenant quotas, rate limits and backpressure **implemented** (hard cap + soft
+  backpressure threshold on the shared per-tenant window; `-ingest-max-events-per-minute` /
+  `DLP_INGEST_MAX_EVENTS_PER_MINUTE`).
+- Still deferred to Stage 3-4: object storage, log-lake/search, `events` partitioning, patch
+  distribution at scale. Load test at target endpoint count still outstanding.
 - **Exit:** ingest scales separately; load test at target endpoint count passes.
 
 ### Stage 3 — Log & evidence storage
@@ -327,7 +335,8 @@ Parallel procurement tracks (start immediately, not code):
   first, non-negotiable.
 - **Monitor-only DLP** — it cannot block until the shim ships; a bank review fails on this.
 - **No real-hardware runs** — agent/MSI/patch install unproven on Windows/macOS.
-- **No SaaS storage tier** — events Postgres-only, patch repo local-fs, ingest stubbed.
+- **No SaaS storage tier** — events Postgres-only, patch repo local-fs (ingest role itself
+  now implemented and independently scalable; the storage tier it feeds is Stage 3-4).
 - **Long-lead procurement** — EV cert + Apple entitlement can delay enforcement by months if
   not started now.
 - **Scope discipline** — verify → close enforcement/validation → ship SaaS → *then* pillars.
