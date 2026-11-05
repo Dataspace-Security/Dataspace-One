@@ -176,6 +176,27 @@ func (s *Service) DLPGrant() (license.Grant, bool) {
 	return s.lic.ToDLPGrant(), true
 }
 
+// GrantFor returns the entitlement grant this licence carries for a product, so
+// the on-prem authority covers the patcher product and not only DLP. For
+// product "dlp" it returns the same grant DLPGrant does, derived from the
+// loaded dslic1 licence via ToDLPGrant. For any other product it returns false:
+// the currently loaded licence is a dslic1 document, which carries only the DLP
+// grant, so a patcher grant is reported absent until a dslic2 licence that
+// carries one is loaded. A nil *Service -- the unlicensed deployment -- reports
+// false for every product, matching DLPGrant's nil-safety, so the caller falls
+// back to the DB catalogue.
+func (s *Service) GrantFor(product string) (license.Grant, bool) {
+	if s == nil {
+		return license.Grant{}, false
+	}
+	switch product {
+	case license.ProductDLP:
+		return s.lic.ToDLPGrant(), true
+	default:
+		return license.Grant{}, false
+	}
+}
+
 // State computes the licence's standing, including live seat usage.
 func (s *Service) State(ctx context.Context) (State, error) {
 	if s == nil {

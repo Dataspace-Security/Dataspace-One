@@ -213,3 +213,12 @@ func (l License) ToDLPGrant() Grant {
 		ExpiresAt:    l.ExpiresAt,
 	}
 }
+
+// AllowedFeatures is the set of paid features this grant unlocks, returned as
+// held -- the slice is the authority a caller reads an entitlement decision
+// from on-prem, where there is no live catalogue. Nil-safe by construction: a
+// zero Grant carries a nil PaidFeatures and that is returned unchanged, so the
+// caller sees "no paid feature" rather than a panic.
+func (g Grant) AllowedFeatures() []string {
+	return g.PaidFeatures
+}
