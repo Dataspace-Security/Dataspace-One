@@ -593,6 +593,24 @@ func run(cfg config, log *slog.Logger) error {
 	if grant, ok := licenseSvc.DLPGrant(); ok && cfg.tenancy == "single" {
 		consoleOpts.LicenceGoverned = true
 		consoleOpts.LicenceGrant = grant
+
+		// The signed-bundle feature compilation must read the same authority as
+		// the api layer on-prem: on a fresh on-prem install tenant_entitlements
+		// is empty, so the bundle service reads entitlement from the grant
+		// instead (the twin of entsource.go). Build the per-product allowed-
+		// feature map from every product the licence grants -- dlp always,
+		// patcher when a dslic2 grant for it is loaded -- and only for a
+		// single-tenant deployment, never multi-tenant. Guarded by bundleSvc !=
+		// nil, mirroring the gated LicenceGoverned wiring above.
+		if bundleSvc != nil {
+			grants := map[string][]string{}
+			for _, product := range []string{license.ProductDLP, license.ProductPatcher} {
+				if g, ok := licenseSvc.GrantFor(product); ok {
+					grants[product] = g.AllowedFeatures()
+				}
+			}
+			bundleSvc.WithLicenceGrant(grants)
+		}
 	}
 	// A bad CIDR is a startup error, not a warning: a deployment that meant
 	// to trust its load balancer and silently trusts nothing would throttle

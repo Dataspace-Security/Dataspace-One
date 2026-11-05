@@ -196,6 +196,10 @@ func (s *Server) handlePlatformRevokeEntitlement(w http.ResponseWriter, r *http.
 // feature, write it back, audit. The feature must be a real paid feature of
 // the named product -- a default is never granted (it is always on) and an
 // unknown feature is rejected rather than silently stored.
+//
+// This is a SaaS-only WRITE: it is 409'd on-prem by licenceRefusesWrite, where
+// the signed licence grant is the authority. The on-prem READ authority is the
+// entitlement resolver (entsource.go), which reads the grant, not this table.
 func (s *Server) entitlementOp(w http.ResponseWriter, r *http.Request, op string) {
 	if !s.platformAuthorized(w, r) {
 		return
@@ -277,6 +281,10 @@ func applyFeature(allowed []string, feature string, add bool) []string {
 // handlePlatformSetSeats: PUT /api/v1/platform/entitlements/seats
 // {tenant, product, seats}. Sets the per-product endpoint seat ceiling.
 // Refused on-prem (the ceiling is Grant.Seats there).
+//
+// Like entitlementOp this is a SaaS-only WRITE, 409'd on-prem by
+// licenceRefusesWrite; the on-prem READ authority is the entitlement resolver
+// (entsource.go), which reads the grant rather than this table.
 func (s *Server) handlePlatformSetSeats(w http.ResponseWriter, r *http.Request) {
 	if !s.platformAuthorized(w, r) {
 		return

@@ -46,6 +46,27 @@ type Service struct {
 	// startup and carried into every bundle unchanged. Empty means the built-in
 	// detector set, which is what every deployment ran before packs existed.
 	content string
+	// licenceGrants is the on-prem entitlement authority: per product, the set
+	// of paid features the signed licence grant unlocks. Nil in SaaS, where the
+	// authority is the live tenant_entitlements table (featuresFor reads it per
+	// tenant). Set by main.go under -tenancy single via WithLicenceGrant, the
+	// twin of the api layer's entsource.go entitlementView: on-prem the empty
+	// tenant_entitlements table must never be read as "no paid feature", so the
+	// grant is consulted instead. A product absent from the map (e.g. patcher
+	// under a dslic1-derived grant) resolves to defaults only.
+	licenceGrants map[string][]string
+}
+
+// WithLicenceGrant attaches the on-prem entitlement authority: a per-product
+// map of the paid features the signed licence grant unlocks (product key ->
+// allowed feature strings). Once set, featuresFor builds each product's
+// entitlement view from this grant instead of the tenant_entitlements table,
+// which is empty on a fresh on-prem install. Left unset in SaaS. Mirrors the
+// WithContent/WithDatasets/WithFingerprints wiring; main.go calls it only under
+// -tenancy single when a grant is available.
+func (s *Service) WithLicenceGrant(grants map[string][]string) *Service {
+	s.licenceGrants = grants
+	return s
 }
 
 // WithContent attaches the signed detector content pack carried to endpoints.

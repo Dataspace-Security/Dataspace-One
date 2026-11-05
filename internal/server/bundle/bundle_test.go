@@ -280,6 +280,60 @@ func TestPublishCarriesEffectiveFeatures(t *testing.T) {
 	}
 }
 
+// TestPublishCarriesGrantEntitledFeaturesOnPrem is the on-prem twin of
+// TestPublishCarriesEffectiveFeatures (FEAT-002): with a licence grant
+// configured (WithLicenceGrant) and tenant_entitlements EMPTY, the signed
+// bundle must carry the grant's paid features -- the empty DB is never read as
+// "no paid feature" -- and still verify under the tenant's signing key.
+func TestPublishCarriesGrantEntitledFeaturesOnPrem(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.addPolicy(t, "block-usb", 100, policy.Block)
+
+	// On-prem: the grant is the entitlement authority for dlp. ai_prompt is
+	// granted; edm is not. tenant_entitlements is left EMPTY for this tenant.
+	h.svc.WithLicenceGrant(map[string][]string{"dlp": {"ai_prompt"}})
+
+	group, err := h.env.DB.CreateDeviceGroup(ctx, h.tenant.ID, "laptops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Assign both at group scope. Only the grant-entitled one may resolve on.
+	for _, feature := range []string{"ai_prompt", "edm"} {
+		if err := h.env.DB.SetFeatureAssignment(ctx, h.tenant.ID, store.FeatureAssignment{
+			TenantID: h.tenant.ID, Scope: "group", TargetID: group.ID.String(),
+			Product: "dlp", Feature: feature, Enabled: true,
+		}); err != nil {
+			t.Fatalf("set assignment %s: %v", feature, err)
+		}
+	}
+
+	h.publish(t, &group.ID)
+
+	signed, err := h.svc.LatestForRing(ctx, h.tenant.ID, &group.ID, 0)
+	if err != nil {
+		t.Fatalf("latest for ring: %v", err)
+	}
+	b, err := signed.Verify(h.publicKey(t), 0)
+	if err != nil {
+		t.Fatalf("verify: %v — the grant-derived feature map broke the signed payload", err)
+	}
+
+	dlp := b.Features["dlp"]
+	if dlp == nil {
+		t.Fatal("bundle carries no dlp feature set")
+	}
+	if !dlp["ai_prompt"] {
+		t.Error("ai_prompt is granted and assigned but resolved off on-prem")
+	}
+	if dlp["edm"] {
+		t.Error("edm is assigned but not granted; it must resolve off on-prem")
+	}
+	if !dlp["core"] {
+		t.Error("the dlp default feature resolved off on-prem")
+	}
+}
+
 // --- Signing and verification --------------------------------------------
 
 func TestBundleVerifiesUnderThePinnedKey(t *testing.T) {
