@@ -45,7 +45,20 @@ const (
 	// over. Counted once per throttled batch, not per event inside it, the
 	// same granularity the decision was made at.
 	IngestThrottled = "dlp_ingest_throttled_total"
-	EnrollTotal     = "dlp_enrollments_total"
+	// IngestBackpressure is batches the control plane accepted and stored in
+	// full while asking the tenant that sent them to slow down: over a soft
+	// threshold below the hard cap, but not yet over the cap. The distinction
+	// from IngestThrottled is the whole point of having two series.
+	// IngestThrottled is a batch *refused* -- unacknowledged, still spooled,
+	// retried once the window rolls over -- and this is the opposite, a batch
+	// kept and acknowledged with a Retry-After hint on the 200 so the agent
+	// paces its spool rather than dropping anything. One is "we would not take
+	// this", the other is "we took it, but ease off", and an operator watching
+	// a tenant climb toward its cap needs to see the second start moving
+	// before the first does. Counted once per backpressured batch, the same
+	// granularity the decision is made at, matching IngestThrottled.
+	IngestBackpressure = "dlp_ingest_backpressure_total"
+	EnrollTotal        = "dlp_enrollments_total"
 	// EventsDropped is events the *endpoints* threw away because their spools
 	// were full -- data the product has already lost, as distinct from
 	// EventsRejected, which is data the control plane refused.

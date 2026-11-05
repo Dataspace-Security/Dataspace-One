@@ -62,6 +62,19 @@ const (
 	// the point of having one.
 	IngestRateLimitWindow    = time.Minute
 	IngestRateLimitMaxEvents = 250_000
+
+	// IngestRateLimitSoftEvents is the soft backpressure threshold: a tenant
+	// whose running window total crosses this, but stays at or under
+	// IngestRateLimitMaxEvents, still has its batch accepted and stored in
+	// full, but the acknowledgement carries a slow-down hint so the agent
+	// paces its spool before the hard cap refuses anything. Set here to 80% of
+	// the hard cap -- a margin wide enough that a tenant gets asked to ease off
+	// well before it is cut off, and the same proportion whatever the hard cap
+	// is overridden to, since the soft default is derived from it rather than
+	// pinned to a separate number. Kept equal-in-spirit to today by being
+	// below a cap no existing deployment was tripping, so nothing a deployment
+	// already does starts drawing a backpressure signal it did not get before.
+	IngestRateLimitSoftEvents = IngestRateLimitMaxEvents * 4 / 5
 )
 
 var (
@@ -108,6 +121,9 @@ type Service struct {
 	// SetIngestRateLimit.
 	ingestRateLimitWindow    time.Duration
 	ingestRateLimitMaxEvents int
+	// ingestRateLimitSoftEvents overrides the soft backpressure threshold;
+	// zero means derive it from the hard cap in effect. See SetIngestQuota.
+	ingestRateLimitSoftEvents int
 
 	// webhooks announces incidents this path opens; nil (the default) means
 	// nobody has subscribed to anything. See SetWebhooks.
@@ -215,20 +231,78 @@ func (s *Service) ingestRateLimitMaxEventsFor() int {
 	return IngestRateLimitMaxEvents
 }
 
-// checkIngestRateLimit records this batch's size against the tenant's
-// rolling budget and reports whether it may proceed.
+// SetIngestQuota sets the per-tenant ingest quota: the hard cap over which a
+// batch is refused, and the soft threshold over which a batch is still
+// accepted but the tenant is asked to slow down. It is the config entry point
+// cmd/dssone-server wires its -ingest-max-events-per-minute flag into.
+//
+// A separate setter from SetIngestRateLimit rather than a wider signature on
+// it, so the throttle tests that already call SetIngestRateLimit(window, max)
+// keep compiling unchanged. maxEvents <= 0 leaves the hard cap at its current
+// value; softEvents <= 0 derives the soft threshold from the hard cap in
+// effect, the same proportion IngestRateLimitSoftEvents sets by default. A
+// soft threshold at or above the hard cap would mean "never backpressure,
+// only reject", which is a legitimate choice and is left to stand rather than
+// clamped.
+func (s *Service) SetIngestQuota(maxEvents, softEvents int) {
+	if maxEvents > 0 {
+		s.ingestRateLimitMaxEvents = maxEvents
+	}
+	if softEvents > 0 {
+		s.ingestRateLimitSoftEvents = softEvents
+	}
+}
+
+// ingestRateLimitSoftEventsFor is the soft backpressure threshold in effect:
+// an explicit override if one was set, otherwise 80% of the hard cap in
+// effect -- so overriding only the hard cap (the common case, one flag) moves
+// the soft threshold with it rather than leaving it pinned to the package
+// default below a lowered cap.
+func (s *Service) ingestRateLimitSoftEventsFor() int {
+	if s.ingestRateLimitSoftEvents > 0 {
+		return s.ingestRateLimitSoftEvents
+	}
+	return s.ingestRateLimitMaxEventsFor() * 4 / 5
+}
+
+// ingestDecision is checkIngestRateLimit's three-way verdict on a batch.
+type ingestDecision int
+
+const (
+	// ingestAccept: under the soft threshold, taken with no signal.
+	ingestAccept ingestDecision = iota
+	// ingestBackpressure: over the soft threshold but at or under the hard
+	// cap -- taken and stored in full, with a slow-down hint returned.
+	ingestBackpressure
+	// ingestReject: over the hard cap -- refused, unacknowledged, still
+	// spooled, exactly as before any soft threshold existed.
+	ingestReject
+)
+
+// checkIngestRateLimit records this batch's size against the tenant's rolling
+// budget -- the one per-tenant window counter RecordIngestVolume keeps, not a
+// second one -- and classifies the resulting running total into accept,
+// backpressure, or reject. The same window total drives both thresholds, so a
+// batch can never be counted once for the hard cap and again for the soft one.
 //
 // Fails open on a store error, the same reasoning checkLoginRateLimit
 // documents for the console session endpoint: a rate limiter that fails
 // closed on a database hiccup turns a transient outage into ingest loss for
 // every tenant on this replica, which is a worse outcome than a few
 // unthrottled batches during that same outage.
-func (s *Service) checkIngestRateLimit(ctx context.Context, tenantID uuid.UUID, events int) bool {
+func (s *Service) checkIngestRateLimit(ctx context.Context, tenantID uuid.UUID, events int) ingestDecision {
 	total, err := s.db.RecordIngestVolume(ctx, tenantID, s.ingestRateLimitWindowFor(), s.now(), events)
 	if err != nil {
-		return true
+		return ingestAccept
 	}
-	return total <= s.ingestRateLimitMaxEventsFor()
+	switch {
+	case total > s.ingestRateLimitMaxEventsFor():
+		return ingestReject
+	case total > s.ingestRateLimitSoftEventsFor():
+		return ingestBackpressure
+	default:
+		return ingestAccept
+	}
 }
 
 // Ingest stores a batch and returns per-event outcomes.
@@ -251,11 +325,22 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	// mistake, and telling it to drop events it will be allowed to send a
 	// minute later would be a real, permanent loss caused by a temporary
 	// condition.
-	if !s.checkIngestRateLimit(ctx, device.TenantID, len(batch.Events)) {
+	switch s.checkIngestRateLimit(ctx, device.TenantID, len(batch.Events)) {
+	case ingestReject:
 		s.reg.Counter(metrics.IngestThrottled,
 			"Batches refused because the tenant that sent them was over its per-tenant ingest rate limit.",
 			nil, 1)
 		return ack, fmt.Errorf("%w: tenant %s", ErrIngestRateLimited, device.TenantID)
+	case ingestBackpressure:
+		// Accepted and stored in full -- the loop below runs exactly as it
+		// would under ingestAccept -- but the tenant has crossed the soft
+		// threshold, so the acknowledgement carries a slow-down signal the
+		// HTTP layer turns into a Retry-After hint on the 200. Counted once
+		// per backpressured batch, the same granularity IngestThrottled is.
+		s.reg.Counter(metrics.IngestBackpressure,
+			"Batches accepted in full while the tenant was asked to slow down, over the soft ingest threshold but under the hard cap.",
+			nil, 1)
+		ack.Backpressure = true
 	}
 
 	now := s.now()

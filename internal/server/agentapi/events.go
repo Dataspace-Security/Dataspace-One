@@ -52,5 +52,15 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The batch was accepted and stored in full, but the tenant crossed the
+	// soft ingest threshold below its hard cap: hint a Retry-After on the 200
+	// so the agent paces its spool before the hard cap starts refusing
+	// batches. Nothing is dropped -- this is the opposite of the 429 path
+	// above, which leaves the batch spooled; here the events are already
+	// persisted and only the next poll is being slowed.
+	if ack.Backpressure {
+		w.Header().Set("Retry-After", strconv.Itoa(int(s.ingest.IngestRateLimitWindow().Seconds())))
+	}
+
 	writeJSON(w, http.StatusOK, ack)
 }

@@ -58,6 +58,76 @@ func TestIngestRefusesATenantOverItsPerTenantRateLimit(t *testing.T) {
 	}
 }
 
+// TestIngestBackpressureIsSignalledBetweenTheSoftThresholdAndTheHardCap is the
+// three-way classification the quota draws on one shared per-tenant window
+// total: under the soft threshold a batch is accepted with no signal; over the
+// soft threshold but at or under the hard cap it is accepted in full and the
+// acknowledgement carries a backpressure flag with dlp_ingest_backpressure_total
+// moving; over the hard cap it is refused with ErrIngestRateLimited and
+// dlp_ingest_throttled_total moving, exactly as before any soft threshold
+// existed. One counter drives both thresholds, so a batch is never counted
+// once for the cap and again for the soft line.
+func TestIngestBackpressureIsSignalledBetweenTheSoftThresholdAndTheHardCap(t *testing.T) {
+	h := newHarness(t)
+	// Hard cap 10; the soft threshold derives from it at 80% -> 8.
+	h.svc.SetIngestQuota(10, 0)
+	ctx := context.Background()
+
+	// 5 of 10: under the soft threshold, accepted with no signal.
+	under, err := h.svc.Ingest(ctx, h.device, protocol.EventBatch{Events: h.batchOf(5)})
+	if err != nil {
+		t.Fatalf("under-soft batch (5 of 10): %v", err)
+	}
+	if len(under.Accepted) != 5 {
+		t.Fatalf("under-soft accepted = %v, want 5", under.Accepted)
+	}
+	if under.Backpressure {
+		t.Error("under-soft batch raised backpressure; the tenant is well below the soft threshold")
+	}
+	if got := h.metric(t, `dlp_ingest_backpressure_total`); got != 0 {
+		t.Errorf("dlp_ingest_backpressure_total = %v after an under-soft batch, want 0", got)
+	}
+
+	// 4 more -> running total 9: over the soft threshold (8) but under the
+	// hard cap (10), so accepted in full WITH a backpressure signal.
+	soft, err := h.svc.Ingest(ctx, h.device, protocol.EventBatch{Events: h.batchOf(4)})
+	if err != nil {
+		t.Fatalf("backpressure batch (total 9 of 10): %v", err)
+	}
+	if len(soft.Accepted) != 4 {
+		t.Fatalf("backpressure batch accepted = %v, want 4 -- a backpressured batch is stored in full", soft.Accepted)
+	}
+	if !soft.Backpressure {
+		t.Error("batch over the soft threshold did not raise backpressure")
+	}
+	if got := h.metric(t, `dlp_ingest_backpressure_total`); got != 1 {
+		t.Errorf("dlp_ingest_backpressure_total = %v, want 1", got)
+	}
+	// The hard-reject counter must not have moved: backpressure is not a refusal.
+	if got := h.metric(t, `dlp_ingest_throttled_total`); got != 0 {
+		t.Errorf("dlp_ingest_throttled_total = %v after a backpressured batch, want 0", got)
+	}
+
+	// 2 more -> running total 11: over the hard cap, refused unchanged.
+	hard, err := h.svc.Ingest(ctx, h.device, protocol.EventBatch{Events: h.batchOf(2)})
+	if !errors.Is(err, ingest.ErrIngestRateLimited) {
+		t.Fatalf("over-cap batch (total 11 of 10): err = %v, want ErrIngestRateLimited", err)
+	}
+	if len(hard.Accepted) != 0 || len(hard.Rejected) != 0 {
+		t.Errorf("a refused batch must be acknowledged as neither accepted nor rejected, got %+v", hard)
+	}
+	if hard.Backpressure {
+		t.Error("a hard-refused batch must not also carry a backpressure signal")
+	}
+	if got := h.metric(t, `dlp_ingest_throttled_total`); got != 1 {
+		t.Errorf("dlp_ingest_throttled_total = %v, want 1", got)
+	}
+	// And the backpressure counter did not move on the refusal.
+	if got := h.metric(t, `dlp_ingest_backpressure_total`); got != 1 {
+		t.Errorf("dlp_ingest_backpressure_total = %v after a hard refusal, want it unchanged at 1", got)
+	}
+}
+
 // TestIngestRateLimitTenantsAreIndependent: the budget bounds load on shared
 // infrastructure from one tenant, not the deployment as a whole. A noisy
 // tenant tripping its own limit must not cost any other tenant a single

@@ -30,6 +30,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -151,6 +152,25 @@ type config struct {
 	// today. The deployment-wide bundle-signing key also needs a sealer, so
 	// the role additionally requires DLP_CA_KEK.
 	patchRepoDir string
+	// ingestMaxEventsPerMinute is the per-tenant hard ingest cap, the number
+	// of events one tenant may push through a replica in the rate-limit
+	// window before batches are refused with a 429 and asked to retry. The
+	// soft backpressure threshold is derived from it (see ingest package).
+	// Zero means the ingest package default, so an unset flag leaves every
+	// deployment's behaviour exactly as it is today. Read only on roles that
+	// run ingest.
+	ingestMaxEventsPerMinute int
+}
+
+// envInt reads an integer flag default from the environment, falling back to
+// fallback when the variable is unset or not a base-10 integer. Separate from
+// the string env defaults the other flags use inline because a flag.IntVar
+// default must already be an int: the parse cannot live in the flag call.
+func envInt(name string, fallback int) int {
+	if v, err := strconv.Atoi(os.Getenv(name)); err == nil {
+		return v
+	}
+	return fallback
 }
 
 func main() {
@@ -209,6 +229,11 @@ func main() {
 	flag.StringVar(&cfg.patchRepoDir, "patch-repo-dir", os.Getenv("DLP_PATCH_REPO_DIR"),
 		"directory the patch control plane stores approved package binaries under (or set DLP_PATCH_REPO_DIR; "+
 			"empty disables the patch role; also needs DLP_CA_KEK)")
+	flag.IntVar(&cfg.ingestMaxEventsPerMinute, "ingest-max-events-per-minute",
+		envInt("DLP_INGEST_MAX_EVENTS_PER_MINUTE", 0),
+		"per-tenant hard ingest cap: events one tenant may push through a replica per minute before "+
+			"batches are refused with 429 and asked to retry (or set DLP_INGEST_MAX_EVENTS_PER_MINUTE; "+
+			"0 keeps the built-in default, and a soft backpressure threshold is derived from it)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -704,6 +729,13 @@ func run(cfg config, log *slog.Logger) error {
 	if r.RunsIngest() {
 		ingestSvc := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
 		ingestSvc.SetWebhooks(webhooksSvc)
+		// The per-tenant ingest quota. Zero leaves the ingest package's own
+		// default hard cap in place, so an unset flag/env changes nothing;
+		// a value raises or lowers the cap, and the soft backpressure
+		// threshold is derived from whichever cap is in effect.
+		if cfg.ingestMaxEventsPerMinute > 0 {
+			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
+		}
 
 		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, log, reg, notifySvc)
 		if err != nil {
