@@ -40,7 +40,12 @@ services:
     image: dssone:${TAG:-local}
     restart: unless-stopped
     command:
-      - "-role=api"
+      # Everything in one process: console, agent intake, event ingest and the
+      # background workers. `combined` is the single-box default now that the
+      # ingest tier can run on its own (see the optional `ingest` service at the
+      # end of this file, off unless you pass --profile ingest). `api` is
+      # console-only.
+      - "-role=combined"
       - "-tenancy=multi"
       - "-addr=0.0.0.0:8080"
       - "-console-dir=/console"
@@ -113,6 +118,69 @@ services:
       retries: 6
       start_period: 20s
 
+  # The ingest tier, as an optional service that scales on its own.
+  #
+  # Off by default: `profiles: [ingest]` keeps it out of a plain
+  # `docker compose up`, so the combined server above is unchanged and still
+  # serves console, agent intake, ingest and workers in one process. Turn it on
+  # and add replicas only when one process's ingest can no longer keep up:
+  # `docker compose --profile ingest up -d --scale ingest=N`. It then runs the
+  # agent mTLS listener and the event pipeline (`-role=ingest`) and nothing
+  # else; put a load balancer in front of the fleet and point `-agent-url` at
+  # it. The console keeps being served by the combined server.
+  #
+  # Same image, same database env and same DLP_CA_KEK_FILE as the server. It is
+  # NOT given DLP_MIGRATE_DATABASE_URL -- migrations are the migrate service's
+  # job (it waits for that to finish) and a long-running replica must not hold
+  # the schema-owning role. The agent listener needs a certificate the fleet
+  # trusts; supply agent_cert/agent_key the same way README.md §5 describes for
+  # the server, and this tier presents them on 8443.
+  ingest:
+    image: dssone:${TAG:-local}
+    profiles: [ingest]
+    restart: unless-stopped
+    command:
+      - "-role=ingest"
+      - "-tenancy=multi"
+      # Primary listener: an ingest-only process serves only the health probe
+      # (/healthz, /readyz) here so the container healthcheck has something to
+      # call. Kept off the agent port so the two listeners do not collide.
+      - "-addr=0.0.0.0:8080"
+      - "-agent-addr=0.0.0.0:8443"
+      - "-agent-cert=/run/secrets/agent_cert"
+      - "-agent-key=/run/secrets/agent_key"
+      - "-region=${DLP_REGION:-}"
+      - "-metrics-addr=0.0.0.0:9100"
+    environment:
+      DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
+      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
+      # The key encryption key, read from the mounted file like the server --
+      # the agent listener unseals each tenant CA to verify client certificates.
+      DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      TZ: UTC
+    secrets:
+      - ca_kek
+      - agent_cert
+      - agent_key
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    expose:
+      - "8443"
+    ports:
+      # Metrics, loopback only -- no authentication on this port. A distinct
+      # host port from the server's 9100 so both can run on one host.
+      - "127.0.0.1:9101:9100"
+    healthcheck:
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -133,6 +201,15 @@ services:
 secrets:
   ca_kek:
     file: ./secrets/ca_kek
+  # Used only by the optional `ingest` service (--profile ingest). The agent
+  # mTLS listener's server certificate and key, from a CA the fleet trusts --
+  # the same pair README.md §5 describes for turning on enrollment on the
+  # server. Create ./secrets/agent_cert.pem and ./secrets/agent_key.pem before
+  # starting that profile.
+  agent_cert:
+    file: ./secrets/agent_cert.pem
+  agent_key:
+    file: ./secrets/agent_key.pem
 
 volumes:
   caddy_data:

@@ -6,20 +6,22 @@ not" below for where the two diverge and why that matters.
 
 ## The topology this covers
 
-`docs/ARCHITECTURE.md` describes a target state of two independently scaled deployments,
-API and ingest. That is not what runs today. `cmd/dssone-server -role` accepts `api | ingest |
-worker`, but only `api` is implemented — `ingest` and `worker` fail to start with "role
-%q is not implemented yet" (`cmd/dssone-server/main.go`). Every deployment that exists today,
-including the air-gap reference bundle (`deploy/airgap/compose.yml`), runs one process —
-`-role=api` — that serves the console API, the agent mTLS listener, event ingestion, and
-every background worker (escalation, retention, quarantine, fleet gauges) together.
+`docs/ARCHITECTURE.md` describes two independently scaled deployments, API and ingest.
+`cmd/dssone-server -role` now accepts `api | ingest | combined`: `combined` (the default) is
+everything in one process, `api` serves the console only, and `ingest` runs the agent mTLS
+listener and the event pipeline on their own. A `worker` role is still not implemented. The
+default deployment — including the air-gap reference bundle (`deploy/airgap/compose.yml`) —
+is a single `-role=combined` process that serves the console API, the agent mTLS listener,
+event ingestion, and every background worker (escalation, retention, quarantine, fleet
+gauges) together. The manifests also ship an optional `ingest` service that is off by default
+(profiles-gated); an operator turns it on to scale intake separately.
 
-So "a runbook for the ingest tier failing over," as originally framed in
-[docs/features/11-platform-deployment.md](../features/11-platform-deployment.md), describes
-a tier that is not yet a separate thing to fail over. This runbook is for the one process
-that is real today. When `-role ingest` ships as its own deployment, this document needs a
-second section, not a rewrite of this one — the failure modes below (state lives in
-Postgres, the process itself holds none) apply to that deployment too.
+This runbook is written for the single combined process, which is what most deployments run.
+A separately deployed `ingest` tier is now a real thing that can fail over: the failure modes
+below (state lives in Postgres, the process itself holds none) apply to it unchanged, and an
+ingest replica that dies is replaced the same way — start a fresh one against the same
+`DLP_DATABASE_URL` / `DLP_SYSTEM_DATABASE_URL`, with no state to recover. The console keeps
+serving while the ingest tier is down, which is the whole point of the split.
 
 ## What is, and is not, at risk
 
