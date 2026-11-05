@@ -1,0 +1,348 @@
+# Dataspace One — Enterprise SaaS & On-Prem: Detailed Start-to-End Build Plan
+
+> The complete plan to take Dataspace One from "merged but unverified" to a production
+> enterprise product and beyond — two products (DLP + Patch Management), two editions
+> (SaaS cloud + on-prem), the full logs/events pipeline end to end, patch
+> download-and-install, and a detailed multi-horizon future roadmap.
+>
+> **Code status today:** the 7-phase DLP+Patcher merge is code-complete on branch
+> `phase1-rename-unify` and pushed, but **UNVERIFIED** — never built, vetted, or tested
+> (build host had no Go toolchain); it will not compile until `go mod tidy` runs.
+> **Phase V is the gate — nothing new is real until the merge is green on CI.**
+
+---
+
+## Table of contents
+1. Vision & product shape
+2. Current state — what exists, what's merged, what's missing
+3. Target architecture (SaaS cloud + on-prem)
+4. End-to-end DLP pipeline
+5. End-to-end Patch Management pipeline
+6. Logs, events & storage — the sizing decision
+7. Build stages (near-term) with concrete work items
+8. Future roadmap — horizons H1→H4, every pillar detailed
+9. Non-functional requirements (security, scale, compliance)
+10. Timeline, sequencing & dependencies
+11. Risks & honest caveats
+12. Decisions needed to start
+
+---
+
+## 1. Vision & product shape
+
+**Dataspace One** is one platform, two products, two editions, sold à la carte per endpoint.
+
+- **Product: DLP** — endpoint data-loss prevention: discover, classify, monitor, and (later)
+  block sensitive-data movement across file/USB/clipboard/print/browser/email/cloud-sync.
+- **Product: Patch Management** — inventory, acquire, approve, distribute, download, install,
+  and verify OS/app patches on endpoints.
+
+**Editions** (one codebase, configuration — not a fork):
+
+| Dimension | SaaS Cloud (you host) | On-Prem / Private (customer hosts) |
+|---|---|---|
+| Control plane | Multi-tenant, you operate | Single-tenant, `-tenancy single`, same containers |
+| Isolation | Postgres forced RLS | One tenant; RLS still on |
+| Entitlements | Live DB catalogue (superadmin) | Signed `dslic2` licence file |
+| Internet | Yes | Often air-gapped |
+| Agent download | From your cloud (enroll link / MSI) | From the customer's on-prem server |
+| Patch repo | Object storage + signed-URL/CDN | Local filesystem (immutable, by SHA-256) |
+| Logs/events | Postgres + object storage (+ search tier if raw) | Postgres (+ optional local object store) |
+| Updates | You deploy | Customer re-runs installer |
+
+**Commercial model:** à la carte per endpoint. Each product has default (free) features and
+paid add-on features priced per endpoint, assigned per team/endpoint, metered by distinct
+endpoints with each paid feature. Superadmin controls catalogue/prices/entitlements/kill
+switches. On-prem entitlement is the signed `dslic2` licence.
+
+**Final binaries:** `dssone-server`, `dssone-agent`, `dssonectl`, `dssone-browser-host`.
+No `pm*` binaries.
+
+---
+
+## 2. Current state
+
+### Built & working (DLP core, pre-merge)
+Multi-tenant control plane with forced RLS; device enroll + mTLS; detection engine (Indian
+identifiers + technical secrets) with confidence model; policy authoring/versioning/signing/
+long-poll distribution; event ingest + dedupe + incident correlation + risk scoring; agent
+collectors + decision loop + encrypted spool; console (dashboard/incidents/events/devices/
+enrollment/bundles); OIDC SSO; email OTP; audit hash chain; KEK-sealed secrets + startup
+verification + rekey; retention; SIEM export; compliance probes; metrics; reproducible builds
++ SLSA provenance; air-gap install bundle.
+
+### Merged in (7 phases — CODE-COMPLETE, UNVERIFIED)
+1. Rename `dlp`→`dssone`, absorb offpatch.
+2. Consolidate shared primitives; re-home install engine.
+3. Patch domain → Postgres + forced RLS, folded into `dssone-server`; `pmserver` + SQLite deleted.
+4. À la carte per-endpoint commercial core (Product/Feature/Entitlement/Assignment + metering + `dslic2`).
+5. Superadmin plane (platform routes, platform audit, feature kill switches).
+6. Per-endpoint feature set rides the signed bundle; agent gates DLP (fail-open) + patch
+   (fail-safe); `pmagent` + `pmctl` deleted (→ `dssone-agent` / `dssonectl patch`).
+7. Packaging/deploy/docs unified; one install, both products.
+
+### Known gaps (what this plan builds)
+- **Unverified** — never compiled/tested. go.sum unreconciled.
+- **DLP cannot block** — monitor only; kernel enforcement shim is M2/Tier B.
+- **Never run on real Windows/macOS** — agent, MSI, patch install compile+vet only.
+- **No SaaS storage/distribution tier** — events Postgres-only; patch repo is local filesystem;
+  `-role ingest` stubbed.
+- **No real billing** — provider collects nothing.
+- **Acquisition-zone Authenticode** re-verification deferred (kept behind build tag).
+
+---
+
+## 3. Target architecture
+
+```
+                 Internet (tenants' admins + endpoints)
+                              │ TLS / mTLS
+                   ┌──────────▼──────────┐
+                   │   Load balancer     │
+                   └───┬──────────────┬──┘
+          API replicas │              │ Ingest replicas   (Stage 2: split roles)
+     (console, admin,  │              │ (event intake,
+      superadmin, API) │              │  dedupe, correlate, score)
+                   ┌────▼──────────────▼────┐
+                   │   dssone-server (N)     │  stateless, autoscaled, concurrency-safe
+                   └────┬───────────┬────────┘
+          ┌─────────────┘           └──────────────┐
+   ┌──────▼───────┐             ┌───────────────────▼────┐
+   │ PostgreSQL   │             │ Object storage (S3)    │  (Stages 3–4)
+   │ multi-AZ,PITR│             │ patch repo, evidence,  │
+   │ RLS, parti-  │             │ report PDFs, exports,  │
+   │ tioned events│             │ (raw logs if D2)       │
+   └──────────────┘             └───────────┬────────────┘
+   (optional D2: stream buffer + search tier: Kafka/NATS + OpenSearch/ClickHouse)
+                                            │ signed URLs / CDN
+                                            ▼
+                             endpoints pre-download patches
+   ┌───────────────────────────────────────────────────────────────┐
+   │ dssone-agent (per endpoint): collectors · decision loop ·       │
+   │ policy cache (signed) · spool · patch engine · optional local UI│
+   │        │ mTLS                                                    │
+   │ OS enforcement shim (Tier B): Win minifilter/WFP · macOS ES ·    │
+   │        Linux fanotify/eBPF                                       │
+   └───────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 4. End-to-end DLP pipeline
+
+```
+Activity (file/USB/clipboard/print/browser/email/cloud-sync)
+ → agent collectors → decision loop (filter → inspect → classify → policy → risk → verdict)
+ → verdict allow/warn/justify/block/quarantine  (block/quarantine = kernel shim, Tier B)
+ → EVENT → encrypted FIFO spool → async mTLS → INGEST (dedupe→enrich→correlate→score)
+ → PostgreSQL (events/incidents/audit) + object storage (evidence/exports)
+ → console incidents/events · compliance evidence · SIEM export · retention sweep
+```
+
+Content never leaves the endpoint; only metadata, match type/count/confidence, and hashes.
+
+---
+
+## 5. End-to-end Patch Management pipeline
+
+```
+Vendor patch → (SaaS: you acquire / on-prem: acquisition host) → signed .pmb bundle
+ → INTAKE → quarantine → validate signature+hash (fail ⇒ reject)
+ → CATALOG → two-person APPROVAL (reason)
+ → IMMUTABLE REPO (SaaS: object storage by SHA-256 / on-prem: local fs)
+ → STAGED DEPLOYMENT: pilot → broad, auto-pause on failure threshold
+ → agent PRE-DOWNLOADS bundle (signed URL) → verify sig+hash+approval+entitlement → STAGE
+ → INSTALL TRIGGER: admin command AND/OR end-user Install/Defer (deadline)
+   → respect maintenance window / bandwidth / reboot policy
+ → VERIFY installed → report patch_status → one hash-chained audit
+   revoke ⇒ cancel deployments
+```
+
+---
+
+## 6. Logs, events & storage — sizing decision
+
+- **(D1) Filtered incidents only:** Postgres + monthly partitioning of `events` + object
+  storage for evidence/exports. 1-year retention cheap. No search tier. Lower cost.
+- **(D2) Raw high-volume telemetry (~100 GB/day):** log-lake — object storage (compressed,
+  partitioned) + stream buffer (Kafka/NATS) + search (OpenSearch/ClickHouse), hot→warm→cold to
+  1 year. ~36 TB/yr/deployment pre-compression. Real subsystem, real cost.
+
+> Must be decided before Stage 3. Plan supports both; the log-lake stage is gated on it.
+
+---
+
+## 7. Build stages (near-term) with concrete work items
+
+### Phase V — VERIFY the merge *(gate, first)*
+- `go mod tidy`; commit reconciled `go.sum`.
+- `go build ./...`, `go vet ./...`, `GOOS=windows go vet`, `make test`, Postgres isolation
+  suite, `cd web/console && npm ci && npm test && npm run build`.
+- Fix every compile/test error across the 7 phases; re-verify dedupe/RLS/audit invariants.
+- **Exit:** CI green on `phase1-rename-unify`.
+
+### Stage 1 — Edition split hardening
+- Finish/verify `-tenancy single` vs multi-tenant across every service.
+- Entitlement source resolver: licence (`dslic2`) on-prem, DB catalogue in SaaS.
+- One installer path per edition (SaaS enroll link/MSI; on-prem bundle).
+- **Exit:** both editions boot, enroll an agent, publish policy, serve a signed bundle.
+
+### Stage 2 — Event pipeline for scale
+- Implement `-role ingest` (today returns "not implemented").
+- Independent ingest autoscaling; API outage must not stop intake.
+- Harden dedupe/correlation; per-tenant quotas, rate limits, backpressure.
+- **Exit:** ingest scales separately; load test at target endpoint count passes.
+
+### Stage 3 — Log & evidence storage
+- Object-storage backend for evidence/exports/PDFs/quarantined files.
+- Monthly partitioning of `events`; retention sweep as partition-drop; per-plan caps.
+- **If (D2):** stream buffer + search engine + hot/warm/cold tiering.
+- **Exit:** 1-year retention proven; queries fast; storage tiered.
+
+### Stage 4 — Patch distribution + two-phase install
+- Patch repo on object storage + signed-URL/CDN download (SaaS); local fs kept (on-prem).
+- Two-phase delivery: pre-download → `staged` state → triggered install.
+- Install trigger: admin console command + optional end-user "Install/Defer" **local agent UI**
+  (new — agent is headless today) with deferral deadline + auto-install fallback.
+- Re-home acquisition-zone Authenticode/MSIX re-verification.
+- **Exit:** endpoint pre-downloads, stages, installs on trigger in both editions.
+
+### Stage 5 — Enterprise table-stakes *(bank-review gates)*
+- **DLP enforcement shim** (Win minifilter/WFP, macOS ES, Linux fanotify/eBPF) — real blocking.
+  *Depends on EV code-signing cert + Apple ES entitlement — start procurement now (months).*
+- **Real-hardware validation** labs: Windows + macOS agent, MSI, patch install.
+- SCIM, fine-grained RBAC, break-glass/approval workflows.
+- DR/HA: multi-AZ Postgres + PITR; documented, tested runbooks; status page.
+- **Exit:** passes a bank's security-review checklist.
+
+### Stage 6 — Commercial operations
+- Real payment provider behind the existing billing seam (collects nothing today).
+- Usage dashboards; invoicing from per-endpoint metering; dunning.
+- Data-residency controls; onboarding automation; cost monitoring.
+- **Exit:** a tenant can sign up, be metered, be billed, be operated.
+
+---
+
+## 8. Future roadmap — horizons, every pillar detailed
+
+Horizons layer on the verified, shipped core. Each pillar notes how it reuses existing
+infrastructure (detection engine, collector framework, policy bundles, agent, RLS control
+plane, superadmin) so cost is understood.
+
+### Horizon H1 — "finish the two products" (immediately after Stages V–6)
+- **DLP enforcement GA** — block across all channels on all three OSes, fail-open default,
+  per-policy fail-closed; rollout gate requires shim-attached ≥ threshold.
+- **Patch management GA** — real-Windows/macOS validated; auto-approval policies; compliance
+  reporting; bandwidth/maintenance/reboot orchestration at fleet scale.
+- **Vulnerability assessment** — CVE feed × per-endpoint software inventory ⇒ "vulnerable to X,
+  patch is Y." Direct upsell to patch management; reuses inventory you already collect.
+- **Region detector packs** — US SSN, EU/GDPR, PCI PAN, PHI added to the Aadhaar/PAN set.
+  Data, not architecture; opens markets.
+- **Reporting & scheduled exports** — executive/board dashboards, scheduled PDF/CSV, saved
+  views. Closes enterprise deals.
+
+### Horizon H2 — "platform depth" (adjacent pillars on the same agent/engine)
+- **DSPM (data security posture management)** — discover + classify data at rest in network
+  shares, databases, object storage. The natural DLP sibling; shares the detection engine,
+  separate scanners. Sold as a product alongside DLP.
+- **Fleet visibility / live query** — osquery-style searchable live inventory, file-integrity
+  monitoring, asset discovery for unmanaged devices. Built on the collector framework (one
+  interface, per-OS). Pairs with vulnerability assessment into an "endpoint hygiene" offering.
+- **AI / LLM data governance (shadow-AI)** — expand existing `ai_prompt` interception into:
+  inventory of LLM/AI tools in use, data-flow policy to AI endpoints, blocking/redaction of
+  sensitive prompts, audit of AI usage. Timely, differentiated, you already own the hook.
+- **Insider-risk / UEBA-lite** — user-behaviour baselining over existing events + additive risk
+  scores; anomaly detection ("10× normal exfiltration"); risk timelines per user.
+- **CDR (content disarm & reconstruction)** — grow `internal/cdr/sanitize` into a sanitization
+  pillar: strip macros/active content from files in transit, rebuild clean copies.
+
+### Horizon H3 — "enterprise platform" (cross-cutting enablers that win big deals)
+- **Public API + webhooks + Terraform provider** — enterprises integrate everything; API-first.
+- **Mobile console / approvals app** — approve patches/incidents from a phone.
+- **MSP / multi-org delegated administration** — a partner manages many customer tenants on the
+  superadmin plane; delegated, scoped admin.
+- **Multi-region & data residency** — India (RBI localization) first, then regional cloud
+  presences; per-tenant residency pinning.
+- **Cross-tenant threat-intel sharing** (SaaS only) — shared fingerprint corpora / indicators,
+  opt-in, privacy-preserving.
+- **Anomaly alerting + notification routing** — Slack/Teams/PagerDuty/email, per-tenant routing
+  and severities.
+- **Advanced compliance frameworks** — SOC 2, ISO 27001, PCI-DSS, RBI, DPDP evidence packs and
+  auditor exports, continuous control monitoring.
+
+### Horizon H4 — "new products" (separate but coherent; evaluate demand first)
+- **Device management (MDM/UEM-lite)** — enrollment profiles, OS config, conditional access,
+  lock/wipe, app deployment on the same per-tenant PKI + agent. *Integrate with Intune/Jamf
+  where present; do not try to out-build them.*
+- **EDR/XDR-lite** — malicious-process/ransomware behavioural detection on the same agent.
+  High value, crowded market, serious detection-engineering investment.
+- **Browser-isolation / secure-enclave** data handling for the web channel (extends the
+  existing browser host).
+
+### Explicitly out of scope (boundaries the architecture already drew — respect them)
+Network DLP / inline proxy / CASB · email gateway (MTA) DLP · full MDM parity · mobile
+endpoints as a primary target. Separate products, separate sales motions; adding them dilutes
+focus.
+
+---
+
+## 9. Non-functional requirements
+
+- **Security:** mTLS everywhere; per-tenant PKI; secrets sealed at rest (KEK/KMS); no tenant id
+  in any metric label; signed policy + signed patch bundles; append-only hash-chained audit
+  (per-tenant + platform); fail-open DLP / fail-safe patch as distinct paths; reproducible
+  builds + SLSA provenance; EV-signed Windows driver (Stage 5).
+- **Scale:** stateless multi-replica control plane; independent ingest scaling; partitioned
+  events; object-storage + CDN for large/bulky content; per-tenant quotas/backpressure; target
+  and load-test at defined endpoint counts per tenant and per deployment.
+- **Availability:** multi-AZ Postgres + PITR; graceful degradation (console outage ≠ ingest
+  outage); documented, tested DR runbooks; status page.
+- **Compliance:** DPDP, RBI, ISO 27001, SOC 2, PCI-DSS evidence; data residency; retention +
+  legal hold + DSAR; restoration testing as an explicit control.
+
+---
+
+## 10. Timeline, sequencing & dependencies
+
+```
+Now ─ Phase V (verify) ── gate ──► Stage 1 ─► Stage 2 ─► Stage 3 ─► Stage 4 ─► Stage 6
+                                                         Stage 5 ╌╌ parallel ╌╌► (long lead)
+                                   H1 ─► H2 ─► H3 ─► H4   (after the core ships)
+
+Parallel procurement tracks (start immediately, not code):
+  • EV code-signing certificate        (weeks–months)   → gates Windows enforcement
+  • Apple Endpoint Security entitlement (discretionary)  → gates macOS enforcement
+```
+- **Hard dependency:** Phase V gates everything.
+- **Stage 3** depends on the (D1/D2) log-volume decision.
+- **Stage 4** depends on object storage (shared with Stage 3) + the install-trigger decision.
+- **Stage 5 enforcement** depends on the two procurement tracks — start them on day one.
+- **Horizons** depend on a verified, shipped core — do not start early.
+
+---
+
+## 11. Risks & honest caveats
+
+- **Unverified merge** — highest near-term risk; thousands of lines never compiled. Phase V
+  first, non-negotiable.
+- **Monitor-only DLP** — it cannot block until the shim ships; a bank review fails on this.
+- **No real-hardware runs** — agent/MSI/patch install unproven on Windows/macOS.
+- **No SaaS storage tier** — events Postgres-only, patch repo local-fs, ingest stubbed.
+- **Long-lead procurement** — EV cert + Apple entitlement can delay enforcement by months if
+  not started now.
+- **Scope discipline** — verify → close enforcement/validation → ship SaaS → *then* pillars.
+  Feature breadth on an unproven base kills security products.
+- **Headless agent** — end-user install-trigger UI is net-new (no local UI today).
+
+---
+
+## 12. Decisions needed to start
+
+1. **Log volume** — (D1) filtered incidents, or (D2) raw telemetry / ~100 GB/day? *(sizes Stage 3)*
+2. **Patch install trigger** — admin-only, end-user-click, or both-with-deadline? *(decides Stage 4 local agent UI)*
+3. **CI / Go build location** — GitHub Actions on the pushed branch, or another machine? *(unblocks Phase V)*
+4. **Target buyer** — banks-only vs broader enterprise; India-only vs global? *(weights detector packs, residency, compliance frameworks)*
+5. **Confirm start = Phase V** (verify the merge). Everything depends on it being green.
+
+On confirmation, execution begins with **Phase V**, then Stages 1→6, then Horizons H1→H4,
+each as a reviewed workflow committed and pushed per stage.
