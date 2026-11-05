@@ -132,6 +132,18 @@ func CappedRetentionDays(plan string, configured int) int {
 // leave this hook unset and never reach here. A tenant with no entitlement
 // row for the product (pgx.ErrNoRows) is a real answer, not a blip: it keeps
 // only the product's defaults, so a paid feature there is correctly denied.
+//
+// Tenancy audit (FEAT-002): this reads tenant_entitlements directly and does
+// NOT consult the licence grant, so it must never run on-prem, where that
+// table is empty and a paid feature would be wrongly denied. That is enforced
+// at the call sites, not here: cmd/dssone-server/main.go wires its only two
+// callers -- the SIEM forwarder's plan check and the ticketing sweep's
+// TicketingPlanAllows -- ONLY under `cfg.tenancy != "single"`. On-prem both
+// hooks stay nil, so the SIEM forwarder and the ticket auto-filer always run
+// (the private edition is licensed, not billed), and this function is
+// unreachable. Changing that gate without threading an on-prem grant lookup
+// through here would reintroduce the empty-DB-reads-as-unpaid bug this task
+// closed. See TestTenantAllowsDeniesPaidWithoutEntitlement.
 func TenantAllows(ctx context.Context, db *store.DB, tenantID uuid.UUID, f Feature) bool {
 	product := FeatureProduct(f)
 	for _, d := range DefaultFeatures(product) {

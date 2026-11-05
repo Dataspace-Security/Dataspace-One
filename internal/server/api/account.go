@@ -365,16 +365,13 @@ func (s *Server) tenantProducts(ctx context.Context, tenantID uuid.UUID, kills b
 	}
 	out[string(billing.ProductDLP)] = dlp
 
-	ents, err := s.db.TenantEntitlements(ctx, tenantID)
-	if err != nil {
-		s.log.Warn("could not load entitlements for the account view; reporting plan DLP only",
-			"tenant", tenantID, "err", err)
-		return out
-	}
-	for _, ent := range ents {
-		product := billing.Product(ent.Product)
-		view := billing.NewEntitlementView(product, ent.AllowedFeatures)
-		fs := out[ent.Product]
+	// The entitlement authority: the licence grant on-prem, tenant_entitlements
+	// in SaaS, resolved by the single seam (entsource.go). Soft-fails to no
+	// views (so the plan-derived DLP view above is still returned).
+	for _, view := range s.entitledProducts(ctx, tenantID) {
+		product := view.Product
+		productKey := string(product)
+		fs := out[productKey]
 		if fs == nil {
 			fs = map[string]bool{}
 		}
@@ -390,7 +387,7 @@ func (s *Server) tenantProducts(ctx context.Context, tenantID uuid.UUID, kills b
 				fs[string(f)] = !kills.Killed(product, f)
 			}
 		}
-		out[ent.Product] = fs
+		out[productKey] = fs
 	}
 	return out
 }

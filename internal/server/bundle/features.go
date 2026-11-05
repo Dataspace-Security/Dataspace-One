@@ -49,16 +49,25 @@ func (s *Service) featuresFor(ctx context.Context, tenantID uuid.UUID, groupID *
 	for _, product := range []billing.Product{billing.ProductDLP, billing.ProductPatcher} {
 		productKey := string(product)
 
-		// The tenant's entitlement for this product. No row means the tenant
-		// has bought nothing beyond the product's defaults -- a real answer,
-		// not a failure, so an empty view (defaults still resolve on).
+		// The tenant's entitlement for this product. On-prem (a licence grant is
+		// configured) the authority is the signed grant, not the empty
+		// tenant_entitlements table -- the twin of the api layer's entsource.go.
+		// In SaaS it is the DB row; no row means the tenant has bought nothing
+		// beyond the product's defaults -- a real answer, not a failure, so an
+		// empty view (defaults still resolve on).
 		var allowed []string
-		ent, err := s.db.TenantEntitlement(ctx, tenantID, productKey)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("bundle: tenant entitlement %s: %w", productKey, err)
-		}
-		if err == nil {
-			allowed = ent.AllowedFeatures
+		if s.licenceGrants != nil {
+			// A product absent from the grant map resolves to defaults only
+			// (nil allowed set), matching entsource.go's on-prem behaviour.
+			allowed = s.licenceGrants[productKey]
+		} else {
+			ent, err := s.db.TenantEntitlement(ctx, tenantID, productKey)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, fmt.Errorf("bundle: tenant entitlement %s: %w", productKey, err)
+			}
+			if err == nil {
+				allowed = ent.AllowedFeatures
+			}
 		}
 		view := billing.NewEntitlementView(product, allowed)
 

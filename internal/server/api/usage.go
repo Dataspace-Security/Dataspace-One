@@ -312,17 +312,15 @@ func (s *Server) meteringLines(ctx context.Context, tenantID uuid.UUID) usageMet
 	src := s.priceSource(ctx)
 	kills := s.killSetFor(ctx)
 
-	ents, err := s.db.TenantEntitlements(ctx, tenantID)
-	if err != nil {
-		s.log.Warn("could not load entitlements for metering; reporting none",
-			"tenant", tenantID, "err", err)
-		return usageMetering{Lines: []usageMeteringLine{}}
-	}
+	// The entitlement authority: the licence grant on-prem, tenant_entitlements
+	// in SaaS, resolved by the single seam (entsource.go) so metering agrees
+	// with prices and the account view. Soft-fails to no views, so the usage
+	// page still reports quotas, seats and retention.
+	ents := s.entitledProducts(ctx, tenantID)
 
 	out := usageMetering{Lines: []usageMeteringLine{}}
-	for _, ent := range ents {
-		product := billing.Product(ent.Product)
-		view := billing.NewEntitlementView(product, ent.AllowedFeatures)
+	for _, view := range ents {
+		product := view.Product
 
 		// The distinct live-endpoint count per entitled paid feature, with a
 		// killed feature withheld: it is dropped from the count map entirely
@@ -332,10 +330,10 @@ func (s *Server) meteringLines(ctx context.Context, tenantID uuid.UUID) usageMet
 			if !view.Allowed[f] || kills.Killed(product, f) {
 				continue
 			}
-			n, err := s.db.MeterFeature(ctx, tenantID, ent.Product, string(f))
+			n, err := s.db.MeterFeature(ctx, tenantID, string(product), string(f))
 			if err != nil {
 				s.log.Warn("could not meter feature; skipping it",
-					"tenant", tenantID, "product", ent.Product, "feature", f, "err", err)
+					"tenant", tenantID, "product", product, "feature", f, "err", err)
 				continue
 			}
 			counts[f] = n
