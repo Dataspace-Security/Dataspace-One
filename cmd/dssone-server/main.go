@@ -5,14 +5,15 @@
 // -role, so they scale independently: a console outage must not stop ingestion,
 // and an ingest backlog must not make the console unusable.
 //
-// The api role serves two listeners. They are separate because they
-// authenticate differently: the console port authenticates humans through an
-// identity provider, and the agent port authenticates endpoints with client
+// The console and agent surfaces are two listeners. They are separate because
+// they authenticate differently: the console port authenticates humans through
+// an identity provider, and the agent port authenticates endpoints with client
 // certificates. On one listener, one of those would have to be optional on
 // every route.
 //
-// M1 status: read endpoints, enrollment token management, and agent enrollment,
-// renewal, and heartbeat. Ingest and worker roles are not implemented.
+// -role selects which surfaces this process runs: api (console only), ingest
+// (the agent mTLS listener and the event pipeline), or combined (both, the
+// single-box default). See role.go.
 package main
 
 import (
@@ -154,7 +155,7 @@ type config struct {
 
 func main() {
 	var cfg config
-	flag.StringVar(&cfg.role, "role", "api", "api | ingest | worker")
+	flag.StringVar(&cfg.role, "role", "combined", "api | ingest | combined")
 	flag.StringVar(&cfg.tenancy, "tenancy", "multi", "multi | single (single = private edition)")
 	flag.StringVar(&cfg.addr, "addr", ":8443", "console API listen address")
 	flag.StringVar(&cfg.agentAddr, "agent-addr", "", "agent mTLS listen address (empty disables the agent listener)")
@@ -234,8 +235,9 @@ func run(cfg config, log *slog.Logger) error {
 	if cfg.rekey {
 		return runRekey(ctx, log)
 	}
-	if cfg.role != "api" {
-		return fmt.Errorf("role %q is not implemented yet; see docs/ROADMAP.md milestone M1", cfg.role)
+	r, err := parseRole(cfg.role)
+	if err != nil {
+		return err
 	}
 
 	reg := metrics.New()
@@ -356,23 +358,26 @@ func run(cfg config, log *slog.Logger) error {
 		log.Info("email sign-in available", "smtp_host", cfg.smtpHost)
 	}
 
-	// Background workers. All four are safe to run on every replica: the bundle
-	// poller only fans out to its own waiters, the quarantine and escalation
-	// sweeps are each a single idempotent UPDATE, and the fleet gauges only
-	// read. Every replica publishing the same deployment-wide numbers is
-	// correct rather than duplicated -- each scrape target reports what it
-	// sees, and they agree. The escalation sweep's own email notice is
-	// best-effort on top of that: mailSvc is nil-safe, so a deployment with no
-	// SMTP relay configured still gets the escalation itself, just no email.
-	if bundleSvc != nil {
-		go bundleSvc.Run(ctx, log)
+	// Ingest-role workers: both long-polls feed the agent listener the ingest
+	// role serves. The bundle poller fans policy out to the agents' policy
+	// long-poll, and the command poller feeds the agents' command long-poll;
+	// neither serves the console, so an api-only replica does not run them.
+	// Both are safe wherever they run: the bundle poller only fans out to its
+	// own waiters, and the command poller takes a row lock.
+	if r.RunsIngest() {
+		if bundleSvc != nil {
+			go bundleSvc.Run(ctx, log)
+		}
+		go commandsSvc.Run(ctx, log)
 	}
-	go commandsSvc.Run(ctx, log)
 
-	// Outbound webhooks. Also safe on every replica: a due delivery is
-	// claimed with a locked UPDATE, so two workers split the queue rather
-	// than each sending it. The address policy is the SIEM forwarder's, for
-	// the same reason -- a tenant's URL is input to our own network.
+	// Outbound webhooks. The service is constructed for every role because both
+	// the console and the ingest pipeline emit webhooks; the delivery worker
+	// runs on every replica (both roles legitimately produce deliveries) and is
+	// safe there -- a due delivery is claimed with a locked UPDATE, so two
+	// workers split the queue rather than each sending it. The address policy is
+	// the SIEM forwarder's, for the same reason: a tenant's URL is input to our
+	// own network.
 	webhooksSvc := webhooks.New(db, sealer, siem.ReachFor(cfg.tenancy), cfg.baseURL, time.Now)
 	go webhooksSvc.Run(ctx, log)
 
@@ -385,35 +390,48 @@ func run(cfg config, log *slog.Logger) error {
 	notifySvc := notify.New(db, notify.Options{
 		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: cfg.baseURL, Log: log,
 	})
-	go maintenance.RunNotificationTicks(ctx, notifySvc, log, reg)
 
-	go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
-	if cfg.tenancy != "single" {
-		maintenance.TicketingPlanAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
-			return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
+	// Console-driven sweeps. These serve the console surface -- the ticket
+	// plan, the notification digest tick, the quarantine/escalation sweeps, the
+	// fleet gauges, the account and billing clocks -- so they run on api and
+	// combined but not on an ingest-only replica, which has no console to serve.
+	// Each is safe wherever it runs; they are grouped here only to gate them on
+	// the role, not to change what any one of them does.
+	if r.ServesConsole() {
+		go maintenance.RunNotificationTicks(ctx, notifySvc, log, reg)
+
+		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
+		if cfg.tenancy != "single" {
+			maintenance.TicketingPlanAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
+				return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
+			}
 		}
+		go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
+		go maintenance.RunFleetGauges(ctx, db, log, reg)
+		// Account clocks: dunning steps, read-only marks, day-30 suspension.
+		// Independent of SMTP -- the sweep records state, it does not email --
+		// so it runs whether or not a relay is configured.
+		go maintenance.RunAccountSweep(ctx, db, log, reg)
+		// Period ends: pending downgrades take effect, cancellations complete,
+		// renewals are invoiced -- through the manual provider, which records
+		// what is owed and charges nothing. Also safe on every replica: a tenant
+		// rolled by one is no longer due for the next.
+		go billing.RunPeriodSweep(ctx, db, log, billing.Manual{})
 	}
-	go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
-	go maintenance.RunFleetGauges(ctx, db, log, reg)
-	// Account clocks: dunning steps, read-only marks, day-30 suspension.
-	// Independent of SMTP -- the sweep records state, it does not email --
-	// so it runs whether or not a relay is configured.
-	go maintenance.RunAccountSweep(ctx, db, log, reg)
-	// Period ends: pending downgrades take effect, cancellations complete,
-	// renewals are invoiced -- through the manual provider, which records
-	// what is owed and charges nothing. Also safe on every replica: a tenant
-	// rolled by one is no longer due for the next.
-	go billing.RunPeriodSweep(ctx, db, log, billing.Manual{})
 
 	// The promoter walks rollouts through the rings. Also safe on every
 	// replica: AdvanceRollout takes a row lock, so two promoters cannot skip a
-	// ring between them.
+	// ring between them. The service is constructed for every role (the console
+	// reads it), but promotion is a console-driven sweep, so only api/combined
+	// run its goroutine.
 	rolloutSvc := rollout.New(db, time.Now).WithNotifier(notifySvc)
 	rolloutSvc.SetWebhooks(webhooksSvc)
 	if bundleSvc != nil {
 		rolloutSvc.SetOnAdvance(bundleSvc.Notifier().NotifyTenant)
 	}
-	go rolloutSvc.Run(ctx, log)
+	if r.ServesConsole() {
+		go rolloutSvc.Run(ctx, log)
+	}
 
 	var oidcSvc *oidc.Service
 	switch {
@@ -438,12 +456,18 @@ func run(cfg config, log *slog.Logger) error {
 	// constraint on (tenant, date) refuses the second write, so there is no lease
 	// to hold for a job whose only risk is running twice.
 	snapshotter := compliance.NewSnapshotter(db, complianceSvc, time.Now, log, reg)
-	go snapshotter.Run(ctx, log)
+	// The compliance snapshot serves the console's Compliance Center, so its
+	// tick runs on api/combined only. The snapshotter object is still passed to
+	// the console api below; only its goroutine is role-gated.
+	if r.ServesConsole() {
+		go snapshotter.Run(ctx, log)
+	}
 
 	// Retention. Also safe on every replica and also without a lease: deleting a
 	// row a second sweeper already deleted is not an error, and the batches are
 	// taken with `for update skip locked` so two of them do disjoint work rather
-	// than queueing behind each other. See internal/server/retention.
+	// than queueing behind each other. See internal/server/retention. It is a
+	// console-driven policy sweep, so it runs on api/combined only.
 	sweeper := retention.NewSweeper(db, time.Now, log, reg)
 	if cfg.tenancy != "single" {
 		// Starter keeps 30 days of events and evidence; incidents are never
@@ -452,7 +476,9 @@ func run(cfg config, log *slog.Logger) error {
 			return billing.TenantRetentionCap(ctx, db, tenantID)
 		})
 	}
-	go sweeper.Run(ctx, log)
+	if r.ServesConsole() {
+		go sweeper.Run(ctx, log)
+	}
 
 	// Exact data matching needs a sealer for the per-dataset salt, so it is only
 	// available where key management is configured.
@@ -528,7 +554,11 @@ func run(cfg config, log *slog.Logger) error {
 			return billing.TenantAllows(ctx, db, tenantID, billing.FeatureSIEM)
 		})
 	}
-	go forwarder.Run(ctx, log)
+	// SIEM export is a console-configured feature, so its forwarder runs on
+	// api/combined only.
+	if r.ServesConsole() {
+		go forwarder.Run(ctx, log)
+	}
 
 	// The public status page's probes and its five-minute sampling tick. Safe
 	// on every replica: a sample is keyed by the minute, so replicas agree
@@ -541,98 +571,120 @@ func run(cfg config, log *slog.Logger) error {
 		statusOpt.Discover = oidcSvc.CheckIssuer
 	}
 	statusSvc := status.New(db, statusOpt)
-	go statusSvc.Run(ctx, log, reg)
+	// The public status page is served from the console surface, so its
+	// sampling tick runs on api/combined only; the service is still passed to
+	// the console api below.
+	if r.ServesConsole() {
+		go statusSvc.Run(ctx, log, reg)
+	}
 	if cfg.statusAdminToken == "" {
 		log.Info("-status-admin-token is not set; status incidents cannot be posted")
 	}
 
-	consoleOpts := api.Options{
-		Auth:            verifier,
-		Enrollment:      enrollSvc,
-		Bundles:         bundleSvc,
-		Webhooks:        webhooksSvc,
-		Commands:        commandsSvc,
-		OIDC:            oidcSvc,
-		Mailer:          mailSvc,
-		Notify:          notifySvc,
-		Simulate:        simulateSvc,
-		Rollouts:        rolloutSvc,
-		Datasets:        datasetSvc,
-		Fingerprints:    fingerprintSvc,
-		Patch:           patchSvc,
-		Sealer:          sealer,
-		Compliance:      complianceSvc,
-		Snapshotter:     snapshotter,
-		Licensing:       licenseSvc,
-		Content:         contentInfo,
-		SIEMReach:       siemReach,
-		SIEMHost:        siemHost,
-		AgentURL:        cfg.agentURL,
-		DevTokenEnabled: cfg.devPrincipal != "",
-		SingleTenant:    cfg.tenancy == "single",
-		ConsoleURL:      cfg.baseURL,
-		SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
-		Metrics:         reg,
-		Log:             log,
+	// The console/admin/superadmin surface. Built only for roles that serve the
+	// console (api and combined); an ingest-only process never constructs this
+	// mux and serves the health probe on its primary listener instead. handler
+	// stays nil for ingest; the primary listener below picks its handler by role.
+	var handler http.Handler
+	if r.ServesConsole() {
+		consoleOpts := api.Options{
+			Auth:            verifier,
+			Enrollment:      enrollSvc,
+			Bundles:         bundleSvc,
+			Webhooks:        webhooksSvc,
+			Commands:        commandsSvc,
+			OIDC:            oidcSvc,
+			Mailer:          mailSvc,
+			Notify:          notifySvc,
+			Simulate:        simulateSvc,
+			Rollouts:        rolloutSvc,
+			Datasets:        datasetSvc,
+			Fingerprints:    fingerprintSvc,
+			Patch:           patchSvc,
+			Sealer:          sealer,
+			Compliance:      complianceSvc,
+			Snapshotter:     snapshotter,
+			Licensing:       licenseSvc,
+			Content:         contentInfo,
+			SIEMReach:       siemReach,
+			SIEMHost:        siemHost,
+			AgentURL:        cfg.agentURL,
+			DevTokenEnabled: cfg.devPrincipal != "",
+			SingleTenant:    cfg.tenancy == "single",
+			ConsoleURL:      cfg.baseURL,
+			SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
+			Metrics:         reg,
+			Log:             log,
 
-		// The public status page and who may post incidents to it.
-		Status:           statusSvc,
-		StatusAdminToken: cfg.statusAdminToken,
-	}
-	// Set outside the literal so the aligned block above stays as it was.
-	consoleOpts.PlatformAdminToken = cfg.platformAdminToken
-	// Licence governance is on-prem (single-tenant) only. There the signed
-	// licence is the authority on entitlement and prices, not a live catalogue:
-	// the superadmin plane reads prices from the grant and refuses catalogue/
-	// entitlement writes. A licensed *multi-tenant* deployment must keep the DB-
-	// catalogue path -- flipping it to licence-governed would make one tenant's
-	// licence speak for every tenant -- so the gate is cfg.tenancy == "single".
-	// licenseSvc is a typed nil on an unlicensed service, where DLPGrant reports
-	// false and the api layer keeps the DB-catalogue path anyway. See
-	// internal/server/api/pricesource.go.
-	if grant, ok := licenseSvc.DLPGrant(); ok && cfg.tenancy == "single" {
-		consoleOpts.LicenceGoverned = true
-		consoleOpts.LicenceGrant = grant
+			// The public status page and who may post incidents to it.
+			Status:           statusSvc,
+			StatusAdminToken: cfg.statusAdminToken,
+		}
+		// Set outside the literal so the aligned block above stays as it was.
+		consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+		// Licence governance is on-prem (single-tenant) only. There the signed
+		// licence is the authority on entitlement and prices, not a live catalogue:
+		// the superadmin plane reads prices from the grant and refuses catalogue/
+		// entitlement writes. A licensed *multi-tenant* deployment must keep the DB-
+		// catalogue path -- flipping it to licence-governed would make one tenant's
+		// licence speak for every tenant -- so the gate is cfg.tenancy == "single".
+		// licenseSvc is a typed nil on an unlicensed service, where DLPGrant reports
+		// false and the api layer keeps the DB-catalogue path anyway. See
+		// internal/server/api/pricesource.go.
+		if grant, ok := licenseSvc.DLPGrant(); ok && cfg.tenancy == "single" {
+			consoleOpts.LicenceGoverned = true
+			consoleOpts.LicenceGrant = grant
 
-		// The signed-bundle feature compilation must read the same authority as
-		// the api layer on-prem: on a fresh on-prem install tenant_entitlements
-		// is empty, so the bundle service reads entitlement from the grant
-		// instead (the twin of entsource.go). Build the per-product allowed-
-		// feature map from every product the licence grants -- dlp always,
-		// patcher when a dslic2 grant for it is loaded -- and only for a
-		// single-tenant deployment, never multi-tenant. Guarded by bundleSvc !=
-		// nil, mirroring the gated LicenceGoverned wiring above.
-		if bundleSvc != nil {
-			grants := map[string][]string{}
-			for _, product := range []string{license.ProductDLP, license.ProductPatcher} {
-				if g, ok := licenseSvc.GrantFor(product); ok {
-					grants[product] = g.AllowedFeatures()
+			// The signed-bundle feature compilation must read the same authority as
+			// the api layer on-prem: on a fresh on-prem install tenant_entitlements
+			// is empty, so the bundle service reads entitlement from the grant
+			// instead (the twin of entsource.go). Build the per-product allowed-
+			// feature map from every product the licence grants -- dlp always,
+			// patcher when a dslic2 grant for it is loaded -- and only for a
+			// single-tenant deployment, never multi-tenant. Guarded by bundleSvc !=
+			// nil, mirroring the gated LicenceGoverned wiring above.
+			if bundleSvc != nil {
+				grants := map[string][]string{}
+				for _, product := range []string{license.ProductDLP, license.ProductPatcher} {
+					if g, ok := licenseSvc.GrantFor(product); ok {
+						grants[product] = g.AllowedFeatures()
+					}
 				}
+				bundleSvc.WithLicenceGrant(grants)
 			}
-			bundleSvc.WithLicenceGrant(grants)
 		}
-	}
-	// A bad CIDR is a startup error, not a warning: a deployment that meant
-	// to trust its load balancer and silently trusts nothing would throttle
-	// every tenant behind it as one source.
-	if consoleOpts.TrustedProxies, err = api.ParseTrustedProxies(cfg.trustedProxies); err != nil {
-		return fmt.Errorf("-trusted-proxies: %w", err)
-	}
-	if len(consoleOpts.TrustedProxies) == 0 {
-		log.Info("-trusted-proxies is not set; X-Forwarded-For is ignored and the peer address is the client")
-	}
-	consoleAPI := api.New(db, consoleOpts)
+		// A bad CIDR is a startup error, not a warning: a deployment that meant
+		// to trust its load balancer and silently trusts nothing would throttle
+		// every tenant behind it as one source.
+		if consoleOpts.TrustedProxies, err = api.ParseTrustedProxies(cfg.trustedProxies); err != nil {
+			return fmt.Errorf("-trusted-proxies: %w", err)
+		}
+		if len(consoleOpts.TrustedProxies) == 0 {
+			log.Info("-trusted-proxies is not set; X-Forwarded-For is ignored and the peer address is the client")
+		}
+		consoleAPI := api.New(db, consoleOpts)
 
-	var handler http.Handler = consoleAPI
-	if cfg.consoleDir != "" {
-		console, err := api.ConsoleHandler(cfg.consoleDir)
-		if err != nil {
-			return fmt.Errorf("serve console from %s: %w", cfg.consoleDir, err)
+		handler = consoleAPI
+		if cfg.consoleDir != "" {
+			console, err := api.ConsoleHandler(cfg.consoleDir)
+			if err != nil {
+				return fmt.Errorf("serve console from %s: %w", cfg.consoleDir, err)
+			}
+			// The API owns its prefixes (/api/, /scim/, the probes); everything
+			// else is the console's, because its router needs deep links to resolve.
+			handler = api.WithConsole(consoleAPI, console)
+			log.Info("serving console", "dir", cfg.consoleDir)
 		}
-		// The API owns its prefixes (/api/, /scim/, the probes); everything
-		// else is the console's, because its router needs deep links to resolve.
-		handler = api.WithConsole(consoleAPI, console)
-		log.Info("serving console", "dir", cfg.consoleDir)
+	}
+
+	// The primary listener on cfg.addr. For a console role it serves the console
+	// handler built above; for an ingest-only process it serves the standalone
+	// health probe (GET /healthz, GET /readyz) so the container healthcheck
+	// (-health-check=.../readyz) works exactly as it does for api/combined, since
+	// the ingest role builds no console mux of its own.
+	if handler == nil {
+		handler = healthHandler(dbReadyProbe(db))
+		log.Info("ingest role: serving health probe on primary listener", "addr", cfg.addr)
 	}
 
 	servers := []*http.Server{{
@@ -644,15 +696,22 @@ func run(cfg config, log *slog.Logger) error {
 		IdleTimeout:       2 * time.Minute,
 	}}
 
-	ingestSvc := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
-	ingestSvc.SetWebhooks(webhooksSvc)
+	// The agent mTLS listener and the ingest pipeline are the ingest role's
+	// whole data surface, so they are built only for ingest/combined. An api-only
+	// process serves the console and never constructs them. buildAgentListener
+	// keeps its existing precondition (a sealer via enrollSvc and -agent-cert/
+	// -agent-key); it still returns a nil server when -agent-addr is unset.
+	if r.RunsIngest() {
+		ingestSvc := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
+		ingestSvc.SetWebhooks(webhooksSvc)
 
-	agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, log, reg, notifySvc)
-	if err != nil {
-		return err
-	}
-	if agentSrv != nil {
-		servers = append(servers, agentSrv)
+		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, log, reg, notifySvc)
+		if err != nil {
+			return err
+		}
+		if agentSrv != nil {
+			servers = append(servers, agentSrv)
+		}
 	}
 
 	// The metrics port is its own listener, never the console's and never the
