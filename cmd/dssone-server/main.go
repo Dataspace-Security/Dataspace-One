@@ -46,6 +46,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/compliance"
 	"github.com/dataspace-security/dssone/internal/server/dataset"
 	"github.com/dataspace-security/dssone/internal/server/deploykey"
+	"github.com/dataspace-security/dssone/internal/server/edition"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
@@ -301,6 +302,18 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+
+	// Which edition this process is -- the hosted multi-tenant plane or the
+	// private single-tenant one -- is not a build flag but a reading of how it
+	// was started. Resolve is pure (no store, no licence, no network), so this
+	// one self-check line and any later caller classify it the same way. A
+	// licensed deployment is only governed by its licence when it is also
+	// single-tenant; the patch plane needs both a repo directory and a sealer,
+	// the same pair patchSvc is constructed from below.
+	licenceConfigured := licenseSvc != nil
+	patchEnabled := cfg.patchRepoDir != "" && sealer != nil
+	ed := edition.Resolve(cfg.tenancy, licenceConfigured, patchEnabled)
+	log.Info("edition", ed.LogArgs()...)
 
 	enrollSvc, bundleSvc, err := buildEnrollment(db, sealer, log, reg)
 	if err != nil {
@@ -568,13 +581,16 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	// Set outside the literal so the aligned block above stays as it was.
 	consoleOpts.PlatformAdminToken = cfg.platformAdminToken
-	// On-prem (a licensed, single-tenant deployment) the signed dslic2 licence
-	// is the authority on entitlement and prices, not a live catalogue: the
-	// superadmin plane reads prices from the grant and refuses catalogue/
-	// entitlement writes. licenseSvc is a typed nil on an unlicensed service,
-	// where DLPGrant reports false and the api layer keeps the DB-catalogue
-	// path. See internal/server/api/pricesource.go.
-	if grant, ok := licenseSvc.DLPGrant(); ok {
+	// Licence governance is on-prem (single-tenant) only. There the signed
+	// licence is the authority on entitlement and prices, not a live catalogue:
+	// the superadmin plane reads prices from the grant and refuses catalogue/
+	// entitlement writes. A licensed *multi-tenant* deployment must keep the DB-
+	// catalogue path -- flipping it to licence-governed would make one tenant's
+	// licence speak for every tenant -- so the gate is cfg.tenancy == "single".
+	// licenseSvc is a typed nil on an unlicensed service, where DLPGrant reports
+	// false and the api layer keeps the DB-catalogue path anyway. See
+	// internal/server/api/pricesource.go.
+	if grant, ok := licenseSvc.DLPGrant(); ok && cfg.tenancy == "single" {
 		consoleOpts.LicenceGoverned = true
 		consoleOpts.LicenceGrant = grant
 	}

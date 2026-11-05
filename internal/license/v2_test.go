@@ -152,3 +152,19 @@ func TestToDLPGrant(t *testing.T) {
 		t.Fatalf("grant term %s..%s, want %s..%s", g.NotBefore, g.ExpiresAt, l.NotBefore, l.ExpiresAt)
 	}
 }
+
+// AllowedFeatures returns the grant's paid features as held, and an empty grant
+// yields an empty (non-panicking) result rather than tripping on a nil slice.
+func TestGrantAllowedFeatures(t *testing.T) {
+	g := validV2().Grants[0]
+	if strings.Join(g.AllowedFeatures(), ",") != "ai_prompt,edm,siem,ticketing,sso" {
+		t.Fatalf("AllowedFeatures %v, want the grant's paid features", g.AllowedFeatures())
+	}
+
+	// A zero grant has a nil PaidFeatures; AllowedFeatures must hand that back
+	// without panicking, and len must read as zero.
+	var empty license.Grant
+	if got := empty.AllowedFeatures(); len(got) != 0 {
+		t.Fatalf("empty grant AllowedFeatures = %v, want empty", got)
+	}
+}
