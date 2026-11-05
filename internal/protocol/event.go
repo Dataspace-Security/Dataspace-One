@@ -278,6 +278,15 @@ type BatchAck struct {
 	Accepted  []string          `json:"accepted"`
 	Duplicate []string          `json:"duplicate"`
 	Rejected  map[string]string `json:"rejected,omitempty"` // event_id → reason
+
+	// Backpressure is true when the batch was accepted and stored in full but
+	// the tenant has crossed the soft ingest threshold below its hard cap, so
+	// the agent is being asked to slow its spool without dropping anything.
+	// Deliberately not serialised (`json:"-"`): it is a signal from the ingest
+	// service to the HTTP handler, which turns it into a Retry-After hint on
+	// the 200 response, and keeping it off the wire leaves the acknowledgement
+	// an agent sees byte-for-byte what it was before this field existed.
+	Backpressure bool `json:"-"`
 }
 
 // --- Discovery ------------------------------------------------------------
