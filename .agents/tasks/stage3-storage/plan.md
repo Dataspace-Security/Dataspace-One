@@ -1,0 +1,84 @@
+# Implementation Plan: Stage 3 (log, event and evidence storage, log-lake tier)
+
+Base: branch `phase1-rename-unify`, HEAD 4798bb5. No Go toolchain, make or Docker on this host, so nothing below can be compiled or run. Every "Verify" line is a CI command. Coders must hand-check imports, types and SQL, and must never claim a build or test passed.
+
+## Design decisions (made here, no design doc was supplied)
+
+1. **S3 backend is hand-written on net/http with SigV4.** go.mod has no AWS SDK, and `go mod tidy` cannot run here, so a new dependency would leave go.sum unverifiable. About 250 lines of SigV4 (header signing and query presign) plus ListObjectsV2 XML parsing, covered by httptest tests and a published SigV4 vector.
+2. **Package is `internal/objstore`.** Interface: `Put, Get, Head, Delete, List (prefix, delimiter, page token), Presign`. Local filesystem is the default. A `TenantStore` wrapper forces the `tenants/<uuid>/<class>/` prefix and rejects `..`, absolute paths, backslashes and NUL. Object storage has no RLS, so tenant isolation lives in this wrapper and in the lake reader.
+3. **Compression is gzip and NDJSON only.** The writer carries a `codec` field in the object metadata so zstd or Parquet can be added later. klauspost/compress is only an indirect dependency and I cannot run `go mod tidy`.
+4. **Partition `events` by month on `occurred_at`.** Postgres requires the partition key in every unique constraint. So the dedupe key becomes `unique (tenant_id, event_id, occurred_at)` and the insert becomes `on conflict (tenant_id, event_id, occurred_at) do nothing`. This is safe because the agent resends the identical spooled event, so `occurred_at` is identical on retry. The behaviour change is documented in the ADR. The primary key becomes `(id, occurred_at)`.
+5. **Migration 0076 is zero-copy.** Rename `events` to `events_legacy`. Create the partitioned `events` with `LIKE ... INCLUDING DEFAULTS INCLUDING CONSTRAINTS`. Attach `events_legacy` as the partition `(MINVALUE, first month boundary after max(now, max(occurred_at)))`. Rename the legacy indexes and constraints, then clone each remaining index onto the parent dynamically from `pg_indexes`. The migration needs no hand-maintained index list. Re-add the FKs, forced RLS, policy and the same column grants (0005, 0014, 0038). Then call `events_ensure_partitions`.
+6. **Partition DDL goes through two SECURITY DEFINER functions** owned by dlp_migrate. They are `events_ensure_partitions(months_ahead int)` and `events_drop_partition(name text)`, with execute granted to dlp_system only and `search_path` pinned. The runtime roles stay DDL-free. The functions do no row reads, because dlp_migrate is subject to FORCE RLS and would see zero rows. The "is it safe to drop" check runs in Go as dlp_system, which has BYPASSRLS.
+7. **No default partition.** Ingest already rejects `occurred_at` more than 1h ahead (`MaxClockSkew`). The ensure function keeps 3 months ahead, runs at startup on every role and hourly after. A missing partition fails the insert loudly and the batch is not acked, so the agent retries.
+8. **Partition drop rule.** A partition `[lo,hi)` is dropped only if it has no row still inside its own tenant's window. Rows of tenants unknown to the pass count as "keep". This is one `exists` query joined to `unnest(tenants, cutoffs)`. Row-wise purge stays for partitions that cannot be dropped. Order per pass: drop, then row-wise. The current month is never dropped. The legacy partition is dropped by the same rule.
+9. **Hot/cold tiering.** Hot is Postgres, with `event_days` as today. Cold is the lake, with a new `retention_settings.lake_days` (default 365, check 30..3650, plan-capped through the same `CapToPlan`).
+10. **Lake modes.** `-lake-mode=mirror` (default when the lake is on): Postgres keeps every event exactly as today and the lake gets an asynchronous best-effort copy. `tiered`: events whose verdict is not incident-worthy (allow, log) go to the lake only, the ack waits for a group-commit flush, and a lake failure fails the batch so the agent retries. Tiered mode drops allow/log rows from Postgres-derived console counts. That is stated as a caveat in the ADR and the flag help. Lake off is the default and changes nothing.
+11. **Lake layout.** `lake/v1/tenant=<uuid>/dt=YYYY-MM-DD/hh=HH/<node>-<uuid>.ndjson.gz`. A buffered sink flushes at 8 MiB uncompressed or 30s age. Tiered mode uses group commit with 2s linger. The query/export API is server-side tenant-scoped from the Principal. The reader lists only that tenant's prefix and also discards any line whose `tenant_id` mismatches. Search engine seam: `lake.Source` interface, with the object-store scanner as the only implementation. OpenSearch or ClickHouse is documented, not wired.
+12. **Rollout wake signal is a polled column.** LISTEN/NOTIFY needs a dedicated connection and breaks behind PgBouncer. Migration 0078 adds `policy_rollouts.updated_at` with a before-update trigger. The existing 2s bundle poller (`bundle.Service.Run`, already running on ingest roles) also asks `RolloutChangesSince` with a 5s overlap and calls `Notifier.NotifyTenant`.
+13. **Ingest scale-out.** Replace fixed host ports with host port ranges (`8444-8499:8443`, `127.0.0.1:9101-9199:9100`) in both compose files. Each replica takes a free port, so `--scale ingest=N` works. A guard test is added to deploy_test.go.
+14. **Agent Retry-After.** Confirmed missing: `client.postJSON` ignores the header and `uploadLoop` uses only exponential backoff. Add a typed rate-limit error for 429, set `ack.RetryAfter` when a 200 carries the header, and use a pure `uploadPause()` in `uploadLoop`.
+15. **MinIO.** It is not added to any shipped manifest, and the air-gap bundle keeps the local filesystem. An example override `deploy/examples/compose.minio.yml` gets the service under `profiles: [objectstore]`. `deploy_test.go` is updated deliberately: `minio` leaves the "unused" list because code now uses it. A new test requires that no default manifest contains it and that the example file gates it behind the profile. opensearch, elasticsearch, nats, redis and kafka stay forbidden.
+16. **Not done, stated openly.** The production compose file is not in the `deploy_test` manifest list (a Stage 2 finding). Adding it unverified could break the build, so it stays out. No agent protocol work for uploading evidence or quarantine files (the endpoint feature is deferred by ADR-0004). Those classes get key layout and the tenant wrapper, and the lake export is the first real consumer. No patch distribution (Stage 4).
+
+## Items (FEATs map 1:1 to the `features/` folder; strictly sequential, one commit each)
+
+- [ ] 1. FEAT-001 Object-storage abstraction.
+      Create `internal/objstore` with `objstore.go` (interface, errors, `Class` constants evidence, report, export, quarantine, lake; key validation), `fs.go`, `s3.go`, `sigv4.go`, `tenant.go`, `config.go` and tests for each. Add flags and env to `cmd/dssone-server/main.go`: `DLP_OBJECTSTORE_BACKEND` (empty or fs, or s3), `_DIR`, `_S3_ENDPOINT`, `_S3_REGION`, `_S3_BUCKET`, `_S3_PREFIX`, `_S3_PATH_STYLE`, and `DLP_OBJECTSTORE_S3_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY` via `secretFrom`. Build the store once in `run()` and hand it to later features.
+      Files: internal/objstore/*, cmd/dssone-server/main.go, new cmd/dssone-server/objstore.go.
+      Verify: `go build ./... && go vet ./... && go test ./internal/objstore/... ./cmd/dssone-server/... ./deploy/...`
+
+- [ ] 2. FEAT-002 Events monthly partitioning and maintenance worker (depends on nothing before it).
+      Migration `0076_events_partitioning.sql`. New `store/event_partitions.go` (`ListEventPartitions`, `EnsureEventPartitions`, `DropEventPartition`, `EventPartitionHasLiveRows`). Change the insert's `on conflict` target and add `and occurred_at = $x` to the follow-up update in `store/events.go`. New `maintenance/partitions.go` worker with `pg_try_advisory_xact_lock`, wired in `main.go` on every role, with one synchronous ensure before listeners start. Update tests: `isolation_test.go` (scan `relkind in ('r','p')`, count partitions separately, require forced RLS and a policy on every partition), `events_index_test.go` (child index names are auto-generated), and any `on conflict (tenant_id, event_id)` in tests.
+      Files: see Digest.
+      Verify: `go test ./internal/server/store/... ./internal/server/maintenance/...` (needs Docker/Postgres in CI), including TestEveryTenantScopedTableForcesRLS, TestTheUpgradedSchemaMatchesAFreshOne, TestConcurrentIngestOfOneEventStoresItOnce.
+
+- [ ] 3. FEAT-003 Retention rewrite (depends on 2).
+      `retention.Sweeper.Pass` computes every tenant's effective event cutoff (after plan cap), then for each non-current partition: skip if hi > now, call `EventPartitionHasLiveRows`, drop if none. It audits every drop through `AppendAudit` (action `retention.partition_dropped`, platform-level detail: partition, range, row estimate) and uses the existing per-tenant audit for row-wise work. Row-wise `PurgeEventsBefore` and `ExpireEvidenceBefore` get `occurred_at` pruning unchanged. Add `Report.PartitionsDropped` and `dlp_retention_partitions_dropped_total`.
+      Files: internal/server/retention/retention.go, store/event_partitions.go, metrics/http.go, tests.
+      Verify: `go test ./internal/server/retention/... ./internal/server/store/...`
+
+- [ ] 4. FEAT-004 Log-lake tier (depends on 1, 2, 3).
+      Migration `0077_retention_lake_days.sql`. `RetentionSettings.LakeDays` (store, retention.Defaults, Validate, CapToPlan, `TestFloorsMatchTheDatabase`, the API handler). New `internal/server/lake`: `Sink` (buffered writer, group commit), `Reader` (`Source` seam), `Sweeper` (lake retention, audited). Hook in `ingest.Service` via `SetLake`. Console API `GET /api/v1/lake/events` and `GET /api/v1/lake/export` (roles admin and auditor, 404 when the lake is off, audited). Flags `-lake-enabled`, `-lake-mode` and the matching `DLP_LAKE_*` env. Metrics.
+      Files: see Digest.
+      Verify: `go test ./internal/server/lake/... ./internal/server/ingest/... ./internal/server/retention/... ./internal/server/api/... ./cmd/dssone-server/...`
+
+- [ ] 5. FEAT-005 Stage 2 carry-overs a, b and c (independent of 1-4 except the migration number).
+      (a) Port ranges and a deploy_test guard. (b) Migration `0078_rollout_updated_at.sql`, `store.RolloutChangesSince`, poller wiring in `bundle.Service.Run`. (c) `client` rate-limit error and `ack.RetryAfter`, `parseRetryAfter`, `uploadPause`, `uploadLoop` change.
+      Files: deploy/airgap/compose.yml, deploy/production/docker-compose.yml, deploy/deploy_test.go, store/rollout.go, bundle/notifier.go, internal/agent/client/client.go, internal/agent/agent.go, internal/protocol/event.go, tests.
+      Verify: `go test ./deploy/... ./internal/server/store/... ./internal/server/bundle/... ./internal/agent/... ./internal/protocol/...`
+
+- [ ] 6. FEAT-006 Deploy and docs (depends on 1-5).
+      Optional object-store config in both compose files (airgap `DLP_OBJECTSTORE_DIR` plus a named volume; commented S3 and lake examples). Add `deploy/examples/compose.minio.yml`. Update `deploy_test.go` per decision 15. New `docs/adr/0014-storage-tiering-and-log-lake.md`. Add a superseding note to ADR-0007. Update ARCHITECTURE.md §3, ENTERPRISE_SAAS_PLAN.md (§6 resolved as D2-superset, Stage 3 status, known-gaps lines), the INSTALL.md note and the README flag/env table.
+      Files: see Digest.
+      Verify: `go test ./deploy/...`
+
+- [ ] 7. Convergence loop (fixer plus reviewer, at most 2 iterations). Integration verification, then review writes `.agents/tasks/stage3-storage/review.json`.
+- [ ] 8. Finalize: write `.agents/tasks/stage3-storage/report.md` (UNVERIFIED, with the exact CI commands) and make the capstone commit whose message starts "Stage 3:" using named-file `git add`.
+
+CI commands to list in the report: `go mod tidy` (expect no diff because no new deps), `go build ./...`, `go vet ./...`, `GOOS=windows go vet ./...`, `make test`, `go test ./deploy/...`, `go test ./internal/server/store/... ` against Postgres 16 (Docker), `cd web/console && npm ci && npm test && npm run build`.
+
+## Digest
+
+Verified by reading: build/test commands are not stated in the docs I opened; the repo uses Go tests with testcontainers Postgres (`storetest.Start`) and `make test`. I could not run anything. Nothing passes or fails "today" is known.
+
+| File | Block to change | Covering test | Read facts |
+|---|---|---|---|
+| store/migrations/0076_events_partitioning.sql (new) | whole file | upgrade_test.go (TestTheUpgradedSchemaMatchesAFreshOne, seed after 0005), isolation_test.go | Latest migration is 0075. 0005 defines events pk(id), unique(tenant_id,event_id), 2 composite FKs (0018 changed the incident FK to `on delete set null (incident_id)`), forced RLS, `revoke update, delete ... from dlp_app`, column grants 0005/0014/0038. Index list is in several files, so the migration clones them dynamically. |
+| store/events.go `IngestEvent` | `on conflict (tenant_id, event_id) do nothing` (~line 162); `update events set incident_id...where id = $1` (~206) | concurrency_test.go TestConcurrentIngestOfOneEventStoresItOnce; store/*_test | Both statements are in one `InTenant` tx. |
+| store/event_partitions.go (new) | `ListEventPartitions`, `EnsureEventPartitions`, `DropEventPartition`, `EventPartitionHasLiveRows` | new event_partitions_test.go | `InSystem(ctx, fn)` is the BYPASSRLS path (store.go:110). |
+| store/isolation_test.go `TestEveryTenantScopedTableForcesRLS` | query uses `c.relkind = 'r'` (line 79); asserts `len(seen) == len(tenantScopedTables)` | itself | A partitioned parent is relkind `p`, so as written the test would report "events not found". |
+| store/events_index_test.go | `strings.Contains(got, "events_destination_vendor_idx")` (~105) | itself | Partition child indexes get auto names. |
+| maintenance/partitions.go (new) | `RunEventPartitionMaintenance(ctx, db, log, reg)` | new partitions_test.go | Pattern: `maintenance/notifications.go` `RunNotificationTicks`; `reg.WorkerPass(name, err)`. |
+| cmd/dssone-server/main.go | config struct (~84), flags (~185-246), `run()` role gating (~401-530), `secretFrom` (~874) | role_test.go, deploy_test.go | deploy_test requires every manifest flag declared via `flag.XxxVar(&cfg.x, "name"` and every manifest env var present as a string literal `"DLP_..."` in cmd/dssone-server (`_FILE` variants accepted). |
+| retention/retention.go `Pass`, `Tenant`, `Report`, `Defaults`, `CapToPlan`, `Validate` | add partition pass before the per-tenant loop; add `LakeDays` | retention_test.go, sweeper_test.go | Sweeper audits via `s.db.AppendAudit` with `Action "retention.swept"`; the planCap closure is `func(ctx, tenantID) int`. |
+| store/retention.go `RetentionSettings`, `PutRetentionSettings`, `AllRetentionSettings`, `RetentionSettingsFor` | add `LakeDays` to all four SQL statements | store/retention_test.go, retention_test.go `TestFloorsMatchTheDatabase` | 0017 holds the check constraints (event_days 30..3650). |
+| api handlers `GET/PUT /api/v1/retention` (server.go:642-643) | accept `lake_days`; treat 0 as unchanged | api retention tests | Handler bodies not read. The coder must read them first. |
+| ingest/service.go `Ingest` | after `validate`, before `IngestEvent`; add `SetLake` | ingest_test.go harness `newHarness` | `incidentWorthy` map exists; `ack.Backpressure` exists. |
+| store/rollout.go | add `RolloutChangesSince` next to `RolloutsReadyToPromote` | store rollout tests | `AdvanceRollout` updates `ring_entered_at` and completes at `MaxRing`. |
+| bundle/notifier.go `Service.Run` (line 187) | add rollout poll and `NotifyTenant`; add a 5s overlap | bundle tests | `NotifyTenant(tenantID, version)` exists and ignores the version on the `WaitUntil` path. |
+| agent/client/client.go `postJSON` (~403), `Upload` (~303) | typed 429 error; return Retry-After | new client_test.go | `postJSON` returns a generic error for >=300 and ignores headers. |
+| agent/agent.go `uploadLoop` (~407), `backoff` (~716) | pure `uploadPause`; honour Retry-After | new agent_upload_test.go | Server sends `Retry-After` on 429 and on a backpressured 200 (agentapi/events.go:43,61). |
+| deploy/airgap/compose.yml, deploy/production/docker-compose.yml | ingest `ports:` (`8444:8443`, `127.0.0.1:9101:9100`) | deploy_test.go new guard | `portMappings` helper scans the whole body. The metrics-loopback test passes with a range. |
+| deploy/deploy_test.go `TestNoManifestBundlesAServiceNothingUses` | `unused` list contains "minio" | itself | The manifests list is airgap/compose.yml and docker-compose.yml only. |
+| docs/adr/0007, ARCHITECTURE.md §3, ENTERPRISE_SAAS_PLAN.md §6/Stage 3, INSTALL.md, README | text | none | ADR numbers run to 0013, so the new ADR is 0014. |
