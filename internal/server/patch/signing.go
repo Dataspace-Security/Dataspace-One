@@ -2,11 +2,15 @@ package patch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -103,6 +107,63 @@ func (s *Service) VerifyManifest(payload, signature []byte) error {
 		return errors.New("patch: no signing key loaded")
 	}
 	return pki.Verify(s.signer.Public, payload, signature)
+}
+
+// SigningPublicKeys returns the public halves an agent pins at enrollment to
+// verify patch tickets: the active key first, then keys retired within the
+// longest ticket lifetime (so a ticket signed just before a rotation still
+// verifies). Public material only; no secret leaves the table.
+func (s *Service) SigningPublicKeys(ctx context.Context) ([][]byte, error) {
+	cutoff := s.now().Add(-maxTicketLife)
+	var keys [][]byte
+	err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select public from patch_signing_key
+			where retired_at is null or retired_at > $1
+			order by (retired_at is null) desc, created_at desc`, cutoff)
+		if err != nil {
+			return fmt.Errorf("read signing public keys: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var pub []byte
+			if err := rows.Scan(&pub); err != nil {
+				return err
+			}
+			keys = append(keys, pub)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return keys, nil
+}
+
+// IssueTicket signs the assignment of one package, under one deployment, to one
+// device. It is the only place a patch ticket is minted. Fail-safe: it refuses
+// unless the package is approved and the deployment is active (see buildTicket),
+// and signs the exact marshaled bytes it returns, never a re-serialisation.
+func (s *Service) IssueTicket(ctx context.Context, tenantID, deviceID uuid.UUID, d Deployment, p Package,
+	approvals []Approval) (protocol.SignedPatchTicket, error) {
+
+	if s.signer == nil {
+		return protocol.SignedPatchTicket{}, errNoTicketSigner
+	}
+	keyID := manifest.KeyID(s.signer.Public)
+	t, err := buildTicket(s.now(), tenantID, deviceID, d, p, approvals, keyID)
+	if err != nil {
+		return protocol.SignedPatchTicket{}, err
+	}
+	raw, err := json.Marshal(t)
+	if err != nil {
+		return protocol.SignedPatchTicket{}, fmt.Errorf("patch: marshal ticket: %w", err)
+	}
+	sig, err := s.SignManifest(raw)
+	if err != nil {
+		return protocol.SignedPatchTicket{}, err
+	}
+	return protocol.SignedPatchTicket{Ticket: raw, Signature: sig, KeyID: keyID}, nil
 }
 
 // SigningPublicKey returns the active public key (for distribution/pinning).

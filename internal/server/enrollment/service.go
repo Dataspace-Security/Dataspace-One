@@ -63,6 +63,9 @@ type Service struct {
 	// signingKeys may be nil; enrollment then omits the pinned bundle key.
 	signingKeys SigningKeyProvider
 
+	// patchKeys may be nil; enrollment then omits the pinned patch keys.
+	patchKeys PatchKeyProvider
+
 	// seats may be nil, which enrolls without limit. See SeatChecker.
 	seats SeatChecker
 
@@ -101,6 +104,16 @@ type SigningKeyProvider interface {
 
 func (s *Service) SetSigningKeyProvider(p SigningKeyProvider) { s.signingKeys = p }
 
+// PatchKeyProvider supplies the deployment's patch signing public keys an agent
+// pins at enrollment to verify signed patch tickets. Separate from
+// SigningKeyProvider so patch trust and policy trust never share a key. Nil
+// means enrollment delivers none (no patch plane).
+type PatchKeyProvider interface {
+	PatchPublicKeys(ctx context.Context) ([][]byte, error)
+}
+
+func (s *Service) SetPatchKeyProvider(p PatchKeyProvider) { s.patchKeys = p }
+
 // SeatChecker decides whether a machine may take a licence seat. Narrow, and
 // held as an interface, so this package knows nothing about licence documents:
 // enrollment's job is to ask, not to interpret the answer.
@@ -133,6 +146,10 @@ type Result struct {
 	// SigningPublicKey is the bundle-verification key the agent pins. Empty
 	// when no signing key provider is configured.
 	SigningPublicKey []byte
+	// PatchSigningKeys are the patch-ticket verification keys the agent pins.
+	// Empty when no patch key provider is configured. Enrollment only; renewal
+	// never re-delivers them.
+	PatchSigningKeys [][]byte
 	NotAfter         time.Time
 	BundleVersion    int64
 	ServerTime       time.Time
@@ -274,6 +291,7 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 		CertificateDER:   issued.DER,
 		CACertDER:        ca.Certificate,
 		SigningPublicKey: s.signingPublicKey(ctx, redemption.TenantID),
+		PatchSigningKeys: s.patchSigningKeys(ctx),
 		NotAfter:         issued.NotAfter,
 		BundleVersion:    device.BundleVersion,
 		ServerTime:       now,
@@ -292,6 +310,21 @@ func (s *Service) signingPublicKey(ctx context.Context, tenantID uuid.UUID) []by
 		return nil
 	}
 	return key
+}
+
+// patchSigningKeys is best-effort for the same reason signingPublicKey is: a
+// failure here must not fail an enrollment that has consumed a token. The cost
+// is that this device cannot verify, and so will refuse, patch installs until it
+// re-enrolls (fail-safe).
+func (s *Service) patchSigningKeys(ctx context.Context) [][]byte {
+	if s.patchKeys == nil {
+		return nil
+	}
+	keys, err := s.patchKeys.PatchPublicKeys(ctx)
+	if err != nil {
+		return nil
+	}
+	return keys
 }
 
 // Renew issues a fresh certificate to an already-authenticated device.

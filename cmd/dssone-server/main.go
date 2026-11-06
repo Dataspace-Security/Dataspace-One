@@ -685,6 +685,12 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		log.Info("patch control plane available", "content_backend", patchBackend,
 			"download_mode", patchMode, "presign_ttl", patchTTL.String())
+		// An enrolling agent also pins the patch signing keys, next to the
+		// bundle key, so it can verify signed patch tickets. No patch plane
+		// means none are delivered and such a device refuses patch installs.
+		if enrollSvc != nil {
+			enrollSvc.SetPatchKeyProvider(patchKeyAdapter{svc: patchSvc})
+		}
 	}
 
 	// SIEM forwarding. The address policy follows the deployment: in the

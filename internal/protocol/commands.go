@@ -46,9 +46,30 @@ const (
 	// state of one or more packages without changing anything -- the patch
 	// counterpart of the read-only query command.
 	CommandKindPatchStatus = "patch_status"
+	// CommandKindInstallStaged asks the agent to install a package it has
+	// already downloaded, verified and staged (a user click, a deadline or an
+	// admin trigger). Consumed by the staged-install flow.
+	CommandKindInstallStaged = "install_staged"
 )
 
-// UpdatePayload is a Command's payload when Kind is CommandKindUpdate. Like
+// InstallStagedPayload is a Command's payload when Kind is
+// CommandKindInstallStaged. It names the staged assignment; the agent still
+// re-verifies the signed ticket it holds for it before installing.
+type InstallStagedPayload struct {
+	DeploymentID string `json:"deployment_id"`
+	PackageID    string `json:"package_id"`
+	// TriggerID identifies this trigger so a retry is idempotent.
+	TriggerID string `json:"trigger_id,omitempty"`
+	// RequestedBy is who asked (a user, or "system:deadline").
+	RequestedBy string `json:"requested_by,omitempty"`
+	// IgnoreWindow lets an authorised trigger install outside the maintenance
+	// window.
+	IgnoreWindow bool `json:"ignore_window,omitempty"`
+}
+
+// UpdatePayload is a Command's payload when Kind is CommandKindUpdate. Update
+// now means "deliver this signed assignment": download, verify and stage; the
+// install happens on a trigger or at the deadline. Like
 // QueryPayload it is a fixed, agent-known shape -- never an arbitrary command
 // line. The agent resolves PackageID against the packages the folded install
 // engine already knows (internal/patch/manifest.Package.PackageID); KB is the
@@ -61,11 +82,16 @@ type UpdatePayload struct {
 	// KB is the Windows update identifier (e.g. "KB5031234"), matching
 	// manifest.Package.KB. Empty for non-Windows or non-KB packages.
 	KB string `json:"kb,omitempty"`
+	// Ticket is the server-signed, device-bound assignment. Without it the
+	// agent refuses the command (fail-safe). The agent verifies it against the
+	// patch signing keys pinned at enrollment before doing anything else.
+	Ticket *SignedPatchTicket `json:"ticket,omitempty"`
 }
 
 // UninstallPayload is a Command's payload when Kind is CommandKindUninstall.
 // Same fixed shape as UpdatePayload: the package to remove, by the same
-// identifiers the install engine tracks.
+// identifiers the install engine tracks, plus the signed ticket (Operation
+// "rollback") authorising the removal.
 type UninstallPayload struct {
 	// PackageID is the manifest package to remove, matching
 	// manifest.Package.PackageID.
@@ -73,6 +99,8 @@ type UninstallPayload struct {
 	// KB is the Windows update identifier, matching manifest.Package.KB.
 	// Empty for non-Windows or non-KB packages.
 	KB string `json:"kb,omitempty"`
+	// Ticket is the signed rollback assignment; see UpdatePayload.Ticket.
+	Ticket *SignedPatchTicket `json:"ticket,omitempty"`
 }
 
 // PatchStatusResult is the answer to a patch_status command: the per-package

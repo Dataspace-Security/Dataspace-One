@@ -262,7 +262,12 @@ type EnrollResponse struct {
 	// SigningPublicKey is the Ed25519 key the agent pins to verify policy
 	// bundles. Delivered here, over a connection authenticated by an enrollment
 	// token, so bundle trust does not depend on the transport afterwards.
-	SigningPublicKey []byte    `json:"signing_public_key,omitempty"`
+	SigningPublicKey []byte `json:"signing_public_key,omitempty"`
+	// PatchSigningKeys are the Ed25519 keys the agent pins to verify signed
+	// patch tickets: the deployment's active patch signing key plus recently
+	// retired ones. Separate from SigningPublicKey so patch trust and policy
+	// trust never share a key.
+	PatchSigningKeys [][]byte  `json:"patch_signing_keys,omitempty"`
 	ServerTime       time.Time `json:"server_time"`
 	BundleVersion    int64     `json:"policy_bundle_version"`
 }

@@ -232,7 +232,14 @@ func New(opt Options) (*Agent, error) {
 	if perr != nil {
 		opt.Log.Warn("patch install engine unavailable on this platform; patch commands will fail safe", "err", perr)
 	}
-	a.patch = patchengine.NewCommandEngine(plat, opt.Log)
+	// Tickets are verified under the patch signing keys pinned at enrollment,
+	// never the policy key. A device enrolled before patch distribution has
+	// none and refuses every install until it re-enrolls.
+	trust, pinned := patchTrust(opt.Identity, cache)
+	if pinned == 0 {
+		opt.Log.Warn("no patch signing key is pinned on this device; patch installs will be refused until it re-enrolls")
+	}
+	a.patch = patchengine.NewCommandEngine(plat, opt.Log, trust)
 	return a, nil
 }
 

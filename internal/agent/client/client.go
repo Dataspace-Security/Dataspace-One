@@ -253,6 +253,8 @@ func (c *Client) RenewCertificate(ctx context.Context, current config.Identity) 
 	// enrollment established. Accepting a new one here would turn every
 	// renewal into an opportunity to re-pin policy trust.
 	renewed.BundleSigningKey = current.BundleSigningKey
+	// The patch signing keys are pinned the same way, for the same reason.
+	renewed.PatchSigningKeys = current.PatchSigningKeys
 	renewed.EnrolledAt = current.EnrolledAt
 	return renewed, nil
 }
@@ -269,6 +271,7 @@ func identityFrom(resp protocol.EnrollResponse, key *ecdsa.PrivateKey, machineID
 		KeyPEM:           pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}),
 		CAPEM:            pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: resp.CAChain}),
 		BundleSigningKey: resp.SigningPublicKey,
+		PatchSigningKeys: resp.PatchSigningKeys,
 		EnrolledAt:       time.Now().UTC(),
 		MachineID:        machineID,
 	}, nil

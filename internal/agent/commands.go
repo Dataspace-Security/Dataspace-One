@@ -203,7 +203,12 @@ func (a *Agent) answerUpdate(ctx context.Context, payload json.RawMessage) proto
 		return protocol.CommandResult{Error: "patch engine unavailable"}
 	}
 
-	rep, err := a.patch.InstallOne(ctx, patchtypes.Assignment{PackageID: p.PackageID, KB: p.KB})
+	if p.Ticket == nil {
+		// Fail-safe: an assignment with no signed ticket is never acted on.
+		return protocol.CommandResult{Error: "unsigned assignment refused"}
+	}
+
+	rep, err := a.patch.InstallOne(ctx, patchtypes.Assignment{PackageID: p.PackageID, KB: p.KB}, *p.Ticket)
 	if err != nil {
 		// Fail-safe: nothing was installed. Report the engine's reason.
 		return protocol.CommandResult{Error: err.Error()}
@@ -226,7 +231,11 @@ func (a *Agent) answerUninstall(ctx context.Context, payload json.RawMessage) pr
 		return protocol.CommandResult{Error: "patch engine unavailable"}
 	}
 
-	rep, err := a.patch.UninstallOne(ctx, patchtypes.Assignment{PackageID: p.PackageID, KB: p.KB})
+	if p.Ticket == nil {
+		return protocol.CommandResult{Error: "unsigned assignment refused"}
+	}
+
+	rep, err := a.patch.UninstallOne(ctx, patchtypes.Assignment{PackageID: p.PackageID, KB: p.KB}, *p.Ticket)
 	if err != nil {
 		return protocol.CommandResult{Error: err.Error()}
 	}

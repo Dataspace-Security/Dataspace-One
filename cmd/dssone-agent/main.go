@@ -167,7 +167,8 @@ func runEnroll(args []string, log *slog.Logger) error {
 		"device_id", identity.DeviceID,
 		"machine_id", machineID,
 		"data_dir", *dataDir,
-		"pinned_signing_key", len(identity.BundleSigningKey) > 0)
+		"pinned_signing_key", len(identity.BundleSigningKey) > 0,
+		"pinned_patch_keys", len(identity.PatchSigningKeys))
 
 	if len(identity.BundleSigningKey) == 0 {
 		log.Warn("the control plane did not supply a bundle signing key; policy cannot be verified and will not be installed")
@@ -269,6 +270,7 @@ func runStatus(args []string) error {
 	fmt.Printf("enrolled_at: %s\n", identity.EnrolledAt.Format("2006-01-02 15:04:05 MST"))
 	fmt.Printf("data_dir:    %s\n", *dataDir)
 	fmt.Printf("pinned_key:  %v\n", len(identity.BundleSigningKey) > 0)
+	fmt.Printf("patch_keys:  %d\n", len(identity.PatchSigningKeys))
 	return nil
 }
 

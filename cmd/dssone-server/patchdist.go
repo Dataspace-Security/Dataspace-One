@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -40,6 +41,14 @@ func patchDelivery(cfg config) (mode string, ttl time.Duration, err error) {
 		}
 	}
 	return mode, ttl, nil
+}
+
+// patchKeyAdapter lets the enrollment service pin the patch plane's signing
+// public keys without importing it. A nil patch plane is simply not wired.
+type patchKeyAdapter struct{ svc *patchsvc.Service }
+
+func (a patchKeyAdapter) PatchPublicKeys(ctx context.Context) ([][]byte, error) {
+	return a.svc.SigningPublicKeys(ctx)
 }
 
 // patchContentStore picks where approved package content lives: the configured
