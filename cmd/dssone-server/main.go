@@ -160,6 +160,19 @@ type config struct {
 	// deployment's behaviour exactly as it is today. Read only on roles that
 	// run ingest.
 	ingestMaxEventsPerMinute int
+	// objectStore* select and configure the object-storage backend that holds
+	// evidence, reports, exports and the log lake (internal/objstore). All empty
+	// means nothing is configured and nothing is opened: no directory is created
+	// and startup is exactly as before. The S3 access key and secret are
+	// deliberately not flags: see DLP_OBJECTSTORE_S3_ACCESS_KEY_ID and
+	// DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY (each with a _FILE variant).
+	objectStoreBackend     string
+	objectStoreDir         string
+	objectStoreS3Endpoint  string
+	objectStoreS3Region    string
+	objectStoreS3Bucket    string
+	objectStoreS3Prefix    string
+	objectStoreS3PathStyle bool
 }
 
 // envInt reads an integer flag default from the environment, falling back to
@@ -243,6 +256,21 @@ func main() {
 			"(or set DLP_INGEST_MAX_EVENTS_PER_MINUTE; 0 keeps the built-in hard cap, a negative or "+
 			"malformed value refuses to start; a soft backpressure threshold at 80% of the cap adds a "+
 			"Retry-After header and a metric, advisory only)")
+	flag.StringVar(&cfg.objectStoreBackend, "objectstore-backend", os.Getenv("DLP_OBJECTSTORE_BACKEND"),
+		"object storage backend for evidence, reports and the log lake: fs | s3 "+
+			"(or set DLP_OBJECTSTORE_BACKEND; empty opens nothing)")
+	flag.StringVar(&cfg.objectStoreDir, "objectstore-dir", os.Getenv("DLP_OBJECTSTORE_DIR"),
+		"root directory of the fs object store (or set DLP_OBJECTSTORE_DIR; default /var/lib/dssone/objects)")
+	flag.StringVar(&cfg.objectStoreS3Endpoint, "objectstore-s3-endpoint", os.Getenv("DLP_OBJECTSTORE_S3_ENDPOINT"),
+		"S3-compatible endpoint, e.g. https://minio.internal:9000; empty uses AWS (or set DLP_OBJECTSTORE_S3_ENDPOINT)")
+	flag.StringVar(&cfg.objectStoreS3Region, "objectstore-s3-region", os.Getenv("DLP_OBJECTSTORE_S3_REGION"),
+		"S3 region used for request signing (or set DLP_OBJECTSTORE_S3_REGION)")
+	flag.StringVar(&cfg.objectStoreS3Bucket, "objectstore-s3-bucket", os.Getenv("DLP_OBJECTSTORE_S3_BUCKET"),
+		"S3 bucket (or set DLP_OBJECTSTORE_S3_BUCKET)")
+	flag.StringVar(&cfg.objectStoreS3Prefix, "objectstore-s3-prefix", os.Getenv("DLP_OBJECTSTORE_S3_PREFIX"),
+		"key prefix inside the bucket (or set DLP_OBJECTSTORE_S3_PREFIX)")
+	flag.BoolVar(&cfg.objectStoreS3PathStyle, "objectstore-s3-path-style", os.Getenv("DLP_OBJECTSTORE_S3_PATH_STYLE") == "true",
+		"use path-style S3 addressing (or set DLP_OBJECTSTORE_S3_PATH_STYLE=true; always on when an endpoint is set)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -276,6 +304,15 @@ func run(cfg config, log *slog.Logger) error {
 	if cfg.ingestMaxEventsPerMinute < 0 {
 		return errors.New("-ingest-max-events-per-minute / DLP_INGEST_MAX_EVENTS_PER_MINUTE must be a non-negative integer")
 	}
+	// The object store is opened only when an operator configured one, so a
+	// deployment that sets nothing starts exactly as before. No consumer takes
+	// it yet; the log lake (a later feature) will, which is why a bad
+	// configuration is refused here rather than at first use.
+	objStore, err := buildObjectStore(cfg, log)
+	if err != nil {
+		return err
+	}
+	_ = objStore // consumed by the log-lake worker once it lands
 	if cfg.agentAddr != "" && !r.RunsIngest() {
 		log.Warn("-agent-addr is set but this role does not run ingest; no agent listener will be served", "role", cfg.role)
 	}
