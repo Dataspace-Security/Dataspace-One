@@ -27,6 +27,9 @@ var apiKeyScopes = []string{
 	"policies:write",
 	// scim is user provisioning from an identity provider (scim.go).
 	"scim",
+	// patch:intake is a connected acquisition host pushing signed patch
+	// bundles (POST /api/v1/patch/bundles, patch.go) and nothing else.
+	"patch:intake",
 }
 
 // requiredScope maps a request to the scope a scoped token must hold to
@@ -57,6 +60,8 @@ func requiredScope(method, path string) (string, bool) {
 		return "devices:read", read
 	case under("/scim/v2"):
 		return "scim", true
+	case path == "/api/v1/patch/bundles":
+		return "patch:intake", method == http.MethodPost
 	case under("/api/v1/policies"), under("/api/v1/bundles"):
 		if read {
 			return "policies:read", true
@@ -82,8 +87,9 @@ func scopeAllows(scopes []string, method, path string) bool {
 // administrative act (handleCreatePolicy is requireAdmin) and needs admin;
 // every other scope is within what an analyst may do.
 func apiKeyRole(scopes []string) string {
-	// Provisioning users is an administrative act, like writing policy.
-	if slices.Contains(scopes, "policies:write") || slices.Contains(scopes, "scim") {
+	// Provisioning users is an administrative act, like writing policy, and
+	// so is submitting patch bundles for intake (owner/admin only).
+	if slices.Contains(scopes, "policies:write") || slices.Contains(scopes, "scim") || slices.Contains(scopes, "patch:intake") {
 		return "admin"
 	}
 	return "analyst"

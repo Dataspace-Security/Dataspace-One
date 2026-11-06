@@ -2,9 +2,12 @@ package patch
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -84,6 +87,11 @@ type Service struct {
 	downloadMode string
 	presignTTL   time.Duration
 	notify       func(tenant, device uuid.UUID)
+	// Intake (intakefile.go): local scratch directory, upload cap and the
+	// vendor-signature checker.
+	quarantineDir  string
+	maxBundleBytes int64
+	vendor         VendorChecker
 }
 
 // Download modes for Options.DownloadMode.
@@ -125,7 +133,26 @@ type Options struct {
 	// Notify wakes a device's command long-poll after a target is dispatched.
 	// Nil means no wake-up (wired in a later step).
 	Notify func(tenant, device uuid.UUID)
+	// QuarantineDir is the local scratch directory intake extracts uploaded
+	// bundles into. It is never served. Default
+	// <os.TempDir>/dssone-patch-quarantine.
+	QuarantineDir string
+	// MaxBundleBytes caps one uploaded bundle; default DefaultMaxBundleBytes.
+	MaxBundleBytes int64
+	// VendorRoots are the code-signing roots for the intake vendor-signature
+	// check; nil means the host's system roots.
+	VendorRoots *x509.CertPool
+	// RequireVendorSignature rejects a bundle with an invalid or unsigned
+	// payload at intake (unverified formats still pass).
+	RequireVendorSignature bool
 }
+
+// DefaultMaxBundleBytes caps an uploaded bundle when Options.MaxBundleBytes is
+// unset: 2 GiB.
+const DefaultMaxBundleBytes int64 = 2 << 30
+
+// DefaultQuarantineDir is the intake scratch directory when none is set.
+func DefaultQuarantineDir() string { return filepath.Join(os.TempDir(), "dssone-patch-quarantine") }
 
 // New builds the service, loading or creating the deployment-wide
 // bundle-signing key against patch_signing_key (sealed under the KEK). Modelled
@@ -163,10 +190,20 @@ func New(db *store.DB, objects objstore.Store, sealer pki.Sealer, opts Options) 
 		downloadMode: mode,
 		presignTTL:   ttl,
 		notify:       opts.Notify,
+
+		quarantineDir:  opts.QuarantineDir,
+		maxBundleBytes: opts.MaxBundleBytes,
 	}
 	if s.now == nil {
 		s.now = time.Now
 	}
+	if s.quarantineDir == "" {
+		s.quarantineDir = DefaultQuarantineDir()
+	}
+	if s.maxBundleBytes <= 0 {
+		s.maxBundleBytes = DefaultMaxBundleBytes
+	}
+	s.vendor = VendorChecker{Roots: opts.VendorRoots, RequireValid: opts.RequireVendorSignature, Now: s.now}
 	if s.policy.DeploymentApprovals == 0 {
 		s.policy.DeploymentApprovals = DefaultDeploymentApprovals
 	}
@@ -191,16 +228,41 @@ func (s *Service) repoFor(tenant uuid.UUID) *repo.Repo {
 }
 
 // PublishFunc returns the publish callback SetPackageState takes: it copies the
-// package's quarantined file into the tenant's repository, re-verifying the
-// SHA-256 of the stored object.
+// package's quarantined payload into the tenant's repository, re-verifying the
+// SHA-256 of the stored object. The payload is a quarantine object on the same
+// tenant-confined store (uploads through IntakeFile, so any replica can
+// approve) or, for older rows, a local file.
 func (s *Service) PublishFunc(tenant uuid.UUID) func(Package) error {
 	return func(p Package) error {
 		rp := s.repoFor(tenant)
 		if rp == nil {
 			return ErrObjectsNotConfigured
 		}
+		if repo.IsQuarantineKey(p.QuarantinePath) {
+			return rp.PublishQuarantined(context.Background(), p.QuarantinePath, p.SHA256, p.Size, filepath.Join(s.quarantineDir, "publish"))
+		}
 		return rp.Publish(context.Background(), p.QuarantinePath, p.SHA256, p.Size)
 	}
+}
+
+// MaxBundleBytes is the upload cap for one bundle.
+func (s *Service) MaxBundleBytes() int64 { return s.maxBundleBytes }
+
+// QuarantineDir is the local intake scratch directory (never served).
+func (s *Service) QuarantineDir() string { return s.quarantineDir }
+
+// dropQuarantined deletes a package's quarantine object once it is no longer
+// needed (approved and published, or purged). Local paths are left to the
+// caller. A failure only leaves an orphan object, so it is logged.
+func (s *Service) dropQuarantined(ctx context.Context, tenant uuid.UUID, ref string) error {
+	if !repo.IsQuarantineKey(ref) {
+		return nil
+	}
+	rp := s.repoFor(tenant)
+	if rp == nil {
+		return ErrObjectsNotConfigured
+	}
+	return rp.QuarantineDelete(ctx, ref)
 }
 
 // SetPolicy replaces the policy (used by the server on config reload).

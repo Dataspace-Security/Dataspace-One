@@ -106,7 +106,7 @@ var (
 	editionRe     = regexp.MustCompile(`^[A-Za-z0-9]{2,40}$`)
 	productRe     = regexp.MustCompile(`^\{[0-9A-Fa-f-]{36}\}$`)
 	severities    = map[string]bool{"critical": true, "important": true, "moderate": true, "low": true}
-	sigStatus     = map[string]bool{"valid": true, "invalid": true, "not_checked": true}
+	sigStatus     = map[string]bool{"valid": true, "invalid": true, "not_checked": true, "unsigned": true, "unverified": true}
 )
 
 // validBase reports whether base is an acceptable payload file name: the
@@ -295,6 +295,10 @@ func (m *Manifest) ValidateSchema(now time.Time) error {
 		if !hexRe.MatchString(p.File.SHA256) {
 			add("%s.file.sha256 must be 64 lowercase hex", pfx)
 		}
+		// unsigned and unverified are what the server's intake vendor check
+		// records (internal/server/patch/vendorsig.go). A bundle author's
+		// claim is overwritten there, so accepting them only keeps
+		// server-rewritten packages schema-valid.
 		if !sigStatus[p.VendorSignature.Status] {
 			add("%s.vendor_signature.status invalid", pfx)
 		} else if p.VendorSignature.Status == "invalid" {

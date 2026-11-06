@@ -3,7 +3,13 @@ package api
 import (
 	"errors"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -288,6 +294,180 @@ func (s *Server) handleInstallPatchDeployment(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, r, http.StatusOK, res)
+}
+
+// patchUploadDeadline bounds reading one uploaded bundle and answering: the
+// console server's 30s read / 60s write timeouts are far too short for a
+// multi-GiB bundle, so this route extends them for its own connection.
+const patchUploadDeadline = time.Hour
+
+// handleUploadPatchBundle is the live intake path: owner/admin (including an
+// admin API key with the patch:intake scope, which is how a connected
+// acquisition host pushes bundles to the hosted service, and what
+// `dssonectl patch send -via api` uses on premises) posts one signed .pmb,
+// either as the raw body (application/octet-stream; optional ?filename=) or
+// as the "bundle" file of a multipart/form-data body. The body is capped at
+// -patch-max-bundle-bytes and streamed to a scratch file under the patch
+// quarantine directory; the service verifies it (signature against the
+// tenant's trusted keys, payload hashes, vendor signatures) and records it,
+// auditing on the tenant chain. 201 with the validated bundle, 422 with the
+// rejected bundle and its failing checks.
+func (s *Server) handleUploadPatchBundle(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	limit := s.patch.MaxBundleBytes()
+	if r.ContentLength > limit {
+		writeError(w, r, http.StatusRequestEntityTooLarge, "bundle exceeds the upload limit")
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(patchUploadDeadline))
+	_ = rc.SetWriteDeadline(time.Now().Add(patchUploadDeadline))
+	body := http.MaxBytesReader(w, r.Body, limit)
+
+	var src io.Reader
+	filename := r.URL.Query().Get("filename")
+	mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	switch {
+	case err == nil && mt == "application/octet-stream":
+		src = body
+	case err == nil && mt == "multipart/form-data" && params["boundary"] != "":
+		mr := multipart.NewReader(body, params["boundary"])
+		for {
+			part, perr := mr.NextPart()
+			if perr != nil {
+				writeError(w, r, http.StatusBadRequest, "multipart body has no \"bundle\" file part")
+				return
+			}
+			if part.FormName() == "bundle" {
+				src = part
+				if fn := part.FileName(); fn != "" {
+					filename = fn
+				}
+				break
+			}
+			part.Close()
+		}
+	default:
+		writeError(w, r, http.StatusUnsupportedMediaType, "send the bundle as application/octet-stream or multipart/form-data")
+		return
+	}
+	filename = filepath.Base(strings.ReplaceAll(filename, `\`, "/"))
+	if filename == "." || filename == "/" || filename == "" {
+		filename = "upload.pmb"
+	}
+	if len(filename) > 200 {
+		filename = filename[:200]
+	}
+
+	dir := filepath.Join(s.patch.QuarantineDir(), "uploads")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	tmp, err := os.CreateTemp(dir, "upload-*.pmb")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer os.Remove(tmp.Name())
+	_, err = io.Copy(tmp, src)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, r, http.StatusRequestEntityTooLarge, "bundle exceeds the upload limit")
+			return
+		}
+		writeError(w, r, http.StatusBadRequest, "reading the bundle failed")
+		return
+	}
+
+	b, err := s.patch.IntakeFile(r.Context(), p.TenantID, tmp.Name(), patchsvc.IntakeOptions{
+		Filename: filename, Actor: patchActor(p.Email), Adapter: "api",
+	})
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	status := http.StatusCreated
+	if b.State != "validated" {
+		status = http.StatusUnprocessableEntity
+	}
+	writeJSON(w, r, status, b)
+}
+
+type patchKeyRequest struct {
+	PublicKey string   `json:"public_key"`
+	Sources   []string `json:"sources"`
+}
+
+// handleListPatchKeys lists the tenant's trusted bundle-signing keys.
+func (s *Server) handleListPatchKeys(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.readerTenant(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	keys, err := s.patch.ListTrustedKeys(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"keys": keys})
+}
+
+// handleRegisterPatchKey trusts a bundle-signing public key (owner/admin).
+func (s *Server) handleRegisterPatchKey(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var req patchKeyRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	k, err := s.patch.RegisterTrustedKey(r.Context(), p.TenantID, patchActor(p.Email), req.PublicKey, req.Sources)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, k)
+}
+
+// handleRetirePatchKey stops a key from signing new bundles (owner/admin).
+func (s *Server) handleRetirePatchKey(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var req patchReasonRequest
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	k, err := s.patch.RetireTrustedKey(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("key_id"), req.Reason)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, k)
 }
 
 // handleListPatchNeeded would list the patches each endpoint still needs.

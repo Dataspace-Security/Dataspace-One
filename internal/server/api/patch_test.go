@@ -97,7 +97,7 @@ func (pf *patchFixture) installPath() string {
 func TestPatchRoutesAnswer503WhenNotConfigured(t *testing.T) {
 	f := newFixture(t) // no patch plane
 	for _, path := range []string{"/api/v1/patch/packages", "/api/v1/patch/deployments", "/api/v1/patch/needed",
-		"/api/v1/patch/deployments/d-x"} {
+		"/api/v1/patch/deployments/d-x", "/api/v1/patch/keys"} {
 		if rec := f.do(t, http.MethodGet, path, "token-a"); rec.Code != http.StatusServiceUnavailable {
 			t.Errorf("GET %s = %d, want 503", path, rec.Code)
 		}
@@ -110,6 +110,15 @@ func TestPatchRoutesAnswer503WhenNotConfigured(t *testing.T) {
 	rec = f.postJSON(t, "/api/v1/patch/deployments/d-x/install", "token-a-auditor", map[string]any{})
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("auditor install with no patch plane = %d, want 403", rec.Code)
+	}
+	// Bundle upload and key registration are owner/admin too, checked first.
+	for _, path := range []string{"/api/v1/patch/bundles", "/api/v1/patch/keys"} {
+		if rec := f.postJSON(t, path, "token-a-analyst", map[string]any{}); rec.Code != http.StatusForbidden {
+			t.Errorf("analyst POST %s = %d, want 403", path, rec.Code)
+		}
+		if rec := f.postJSON(t, path, "token-a", map[string]any{}); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("admin POST %s with no patch plane = %d, want 503", path, rec.Code)
+		}
 	}
 }
 

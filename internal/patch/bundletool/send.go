@@ -5,10 +5,18 @@ package bundletool
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/transfer"
 )
 
@@ -18,13 +26,16 @@ const DefaultSendTimeout = transfer.DefaultCommandTimeout
 
 // SendOpts configures a single Send.
 type SendOpts struct {
-	Via     string        // dropdir | command
-	To      string        // dropdir target
+	Via     string        // dropdir | command | api
+	To      string        // dropdir target, or the console base URL for api
 	Command string        // command adapter; {file} is replaced; quote paths with spaces
 	Timeout time.Duration // command adapter: per invocation (default 2h)
 	Key     string        // receipt signing key (file or exec:)
 	Pub     string        // public key (required with -key exec:...)
 	Log     string        // sender-side receipt log
+	// TokenFile holds the API token (an admin API key with the patch:intake
+	// scope) for the api adapter.
+	TokenFile string
 }
 
 // PostDeliveryError: the bundle itself crossed the boundary; only the
@@ -51,6 +62,8 @@ func adapterFor(o SendOpts) (transfer.Adapter, error) {
 			return nil, fmt.Errorf("-command is required for the command adapter")
 		}
 		return transfer.Command{Argv: argv, Timeout: o.Timeout}, nil
+	case "api":
+		return newAPIAdapter(o)
 	}
 	return nil, fmt.Errorf("unknown adapter %q", o.Via)
 }
@@ -102,3 +115,111 @@ func appendLine(path string, v any) error {
 	}
 	return f.Close()
 }
+
+// apiAdapter uploads a bundle to the console's intake API
+// (POST /api/v1/patch/bundles) over HTTPS with a bearer token: the live path
+// for an on-prem acquisition host, next to dropdir and command. It sends only
+// .pmb bundles. The server keeps its own record of every upload (bundle row
+// and audit event), so the receipt is not sent anywhere: it goes to the
+// sender log only.
+type apiAdapter struct {
+	endpoint string
+	token    string
+	client   *http.Client
+}
+
+func newAPIAdapter(o SendOpts) (transfer.Adapter, error) {
+	if o.To == "" {
+		return nil, fmt.Errorf("-to is required for the api adapter (the console URL, e.g. https://console.example.com)")
+	}
+	u, err := url.Parse(o.To)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("-to %q is not a URL", o.To)
+	}
+	// The token is a bearer credential: never over plain HTTP, except to this
+	// machine.
+	if u.Scheme != "https" && (u.Scheme != "http" || !loopbackHost(u.Hostname())) {
+		return nil, fmt.Errorf("-to must be an https:// URL (http:// only for localhost)")
+	}
+	if o.TokenFile == "" {
+		return nil, fmt.Errorf("-token-file is required for the api adapter")
+	}
+	b, err := os.ReadFile(o.TokenFile)
+	if err != nil {
+		return nil, fmt.Errorf("read token: %w", err)
+	}
+	tok := strings.TrimSpace(string(b))
+	if tok == "" || strings.ContainsAny(tok, "\r\n") {
+		return nil, fmt.Errorf("%s: no token", o.TokenFile)
+	}
+	timeout := o.Timeout
+	if timeout <= 0 {
+		timeout = DefaultSendTimeout
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/patch/bundles"
+	u.RawQuery, u.Fragment = "", ""
+	return apiAdapter{endpoint: u.String(), token: tok, client: &http.Client{Timeout: timeout}}, nil
+}
+
+func loopbackHost(h string) bool {
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// apiBundle is the part of the server's Bundle answer the sender reports.
+type apiBundle struct {
+	BundleID string `json:"bundle_id"`
+	State    string `json:"state"`
+	Error    string `json:"error"`
+}
+
+func (a apiAdapter) Send(bundlePath string) (transfer.Receipt, error) {
+	name := filepath.Base(bundlePath)
+	if filepath.Ext(name) != ".pmb" {
+		return transfer.Receipt{}, errors.New("the api adapter sends .pmb bundles only")
+	}
+	size, sha, err := manifest.HashFile(bundlePath)
+	if err != nil {
+		return transfer.Receipt{}, err
+	}
+	f, err := os.Open(bundlePath)
+	if err != nil {
+		return transfer.Receipt{}, err
+	}
+	defer f.Close()
+	req, err := http.NewRequest(http.MethodPost, a.endpoint+"?filename="+url.QueryEscape(name), f)
+	if err != nil {
+		return transfer.Receipt{}, err
+	}
+	req.ContentLength = size
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Authorization", "Bearer "+a.token)
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return transfer.Receipt{}, fmt.Errorf("upload: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var res apiBundle
+	_ = json.Unmarshal(body, &res)
+	switch resp.StatusCode {
+	case http.StatusCreated:
+	case http.StatusUnprocessableEntity:
+		return transfer.Receipt{}, fmt.Errorf("server rejected bundle %s: %s", res.BundleID, res.Error)
+	default:
+		msg := strings.TrimSpace(string(body))
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		return transfer.Receipt{}, fmt.Errorf("upload: %s: %s", resp.Status, msg)
+	}
+	return transfer.Receipt{Adapter: "api", File: name, Destination: a.endpoint, Size: size, SHA256: sha,
+		SentAt: time.Now().UTC().Format(time.RFC3339), Result: "validated"}, nil
+}
+
+// SendReceipt has nowhere to deliver to: the server records each upload
+// itself. The receipt still reaches the sender log.
+func (a apiAdapter) SendReceipt(transfer.Receipt) error { return nil }

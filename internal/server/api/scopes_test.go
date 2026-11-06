@@ -41,6 +41,11 @@ func TestRequiredScope(t *testing.T) {
 		{http.MethodGet, "/api/v1/bundles", "policies:read", true},
 		{http.MethodPost, "/api/v1/bundles/publish", "policies:write", true},
 
+		// Patch bundle intake: upload only, nothing else under /patch.
+		{http.MethodPost, "/api/v1/patch/bundles", "patch:intake", true},
+		{http.MethodGet, "/api/v1/patch/bundles", "patch:intake", false},
+		{http.MethodPost, "/api/v1/patch/packages/x/approve", "", false},
+
 		// Nothing script-shaped names these.
 		{http.MethodGet, "/api/v1/tenant", "", false},
 		{http.MethodGet, "/api/v1/users", "", false},
@@ -85,6 +90,9 @@ func TestAPIKeyRoleIsTheSmallestThatCoversTheScopes(t *testing.T) {
 	}
 	if got := apiKeyRole([]string{"policies:read", "policies:write"}); got != "admin" {
 		t.Errorf("role = %q, want admin", got)
+	}
+	if got := apiKeyRole([]string{"patch:intake"}); got != "admin" {
+		t.Errorf("patch:intake role = %q, want admin (bundle upload is owner/admin only)", got)
 	}
 }
 

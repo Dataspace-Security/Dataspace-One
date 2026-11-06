@@ -7,7 +7,8 @@ package main
 //	keygen   mint an Ed25519 signing keypair
 //	build    sign a spec.json into a .pmb patch bundle
 //	inspect  verify + dump a .pmb
-//	send     hand a bundle to the one-way drop/command transfer adapter
+//	send     hand a bundle to the one-way drop/command transfer adapter, or
+//	         upload it to the console intake API (-via api)
 //
 // The acquisition-zone verbs pmctl also had (auto, intel, msrc,
 // catalog-search, fetch, fetch-url, trust, requests, library, retention,
@@ -40,8 +41,10 @@ Usage:
   dsctl patch build   -key <file.key|exec:cmd> [-pub <file.pub>] -spec <spec.json> -out <bundle.pmb>
                       [-source s] [-seq n] [-state f] [-ttl 720h]
   dsctl patch inspect -bundle <bundle.pmb> [-pub <file.pub>]
-  dsctl patch send    -bundle <bundle.pmb> [-via dropdir|command] [-to <dir>] [-command "cmd {file}"]
-                      [-key <file.key|exec:cmd>] [-pub <file.pub>] [-log sent.jsonl] [-timeout 2h]
+  dsctl patch send    -bundle <bundle.pmb> [-via dropdir|command|api] [-to <dir|console URL>] [-command "cmd {file}"]
+                      [-token-file <file>] [-key <file.key|exec:cmd>] [-pub <file.pub>] [-log sent.jsonl] [-timeout 2h]
+                      -via api uploads to <console URL>/api/v1/patch/bundles with the API token in
+                      -token-file (an admin API key with the patch:intake scope)
 
 spec.json lists the packages; each entry is a manifest package without "file"
 but with "path" pointing at the payload file. size and sha256 are computed.
@@ -145,10 +148,11 @@ func runPatchInspect(args []string) error {
 func runPatchSend(args []string) error {
 	fs := flag.NewFlagSet("patch send", flag.ExitOnError)
 	bundle := fs.String("bundle", "", "bundle path")
-	via := fs.String("via", "dropdir", "transfer adapter: dropdir | command")
-	to := fs.String("to", "", "dropdir: drop directory (transfer boundary)")
+	via := fs.String("via", "dropdir", "transfer adapter: dropdir | command | api")
+	to := fs.String("to", "", "dropdir: drop directory (transfer boundary); api: console base URL (https://...)")
 	command := fs.String("command", "", "command: gateway upload command, {file} is replaced by the path, e.g. \"diodectl push {file}\"")
-	timeout := fs.Duration("timeout", bundletool.DefaultSendTimeout, "command: kill the gateway command after this long")
+	timeout := fs.Duration("timeout", bundletool.DefaultSendTimeout, "command: kill the gateway command after this long; api: upload timeout")
+	tokenFile := fs.String("token-file", "", "api: file holding the API token (admin API key with the patch:intake scope)")
 	keyPath := fs.String("key", "", "sign the transfer receipt with this bundle key (recommended); file or exec:<command>")
 	pubPath := fs.String("pub", "", "public key (required with -key exec:...)")
 	logPath := fs.String("log", "sent.jsonl", "append receipts to this sender-side log")
@@ -160,6 +164,7 @@ func runPatchSend(args []string) error {
 	}
 	rc, err := bundletool.Send(bundletool.SendOpts{
 		Via: *via, To: *to, Command: *command, Timeout: *timeout, Key: *keyPath, Pub: *pubPath, Log: *logPath,
+		TokenFile: *tokenFile,
 	}, *bundle)
 	if err != nil {
 		return err

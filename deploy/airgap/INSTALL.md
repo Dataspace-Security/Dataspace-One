@@ -136,6 +136,31 @@ presigned object-store URL or a stream over the agent mTLS port. Two settings
 An invalid value stops the server at start. The local `fs` object store cannot
 presign, so on-premises installs stream through the agent port.
 
+**How signed bundles get in.** An owner or admin (or an admin API key with the
+`patch:intake` scope, which is how a connected acquisition host pushes bundles)
+uploads a `.pmb` to `POST /api/v1/patch/bundles`; on premises,
+`dssonectl patch send -bundle b.pmb -via api -to https://<console> -token-file <file>`
+does that. The bundle's Ed25519 signature must come from a key registered for the
+tenant (`POST /api/v1/patch/keys` with the `.pub` from `dssonectl patch keygen`).
+Intake re-verifies every payload's vendor signature (Authenticode for EXE; MSIX
+structurally only, recorded `unverified`; MSI, MSU and others `unverified`) and
+records the verified signer for approval, never the bundle's own claim. Packages
+wait in quarantine on the object store until approved. Revocation of vendor
+certificates is not checked. Settings (flags or environment, all optional):
+
+| Variable | Flag | Values | Default |
+| --- | --- | --- | --- |
+| `DLP_PATCH_MAX_BUNDLE_BYTES` | `-patch-max-bundle-bytes` | largest accepted upload, positive integer bytes | `2147483648` (2 GiB) |
+| `DLP_PATCH_QUARANTINE_DIR` | `-patch-quarantine-dir` | writable local scratch directory uploads are extracted into; never served | `<temp dir>/dssone-patch-quarantine` |
+| `DLP_PATCH_VENDOR_ROOTS_FILE` | `-patch-vendor-roots-file` | PEM file of code-signing roots added to the system roots for vendor-signature checks | empty (system roots) |
+| `DLP_PATCH_REQUIRE_VENDOR_SIGNATURE` | `-patch-require-vendor-signature` | `true` rejects a bundle with an invalid or unsigned payload | off |
+
+The server image has no `/tmp`, so point `DLP_PATCH_QUARANTINE_DIR` at a writable
+volume before uploading bundles. The Linux image's system roots do not include
+Microsoft's code-signing roots: without `DLP_PATCH_VENDOR_ROOTS_FILE`, EXE
+signatures chained to them are recorded `invalid` (or `unverified` when the host
+has no system roots at all). No roots are built into the binary.
+
 ## Object storage and the optional log lake
 
 `compose.yml` mounts a named `objects` volume at `/var/lib/dssone/objects` and sets

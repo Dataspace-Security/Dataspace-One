@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/patch/repo"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -274,6 +276,13 @@ func (s *Service) SetPackageState(ctx context.Context, tenantID uuid.UUID, actor
 		out, err = s.loadPackage(ctx, tx, id)
 		return err
 	})
+	if err == nil && out.State == "approved" && published {
+		// The content is in the repository now; its quarantine object is
+		// not needed (a package sharing the payload publishes by sha).
+		if derr := s.dropQuarantined(ctx, tenantID, out.QuarantinePath); derr != nil {
+			slog.Default().Warn("patch: approved package's quarantine object not removed", "package_id", id, "err", derr)
+		}
+	}
 	return out, err
 }
 
@@ -346,7 +355,12 @@ func (s *Service) PurgePackage(ctx context.Context, tenantID uuid.UUID, actor, i
 	if err != nil {
 		return Package{}, err
 	}
-	if out.QuarantinePath != "" {
+	if repo.IsQuarantineKey(out.QuarantinePath) {
+		// Same rule as the local file below, for a quarantine object.
+		if rmErr := s.dropQuarantined(ctx, tenantID, out.QuarantinePath); rmErr != nil {
+			return out, fmt.Errorf("catalog entry purged, but removing its quarantined object failed: %w", rmErr)
+		}
+	} else if out.QuarantinePath != "" {
 		// The state change committed; once "purged" the guard refuses a second
 		// call, so the file simply outlives the catalog entry on a removal
 		// failure. The caller decides what to tell the operator.

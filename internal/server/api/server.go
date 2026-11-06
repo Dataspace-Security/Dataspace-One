@@ -495,6 +495,12 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/patch/deployments/{id}/reject", s.authenticated(s.handleRejectPatchDeployment))
 	s.mux.Handle("POST /api/v1/patch/deployments/{id}/install", s.authenticated(s.handleInstallPatchDeployment))
 	s.mux.Handle("GET /api/v1/patch/needed", s.authenticated(s.handleListPatchNeeded))
+	// Bundle intake (owner/admin; an admin API key with patch:intake) and the
+	// tenant's trusted bundle-signing keys it verifies against.
+	s.mux.Handle("POST /api/v1/patch/bundles", s.authenticated(s.handleUploadPatchBundle))
+	s.mux.Handle("GET /api/v1/patch/keys", s.authenticated(s.handleListPatchKeys))
+	s.mux.Handle("POST /api/v1/patch/keys", s.authenticated(s.handleRegisterPatchKey))
+	s.mux.Handle("POST /api/v1/patch/keys/{key_id}/retire", s.authenticated(s.handleRetirePatchKey))
 
 	// Whether the fleet *can* block, as distinct from whether it is *willing* to.
 	// The kill switch above answers the second; only this one answers the first,
