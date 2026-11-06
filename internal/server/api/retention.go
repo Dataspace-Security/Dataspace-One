@@ -17,6 +17,9 @@ type retentionRequest struct {
 	EventDays    *int `json:"event_days"`
 	EvidenceDays *int `json:"evidence_days"`
 	IncidentDays *int `json:"incident_days"`
+	// LakeDays is the log-lake window. Omitted by clients that predate it,
+	// which leaves the stored (or default) value untouched.
+	LakeDays *int `json:"lake_days"`
 }
 
 // handleGetRetention returns the tenant's windows, or the defaults.
@@ -48,6 +51,7 @@ func (s *Server) handleGetRetention(w http.ResponseWriter, r *http.Request) {
 			"min_event_days":    retention.MinEventDays,
 			"min_evidence_days": retention.MinEvidenceDays,
 			"min_incident_days": retention.MinIncidentDays,
+			"min_lake_days":     retention.MinLakeDays,
 			"max_days":          retention.MaxDays,
 		},
 		// What the sweep does not touch, stated to whoever reads this page
@@ -109,6 +113,9 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 	if req.IncidentDays != nil {
 		current.IncidentDays = *req.IncidentDays
 	}
+	if req.LakeDays != nil {
+		current.LakeDays = *req.LakeDays
+	}
 
 	// Shortening the event window below the evidence window is not a
 	// contradiction unless the caller asked for both. Evidence is a column on
@@ -142,6 +149,7 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		"event_days":    map[string]int{"from": before.EventDays, "to": saved.EventDays},
 		"evidence_days": map[string]int{"from": before.EvidenceDays, "to": saved.EvidenceDays},
 		"incident_days": map[string]int{"from": before.IncidentDays, "to": saved.IncidentDays},
+		"lake_days":     map[string]int{"from": before.LakeDays, "to": saved.LakeDays},
 		"was_default":   before.Default,
 		// A window we shortened rather than the administrator is exactly the
 		// thing they should be able to find later, when they wonder why evidence

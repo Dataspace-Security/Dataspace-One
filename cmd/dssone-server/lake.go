@@ -1,0 +1,97 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/objstore"
+	"github.com/dataspace-security/dssone/internal/server/lake"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/store"
+)
+
+// validateLakeConfig refuses configurations the log lake cannot run under.
+//
+// The mode is checked even when the lake is disabled: a typo in -lake-mode that
+// is only discovered the day someone turns the lake on is a typo that has been
+// sitting in a manifest for months.
+//
+// Why Postgres events stay authoritative in mirror mode (the default): the
+// console, incident correlation, SIEM cursors and the compliance probes all
+// read the events table, and the lake is a scan-only cold copy. Mirroring adds
+// retention length and cheap export without changing what any of those see, and
+// an object-store outage then costs lake records, never ingest. Tiered mode
+// trades that away on purpose and is opt-in for that reason.
+func validateLakeConfig(cfg config, objs objstore.Store, log *slog.Logger) error {
+	switch cfg.lakeMode {
+	case lake.ModeMirror, lake.ModeTiered:
+	default:
+		return fmt.Errorf("-lake-mode / DLP_LAKE_MODE %q is not valid (use %q or %q)",
+			cfg.lakeMode, lake.ModeMirror, lake.ModeTiered)
+	}
+	if !cfg.lakeEnabled {
+		return nil
+	}
+	if objs == nil {
+		return fmt.Errorf("-lake-enabled / DLP_LAKE_ENABLED needs an object store: " +
+			"set DLP_OBJECTSTORE_BACKEND (fs or s3) and its settings")
+	}
+	// buildObjectStore opens the filesystem when only S3 settings are present
+	// and no backend is named. For evidence that is a surprise; for a lake it
+	// would quietly write an S3 deployment's logs to local disk.
+	if cfg.objectStoreBackend == "" && (cfg.objectStoreS3Bucket != "" || cfg.objectStoreS3Endpoint != "") {
+		return fmt.Errorf("-lake-enabled with S3 settings but no backend: " +
+			"set DLP_OBJECTSTORE_BACKEND=s3 so the lake does not fall back to the local filesystem")
+	}
+	if cfg.lakeMode == lake.ModeTiered && cfg.tenancy == "single" {
+		log.Warn("lake tiered mode: allow and log events are stored only in the lake, "+
+			"so the console's event counts exclude them", "tenancy", cfg.tenancy)
+	}
+	return nil
+}
+
+// lakeNode is the node name embedded in object keys: the flag, else the host.
+func lakeNode(cfg config) string {
+	if cfg.lakeNodeID != "" {
+		return cfg.lakeNodeID
+	}
+	if h, err := os.Hostname(); err == nil && h != "" {
+		return h
+	}
+	return "node"
+}
+
+// startLakeSink builds the sink and runs it until the returned stop function is
+// called. It runs under its own context, not the server's: the sink must keep
+// accepting records until the listeners have drained, and only then flush, or a
+// request still in flight at shutdown would be refused by an already-closed
+// sink.
+func startLakeSink(cfg config, objs objstore.Store, log *slog.Logger, reg *metrics.Registry) (*lake.Sink, func()) {
+	sink := lake.NewSink(objs, lakeNode(cfg), lake.Options{Registry: reg, Log: log})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sink.Run(ctx)
+	}()
+	stop := func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			log.Warn("lake sink did not finish its shutdown flush in time")
+		}
+	}
+	return sink, stop
+}
+
+// lakeAudit adapts the store's audit append to the lake sweeper's callback.
+func lakeAudit(db *store.DB) func(ctx context.Context, e store.AuditEntry) error {
+	return func(ctx context.Context, e store.AuditEntry) error {
+		_, err := db.AppendAudit(ctx, e)
+		return err
+	}
+}

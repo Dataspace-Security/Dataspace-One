@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/risk"
@@ -128,6 +129,31 @@ type Service struct {
 	// webhooks announces incidents this path opens; nil (the default) means
 	// nobody has subscribed to anything. See SetWebhooks.
 	webhooks *webhooks.Service
+
+	// lake is the optional log-lake sink; nil (the default) makes every lake
+	// code path below a no-op, so ingest is unchanged. lakeTiered selects
+	// tiered mode over mirror. See SetLake.
+	lake       *lake.Sink
+	lakeTiered bool
+}
+
+// SetLake wires the optional log lake. Set once at startup, before the first
+// batch, like SetWebhooks; a nil sink leaves ingest exactly as it was.
+//
+// mode is lake.ModeMirror or lake.ModeTiered (anything else is treated as
+// mirror; cmd/dssone-server refuses unknown values before getting here).
+//
+//	mirror  every valid event is also appended to the lake, best effort: a
+//	        full buffer or an object-store outage costs lake records, never
+//	        ingest, and Postgres is untouched.
+//	tiered  events that do not open an incident (allow/log verdicts) are
+//	        written ONLY to the lake and the batch is not acknowledged until
+//	        they are durable, so an outage makes the agent retry rather than
+//	        lose them. Incident-worthy events still go to Postgres, and are
+//	        mirrored to the lake best effort.
+func (s *Service) SetLake(sink *lake.Sink, mode string) {
+	s.lake = sink
+	s.lakeTiered = sink != nil && mode == lake.ModeTiered
 }
 
 // SetWebhooks wires outbound notices for incidents opened by ingest. Set
@@ -370,6 +396,9 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		privileged = NewPrivilegedUsers(identifiers)
 	}
 
+	// Tiered mode only: events destined for the lake and nowhere else.
+	var lakeOnly []lake.Record
+
 	for _, raw := range batch.Events {
 		id := strings.TrimSpace(raw.EventID)
 		if id == "" || len(id) > MaxEventIDLen {
@@ -397,11 +426,37 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
+		// The log lake. After validation, so only events that would have been
+		// stored are ever offered, and built from the validated form, which
+		// has no path to the evidence bytes (lake.Record has no such field).
+		var lakeRec lake.Record
+		if s.lake != nil {
+			lakeRec = lake.FromIncoming(device.TenantID, incoming, now)
+			if s.lakeTiered && !incoming.CreateIncident {
+				// Telemetry that opens no incident lives only in the lake in
+				// tiered mode. Acknowledged here, written durably after the
+				// loop; if that write fails Ingest returns an error and the
+				// acknowledgement is never sent.
+				lakeOnly = append(lakeOnly, lakeRec)
+				ack.Accepted = append(ack.Accepted, id)
+				s.countEvent("accepted")
+				continue
+			}
+		}
+
 		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
 			return ack, fmt.Errorf("ingest: store event %s: %w", id, err)
+		}
+
+		// Mirror the stored event into the lake, after the database accepted
+		// it and not when it was a duplicate, so a retried batch does not
+		// write the same event twice. Best effort: Append counts its own
+		// drops and its error carries nothing ingest could act on.
+		if s.lake != nil && !res.Duplicate {
+			_ = s.lake.Append(device.TenantID, lakeRec)
 		}
 
 		// Once per incident, not once per event, for both the notification
@@ -439,6 +494,15 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 				"reopened":    res.Reopened,
 				"link":        s.webhooks.Link("/incidents"),
 			})
+		}
+	}
+
+	// One group-committed write for everything the lake alone is holding. A
+	// failure is ours, like a failed IngestEvent: the batch is not
+	// acknowledged and the agent retries it (Postgres dedupes the rest).
+	if len(lakeOnly) > 0 {
+		if err := s.lake.AppendDurable(ctx, device.TenantID, lakeOnly); err != nil {
+			return ack, fmt.Errorf("ingest: write %d events to the log lake: %w", len(lakeOnly), err)
 		}
 	}
 

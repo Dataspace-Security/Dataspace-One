@@ -65,6 +65,9 @@ func TestTheDefaultsMatchTheDocumentedTable(t *testing.T) {
 	if Defaults.IncidentDays != 7*365 {
 		t.Errorf("incident retention default is %d days, the documented table says 7 years", Defaults.IncidentDays)
 	}
+	if Defaults.LakeDays != 365 {
+		t.Errorf("log lake retention default is %d days, 0077 and the plan say 365", Defaults.LakeDays)
+	}
 	// The defaults must themselves be legal. A shipped default the API would
 	// refuse is a tenant that cannot save a form without changing a field it
 	// never meant to touch.
@@ -74,7 +77,7 @@ func TestTheDefaultsMatchTheDocumentedTable(t *testing.T) {
 }
 
 func TestValidateRefusesWhatWouldDestroyOrMislead(t *testing.T) {
-	ok := store.RetentionSettings{EventDays: 400, EvidenceDays: 90, IncidentDays: 365}
+	ok := store.RetentionSettings{EventDays: 400, EvidenceDays: 90, IncidentDays: 365, LakeDays: 365}
 
 	for _, tc := range []struct {
 		name string
@@ -106,8 +109,18 @@ func TestValidateRefusesWhatWouldDestroyOrMislead(t *testing.T) {
 			// deletion takes it whatever this says. Accepting it would store a
 			// promise the schema cannot keep.
 			"evidence outliving the event it sits on",
-			store.RetentionSettings{EventDays: 90, EvidenceDays: 120, IncidentDays: 365},
+			store.RetentionSettings{EventDays: 90, EvidenceDays: 120, IncidentDays: 365, LakeDays: 365},
 			"cannot exceed event retention",
+		},
+		{
+			"lake below the floor",
+			store.RetentionSettings{EventDays: 400, EvidenceDays: 90, IncidentDays: 365, LakeDays: MinLakeDays - 1},
+			"log lake retention",
+		},
+		{
+			"lake beyond ten years",
+			store.RetentionSettings{EventDays: 400, EvidenceDays: 90, IncidentDays: 365, LakeDays: MaxDays + 1},
+			"log lake retention",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,6 +141,7 @@ func TestValidateRefusesWhatWouldDestroyOrMislead(t *testing.T) {
 	// The exact floors, so a change to one is a change to this test.
 	if err := Validate(store.RetentionSettings{
 		EventDays: MinEventDays, EvidenceDays: MinEvidenceDays, IncidentDays: MinIncidentDays,
+		LakeDays: MinLakeDays,
 	}); err != nil {
 		t.Errorf("the floor itself was refused: %v", err)
 	}

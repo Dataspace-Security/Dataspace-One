@@ -22,6 +22,9 @@ type RetentionSettings struct {
 	EventDays    int `json:"event_days"`
 	EvidenceDays int `json:"evidence_days"`
 	IncidentDays int `json:"incident_days"`
+	// LakeDays is the cold log-lake window (0077). Zero only ever appears on a
+	// value that was not read from the database, e.g. an old client's PUT body.
+	LakeDays int `json:"lake_days"`
 
 	// A pointer so that the defaults serialise without one. A zero time.Time
 	// goes out as "0001-01-01T00:00:00Z", which any client that formats dates
@@ -40,6 +43,14 @@ type RetentionSettings struct {
 	Default bool `json:"is_default"`
 }
 
+// DefaultLakeDays is the shipped log-lake window. It is the one default this
+// package knows, because PutRetentionSettings must be able to insert a row for
+// a caller that did not name lake_days (an old console client, a test written
+// before 0077) and a NOT NULL column needs a value. It must equal the column
+// default in 0077_retention_lake_days.sql; retention.Defaults.LakeDays is set
+// from it and a store test asserts the database agrees.
+const DefaultLakeDays = 365
+
 // ErrNoRetentionSettings means the tenant has never set any. The caller supplies
 // the defaults; this package does not invent them.
 var ErrNoRetentionSettings = errors.New("store: tenant has no retention settings")
@@ -49,11 +60,11 @@ func (db *DB) RetentionSettingsFor(ctx context.Context, tenantID uuid.UUID) (Ret
 	var s RetentionSettings
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			select rs.tenant_id, rs.event_days, rs.evidence_days, rs.incident_days,
+			select rs.tenant_id, rs.event_days, rs.evidence_days, rs.incident_days, rs.lake_days,
 			       rs.updated_at, rs.updated_by, coalesce(u.email, '')
 			from retention_settings rs
 			left join users u on u.id = rs.updated_by`,
-		).Scan(&s.TenantID, &s.EventDays, &s.EvidenceDays, &s.IncidentDays,
+		).Scan(&s.TenantID, &s.EventDays, &s.EvidenceDays, &s.IncidentDays, &s.LakeDays,
 			&s.UpdatedAt, &s.UpdatedBy, &s.UpdatedByEmail)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -72,27 +83,39 @@ func (db *DB) RetentionSettingsFor(ctx context.Context, tenantID uuid.UUID) (Ret
 // rather than an error case.
 func (db *DB) PutRetentionSettings(ctx context.Context, s RetentionSettings) (RetentionSettings, error) {
 	var out RetentionSettings
+
+	// A zero LakeDays means "the caller did not say" (a client or test that
+	// predates 0077). A new row then takes the shipped default and an existing
+	// row keeps what it has, so the 30..3650 check constraint is never asked to
+	// accept a 0 that nobody chose.
+	lakeDays, lakeGiven := s.LakeDays, s.LakeDays != 0
+	if !lakeGiven {
+		lakeDays = DefaultLakeDays
+	}
+
 	err := db.InTenant(ctx, s.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			with upserted as (
 				insert into retention_settings
-					(tenant_id, event_days, evidence_days, incident_days, updated_at, updated_by)
-				values ($1, $2, $3, $4, now(), $5)
+					(tenant_id, event_days, evidence_days, incident_days, lake_days, updated_at, updated_by)
+				values ($1, $2, $3, $4, $5, now(), $6)
 				on conflict (tenant_id) do update set
 					event_days    = excluded.event_days,
 					evidence_days = excluded.evidence_days,
 					incident_days = excluded.incident_days,
+					lake_days     = case when $7::boolean then excluded.lake_days
+					                     else retention_settings.lake_days end,
 					updated_at    = now(),
 					updated_by    = excluded.updated_by
-				returning tenant_id, event_days, evidence_days, incident_days, updated_at, updated_by
+				returning tenant_id, event_days, evidence_days, incident_days, lake_days, updated_at, updated_by
 			)
 			select upserted.tenant_id, upserted.event_days, upserted.evidence_days,
-			       upserted.incident_days, upserted.updated_at, upserted.updated_by,
+			       upserted.incident_days, upserted.lake_days, upserted.updated_at, upserted.updated_by,
 			       coalesce(u.email, '')
 			from upserted
 			left join users u on u.id = upserted.updated_by`,
-			s.TenantID, s.EventDays, s.EvidenceDays, s.IncidentDays, s.UpdatedBy,
-		).Scan(&out.TenantID, &out.EventDays, &out.EvidenceDays, &out.IncidentDays,
+			s.TenantID, s.EventDays, s.EvidenceDays, s.IncidentDays, lakeDays, s.UpdatedBy, lakeGiven,
+		).Scan(&out.TenantID, &out.EventDays, &out.EvidenceDays, &out.IncidentDays, &out.LakeDays,
 			&out.UpdatedAt, &out.UpdatedBy, &out.UpdatedByEmail)
 	})
 	if err != nil {
@@ -111,7 +134,7 @@ func (db *DB) AllRetentionSettings(ctx context.Context) (map[uuid.UUID]Retention
 	out := map[uuid.UUID]RetentionSettings{}
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select tenant_id, event_days, evidence_days, incident_days, updated_at, updated_by
+			select tenant_id, event_days, evidence_days, incident_days, lake_days, updated_at, updated_by
 			from retention_settings`)
 		if err != nil {
 			return err
@@ -120,7 +143,7 @@ func (db *DB) AllRetentionSettings(ctx context.Context) (map[uuid.UUID]Retention
 		for rows.Next() {
 			var s RetentionSettings
 			if err := rows.Scan(&s.TenantID, &s.EventDays, &s.EvidenceDays,
-				&s.IncidentDays, &s.UpdatedAt, &s.UpdatedBy); err != nil {
+				&s.IncidentDays, &s.LakeDays, &s.UpdatedAt, &s.UpdatedBy); err != nil {
 				return err
 			}
 			out[s.TenantID] = s
