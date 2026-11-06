@@ -219,7 +219,13 @@ type Identity struct {
 	// BundleSigningKey is the Ed25519 public key pinned at enrollment. Policy
 	// that does not verify under it is not installed, whatever the transport
 	// says.
-	BundleSigningKey []byte    `json:"bundle_signing_key"`
+	BundleSigningKey []byte `json:"bundle_signing_key"`
+	// PatchSigningKeys are the Ed25519 public keys pinned at enrollment to
+	// verify signed patch tickets. Deliberately separate from BundleSigningKey:
+	// policy trust and patch trust are different keys. Like it, renewal never
+	// changes them. Empty on a device enrolled before patch distribution, which
+	// then refuses every patch install until it re-enrolls.
+	PatchSigningKeys [][]byte  `json:"patch_signing_keys"`
 	EnrolledAt       time.Time `json:"enrolled_at"`
 	MachineID        string    `json:"machine_id"`
 }

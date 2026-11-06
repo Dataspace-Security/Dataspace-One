@@ -79,6 +79,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		Certificate:      result.CertificateDER,
 		CAChain:          result.CACertDER,
 		SigningPublicKey: result.SigningPublicKey,
+		PatchSigningKeys: result.PatchSigningKeys,
 		ServerTime:       result.ServerTime,
 		BundleVersion:    result.BundleVersion,
 	})

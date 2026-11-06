@@ -12,8 +12,8 @@ Installer (carries tenant enrollment token, short-lived, revocable)
    │     { enrollment_token, machine_id, hostname, os, os_version,
    │       agent_version, csr }
    │
-   ◄─┤ 201 { device_id, certificate, ca_chain, server_time,
-   │        policy_bundle_version, config }
+   ◄─┤ 201 { device_id, certificate, ca_chain, signing_public_key,
+   │        patch_signing_keys, server_time, policy_bundle_version, config }
    │
    └─► persist cert + key in OS keystore (DPAPI / Keychain / kernel keyring)
 ```
@@ -29,6 +29,13 @@ Installer (carries tenant enrollment token, short-lived, revocable)
   holder can re-enroll an existing machine id, which supersedes that device's
   certificates. That is a real capability and it is why tokens are short-lived,
   use-capped, revocable, and audited.
+- Two key sets are pinned here, over the token-authenticated connection, and renewal never
+  changes either: `signing_public_key` verifies policy bundles, and `patch_signing_keys`
+  (the deployment's active patch signing key plus recently retired ones, omitted when the
+  server has no patch plane) verifies signed patch tickets (§7, "Patch assignments"). They
+  are different keys so patch trust and policy trust stay separate. A device enrolled before
+  patch distribution has no pinned patch key and refuses every patch install until it
+  re-enrolls.
 - Device certificates are short-lived (30 days) and renewed automatically at 50% of life
   over the same mTLS channel. A device that cannot renew for 60 days is quarantined in
   the console, not silently dropped.
@@ -507,3 +514,45 @@ Unlike query, this is admin-only: `POST /api/v1/devices/{id}/label` is gated by
 decision loop and discovery scanner do with the file afterward — the same "fleet-changing,
 not read-only" line `RetireDevice` and `RevokeUserSession` already draw against their own
 endpoint-facing actions, not the lighter bar a read-only question clears.
+
+### Patch assignments: `update`, `uninstall`, `install_staged`
+
+The patch kinds are the fail-safe counterpart of the fail-open DLP core (ADR-0004): an
+endpoint that cannot verify an assignment installs nothing. `update` now means "deliver this
+signed assignment": download, verify and stage. The install happens later, on a trigger or
+at the deadline, via `install_staged`. Both `update` and `uninstall` carry a signed ticket:
+
+```json
+{
+  "package_id": "pkg-1", "kb": "KB5031234",
+  "ticket": { "ticket": "<base64 signed bytes>", "signature": "<base64 Ed25519>", "key_id": "ed25519:ab12..." }
+}
+```
+
+`ticket.ticket` is the exact JSON the server signed (never a re-serialisation), a
+`PatchTicket`: `v`, `ticket_id`, `tenant_id`, `device_id`, `deployment_id`, `package_id`,
+`operation` (`install` or `rollback`), `sha256`, `size`, `file_name`, `package` (the approved
+`manifest.Package`, embedded so the agent installs exactly what was signed), `approval_refs`
+(package and deployment approvers), `policy` (deadline, UTC `HH:MM` window, bandwidth, reboot
+policy, admin-only, ignore-windows, defer step, policy revision), `issued_at`, `not_after`
+and `key_id`. It is signed with the deployment patch signing key, not the per-tenant policy
+key. `not_after` is the deadline plus 14 days, capped at 45 days from issue.
+
+The agent verifies, failing closed in this order, and installs nothing on the first failure,
+reporting why: a patch key is pinned (else "no pinned patch key, re-enroll"); the signature
+verifies over the exact bytes under a pinned key; the JSON decodes strictly; tenant and device
+equal the agent's own; now is within `[issued_at − 5m, not_after]`; the embedded package's
+`sha256`, `size` and `package_id` equal the signed ones; `approval_refs` is non-empty; and the
+tenant is entitled (`patcher` product, `windows` for Windows packages, `multi_os` otherwise).
+A command with no ticket is refused as an unsigned assignment.
+
+`install_staged` names an assignment the agent has already staged:
+
+```json
+{ "deployment_id": "d-1", "package_id": "pkg-1", "trigger_id": "t-9",
+  "requested_by": "user", "ignore_window": false }
+```
+
+The agent re-verifies the ticket it holds before installing. This command is consumed by the
+staged-install flow; until that flow is in place the agent installs nothing from any patch
+command.
