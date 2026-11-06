@@ -1,16 +1,16 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package verdict
 
 import "net"
 
-// PipeName has no meaning off Windows; it is declared so callers compile.
+// PipeName has no meaning here; it is declared so callers compile.
 const PipeName = ""
 
 // Listen reports that there is nothing to listen for.
 //
-// Windows is the M1 and M2 target and the only platform with a shim. The agent
-// treats this as "run without enforcement" rather than as a failure, so a
-// developer on macOS gets a working monitor-mode agent instead of a startup
-// error about a driver that was never going to be there.
+// Windows (named pipe) and macOS (Unix socket) have their own listeners. On
+// Linux enforcement is done in user mode by StartLocalEnforcer (fanotify), not
+// through a socket, so the agent treats this as "run without a shim channel"
+// rather than as a failure.
 func Listen() (net.Listener, error) { return nil, ErrNoShim }
