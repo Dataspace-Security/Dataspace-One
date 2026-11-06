@@ -117,6 +117,25 @@ To ship **DLP-only**, set `DLP_PATCH_REPO_DIR` to empty in `compose.yml` (the
 server logs `patch control plane disabled` and nothing else about the deployment
 changes). The `patch-repo` volume is then simply unused.
 
+**Where patch content is stored.** When an object store is configured (see
+below), approved packages are kept in it under `tenants/<tenant>/patch/<aa>/<sha256>`;
+`DLP_PATCH_REPO_DIR` is then only the fallback for an install with no object store.
+Content is immutable and verified against its SHA-256 on publish.
+
+**How devices download approved patches.** A device asks the agent port for a
+download grant; the server checks that the device is a target of an active
+deployment and that the package is still approved, then answers with either a
+presigned object-store URL or a stream over the agent mTLS port. Two settings
+(flags or environment, both optional):
+
+| Variable | Flag | Values | Default |
+| --- | --- | --- | --- |
+| `DLP_PATCH_DOWNLOAD_MODE` | `-patch-download-mode` | `auto` (presigned when the object store can presign, else stream), `presigned` (never streams; fails the download request on a plain `fs` store), `stream` | `auto` |
+| `DLP_PATCH_PRESIGN_TTL` | `-patch-presign-ttl` | Go duration from `1m` to `1h` | `10m` |
+
+An invalid value stops the server at start. The local `fs` object store cannot
+presign, so on-premises installs stream through the agent port.
+
 ## Object storage and the optional log lake
 
 `compose.yml` mounts a named `objects` volume at `/var/lib/dssone/objects` and sets

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/objstore"
 	"github.com/dataspace-security/dssone/internal/patch/repo"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -72,13 +73,41 @@ func (p Policy) required(severity string) int {
 // mutation scoped to a tenant through db.InTenant and audited in the same
 // transaction through db.AppendAuditTx.
 type Service struct {
-	db     *store.DB
-	repo   *repo.Repo
-	sealer pki.Sealer
-	signer *pki.SigningKey
-	now    func() time.Time
-	policy Policy
+	db *store.DB
+	// objects holds approved package content, one tenant-confined repo.Repo per
+	// call (repoFor). Nil means content publish/download is not configured.
+	objects      objstore.Store
+	sealer       pki.Sealer
+	signer       *pki.SigningKey
+	now          func() time.Time
+	policy       Policy
+	downloadMode string
+	presignTTL   time.Duration
+	notify       func(tenant, device uuid.UUID)
 }
+
+// Download modes for Options.DownloadMode.
+const (
+	// DownloadAuto presigns when the backend can and streams through the mTLS
+	// content endpoint when it cannot (filesystem).
+	DownloadAuto = "auto"
+	// DownloadPresigned requires a presigned URL; an fs backend is an error,
+	// never a silent stream (SaaS must not proxy package bytes).
+	DownloadPresigned = "presigned"
+	// DownloadStream always streams through the API.
+	DownloadStream = "stream"
+)
+
+const (
+	// DefaultPresignTTL is the lifetime of a presigned download URL.
+	DefaultPresignTTL = 10 * time.Minute
+	// MaxPresignTTL caps Options.PresignTTL.
+	MaxPresignTTL = time.Hour
+)
+
+// ErrObjectsNotConfigured is returned when package content is requested but the
+// service has no object store.
+var ErrObjectsNotConfigured = errors.New("patch: object store not configured")
 
 // Options configure New. The zero value is valid: Policy defaults are filled
 // the way internal/patch/server.New defaulted store.Policy.
@@ -86,22 +115,54 @@ type Options struct {
 	Policy Policy
 	// Now overrides the clock (tests). Defaults to time.Now.
 	Now func() time.Time
+	// Objects is the object store for package content. New's objects argument
+	// wins when both are set.
+	Objects objstore.Store
+	// DownloadMode is auto (default), presigned or stream.
+	DownloadMode string
+	// PresignTTL is the presigned URL lifetime: default 10m, capped at 1h.
+	PresignTTL time.Duration
+	// Notify wakes a device's command long-poll after a target is dispatched.
+	// Nil means no wake-up (wired in a later step).
+	Notify func(tenant, device uuid.UUID)
 }
 
 // New builds the service, loading or creating the deployment-wide
 // bundle-signing key against patch_signing_key (sealed under the KEK). Modelled
 // on the host services' New (e.g. internal/server/rollout): dependencies in,
 // options applied, invariants established before the first request.
-func New(db *store.DB, rp *repo.Repo, sealer pki.Sealer, opts Options) (*Service, error) {
+func New(db *store.DB, objects objstore.Store, sealer pki.Sealer, opts Options) (*Service, error) {
 	if db == nil {
 		return nil, errors.New("patch: nil store")
 	}
+	if objects == nil {
+		objects = opts.Objects
+	}
+	mode := opts.DownloadMode
+	if mode == "" {
+		mode = DownloadAuto
+	}
+	switch mode {
+	case DownloadAuto, DownloadPresigned, DownloadStream:
+	default:
+		return nil, fmt.Errorf("patch: unknown download mode %q (valid: auto, presigned, stream)", mode)
+	}
+	ttl := opts.PresignTTL
+	if ttl <= 0 {
+		ttl = DefaultPresignTTL
+	}
+	if ttl > MaxPresignTTL {
+		ttl = MaxPresignTTL
+	}
 	s := &Service{
-		db:     db,
-		repo:   rp,
-		sealer: sealer,
-		now:    opts.Now,
-		policy: opts.Policy,
+		db:           db,
+		objects:      objects,
+		sealer:       sealer,
+		now:          opts.Now,
+		policy:       opts.Policy,
+		downloadMode: mode,
+		presignTTL:   ttl,
+		notify:       opts.Notify,
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -117,6 +178,29 @@ func New(db *store.DB, rp *repo.Repo, sealer pki.Sealer, opts Options) (*Service
 		s.signer = signer
 	}
 	return s, nil
+}
+
+// repoFor returns the tenant-confined content repository, or nil when no object
+// store is configured. Every content access goes through it, so a tenant's
+// objects are only reachable under tenants/<tenant>/patch/.
+func (s *Service) repoFor(tenant uuid.UUID) *repo.Repo {
+	if s.objects == nil {
+		return nil
+	}
+	return repo.ForTenant(s.objects, tenant)
+}
+
+// PublishFunc returns the publish callback SetPackageState takes: it copies the
+// package's quarantined file into the tenant's repository, re-verifying the
+// SHA-256 of the stored object.
+func (s *Service) PublishFunc(tenant uuid.UUID) func(Package) error {
+	return func(p Package) error {
+		rp := s.repoFor(tenant)
+		if rp == nil {
+			return ErrObjectsNotConfigured
+		}
+		return rp.Publish(context.Background(), p.QuarantinePath, p.SHA256, p.Size)
+	}
 }
 
 // SetPolicy replaces the policy (used by the server on config reload).

@@ -68,6 +68,8 @@ type Server struct {
 	bundles  *bundle.Service
 	ingest   *ingest.Service
 	commands *commands.Service
+	// patch may be nil; see SetPatch.
+	patch    PatchDistributor
 	db       *store.DB
 	log      *slog.Logger
 	issuers  *issuerCache
@@ -171,6 +173,8 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + softwarePath, Handler: s.handleSoftware},
 		{Pattern: "GET " + commandsPath, Handler: s.handleCommands},
 		{Pattern: "POST " + commandResultPath, Handler: s.handleCommandResult},
+		{Pattern: "POST " + patchDownloadPath, Handler: s.handlePatchDownload},
+		{Pattern: "GET " + patchContentPath, Handler: s.handlePatchContent},
 		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
 	}

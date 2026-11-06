@@ -1,0 +1,221 @@
+package patch
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/objstore"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// These tests need Postgres (storetest) like patch_test.go; they have NOT been
+// run on the authoring host, which has no Go toolchain.
+
+// presignStore is an fs store that can "presign", standing in for S3.
+type presignStore struct{ objstore.Store }
+
+func (p presignStore) Presign(_ context.Context, key string, op objstore.PresignOp, ttl time.Duration) (string, error) {
+	return "https://objects.example/" + key + "?op=" + string(op) + "&ttl=" + ttl.String(), nil
+}
+
+type dlFixture struct {
+	s        *Service
+	tenant   uuid.UUID
+	device   uuid.UUID
+	sha      string
+	size     int64
+	depID    string
+	packageI string
+}
+
+// newDLFixture seeds: approved package whose content is published, an endpoint
+// for the device, an active deployment and a pending target.
+func newDLFixture(t *testing.T, objects objstore.Store, mode string) *dlFixture {
+	t.Helper()
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "dl-"+uuid.NewString()[:8])
+	ctx := context.Background()
+
+	s, err := New(env.DB, objects, nil, Options{DownloadMode: mode, PresignTTL: 5 * time.Minute})
+	if err != nil {
+		t.Fatalf("new: %v", err)
+	}
+
+	content := "package-bytes-" + uuid.NewString()
+	sum := sha256.Sum256([]byte(content))
+	f := &dlFixture{
+		s: s, tenant: tenant.ID, device: uuid.New(),
+		sha: hex.EncodeToString(sum[:]), size: int64(len(content)),
+		depID: "d-" + uuid.NewString()[:12], packageI: "pkg-" + uuid.NewString()[:8],
+	}
+
+	src := filepath.Join(t.TempDir(), "q.bin")
+	if err := os.WriteFile(src, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PublishFunc(tenant.ID)(Package{QuarantinePath: src, SHA256: f.sha, Size: f.size}); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	err = s.db.InTenant(ctx, tenant.ID, func(ctx context.Context, tx pgx.Tx) error {
+		bundle := "bundle-" + f.packageI
+		if _, err := tx.Exec(ctx, `
+			insert into patch_bundles (id, tenant_id, bundle_id, state, filename, file_sha256, file_size, received_at)
+			values ($1,$2,$3,'validated','b.pmb','00000000',1, now())`, store.NewID(), tenant.ID, bundle); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into patch_packages (id, tenant_id, package_id, bundle_id, title, vendor, kind, version, kb,
+				product_code, severity, release_date, applicability, file_name, size, sha256, source_url,
+				vendor_signature, quarantine_path, state, state_at, created_at, supersedes, prerequisites)
+			values ($1,$2,$3,$4,'Title','Vendor','msu','1.0','KB1','', 'important', '2024-01-01',
+				'{"os":"windows","arch":"any"}','f.msu',$5,$6,'', '{}', '/q/f.msu', 'approved','now','now','[]','[]')`,
+			store.NewID(), tenant.ID, f.packageI, bundle, f.size, f.sha); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into patch_endpoints (id, tenant_id, endpoint_id, hostname, os, os_version, build, arch,
+				groups, site, last_seen, agent_version, enrolled_at, secret_hash)
+			values ($1,$2,$3,'host','windows','Windows 11 (26100.1)',26100,'x64','["all"]','site','now','1.0','now','s')`,
+			store.NewID(), tenant.ID, f.device.String()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into patch_deployments (id, tenant_id, deployment_id, package_id, name, state, justification,
+				current_ring, max_failure_pct, max_retries, window_start, window_end, created_by, created_at, updated_at)
+			values ($1,$2,$3,$4,'roll','active','',0,10,3,'','','user:c','now','now')`,
+			store.NewID(), tenant.ID, f.depID, f.packageI); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			insert into patch_targets (tenant_id, deployment_id, endpoint_id, package_id, ring, state, updated_at)
+			values ($1,$2,$3,$4,0,'pending','now')`, tenant.ID, f.depID, f.device.String(), f.packageI)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	return f
+}
+
+func (f *dlFixture) exec(t *testing.T, q string, args ...any) {
+	t.Helper()
+	err := f.s.db.InTenant(context.Background(), f.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, q, args...)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("exec: %v", err)
+	}
+}
+
+func newFS(t *testing.T) objstore.Store {
+	t.Helper()
+	st, err := objstore.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestGrantIsPresignedWhenBackendCanPresign(t *testing.T) {
+	f := newDLFixture(t, presignStore{newFS(t)}, "")
+	g, err := f.s.AuthorizeDownload(context.Background(), f.tenant, f.device, f.depID, f.packageI)
+	if err != nil {
+		t.Fatalf("authorize: %v", err)
+	}
+	if g.Mode != GrantPresigned {
+		t.Fatalf("mode = %s, want presigned", g.Mode)
+	}
+	wantKey := "tenants/" + f.tenant.String() + "/patch/" + f.sha[:2] + "/" + f.sha
+	if !strings.Contains(g.URL, wantKey+"?") {
+		t.Fatalf("url %q does not name exactly %s", g.URL, wantKey)
+	}
+	if !strings.Contains(g.URL, "ttl=5m0s") || g.ExpiresAt.After(time.Now().Add(5*time.Minute+time.Second)) {
+		t.Fatalf("ttl not bounded by PresignTTL: %q %v", g.URL, g.ExpiresAt)
+	}
+	if g.SHA256 != f.sha || g.Size != f.size {
+		t.Fatalf("sha/size = %s/%d, want catalog values", g.SHA256, g.Size)
+	}
+	// Streaming is not available when the grant is presigned.
+	if _, _, _, err := f.s.OpenContent(context.Background(), f.tenant, f.device, f.depID, f.packageI); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("stream while presigned = %v, want ErrForbidden", err)
+	}
+}
+
+func TestGrantStreamsOnFilesystem(t *testing.T) {
+	f := newDLFixture(t, newFS(t), "auto")
+	ctx := context.Background()
+	g, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI)
+	if err != nil {
+		t.Fatalf("authorize: %v", err)
+	}
+	if g.Mode != GrantStream || g.URL != ContentPath(f.depID, f.packageI) {
+		t.Fatalf("grant = %+v, want stream via content path", g)
+	}
+	rc, info, sha, err := f.s.OpenContent(ctx, f.tenant, f.device, f.depID, f.packageI)
+	if err != nil {
+		t.Fatalf("open content: %v", err)
+	}
+	defer rc.Close()
+	b, _ := io.ReadAll(rc)
+	if sha != f.sha || info.Size != f.size || int64(len(b)) != f.size {
+		t.Fatalf("content mismatch: sha=%s size=%d len=%d", sha, info.Size, len(b))
+	}
+}
+
+func TestPresignedModeOnFilesystemErrors(t *testing.T) {
+	f := newDLFixture(t, newFS(t), "presigned")
+	_, err := f.s.AuthorizeDownload(context.Background(), f.tenant, f.device, f.depID, f.packageI)
+	if !errors.Is(err, objstore.ErrPresignUnsupported) {
+		t.Fatalf("presigned mode on fs = %v, want ErrPresignUnsupported (no silent streaming)", err)
+	}
+}
+
+func TestDownloadRefusals(t *testing.T) {
+	ctx := context.Background()
+	f := newDLFixture(t, newFS(t), "")
+
+	// Another device has no target: not found, indistinguishable from absent.
+	if _, err := f.s.AuthorizeDownload(ctx, f.tenant, uuid.New(), f.depID, f.packageI); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("wrong device = %v, want ErrNotFound", err)
+	}
+	// A paused deployment serves nothing.
+	f.exec(t, `update patch_deployments set state = 'paused' where deployment_id = $1`, f.depID)
+	if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("paused deployment = %v, want ErrForbidden", err)
+	}
+	f.exec(t, `update patch_deployments set state = 'active' where deployment_id = $1`, f.depID)
+	if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); err != nil {
+		t.Fatalf("reactivated: %v", err)
+	}
+	// A revoked package is never served, on either path.
+	f.exec(t, `update patch_packages set state = 'revoked' where package_id = $1`, f.packageI)
+	if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("revoked package grant = %v, want ErrForbidden", err)
+	}
+	if _, _, _, err := f.s.OpenContent(ctx, f.tenant, f.device, f.depID, f.packageI); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("revoked package stream = %v, want ErrForbidden", err)
+	}
+}
+
+func TestNoObjectStoreIsAClearError(t *testing.T) {
+	s := &Service{}
+	if _, err := s.AuthorizeDownload(context.Background(), uuid.New(), uuid.New(), "d", "p"); !errors.Is(err, ErrObjectsNotConfigured) {
+		t.Fatalf("got %v, want ErrObjectsNotConfigured", err)
+	}
+	if err := s.PublishFunc(uuid.New())(Package{}); !errors.Is(err, ErrObjectsNotConfigured) {
+		t.Fatalf("publish got %v, want ErrObjectsNotConfigured", err)
+	}
+}

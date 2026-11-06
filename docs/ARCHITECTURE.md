@@ -133,8 +133,13 @@ log lake are built (Stage 3, UNVERIFIED); a search engine over the lake remains 
 The Patcher's control plane is folded into the same API role rather than being another
 service: it stores its `patch_*` tables in the same PostgreSQL under forced row-level
 security ([ADR-0010](adr/0010-patch-domain-on-postgres-rls.md)). It is constructed only when
-`DLP_PATCH_REPO_DIR` (`-patch-repo-dir`) is set and a sealer (`DLP_CA_KEK` or `DLP_KMS_*`)
+an object store is configured (`DLP_OBJECTSTORE_*`) or the on-premises fallback
+`DLP_PATCH_REPO_DIR` (`-patch-repo-dir`) is set, and a sealer (`DLP_CA_KEK` or `DLP_KMS_*`)
 is configured; otherwise it is disabled and a DLP-only deployment is unchanged.
+Approved package content lives on the object store under `tenants/<tenant>/patch/`; devices
+download it through a presigned URL or, on the `fs` store, a stream over the agent mTLS port
+(`DLP_PATCH_DOWNLOAD_MODE` = `auto|presigned|stream`, `DLP_PATCH_PRESIGN_TTL` = `1m`..`1h`,
+default `10m`). The download grant is authorized and audited per device.
 **UNVERIFIED** on real infrastructure.
 
 ## 4. Agent architecture

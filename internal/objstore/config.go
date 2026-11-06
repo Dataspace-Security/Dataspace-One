@@ -40,9 +40,9 @@ func Open(cfg Config) (Store, error) {
 		case cfg.S3.Region == "":
 			return nil, fmt.Errorf("objstore: backend s3 needs a region (set DLP_OBJECTSTORE_S3_REGION)")
 		case cfg.S3.AccessKeyID == "":
-			return nil, fmt.Errorf("objstore: backend s3 needs an access key id (set DLP_OBJECTSTORE_S3_ACCESS_KEY_ID or DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE)")
+			return nil, fmt.Errorf("objstore: backend s3 needs an access key id (set DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE)")
 		case cfg.S3.SecretAccessKey == "":
-			return nil, fmt.Errorf("objstore: backend s3 needs a secret access key (set DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY or DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE)")
+			return nil, fmt.Errorf("objstore: backend s3 needs a secret access key (set DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE)")
 		}
 		return NewS3(cfg.S3)
 	default:
