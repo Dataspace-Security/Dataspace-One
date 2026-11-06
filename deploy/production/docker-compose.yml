@@ -151,12 +151,20 @@ services:
       - "-agent-key=/run/secrets/agent_key"
       - "-region=${DLP_REGION:-}"
       - "-metrics-addr=0.0.0.0:9100"
+      # The ingest pipeline emits alert emails and webhooks, so it needs the
+      # same public origin and SMTP relay as the server.
+      - "-base-url=${DLP_BASE_URL:?set it in .env}"
+      - "-smtp-host=${DLP_SMTP_HOST:?set it in .env}"
+      - "-smtp-port=${DLP_SMTP_PORT:-587}"
+      - "-smtp-from=${DLP_SMTP_FROM:?set it in .env}"
     environment:
       DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
       DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
       # The key encryption key, read from the mounted file like the server --
       # the agent listener unseals each tenant CA to verify client certificates.
       DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      DLP_SMTP_USERNAME: ${DLP_SMTP_USERNAME:?set it in .env}
+      DLP_SMTP_PASSWORD: ${DLP_SMTP_PASSWORD:?set it in .env}
       TZ: UTC
     secrets:
       - ca_kek
