@@ -1,0 +1,26 @@
+{
+  "project_type": "Go monorepo (module github.com/dataspace-security/dssone): server (cmd/dssone-server), agent, patch domain; PostgreSQL with forced RLS; React console in web/console",
+  "language": "Go 1.26 (toolchain 1.27.2); SQL migrations embedded from internal/server/store/migrations",
+  "build_system": "go build ./... and make; migrations applied in filename order by store.Migrate as dlp_migrate, each in its own transaction over the simple protocol. Latest migration is 0075; new ones are 0076, 0077, 0078. There is NO Go toolchain, make or Docker on this host: nothing can be compiled or run. Hand-check imports (no unused imports), types, SQL.",
+  "test_framework": "go test; store tests use storetest.Start(t) (testcontainers Postgres 16) and adminConn(t); deploy/deploy_test.go reads compose files textually",
+  "build_command": "go build ./... && go vet ./... && GOOS=windows go vet ./...",
+  "test_command": "make test (CI). Targeted: go test ./internal/objstore/... ./internal/server/store/... ./internal/server/retention/... ./internal/server/lake/... ./internal/server/ingest/... ./internal/server/bundle/... ./internal/agent/... ./deploy/...",
+  "verification_instructions": "On this host you CANNOT run any command. Each FEAT lists the CI commands as 'verification'. Do not claim they pass. Re-read every edited Go file for compile errors (imports, shadowing, unused vars) and every SQL for syntax. Record what you could not verify in the FEAT findings.",
+  "snapshot_or_generated_files": null,
+  "environment_constraints": "Shell is unstable and may return no output: redirect command output to a file under %TEMP% and read it back. Use file tools or Python for edits. Do NOT run git worktree commands, do NOT create a branch, stay on phase1-rename-unify. Named-file `git add` only (never -A), commit locally, never push. Do not rename DLP_*/dlp_*. Do not add Go dependencies (cannot update go.sum).",
+  "contribution_requirements": "Comment style: long explanatory 'why' comments, as in existing code. Every new tenant-scoped table needs forced RLS and an entry in isolation_test.go tenantScopedTables. Secrets use the DLP_*_FILE pattern via secretFrom in cmd/dssone-server/main.go. deploy_test.go: every flag in a manifest must be declared via flag.XxxVar(&cfg.x, \"name\"; every env key in a manifest `environment:` block must appear as a \"DLP_...\" string literal in cmd/dssone-server/*.go (_FILE variants accepted); airgap images pinned by digest; no published metrics port off loopback.",
+  "key_patterns": "store.DB.InTenant(ctx, tenantID, fn) (RLS) vs InSystem(ctx, fn) (BYPASSRLS, dlp_system). Workers: maintenance.RunXxx(ctx, db, log, reg) loops with reg.WorkerPass(name, err). Role gating in cmd/dssone-server/main.go via r.ServesConsole() / r.RunsIngest(). Metrics: reg.Counter(name, help, labels, delta); constants in internal/server/metrics/http.go. Audit: db.AppendAudit(ctx, store.AuditEntry{...}). Retention: internal/server/retention Sweeper.Pass/Tenant/drain, CapToPlan, Defaults, Validate. Handler guard: s.requireRole(w, r, roles...). Long-poll wake: bundle.Notifier.NotifyTenant, poller bundle.Service.Run (2s).",
+  "relevant_files": [
+    "docs/ENTERPRISE_SAAS_PLAN.md", "docs/ARCHITECTURE.md", "docs/adr/0007-events-in-postgres-for-now.md",
+    "internal/server/store/migrations/0005_events.sql", "internal/server/store/migrations/0017_retention.sql", "internal/server/store/migrations/0018_composite_set_null.sql",
+    "internal/server/store/events.go", "internal/server/store/retention.go", "internal/server/store/rollout.go", "internal/server/store/store.go", "internal/server/store/migrate.go",
+    "internal/server/store/isolation_test.go", "internal/server/store/upgrade_test.go", "internal/server/store/concurrency_test.go", "internal/server/store/events_index_test.go",
+    "internal/server/retention/retention.go", "internal/server/retention/retention_test.go", "internal/server/retention/sweeper_test.go",
+    "internal/server/ingest/service.go", "internal/server/bundle/notifier.go", "internal/server/maintenance/notifications.go",
+    "internal/server/api/server.go", "internal/server/api/usage.go", "internal/server/api/helpers.go",
+    "cmd/dssone-server/main.go", "cmd/dssone-server/role.go",
+    "internal/agent/agent.go", "internal/agent/client/client.go", "internal/protocol/event.go", "internal/server/agentapi/events.go",
+    "deploy/deploy_test.go", "deploy/airgap/compose.yml", "deploy/airgap/.env.example", "deploy/airgap/INSTALL.md", "deploy/production/docker-compose.yml", "deploy/bootstrap.sql"
+  ],
+  "directory_structure": "cmd/dssone-server (server main, role.go, health.go); internal/server/{store,retention,ingest,bundle,maintenance,api,agentapi,metrics,rollout,...}; internal/agent/{agent.go,client,spool,...}; internal/protocol; deploy/{airgap,production,examples(new)}; docs/{adr,*.md}; .agents/tasks/<task>/ for plan/FEAT/report"
+}
