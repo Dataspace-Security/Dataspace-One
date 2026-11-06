@@ -149,6 +149,12 @@ tenant's `quarantine/patch/` object keys, which no download path serves, until a
 them to `patch/`. Scratch extraction uses `DLP_PATCH_QUARANTINE_DIR`; extra code-signing roots
 come from `DLP_PATCH_VENDOR_ROOTS_FILE`; `DLP_PATCH_REQUIRE_VENDOR_SIGNATURE=true` refuses
 invalid/unsigned payloads.
+Delivery is two-phase ([ADR-0015](adr/0015-patch-distribution-and-two-phase-install.md)): a
+dispatcher assigns pending targets over the command channel with a signed ticket, the agent
+downloads and stages the package (`staged`), and installs on an administrator trigger
+(`POST /api/v1/patch/deployments/{id}/install`), an end-user Install/Defer answer (Windows
+prompt only) or the deadline. State is persisted on `patch_targets`, and the agent reports
+through `POST /api/agent/v1/patch/sync`.
 **UNVERIFIED** on real infrastructure.
 
 ## 4. Agent architecture

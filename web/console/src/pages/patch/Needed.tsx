@@ -1,36 +1,47 @@
-import { EmptyState, PageHead } from "../../components/ui";
+import { api } from "../../lib/api";
+import { useAsync } from "../../lib/useAsync";
+import { EmptyState, Loading, Notice, PageHead } from "../../components/ui";
+import type { PatchPageProps } from "./shared";
 
-/** Props every Patcher pillar page takes, matching the sibling page
- *  signature App.tsx passes ({ onUnauthenticated }). The handler is wired for
- *  when these views gain a data call; the placeholder views do not read it. */
-export interface PatchPageProps {
-  onUnauthenticated: () => void;
-}
+export type { PatchPageProps } from "./shared";
 
 /**
  * Patches · Needed.
  *
- * The first of the four Patcher pillar views. It is shown only when the
- * tenant holds the Patcher product (gated in lib/nav.ts's "patches" group,
- * driven off the server's per-product entitlement set), so a DLP-only tenant
- * never reaches it. The view lists the patches the fleet still needs --
- * missing or superseded updates per endpoint.
- *
- * Scope for this feature is the view and its gating, not a new backend: the
- * patch control plane's console endpoints land with the Patcher data wiring,
- * so this reads as an empty state until one is available.
+ * Shown only when the tenant holds the Patcher product (lib/nav.ts). Reads
+ * GET /api/v1/patch/needed. The server has no needed-patches report yet and
+ * says so (`implemented: false`, an empty list), so this page says the same
+ * rather than implying the fleet is fully patched.
  */
-export function PatchesNeeded(_props: PatchPageProps) {
+export function PatchesNeeded({ onUnauthenticated }: PatchPageProps) {
+  const needed = useAsync(() => api.patchNeeded(), [], {
+    onUnauthenticated,
+  });
+  const data = needed.data;
+
   return (
     <>
       <PageHead
         title="Patches needed"
         subtitle="Updates the fleet is missing, by endpoint and severity."
       />
-      <EmptyState>
-        No patch data yet. Once Patcher endpoints are reporting, the updates
-        they still need appear here.
-      </EmptyState>
+      {needed.loading && !data ? <Loading /> : null}
+      {needed.error && !data ? <Notice>{needed.error}</Notice> : null}
+      {data && !data.implemented ? (
+        <EmptyState>
+          {data.note || "The needed-patches report is not available yet."} This
+          list is empty because the report does not exist yet, not because the
+          fleet is fully patched.
+        </EmptyState>
+      ) : null}
+      {data && data.implemented && data.needed.length === 0 ? (
+        <EmptyState>No endpoint is missing an approved patch.</EmptyState>
+      ) : null}
+      {data && data.implemented && data.needed.length > 0 ? (
+        <Notice tone="warning">
+          {data.needed.length} needed patches reported.
+        </Notice>
+      ) : null}
     </>
   );
 }

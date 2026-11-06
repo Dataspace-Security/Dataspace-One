@@ -512,19 +512,39 @@ function Shell({
                 reached by path but listed only when entitled. */}
                 <Route
                   path="/patches/needed"
-                  element={<PatchesNeeded onUnauthenticated={onSignedOut} />}
+                  element={
+                    <PatchesNeeded
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/patches/catalog"
-                  element={<PatchesCatalog onUnauthenticated={onSignedOut} />}
+                  element={
+                    <PatchesCatalog
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/patches/approve"
-                  element={<PatchesApprove onUnauthenticated={onSignedOut} />}
+                  element={
+                    <PatchesApprove
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/patches/deploy"
-                  element={<PatchesDeploy onUnauthenticated={onSignedOut} />}
+                  element={
+                    <PatchesDeploy
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route path="*" element={<Navigate to="/" replace />} />
                 {/* Every role: the bell in the Topbar lands here, and personal

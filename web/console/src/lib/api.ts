@@ -1010,6 +1010,148 @@ export interface AuthMethods {
   otp_fallback_until?: string;
 }
 
+/* --- Patch distribution: mirrors internal/server/patch (json tags) -------- */
+
+export interface PatchVendorSignature {
+  /** valid | invalid | unsigned | unverified. Set by intake, never by the bundle. */
+  status: string;
+  signer: string;
+  checked_at: string;
+}
+
+export interface PatchApproval {
+  by: string;
+  reason: string;
+  at: string;
+}
+
+export interface PatchPackage {
+  id: string;
+  package_id: string;
+  bundle_id: string;
+  title: string;
+  vendor: string;
+  kind: string;
+  version: string;
+  kb: string;
+  severity: string;
+  release_date: string;
+  file_name: string;
+  size: number;
+  sha256: string;
+  vendor_signature: PatchVendorSignature;
+  /** quarantined | approved | rejected | revoked | purged */
+  state: string;
+  state_reason: string;
+  state_by: string;
+  state_at: string;
+  created_at: string;
+  approvals: PatchApproval[];
+  approvals_required: number;
+  rollback_unsupported: string;
+}
+
+export interface PatchRing {
+  name: string;
+  groups: string[];
+}
+
+/** The body of POST /api/v1/patch/deployments (patchsvc.NewDeployment). */
+export interface PatchNewDeployment {
+  package_id: string;
+  name: string;
+  rings: PatchRing[];
+  max_failure_pct: number;
+  max_retries: number;
+  /** HH:MM UTC; both or neither. */
+  window_start: string;
+  window_end: string;
+  emergency: boolean;
+  justification: string;
+  /** RFC 3339, "" = none. */
+  deadline: string;
+  max_concurrent: number;
+  /** never | in_window | at_deadline */
+  reboot_policy: string;
+  ignore_windows: boolean;
+  /** install | rollback */
+  operation: string;
+  auto_advance: boolean;
+  keep_apps_open: boolean;
+  admin_only: boolean;
+  bandwidth_kbps: number;
+  defer_step_minutes: number;
+}
+
+export interface PatchDeployment extends PatchNewDeployment {
+  id: string;
+  deployment_id: string;
+  state: string;
+  current_ring: number;
+  state_reason: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  /** Target count per state, including the two-phase states. */
+  counts: Record<string, number>;
+  approvals: PatchApproval[];
+  approvals_required: number;
+  rejected_by: string;
+  rejected_at: string;
+  activated_at: string;
+  scope_endpoints: number;
+  scope_excluded: number;
+  policy_rev: number;
+}
+
+export interface PatchTarget {
+  deployment_id: string;
+  deployment_state: string;
+  package_id: string;
+  endpoint_id: string;
+  hostname: string;
+  ring: number;
+  /** pending | assigned | downloading | staged | installing | installed |
+   *  failed | deferred | pending_reboot, plus legacy values. */
+  state: string;
+  attempts: number;
+  detail: string;
+  exit_code: number;
+  updated_at: string;
+  assigned_at: string;
+  staged_at: string;
+  deferred_until: string;
+  defer_count: number;
+  /** user | deadline | admin | window | "" */
+  trigger: string;
+  trigger_by: string;
+  bytes_done: number;
+  bytes_total: number;
+  deadline: string;
+  overdue: boolean;
+}
+
+export interface PatchInstallScope {
+  all?: boolean;
+  ring?: number;
+  endpoint_ids?: string[];
+  ignore_window?: boolean;
+}
+
+export interface PatchInstallResult {
+  trigger_id: string;
+  requested: number;
+  ignore_window: boolean;
+  endpoints: string[];
+}
+
+export interface PatchNeeded {
+  needed: unknown[];
+  /** false while the server has no needed-patches report; the list is then empty. */
+  implemented: boolean;
+  note: string;
+}
+
 export const api = {
   authMethods: (tenant?: string) =>
     request<AuthMethods>(
@@ -1354,6 +1496,57 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+
+  patchPackages: (state?: string) =>
+    request<{ packages: PatchPackage[] }>(
+      `/api/v1/patch/packages${state ? `?state=${encodeURIComponent(state)}` : ""}`,
+    ),
+
+  patchPackageAction: (
+    id: string,
+    action: "approve" | "reject" | "revoke",
+    reason: string,
+  ) =>
+    request<PatchPackage>(
+      `/api/v1/patch/packages/${encodeURIComponent(id)}/${action}`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  patchDeployments: () =>
+    request<{ deployments: PatchDeployment[] }>("/api/v1/patch/deployments"),
+
+  createPatchDeployment: (body: PatchNewDeployment) =>
+    request<PatchDeployment>("/api/v1/patch/deployments", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  patchDeployment: (id: string) =>
+    request<{ deployment: PatchDeployment; targets: PatchTarget[] }>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}`,
+    ),
+
+  patchDeploymentAction: (
+    id: string,
+    action: "pause" | "resume" | "cancel" | "advance" | "approve" | "reject",
+    reason: string,
+  ) =>
+    request<PatchDeployment>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}/${action}`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  installStagedPatch: (
+    id: string,
+    scope: PatchInstallScope,
+    reason: string,
+  ) =>
+    request<PatchInstallResult>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}/install`,
+      { method: "POST", body: JSON.stringify({ scope, reason }) },
+    ),
+
+  patchNeeded: () => request<PatchNeeded>("/api/v1/patch/needed"),
 
   enforcement: () => request<EnforcementState>("/api/v1/enforcement"),
 

@@ -349,6 +349,20 @@ Three implementation details that the tests pinned down:
 Verification is exposed as an endpoint (`GET /api/v1/audit/verify`) so auditors can run it
 themselves rather than taking our word for it.
 
+### Patch distribution columns (Stage 4, UNVERIFIED)
+
+Migration `0079_patch_two_phase.sql` adds no table, so `patch_targets` and
+`patch_deployments` keep their forced RLS. `patch_targets` gains `assigned_at`, `staged_at`,
+`installing_at`, `installed_at`, `deferred_until`, `defer_count`, `trigger`, `trigger_by`,
+`command_id`, `ticket_id`, `ticket_not_after`, `policy_rev`, `bytes_done` and `bytes_total`,
+plus the index `patch_targets_dispatch_idx (tenant_id, state, deployment_id)`. There is no
+CHECK on `patch_targets.state`: legacy values exist, and the transition table lives in Go
+(`allowedTransition`). `patch_deployments` gains the delivery policy: `admin_only`,
+`bandwidth_kbps`, `defer_step_minutes` (5 to 10080) and `policy_rev`. Migration
+`0080_patch_trusted_keys.sql` adds `patch_trusted_keys` (tenant-scoped, forced RLS) for the
+bundle-signing keys a tenant trusts. See
+[ADR-0015](adr/0015-patch-distribution-and-two-phase-install.md).
+
 ## 5. Retention and deletion
 
 Per-tenant, per-data-class retention settings, enforced by a scheduled job —
