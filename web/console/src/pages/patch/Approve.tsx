@@ -1,26 +1,330 @@
-import { EmptyState, PageHead } from "../../components/ui";
-import type { PatchPageProps } from "./Needed";
+import { useState } from "react";
+import { api, type PatchDeployment, type PatchPackage } from "../../lib/api";
+import { absoluteTime, relativeTime } from "../../lib/format";
+import {
+  deploymentStateLabel,
+  deploymentStateTone,
+  vendorSignatureLabel,
+  vendorSignatureTone,
+} from "../../lib/patch";
+import { useAsync } from "../../lib/useAsync";
+import {
+  ConfirmReason,
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+} from "../../components/ui";
+import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
+
+type Pending =
+  | {
+      kind: "package";
+      id: string;
+      action: "approve" | "reject" | "revoke";
+      label: string;
+    }
+  | {
+      kind: "deployment";
+      id: string;
+      action: "approve" | "reject";
+      label: string;
+    };
 
 /**
  * Patches · Approve.
  *
- * The approval queue: patches awaiting an operator's sign-off before they may
- * deploy. Patch install fails safe (ADR-0004) -- nothing installs that is not
- * verified, approved and entitled -- so this gate is deliberate rather than
- * incidental. Gated on the tenant holding Patcher (lib/nav.ts). Placeholder
- * view until the patch control plane's console endpoints land; see Needed.tsx.
+ * The approval queue: quarantined packages and deployments waiting for the
+ * two-person rule. Nothing installs that is not verified, approved and
+ * entitled (ADR-0004), so this gate is deliberate. Approve, reject and revoke
+ * need an owner or admin and a reason; the API enforces both again, and its
+ * refusals (for example approving your own deployment) are shown verbatim.
  */
-export function PatchesApprove(_props: PatchPageProps) {
+export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
+  const isAdmin = isPatchAdmin(session);
+  const packages = useAsync(() => api.patchPackages(), [], {
+    onUnauthenticated,
+  });
+  const deployments = useAsync(() => api.patchDeployments(), [], {
+    onUnauthenticated,
+  });
+  const [pending, setPending] = useState<Pending | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
+
+  const run = async (reason: string) => {
+    if (!pending) return;
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      if (pending.kind === "package") {
+        await api.patchPackageAction(pending.id, pending.action, reason);
+      } else {
+        await api.patchDeploymentAction(pending.id, pending.action, reason);
+      }
+      setNotice(`${pending.label}: done.`);
+      setPending(undefined);
+      packages.reload();
+      deployments.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const all = packages.data?.packages ?? [];
+  const quarantined = all.filter((p) => p.state === "quarantined");
+  const approved = all.filter((p) => p.state === "approved");
+  const waiting = (deployments.data?.deployments ?? []).filter(
+    (d) => d.state === "pending_approval",
+  );
+
+  if (
+    (packages.loading && !packages.data) ||
+    (deployments.loading && !deployments.data)
+  ) {
+    return <Loading />;
+  }
+  const loadError = packages.error ?? deployments.error;
+  if (loadError && !packages.data) return <Notice>{loadError}</Notice>;
+
   return (
     <>
       <PageHead
         title="Approve patches"
         subtitle="Patches awaiting sign-off before they are allowed to deploy."
       />
-      <EmptyState>
-        Nothing awaiting approval. Patches pending an operator decision appear
-        here.
-      </EmptyState>
+      {error ? <Notice>{error}</Notice> : null}
+      {notice ? <Notice tone="success">{notice}</Notice> : null}
+      {!isAdmin ? (
+        <p className="tile-note">
+          Approving, rejecting and revoking requires an admin role.
+        </p>
+      ) : null}
+      {pending ? (
+        <ConfirmReason
+          title={pending.label}
+          body={
+            pending.action === "approve"
+              ? "Approval publishes the package for deployment. The reason goes to the audit log."
+              : "The reason goes to the audit log."
+          }
+          confirmLabel={pending.action}
+          busy={busy}
+          onConfirm={(reason) => void run(reason)}
+          onCancel={() => setPending(undefined)}
+        />
+      ) : null}
+
+      <div className="card">
+        <h2 className="card-title">Packages awaiting approval</h2>
+        {quarantined.length === 0 ? (
+          <EmptyState>
+            Nothing awaiting approval. Packages from newly accepted bundles
+            appear here.
+          </EmptyState>
+        ) : (
+          <PackageRows
+            rows={quarantined}
+            isAdmin={isAdmin}
+            actions={[
+              ["approve", "Approve"],
+              ["reject", "Reject"],
+            ]}
+            onAct={(p, action, label) =>
+              setPending({ kind: "package", id: p.package_id, action, label })
+            }
+          />
+        )}
+      </div>
+
+      <div className="card">
+        <h2 className="card-title">Deployments awaiting approval</h2>
+        {waiting.length === 0 ? (
+          <EmptyState>No deployment is waiting for approval.</EmptyState>
+        ) : (
+          <DeploymentRows
+            rows={waiting}
+            isAdmin={isAdmin}
+            onAct={(d, action, label) =>
+              setPending({
+                kind: "deployment",
+                id: d.deployment_id,
+                action,
+                label,
+              })
+            }
+          />
+        )}
+      </div>
+
+      <div className="card">
+        <h2 className="card-title">Approved packages</h2>
+        {approved.length === 0 ? (
+          <EmptyState>No approved packages.</EmptyState>
+        ) : (
+          <PackageRows
+            rows={approved}
+            isAdmin={isAdmin}
+            actions={[["revoke", "Revoke"]]}
+            onAct={(p, action, label) =>
+              setPending({ kind: "package", id: p.package_id, action, label })
+            }
+          />
+        )}
+      </div>
     </>
+  );
+}
+
+function PackageRows({
+  rows,
+  isAdmin,
+  actions,
+  onAct,
+}: {
+  rows: PatchPackage[];
+  isAdmin: boolean;
+  actions: ReadonlyArray<readonly ["approve" | "reject" | "revoke", string]>;
+  onAct: (
+    p: PatchPackage,
+    action: "approve" | "reject" | "revoke",
+    label: string,
+  ) => void;
+}) {
+  return (
+    <div className="table-wrap">
+      <table className="table-cards">
+        <thead>
+          <tr>
+            <th>Package</th>
+            <th>Vendor signature</th>
+            <th>Approvals</th>
+            <th>Since</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.id}>
+              <td data-label="Package">
+                <strong>{p.title}</strong>
+                <div className="muted">
+                  {p.vendor} {p.version}
+                  {p.kb ? ` · ${p.kb}` : ""}
+                </div>
+              </td>
+              <td data-label="Vendor signature">
+                <ToneBadge
+                  tone={vendorSignatureTone(p.vendor_signature.status)}
+                >
+                  {vendorSignatureLabel(p.vendor_signature)}
+                </ToneBadge>
+              </td>
+              <td data-label="Approvals">
+                {p.approvals.length} of {p.approvals_required}
+              </td>
+              <td
+                data-label="Since"
+                className="muted"
+                title={absoluteTime(p.state_at || p.created_at)}
+              >
+                {relativeTime(p.state_at || p.created_at)}
+              </td>
+              <td data-label="Actions">
+                {isAdmin
+                  ? actions.map(([action, text]) => (
+                      <button
+                        key={action}
+                        className="button button-small"
+                        onClick={() =>
+                          onAct(p, action, `${text} ${p.title} ${p.version}`)
+                        }
+                      >
+                        {text}
+                      </button>
+                    ))
+                  : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function DeploymentRows({
+  rows,
+  isAdmin,
+  onAct,
+}: {
+  rows: PatchDeployment[];
+  isAdmin: boolean;
+  onAct: (
+    d: PatchDeployment,
+    action: "approve" | "reject",
+    label: string,
+  ) => void;
+}) {
+  return (
+    <div className="table-wrap">
+      <table className="table-cards">
+        <thead>
+          <tr>
+            <th>Deployment</th>
+            <th>State</th>
+            <th>Approvals</th>
+            <th>Created by</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((d) => (
+            <tr key={d.id}>
+              <td data-label="Deployment">
+                <strong>{d.name}</strong>
+                <div className="muted">
+                  {d.operation}
+                  {d.emergency ? " · emergency" : ""}
+                </div>
+              </td>
+              <td data-label="State">
+                <ToneBadge tone={deploymentStateTone(d.state)}>
+                  {deploymentStateLabel(d.state)}
+                </ToneBadge>
+              </td>
+              <td data-label="Approvals">
+                {d.approvals.length} of {d.approvals_required}
+              </td>
+              <td data-label="Created by" className="muted">
+                {d.created_by}
+              </td>
+              <td data-label="Actions">
+                {isAdmin ? (
+                  <>
+                    <button
+                      className="button button-small"
+                      onClick={() => onAct(d, "approve", `Approve ${d.name}`)}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      className="button button-small"
+                      onClick={() => onAct(d, "reject", `Reject ${d.name}`)}
+                    >
+                      Reject
+                    </button>
+                  </>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

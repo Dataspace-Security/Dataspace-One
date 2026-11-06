@@ -85,7 +85,8 @@ verification + rekey; retention; SIEM export; compliance probes; metrics; reprod
 - **Unverified** — never compiled/tested. go.sum unreconciled.
 - **DLP cannot block** — monitor only; kernel enforcement shim is M2/Tier B.
 - **Never run on real Windows/macOS** — agent, MSI, patch install compile+vet only.
-- **No SaaS distribution tier** — patch repo is local filesystem (Stage 4). The storage tier
+- **SaaS distribution tier is code-complete but UNVERIFIED** (Stage 4): patch content lives
+  on the object store, delivery is two-phase, and nothing has been compiled or run. The storage tier
   is built but UNVERIFIED (Stage 3): `events` is monthly-partitioned, an object store
   (local dir default, S3 optional) and an optional log lake exist. No search engine is
   built; `-role ingest` itself scales independently.
@@ -204,7 +205,7 @@ Vendor patch → (SaaS: you acquire / on-prem: acquisition host) → signed .pmb
   backpressure threshold on the shared per-tenant window; `-ingest-max-events-per-minute` /
   `DLP_INGEST_MAX_EVENTS_PER_MINUTE`).
 - Object storage, `events` partitioning and the optional log lake moved to Stage 3 (implemented,
-  UNVERIFIED). Still deferred: a search engine, and patch distribution at scale (Stage 4).
+  UNVERIFIED). Patch distribution is now Stage 4 (code-complete, UNVERIFIED). Still deferred: a search engine.
   Load test at target endpoint count still outstanding.
 - **Exit:** ingest scales separately; load test at target endpoint count passes.
 
@@ -218,19 +219,33 @@ Vendor patch → (SaaS: you acquire / on-prem: acquisition host) → signed .pmb
 - **If (D2):** log lake with hot (Postgres) / cold (object storage) tiering **implemented,
   UNVERIFIED**, off by default. Stream buffer not built; search engine is a seam only
   (`lake.Source`), OpenSearch/ClickHouse not wired.
-- Other open items: patch distribution is Stage 4; `deploy/production/docker-compose.yml`
+- Stage 3 review notes still open (recorded in the Stage 4 report): the object-store cursor
+  `..` returns 500; default compose `objects` volume ownership; retention check and drop run
+  in separate transactions; compile/runtime unverified. Other open items: `deploy/production/docker-compose.yml`
   is still not covered by `deploy_test` manifest checks (only `go test ./deploy/...` reads
   it for the MinIO guard).
 - **Exit:** 1-year retention proven; queries fast; storage tiered. **Not yet met:** nothing
   has been built or load-tested in CI.
 
 ### Stage 4 — Patch distribution + two-phase install
-- Patch repo on object storage + signed-URL/CDN download (SaaS); local fs kept (on-prem).
-- Two-phase delivery: pre-download → `staged` state → triggered install.
-- Install trigger: admin console command + optional end-user "Install/Defer" **local agent UI**
-  (new — agent is headless today) with deferral deadline + auto-install fallback.
-- Re-home acquisition-zone Authenticode/MSIX re-verification.
-- **Exit:** endpoint pre-downloads, stages, installs on trigger in both editions.
+**Status: code-complete, UNVERIFIED.** No build, vet, test, migration or npm command has been
+run (no Go or Node toolchain on the authoring host). Decisions:
+[ADR-0015](adr/0015-patch-distribution-and-two-phase-install.md).
+- Patch repo on object storage + presigned download (SaaS); stream over agent mTLS on the
+  local `fs` store (on-prem). **Built.**
+- Two-phase delivery: pre-download → `staged` state → triggered install, persisted in
+  `patch_targets` (migration 0079). **Built.**
+- Install trigger: admin console command (`POST /api/v1/patch/deployments/{id}/install`) and
+  the end-user Install/Defer prompt with a server-enforced deadline. The prompt is Windows
+  only (`WTSSendMessageW`); other platforms have a stub. **Built, Windows-only prompt.**
+- Vendor-signature verification re-homed into the live upload path (Authenticode for EXE;
+  MSIX structural only; MSI and other formats recorded `unverified`). **Built.**
+- Console pages (catalog, approve, deploy with per-device state, admin install-now). **Built.**
+- Deferred: tenant-level delivery defaults, a server-side deadline fallback trigger,
+  macOS/Linux prompt and a tray UI, encrypted staging, CRL/OCSP for vendor certificates, the
+  rest of the acquisition zone, the needed-patches report.
+- **Exit:** endpoint pre-downloads, stages, installs on trigger in both editions. **Not yet
+  met:** unproven until CI is green and a real Windows host has run it.
 
 ### Stage 5 — Enterprise table-stakes *(bank-review gates)*
 - **DLP enforcement shim** (Win minifilter/WFP, macOS ES, Linux fanotify/eBPF) — real blocking.
@@ -353,8 +368,8 @@ Parallel procurement tracks (start immediately, not code):
 - **Monitor-only DLP** — it cannot block until the shim ships; a bank review fails on this.
 - **No real-hardware runs** — agent/MSI/patch install unproven on Windows/macOS.
 - **Storage tier unproven** — object store, partitioned `events` and the optional log lake
-  are implemented (Stage 3) but UNVERIFIED; patch repo is still local-fs (Stage 4); no
-  search engine.
+  are implemented (Stage 3) but UNVERIFIED; patch content now uses the object store and a
+  two-phase install (Stage 4, also UNVERIFIED, Windows prompt only); no search engine.
 - **Long-lead procurement** — EV cert + Apple entitlement can delay enforcement by months if
   not started now.
 - **Scope discipline** — verify → close enforcement/validation → ship SaaS → *then* pillars.
@@ -366,7 +381,7 @@ Parallel procurement tracks (start immediately, not code):
 ## 12. Decisions needed to start
 
 1. **Log volume** — (D1) filtered incidents, or (D2) raw telemetry / ~100 GB/day? *(sizes Stage 3)*
-2. **Patch install trigger** — admin-only, end-user-click, or both-with-deadline? *(decides Stage 4 local agent UI)*
+2. **Patch install trigger** — admin-only, end-user-click, or both-with-deadline? *(built per deployment: `admin_only`, or user Install/Defer with a mandatory deadline; confirm the default)*
 3. **CI / Go build location** — GitHub Actions on the pushed branch, or another machine? *(unblocks Phase V)*
 4. **Target buyer** — banks-only vs broader enterprise; India-only vs global? *(weights detector packs, residency, compliance frameworks)*
 5. **Confirm start = Phase V** (verify the merge). Everything depends on it being green.
