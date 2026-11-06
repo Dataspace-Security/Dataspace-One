@@ -20,6 +20,9 @@ const (
 	// package when the backend cannot hand out a presigned URL.
 	patchDownloadPath = "/api/agent/v1/patch/download"
 	patchContentPath  = "/api/agent/v1/patch/content/{deployment}/{package}"
+	// patchSyncPath is the device's patch check-in: it registers the endpoint,
+	// reports assignment state and gets cancellations and refreshed tickets.
+	patchSyncPath = "/api/agent/v1/patch/sync"
 )
 
 // patchStreamTimeout is how long one streamed package response may take.
@@ -34,6 +37,14 @@ const maxPatchIDLen = 256
 type PatchDistributor interface {
 	AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid.UUID, deploymentID, packageID string) (patchsvc.DownloadGrant, error)
 	OpenContent(ctx context.Context, tenantID, deviceID uuid.UUID, deploymentID, packageID string) (io.ReadCloser, objstore.ObjectInfo, string, error)
+}
+
+// PatchSyncer is the two-phase half of the patch control plane. It is a
+// separate interface (checked by type assertion on whatever SetPatch was given)
+// so a distributor that only serves downloads still satisfies PatchDistributor.
+// *patch.Service implements both.
+type PatchSyncer interface {
+	Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req patchsvc.SyncRequest) (patchsvc.SyncResponse, error)
 }
 
 // SetPatch wires patch distribution. Set once at startup; until then the patch
@@ -94,6 +105,40 @@ func (s *Server) handlePatchDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, grant)
+}
+
+// handlePatchSync is the device's patch check-in. Tenant and device come only
+// from the client certificate; the body is the report (inventory and the state
+// of each assignment) and carries no identity the server would trust. The
+// state machine, the defer rules and the cancellations are enforced by the
+// patch service; this handler only decodes and maps errors.
+func (s *Server) handlePatchSync(w http.ResponseWriter, r *http.Request) {
+	device, err := tenancy.DeviceFromContext(r.Context())
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "client certificate required")
+		return
+	}
+	syncer, ok := s.patch.(PatchSyncer)
+	if !ok { // also false while s.patch is nil
+		writeError(w, http.StatusServiceUnavailable, "patch distribution is not configured")
+		return
+	}
+
+	var req patchsvc.SyncRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request")
+		return
+	}
+	resp, err := syncer.Sync(r.Context(), device.TenantID, device.DeviceID, req)
+	if err != nil {
+		if errors.Is(err, patchsvc.ErrInvalid) {
+			writeError(w, http.StatusBadRequest, "malformed request")
+			return
+		}
+		s.writePatchError(w, err, device)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handlePatchContent streams a package for a device whose grant mode is

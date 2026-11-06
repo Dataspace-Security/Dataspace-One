@@ -556,3 +556,47 @@ A command with no ticket is refused as an unsigned assignment.
 The agent re-verifies the ticket it holds before installing. This command is consumed by the
 staged-install flow; until that flow is in place the agent installs nothing from any patch
 command.
+
+#### Target states and `POST /api/agent/v1/patch/sync`
+
+The server keeps one state per (deployment, device). It moves forward only:
+
+```
+pending -> assigned -> downloading -> staged -> installing -> installed -> verified
+                                  \-> failed    staged <-> deferred    installing -> pending_reboot
+```
+
+The server sets `assigned` (the dispatcher queued an `update` command with the ticket) and
+`verified` (inventory confirms the install). The device reports the rest through the sync
+call, which needs the client certificate; tenant and device come from the certificate and
+nothing in the body is trusted for identity.
+
+```json
+{
+  "hostname": "pc-7", "os": "windows", "os_version": "Windows 11 (26100.1)", "build": 26100,
+  "arch": "x64", "agent_version": "1.4.0", "reboot_pending": false,
+  "inventory": [ { "kind": "kb", "id": "KB5031234" } ],
+  "targets": [ { "deployment_id": "d-1", "package_id": "pkg-1", "state": "deferred",
+                 "deferred_until": "2025-03-10T16:00:00Z", "detail": "", "exit_code": 0,
+                 "trigger": "", "bytes_done": 0, "bytes_total": 0, "ticket_id": "..." } ]
+}
+```
+
+The response is `{ "cancel": ["d-1"], "tickets": [ <SignedPatchTicket> ], "reject": { "d-2": "reason" } }`:
+
+- `cancel`: deployments that are no longer active or whose package was revoked. Purge what you
+  staged for them. Each is told once.
+- `tickets`: replacement tickets where the deployment's delivery policy changed.
+- `reject`: reports the server ignored, by deployment id. A stale or out-of-order report, an
+  illegal transition, or a refused deferral changes nothing. Repeating the current state is
+  harmless. Report `downloading` before `staged`: a device cannot skip a state.
+
+Deferral is enforced by the server, not only by the agent: it is refused when the deployment
+is admin-only, has no deadline, the deadline has passed, `deferred_until` is in the past or
+after the deadline. An accepted time is clamped to now plus the deployment's defer step
+(default 240 minutes). A failed attempt returns to `pending` while attempts do not exceed the
+deployment's retries.
+
+An administrator can ask staged devices to install now (`POST
+/api/v1/patch/deployments/{id}/install`). That queues an `install_staged` command only for
+targets already in `staged` or `deferred`; it never installs anything that is not staged.

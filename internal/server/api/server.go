@@ -262,8 +262,7 @@ type Options struct {
 	Webhooks *webhooks.Service
 	// Patch is the Postgres-backed patch control plane. Nil when no patch
 	// repository directory is configured; the patch role is then structurally
-	// absent and the api role behaves exactly as it does today. Its HTTP
-	// surface lands in a later phase, so no route is registered on it here.
+	// absent and the api role answers 503 on the /api/v1/patch routes.
 	Patch *patchsvc.Service
 	// TrustedProxies (-trusted-proxies) are the address ranges of the load
 	// balancers and reverse proxies in front of this process. A request
@@ -482,6 +481,20 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
 	s.mux.Handle("GET /api/v1/enforcement", s.authenticated(s.handleGetEnforcement))
 	s.mux.Handle("PUT /api/v1/enforcement", s.authenticated(s.handleSetEnforcement))
+
+	// Patch management (internal/server/patch). Reads are open to any
+	// authenticated caller; every mutation is owner/admin. Each answers 503
+	// "patch control plane not configured" while s.patch is nil.
+	s.mux.Handle("GET /api/v1/patch/packages", s.authenticated(s.handleListPatchPackages))
+	s.mux.Handle("POST /api/v1/patch/packages/{id}/{action}", s.authenticated(s.handlePatchPackageAction))
+	s.mux.Handle("GET /api/v1/patch/deployments", s.authenticated(s.handleListPatchDeployments))
+	s.mux.Handle("POST /api/v1/patch/deployments", s.authenticated(s.handleCreatePatchDeployment))
+	s.mux.Handle("GET /api/v1/patch/deployments/{id}", s.authenticated(s.handleGetPatchDeployment))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/{action}", s.authenticated(s.handlePatchDeploymentAction))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/approve", s.authenticated(s.handleApprovePatchDeployment))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/reject", s.authenticated(s.handleRejectPatchDeployment))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/install", s.authenticated(s.handleInstallPatchDeployment))
+	s.mux.Handle("GET /api/v1/patch/needed", s.authenticated(s.handleListPatchNeeded))
 
 	// Whether the fleet *can* block, as distinct from whether it is *willing* to.
 	// The kill switch above answers the second; only this one answers the first,

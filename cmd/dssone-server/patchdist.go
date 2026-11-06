@@ -16,6 +16,11 @@ const (
 	maxPatchPresignTTL = time.Hour
 )
 
+// patchDispatchInterval is how often the dispatcher turns pending patch targets
+// into device commands. Fixed rather than a flag: a pass is cheap, replicas
+// share one advisory lock, and a new flag would have to be documented.
+const patchDispatchInterval = 30 * time.Second
+
 // patchDelivery validates -patch-download-mode and -patch-presign-ttl at
 // startup, so a typo is refused when the operator is looking rather than at the
 // first device download. Empty values select the defaults (auto, 10m).
