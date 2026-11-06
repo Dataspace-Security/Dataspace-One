@@ -161,7 +161,21 @@ func (s *fsStore) Delete(ctx context.Context, key string) error {
 	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("objstore: delete: %w", err)
 	}
+	s.pruneEmptyDirs(filepath.Dir(p))
 	return nil
+}
+
+// pruneEmptyDirs removes now-empty directories from dir upward, stopping at
+// (and never removing) the store root. os.Remove refuses a non-empty directory,
+// so a concurrent Put into the same directory is never harmed; any error ends
+// the walk because pruning is best-effort housekeeping.
+func (s *fsStore) pruneEmptyDirs(dir string) {
+	for dir != s.root && strings.HasPrefix(dir, s.root+string(os.PathSeparator)) {
+		if err := os.Remove(dir); err != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // listEntry is a key or a delimiter-collapsed prefix, sortable together.

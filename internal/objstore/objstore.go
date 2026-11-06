@@ -10,6 +10,11 @@
 // Object storage has no row-level security. Tenant isolation is therefore a
 // property of the KEYS, enforced in one place: TenantStore (tenant.go). Code
 // that handles tenant data must be handed a TenantStore, never the raw Store.
+//
+// The one documented exception is the log lake, whose layout
+// lake/v1/tenant=<uuid>/... is partitioned for query engines and so cannot live
+// under tenants/<uuid>/; internal/server/lake builds those keys itself
+// (lake.Key) and confines them to the tenant partition.
 package objstore
 
 import (
@@ -39,6 +44,7 @@ const (
 	ClassExport     = "export"
 	ClassQuarantine = "quarantine"
 	ClassLake       = "lake"
+	ClassPatch      = "patch"
 )
 
 // maxKeyLen is the S3 limit; the filesystem backend adopts it so a key that

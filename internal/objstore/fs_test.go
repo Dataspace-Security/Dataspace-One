@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +81,39 @@ func TestFSNotFoundAndDelete(t *testing.T) {
 	}
 	if _, err := s.Head(ctx, "k"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after delete: %v", err)
+	}
+}
+
+func TestFSDeletePrunesEmptyParents(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	s, err := NewFS(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, "t/x/y/one", strings.NewReader("1"), PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, "t/x/keep", strings.NewReader("2"), PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, "t/x/y/one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "t", "x", "y")); !os.IsNotExist(err) {
+		t.Fatalf("empty parent t/x/y was not pruned: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "t", "x")); err != nil {
+		t.Fatalf("non-empty parent t/x must stay: %v", err)
+	}
+	if err := s.Delete(ctx, "t/x/keep"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "t")); !os.IsNotExist(err) {
+		t.Fatalf("empty chain was not pruned: %v", err)
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("store root must never be removed: %v", err)
 	}
 }
 

@@ -38,7 +38,6 @@ import (
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/detection/content"
 	"github.com/dataspace-security/dssone/internal/license"
-	patchrepo "github.com/dataspace-security/dssone/internal/patch/repo"
 	"github.com/dataspace-security/dssone/internal/server/agentapi"
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/auth"
@@ -146,13 +145,19 @@ type config struct {
 	// address read from X-Forwarded-For; empty ignores the header entirely.
 	// Keys the per-source throttles and the session list, never authorisation.
 	trustedProxies string
-	// patchRepoDir is the filesystem directory the patch control plane stores
-	// approved package binaries under (content-addressed by SHA-256). Empty
-	// disables the patch role entirely: the module is still compiled in, but
-	// no patch.Service is constructed and the api role behaves as it does
-	// today. The deployment-wide bundle-signing key also needs a sealer, so
+	// patchRepoDir is the on-premises/local-filesystem fallback directory the
+	// patch control plane stores approved package binaries under
+	// (content-addressed by SHA-256), used only when no object store is
+	// configured. With neither this nor an object store the patch role is
+	// disabled: the module is still compiled in, but no patch.Service is
+	// constructed and the api role behaves as it does today. The deployment-wide bundle-signing key also needs a sealer, so
 	// the role additionally requires DLP_CA_KEK.
 	patchRepoDir string
+	// patchDownloadMode (auto|presigned|stream) and patchPresignTTL (a Go
+	// duration, 1m..1h) say how an approved package reaches a device; see
+	// patchDelivery. Empty selects the defaults, auto and 10m.
+	patchDownloadMode string
+	patchPresignTTL   string
 	// ingestMaxEventsPerMinute is the per-tenant hard ingest cap, the number
 	// of events one tenant may push across all ingest replicas (shared DB counter) in the rate-limit
 	// window before batches are refused with a 429 and asked to retry. The
@@ -255,8 +260,16 @@ func main() {
 	flag.StringVar(&cfg.trustedProxies, "trusted-proxies", "",
 		"comma-separated CIDRs of the load balancers in front of this process; X-Forwarded-For is believed only from them (empty: never)")
 	flag.StringVar(&cfg.patchRepoDir, "patch-repo-dir", os.Getenv("DLP_PATCH_REPO_DIR"),
-		"directory the patch control plane stores approved package binaries under (or set DLP_PATCH_REPO_DIR; "+
-			"empty disables the patch role; also needs DLP_CA_KEK)")
+		"on-premises/local-filesystem fallback directory for approved package binaries, used only when no object store "+
+			"is configured (or set DLP_PATCH_REPO_DIR; with neither this nor an object store the patch role is "+
+			"disabled; also needs DLP_CA_KEK)")
+	flag.StringVar(&cfg.patchDownloadMode, "patch-download-mode", os.Getenv("DLP_PATCH_DOWNLOAD_MODE"),
+		"how devices fetch approved patches: auto (presigned URL when the object store can, else streamed over the "+
+			"agent mTLS port), presigned (never streams; fails on an fs store) or stream "+
+			"(or set DLP_PATCH_DOWNLOAD_MODE; default auto)")
+	flag.StringVar(&cfg.patchPresignTTL, "patch-presign-ttl", os.Getenv("DLP_PATCH_PRESIGN_TTL"),
+		"lifetime of a presigned patch download URL, a Go duration from 1m to 1h "+
+			"(or set DLP_PATCH_PRESIGN_TTL; default 10m)")
 	flag.IntVar(&cfg.ingestMaxEventsPerMinute, "ingest-max-events-per-minute",
 		envInt("DLP_INGEST_MAX_EVENTS_PER_MINUTE", 0),
 		"per-tenant hard ingest cap: events one tenant may push per minute across ALL ingest replicas "+
@@ -420,7 +433,7 @@ func run(cfg config, log *slog.Logger) error {
 	// single-tenant; the patch plane needs both a repo directory and a sealer,
 	// the same pair patchSvc is constructed from below.
 	licenceConfigured := licenseSvc != nil
-	patchEnabled := cfg.patchRepoDir != "" && sealer != nil
+	patchEnabled := (cfg.patchRepoDir != "" || objStore != nil) && sealer != nil
 	ed := edition.Resolve(cfg.tenancy, licenceConfigured, patchEnabled)
 	log.Info("edition", ed.LogArgs()...)
 
@@ -643,24 +656,35 @@ func run(cfg config, log *slog.Logger) error {
 	// reasons datasets and fingerprints do -- a sealer for the deployment-wide
 	// bundle-signing key, and somewhere to keep the approved binaries. Missing
 	// either leaves patchSvc nil, which the api role treats exactly as "this
-	// feature is not configured". Its HTTP surface lands in a later phase, so
-	// nothing is routed on it yet.
+	// feature is not configured". "Somewhere to keep the binaries" is the
+	// object store when one is configured (the hosted service's S3, or the fs
+	// object store), else the -patch-repo-dir fallback. The agent listener
+	// serves downloads from it; the console HTTP surface lands in a later phase.
+	patchMode, patchTTL, err := patchDelivery(cfg)
+	if err != nil {
+		return err
+	}
 	var patchSvc *patchsvc.Service
 	switch {
-	case cfg.patchRepoDir == "":
-		log.Info("-patch-repo-dir is not set; the patch control plane is disabled")
+	case objStore == nil && cfg.patchRepoDir == "":
+		log.Info("neither an object store nor -patch-repo-dir is configured; the patch control plane is disabled")
 	case sealer == nil:
-		log.Warn("-patch-repo-dir is set but DLP_CA_KEK is not; the patch control plane is disabled")
+		log.Warn("patch content storage is configured but DLP_CA_KEK is not; the patch control plane is disabled")
 	default:
-		patchRepo, err := patchrepo.New(cfg.patchRepoDir)
+		patchObjects, patchBackend, err := patchContentStore(cfg, objStore)
 		if err != nil {
-			return fmt.Errorf("open patch repository at %s: %w", cfg.patchRepoDir, err)
+			return fmt.Errorf("open patch content store: %w", err)
 		}
-		patchSvc, err = patchsvc.New(db, patchRepo, sealer, patchsvc.Options{Now: time.Now})
+		patchSvc, err = patchsvc.New(db, patchObjects, sealer, patchsvc.Options{
+			Now:          time.Now,
+			DownloadMode: patchMode,
+			PresignTTL:   patchTTL,
+		})
 		if err != nil {
 			return fmt.Errorf("start patch control plane: %w", err)
 		}
-		log.Info("patch control plane available", "repo_dir", cfg.patchRepoDir)
+		log.Info("patch control plane available", "content_backend", patchBackend,
+			"download_mode", patchMode, "presign_ttl", patchTTL.String())
 	}
 
 	// SIEM forwarding. The address policy follows the deployment: in the
@@ -851,7 +875,7 @@ func run(cfg config, log *slog.Logger) error {
 			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
 		}
 
-		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, log, reg, notifySvc)
+		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc)
 		if err != nil {
 			return err
 		}
@@ -1258,7 +1282,7 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
-	hooks *webhooks.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service) (*http.Server, error) {
+	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -1277,6 +1301,11 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
 	handler.SetWebhooks(hooks)
 	handler.SetNotifier(notifier)
+	// A nil *Service must not become a non-nil interface: the patch routes
+	// answer 503 only while the interface itself is nil.
+	if patch != nil {
+		handler.SetPatch(patch)
+	}
 	return &http.Server{
 		Addr:              cfg.agentAddr,
 		Handler:           handler,
