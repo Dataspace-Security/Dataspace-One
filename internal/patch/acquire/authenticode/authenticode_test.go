@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package authenticode
 
 import (
@@ -14,8 +12,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/binary"
-	"encoding/hex"
-	"encoding/pem"
 	"errors"
 	"math/big"
 	"os"
@@ -271,8 +267,8 @@ func TestVerifyRejects(t *testing.T) {
 	if _, err := verifyBytes(signed, newCA(t, now.Add(-time.Hour), now.Add(time.Hour)).roots); err == nil {
 		t.Error("untrusted root accepted")
 	}
-	if _, err := verifyBytes(signed, EmbeddedRoots()); err == nil {
-		t.Error("test signer accepted by the shipped roots")
+	if _, err := verifyBytes(signed, x509.NewCertPool()); err == nil {
+		t.Error("test signer accepted by an empty root pool")
 	}
 	if _, err := verifyBytes(append(append([]byte{}, signed...), "appended"...), ca.roots); err == nil || !strings.Contains(err.Error(), "end of the file") {
 		t.Errorf("data after the signature: %v", err)
@@ -296,6 +292,31 @@ func TestVerifyRejects(t *testing.T) {
 	copy(moved[certDirAt:certDirAt+8], other[certDirAt:certDirAt+8])
 	if _, err := verifyBytes(moved, ca.roots); !errors.Is(err, ErrDigestMismatch) {
 		t.Errorf("signature moved to another file: %v", err)
+	}
+}
+
+// PKCS7Signer names the certificate the SignerInfo points at, not merely the
+// first certificate in the set (the MSIX intake check relies on this).
+func TestPKCS7Signer(t *testing.T) {
+	now := time.Now()
+	ca := newCA(t, now.Add(-time.Hour), now.Add(time.Hour))
+	content := mustDER(t, []byte("appx content"))
+	var inner asn1.RawValue
+	asn1.Unmarshal(content, &inner)
+	si := signerInfoFor(t, ca.leaf, ca.leafKey, oidSpcIndirectData, inner.Bytes)
+	blob := signedDataDER(t, oidSpcIndirectData, content, []*x509.Certificate{ca.inter, ca.leaf}, si)
+	signer, certs, err := PKCS7Signer(blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signer.Subject.CommonName != "Contoso Software" || len(certs) != 2 {
+		t.Fatalf("signer %q, %d certs", signer.Subject.CommonName, len(certs))
+	}
+	if _, _, err := PKCS7Signer(signedDataDER(t, oidSpcIndirectData, content, []*x509.Certificate{ca.inter}, si)); !errors.Is(err, errNoSignerCert) {
+		t.Fatalf("signer certificate missing: %v", err)
+	}
+	if _, _, err := PKCS7Signer([]byte("not der")); err == nil {
+		t.Fatal("garbage accepted")
 	}
 }
 
@@ -323,112 +344,8 @@ func TestVerifyTimestamp(t *testing.T) {
 	}
 }
 
-// The shipped roots are exactly the reviewed set (SHA-256 of the DER).
-func TestEmbeddedRoots(t *testing.T) {
-	want := map[string]string{
-		"df545bf919a2439c36983b54cdfc903dfa4f37d3996d8d84b4c31eec6f3c163e": "Microsoft Root Certificate Authority 2010",
-		"847df6a78497943f27fc72eb93f9a637320a02b561d0a91b09e87a7807ed7c61": "Microsoft Root Certificate Authority 2011",
-		"5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270": "Microsoft Identity Verification Root Certificate Authority 2020",
-		"552f7bdcf1a7af9e6ce672017f4f12abf77240c78e761ac203d1d9d20ac89988": "DigiCert Trusted Root G4",
-		"3e9099b5015e8f486c00bcea9d111ee721faba355a89bcf1df69561e3dc6325c": "DigiCert Assured ID Root CA",
-		"e793c9b02fd8aa13e21c31228accb08119643b749c898964b1746d46c3d4cbd2": "USERTrust RSA Certification Authority",
-		"7e76260ae69a55d3f060b0fd18b2a8c01443c87b60791030c9fa0b0585101a38": "Sectigo Public Code Signing Root R46",
-		"8f6371d8cc5aa7ca149667a98b5496398951e4319f7afbcc6a660d673e438d0b": "Sectigo Public Code Signing Root E46",
-	}
-	rest := rootsPEM
-	n := 0
-	for {
-		var blk *pem.Block
-		if blk, rest = pem.Decode(rest); blk == nil {
-			break
-		}
-		c, err := x509.ParseCertificate(blk.Bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(c.Raw)
-		if cn, ok := want[hex.EncodeToString(sum[:])]; !ok || cn != c.Subject.CommonName {
-			t.Errorf("unexpected root %q", c.Subject.CommonName)
-		}
-		n++
-	}
-	if n != len(want) {
-		t.Fatalf("%d roots, want %d", n, len(want))
-	}
-}
-
-// The signer chain a real Sectigo-signed installer carries (Proton AG,
-// ProtonMail-desktop.exe): leaf, EV intermediate, and the R46 root only as
-// a cross-certificate from AAA Certificate Services, which Mozilla-derived
-// bundles no longer hold. It must chain to the shipped self-signed R46 (the
-// Microsoft-program code-signing root), and only for code signing.
-func TestSectigoR46Chain(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("testdata", "proton-ag-chain.pem"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var certs []*x509.Certificate
-	for {
-		var blk *pem.Block
-		if blk, b = pem.Decode(b); blk == nil {
-			break
-		}
-		c, err := x509.ParseCertificate(blk.Bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		certs = append(certs, c)
-	}
-	if len(certs) != 3 || certs[0].Subject.CommonName != "Proton AG" {
-		t.Fatalf("testdata: %d certificates", len(certs))
-	}
-	leaf := certs[0]
-	at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) // inside the leaf's validity
-
-	// Before: the reviewed set without the Sectigo code-signing roots, as
-	// the verifier stood when Proton installers were refused.
-	old := x509.NewCertPool()
-	rest := rootsPEM
-	for {
-		var blk *pem.Block
-		if blk, rest = pem.Decode(rest); blk == nil {
-			break
-		}
-		c, err := x509.ParseCertificate(blk.Bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.HasPrefix(c.Subject.CommonName, "Sectigo Public Code Signing Root") {
-			old.AddCert(c)
-		}
-	}
-	var ua x509.UnknownAuthorityError
-	if _, err := verifyChain(leaf, certs, old, x509.ExtKeyUsageCodeSigning, at); !errors.As(err, &ua) {
-		t.Fatalf("without R46: err = %v, want unknown authority", err)
-	}
-
-	issuer, err := verifyChain(leaf, certs, EmbeddedRoots(), x509.ExtKeyUsageCodeSigning, at)
-	if err != nil {
-		t.Fatalf("with the shipped roots: %v", err)
-	}
-	if issuer == nil || issuer.Subject.CommonName != "Sectigo Public Code Signing CA EV R36" {
-		t.Fatalf("issuer = %v", issuer)
-	}
-	// Still a code-signing-only trust: not for TLS, and not outside validity.
-	if _, err := verifyChain(leaf, certs, EmbeddedRoots(), x509.ExtKeyUsageServerAuth, at); err == nil {
-		t.Fatal("code-signing chain accepted for server auth")
-	}
-	if _, err := verifyChain(leaf, certs, EmbeddedRoots(), x509.ExtKeyUsageCodeSigning, leaf.NotAfter.Add(time.Hour)); err == nil {
-		t.Fatal("expired leaf accepted")
-	}
-	// The intermediate alone (no root in the file, none trusted) is not enough.
-	if _, err := verifyChain(leaf, certs[:2], x509.NewCertPool(), x509.ExtKeyUsageCodeSigning, at); err == nil {
-		t.Fatal("chain accepted without a trusted root")
-	}
-}
-
 // Real vendor files, when the host has them (Windows dev machines): verified
-// against the shipped roots only, as a Linux acquisition host would.
+// against the system roots.
 func TestVerifyRealFiles(t *testing.T) {
 	cands := []string{
 		filepath.Join(os.Getenv("ProgramFiles(x86)"), `Microsoft\Edge\Application\msedge.exe`),
@@ -444,7 +361,11 @@ func TestVerifyRealFiles(t *testing.T) {
 		if _, err := os.Stat(p); err != nil {
 			continue
 		}
-		res, err := VerifyFile(p, Options{Roots: EmbeddedRoots()})
+		roots, rerr := DefaultRoots()
+		if rerr != nil {
+			t.Skipf("no system roots: %v", rerr)
+		}
+		res, err := VerifyFile(p, Options{Roots: roots})
 		if err != nil {
 			t.Errorf("%s: %v", p, err)
 			continue

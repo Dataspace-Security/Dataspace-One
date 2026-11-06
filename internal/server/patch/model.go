@@ -26,6 +26,7 @@ package patch
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
@@ -70,6 +71,26 @@ type Intake struct {
 	Signature     string
 	// QuarantineDir holds payload/<base> for the packages this bundle carried.
 	QuarantineDir string
+	// QuarantineKeys maps a manifest file name ("payload/<base>") to the
+	// tenant-confined quarantine object holding it (IntakeFile). A file with
+	// no entry is recorded as the local path QuarantineDir/payload/<base>.
+	QuarantineKeys map[string]string
+	// Vendor maps a manifest file name to the vendor signature intake
+	// verified. A package whose file has no entry is recorded "unverified":
+	// the manifest's own vendor_signature claim is never stored.
+	Vendor map[string]manifest.VendorSignature
+	// Adapter names how the bundle arrived ("api", "dropdir"; default
+	// "dropdir") and Actor who submitted it, for the bundle audit event.
+	Adapter string
+	Actor   string
+}
+
+// quarantineRef is what patch_packages.quarantine_path records for a file.
+func (in Intake) quarantineRef(fileName string) string {
+	if k, ok := in.QuarantineKeys[fileName]; ok {
+		return k
+	}
+	return filepath.Join(in.QuarantineDir, "payload", filepath.Base(fileName))
 }
 
 // Package is one catalog entry in its lifecycle: quarantined -> approved |

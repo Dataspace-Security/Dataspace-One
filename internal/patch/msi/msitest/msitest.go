@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package msitest writes minimal synthetic MSI files (an OLE compound file
 // with a string pool and a Property table) for tests. Test use only.
 package msitest

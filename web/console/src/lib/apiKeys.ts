@@ -23,6 +23,10 @@ export const API_KEY_SCOPES: readonly { name: string; note: string }[] = [
     name: "scim",
     note: "user provisioning from Okta or Entra ID; admins only",
   },
+  {
+    name: "patch:intake",
+    note: "upload signed patch bundles from an acquisition host; admins only",
+  },
 ];
 
 /** The two scopes a fresh create form starts with. */

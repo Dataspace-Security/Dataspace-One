@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package authenticode verifies the Authenticode signature embedded in a
 // Windows PE file (EXE installers) in pure Go, on any acquisition host.
 //
@@ -23,13 +21,13 @@
 // unauthenticated attributes); as on Windows it is valid if one of them
 // passes all of the above on its own, and that one's signer is reported.
 //
-// Trusted roots are the host's system roots plus the code-signing roots
-// shipped in roots.pem (Microsoft's code-signing roots are not in the
-// Mozilla-derived bundles Linux distributions use). Revocation is not
+// Trusted roots are the host's system roots (DefaultRoots). On Windows the
+// system store already holds Microsoft's code-signing roots; on other hosts
+// an operator supplies a pinned PEM file (config patch_vendor_roots_file,
+// see LoadRootsPEM). No roots are embedded in the binary. Revocation is not
 // checked here; Result carries the signer and issuer certificates so the
-// caller can (pmctl checks the CRL on the acquisition host, see
-// acquire.RevocationChecker). The verified signer is recorded in the
-// manifest and shown for approval.
+// caller can. The verified signer is recorded in the manifest and shown for
+// approval.
 package authenticode
 
 import (
@@ -37,7 +35,6 @@ import (
 	"crypto"
 	"crypto/sha256"
 	"crypto/x509"
-	_ "embed"
 	"encoding/asn1"
 	"encoding/hex"
 	"errors"
@@ -50,9 +47,6 @@ import (
 
 	_ "crypto/sha1" // SHA-1 timestamp imprints
 )
-
-//go:embed roots.pem
-var rootsPEM []byte
 
 // Result describes a verified signature.
 type Result struct {
@@ -85,22 +79,16 @@ var (
 	defaultErr   error
 )
 
-// EmbeddedRoots returns only the code-signing roots shipped in roots.pem.
-func EmbeddedRoots() *x509.CertPool {
-	p := x509.NewCertPool()
-	p.AppendCertsFromPEM(rootsPEM)
-	return p
-}
-
-// DefaultRoots returns the system roots plus the embedded roots.
+// DefaultRoots returns the host's system roots (x509.SystemCertPool). On
+// Windows hosts that store already contains Microsoft's code-signing roots;
+// operators may add pinned roots with LoadRootsPEM
+// (config patch_vendor_roots_file). It never returns an empty pool silently:
+// a host without a system store yields an error.
 func DefaultRoots() (*x509.CertPool, error) {
 	defaultOnce.Do(func() {
 		p, err := x509.SystemCertPool()
 		if err != nil || p == nil {
-			p = x509.NewCertPool()
-		}
-		if !p.AppendCertsFromPEM(rootsPEM) {
-			defaultErr = errors.New("embedded Authenticode roots unreadable")
+			defaultErr = errors.New("system certificate roots unavailable; set patch_vendor_roots_file")
 			return
 		}
 		defaultRoots = p
@@ -108,12 +96,30 @@ func DefaultRoots() (*x509.CertPool, error) {
 	return defaultRoots, defaultErr
 }
 
-// RootsWithPEM returns DefaultRoots plus the certificates in a PEM file
+// LoadRootsPEM returns the certificates in a PEM file as a pool
 // (operator-supplied trust anchors, e.g. a vendor's private code-signing CA).
+// Use RootsWithPEM to add them to the system roots.
+func LoadRootsPEM(path string) (*x509.CertPool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	p := x509.NewCertPool()
+	if !p.AppendCertsFromPEM(b) {
+		return nil, fmt.Errorf("%s: no PEM certificates", path)
+	}
+	return p, nil
+}
+
+// RootsWithPEM returns the system roots plus the certificates in a PEM file.
+// With an empty path it is DefaultRoots.
 func RootsWithPEM(path string) (*x509.CertPool, error) {
 	base, err := DefaultRoots()
 	if err != nil {
 		return nil, err
+	}
+	if path == "" {
+		return base, nil
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {

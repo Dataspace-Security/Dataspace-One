@@ -50,6 +50,8 @@ var tenantScopedTables = []string{
 	"patch_bundles", "patch_source_sequences", "patch_packages",
 	"patch_package_approvals", "patch_deployment_approvals",
 	"patch_endpoints", "patch_deployments", "patch_targets", "patch_deployment_scope",
+	// Trusted bundle-signing keys for the intake upload API (0080).
+	"patch_trusted_keys",
 }
 
 func pgCode(err error) string {

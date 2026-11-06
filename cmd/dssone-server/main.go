@@ -158,6 +158,17 @@ type config struct {
 	// patchDelivery. Empty selects the defaults, auto and 10m.
 	patchDownloadMode string
 	patchPresignTTL   string
+	// patchMaxBundleBytes caps one uploaded bundle (POST /api/v1/patch/bundles;
+	// a positive integer, default 2 GiB), patchQuarantineDir is the local
+	// intake scratch directory (never served; default
+	// <os.TempDir>/dssone-patch-quarantine), patchVendorRootsFile adds pinned
+	// code-signing roots (PEM) to the system roots for the intake
+	// vendor-signature check, and patchRequireVendorSignature rejects bundles
+	// with an invalid or unsigned payload. See patchIntake.
+	patchMaxBundleBytes         string
+	patchQuarantineDir          string
+	patchVendorRootsFile        string
+	patchRequireVendorSignature bool
 	// ingestMaxEventsPerMinute is the per-tenant hard ingest cap, the number
 	// of events one tenant may push across all ingest replicas (shared DB counter) in the rate-limit
 	// window before batches are refused with a 429 and asked to retry. The
@@ -270,6 +281,19 @@ func main() {
 	flag.StringVar(&cfg.patchPresignTTL, "patch-presign-ttl", os.Getenv("DLP_PATCH_PRESIGN_TTL"),
 		"lifetime of a presigned patch download URL, a Go duration from 1m to 1h "+
 			"(or set DLP_PATCH_PRESIGN_TTL; default 10m)")
+	flag.StringVar(&cfg.patchMaxBundleBytes, "patch-max-bundle-bytes", os.Getenv("DLP_PATCH_MAX_BUNDLE_BYTES"),
+		"largest patch bundle POST /api/v1/patch/bundles accepts, in bytes "+
+			"(or set DLP_PATCH_MAX_BUNDLE_BYTES; default 2147483648 = 2 GiB)")
+	flag.StringVar(&cfg.patchQuarantineDir, "patch-quarantine-dir", os.Getenv("DLP_PATCH_QUARANTINE_DIR"),
+		"local scratch directory uploaded patch bundles are extracted into for checking; never served "+
+			"(or set DLP_PATCH_QUARANTINE_DIR; default <temp dir>/dssone-patch-quarantine; must be writable)")
+	flag.StringVar(&cfg.patchVendorRootsFile, "patch-vendor-roots-file", os.Getenv("DLP_PATCH_VENDOR_ROOTS_FILE"),
+		"PEM file of extra code-signing roots trusted when patch intake verifies vendor (Authenticode) signatures, "+
+			"added to the system roots (or set DLP_PATCH_VENDOR_ROOTS_FILE; empty: system roots only)")
+	flag.BoolVar(&cfg.patchRequireVendorSignature, "patch-require-vendor-signature", os.Getenv("DLP_PATCH_REQUIRE_VENDOR_SIGNATURE") == "true",
+		"reject an uploaded patch bundle whose payload has an invalid or missing vendor signature; formats with no "+
+			"in-tree verifier (msu, msi, msix structural) still pass as unverified "+
+			"(or set DLP_PATCH_REQUIRE_VENDOR_SIGNATURE=true; default off)")
 	flag.IntVar(&cfg.ingestMaxEventsPerMinute, "ingest-max-events-per-minute",
 		envInt("DLP_INGEST_MAX_EVENTS_PER_MINUTE", 0),
 		"per-tenant hard ingest cap: events one tenant may push per minute across ALL ingest replicas "+
@@ -664,6 +688,10 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	patchMaxBundle, patchVendorRoots, err := patchIntake(cfg)
+	if err != nil {
+		return err
+	}
 	var patchSvc *patchsvc.Service
 	switch {
 	case objStore == nil && cfg.patchRepoDir == "":
@@ -682,6 +710,11 @@ func run(cfg config, log *slog.Logger) error {
 			// A dispatched assignment or an admin install trigger wakes the
 			// device's command long-poll, the same wake-up a console command uses.
 			Notify: commandsSvc.Pending().Notify,
+			// Bundle intake (POST /api/v1/patch/bundles).
+			QuarantineDir:          cfg.patchQuarantineDir,
+			MaxBundleBytes:         patchMaxBundle,
+			VendorRoots:            patchVendorRoots,
+			RequireVendorSignature: cfg.patchRequireVendorSignature,
 		})
 		if err != nil {
 			return fmt.Errorf("start patch control plane: %w", err)

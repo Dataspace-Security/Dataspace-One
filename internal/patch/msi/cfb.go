@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package msi
 
 import (

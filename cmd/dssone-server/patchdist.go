@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
+	"github.com/dataspace-security/dssone/internal/patch/acquire/authenticode"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 )
 
@@ -46,6 +49,30 @@ func patchDelivery(cfg config) (mode string, ttl time.Duration, err error) {
 		}
 	}
 	return mode, ttl, nil
+}
+
+// patchIntake validates -patch-max-bundle-bytes and loads
+// -patch-vendor-roots-file at startup. An empty cap is the service default
+// (2 GiB); an empty roots file leaves roots nil, i.e. the host's system roots.
+// A roots file is added to the system roots, or used alone on a host that has
+// no system store.
+func patchIntake(cfg config) (maxBytes int64, roots *x509.CertPool, err error) {
+	if cfg.patchMaxBundleBytes != "" {
+		maxBytes, err = strconv.ParseInt(cfg.patchMaxBundleBytes, 10, 64)
+		if err != nil || maxBytes <= 0 {
+			return 0, nil, fmt.Errorf("-patch-max-bundle-bytes %q is not a positive number of bytes", cfg.patchMaxBundleBytes)
+		}
+	}
+	if cfg.patchVendorRootsFile != "" {
+		roots, err = authenticode.RootsWithPEM(cfg.patchVendorRootsFile)
+		if err != nil {
+			roots, err = authenticode.LoadRootsPEM(cfg.patchVendorRootsFile)
+			if err != nil {
+				return 0, nil, fmt.Errorf("-patch-vendor-roots-file: %w", err)
+			}
+		}
+	}
+	return maxBytes, roots, nil
 }
 
 // patchKeyAdapter lets the enrollment service pin the patch plane's signing

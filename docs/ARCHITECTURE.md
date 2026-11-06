@@ -140,6 +140,15 @@ Approved package content lives on the object store under `tenants/<tenant>/patch
 download it through a presigned URL or, on the `fs` store, a stream over the agent mTLS port
 (`DLP_PATCH_DOWNLOAD_MODE` = `auto|presigned|stream`, `DLP_PATCH_PRESIGN_TTL` = `1m`..`1h`,
 default `10m`). The download grant is authorized and audited per device.
+Signed bundles enter through `POST /api/v1/patch/bundles` (owner/admin, or an admin API key
+with `patch:intake`; capped by `DLP_PATCH_MAX_BUNDLE_BYTES`, default 2 GiB): the Ed25519
+signature is checked against the tenant's registered keys (`/api/v1/patch/keys`), payload
+hashes and vendor signatures are re-verified (Authenticode for EXE; MSIX structural only,
+recorded `unverified`; other formats `unverified`), and payloads are quarantined under the
+tenant's `quarantine/patch/` object keys, which no download path serves, until approval copies
+them to `patch/`. Scratch extraction uses `DLP_PATCH_QUARANTINE_DIR`; extra code-signing roots
+come from `DLP_PATCH_VENDOR_ROOTS_FILE`; `DLP_PATCH_REQUIRE_VENDOR_SIGNATURE=true` refuses
+invalid/unsigned payloads.
 **UNVERIFIED** on real infrastructure.
 
 ## 4. Agent architecture

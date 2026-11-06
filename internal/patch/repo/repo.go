@@ -1,6 +1,7 @@
 // Package repo is the internal content repository: approved package
-// binaries stored immutably by SHA-256 on an objstore.Store. Quarantine is a
-// separate local directory and is never served through this package.
+// binaries stored immutably by SHA-256 on an objstore.Store. Quarantined
+// payloads live under a separate quarantine/patch/ keyspace (quarantine.go)
+// and are never served through Open, Head or Presign.
 //
 // Layout: patch/<sha[:2]>/<sha>, below tenants/<uuid>/ when the Repo is built
 // with ForTenant. Content is addressed by its hash, so an object is written once

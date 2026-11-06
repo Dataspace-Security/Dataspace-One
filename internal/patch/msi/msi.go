@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 // Package msi reads the Property table of a Windows Installer package
 // (.msi) in pure Go, on any OS, so a Linux acquisition host can learn an
 // MSI's ProductCode when the winget manifest does not state it.

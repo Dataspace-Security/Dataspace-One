@@ -3,7 +3,8 @@ package patch
 import (
 	"context"
 	"fmt"
-	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -36,6 +37,22 @@ func (s *Service) IngestBundle(ctx context.Context, tenantID uuid.UUID, in Intak
 		if !c.OK {
 			failed = true
 		}
+	}
+	// The manifest's vendor_signature is the bundle author's claim: replace it
+	// with what intake verified (in.Vendor), or "unverified" when nothing was.
+	if in.Manifest != nil {
+		for i := range in.Manifest.Packages {
+			p := &in.Manifest.Packages[i]
+			if v, ok := in.Vendor[p.File.Name]; ok {
+				p.VendorSignature = v
+			} else {
+				p.VendorSignature = manifest.VendorSignature{Status: VendorUnverified, CheckedAt: b.ReceivedAt.Format(time.RFC3339)}
+			}
+		}
+	}
+	adapter := in.Adapter
+	if adapter == "" {
+		adapter = "dropdir"
 	}
 
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -128,17 +145,31 @@ func (s *Service) IngestBundle(ctx context.Context, tenantID uuid.UUID, in Intak
 		}
 
 		b.ID = store.NewID()
+		// patch_bundles is unique on (tenant_id, bundle_id) and patch_packages
+		// references that key, so a rejected delivery must not occupy the id
+		// it claimed (nor collide with other rejected rows, e.g. unparseable
+		// uploads with no id). Its row gets a key no valid id can take (":" is
+		// outside the manifest id charset); the claimed id stays in the
+		// manifest bytes and the audit event.
+		rowBundleID := b.BundleID
+		if failed {
+			rowBundleID = "rejected:" + b.ID.String()
+		}
 		if _, err := tx.Exec(ctx, `
 			insert into patch_bundles (id, tenant_id, bundle_id, source, sequence, key_id, state, filename,
 				file_sha256, file_size, received_at, package_count, checks, error, manifest, signature)
 			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-			b.ID, tenantID, b.BundleID, b.Source, b.Sequence, b.KeyID, b.State, b.Filename,
+			b.ID, tenantID, rowBundleID, b.Source, b.Sequence, b.KeyID, b.State, b.Filename,
 			b.FileSHA256, b.FileSize, b.ReceivedAt, b.PackageCount, mustJSON(b.Checks), b.Error, in.ManifestBytes, in.Signature); err != nil {
 			return err
 		}
 
 		details := map[string]any{"intake_id": b.ID.String(), "filename": b.Filename, "file_sha256": b.FileSHA256,
-			"file_size": b.FileSize, "source": b.Source, "sequence": b.Sequence, "key_id": b.KeyID, "adapter": "dropdir"}
+			"file_size": b.FileSize, "source": b.Source, "sequence": b.Sequence, "key_id": b.KeyID, "adapter": adapter,
+			"bundle_id": b.BundleID}
+		if in.Actor != "" {
+			details["submitted_by"] = in.Actor
+		}
 		if failed {
 			details["error"] = b.Error
 			// The offpatch "bundle_rejected" alert is folded into the audit
@@ -161,7 +192,7 @@ func (s *Service) IngestBundle(ctx context.Context, tenantID uuid.UUID, in Intak
 
 		now := s.nowStr()
 		for _, p := range newPkgs {
-			qpath := filepath.Join(in.QuarantineDir, "payload", filepath.Base(p.File.Name))
+			qpath := in.quarantineRef(p.File.Name)
 			if _, err := tx.Exec(ctx, `
 				insert into patch_packages (id, tenant_id, package_id, bundle_id, title, vendor, kind, version, kb,
 					product_code, severity, release_date, supersedes, applicability, file_name, size, sha256,
@@ -171,17 +202,18 @@ func (s *Service) IngestBundle(ctx context.Context, tenantID uuid.UUID, in Intak
 					'quarantined','', 'system:intake', $21, $22, '', $23, $24, $25, $26, $27)`,
 				store.NewID(), tenantID, p.PackageID, m.BundleID, p.Title, p.Vendor, p.Kind, p.Version, p.KB,
 				p.ProductCode, p.Severity, p.ReleaseDate, mustJSON(nonNil(p.Supersedes)), mustJSON(p.Applicability),
-				filepath.Base(p.File.Name), p.File.Size, p.File.SHA256, p.SourceURL, mustJSON(p.VendorSignature),
+				baseName(p.File.Name), p.File.Size, p.File.SHA256, p.SourceURL, mustJSON(p.VendorSignature),
 				qpath, now, now, p.PackageName, mustJSON(nonNil(p.Prerequisites)), p.ExpectedUBR, exeJSON(p.Exe), formatsJSON(p)); err != nil {
 				return err
 			}
 			if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:intake", Action: "package.quarantined", ObjectType: "package", ObjectID: p.PackageID, PackageID: p.PackageID,
-				Details: map[string]any{"bundle_id": m.BundleID, "sha256": p.File.SHA256, "size": p.File.Size, "kb": p.KB, "product_code": p.ProductCode, "vendor_signature": p.VendorSignature.Status}}); err != nil {
+				Details: map[string]any{"bundle_id": m.BundleID, "sha256": p.File.SHA256, "size": p.File.Size, "kb": p.KB, "product_code": p.ProductCode, "vendor_signature": p.VendorSignature.Status,
+					"vendor_signer": p.VendorSignature.Signer}}); err != nil {
 				return err
 			}
 		}
 		for _, r := range again {
-			if err := s.reimportRejected(ctx, tx, tenantID, m.BundleID, in.QuarantineDir, r); err != nil {
+			if err := s.reimportRejected(ctx, tx, tenantID, m.BundleID, in.quarantineRef(r.p.File.Name), r); err != nil {
 				return err
 			}
 		}
@@ -193,9 +225,8 @@ func (s *Service) IngestBundle(ctx context.Context, tenantID uuid.UUID, in Intak
 // reimportRejected puts a rejected or purged package back in quarantine for a
 // new review: every field comes from the new bundle, earlier approvals are
 // cleared, and the audit event records what changed.
-func (s *Service) reimportRejected(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, bundleID, quarantineDir string, r reimport) error {
+func (s *Service) reimportRejected(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, bundleID, qpath string, r reimport) error {
 	p, now := r.p, s.nowStr()
-	qpath := filepath.Join(quarantineDir, "payload", filepath.Base(p.File.Name))
 	if _, err := tx.Exec(ctx, `
 		update patch_packages set bundle_id = $2, title = $3, vendor = $4, kind = $5, version = $6, kb = $7,
 			product_code = $8, severity = $9, release_date = $10, supersedes = $11, applicability = $12,
@@ -204,7 +235,7 @@ func (s *Service) reimportRejected(ctx context.Context, tx pgx.Tx, tenantID uuid
 			state_at = $19, package_name = $20, prerequisites = $21, expected_ubr = $22, exe = $23, formats = $24
 		where package_id = $1 and state = $25`,
 		p.PackageID, bundleID, p.Title, p.Vendor, p.Kind, p.Version, p.KB, p.ProductCode, p.Severity, p.ReleaseDate,
-		mustJSON(nonNil(p.Supersedes)), mustJSON(p.Applicability), filepath.Base(p.File.Name), p.File.Size, p.File.SHA256,
+		mustJSON(nonNil(p.Supersedes)), mustJSON(p.Applicability), baseName(p.File.Name), p.File.Size, p.File.SHA256,
 		p.SourceURL, mustJSON(p.VendorSignature), qpath, now, p.PackageName, mustJSON(nonNil(p.Prerequisites)),
 		p.ExpectedUBR, exeJSON(p.Exe), formatsJSON(p), r.prevState); err != nil {
 		return err
@@ -217,4 +248,12 @@ func (s *Service) reimportRejected(ctx context.Context, tx pgx.Tx, tenantID uuid
 		Details: map[string]any{"bundle_id": bundleID, "previous_bundle_id": r.prevBundle, "sha256": p.File.SHA256, "previous_sha256": r.prevSHA,
 			"content_changed": r.prevSHA != p.File.SHA256, "approvals_cleared": tag.RowsAffected(), "from": r.prevState, "to": "quarantined",
 			"size": p.File.Size, "vendor_signature": p.VendorSignature.Status}})
+}
+
+// baseName is the payload file name without its "payload/" directory.
+func baseName(fileName string) string {
+	if i := strings.LastIndexByte(fileName, '/'); i >= 0 {
+		return fileName[i+1:]
+	}
+	return fileName
 }
