@@ -208,7 +208,15 @@ func New(opt Options) (*Agent, error) {
 		collectors: enabled,
 		patchHook:  opt.PatchRun,
 	}
-	a.shim = verdict.New(verdict.Options{Decider: shimDecider{a}, Log: opt.Log})
+	a.shim = verdict.New(verdict.Options{
+		Decider: shimDecider{a}, Log: opt.Log,
+		// Per-policy fail-closed (ADR-0004 control 2): consulted only when the
+		// decision budget expires, and only true in enforce mode with an
+		// applicable fail-closed blocking policy. Never a default.
+		FailClosed: func(r verdict.Request) bool {
+			return a.loop.FailClosedFor(verdict.ObservationOf(r))
+		},
+	})
 	a.browser = browser.New(browser.Options{
 		Decider: browserDecider{a}, Log: opt.Log,
 		AssistantHosts: opt.Config.AssistantHosts,

@@ -531,6 +531,173 @@ func TestShimAttachedReportsReality(t *testing.T) {
 	}
 }
 
+// --- Fail-closed (ADR-0004 control 2) --------------------------------------
+
+// decideWith builds a server with a fail-closed hook and calls Decide directly.
+func decideWith(d verdict.Decider, budget time.Duration, hook func(verdict.Request) bool) (*verdict.Server, func(ctx context.Context) verdict.Response) {
+	srv := verdict.New(verdict.Options{
+		Decider: d, Budget: budget, FailClosed: hook,
+		Log: slog.New(slog.DiscardHandler),
+	})
+	return srv, func(ctx context.Context) verdict.Response { return srv.Decide(ctx, usbCopy(1)) }
+}
+
+func stalled(t *testing.T) deciderFunc {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	return func(collector.Observation) (verdict.Result, error) {
+		<-release
+		return verdict.Result{Verdict: policy.Block, Applied: true}, nil
+	}
+}
+
+func TestFailClosedDeniesOnBudgetExpiry(t *testing.T) {
+	srv, decide := decideWith(stalled(t), 30*time.Millisecond, func(verdict.Request) bool { return true })
+
+	resp := decide(context.Background())
+	if resp.Decision != verdict.DecisionDeny || resp.Reason != verdict.ReasonFailClosed {
+		t.Errorf("decision = %d reason = %d, want deny/ReasonFailClosed", resp.Decision, resp.Reason)
+	}
+	st := srv.Stats()
+	if st.FailClosedDenied != 1 || st.Timeouts != 1 || st.Denied != 1 {
+		t.Errorf("stats = %+v, want FailClosedDenied=1 Timeouts=1 Denied=1", st)
+	}
+}
+
+func TestFailClosedHookFalseOrNilStillAllows(t *testing.T) {
+	for name, hook := range map[string]func(verdict.Request) bool{
+		"nil":   nil,
+		"false": func(verdict.Request) bool { return false },
+	} {
+		_, decide := decideWith(stalled(t), 30*time.Millisecond, hook)
+		resp := decide(context.Background())
+		if resp.Decision != verdict.DecisionAllow || resp.Reason != verdict.ReasonTimeout {
+			t.Errorf("%s hook: decision = %d reason = %d, want allow/timeout", name, resp.Decision, resp.Reason)
+		}
+	}
+}
+
+func TestFailClosedHookPanicAllows(t *testing.T) {
+	_, decide := decideWith(stalled(t), 30*time.Millisecond, func(verdict.Request) bool { panic("hook") })
+	if resp := decide(context.Background()); resp.Decision != verdict.DecisionAllow {
+		t.Errorf("decision = %d, want allow when the hook panics", resp.Decision)
+	}
+}
+
+// Fail-closed is for budget expiry only; every other failure stays allow.
+func TestFailClosedDoesNotApplyToOtherFailures(t *testing.T) {
+	hook := func(verdict.Request) bool { return true }
+
+	t.Run("decider error", func(t *testing.T) {
+		_, decide := decideWith(deciderFunc(func(collector.Observation) (verdict.Result, error) {
+			return verdict.Result{}, errors.New("broken")
+		}), verdict.Budget, hook)
+		if resp := decide(context.Background()); resp.Decision != verdict.DecisionAllow {
+			t.Errorf("decision = %d, want allow", resp.Decision)
+		}
+	})
+
+	t.Run("panic", func(t *testing.T) {
+		_, decide := decideWith(deciderFunc(func(collector.Observation) (verdict.Result, error) {
+			panic("boom")
+		}), verdict.Budget, hook)
+		if resp := decide(context.Background()); resp.Decision != verdict.DecisionAllow {
+			t.Errorf("decision = %d, want allow", resp.Decision)
+		}
+	})
+
+	t.Run("suppressed", func(t *testing.T) {
+		_, decide := decideWith(deciderFunc(func(collector.Observation) (verdict.Result, error) {
+			return verdict.Result{Verdict: policy.Block, Suppressed: true}, nil
+		}), verdict.Budget, hook)
+		resp := decide(context.Background())
+		if resp.Decision != verdict.DecisionAllow || resp.Reason != verdict.ReasonSuppressed {
+			t.Errorf("decision = %d reason = %d, want allow/suppressed", resp.Decision, resp.Reason)
+		}
+	})
+
+	t.Run("parent cancellation", func(t *testing.T) {
+		_, decide := decideWith(stalled(t), 10*time.Second, hook)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if resp := decide(ctx); resp.Decision != verdict.DecisionAllow {
+			t.Errorf("decision = %d, want allow when the parent is cancelled", resp.Decision)
+		}
+	})
+}
+
+// Overload over the socket path stays allow even with a hook that says deny.
+func TestFailClosedDoesNotApplyToOverload(t *testing.T) {
+	release := make(chan struct{})
+	var inFlight sync.WaitGroup
+	blocked := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+		inFlight.Done()
+		<-release
+		return verdict.Result{Verdict: policy.Block, Applied: true}, nil
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := verdict.New(verdict.Options{
+		Decider: blocked, Budget: 10 * time.Second, Log: slog.New(slog.DiscardHandler),
+		FailClosed: func(verdict.Request) bool { return true },
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = srv.Serve(ctx, ln) }()
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { close(release); conn.Close(); cancel(); <-done })
+
+	inFlight.Add(verdict.MaxInFlight)
+	for i := 0; i < verdict.MaxInFlight; i++ {
+		if err := verdict.EncodeRequest(conn, usbCopy(uint64(100+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inFlight.Wait()
+
+	if err := verdict.EncodeRequest(conn, usbCopy(999)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	resp, err := verdict.DecodeResponse(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Decision != verdict.DecisionAllow || resp.Reason != verdict.ReasonUnavailable {
+		t.Errorf("decision = %d reason = %d, want allow/unavailable on overload", resp.Decision, resp.Reason)
+	}
+}
+
+func TestRegisterShimFlipsShimAttached(t *testing.T) {
+	srv := verdict.New(verdict.Options{Decider: blockAll(), Log: slog.New(slog.DiscardHandler)})
+	if srv.ShimAttached() {
+		t.Fatal("attached before RegisterShim")
+	}
+	release := srv.RegisterShim()
+	if !srv.ShimAttached() {
+		t.Error("not attached after RegisterShim")
+	}
+	release()
+	if srv.ShimAttached() {
+		t.Error("still attached after release")
+	}
+	release() // idempotent: must not drive the count negative
+	other := srv.RegisterShim()
+	if !srv.ShimAttached() {
+		t.Error("a second registration after a double release is not attached")
+	}
+	other()
+	if srv.ShimAttached() {
+		t.Error("still attached after the second release")
+	}
+}
+
 // TestBudgetSitsInsideTheShimDeadline. The gap is the whole design: it is what
 // makes the fail-open ours, recorded and counted, instead of the driver's and
 // invisible.

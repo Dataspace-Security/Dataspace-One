@@ -608,6 +608,21 @@ func firstNonEmpty(values ...string) string {
 // needed no new path through the decision loop.
 func (l *Loop) SetSuppressed(suppressed bool) { l.suppressed.Store(suppressed) }
 
+// FailClosedFor reports whether a decision that ran out of its budget on obs
+// should be answered with a deny instead of the usual allow.
+//
+// True only while enforcement is applied (enforce mode, kill switch not
+// thrown) and the current bundle holds an enabled fail-closed blocking policy
+// that could apply to the observation's channel. Monitor mode, a suppressed
+// agent and a device with no bundle all return false, so the default stays
+// fail-open (ADR-0004).
+func (l *Loop) FailClosedFor(obs collector.Observation) bool {
+	if !l.opt.Enforce || l.suppressed.Load() {
+		return false
+	}
+	return policy.FailClosedPossible(l.bundles.Bundle(), obs.Channel)
+}
+
 // datasetHits renders exact-match results for the wire.
 //
 // Sorted by name so that the same file produces the same event bytes every

@@ -105,6 +105,12 @@ func (r policyRequest) validate() error {
 			"no observable effect. Scope this rule's condition to those channels, or turn " +
 			"redact_content off")
 	}
+	if r.Document.Action.FailClosed && !r.Document.Action.Verdict.Blocks() {
+		return errors.New("action.fail_closed: only means anything on a blocking verdict " +
+			"(block or quarantine); on a non-blocking verdict the budget-expiry fail-open it " +
+			"overrides never produces a deny, so it is evaluated and has no observable effect. " +
+			"Set a blocking verdict, or turn fail_closed off")
+	}
 	if r.Document.Action.RedactContent && r.Document.Action.SanitizeAttachment {
 		// The decision loop checks RedactedContent before SanitizedContent and
 		// returns on the first hit (internal/agent/browser/server.go's Handle),
@@ -423,7 +429,7 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 
 	s.audit(r, p, "policy.create", created.ID.String(), map[string]any{
 		"name": created.Name, "verdict": string(req.Document.Action.Verdict),
-		"enabled": created.Enabled,
+		"enabled": created.Enabled, "fail_closed": req.Document.Action.FailClosed,
 	})
 
 	writeJSON(w, r, http.StatusCreated, created)
@@ -483,6 +489,7 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 
 	s.audit(r, p, "policy.update", policyID.String(), map[string]any{
 		"name": req.Name, "version": version, "enabled": req.Enabled,
+		"fail_closed": req.Document.Action.FailClosed,
 	})
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"version": version})
