@@ -62,6 +62,17 @@ crash-looping forever. A crash-looping security agent is worse than a stopped on
 - The kill switch is itself a security-sensitive control: it must be signed, tenant-scoped,
   audited, and it must never be reachable by a local user.
 
+## Patching is the opposite posture: fail-safe
+
+The fail-open rule above is for the DLP core, where failing closed would block a user's work.
+Patch installation is the reverse: withholding a patch is safe, installing an unverified one is
+not. `internal/agent/patch` therefore runs as a separate set of goroutines with its own recover,
+and installs nothing unless the signed ticket verifies (pinned key, device, expiry, approval,
+entitlement) and the staged file re-hashes clean. A patch error or panic never reaches the DLP
+loops. The two-phase flow (stage and download in the background, install on an admin trigger,
+the user's choice or the deadline) is described in `docs/AGENT_PROTOCOL.md`, "The agent's
+two-phase engine".
+
 ## Implementation status
 
 | Control | State |

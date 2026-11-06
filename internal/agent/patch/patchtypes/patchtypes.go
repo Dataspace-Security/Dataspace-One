@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // InventoryItem is one installed item the agent reports (a Windows update KB,
@@ -180,6 +181,22 @@ type Report struct {
 type PreinstallPolicy struct {
 	MinFreeDiskMB int `json:"min_free_disk_mb"`
 	MinBatteryPct int `json:"min_battery_pct"`
+}
+
+// InWindow reports whether now (UTC) falls in the maintenance window
+// [start,end) given as "HH:MM" strings; the window wraps midnight when
+// start > end. An empty start means no window, so it is always open. It is a
+// copy of the server's patchsvc.InWindow so the agent does not import
+// internal/server/*; the two must stay behaviourally identical.
+func InWindow(start, end string, now time.Time) bool {
+	if start == "" {
+		return true
+	}
+	cur := now.UTC().Format("15:04")
+	if start <= end {
+		return cur >= start && cur < end
+	}
+	return cur >= start || cur < end
 }
 
 // VersionAtLeast compares dotted versions numerically segment by segment

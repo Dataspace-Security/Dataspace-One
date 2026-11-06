@@ -227,8 +227,14 @@ func (h *harness) agentConfig() config.Config {
 // straw rather than as what it is.
 func (h *harness) start(t *testing.T, cfg config.Config) *agent.Agent {
 	t.Helper()
+	return h.startWith(t, cfg, nil)
+}
 
-	a, err := agent.New(agent.Options{
+// startWith is start with a hook to adjust the agent's Options (test seams).
+func (h *harness) startWith(t *testing.T, cfg config.Config, adjust func(*agent.Options)) *agent.Agent {
+	t.Helper()
+
+	opts := agent.Options{
 		Config:   cfg,
 		Identity: h.identity,
 		Version:  "test",
@@ -241,7 +247,11 @@ func (h *harness) start(t *testing.T, cfg config.Config) *agent.Agent {
 					return collector.Actor{User: "samiran@bank.example", Process: "explorer.exe"}
 				}),
 		},
-	})
+	}
+	if adjust != nil {
+		adjust(&opts)
+	}
+	a, err := agent.New(opts)
 	if err != nil {
 		t.Fatalf("new agent: %v", err)
 	}
@@ -565,6 +575,45 @@ func TestHeartbeatMarksTheDeviceSeen(t *testing.T) {
 	if devices[0].Mode != "monitor" {
 		t.Errorf("mode = %q, want monitor", devices[0].Mode)
 	}
+}
+
+// TestAPanickingPatchManagerDoesNotStopDLP: the patch path is fail-safe and the
+// DLP path is fail-open (ADR-0004), and they are separate goroutines. A panic
+// in the patch manager must be recovered by its own wrapper, counted, and leave
+// the heartbeat, upload, commands and decision loops running.
+func TestAPanickingPatchManagerDoesNotStopDLP(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+
+	ran := make(chan struct{})
+	a := h.startWith(t, h.agentConfig(), func(o *agent.Options) {
+		o.PatchRun = func(ctx context.Context) {
+			close(ran)
+			panic("simulated patch manager failure")
+		}
+	})
+
+	select {
+	case <-ran:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the patch manager hook never ran")
+	}
+
+	// The DLP loops are alive: the heartbeat still lands, and a sensitive file
+	// still becomes an incident.
+	waitFor(t, "a heartbeat after the patch manager panicked", 15*time.Second, func() bool {
+		devices, err := h.env.DB.ListDevices(context.Background(), h.tenant.ID)
+		return err == nil && len(devices) > 0 && devices[0].LastSeenAt != nil
+	})
+	time.Sleep(1500 * time.Millisecond) // let the collector prime and the policy land
+	body := "name,aadhaar\nA Sharma," + synthAadhaar(t) + "\n"
+	if err := os.WriteFile(filepath.Join(h.watchDir, "customers.csv"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "an event after the patch manager panicked", 20*time.Second, func() bool {
+		return len(h.events(t)) > 0
+	})
+	_ = a
 }
 
 // --- Enforcement: the verdict channel -------------------------------------

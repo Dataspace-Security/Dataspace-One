@@ -119,9 +119,10 @@ type PackageState struct {
 	PackageID string `json:"package_id"`
 	// KB is the Windows update identifier, empty when not applicable.
 	KB string `json:"kb,omitempty"`
-	// State is the install engine's own target state: one of "installed",
-	// "pending_reboot", "failed" or "not_applicable" (see
-	// internal/agent/patch.Result).
+	// State is the target state: one of "assigned", "downloading", "staged",
+	// "installing", "installed", "failed", "deferred" or "pending_reboot" (the
+	// PatchState* constants), or "not_applicable" from patch_status inventory
+	// (see internal/agent/patch.Result).
 	State string `json:"state"`
 	// ExitCode is the installer exit code the engine recorded (0 on success).
 	ExitCode int `json:"exit_code,omitempty"`

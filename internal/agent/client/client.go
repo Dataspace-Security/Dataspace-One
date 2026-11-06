@@ -114,6 +114,13 @@ func parseRetryAfter(h string, now time.Time) time.Duration {
 type Client struct {
 	base *url.URL
 	http *http.Client
+	// stream shares http's transport (same mTLS identity and connection pool)
+	// but has no overall timeout and never follows a redirect: it carries
+	// patch payload downloads, which legitimately run for many minutes.
+	stream *http.Client
+	// insecure mirrors the agent's insecure-transport flag; the patch
+	// downloader reads it through InsecureTransport.
+	insecure bool
 }
 
 // New builds a client authenticated by the device's certificate.
@@ -138,18 +145,32 @@ func New(serverURL string, id config.Identity, insecure bool) (*Client, error) {
 		InsecureSkipVerify: insecure,
 	}
 
+	transport := &http.Transport{
+		TLSClientConfig:     tlsCfg,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     90 * time.Second,
+	}
 	return &Client{
 		base: base,
 		http: &http.Client{
-			Timeout: policyTimeout + time.Minute,
-			Transport: &http.Transport{
-				TLSClientConfig:     tlsCfg,
-				MaxIdleConnsPerHost: 4,
-				IdleConnTimeout:     90 * time.Second,
-			},
+			Timeout:   policyTimeout + time.Minute,
+			Transport: transport,
 		},
+		stream: &http.Client{
+			Transport:     transport,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		insecure: insecure,
 	}, nil
 }
+
+// InsecureTransport reports whether this client was built with certificate
+// verification off (lab/test only). The patch downloader uses it to decide
+// whether a plain-http control plane is acceptable.
+func (c *Client) InsecureTransport() bool { return c.insecure }
+
+// BaseIsHTTP reports whether the control-plane URL itself is plain http.
+func (c *Client) BaseIsHTTP() bool { return c.base.Scheme == "http" }
 
 // --- Enrollment -----------------------------------------------------------
 
