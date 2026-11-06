@@ -81,6 +81,13 @@ type Agent struct {
 	// channel) and FAIL-SAFE (it installs nothing without a verified, approved,
 	// entitled patch), the opposite posture to the fail-open DLP core.
 	patch *patchengine.CommandEngine
+	// patchMgr runs the two-phase patch flow (stage, download, then install on
+	// a trigger or at the deadline) in its own goroutines. Nil on a device that
+	// has no pinned patch key and nothing staged: an unpatched fleet runs
+	// nothing. patchHook replaces its Run (tests only: it proves a panic in the
+	// patch path leaves the DLP loops running).
+	patchMgr  *patchengine.Manager
+	patchHook func(ctx context.Context)
 
 	// client is replaced on certificate renewal, so it is guarded.
 	clientMu sync.RWMutex
@@ -115,6 +122,11 @@ type Options struct {
 	// every licence that gates nothing is worse than no field. See
 	// internal/license.
 	Collectors []collector.Collector
+
+	// PatchRun replaces the patch manager's Run. A test seam only: it lets a
+	// test prove that a failing or panicking patch path leaves the DLP loops
+	// running. Production leaves it nil.
+	PatchRun func(ctx context.Context)
 }
 
 func New(opt Options) (*Agent, error) {
@@ -194,6 +206,7 @@ func New(opt Options) (*Agent, error) {
 		}),
 		client:     api,
 		collectors: enabled,
+		patchHook:  opt.PatchRun,
 	}
 	a.shim = verdict.New(verdict.Options{Decider: shimDecider{a}, Log: opt.Log})
 	a.browser = browser.New(browser.Options{
@@ -240,6 +253,31 @@ func New(opt Options) (*Agent, error) {
 		opt.Log.Warn("no patch signing key is pinned on this device; patch installs will be refused until it re-enrolls")
 	}
 	a.patch = patchengine.NewCommandEngine(plat, opt.Log, trust)
+
+	// The two-phase manager exists only where patching can happen: a device
+	// with a pinned patch key, or one that still holds staged work from before.
+	// Its failure to build is logged and leaves DLP untouched.
+	if pinned > 0 || patchengine.HasStagedState(opt.Config.DataDir) {
+		mgr, merr := patchengine.NewManager(patchengine.ManagerOptions{
+			DataDir:      opt.Config.DataDir,
+			Trust:        trust,
+			Platform:     plat,
+			API:          patchAPI{a},
+			Prompter:     patchengine.NewPrompter(),
+			Log:          opt.Log,
+			AgentVersion: opt.Version,
+			// A presigned URL must be https unless the control plane itself
+			// is plain http (the lab/insecure-transport setup).
+			AllowHTTP: api.BaseIsHTTP(),
+			Fatal:     func(err error) bool { return errors.Is(err, client.ErrUnauthorized) },
+		})
+		if merr != nil {
+			opt.Log.Warn("patch manager unavailable; staged patches will not be processed", "err", merr)
+		} else {
+			a.patchMgr = mgr
+			a.patch.SetManager(mgr)
+		}
+	}
 	return a, nil
 }
 
@@ -286,6 +324,18 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("policy", func() { a.policyLoop(ctx) })
 	start("commands", func() { a.commandLoop(ctx) })
 	start("shim", func() { a.shimLoop(ctx) })
+	// The patch manager is the FAIL-SAFE path and shares nothing with the DLP
+	// loops above except this recover wrapper: if it panics or errors, the
+	// collectors, decision loop, spool and upload keep running (ADR-0004).
+	if a.patchMgr != nil || a.patchHook != nil {
+		start("patch", func() {
+			if a.patchHook != nil {
+				a.patchHook(ctx)
+				return
+			}
+			a.patchMgr.Run(ctx)
+		})
+	}
 	// Discovery (data-at-rest scanning) is a paid DLP add-on. It runs only
 	// when the operator has not disabled it AND the verified bundle makes the
 	// feature effective for this device. FeatureOn fails closed with no

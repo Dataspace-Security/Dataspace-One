@@ -35,7 +35,15 @@ type CommandEngine struct {
 	plat  Platform
 	log   *slog.Logger
 	trust Trust
+	// mgr is the two-phase manager that stages and installs. Nil (a device with
+	// no manager) means every verified ticket still ends in ErrNotStaged:
+	// nothing installs without the staged flow.
+	mgr *Manager
 }
+
+// SetManager attaches the two-phase manager. Call it before commands are
+// answered.
+func (e *CommandEngine) SetManager(m *Manager) { e.mgr = m }
 
 // NewCommandEngine builds a command-driven engine over a Platform. The Platform
 // is the per-OS integration (NativePlatform on a real host); it must not reach
@@ -93,42 +101,70 @@ func (e *CommandEngine) verify(p patchtypes.Assignment, st protocol.SignedPatchT
 	return patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: tk.PackageID}, nil
 }
 
-// InstallOne applies a single package named by the command, FAIL-SAFE.
+// Stage accepts an assignment: it verifies the signed ticket (for an install or
+// a rollback), creates the staging directory in state "assigned", persists it
+// and returns immediately. The download and the install happen later, in the
+// manager. Nothing is installed here.
+func (e *CommandEngine) Stage(ctx context.Context, p patchtypes.Assignment, st protocol.SignedPatchTicket) (patchtypes.Report, error) {
+	_ = ctx
+	tk, _, err := e.trust.VerifyTicket(st)
+	if err != nil {
+		e.log.Warn("patch assignment refused", "package", p.PackageID, "reason", err)
+		return patchtypes.Report{DeploymentID: p.DeploymentID, PackageID: p.PackageID, State: "failed", ExitCode: -1, Detail: err.Error()}, err
+	}
+	if tk.PackageID != p.PackageID {
+		e.log.Warn("patch assignment refused", "package", p.PackageID, "reason", ErrTicketMismatch)
+		return patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: p.PackageID, State: "failed", ExitCode: -1, Detail: ErrTicketMismatch.Error()}, ErrTicketMismatch
+	}
+	if e.mgr == nil {
+		return patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: "failed", ExitCode: -1, Detail: ErrNotStaged.Error()}, ErrNotStaged
+	}
+	return e.mgr.Accept(st)
+}
+
+// InstallOne installs a package that is already staged, FAIL-SAFE, as an
+// administrator-style command.
 //
 // The signed ticket is verified first (VerifyTicket: pinned key, signature,
 // tenant+device binding, validity window, hash binding, approval, entitlement)
 // and must authorise this package for "install". Any failure installs nothing
-// and returns a failed Report plus the typed error. After a successful
-// verification this entry point still installs nothing and returns ErrNotStaged:
-// the verified install body (staged-file re-check, preflight, plat.Install) is
-// reached only from the staged-install flow, so nothing can install before it
-// exists.
+// and returns a failed Report plus the typed error. It then hands over to the
+// manager, which re-verifies, re-hashes the staged file and runs preflight. A
+// package that was never staged is not installed: ErrNotStaged.
 func (e *CommandEngine) InstallOne(ctx context.Context, p patchtypes.Assignment, st protocol.SignedPatchTicket) (patchtypes.Report, error) {
-	_ = ctx
-	rep, err := e.verify(p, st, protocol.PatchOpInstall)
-	if err != nil {
-		return rep, err
-	}
-	rep.State = "failed"
-	rep.ExitCode = -1
-	rep.Detail = ErrNotStaged.Error()
-	return rep, ErrNotStaged
+	return e.installStagedFromTicket(ctx, p, st, protocol.PatchOpInstall)
 }
 
 // UninstallOne removes a single package, FAIL-SAFE. A removal is the "rollback"
 // operation of the install engine and needs a verified ticket whose operation
-// is "rollback", exactly as an install needs one for "install". Until the
-// staged flow lands it returns ErrNotStaged after verification.
+// is "rollback", exactly as an install needs one for "install"; it is never
+// derived from bare identifiers. As with InstallOne, a rollback that was not
+// staged first is not run.
 func (e *CommandEngine) UninstallOne(ctx context.Context, p patchtypes.Assignment, st protocol.SignedPatchTicket) (patchtypes.Report, error) {
-	_ = ctx
-	rep, err := e.verify(p, st, protocol.PatchOpRollback)
+	return e.installStagedFromTicket(ctx, p, st, protocol.PatchOpRollback)
+}
+
+func (e *CommandEngine) installStagedFromTicket(ctx context.Context, p patchtypes.Assignment, st protocol.SignedPatchTicket, op string) (patchtypes.Report, error) {
+	rep, err := e.verify(p, st, op)
 	if err != nil {
 		return rep, err
 	}
-	rep.State = "failed"
-	rep.ExitCode = -1
-	rep.Detail = ErrNotStaged.Error()
-	return rep, ErrNotStaged
+	if e.mgr == nil {
+		rep.State, rep.ExitCode, rep.Detail = "failed", -1, ErrNotStaged.Error()
+		return rep, ErrNotStaged
+	}
+	return e.mgr.InstallStaged(ctx, rep.DeploymentID, rep.PackageID, "", false)
+}
+
+// InstallStaged runs the administrator trigger (the install_staged command) for
+// the named staged assignment. The manager re-verifies the ticket it holds, so
+// the command itself carries no authority: a forged or stale command installs
+// nothing.
+func (e *CommandEngine) InstallStaged(ctx context.Context, deploymentID, packageID, triggerID string, ignoreWindow bool) (patchtypes.Report, error) {
+	if e.mgr == nil {
+		return patchtypes.Report{DeploymentID: deploymentID, PackageID: packageID, State: "failed", ExitCode: -1, Detail: ErrNotStaged.Error()}, ErrNotStaged
+	}
+	return e.mgr.InstallStaged(ctx, deploymentID, packageID, triggerID, ignoreWindow)
 }
 
 // Status reports the current per-package install state from the LOCAL

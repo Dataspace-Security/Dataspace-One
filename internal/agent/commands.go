@@ -77,6 +77,8 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 		result = a.answerLabel(cmd.Payload)
 	case protocol.CommandKindUpdate:
 		result = a.answerUpdate(ctx, cmd.Payload)
+	case protocol.CommandKindInstallStaged:
+		result = a.answerInstallStaged(ctx, cmd.Payload)
 	case protocol.CommandKindUninstall:
 		result = a.answerUninstall(ctx, cmd.Payload)
 	case protocol.CommandKindPatchStatus:
@@ -185,12 +187,14 @@ func (a *Agent) answerLabel(payload json.RawMessage) protocol.CommandResult {
 // to the fail-open DLP core -- withholding a patch is safe, withholding DLP
 // protection is not (ADR-0004).
 
-// answerUpdate installs the package named by an UpdatePayload. It delegates to
-// the folded engine's InstallOne, which refuses to apply anything it cannot
-// verify. The staged_rollout / multi_os / auto_approve patcher add-ons gate
-// WHETHER such a command is issued and how it is approved server-side; the
-// agent's job here is the fail-safe verify-then-install, so it enforces the
-// engine's refusal and never installs on doubt.
+// answerUpdate accepts the assignment named by an UpdatePayload. Update means
+// "deliver this signed assignment": the engine verifies the ticket and stages
+// it (state assigned) and returns at once; the download runs in the background
+// and the install happens later, on an admin trigger, the user's choice or the
+// deadline. Nothing is installed here. The staged_rollout / multi_os /
+// auto_approve patcher add-ons gate WHETHER such a command is issued and how it
+// is approved server-side; the agent's job is the fail-safe verification, so it
+// never stages on doubt.
 func (a *Agent) answerUpdate(ctx context.Context, payload json.RawMessage) protocol.CommandResult {
 	var p protocol.UpdatePayload
 	if err := json.Unmarshal(payload, &p); err != nil {
@@ -208,12 +212,41 @@ func (a *Agent) answerUpdate(ctx context.Context, payload json.RawMessage) proto
 		return protocol.CommandResult{Error: "unsigned assignment refused"}
 	}
 
-	rep, err := a.patch.InstallOne(ctx, patchtypes.Assignment{PackageID: p.PackageID, KB: p.KB}, *p.Ticket)
+	rep, err := a.patch.Stage(ctx, patchtypes.Assignment{PackageID: p.PackageID, KB: p.KB}, *p.Ticket)
 	if err != nil {
-		// Fail-safe: nothing was installed. Report the engine's reason.
+		// Fail-safe: nothing was staged or installed. Report the engine's reason.
 		return protocol.CommandResult{Error: err.Error()}
 	}
 	return patchReportResult(rep)
+}
+
+// answerInstallStaged is the administrator trigger: install a package this
+// device has already downloaded, verified and staged. The command carries no
+// authority of its own. The manager loads the ticket it staged for the named
+// deployment and package, verifies it again (signature, device, expiry,
+// approval, entitlement), re-hashes the staged file and only then installs; a
+// forged, stale or premature command installs nothing.
+func (a *Agent) answerInstallStaged(ctx context.Context, payload json.RawMessage) protocol.CommandResult {
+	var p protocol.InstallStagedPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return protocol.CommandResult{Error: "malformed install_staged payload"}
+	}
+	if p.DeploymentID == "" || p.PackageID == "" {
+		return protocol.CommandResult{Error: "deployment_id and package_id are required"}
+	}
+	if a.patch == nil {
+		return protocol.CommandResult{Error: "patch engine unavailable"}
+	}
+
+	rep, err := a.patch.InstallStaged(ctx, p.DeploymentID, p.PackageID, p.TriggerID, p.IgnoreWindow)
+	if err != nil {
+		return protocol.CommandResult{Error: err.Error()}
+	}
+	res := patchReportResult(rep)
+	if rep.State == protocol.PatchStateFailed {
+		res.Error = rep.Detail
+	}
+	return res
 }
 
 // answerUninstall removes the package named by an UninstallPayload via the

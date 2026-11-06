@@ -553,9 +553,55 @@ A command with no ticket is refused as an unsigned assignment.
   "requested_by": "user", "ignore_window": false }
 ```
 
-The agent re-verifies the ticket it holds before installing. This command is consumed by the
-staged-install flow; until that flow is in place the agent installs nothing from any patch
-command.
+The agent re-verifies the ticket it holds before installing, re-hashes the staged file against
+the ticket's `sha256`/`size`, and runs the disk/battery preflight. The command carries no
+authority of its own: a forged, stale or premature one installs nothing.
+
+#### The agent's two-phase engine (fail-safe)
+
+`internal/agent/patch.Manager` runs in its own goroutines, started only on a device that has a
+pinned patch key or staged work, and it shares nothing with the DLP loops except the agent's
+recover wrapper. A patch error is logged and retried; a patch panic is recovered; neither can
+stop a collector, the decision loop, the spool or the event upload. DLP stays fail-open and
+the patch path stays fail-safe (ADR-0004), as two code paths.
+
+- **Stage.** `update` verifies the ticket and writes
+  `<data dir>/patch/staged/<deployment>__<sha256>/` (`ticket.json`, `state.json`, later
+  `payload.bin`) under a root only SYSTEM/Administrators (Windows) or root (0700) can write,
+  then answers at once with state `assigned`. Staged files are hash-checked, not encrypted.
+- **Download.** In the background, resumable (HTTP Range into `payload.bin.part`), shaped by
+  the ticket's `bandwidth_kbps`, paused by the disk/battery preflight. There is no window
+  restriction on download. The SHA-256 and size are checked against the SIGNED TICKET, never
+  against the grant's own `sha256`/`size`. A `presigned` grant is fetched over https (http only
+  when the agent's own control-plane URL is http) with no client certificate and no redirects;
+  a `stream` grant uses the mTLS client. A mismatch deletes the file and the same grant is not
+  tried more than three times in a row.
+- **Install, only on a decision.** An admin `install_staged`; the user answering "Install now"
+  (not for an admin-only deployment, not after the deadline); or the deadline having passed
+  with the maintenance window open. The user may defer only when the deployment is not
+  admin-only and has a deadline, to `min(now + defer step, deadline)`, so a deferral can never
+  move past the deadline. An admin request outside the window is remembered and runs when the
+  window opens, unless it asked to ignore the window and the signed policy allows that.
+- **Install body.** `VerifyTicket` again (so expiry counts), fresh hash + size check, preflight
+  (a failure defers, it does not fail), `installing` persisted before the installer starts,
+  the installer, then the result is reported. If the agent restarts while `installing`, the
+  target is reported failed with an "outcome unknown" detail and is not installed again.
+- **Reboot.** `Platform.Reboot` is called only when the ticket's `reboot_policy` allows it:
+  `never` no; `in_window` inside the window; `at_deadline` at or after the deadline.
+- **Prompt.** On Windows the service calls `WTSSendMessageW` to show a Yes/No box in the
+  active console session (Yes = install now, No = defer, 60 minute timeout), so no user
+  session helper is needed. No session, a timeout or any error is "no answer": it is never
+  consent and does not move the deferral clock. macOS and Linux have no prompt yet (a stub that
+  reports unsupported); the admin trigger and the deadline install work there unchanged.
+- **Sync.** Every 30 s the manager looks at its work; it calls `patch/sync` when a state
+  changed, every 5 minutes while holding staged work, and every 15 minutes when idle (inventory
+  is attached then). It reports one server state at a time. Agent-side wire types are in
+  `internal/protocol/patchsync.go`; the client calls are `PatchSync`, `PatchDownloadGrant`
+  and `PatchContent` (`GET /api/agent/v1/patch/content/{deployment}/{package}` with `Range`).
+- **Cleanup.** Staged items are deleted when the server cancels the deployment, when the ticket
+  is past `not_after`, for failed leftovers after 7 days and installed records after a day;
+  `.part` files after 24 hours; and oldest first once staged payloads pass 10 GiB. An item that
+  is installing is never deleted.
 
 #### Target states and `POST /api/agent/v1/patch/sync`
 
