@@ -342,6 +342,17 @@ func run(cfg config, log *slog.Logger) error {
 	}()
 	go pollPoolStats(ctx, db, reg)
 
+	// events is range-partitioned by month (0076) and an insert into a month with
+	// no partition fails, so make sure the next few exist before any listener can
+	// take an event. A failure only warns: the worker below retries hourly, and
+	// refusing to start would turn a transient database error into an outage.
+	// The worker runs on EVERY role, ingest-only replicas included; it is
+	// advisory-locked in the database, so replicas cannot both create.
+	if _, err := db.EnsureEventPartitions(ctx, maintenance.EventPartitionMonthsAhead); err != nil {
+		log.Warn("could not ensure events partitions at startup", "err", err)
+	}
+	go maintenance.RunEventPartitionMaintenance(ctx, db, log, reg)
+
 	// One sealer for the whole process, built here and passed down.
 	//
 	// It used to be constructed at each of five call sites, which was harmless

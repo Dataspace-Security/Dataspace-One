@@ -102,10 +102,17 @@ func TestTheVendorFilterUsesItsIndex(t *testing.T) {
 	// comparison being an index condition rather than a filter, so that is what
 	// is asserted.
 	got := plan.String()
-	if !strings.Contains(got, "events_destination_vendor_idx") {
-		t.Fatalf("the vendor filter does not use events_destination_vendor_idx; "+
+	// events is partitioned (0076), so the plan names each partition's own index
+	// -- auto-generated for new months, "_legacy"-suffixed for the attached
+	// table -- and the parent's index name no longer appears. What matters is
+	// unchanged: every partition is read through an index, none sequentially.
+	if !strings.Contains(got, "Index Scan") && !strings.Contains(got, "Index Only Scan") {
+		t.Fatalf("the vendor filter does not use an index on any events partition; "+
 			"on a real fleet this is a sequential scan on the busiest read in the "+
 			"product and the results look identical:\n%s", got)
+	}
+	if strings.Contains(got, "Seq Scan on events") {
+		t.Fatalf("the vendor filter sequentially scans an events partition:\n%s", got)
 	}
 	if !strings.Contains(got, "Index Cond:") ||
 		!strings.Contains(got, "destination_vid = ") {
