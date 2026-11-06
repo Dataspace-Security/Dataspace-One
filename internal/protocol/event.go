@@ -287,6 +287,11 @@ type BatchAck struct {
 	// the 200 response, and keeping it off the wire leaves the acknowledgement
 	// an agent sees byte-for-byte what it was before this field existed.
 	Backpressure bool `json:"-"`
+
+	// RetryAfter is the pause the server asked for with that Retry-After
+	// header. Client-side only, like Backpressure: set by the agent's client
+	// from the response headers, never on the wire.
+	RetryAfter time.Duration `json:"-"`
 }
 
 // --- Discovery ------------------------------------------------------------

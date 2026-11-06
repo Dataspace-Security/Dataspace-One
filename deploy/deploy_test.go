@@ -235,6 +235,44 @@ func TestTheMetricsPortIsNotPublishedToEveryInterface(t *testing.T) {
 	}
 }
 
+// The optional ingest service must be scalable, so it may not publish a fixed
+// host port: a second replica from `--scale ingest=N` would collide with the
+// first. Ranges (or an unset host side) let each replica take the next free port.
+func TestTheIngestServiceHasNoFixedHostPorts(t *testing.T) {
+	body := readManifests(t)["airgap/compose.yml"]
+
+	start := strings.Index(body, "\n  ingest:")
+	if start < 0 {
+		t.Fatal("airgap/compose.yml has no ingest service; this guard would pass vacuously")
+	}
+	block := body[start+1:]
+	// The block ends at the next top-level service or the top-level secrets key.
+	next := regexp.MustCompile(`(?m)^(  [a-z]|secrets:)`)
+	if loc := next.FindStringIndex(block[len("  ingest:"):]); loc != nil {
+		block = block[:len("  ingest:")+loc[0]]
+	}
+
+	mappings := portMappings(block)
+	if len(mappings) == 0 {
+		t.Fatal("the ingest service publishes no ports; this guard would pass vacuously")
+	}
+	for _, mapping := range mappings {
+		parts := strings.Split(mapping, ":")
+		if len(parts) < 2 {
+			continue // container port only: compose picks an ephemeral host port
+		}
+		// Drop the container side; the host port is then the last remaining
+		// part, with an optional leading ip.
+		host := parts[len(parts)-2]
+		if host == "" || strings.Contains(host, "-") {
+			continue
+		}
+		t.Errorf("the ingest service publishes %q with a fixed host port; use a range "+
+			"such as \"8444-8499:8443\" so `docker compose --profile ingest up -d "+
+			"--scale ingest=N` can start every replica", mapping)
+	}
+}
+
 // Migrations run as their own service, to completion, before the server starts.
 //
 // Two separate properties. The schema is owned by dlp_migrate, a role the

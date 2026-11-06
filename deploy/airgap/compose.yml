@@ -227,15 +227,18 @@ services:
       migrate:
         condition: service_completed_successfully
     ports:
-      # The agent listener for this tier. Published on host 8444 so it does not
-      # collide with the combined server's own 8443 when both run on one box;
-      # in a real scaled-out deployment this tier sits behind a load balancer on
-      # its own host and 8443 is free. Point agents at whichever address the
-      # fleet should reach (-agent-url on the console).
-      - "8444:8443"
-      # Metrics, loopback only; a distinct host port from the server's 9100 so
-      # both can run at once. Scrape it from the host or a sidecar.
-      - "127.0.0.1:9101:9100"
+      # The agent listener for this tier, published on a host port RANGE rather
+      # than a single port. A fixed mapping would let exactly one replica start:
+      # `docker compose --profile ingest up -d --scale ingest=N` would fail on
+      # the second with "port is already allocated". With a range, each replica
+      # takes the next free host port starting at 8444 (clear of the combined
+      # server's 8443). Agents still reach the fleet through the operator's load
+      # balancer (-agent-url on the console), not through these host ports.
+      - "8444-8499:8443"
+      # Metrics, loopback only, also a range for the same reason: each replica
+      # takes the next free port from 9101 (clear of the server's 9100). Scrape
+      # them from the host or a sidecar. There is no authentication here.
+      - "127.0.0.1:9101-9199:9100"
     healthcheck:
       # /readyz is served on the primary (-addr) listener for an ingest-only
       # process (cmd/dssone-server/health.go), not on the agent port.
