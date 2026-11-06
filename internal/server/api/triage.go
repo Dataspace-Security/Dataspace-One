@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -18,13 +19,10 @@ import (
 // of the role: someone reviewing whether cases were handled properly must not be
 // able to handle them.
 func (s *Server) triageOr403(w http.ResponseWriter, r *http.Request) (tenancy.Principal, uuid.UUID, bool) {
-	p, err := tenancy.FromContext(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return tenancy.Principal{}, uuid.Nil, false
-	}
-	if p.Role == "auditor" {
-		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+	// incident.triage is held by owner, admin and analyst and not by the
+	// auditor, which is what the old role check said (see internal/server/rbac).
+	p, ok := s.require(w, r, rbac.IncidentTriage)
+	if !ok {
 		return tenancy.Principal{}, uuid.Nil, false
 	}
 

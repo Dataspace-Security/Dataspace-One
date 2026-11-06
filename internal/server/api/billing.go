@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
@@ -31,9 +32,12 @@ import (
 
 func (s *Server) billingProvider() billing.Provider { return billing.Manual{} }
 
-// ownerOr403 resolves the principal and allows only the owner role.
+// ownerOr403 is the billing.change guard: plan change, cancel and keep. Only
+// the owner holds billing.change among the built-in roles (an admin may add
+// seats and keep invoice details, which stay on requireAdmin), and the
+// refusal text is the one this guard has always given.
 func (s *Server) ownerOr403(w http.ResponseWriter, r *http.Request) (tenancy.Principal, bool) {
-	return s.requireRole(w, r, "owner")
+	return s.requireWith(w, r, rbac.BillingChange, "only the workspace owner can do this")
 }
 
 type billingSeatsJSON struct {

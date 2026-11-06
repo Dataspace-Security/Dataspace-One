@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -118,7 +119,7 @@ func (s *Server) handleRolloutStatus(w http.ResponseWriter, r *http.Request) {
 // machines. Overriding that is what the force flag is for, and it is recorded
 // as an override in the audit log.
 func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.RolloutManage)
 	if !ok {
 		return
 	}
@@ -203,7 +204,7 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 // it back means pushing another change to machines that are, so far as anyone
 // knows, fine -- see store.HaltRollout.
 func (s *Server) handleHaltRollout(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.RolloutManage)
 	if !ok {
 		return
 	}
@@ -276,7 +277,7 @@ func (s *Server) handleGetEnforcement(w http.ResponseWriter, r *http.Request) {
 // next heartbeat. Turning it back on is the same switch, which is what keeps
 // the recovery path as short as the panic path.
 func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.EnforcementKillSw)
 	if !ok {
 		return
 	}
@@ -342,7 +343,7 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 // that can afford a bad day. Pinning also survives re-enrollment, so a pilot
 // machine stays a pilot machine after a reinstall.
 func (s *Server) handlePinDeviceRing(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.RolloutManage)
 	if !ok {
 		return
 	}
@@ -390,7 +391,7 @@ func (s *Server) handlePinDeviceRing(w http.ResponseWriter, r *http.Request) {
 // otherwise every machine ever nominated as a pilot leaves a permanent dent in
 // the ring shares the promoter reasons about.
 func (s *Server) handleUnpinDeviceRing(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.RolloutManage)
 	if !ok {
 		return
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/compliance"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
@@ -58,14 +59,10 @@ type resolveRequest struct {
 // compliance evidence: "how many alerts were false positives" has to be a
 // countable number, not a free-text field.
 func (s *Server) handleResolveIncident(w http.ResponseWriter, r *http.Request) {
-	p, err := tenancy.FromContext(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-	// An auditor may read everything and change nothing.
-	if p.Role == "auditor" {
-		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+	// An auditor may read everything and change nothing: incident.triage is
+	// not in the auditor's set.
+	p, ok := s.require(w, r, rbac.IncidentTriage)
+	if !ok {
 		return
 	}
 

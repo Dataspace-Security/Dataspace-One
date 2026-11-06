@@ -1,0 +1,161 @@
+package rbac_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/dataspace-security/dssone/internal/server/rbac"
+)
+
+var builtInRoles = []string{"owner", "admin", "analyst", "auditor"}
+
+func TestEveryPermissionIsHeldByAtLeastOneBuiltInRole(t *testing.T) {
+	for _, info := range rbac.Catalogue() {
+		held := false
+		for _, role := range builtInRoles {
+			if rbac.BuiltIn(role).Has(info.Name) {
+				held = true
+			}
+		}
+		if !held {
+			t.Errorf("%s is held by no built-in role", info.Name)
+		}
+		if info.Description == "" || info.Group == "" {
+			t.Errorf("%s has no description or group", info.Name)
+		}
+	}
+}
+
+func TestCataloguePermissionsAreDottedLowercase(t *testing.T) {
+	seen := map[rbac.Permission]bool{}
+	for _, info := range rbac.Catalogue() {
+		if seen[info.Name] {
+			t.Errorf("%s is listed twice", info.Name)
+		}
+		seen[info.Name] = true
+		if !strings.Contains(string(info.Name), ".") || strings.ToLower(string(info.Name)) != string(info.Name) {
+			t.Errorf("%q is not dotted lowercase", info.Name)
+		}
+	}
+}
+
+func TestUnknownRoleAndPermissionAreDenied(t *testing.T) {
+	if len(rbac.BuiltIn("superuser")) != 0 {
+		t.Error("an unknown role holds permissions")
+	}
+	if len(rbac.Effective("superuser", []string{"patch.approve"}, true)) != 0 {
+		t.Error("an unknown role with custom permissions and elevation holds permissions")
+	}
+	var nilSet rbac.Set
+	if nilSet.Has(rbac.PatchApprove) {
+		t.Error("a nil set granted a permission")
+	}
+	// A permission the catalogue does not know is denied even if a set holds it.
+	bogus := rbac.Set{rbac.Permission("patch.nuke"): {}}
+	if bogus.Has("patch.nuke") {
+		t.Error("an uncatalogued permission was granted")
+	}
+	// A custom role carrying a bogus string adds nothing for it.
+	eff := rbac.Effective("analyst", []string{"patch.nuke", "patch.approve"}, false)
+	if eff.Has("patch.nuke") || !eff.Has(rbac.PatchApprove) {
+		t.Errorf("effective set = %v", eff.Slice())
+	}
+}
+
+func TestAuditorHoldsNoMutatingPermission(t *testing.T) {
+	allowed := map[rbac.Permission]bool{rbac.ExportRead: true, rbac.BreakglassView: true}
+	for p := range rbac.BuiltIn("auditor") {
+		if !allowed[p] {
+			t.Errorf("auditor holds %s", p)
+		}
+	}
+	for _, p := range []rbac.Permission{rbac.IncidentTriage, rbac.ApprovalDecide, rbac.BreakglassRequest} {
+		if rbac.BuiltIn("auditor").Has(p) {
+			t.Errorf("auditor holds %s", p)
+		}
+	}
+}
+
+func TestElevationNeverReachesGovernancePermissions(t *testing.T) {
+	for _, role := range builtInRoles {
+		eff := rbac.Effective(role, nil, true)
+		for _, p := range []rbac.Permission{rbac.RBACManage, rbac.ApprovalConfigure} {
+			if role != "owner" && eff.Has(p) {
+				t.Errorf("elevated %s holds %s", role, p)
+			}
+		}
+		if role == "admin" || role == "analyst" || role == "auditor" {
+			for _, p := range []rbac.Permission{rbac.BreakglassRequest, rbac.BreakglassRevoke} {
+				base := rbac.BuiltIn(role).Has(p)
+				if eff.Has(p) != base {
+					t.Errorf("elevation changed %s for %s", p, role)
+				}
+			}
+		}
+	}
+	// The spec's headline case: an elevated analyst gains admin powers but not
+	// the ability to manage roles or to extend its own grant.
+	eff := rbac.Effective("analyst", nil, true)
+	if !eff.Has(rbac.PatchApprove) || !eff.Has(rbac.PolicyPublish) {
+		t.Error("an elevated analyst did not gain the admin set")
+	}
+	if eff.Has(rbac.RBACManage) || eff.Has(rbac.BreakglassRevoke) || eff.Has(rbac.ApprovalConfigure) {
+		t.Error("an elevated analyst gained a governance permission")
+	}
+}
+
+func TestOwnerOnlyPermissions(t *testing.T) {
+	for _, p := range []rbac.Permission{rbac.RBACManage, rbac.BreakglassRevoke, rbac.BillingChange} {
+		if !rbac.BuiltIn("owner").Has(p) {
+			t.Errorf("owner lacks %s", p)
+		}
+		for _, role := range []string{"admin", "analyst", "auditor"} {
+			if rbac.BuiltIn(role).Has(p) {
+				t.Errorf("%s holds owner-only %s", role, p)
+			}
+		}
+	}
+	if rbac.BuiltIn("auditor").Has(rbac.BreakglassRequest) {
+		t.Error("an auditor may request elevation, which breaks separation of duties")
+	}
+}
+
+// TestLegacyEquivalenceMatrix documents what each legacy guard allowed and
+// asserts the permission that replaced it admits exactly the same roles.
+func TestLegacyEquivalenceMatrix(t *testing.T) {
+	adminOnly := []string{"owner", "admin"}
+	nonAuditor := []string{"owner", "admin", "analyst"}
+	matrix := []struct {
+		legacy string
+		perm   rbac.Permission
+		roles  []string
+	}{
+		{"adminOr403 (patch package/deployment actions)", rbac.PatchApprove, adminOnly},
+		{"adminOr403 (create/act on deployment)", rbac.PatchDeploy, adminOnly},
+		{"adminOr403 (install now)", rbac.PatchInstallNow, adminOnly},
+		{"adminOr403 (bundle upload)", rbac.PatchIntake, adminOnly},
+		{"adminOr403 (trusted keys)", rbac.PatchKeyManage, adminOnly},
+		{"requireAdmin / IsAdmin (policies, publish)", rbac.PolicyPublish, adminOnly},
+		{"triageOr403 (everyone but auditor)", rbac.IncidentTriage, nonAuditor},
+		{"lakeRoles (owner, admin, auditor)", rbac.ExportRead, []string{"owner", "admin", "auditor"}},
+		{"adminOr403 (enforcement)", rbac.EnforcementKillSw, adminOnly},
+		{"adminOr403 (retention)", rbac.RetentionChange, adminOnly},
+		{"ownerOr403 (plan change, cancel)", rbac.BillingChange, []string{"owner"}},
+		{"admin API key (SCIM)", rbac.SCIMManage, adminOnly},
+		{"adminOr403 (rollout)", rbac.RolloutManage, adminOnly},
+		{"investigatorOr403 (approvals)", rbac.ApprovalDecide, nonAuditor},
+	}
+	for _, m := range matrix {
+		for _, role := range builtInRoles {
+			want := false
+			for _, r := range m.roles {
+				if r == role {
+					want = true
+				}
+			}
+			if got := rbac.BuiltIn(role).Has(m.perm); got != want {
+				t.Errorf("%s: %s for %s = %v, want %v", m.legacy, m.perm, role, got, want)
+			}
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 )
@@ -35,13 +36,8 @@ type publishResponse struct {
 // to and including blocking work. It is the most consequential button in the
 // console.
 func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
-	p, err := tenancy.FromContext(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-	if !p.IsAdmin() {
-		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+	p, ok := s.require(w, r, rbac.PolicyPublish)
+	if !ok {
 		return
 	}
 	if s.bundles == nil {

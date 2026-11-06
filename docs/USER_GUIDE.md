@@ -92,7 +92,20 @@ your network for the product to make a decision about them.
   policy version history). The product draws this line deliberately: an auditor's whole job
   is reading what already happened, not acting on a live device.
 
-There's no fine-grained custom-role system yet — these three are fixed, not composable.
+The **owner** is an admin who can also change the plan and manage roles.
+
+#### Custom roles (fine-grained permissions)
+
+An owner can define **named roles** that *add* specific permissions to a person's built-in
+role, through `/api/v1/rbac/roles` and `/api/v1/rbac/users/{id}/roles` (the catalogue is at
+`/api/v1/rbac/permissions`). A custom role never removes access. The usual use is
+separation of duties: give an analyst a role holding only `patch.approve` and a colleague a
+role holding only `patch.deploy`, and neither can do the other's job. You can grant only
+permissions you hold yourself, role names can't be `owner`, `admin`, `analyst` or `auditor`,
+a removed assignment or deleted role takes effect on the person's next request, and every
+change is audited. Identity-provider groups can carry a built-in role or a custom role too
+(SCIM Groups; see `docs/features/10-identity-access-administration.md`). This is
+UNVERIFIED: it was written without a Go toolchain and has not been built or tested.
 
 ## First run — the welcome checklist
 

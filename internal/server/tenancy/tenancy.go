@@ -42,6 +42,12 @@ type Principal struct {
 	// that may only be called from such a session (the email-code fallback)
 	// checks it; everything else treats the principal as the owner it is.
 	BreakGlass bool
+	// ElevationGrantID is set for the duration of one request when the
+	// caller holds an active time-boxed elevation grant (break_glass_grants,
+	// FEAT-004). It is NOT the BreakGlass flag above: that one marks an SSO
+	// recovery session. authz.go sets it from the elevation hook and auditOn
+	// stamps it on every audit entry the request writes.
+	ElevationGrantID uuid.UUID
 }
 
 // Valid reports whether the principal can be used to scope a query. A principal
