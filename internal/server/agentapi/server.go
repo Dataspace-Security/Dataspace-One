@@ -175,6 +175,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + commandResultPath, Handler: s.handleCommandResult},
 		{Pattern: "POST " + patchDownloadPath, Handler: s.handlePatchDownload},
 		{Pattern: "GET " + patchContentPath, Handler: s.handlePatchContent},
+		{Pattern: "POST " + patchSyncPath, Handler: s.handlePatchSync},
 		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
 	}
@@ -248,7 +249,9 @@ func limitBody(next http.Handler) http.Handler {
 		limit := int64(maxBodyBytes)
 		// Both batch uploads carry many long Windows paths, so both need the
 		// larger cap. The 64 KB default is sized for a heartbeat.
-		if r.URL.Path == eventsPath || r.URL.Path == findingsPath {
+		// A patch sync carries the software inventory, which is the same size
+		// class.
+		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath {
 			limit = maxEventBatchBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)

@@ -193,6 +193,109 @@ func TestPatchContentStreamHeadersAndErrors(t *testing.T) {
 	}
 }
 
+// fakeSyncer is a PatchDistributor that is also a PatchSyncer.
+type fakeSyncer struct {
+	fakePatchDist
+	syncResp   patchsvc.SyncResponse
+	syncErr    error
+	syncTenant uuid.UUID
+	syncDevice uuid.UUID
+	syncReq    patchsvc.SyncRequest
+}
+
+func (f *fakeSyncer) Sync(_ context.Context, tenantID, deviceID uuid.UUID, req patchsvc.SyncRequest) (patchsvc.SyncResponse, error) {
+	f.syncTenant, f.syncDevice, f.syncReq = tenantID, deviceID, req
+	return f.syncResp, f.syncErr
+}
+
+func syncRequest(s *Server, dev tenancy.Device, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	s.handlePatchSync(rec, asDevice(httptest.NewRequest("POST", patchSyncPath, strings.NewReader(body)), dev))
+	return rec
+}
+
+func TestPatchSyncAnswers503WhenNotConfigured(t *testing.T) {
+	// Not wired at all, and wired with a distributor that cannot sync.
+	for name, p := range map[string]PatchDistributor{"nil": nil, "download only": &fakePatchDist{}} {
+		rec := syncRequest(patchTestServer(p), testDevice(), `{}`)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: sync = %d, want 503", name, rec.Code)
+		}
+	}
+}
+
+func TestPatchSyncRequiresACertificate(t *testing.T) {
+	s := patchTestServer(&fakeSyncer{})
+	req := httptest.NewRequest("POST", patchSyncPath, strings.NewReader(`{}`))
+	req.TLS = &tls.ConnectionState{}
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("sync without a certificate = %d, want 401", rec.Code)
+	}
+}
+
+func TestPatchSyncUsesCertificateIdentityAndMapsErrors(t *testing.T) {
+	dev := testDevice()
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"ok", nil, http.StatusOK},
+		{"device not enrolled", patchsvc.ErrNotFound, http.StatusNotFound},
+		{"report too large", patchsvc.ErrInvalid, http.StatusBadRequest},
+		{"unrelated error", errors.New("boom"), http.StatusInternalServerError},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fake := &fakeSyncer{syncErr: c.err, syncResp: patchsvc.SyncResponse{Cancel: []string{"d-9"}}}
+			s := patchTestServer(fake)
+			// The body tries to impersonate another tenant and device.
+			body := `{"hostname":"pc-1","tenant_id":"` + uuid.NewString() + `","device_id":"` + uuid.NewString() +
+				`","targets":[{"deployment_id":"d-1","package_id":"p-1","state":"staged"}]}`
+			rec := syncRequest(s, dev, body)
+			if rec.Code != c.want {
+				t.Fatalf("status = %d, want %d (%s)", rec.Code, c.want, rec.Body.String())
+			}
+			if fake.syncTenant != dev.TenantID || fake.syncDevice != dev.DeviceID {
+				t.Fatalf("service saw tenant=%s device=%s; identity must come from the certificate", fake.syncTenant, fake.syncDevice)
+			}
+			if fake.syncReq.Hostname != "pc-1" || len(fake.syncReq.Targets) != 1 || fake.syncReq.Targets[0].State != "staged" {
+				t.Fatalf("request not decoded: %+v", fake.syncReq)
+			}
+			if c.want == http.StatusOK {
+				var got patchsvc.SyncResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got.Cancel) != 1 || got.Cancel[0] != "d-9" {
+					t.Fatalf("response = %+v, err %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestPatchSyncRejectsMalformedBody(t *testing.T) {
+	rec := syncRequest(patchTestServer(&fakeSyncer{}), testDevice(), `{not json`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestSyncBodyUsesTheLargeCap(t *testing.T) {
+	// A sync carries the inventory, so it gets the event-batch cap and not the
+	// 64 KB default sized for a heartbeat.
+	big := strings.Repeat("a", 128<<10)
+	var read int
+	h := limitBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		read = len(b)
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", patchSyncPath, strings.NewReader(big)))
+	if read != len(big) {
+		t.Fatalf("sync body truncated at %d of %d bytes", read, len(big))
+	}
+}
+
 // seekCloser is a seekable body, like an *os.File from the fs backend.
 type seekCloser struct{ *strings.Reader }
 

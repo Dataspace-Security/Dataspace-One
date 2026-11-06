@@ -151,7 +151,7 @@ func TestRevokeCancelsInstallDeployments(t *testing.T) {
 
 	dep, err := s.CreateDeployment(ctx, tenant.ID, "user:creator", NewDeployment{
 		PackageID: "pkg-rev", Name: "roll", Rings: []Ring{{Name: "all", Groups: []string{"all"}}},
-		MaxFailurePct: 10, Operation: "install",
+		MaxFailurePct: 10, Operation: "install", AdminOnly: true,
 	})
 	if err != nil {
 		t.Fatalf("create deployment: %v", err)
@@ -184,7 +184,7 @@ func TestDeploymentTwoPersonRuleActivates(t *testing.T) {
 
 	dep, err := s.CreateDeployment(ctx, tenant.ID, "user:creator", NewDeployment{
 		PackageID: "pkg-dep", Name: "roll", Rings: []Ring{{Name: "all", Groups: []string{"all"}}},
-		MaxFailurePct: 10,
+		MaxFailurePct: 10, AdminOnly: true,
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -218,7 +218,7 @@ func TestAutoPauseOnFailureThreshold(t *testing.T) {
 
 	dep, err := s.CreateDeployment(ctx, tenant.ID, "user:creator", NewDeployment{
 		PackageID: "pkg-ap", Name: "roll", Rings: []Ring{{Name: "all", Groups: []string{"all"}}},
-		MaxFailurePct: 10, MaxRetries: 0,
+		MaxFailurePct: 10, MaxRetries: 0, AdminOnly: true,
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)

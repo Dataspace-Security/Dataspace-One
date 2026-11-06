@@ -14,6 +14,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Bounds for NewDeployment.DeferStepMinutes (mirrors the 0079 CHECK).
+const (
+	DefaultDeferStepMinutes = 240
+	MinDeferStepMinutes     = 5
+	MaxDeferStepMinutes     = 10080
+)
+
 // unverifiedDetail prefixes the detail of an install the agent reported done
 // that inventory never confirmed. Such a target counts as a failure for the
 // auto-pause threshold -- the verification/tamper check. The time-based sweep
@@ -27,7 +34,8 @@ var unverifiedLike = unverifiedDetail + "%"
 const depCols = `id, deployment_id, package_id, name, state, emergency, justification, rings, current_ring,
 	max_failure_pct, max_retries, window_start, window_end, created_by, created_at, updated_at, state_reason,
 	deadline, max_concurrent, reboot_policy, ignore_windows, health_checks, operation, auto_advance,
-	approvals_required, rejected_by, rejected_at, activated_at, keep_apps_open`
+	approvals_required, rejected_by, rejected_at, activated_at, keep_apps_open,
+	admin_only, bandwidth_kbps, defer_step_minutes, policy_rev`
 
 func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	var d Deployment
@@ -35,7 +43,8 @@ func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	err := sc.Scan(&d.ID, &d.DeploymentID, &d.PackageID, &d.Name, &d.State, &d.Emergency, &d.Justification, &rings,
 		&d.CurrentRing, &d.MaxFailurePct, &d.MaxRetries, &d.WindowStart, &d.WindowEnd, &d.CreatedBy, &d.CreatedAt,
 		&d.UpdatedAt, &d.StateReason, &d.Deadline, &d.MaxConcurrent, &d.RebootPolicy, &d.IgnoreWindows, &hc,
-		&d.Operation, &d.AutoAdvance, &d.ApprovalsRequired, &d.RejectedBy, &d.RejectedAt, &d.ActivatedAt, &d.KeepAppsOpen)
+		&d.Operation, &d.AutoAdvance, &d.ApprovalsRequired, &d.RejectedBy, &d.RejectedAt, &d.ActivatedAt, &d.KeepAppsOpen,
+		&d.AdminOnly, &d.BandwidthKbps, &d.DeferStepMinutes, &d.PolicyRev)
 	if err != nil {
 		return d, err
 	}
@@ -130,16 +139,34 @@ func (s *Service) GetDeployment(ctx context.Context, tenantID uuid.UUID, id stri
 		if err != nil {
 			return err
 		}
-		ts, err = queryTargets(ctx, tx, `t.deployment_id = $1`, id)
+		ts, err = queryTargets(ctx, tx, s.now(), `t.deployment_id = $1`, id)
 		return err
 	})
 	return d, ts, err
 }
 
-func queryTargets(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]Target, error) {
+// targetOverdue: the deadline has passed and the target has not installed.
+func targetOverdue(state, deadline string, now time.Time) bool {
+	if deadline == "" {
+		return false
+	}
+	dl, err := time.Parse(time.RFC3339, deadline)
+	if err != nil || now.Before(dl) {
+		return false
+	}
+	switch canonicalState(state) {
+	case StateInstalled, StateVerified, StateNotApplicable, StateException, StateLostAfterInstall:
+		return false
+	}
+	return true
+}
+
+func queryTargets(ctx context.Context, tx pgx.Tx, now time.Time, where string, args ...any) ([]Target, error) {
 	rows, err := tx.Query(ctx, `
 		select t.deployment_id, d.state, t.package_id, t.endpoint_id, e.hostname, t.ring, t.state, t.attempts,
-		       t.detail, t.exit_code, t.updated_at, t.health, t.health_detail, d.operation, t.evidence
+		       t.detail, t.exit_code, t.updated_at, t.health, t.health_detail, d.operation, t.evidence,
+		       t.assigned_at, t.staged_at, t.deferred_until, t.defer_count, t.trigger, t.trigger_by,
+		       t.bytes_done, t.bytes_total, d.deadline
 		from patch_targets t
 		  join patch_endpoints e on e.endpoint_id = t.endpoint_id
 		  join patch_deployments d on d.deployment_id = t.deployment_id
@@ -152,9 +179,12 @@ func queryTargets(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]
 	for rows.Next() {
 		var t Target
 		if err := rows.Scan(&t.DeploymentID, &t.DeploymentState, &t.PackageID, &t.EndpointID, &t.Hostname, &t.Ring,
-			&t.State, &t.Attempts, &t.Detail, &t.ExitCode, &t.UpdatedAt, &t.Health, &t.HealthDetail, &t.Operation, &t.Evidence); err != nil {
+			&t.State, &t.Attempts, &t.Detail, &t.ExitCode, &t.UpdatedAt, &t.Health, &t.HealthDetail, &t.Operation, &t.Evidence,
+			&t.AssignedAt, &t.StagedAt, &t.DeferredUntil, &t.DeferCount, &t.Trigger, &t.TriggerBy,
+			&t.BytesDone, &t.BytesTotal, &t.Deadline); err != nil {
 			return nil, err
 		}
+		t.Overdue = targetOverdue(t.State, t.Deadline, now)
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -241,6 +271,22 @@ func (n *NewDeployment) validate() error {
 		}
 	default:
 		errs = append(errs, "operation must be install or rollback")
+	}
+	if n.BandwidthKbps < 0 {
+		errs = append(errs, "bandwidth_kbps must be >= 0")
+	}
+	if n.DeferStepMinutes == 0 {
+		n.DeferStepMinutes = DefaultDeferStepMinutes
+	} else if n.DeferStepMinutes < MinDeferStepMinutes || n.DeferStepMinutes > MaxDeferStepMinutes {
+		errs = append(errs, fmt.Sprintf("defer_step_minutes must be %d-%d", MinDeferStepMinutes, MaxDeferStepMinutes))
+	}
+	if n.Operation == "rollback" {
+		// A rollback removes bad content: an end user never gets to postpone it.
+		n.AdminOnly = true
+	}
+	if n.Operation == "install" && !n.AdminOnly && n.Deadline == "" {
+		// Without a deadline a user could defer forever.
+		errs = append(errs, "an install that end users may defer needs a deadline (or set admin_only)")
 	}
 	if n.HealthChecks == nil {
 		n.HealthChecks = []HealthCheck{}
@@ -347,13 +393,14 @@ func (s *Service) CreateDeployment(ctx context.Context, tenantID uuid.UUID, acto
 				justification, rings, current_ring, max_failure_pct, max_retries, window_start, window_end,
 				created_by, created_at, updated_at, state_reason, deadline, max_concurrent, reboot_policy,
 				ignore_windows, health_checks, operation, auto_advance, approvals_required, rejected_by,
-				rejected_at, activated_at, scope_at, keep_apps_open)
+				rejected_at, activated_at, scope_at, keep_apps_open, admin_only, bandwidth_kbps,
+				defer_step_minutes, policy_rev)
 			values ($1,$2,$3,$4,$5,'pending_approval',$6,$7,$8,0,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17,$18,
-				$19,$20,$21,$22,$23,'','','','',$24)`,
+				$19,$20,$21,$22,$23,'','','','',$24,$25,$26,$27,1)`,
 			store.NewID(), tenantID, id, n.PackageID, n.Name, n.Emergency, n.Justification, mustJSON(n.Rings),
 			n.MaxFailurePct, n.MaxRetries, n.WindowStart, n.WindowEnd, actor, now, awaitingReason(0, need),
 			n.Deadline, n.MaxConcurrent, n.RebootPolicy, n.IgnoreWindows, mustJSON(n.HealthChecks), n.Operation,
-			n.AutoAdvance, need, n.KeepAppsOpen); err != nil {
+			n.AutoAdvance, need, n.KeepAppsOpen, n.AdminOnly, n.BandwidthKbps, n.DeferStepMinutes); err != nil {
 			return err
 		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: action, ObjectType: "deployment", ObjectID: id, PackageID: n.PackageID,
@@ -416,12 +463,13 @@ func (s *Service) DeploymentAction(ctx context.Context, tenantID uuid.UUID, acto
 			var busy int
 			if err := tx.QueryRow(ctx, `
 				select count(*) from patch_targets
-				where deployment_id = $1 and ring = $2 and state in ('downloading','downloaded','installing')`,
+				where deployment_id = $1 and ring = $2
+				  and state in ('assigned','downloading','downloaded','staged','deferred','installing')`,
 				id, d.CurrentRing).Scan(&busy); err != nil {
 				return err
 			}
 			if busy > 0 {
-				return errf(ErrConflict, "%d endpoint(s) in the current ring are still downloading or installing", busy)
+				return errf(ErrConflict, "%d endpoint(s) in the current ring are still downloading, staged or installing", busy)
 			}
 			ring++
 		default:
@@ -655,6 +703,9 @@ func (s *Service) evaluate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, i
 	if err != nil {
 		return err
 	}
+	// Two-phase states (assigned, downloading, staged, deferred, installing,
+	// installed) are deliberately not terminal: a ring is not finished while a
+	// package is staged but not installed, nor before inventory verifies it.
 	terminal := skipped + verified + exhausted
 	advanceable := d.AutoAdvance && d.CurrentRing < len(d.Rings)-1 && terminal+restart == total
 	if terminal != total && !advanceable {

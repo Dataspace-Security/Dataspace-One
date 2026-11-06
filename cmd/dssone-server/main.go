@@ -679,9 +679,19 @@ func run(cfg config, log *slog.Logger) error {
 			Now:          time.Now,
 			DownloadMode: patchMode,
 			PresignTTL:   patchTTL,
+			// A dispatched assignment or an admin install trigger wakes the
+			// device's command long-poll, the same wake-up a console command uses.
+			Notify: commandsSvc.Pending().Notify,
 		})
 		if err != nil {
 			return fmt.Errorf("start patch control plane: %w", err)
+		}
+		// Turns pending targets into signed `update` commands. Console roles
+		// only (api/combined); the advisory lock inside the pass makes any
+		// number of replicas dispatch once. Fail-safe and separate from the DLP
+		// loops: a failed pass is logged and retried, and never stops them.
+		if r.ServesConsole() {
+			go patchSvc.RunDispatcher(ctx, patchDispatchInterval)
 		}
 		log.Info("patch control plane available", "content_backend", patchBackend,
 			"download_mode", patchMode, "presign_ttl", patchTTL.String())

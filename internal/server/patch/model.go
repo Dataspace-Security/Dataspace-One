@@ -153,6 +153,13 @@ type NewDeployment struct {
 	Operation     string        `json:"operation"`
 	AutoAdvance   bool          `json:"auto_advance"`
 	KeepAppsOpen  bool          `json:"keep_apps_open"`
+	// Two-phase delivery policy. AdminOnly: end users cannot defer or trigger,
+	// only an administrator installs. BandwidthKbps caps the download (0 = no
+	// cap). DeferStepMinutes is the longest a user may postpone one time
+	// (default 240).
+	AdminOnly        bool `json:"admin_only"`
+	BandwidthKbps    int  `json:"bandwidth_kbps"`
+	DeferStepMinutes int  `json:"defer_step_minutes"`
 }
 
 // Deployment is a staged rollout and its lifecycle state.
@@ -174,6 +181,9 @@ type Deployment struct {
 	ActivatedAt       string         `json:"activated_at"`
 	ScopeEndpoints    int            `json:"scope_endpoints"`
 	ScopeExcluded     int            `json:"scope_excluded"`
+	// PolicyRev rises when the delivery policy changes; a device holding an
+	// older ticket is re-issued one on its next sync.
+	PolicyRev int `json:"policy_rev"`
 }
 
 // Target is one endpoint's state within a deployment.
@@ -193,6 +203,19 @@ type Target struct {
 	HealthDetail    string `json:"health_detail"`
 	Operation       string `json:"operation"`
 	Evidence        string `json:"evidence,omitempty"`
+	// Two-phase delivery fields.
+	AssignedAt    string `json:"assigned_at"`
+	StagedAt      string `json:"staged_at"`
+	DeferredUntil string `json:"deferred_until"`
+	DeferCount    int    `json:"defer_count"`
+	Trigger       string `json:"trigger"`
+	TriggerBy     string `json:"trigger_by"`
+	BytesDone     int64  `json:"bytes_done"`
+	BytesTotal    int64  `json:"bytes_total"`
+	// Deadline is the deployment's install deadline (RFC 3339, "" = none).
+	Deadline string `json:"deadline"`
+	// Overdue: the deadline has passed and the package is not installed yet.
+	Overdue bool `json:"overdue"`
 }
 
 // Endpoint is a managed machine, as the patch domain knows it. Only the fields
