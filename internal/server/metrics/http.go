@@ -21,6 +21,10 @@ const (
 	// otherwise shows up as rejected ingest.
 	EventPartitionsCreated = "dlp_events_partitions_created_total"
 
+	// RetentionPartitionsDropped counts whole events partitions the retention
+	// sweep dropped because every row in them was past its own tenant's window.
+	RetentionPartitionsDropped = "dlp_retention_partitions_dropped_total"
+
 	// The fleet. These two were declared when this package was written and
 	// incremented by nothing, so the control plane's only signal that a bank's
 	// endpoints were still reporting was the HTTP request count -- which stays

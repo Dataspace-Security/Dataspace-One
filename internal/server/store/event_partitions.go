@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // eventPartitionLockKey is the advisory-lock key that serialises event
@@ -105,13 +106,38 @@ func (db *DB) EnsureEventPartitions(ctx context.Context, monthsAhead int) (int, 
 // refuses any name that is not an events partition, so a bad caller cannot turn
 // this into a general DROP TABLE. ErrPartitionMaintenanceBusy means another
 // replica holds the lock.
+//
+// Idempotent: a partition that is already gone (another replica dropped it
+// between this caller's listing and its turn at the lock) is success, not an
+// error. The check runs under the advisory lock, so it cannot race with another
+// drop. A lock_timeout inside the SQL function (SQLSTATE 55P03: a long query
+// holds the partition) is reported as ErrPartitionMaintenanceBusy too, because
+// the right response is the same: try again on the next pass.
 func (db *DB) DropEventPartition(ctx context.Context, name string) error {
 	acquired, err := db.withEventPartitionLock(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `
+			select exists (
+				select 1
+				from pg_inherits i
+				join pg_class c on c.oid = i.inhrelid
+				where i.inhparent = 'public.events'::regclass
+				  and c.relnamespace = 'public'::regnamespace
+				  and c.relname = $1)`, name).Scan(&exists); err != nil {
+			return fmt.Errorf("check event partition %s: %w", name, err)
+		}
+		if !exists {
+			return nil
+		}
 		if _, err := tx.Exec(ctx, `select events_drop_partition($1)`, name); err != nil {
 			return fmt.Errorf("drop event partition %s: %w", name, err)
 		}
 		return nil
 	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		return ErrPartitionMaintenanceBusy
+	}
 	if err != nil {
 		return err
 	}
@@ -119,6 +145,42 @@ func (db *DB) DropEventPartition(ctx context.Context, name string) error {
 		return ErrPartitionMaintenanceBusy
 	}
 	return nil
+}
+
+// EventPartitionContents returns the tenants that have at least one event in
+// partition p and the planner's row estimate for it (pg_class.reltuples, which
+// is -1 for a never-analysed table and is reported as 0). Called before a drop
+// so the audit entries can say whose data left and roughly how much; the
+// estimate is deliberately not a count(*), which would read the whole partition
+// that is about to be thrown away.
+func (db *DB) EventPartitionContents(ctx context.Context, p EventPartition) (tenants []uuid.UUID, estimatedRows int64, err error) {
+	err = db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `
+			select coalesce(max(greatest(c.reltuples, 0))::bigint, 0)
+			from pg_class c
+			where c.relnamespace = 'public'::regnamespace and c.relname = $1`,
+			p.Name).Scan(&estimatedRows); err != nil {
+			return fmt.Errorf("estimate event partition %s: %w", p.Name, err)
+		}
+		rows, err := tx.Query(ctx, `
+			select distinct tenant_id
+			from events
+			where occurred_at < $1
+			  and ($2::timestamptz is null or occurred_at >= $2)`, p.To, p.From)
+		if err != nil {
+			return fmt.Errorf("list tenants in event partition %s: %w", p.Name, err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				return fmt.Errorf("scan tenant in event partition %s: %w", p.Name, err)
+			}
+			tenants = append(tenants, id)
+		}
+		return rows.Err()
+	})
+	return tenants, estimatedRows, err
 }
 
 // EventPartitionHasLiveRows reports whether partition p still holds any event

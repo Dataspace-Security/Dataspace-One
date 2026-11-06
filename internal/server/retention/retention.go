@@ -13,7 +13,8 @@
 //
 // # What it deletes, and what it deliberately cannot
 //
-//	Events           deleted at EventDays, oldest first, in batches
+//	Events           dropped by partition where possible, otherwise deleted at
+//	                 EventDays, oldest first, in batches
 //	Match evidence   nulled at EvidenceDays, leaving the event row intact
 //	Incidents        deleted at IncidentDays, taking their notes by cascade
 //	Sessions         deleted once expired, which had a store method and no caller
@@ -35,6 +36,17 @@
 //     and building retention for a store that does not exist would leave a
 //     convincing-looking function nobody could ever have run.
 //
+// # Events: partitions first, rows second
+//
+// The events table is partitioned by month. A partition is droppable when no row
+// in it is still inside its own tenant's (plan-capped) window; an unknown tenant
+// counts as keep, so a tenant missing from the snapshot never loses data. A drop
+// is one DDL statement instead of millions of row deletes and returns the disk
+// at once. Partitions that still hold live rows for some tenant are left alone
+// and their expired rows are deleted row-wise by Tenant, as before. The current
+// and future months are never dropped. Every drop is audited in each affected
+// tenant's chain, because their data left.
+//
 // # Concurrency
 //
 // Safe on every replica with no lease. Deleting a row that another replica has
@@ -47,6 +59,7 @@ package retention
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -271,6 +284,13 @@ func (s *Sweeper) Pass(ctx context.Context) {
 		return
 	}
 
+	// The cheap path first: whole partitions past every tenant's window. What
+	// remains is what the row-wise loop below has to handle.
+	if err := s.partitionPass(ctx, now, tenants, stored); err != nil {
+		passErr = err
+		s.log.Warn("retention partition pass failed", "err", err)
+	}
+
 	for _, tenantID := range tenants {
 		if ctx.Err() != nil {
 			return
@@ -302,6 +322,111 @@ func (s *Sweeper) Pass(ctx context.Context) {
 				args = append(args, "capped", report.Capped)
 			}
 			s.log.Info("retention sweep deleted data", args...)
+		}
+	}
+}
+
+// partitionPass drops every events partition that holds nothing retention
+// requires keeping. The cutoff per tenant is computed exactly as Pass does for
+// Tenant (stored settings or Defaults, then the plan cap), and includes
+// soft-deleted tenants because AllTenantIDs does.
+func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uuid.UUID, stored map[uuid.UUID]store.RetentionSettings) error {
+	cutoffs := make([]time.Time, len(tenants))
+	for i, id := range tenants {
+		settings := SettingsFor(stored, id)
+		if s.planCap != nil {
+			settings = CapToPlan(settings, s.planCap(ctx, id))
+		}
+		cutoffs[i] = days(now, settings.EventDays)
+	}
+
+	partitions, err := s.db.ListEventPartitions(ctx)
+	if err != nil {
+		return err
+	}
+
+	var firstErr error
+	for _, p := range partitions { // oldest first
+		if ctx.Err() != nil {
+			return nil
+		}
+		// The current and future months are never dropped, whatever the
+		// windows say: they are where ingest is writing.
+		if p.To.After(now) {
+			continue
+		}
+		live, err := s.db.EventPartitionHasLiveRows(ctx, p, tenants, cutoffs)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if live {
+			continue
+		}
+
+		// Captured before the drop: afterwards there is nothing to ask.
+		affected, estimated, err := s.db.EventPartitionContents(ctx, p)
+		if err != nil {
+			// Without it the audit entries cannot name whose data left; do not
+			// drop without a record.
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+
+		if err := s.db.DropEventPartition(ctx, p.Name); err != nil {
+			if errors.Is(err, store.ErrPartitionMaintenanceBusy) {
+				s.log.Warn("events partition drop deferred; will retry next pass", "partition", p.Name)
+				continue
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+
+		s.log.Info("retention dropped events partition",
+			"partition", p.Name, "estimated_rows", estimated, "tenants", len(affected))
+		s.metrics.Counter(metrics.RetentionPartitionsDropped,
+			"Events partitions dropped by the retention sweep.", nil, 1)
+		s.auditPartitionDrop(ctx, p, estimated, affected, len(tenants))
+	}
+	return firstErr
+}
+
+// auditPartitionDrop records a drop in the chain of every tenant that had rows
+// in the partition, so each tenant's record shows that its data left. The audit
+// log is per tenant (there is no platform-level chain), hence one entry each.
+// A failure to audit must not fail the drop it describes: the partition is
+// already gone, and chain verification surfaces a gap anyway.
+func (s *Sweeper) auditPartitionDrop(ctx context.Context, p store.EventPartition, estimatedRows int64, affected []uuid.UUID, tenantsConsidered int) {
+	var from any
+	if p.From != nil {
+		from = p.From.UTC().Format(time.RFC3339)
+	}
+	detail, err := json.Marshal(map[string]any{
+		"partition":          p.Name,
+		"from":               from,
+		"to":                 p.To.UTC().Format(time.RFC3339),
+		"estimated_rows":     estimatedRows,
+		"tenants_considered": tenantsConsidered,
+	})
+	if err != nil {
+		detail = []byte(`{}`)
+	}
+	for _, id := range affected {
+		if _, err := s.db.AppendAudit(ctx, store.AuditEntry{
+			TenantID:   id,
+			OccurredAt: s.now(),
+			Action:     "retention.partition_dropped",
+			TargetType: "events_partition",
+			TargetID:   p.Name,
+			Detail:     detail,
+		}); err != nil {
+			s.log.Warn("could not audit events partition drop", "tenant", id, "partition", p.Name, "err", err)
 		}
 	}
 }
