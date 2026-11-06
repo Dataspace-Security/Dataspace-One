@@ -72,11 +72,12 @@ func TestEveryTenantScopedTableForcesRLS(t *testing.T) {
 
 	rows, err := conn.Query(ctx, `
 		select c.relname, c.relrowsecurity, c.relforcerowsecurity,
-		       (select count(*) from pg_policy p where p.polrelid = c.oid)
+		       (select count(*) from pg_policy p where p.polrelid = c.oid),
+		       c.relispartition, c.relkind::text
 		from pg_class c
 		join pg_namespace n on n.oid = c.relnamespace
 		where n.nspname = 'public'
-		  and c.relkind = 'r'
+		  and c.relkind in ('r', 'p')
 		  and (c.relname = 'tenants'
 		       or exists (select 1 from pg_attribute a
 		                  where a.attrelid = c.oid and a.attname = 'tenant_id'
@@ -87,16 +88,30 @@ func TestEveryTenantScopedTableForcesRLS(t *testing.T) {
 	defer rows.Close()
 
 	seen := map[string]bool{}
+	// Partitions of events (0076) are tables with a tenant_id too, and each must
+	// be forced with a policy, but they come and go with the calendar, so they
+	// are checked and counted apart from the fixed list.
+	partitions := 0
+	eventsKind := ""
 	for rows.Next() {
 		var (
 			name            string
 			enabled, forced bool
 			policies        int
+			isPartition     bool
+			kind            string
 		)
-		if err := rows.Scan(&name, &enabled, &forced, &policies); err != nil {
+		if err := rows.Scan(&name, &enabled, &forced, &policies, &isPartition, &kind); err != nil {
 			t.Fatalf("scan: %v", err)
 		}
-		seen[name] = true
+		if isPartition {
+			partitions++
+		} else {
+			seen[name] = true
+		}
+		if name == "events" {
+			eventsKind = kind
+		}
 
 		if !enabled {
 			t.Errorf("table %q has a tenant_id but row-level security is disabled", name)
@@ -120,6 +135,14 @@ func TestEveryTenantScopedTableForcesRLS(t *testing.T) {
 	if len(seen) != len(tenantScopedTables) {
 		t.Errorf("found %d tenant-scoped tables, expected %d — a new table may need adding to tenantScopedTables",
 			len(seen), len(tenantScopedTables))
+	}
+
+	if eventsKind != "p" {
+		t.Errorf("events has relkind %q, want \"p\" (partitioned)", eventsKind)
+	}
+	// events_legacy plus the three months after its boundary.
+	if partitions < 3 {
+		t.Errorf("found %d events partitions, want at least 3", partitions)
 	}
 }
 

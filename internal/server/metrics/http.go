@@ -15,6 +15,11 @@ const (
 	DBPool       = "dlp_db_pool_connections"
 	WorkerRuns   = "dlp_worker_runs_total"
 	WorkerErrors = "dlp_worker_errors_total"
+	// EventPartitionsCreated counts monthly events partitions the maintenance
+	// worker created. It moves about once a month; a flat line in a month
+	// where it should have moved is the early warning for the failure that
+	// otherwise shows up as rejected ingest.
+	EventPartitionsCreated = "dlp_events_partitions_created_total"
 
 	// The fleet. These two were declared when this package was written and
 	// incremented by nothing, so the control plane's only signal that a bank's
