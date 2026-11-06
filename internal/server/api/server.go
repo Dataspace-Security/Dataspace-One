@@ -22,6 +22,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/dataset"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
+	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
 	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
@@ -162,6 +163,10 @@ type Server struct {
 	// working out where a request came from; empty believes none. See
 	// clientip.go.
 	trustedProxies []netip.Prefix
+	// lake is the log-lake query seam; lakeEnabled is whether the lake routes
+	// exist at all (they answer 404 otherwise). See WithLake and lake.go.
+	lake        lake.Source
+	lakeEnabled bool
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -320,6 +325,16 @@ func New(db *store.DB, opt Options) *Server {
 	// Outermost first: a panic in authentication should still produce a 500
 	// with a request id rather than killing the connection.
 	s.handle = requestID(recoverer(s.log, s.resolveClientIP(metrics.Middleware(opt.Metrics, "console", s.mux))))
+	return s
+}
+
+// WithLake wires the log-lake query seam. Call it once after New and before
+// serving, like the other optional services; without it (or with enabled
+// false) the lake routes answer 404 and the API surface is as it was.
+// Handlers read the fields per request, so no route needs re-registering.
+func (s *Server) WithLake(src lake.Source, enabled bool) *Server {
+	s.lake = src
+	s.lakeEnabled = enabled && src != nil
 	return s
 }
 
@@ -641,6 +656,12 @@ func (s *Server) routes() {
 	// Changing it destroys evidence, so the write is admin-only and audited.
 	s.mux.Handle("GET /api/v1/retention", s.authenticated(s.handleGetRetention))
 	s.mux.Handle("PUT /api/v1/retention", s.authenticated(s.handleSetRetention))
+
+	// The optional log lake (-lake-enabled). Always registered so a disabled
+	// lake answers a clear 404 from the handler rather than the mux's generic
+	// one; the role rule (owner, admin, auditor) is in lake.go.
+	s.mux.Handle("GET /api/v1/lake/events", s.authenticated(s.handleLakeEvents))
+	s.mux.Handle("GET /api/v1/lake/export", s.authenticated(s.handleLakeExport))
 
 	// What the risk scorer's off-hours factor is evaluated against. Readable
 	// by every role for the same reason retention is: it explains a number

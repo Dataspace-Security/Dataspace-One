@@ -2394,6 +2394,10 @@ export interface RetentionWindows {
   event_days: number;
   evidence_days: number;
   incident_days: number;
+  /** Cold log-lake window. Always sent by the server, but the retention form
+   *  does not show it yet: the lake is off by default and the response does not
+   *  say whether it is on, so a row for it would mislead on most deployments. */
+  lake_days?: number;
 }
 
 export interface RetentionSettings extends RetentionWindows {
@@ -2415,6 +2419,7 @@ export interface RetentionResponse {
     min_event_days: number;
     min_evidence_days: number;
     min_incident_days: number;
+    min_lake_days?: number;
     max_days: number;
   };
   /** Classes the sweep does not touch, with the reason. Sent by the server so

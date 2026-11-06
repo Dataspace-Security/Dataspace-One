@@ -25,6 +25,19 @@ const (
 	// sweep dropped because every row in them was past its own tenant's window.
 	RetentionPartitionsDropped = "dlp_retention_partitions_dropped_total"
 
+	// The optional log lake (internal/server/lake). All deployment-wide and
+	// unlabelled by tenant, like every other series here.
+	LakeObjectsWritten = "dlp_lake_objects_written_total"
+	LakeBytesWritten   = "dlp_lake_bytes_written_total"
+	// LakeRecordsDropped counts records the lake could not take (mirror mode
+	// under backpressure or after a shutdown drain gave up). In tiered mode
+	// nothing is dropped: the batch is refused instead.
+	LakeRecordsDropped = "dlp_lake_records_dropped_total"
+	LakeFlushErrors    = "dlp_lake_flush_errors_total"
+	LakeBufferedBytes  = "dlp_lake_buffered_bytes"
+	// RetentionLakeObjectsDeleted counts lake objects the retention sweep removed.
+	RetentionLakeObjectsDeleted = "dlp_retention_lake_objects_deleted_total"
+
 	// The fleet. These two were declared when this package was written and
 	// incremented by nothing, so the control plane's only signal that a bank's
 	// endpoints were still reporting was the HTTP request count -- which stays

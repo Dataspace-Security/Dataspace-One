@@ -80,7 +80,11 @@ var Defaults = store.RetentionSettings{
 	EventDays:    400,
 	EvidenceDays: 90,
 	IncidentDays: 7 * 365,
-	Default:      true,
+	// The one default that is also a column default (0077): a NOT NULL add
+	// needs a value for existing rows. Taken from the store's constant so Go
+	// has a single home for it, and tested against the database.
+	LakeDays: store.DefaultLakeDays,
+	Default:  true,
 }
 
 // Floors and ceilings, mirroring the check constraints in 0017_retention.sql.
@@ -93,6 +97,7 @@ const (
 	MinEventDays    = 30
 	MinEvidenceDays = 1
 	MinIncidentDays = 30
+	MinLakeDays     = 30
 	MaxDays         = 3650
 )
 
@@ -130,6 +135,19 @@ type Sweeper struct {
 	// planCap, when set, is the most days of events and evidence a tenant's
 	// plan keeps, 0 for no cap. Nil applies none (the private edition).
 	planCap func(context.Context, uuid.UUID) int
+
+	// lake, when set, sweeps one tenant's log-lake objects with that tenant's
+	// effective (plan-capped) settings. Nil when the lake is disabled. A func
+	// rather than an import of the lake package keeps the dependency pointing
+	// one way: the lake never needs to know about retention.
+	lake func(context.Context, uuid.UUID, store.RetentionSettings) error
+}
+
+// WithLake makes each pass also sweep the tenant's log-lake objects older than
+// settings.LakeDays. See internal/server/lake.Sweeper.Tenant.
+func (s *Sweeper) WithLake(sweep func(context.Context, uuid.UUID, store.RetentionSettings) error) *Sweeper {
+	s.lake = sweep
+	return s
 }
 
 // WithPlanCap makes each pass shorten a tenant's event and evidence windows
@@ -141,6 +159,10 @@ func (s *Sweeper) WithPlanCap(capDays func(context.Context, uuid.UUID) int) *Swe
 
 // CapToPlan shortens the event and evidence windows to capDays (0: no cap).
 //
+// The log-lake window is cut too: the lake is a second copy of the raw event
+// stream, so a plan that keeps 30 days of events must not quietly keep a year
+// of the same events in the object store.
+//
 // Incidents are never cut. They are the record of what happened -- what an
 // auditor or a regulator asks for years later -- and a plan change is not a
 // decision to destroy it; the board's "30-day retention" is about the raw
@@ -151,6 +173,7 @@ func CapToPlan(s store.RetentionSettings, capDays int) store.RetentionSettings {
 	}
 	s.EventDays = min(s.EventDays, capDays)
 	s.EvidenceDays = min(s.EvidenceDays, capDays)
+	s.LakeDays = min(s.LakeDays, capDays)
 	return s
 }
 
@@ -211,6 +234,8 @@ func Validate(s store.RetentionSettings) error {
 		return fmt.Errorf("evidence retention must be between %d and %d days", MinEvidenceDays, MaxDays)
 	case s.IncidentDays < MinIncidentDays || s.IncidentDays > MaxDays:
 		return fmt.Errorf("incident retention must be between %d and %d days", MinIncidentDays, MaxDays)
+	case s.LakeDays < MinLakeDays || s.LakeDays > MaxDays:
+		return fmt.Errorf("log lake retention must be between %d and %d days", MinLakeDays, MaxDays)
 	case s.EvidenceDays > s.EventDays:
 		// Not arbitrary: evidence is a column on the event row, so the row's
 		// deletion takes it regardless. Accepting the setting would store a
@@ -298,6 +323,16 @@ func (s *Sweeper) Pass(ctx context.Context) {
 		settings := SettingsFor(stored, tenantID)
 		if s.planCap != nil {
 			settings = CapToPlan(settings, s.planCap(ctx, tenantID))
+		}
+		// The cold tier, on the same schedule and with the same plan-capped
+		// settings as the hot one so there is one retention clock. Its failure
+		// is the lake's and is logged and counted, but must not skip the
+		// Postgres sweep for this tenant: the two tiers are independent copies.
+		if s.lake != nil {
+			if err := s.lake(ctx, tenantID, settings); err != nil {
+				passErr = err
+				s.log.Warn("lake retention sweep failed", "tenant", tenantID, "err", err)
+			}
 		}
 		report, err := s.Tenant(ctx, tenantID, settings)
 		if err != nil {

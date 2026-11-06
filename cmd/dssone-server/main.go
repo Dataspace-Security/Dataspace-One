@@ -53,6 +53,7 @@ import (
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
 	"github.com/dataspace-security/dssone/internal/server/kms"
+	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
 	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/maintenance"
@@ -173,6 +174,13 @@ type config struct {
 	objectStoreS3Bucket    string
 	objectStoreS3Prefix    string
 	objectStoreS3PathStyle bool
+
+	// lake* configure the optional log lake (internal/server/lake): off by
+	// default, and when off nothing below runs, no route answers and ingest
+	// is byte-for-byte as before. It needs an object store (above).
+	lakeEnabled bool
+	lakeMode    string
+	lakeNodeID  string
 }
 
 // envInt reads an integer flag default from the environment, falling back to
@@ -271,6 +279,15 @@ func main() {
 		"key prefix inside the bucket (or set DLP_OBJECTSTORE_S3_PREFIX)")
 	flag.BoolVar(&cfg.objectStoreS3PathStyle, "objectstore-s3-path-style", os.Getenv("DLP_OBJECTSTORE_S3_PATH_STYLE") == "true",
 		"use path-style S3 addressing (or set DLP_OBJECTSTORE_S3_PATH_STYLE=true; always on when an endpoint is set)")
+	flag.BoolVar(&cfg.lakeEnabled, "lake-enabled", os.Getenv("DLP_LAKE_ENABLED") == "true",
+		"write events to the optional log lake in the object store, with a tenant-scoped query/export API "+
+			"(or set DLP_LAKE_ENABLED=true; needs an object store; default off)")
+	flag.StringVar(&cfg.lakeMode, "lake-mode", cmp.Or(os.Getenv("DLP_LAKE_MODE"), "mirror"),
+		"log lake mode: mirror (every event also goes to the lake, best effort; Postgres unchanged) | "+
+			"tiered (allow/log events go only to the lake and the batch is not acknowledged until written) "+
+			"(or set DLP_LAKE_MODE; unknown values refuse to start)")
+	flag.StringVar(&cfg.lakeNodeID, "lake-node-id", os.Getenv("DLP_LAKE_NODE_ID"),
+		"node name in log-lake object keys, distinguishing replicas (or set DLP_LAKE_NODE_ID; default the hostname)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -306,13 +323,15 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	// The object store is opened only when an operator configured one, so a
 	// deployment that sets nothing starts exactly as before. No consumer takes
-	// it yet; the log lake (a later feature) will, which is why a bad
-	// configuration is refused here rather than at first use.
+	// it but the log lake, which is why a bad configuration is refused here
+	// rather than at first use.
 	objStore, err := buildObjectStore(cfg, log)
 	if err != nil {
 		return err
 	}
-	_ = objStore // consumed by the log-lake worker once it lands
+	if err := validateLakeConfig(cfg, objStore, log); err != nil {
+		return err
+	}
 	if cfg.agentAddr != "" && !r.RunsIngest() {
 		log.Warn("-agent-addr is set but this role does not run ingest; no agent listener will be served", "role", cfg.role)
 	}
@@ -570,6 +589,25 @@ func run(cfg config, log *slog.Logger) error {
 			return billing.TenantRetentionCap(ctx, db, tenantID)
 		})
 	}
+	// The log lake, when enabled. The sink (writer) runs where events arrive;
+	// the lake sweep rides the retention sweeper's pass so there is one
+	// retention schedule and one set of plan-capped windows; the reader serves
+	// the console API.
+	var lakeSink *lake.Sink
+	var lakeReader lake.Source
+	if cfg.lakeEnabled {
+		if r.RunsIngest() {
+			var stopLake func()
+			lakeSink, stopLake = startLakeSink(cfg, objStore, log, reg)
+			// Deferred, so it runs after the listeners have drained below.
+			defer stopLake()
+		}
+		if r.ServesConsole() {
+			lakeReader = lake.NewObjectScanner(objStore)
+			sweeper.WithLake(lake.NewSweeper(objStore, time.Now, log, reg, lakeAudit(db)).Tenant)
+		}
+		log.Info("log lake enabled", "mode", cfg.lakeMode, "role", cfg.role)
+	}
 	if r.ServesConsole() {
 		go sweeper.Run(ctx, log)
 	}
@@ -757,6 +795,9 @@ func run(cfg config, log *slog.Logger) error {
 			log.Info("-trusted-proxies is not set; X-Forwarded-For is ignored and the peer address is the client")
 		}
 		consoleAPI := api.New(db, consoleOpts)
+		if lakeReader != nil {
+			consoleAPI.WithLake(lakeReader, true)
+		}
 
 		handler = consoleAPI
 		if cfg.consoleDir != "" {
@@ -798,6 +839,9 @@ func run(cfg config, log *slog.Logger) error {
 	if r.RunsIngest() {
 		ingestSvc := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
 		ingestSvc.SetWebhooks(webhooksSvc)
+		if lakeSink != nil {
+			ingestSvc.SetLake(lakeSink, cfg.lakeMode)
+		}
 		// The per-tenant ingest quota. Zero leaves the ingest package's own
 		// default hard cap in place; a value raises or lowers it. The soft
 		// backpressure threshold (80% of the cap in effect) is always active
