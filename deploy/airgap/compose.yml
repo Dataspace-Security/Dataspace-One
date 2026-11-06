@@ -205,6 +205,9 @@ services:
       # Bound to the container's own interface and published only to the host's
       # loopback below. There is no authentication on this port.
       - "-metrics-addr=0.0.0.0:9100"
+      # The ingest pipeline emits notifications and webhooks whose links are
+      # built from the public origin, so it needs the same -base-url.
+      - "-base-url=${DLP_BASE_URL:?set it in .env}"
     environment:
       DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
       DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
