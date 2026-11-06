@@ -279,6 +279,9 @@ typo is how an analyst concludes there was no USB activity.
 
 ### Target: OpenSearch
 
+> Built today: `events` in PostgreSQL, partitioned by month, plus an optional object-store
+> log lake. OpenSearch is not built. See [ADR-0014](adr/0014-storage-tiering-and-log-lake.md).
+
 Time-based indices, one alias per tenant: `dlp-events-{tenant}-{yyyy.MM}`.
 
 - Tenant isolation via alias + filtered role, so a query cannot span tenants.

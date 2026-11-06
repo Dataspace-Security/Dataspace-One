@@ -405,6 +405,48 @@ The one thing that is *not* safe to run twice is `-rekey`, which is why it requi
 control plane to be stopped: a replica left running holds the old key in memory and keeps
 sealing new rows with it.
 
+## Object storage and the log lake
+
+**UNVERIFIED:** this tier was written without a Go toolchain or Docker and has not been
+compiled or run. Design and trade-offs: `docs/adr/0014-storage-tiering-and-log-lake.md`.
+
+`events` is partitioned by month. Evidence, reports and exports have an object store, a
+local directory by default and an S3-compatible service when configured. An optional **log
+lake** keeps a compressed (gzip NDJSON) copy of events there. Nothing below changes a
+deployment that does not set it.
+
+| Flag | Environment | Meaning |
+| --- | --- | --- |
+| `-objectstore-backend` | `DLP_OBJECTSTORE_BACKEND` | `fs` or `s3`; empty opens nothing |
+| `-objectstore-dir` | `DLP_OBJECTSTORE_DIR` | Root of the fs store (default `/var/lib/dssone/objects`) |
+| `-objectstore-s3-endpoint`, `-region`, `-bucket`, `-prefix`, `-path-style` | `DLP_OBJECTSTORE_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_PREFIX`, `_PATH_STYLE` | S3 target; an endpoint implies path-style |
+| (none, by design) | `DLP_OBJECTSTORE_S3_ACCESS_KEY_ID`, `DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY` | Credentials; each also accepts a `_FILE` variant, and setting both is refused |
+| `-lake-enabled` | `DLP_LAKE_ENABLED` | Turn the lake on; needs an object store; default off |
+| `-lake-mode` | `DLP_LAKE_MODE` | `mirror` (default: Postgres unchanged, lake is a best-effort copy) or `tiered` (allow/log events go only to the lake and are not acknowledged until written) |
+| `-lake-node-id` | `DLP_LAKE_NODE_ID` | Node name in lake object keys (default the hostname) |
+
+In `tiered` mode, counts derived from the Postgres `events` table omit allow/log events.
+The lake sink runs on the ingest tier, so give a separate `ingest` service the same settings
+and a shared S3 store.
+
+Lake API (owner, admin or auditor; the tenant always comes from the session):
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/lake/events` | Query a tenant's lake events by time range, with a continuation cursor |
+| `GET /api/v1/lake/export` | Stream the matching events as an export (audited as `lake.exported`) |
+
+Metrics: `dlp_lake_objects_written_total`, `dlp_lake_bytes_written_total`,
+`dlp_lake_records_dropped_total`, `dlp_lake_flush_errors_total`, `dlp_lake_buffered_bytes`,
+`dlp_retention_lake_objects_deleted_total`, `dlp_retention_partitions_dropped_total`.
+
+Retention: besides `event_days`, each tenant has `lake_days` (default 365, 30 to 3650,
+capped by plan). The sweep drops a monthly `events` partition when no row in it is still
+inside its own tenant's window, auditing one `retention.partition_dropped` entry per tenant
+that had rows, and deletes lake objects by UTC day (`retention.lake_swept`). The current
+month is never dropped. `deploy/examples/compose.minio.yml` is an opt-in MinIO for trying
+the S3 backend; it is not part of any default manifest.
+
 ## Running the control plane locally
 
 ```bash

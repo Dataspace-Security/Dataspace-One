@@ -18,11 +18,14 @@
 #
 # # What is deliberately not here
 #
-# MinIO, OpenSearch and NATS. The roadmap line for this work named all three,
-# and none of them is referenced by a single line of this codebase: events live
-# in PostgreSQL (ADR-0007), there is no object store, and there is no message
-# bus. Bundling them would be shipping a bank three more services to patch, scan
-# and get sign-off for, in aid of components that do not exist.
+# MinIO, OpenSearch and NATS. The roadmap line for this work named all three.
+# The code now has a local-directory object store and an optional S3 client
+# (ADR-0014), so the object store needs no bundled service: it is a directory on
+# the `objects` volume, or the S3-compatible service the bank already runs.
+# OpenSearch and NATS are still referenced by nothing, and bundling services
+# would be shipping a bank more things to patch, scan and get sign-off for.
+# MinIO appears only in the opt-in deploy/examples/compose.minio.yml, which is
+# not part of this bundle.
 #
 # A Helm chart. See docs/ROADMAP.md -- it is not built, and the reason is that
 # there is no cluster here to run it against.
@@ -136,6 +139,24 @@ services:
       # mount path, not a ${DLP_...} substitution, so .env.example stays as-is.
       # Set it to empty to ship a DLP-only deployment with the patch role off.
       DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo
+      # The local object store (evidence, reports, exports). A literal mount
+      # path for the same reason as DLP_PATCH_REPO_DIR: .env.example stays
+      # as-is. It is a plain directory on the `objects` volume; no extra
+      # service is involved and nothing leaves the box. Postgres behaviour is
+      # unchanged by it (UNVERIFIED: not built or run on the authoring host).
+      DLP_OBJECTSTORE_DIR: /var/lib/dssone/objects
+      # Optional, all off by default. Leaving these unset keeps today's
+      # Postgres-only event storage. To keep the object store on an
+      # S3-compatible service the bank already runs, and/or turn on the log
+      # lake, uncomment (secrets as files, never inline, as everywhere here):
+      # DLP_OBJECTSTORE_BACKEND: s3
+      # DLP_OBJECTSTORE_S3_ENDPOINT: https://s3.bank.internal:9000
+      # DLP_OBJECTSTORE_S3_REGION: us-east-1
+      # DLP_OBJECTSTORE_S3_BUCKET: dssone
+      # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # DLP_LAKE_ENABLED: "true"
+      # DLP_LAKE_MODE: mirror   # mirror (default) | tiered, see ADR-0014
       TZ: UTC
     secrets:
       - ca_kek
@@ -144,6 +165,7 @@ services:
       - agent_key
     volumes:
       - patch-repo:/var/lib/dssone/patch-repo
+      - objects:/var/lib/dssone/objects
     depends_on:
       postgres:
         condition: service_healthy
@@ -215,6 +237,19 @@ services:
       # inline -- the agent listener unseals each tenant CA to verify client
       # certificates, exactly as the combined server does.
       DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      # Optional log lake, off by default. The lake sink runs on the ingest
+      # tier, so when it is enabled on the server it must be enabled here with
+      # the same settings, and the object store must be shared (an S3 backend;
+      # the local `objects` volume belongs to the combined server only).
+      # Leaving all of these unset keeps Postgres-only behaviour.
+      # DLP_OBJECTSTORE_BACKEND: s3
+      # DLP_OBJECTSTORE_S3_ENDPOINT: https://s3.bank.internal:9000
+      # DLP_OBJECTSTORE_S3_REGION: us-east-1
+      # DLP_OBJECTSTORE_S3_BUCKET: dssone
+      # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # DLP_LAKE_ENABLED: "true"
+      # DLP_LAKE_MODE: mirror
       TZ: UTC
     secrets:
       - ca_kek
@@ -264,3 +299,5 @@ secrets:
 volumes:
   pgdata:
   patch-repo:
+  # The local object store root (DLP_OBJECTSTORE_DIR). Back it up with pgdata.
+  objects:

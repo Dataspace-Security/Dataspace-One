@@ -117,6 +117,43 @@ To ship **DLP-only**, set `DLP_PATCH_REPO_DIR` to empty in `compose.yml` (the
 server logs `patch control plane disabled` and nothing else about the deployment
 changes). The `patch-repo` volume is then simply unused.
 
+## Object storage and the optional log lake
+
+`compose.yml` mounts a named `objects` volume at `/var/lib/dssone/objects` and sets
+`DLP_OBJECTSTORE_DIR` to it. That is the whole default: a local directory for
+evidence, reports and exports, no extra service, nothing leaving the host. Back
+the `objects` volume up alongside `pgdata`.
+
+The **log lake** (a compressed copy of events in the object store, with a
+tenant-scoped query/export API) is off. To turn it on, uncomment the
+`DLP_LAKE_*` lines in the server's `environment` and set `DLP_OBJECTSTORE_BACKEND`
+(`fs` for the volume above, or `s3` with the `DLP_OBJECTSTORE_S3_*` settings and
+the access key and secret as files, `DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE` and
+`DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE`). `DLP_LAKE_MODE` is `mirror` (the
+default: Postgres is unchanged and the lake is an extra copy) or `tiered`
+(allow/log events go only to the lake, so counts derived from Postgres omit
+them). If you also run the optional `ingest` service, give it the same settings
+and a shared S3 store, because the lake sink runs there. Per-tenant lake retention
+is `lake_days` (default 365). See ADR-0014.
+
+Event partitions need no operator action: a worker creates the next three months
+and retention drops a monthly partition once nothing in it is inside any tenant's
+retention window. Replicas coordinate with a Postgres advisory lock.
+
+**First start after an upgrade** migration 0076 turns `events` into a partitioned
+table and attaches the old table as `events_legacy`. Rows are not copied, but
+building the new indexes scans the old table once and takes a brief
+`ACCESS EXCLUSIVE` lock, so size the window by your `events` table as in
+*Upgrading*. `events_legacy` holds the current month's rows; retention drops it
+once its window has passed.
+
+Dedupe note: an event is now identified by `(tenant_id, event_id, occurred_at)`.
+Agents resend the same spooled event with the same timestamp, so retries are still
+de-duplicated; the same `event_id` sent with a different `occurred_at` is stored
+as a second row.
+
+None of this has been run on real infrastructure (UNVERIFIED).
+
 ## Binding a licence
 
 A licence may be bound to one installation, which is what stops one agreement

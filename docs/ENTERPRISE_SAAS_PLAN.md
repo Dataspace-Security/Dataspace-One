@@ -85,9 +85,10 @@ verification + rekey; retention; SIEM export; compliance probes; metrics; reprod
 - **Unverified** — never compiled/tested. go.sum unreconciled.
 - **DLP cannot block** — monitor only; kernel enforcement shim is M2/Tier B.
 - **Never run on real Windows/macOS** — agent, MSI, patch install compile+vet only.
-- **No SaaS storage/distribution tier** — events Postgres-only; patch repo is local filesystem.
-  (`-role ingest` itself is now implemented and scales independently; the storage/search/
-  partitioning tiers it will eventually feed are still Stage 3-4.)
+- **No SaaS distribution tier** — patch repo is local filesystem (Stage 4). The storage tier
+  is built but UNVERIFIED (Stage 3): `events` is monthly-partitioned, an object store
+  (local dir default, S3 optional) and an optional log lake exist. No search engine is
+  built; `-role ingest` itself scales independently.
 - **No real billing** — provider collects nothing.
 - **Acquisition-zone Authenticode** re-verification deferred (kept behind build tag).
 
@@ -169,7 +170,12 @@ Vendor patch → (SaaS: you acquire / on-prem: acquisition host) → signed .pmb
   partitioned) + stream buffer (Kafka/NATS) + search (OpenSearch/ClickHouse), hot→warm→cold to
   1 year. ~36 TB/yr/deployment pre-compression. Real subsystem, real cost.
 
-> Must be decided before Stage 3. Plan supports both; the log-lake stage is gated on it.
+> **Decision recorded ([ADR-0014](adr/0014-storage-tiering-and-log-lake.md)):** D2 is built as
+> a superset of D1. D1 behaviour (Postgres, monthly partitions, object storage for evidence
+> and exports) is the default; the log lake (gzip NDJSON in object storage, `mirror` or
+> `tiered` mode, per-tenant `lake_days`) is opt-in via `DLP_LAKE_ENABLED`. The stream buffer
+> (Kafka/NATS) is not built, and the search engine (OpenSearch/ClickHouse) is only a seam
+> (`lake.Source`). UNVERIFIED: none of it has been compiled or run.
 
 ---
 
@@ -197,15 +203,26 @@ Vendor patch → (SaaS: you acquire / on-prem: acquisition host) → signed .pmb
 - Per-tenant quotas, rate limits and backpressure **implemented** (hard cap + soft
   backpressure threshold on the shared per-tenant window; `-ingest-max-events-per-minute` /
   `DLP_INGEST_MAX_EVENTS_PER_MINUTE`).
-- Still deferred to Stage 3-4: object storage, log-lake/search, `events` partitioning, patch
-  distribution at scale. Load test at target endpoint count still outstanding.
+- Object storage, `events` partitioning and the optional log lake moved to Stage 3 (implemented,
+  UNVERIFIED). Still deferred: a search engine, and patch distribution at scale (Stage 4).
+  Load test at target endpoint count still outstanding.
 - **Exit:** ingest scales separately; load test at target endpoint count passes.
 
 ### Stage 3 — Log & evidence storage
-- Object-storage backend for evidence/exports/PDFs/quarantined files.
+- Object-storage backend for evidence/exports/PDFs/quarantined files. **Implemented,
+  UNVERIFIED** (`internal/objstore`: local dir default, S3 via stdlib SigV4, tenant wrapper).
+  Open: endpoint upload of evidence/quarantined files (deferred by ADR-0004); only the key
+  layout and wrapper exist for those classes.
 - Monthly partitioning of `events`; retention sweep as partition-drop; per-plan caps.
-- **If (D2):** stream buffer + search engine + hot/warm/cold tiering.
-- **Exit:** 1-year retention proven; queries fast; storage tiered.
+  **Implemented, UNVERIFIED** (migrations 0076-0077; `lake_days` is plan-capped).
+- **If (D2):** log lake with hot (Postgres) / cold (object storage) tiering **implemented,
+  UNVERIFIED**, off by default. Stream buffer not built; search engine is a seam only
+  (`lake.Source`), OpenSearch/ClickHouse not wired.
+- Other open items: patch distribution is Stage 4; `deploy/production/docker-compose.yml`
+  is still not covered by `deploy_test` manifest checks (only `go test ./deploy/...` reads
+  it for the MinIO guard).
+- **Exit:** 1-year retention proven; queries fast; storage tiered. **Not yet met:** nothing
+  has been built or load-tested in CI.
 
 ### Stage 4 — Patch distribution + two-phase install
 - Patch repo on object storage + signed-URL/CDN download (SaaS); local fs kept (on-prem).
@@ -335,8 +352,9 @@ Parallel procurement tracks (start immediately, not code):
   first, non-negotiable.
 - **Monitor-only DLP** — it cannot block until the shim ships; a bank review fails on this.
 - **No real-hardware runs** — agent/MSI/patch install unproven on Windows/macOS.
-- **No SaaS storage tier** — events Postgres-only, patch repo local-fs (ingest role itself
-  now implemented and independently scalable; the storage tier it feeds is Stage 3-4).
+- **Storage tier unproven** — object store, partitioned `events` and the optional log lake
+  are implemented (Stage 3) but UNVERIFIED; patch repo is still local-fs (Stage 4); no
+  search engine.
 - **Long-lead procurement** — EV cert + Apple entitlement can delay enforcement by months if
   not started now.
 - **Scope discipline** — verify → close enforcement/validation → ship SaaS → *then* pillars.
