@@ -100,17 +100,25 @@ no service may assume more than one tenant exists. Both are enforced in tests.
                     └──────────┬──────────┘
                                │
                                ▼
-                          PostgreSQL
-                    tenants, users, devices, policies,
-                    events, incidents, audit, patch_*
+                          PostgreSQL                 Object store (fs default,
+                    tenants, users, devices,         S3 optional)
+                    policies, events (monthly        evidence, exports, reports,
+                    partitions), incidents,          quarantine; optional log lake
+                    audit, patch_*                   (off by default)
 ```
 
-**What is shipped is PostgreSQL only.** Events live in PostgreSQL
-([ADR-0007](adr/0007-events-in-postgres-for-now.md)); there is no object store and no
-message bus. Earlier versions of this diagram drew OpenSearch and an object store. They are
-**deferred / not built**: OpenSearch moves in only when the ADR-0007 triggers are hit, and
-evidence bundles, quarantined files and report PDFs have no object-store home today. Do not
-read the design target in [DATA_MODEL.md](DATA_MODEL.md) as a description of what runs.
+**What is shipped is PostgreSQL plus an object store; the lake is optional.** Events live
+in PostgreSQL, partitioned by month ([ADR-0007](adr/0007-events-in-postgres-for-now.md),
+partly superseded by [ADR-0014](adr/0014-storage-tiering-and-log-lake.md)). The object store
+(`internal/objstore`) is a local directory by default and an S3-compatible service when
+configured; evidence, quarantine and report classes have a key layout and a tenant wrapper
+there. The log lake (gzip NDJSON in the object store, `mirror` or `tiered` mode) is off
+unless `DLP_LAKE_ENABLED=true`. There is no message bus, and OpenSearch is still **not
+built**: it would sit behind the `lake.Source` seam once the ADR-0014 triggers are hit. The
+endpoint upload path for quarantined files is still deferred
+([ADR-0004](adr/0004-agent-safety.md)). **UNVERIFIED:** none of the storage tier has been
+compiled or run; it awaits CI. Do not read the design target in
+[DATA_MODEL.md](DATA_MODEL.md) as a description of what runs.
 
 The design intent is two independently scaled deployments, **API** (bursty, human-driven,
 latency-sensitive) and **ingest** (steady, machine-driven, throughput-sensitive), so that a
@@ -119,8 +127,8 @@ runs: `combined` (the single-box default) does everything in one process; `api` 
 console only; `ingest` runs the agent mTLS listener and the event pipeline on their own and
 can be scaled independently. The air-gap and production manifests ship the ingest tier as an
 optional, profiles-gated service that is off by default, so the single-box deployment is
-unchanged until an operator opts in. The further scale targets — object storage, a log/search
-tier, `events` partitioning — remain deferred (Stage 3-4).
+unchanged until an operator opts in. Object storage, `events` partitioning and the optional
+log lake are built (Stage 3, UNVERIFIED); a search engine over the lake remains deferred.
 
 The Patcher's control plane is folded into the same API role rather than being another
 service: it stores its `patch_*` tables in the same PostgreSQL under forced row-level
@@ -245,7 +253,7 @@ ripped out for being slow far more often than for missing features.
 | Console | **React + TypeScript** (Vite) | Unremarkable and correct. |
 | Relational store | **PostgreSQL** | Row-level security gives real tenant isolation at the database, not in application code. |
 | Event store | **OpenSearch** *(deferred, not built; events are in PostgreSQL per ADR-0007)* | Apache-2.0 licence matters for the private edition; customers already run it (many run Wazuh, which is OpenSearch-backed). |
-| Object store | S3-compatible (MinIO in private edition) *(deferred, not built)* | |
+| Object store | Local directory by default, S3-compatible optional *(built, UNVERIFIED; ADR-0014; MinIO only as an opt-in example)* | |
 | Queue | NATS JetStream *(deferred, not built)* | Runs as a single binary in the private edition; doesn't drag Kafka's operational weight into a customer data centre. |
 
 See [adr/0001-language-and-stack.md](adr/0001-language-and-stack.md) for the arguments we

@@ -85,9 +85,28 @@ services:
       # manifest points at your own Postgres and the opt-in is a deliberate
       # operator decision:
       # DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo
+      # The local object store (evidence, reports, exports): a directory on the
+      # `objects` volume, no extra service. A literal path, so .env needs no new
+      # entry. Postgres behaviour is unchanged by it (UNVERIFIED: not run).
+      DLP_OBJECTSTORE_DIR: /var/lib/dssone/objects
+      # Optional and off by default: an S3-compatible object store and the log
+      # lake. Leaving these unset keeps Postgres-only event storage. To enable,
+      # uncomment, and declare the two secrets below as Docker secrets (files),
+      # never inline. For a local MinIO see deploy/examples/compose.minio.yml.
+      # DLP_OBJECTSTORE_BACKEND: s3
+      # DLP_OBJECTSTORE_S3_ENDPOINT: https://s3.example.com
+      # DLP_OBJECTSTORE_S3_REGION: us-east-1
+      # DLP_OBJECTSTORE_S3_BUCKET: dssone
+      # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # DLP_LAKE_ENABLED: "true"
+      # DLP_LAKE_MODE: mirror   # mirror (default) | tiered, see ADR-0014
     secrets:
       - ca_kek
+      # - objectstore_access_key_id
+      # - objectstore_secret_access_key
     volumes:
+      - objects:/var/lib/dssone/objects
       # The console's static build, mounted read-only rather than baked into
       # the image: a console-only release should not mean rebuilding and
       # re-verifying the server binary. Run build.sh after `make console`
@@ -165,11 +184,24 @@ services:
       DLP_CA_KEK_FILE: /run/secrets/ca_kek
       DLP_SMTP_USERNAME: ${DLP_SMTP_USERNAME:?set it in .env}
       DLP_SMTP_PASSWORD: ${DLP_SMTP_PASSWORD:?set it in .env}
+      # Optional log lake, off by default. The lake sink runs on this tier, so
+      # enabling it on the server means enabling it here with the same S3
+      # settings (the local `objects` volume is the combined server's only).
+      # DLP_OBJECTSTORE_BACKEND: s3
+      # DLP_OBJECTSTORE_S3_ENDPOINT: https://s3.example.com
+      # DLP_OBJECTSTORE_S3_REGION: us-east-1
+      # DLP_OBJECTSTORE_S3_BUCKET: dssone
+      # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # DLP_LAKE_ENABLED: "true"
+      # DLP_LAKE_MODE: mirror
       TZ: UTC
     secrets:
       - ca_kek
       - agent_cert
       - agent_key
+      # - objectstore_access_key_id
+      # - objectstore_secret_access_key
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -219,9 +251,17 @@ secrets:
     file: ./secrets/agent_cert.pem
   agent_key:
     file: ./secrets/agent_key.pem
+  # Only for an S3 object store / the lake. Uncomment together with the
+  # commented env and `secrets:` entries on the server and ingest services.
+  # objectstore_access_key_id:
+  #   file: ./secrets/objectstore_access_key_id
+  # objectstore_secret_access_key:
+  #   file: ./secrets/objectstore_secret_access_key
 
 volumes:
   caddy_data:
   caddy_config:
+  # The local object store root (DLP_OBJECTSTORE_DIR).
+  objects:
   # Uncomment alongside the server's patch-repo mount to enable the Patcher:
   # patch-repo:
