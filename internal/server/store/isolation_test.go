@@ -52,6 +52,8 @@ var tenantScopedTables = []string{
 	"patch_endpoints", "patch_deployments", "patch_targets", "patch_deployment_scope",
 	// Trusted bundle-signing keys for the intake upload API (0080).
 	"patch_trusted_keys",
+	// SCIM Groups (0081) and fine-grained RBAC roles (0082).
+	"scim_groups", "scim_group_members", "rbac_roles", "rbac_role_assignments",
 }
 
 func pgCode(err error) string {

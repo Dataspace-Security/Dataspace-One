@@ -150,6 +150,10 @@ type Server struct {
 	// rather than panicking -- the same nil-safety every other optional
 	// service here follows.
 	patch *patchsvc.Service
+	// elevation answers whether a caller holds an active time-boxed
+	// elevation grant (authz.go). Nil until the elevation feature supplies
+	// one through SetElevation; require treats nil as "no grant".
+	elevation ElevationChecker
 	// status probes the platform for the public status page. Never nil: New
 	// builds one from the other options when none is given.
 	status *status.Service
@@ -556,6 +560,23 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /scim/v2/Users/{id}", s.authenticated(s.handleSCIMReplaceUser))
 	s.mux.Handle("PATCH /scim/v2/Users/{id}", s.authenticated(s.handleSCIMPatchUser))
 	s.mux.Handle("DELETE /scim/v2/Users/{id}", s.authenticated(s.handleSCIMDeleteUser))
+	// SCIM Groups; see scim_groups.go.
+	s.mux.Handle("GET /scim/v2/Groups", s.authenticated(s.handleSCIMListGroups))
+	s.mux.Handle("POST /scim/v2/Groups", s.authenticated(s.handleSCIMCreateGroup))
+	s.mux.Handle("GET /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMGetGroup))
+	s.mux.Handle("PUT /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMReplaceGroup))
+	s.mux.Handle("PATCH /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMPatchGroup))
+	s.mux.Handle("DELETE /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMDeleteGroup))
+
+	// Fine-grained RBAC: the permission catalogue, tenant-defined roles and
+	// their assignments; see rbac.go.
+	s.mux.Handle("GET /api/v1/rbac/permissions", s.authenticated(s.handleListPermissions))
+	s.mux.Handle("GET /api/v1/rbac/roles", s.authenticated(s.handleListRBACRoles))
+	s.mux.Handle("POST /api/v1/rbac/roles", s.authenticated(s.handleCreateRBACRole))
+	s.mux.Handle("PUT /api/v1/rbac/roles/{name}", s.authenticated(s.handleUpdateRBACRole))
+	s.mux.Handle("DELETE /api/v1/rbac/roles/{name}", s.authenticated(s.handleDeleteRBACRole))
+	s.mux.Handle("GET /api/v1/rbac/users/{id}/roles", s.authenticated(s.handleGetUserRBACRoles))
+	s.mux.Handle("PUT /api/v1/rbac/users/{id}/roles", s.authenticated(s.handleSetUserRBACRoles))
 	// An organisation's own detectors; see custom_detectors.go.
 	s.mux.Handle("GET /api/v1/detectors/custom", s.authenticated(s.handleListCustomDetectors))
 	s.mux.Handle("PUT /api/v1/detectors/custom", s.authenticated(s.handlePutCustomDetector))

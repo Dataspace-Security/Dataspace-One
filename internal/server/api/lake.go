@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/lake"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 )
@@ -34,8 +35,8 @@ import (
 // When the lake is disabled both answer 404, before the role check, so a
 // deployment without a lake does not reveal anything about the caller's role.
 
-// lakeRoles are the roles allowed to read the lake.
-var lakeRoles = []string{"owner", "admin", "auditor"}
+// The lake is gated on export.read (owner, admin, auditor in the built-in
+// matrix; see internal/server/rbac), via lakeGuard.
 
 // parseLakeQuery reads from, to, limit, cursor and the optional filters.
 // to defaults to now and from to to minus 24 hours.
@@ -96,7 +97,7 @@ func (s *Server) lakeGuard(w http.ResponseWriter, r *http.Request) (tenancy.Prin
 		writeError(w, r, http.StatusNotFound, "the log lake is not enabled on this deployment")
 		return tenancy.Principal{}, false
 	}
-	return s.requireRole(w, r, lakeRoles...)
+	return s.require(w, r, rbac.ExportRead)
 }
 
 // handleLakeEvents returns one page of the caller's lake records.

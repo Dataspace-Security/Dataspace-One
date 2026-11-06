@@ -12,6 +12,7 @@ import (
 	"time"
 
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 )
@@ -19,7 +20,8 @@ import (
 // Console REST surface of the patch control plane (internal/server/patch).
 //
 // Reads are open to any authenticated caller in the tenant, like the other
-// list endpoints. Every mutation is owner/admin (adminOr403), and the tenant
+// list endpoints. Every mutation is behind a patch.* permission (s.require;
+// owner and admin hold them all, a custom role can add one), and the tenant
 // always comes from the Principal, never from the path or body. The patch
 // service audits each mutation on the tenant's hash chain in the same
 // transaction as the state change, so these handlers add no second audit row.
@@ -105,7 +107,7 @@ func (s *Server) handleListPatchPackages(w http.ResponseWriter, r *http.Request)
 // handlePatchPackageAction approves, rejects or revokes a package. Approval
 // publishes the content into the tenant's repository before the state changes.
 func (s *Server) handlePatchPackageAction(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.PatchApprove)
 	if !ok {
 		return
 	}
@@ -155,7 +157,7 @@ func (s *Server) handleListPatchDeployments(w http.ResponseWriter, r *http.Reque
 
 // handleCreatePatchDeployment records a deployment waiting for approval.
 func (s *Server) handleCreatePatchDeployment(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.PatchDeploy)
 	if !ok {
 		return
 	}
@@ -195,7 +197,7 @@ func (s *Server) handleGetPatchDeployment(w http.ResponseWriter, r *http.Request
 
 // handlePatchDeploymentAction pauses, resumes, cancels or advances.
 func (s *Server) handlePatchDeploymentAction(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.PatchDeploy)
 	if !ok {
 		return
 	}
@@ -233,7 +235,7 @@ func (s *Server) handleRejectPatchDeployment(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) decidePatchDeployment(w http.ResponseWriter, r *http.Request, reject bool) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.PatchApprove)
 	if !ok {
 		return
 	}
@@ -274,7 +276,7 @@ type patchInstallRequest struct {
 // Owner/admin only, a reason is required, and the service touches only staged
 // or deferred targets.
 func (s *Server) handleInstallPatchDeployment(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.PatchInstallNow)
 	if !ok {
 		return
 	}
@@ -313,7 +315,7 @@ const patchUploadDeadline = time.Hour
 // auditing on the tenant chain. 201 with the validated bundle, 422 with the
 // rejected bundle and its failing checks.
 func (s *Server) handleUploadPatchBundle(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.PatchIntake)
 	if !ok {
 		return
 	}
@@ -428,7 +430,7 @@ func (s *Server) handleListPatchKeys(w http.ResponseWriter, r *http.Request) {
 
 // handleRegisterPatchKey trusts a bundle-signing public key (owner/admin).
 func (s *Server) handleRegisterPatchKey(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.PatchKeyManage)
 	if !ok {
 		return
 	}
@@ -450,7 +452,7 @@ func (s *Server) handleRegisterPatchKey(w http.ResponseWriter, r *http.Request) 
 
 // handleRetirePatchKey stops a key from signing new bundles (owner/admin).
 func (s *Server) handleRetirePatchKey(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.PatchKeyManage)
 	if !ok {
 		return
 	}

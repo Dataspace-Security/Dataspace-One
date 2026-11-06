@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/retention"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -81,7 +82,7 @@ func (s *Server) handleGetRetention(w http.ResponseWriter, r *http.Request) {
 // investigation that finds the events gone deserves a record of who decided
 // that and when.
 func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.RetentionChange)
 	if !ok {
 		return
 	}

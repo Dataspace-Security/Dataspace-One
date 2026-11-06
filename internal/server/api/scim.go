@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -70,6 +71,23 @@ func (s *Server) scimPrincipal(w http.ResponseWriter, r *http.Request) (tenancy.
 			"SCIM needs an API key scoped \"scim\" (Settings › API keys)")
 		return p, false
 	}
+	// The key must also hold scim.manage through the effective permission
+	// set: the scope says what the key may reach, the service account's role
+	// says what it may do. apiKeyRole gives a scim key admin; a key whose
+	// service account was demoted to analyst is refused here.
+	set, grant, err := s.effectivePermissions(r.Context(), p)
+	if err != nil {
+		s.log.Error("scim: could not compute the key's permissions", "err", err)
+		writeSCIMError(w, http.StatusInternalServerError, "", "internal error")
+		return p, false
+	}
+	if !set.Has(rbac.SCIMManage) {
+		s.auditOn(r, p, "authz.denied", "permission", string(rbac.SCIMManage), map[string]any{"permission": string(rbac.SCIMManage)})
+		writeSCIMError(w, http.StatusForbidden, "",
+			"the API key's service account does not hold scim.manage (it needs the owner or admin role)")
+		return p, false
+	}
+	p.ElevationGrantID = grant
 	return p, true
 }
 
@@ -183,10 +201,14 @@ func (s *Server) handleSCIMResourceTypes(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeSCIM(w, http.StatusOK, map[string]any{
-		"schemas": []string{scimListSchema}, "totalResults": 1, "itemsPerPage": 1, "startIndex": 1,
+		"schemas": []string{scimListSchema}, "totalResults": 2, "itemsPerPage": 2, "startIndex": 1,
 		"Resources": []map[string]any{{
 			"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"},
 			"id":      "User", "name": "User", "endpoint": "/Users", "schema": scimUserSchema,
+		}, {
+			"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"},
+			"id":      "Group", "name": "Group", "endpoint": "/Groups", "schema": scimGroupSchema,
+			"schemaExtensions": []map[string]any{{"schema": scimGroupExtSchema, "required": false}},
 		}},
 	})
 }
@@ -200,12 +222,24 @@ func (s *Server) handleSCIMSchemas(w http.ResponseWriter, r *http.Request) {
 			"mutability": "readWrite", "returned": "default", "uniqueness": "none"}
 	}
 	writeSCIM(w, http.StatusOK, map[string]any{
-		"schemas": []string{scimListSchema}, "totalResults": 1, "itemsPerPage": 1, "startIndex": 1,
+		"schemas": []string{scimListSchema}, "totalResults": 3, "itemsPerPage": 3, "startIndex": 1,
 		"Resources": []map[string]any{{
 			"id": scimUserSchema, "name": "User", "description": "A console account",
 			"attributes": []map[string]any{
 				attr("userName", "string", false), attr("displayName", "string", false),
 				attr("active", "boolean", false), attr("emails", "complex", true), attr("roles", "complex", true),
+			},
+		}, {
+			"id": scimGroupSchema, "name": "Group", "description": "A group of console accounts",
+			"attributes": []map[string]any{
+				attr("displayName", "string", false), attr("externalId", "string", false),
+				attr("members", "complex", true),
+			},
+		}, {
+			"id": scimGroupExtSchema, "name": "GroupRoleMapping",
+			"description": "Maps a group's members to a built-in role (admin, analyst, auditor; never owner) and/or a custom RBAC role",
+			"attributes": []map[string]any{
+				attr("role", "string", false), attr("rbacRole", "string", false),
 			},
 		}},
 	})
@@ -479,20 +513,24 @@ func (s *Server) applySCIMChange(w http.ResponseWriter, r *http.Request, p tenan
 		s.auditOn(r, p, "scim.user.role", "user", m.ID.String(), map[string]any{"email": m.Email, "from": m.Role, "to": *role})
 	}
 	if active != nil && *active == m.Disabled {
-		if err := s.db.SetUserDisabled(ctx, p.TenantID, m.ID, !*active); err != nil {
-			s.fail(w, r, err)
-			return
-		}
 		action := "scim.user.reactivate"
 		detail := map[string]any{"email": m.Email}
-		if !*active {
-			// A leaver loses access now, not when a session expires.
-			ended, err := s.db.RevokeUserSessions(ctx, p.TenantID, m.ID, time.Now())
+		if *active {
+			if err := s.db.SetUserDisabled(ctx, p.TenantID, m.ID, false); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		} else {
+			// A leaver loses access now, not when a session expires, and
+			// keeps no working credential: suspension, sessions and the
+			// service-account tokens they created end in ONE transaction.
+			ended, revoked, err := s.db.DeprovisionUser(ctx, p.TenantID, m.ID, false, time.Now())
 			if err != nil {
 				s.fail(w, r, err)
 				return
 			}
-			action, detail["sessions_ended"] = "scim.user.deactivate", ended
+			action = "scim.user.deactivate"
+			detail["sessions_ended"], detail["tokens_revoked"] = ended, revoked
 		}
 		s.auditOn(r, p, action, "user", m.ID.String(), detail)
 	}
@@ -522,16 +560,12 @@ func (s *Server) handleSCIMDeleteUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	now := time.Now()
-	if err := s.db.RemoveUser(r.Context(), p.TenantID, m.ID, now); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	ended, err := s.db.RevokeUserSessions(r.Context(), p.TenantID, m.ID, now)
+	ended, revoked, err := s.db.DeprovisionUser(r.Context(), p.TenantID, m.ID, true, time.Now())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "scim.user.delete", "user", m.ID.String(), map[string]any{"email": m.Email, "sessions_ended": ended})
+	s.auditOn(r, p, "scim.user.delete", "user", m.ID.String(), map[string]any{
+		"email": m.Email, "sessions_ended": ended, "tokens_revoked": revoked})
 	w.WriteHeader(http.StatusNoContent)
 }

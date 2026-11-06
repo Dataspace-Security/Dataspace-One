@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/simulate"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -388,7 +389,7 @@ func conditionDepth(c policy.Condition) int {
 
 // handleCreatePolicy creates a policy and publishes its first version.
 func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -441,7 +442,7 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 // unchanged, because an incident cites the exact version that produced it and
 // "which rule text was in force" must have one answer per version number.
 func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -516,7 +517,7 @@ func (s *Server) handleGetPolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -660,6 +661,16 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 	// `detail` that is sometimes an object and sometimes null. Existing rows
 	// keep their stored bytes and still verify, because the chain covers each
 	// row's own detail rather than a schema.
+	if p.ElevationGrantID != uuid.Nil {
+		// Acting under a time-boxed elevation: say so on the record without
+		// mutating the caller's map.
+		withGrant := make(map[string]any, len(detail)+1)
+		for k, v := range detail {
+			withGrant[k] = v
+		}
+		withGrant["elevation_grant"] = p.ElevationGrantID.String()
+		detail = withGrant
+	}
 	body := []byte("{}")
 	if detail != nil {
 		marshalled, err := json.Marshal(detail)
@@ -708,7 +719,7 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 // Deliberately not a PATCH on the policy: this endpoint takes one boolean and
 // can do nothing else, which is what makes it safe to reach for under pressure.
 func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
