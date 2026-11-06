@@ -153,7 +153,7 @@ type config struct {
 	// the role additionally requires DLP_CA_KEK.
 	patchRepoDir string
 	// ingestMaxEventsPerMinute is the per-tenant hard ingest cap, the number
-	// of events one tenant may push through a replica in the rate-limit
+	// of events one tenant may push across all ingest replicas (shared DB counter) in the rate-limit
 	// window before batches are refused with a 429 and asked to retry. The
 	// soft backpressure threshold is derived from it (see ingest package).
 	// Zero means the ingest package default, so an unset flag leaves every
@@ -163,14 +163,21 @@ type config struct {
 }
 
 // envInt reads an integer flag default from the environment, falling back to
-// fallback when the variable is unset or not a base-10 integer. Separate from
-// the string env defaults the other flags use inline because a flag.IntVar
-// default must already be an int: the parse cannot live in the flag call.
+// fallback when the variable is unset. A set but malformed value returns -1 so
+// run() can refuse to start rather than silently ignore an operator's cap.
+// Separate from the string env defaults the other flags use inline because a
+// flag.IntVar default must already be an int: the parse cannot live in the
+// flag call.
 func envInt(name string, fallback int) int {
-	if v, err := strconv.Atoi(os.Getenv(name)); err == nil {
-		return v
+	s := os.Getenv(name)
+	if s == "" {
+		return fallback
 	}
-	return fallback
+	v, err := strconv.Atoi(s)
+	if err != nil {
+		return -1
+	}
+	return v
 }
 
 func main() {
@@ -231,9 +238,11 @@ func main() {
 			"empty disables the patch role; also needs DLP_CA_KEK)")
 	flag.IntVar(&cfg.ingestMaxEventsPerMinute, "ingest-max-events-per-minute",
 		envInt("DLP_INGEST_MAX_EVENTS_PER_MINUTE", 0),
-		"per-tenant hard ingest cap: events one tenant may push through a replica per minute before "+
-			"batches are refused with 429 and asked to retry (or set DLP_INGEST_MAX_EVENTS_PER_MINUTE; "+
-			"0 keeps the built-in default, and a soft backpressure threshold is derived from it)")
+		"per-tenant hard ingest cap: events one tenant may push per minute across ALL ingest replicas "+
+			"(the counter is a shared database row) before batches are refused with 429 "+
+			"(or set DLP_INGEST_MAX_EVENTS_PER_MINUTE; 0 keeps the built-in hard cap, a negative or "+
+			"malformed value refuses to start; a soft backpressure threshold at 80% of the cap adds a "+
+			"Retry-After header and a metric, advisory only)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -263,6 +272,12 @@ func run(cfg config, log *slog.Logger) error {
 	r, err := parseRole(cfg.role)
 	if err != nil {
 		return err
+	}
+	if cfg.ingestMaxEventsPerMinute < 0 {
+		return errors.New("-ingest-max-events-per-minute / DLP_INGEST_MAX_EVENTS_PER_MINUTE must be a non-negative integer")
+	}
+	if cfg.agentAddr != "" && !r.RunsIngest() {
+		log.Warn("-agent-addr is set but this role does not run ingest; no agent listener will be served", "role", cfg.role)
 	}
 
 	reg := metrics.New()
@@ -386,15 +401,21 @@ func run(cfg config, log *slog.Logger) error {
 	// Ingest-role workers: both long-polls feed the agent listener the ingest
 	// role serves. The bundle poller fans policy out to the agents' policy
 	// long-poll, and the command poller feeds the agents' command long-poll;
-	// neither serves the console, so an api-only replica does not run them.
-	// Both are safe wherever they run: the bundle poller only fans out to its
-	// own waiters, and the command poller takes a row lock.
-	if r.RunsIngest() {
-		if bundleSvc != nil {
-			go bundleSvc.Run(ctx, log)
-		}
-		go commandsSvc.Run(ctx, log)
+	// the bundle poller is not needed by the console, so an api-only replica
+	// does not run it. The command poller runs on EVERY role: besides waking
+	// agent long-polls it polls CommandsCompletedSince to wake the console's
+	// Results().Wait when an agent reports on another replica, so an api-only
+	// replica needs it or dispatch-and-wait stalls to its timeout. It takes a
+	// row lock, so it is safe wherever it runs.
+	//
+	// Known bound in the split topology: a ring promotion runs on the api
+	// replica and its NotifyTenant wake is in-process, so ingest replicas pick
+	// up the new ring assignment when the agents' policy long-poll expires,
+	// not instantly.
+	if r.RunsIngest() && bundleSvc != nil {
+		go bundleSvc.Run(ctx, log)
 	}
+	go commandsSvc.Run(ctx, log)
 
 	// Outbound webhooks. The service is constructed for every role because both
 	// the console and the ingest pipeline emit webhooks; the delivery worker
@@ -730,9 +751,10 @@ func run(cfg config, log *slog.Logger) error {
 		ingestSvc := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
 		ingestSvc.SetWebhooks(webhooksSvc)
 		// The per-tenant ingest quota. Zero leaves the ingest package's own
-		// default hard cap in place, so an unset flag/env changes nothing;
-		// a value raises or lowers the cap, and the soft backpressure
-		// threshold is derived from whichever cap is in effect.
+		// default hard cap in place; a value raises or lowers it. The soft
+		// backpressure threshold (80% of the cap in effect) is always active
+		// and adds a Retry-After header and a metric for tenants above it,
+		// even with the flag unset. The counter is shared across replicas.
 		if cfg.ingestMaxEventsPerMinute > 0 {
 			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
 		}
