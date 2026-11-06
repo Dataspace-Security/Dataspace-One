@@ -221,6 +221,14 @@ Fail-open is a deliberate commercial choice, configurable per policy for custome
 demand fail-closed. Default is open. A DLP product that stops work when it gets confused
 gets uninstalled.
 
+Status (UNVERIFIED: written without a Go toolchain, never compiled or run): Linux
+user-mode enforcement is built on fanotify permission events, with a hard watchdog that
+always allows at 4.5 s, inside the 5 s budget above; see
+[ENFORCEMENT_LINUX.md](ENFORCEMENT_LINUX.md). Per-policy fail-closed
+(`policy.Action.FailClosed`) is built in the agent and the policy model and denies only when
+the 2 s decision budget expires for an applicable policy; the console warning for enabling
+it is deferred.
+
 ## 5. Data flow, and what leaves the endpoint
 
 ```text

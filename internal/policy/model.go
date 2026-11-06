@@ -139,6 +139,18 @@ type Action struct {
 	// actually arrives on that channel. Refused at publish time on any other
 	// channel, the same check RedactContent's own doc comment describes.
 	SanitizeAttachment bool `json:"sanitize_attachment"`
+
+	// FailClosed asks a user-mode enforcer to DENY, rather than allow, when
+	// the 2 s decision budget expires while this policy could have applied
+	// (ADR-0004 control 2). It is never a default: the zero value keeps the
+	// fail-open stance every other path has.
+	//
+	// It only has meaning on a blocking Verdict (Verdict.Blocks); the API
+	// refuses it on any other verdict at publish time. The endpoint honours it
+	// only on budget expiry while enforcement is applied -- not on a decider
+	// error, a panic, overload, the 5 s hard watchdog, monitor mode or the
+	// kill switch, all of which still allow.
+	FailClosed bool `json:"fail_closed,omitempty"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions

@@ -73,13 +73,19 @@ const (
 	// (ADR-0004 §4). Recorded distinctly because "we chose not to enforce" and
 	// "we could not decide" are different facts during an incident.
 	ReasonSuppressed uint8 = 4
+	// ReasonFailClosed accompanies a deny that was issued because the decision
+	// budget expired while an applicable fail-closed blocking policy was in
+	// force (policy.Action.FailClosed). The decision byte is what a shim
+	// applies; an older shim that does not know this reason treats it as
+	// logging-only and still applies the deny.
+	ReasonFailClosed uint8 = 5
 )
 
 var (
 	// ErrNoShim means this platform has no kernel shim to talk to. Declared
 	// here rather than beside the non-Windows listener so callers can test for
 	// it in code that compiles for every platform.
-	ErrNoShim = errors.New("verdict: the enforcement shim is Windows-only")
+	ErrNoShim = errors.New("verdict: this platform has no enforcement shim channel")
 
 	ErrBadMagic    = errors.New("verdict: frame is not ours")
 	ErrBadVersion  = errors.New("verdict: unsupported protocol version")

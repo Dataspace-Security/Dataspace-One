@@ -7,6 +7,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/agent/browser"
 	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/decision"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
 )
@@ -125,10 +126,10 @@ func (d browserDecider) wrap(result decision.Result) browser.Result {
 // a device reporting an unhealthy shim is visible in the console and halts a
 // staged rollout.
 func (a *Agent) shimLoop(ctx context.Context) {
-	ln, err := verdict.Listen()
+	ln, err := listenVerdicts()
 	if err != nil {
 		if errors.Is(err, verdict.ErrNoShim) {
-			a.log.Info("no enforcement shim on this platform; monitoring only")
+			a.localEnforcerLoop(ctx)
 			return
 		}
 		a.log.Error("could not open the verdict channel; enforcement is unavailable",
@@ -140,6 +141,41 @@ func (a *Agent) shimLoop(ctx context.Context) {
 	a.log.Info("verdict channel open", "pipe", verdict.PipeName)
 	if err := a.shim.Serve(ctx, ln); err != nil && ctx.Err() == nil {
 		a.log.Error("verdict channel stopped", "err", err)
+	}
+}
+
+// Seams for tests; production values are the real platform functions.
+var (
+	listenVerdicts     = verdict.Listen
+	startLocalEnforcer = verdict.StartLocalEnforcer
+)
+
+// localEnforcerLoop runs when the platform has no shim channel to listen on.
+//
+// In monitor mode nothing is started: there is nothing to enforce and no
+// reason to ask the kernel for permission events. In enforce mode on Linux it
+// runs the fanotify enforcer, which answers through the same verdict.Server.
+// Every outcome leaves the agent running: an enforcer that cannot start (no
+// CAP_SYS_ADMIN, old kernel) is logged once and monitoring continues, and the
+// heartbeat's ShimHealthy stays false so the console and the rollout gate see
+// it. This never returns an error and never stops the agent.
+func (a *Agent) localEnforcerLoop(ctx context.Context) {
+	if a.cfg.Mode != config.ModeEnforce {
+		a.log.Info("no enforcement shim on this platform; monitoring only")
+		return
+	}
+
+	err := startLocalEnforcer(ctx, a.shim, a.log, verdict.LocalOptions{})
+	switch {
+	case err == nil:
+		a.log.Info("local enforcer stopped")
+	case errors.Is(err, verdict.ErrNoShim):
+		a.log.Info("no enforcement shim on this platform; monitoring only")
+	case errors.Is(err, verdict.ErrEnforcerUnavailable):
+		a.log.Warn("enforcement unavailable: needs CAP_SYS_ADMIN and a kernel with fanotify "+
+			"permission events; monitoring continues", "err", err)
+	default:
+		a.log.Warn("local enforcer stopped with an error; monitoring continues", "err", err)
 	}
 }
 
