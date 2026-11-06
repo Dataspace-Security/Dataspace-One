@@ -1,6 +1,7 @@
 package objstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -186,37 +186,29 @@ func infoFromHeaders(key string, h http.Header, size int64) ObjectInfo {
 	return info
 }
 
-// Put spools the body to a temporary file first. S3 refuses a chunked upload
-// (it needs Content-Length up front) and an io.Reader does not know its length;
-// the spool also yields the SHA-256 that plain-http endpoints require. Over
+// Put buffers the body first. S3 refuses a chunked upload (it needs
+// Content-Length up front) and an io.Reader does not know its length; the
+// buffer also yields the SHA-256 that plain-http endpoints require. Over
 // https the payload is sent UNSIGNED-PAYLOAD and TLS provides integrity.
 func (s *s3Store) Put(ctx context.Context, key string, r io.Reader, opts PutOptions) error {
 	if err := ValidateKey(key); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp("", "objstore-put-*")
+	// Buffered in memory, not on disk: the production image is FROM scratch
+	// and runs as a non-root user, so there is no writable temp directory.
+	buf, err := io.ReadAll(r)
 	if err != nil {
-		return fmt.Errorf("objstore: spool: %w", err)
+		return fmt.Errorf("objstore: buffer: %w", err)
 	}
-	defer func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-	}()
-	h := sha256.New()
-	size, err := io.Copy(io.MultiWriter(tmp, h), r)
-	if err != nil {
-		return fmt.Errorf("objstore: spool: %w", err)
-	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("objstore: spool: %w", err)
-	}
+	size := int64(len(buf))
 	payload := unsignedBody
 	if s.base.Scheme != "https" {
-		payload = hex.EncodeToString(h.Sum(nil))
+		sum := sha256.Sum256(buf)
+		payload = hex.EncodeToString(sum[:])
 	}
-	var body io.Reader = tmp
+	var body io.Reader = bytes.NewReader(buf)
 	if size == 0 {
-		// A zero-length os.File body is sent as "unknown length" by net/http;
+		// An empty reader body may be sent as "unknown length" by net/http;
 		// nil with ContentLength 0 is the unambiguous empty upload.
 		body = nil
 		if s.base.Scheme != "https" {

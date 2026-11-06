@@ -361,6 +361,11 @@ func (s *Sweeper) Pass(ctx context.Context) {
 	}
 }
 
+// ingestAcceptWindow mirrors ingest.MaxEventAge (30 days) plus a day of slack.
+// It is repeated here rather than imported to keep retention free of an ingest
+// dependency; keep the two in step.
+const ingestAcceptWindow = 31 * 24 * time.Hour
+
 // partitionPass drops every events partition that holds nothing retention
 // requires keeping. The cutoff per tenant is computed exactly as Pass does for
 // Tenant (stored settings or Defaults, then the plan cap), and includes
@@ -388,6 +393,12 @@ func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uu
 		// The current and future months are never dropped, whatever the
 		// windows say: they are where ingest is writing.
 		if p.To.After(now) {
+			continue
+		}
+		// Ingest still accepts events dated up to ingestAcceptWindow back and
+		// there is no default partition, so an empty partition inside that
+		// window must stay or a late event would fail forever.
+		if p.To.After(now.Add(-ingestAcceptWindow)) {
 			continue
 		}
 		live, err := s.db.EventPartitionHasLiveRows(ctx, p, tenants, cutoffs)
