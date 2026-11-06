@@ -252,7 +252,7 @@ func TestDroppingAnythingButAnEventsPartitionIsRefused(t *testing.T) {
 	ctx := context.Background()
 
 	for _, name := range []string{
-		"users", "events", "events_legacy; drop table users", "events_p209901", "tenants",
+		"users", "events", "events_legacy; drop table users", "tenants",
 	} {
 		if err := env.DB.DropEventPartition(ctx, name); err == nil {
 			t.Errorf("DropEventPartition(%q) succeeded", name)
@@ -271,9 +271,51 @@ func TestDroppingAnythingButAnEventsPartitionIsRefused(t *testing.T) {
 
 	// A real, empty partition does drop.
 	next := nextMonthStart()
-	if err := env.DB.DropEventPartition(ctx, partitionName(next.AddDate(0, 2, 0))); err != nil {
+	name := partitionName(next.AddDate(0, 2, 0))
+	if err := env.DB.DropEventPartition(ctx, name); err != nil {
 		t.Fatalf("drop an empty future partition: %v", err)
 	}
+	// Dropping it again is success: a second replica that listed the same
+	// partition must not turn the other's win into a failed pass.
+	if err := env.DB.DropEventPartition(ctx, name); err != nil {
+		t.Errorf("dropping an already-dropped partition = %v, want nil", err)
+	}
+	// A well-formed name that never existed is the same case.
+	if err := env.DB.DropEventPartition(ctx, "events_p209901"); err != nil {
+		t.Errorf("dropping a partition that does not exist = %v, want nil", err)
+	}
+}
+
+func TestEventPartitionContents(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "evpart_contents")
+	ctx := context.Background()
+	a, aDev := partitionTenant(t, env, "alpha")
+	partitionTenant(t, env, "beta") // has no events
+
+	next := nextMonthStart()
+	seedPartitionEvent(t, env, a.ID, aDev.ID, "a", next.Add(time.Hour))
+
+	parts, err := env.DB.ListEventPartitions(ctx)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, p := range parts {
+		if p.Name != partitionName(next) {
+			continue
+		}
+		tenants, est, err := env.DB.EventPartitionContents(ctx, p)
+		if err != nil {
+			t.Fatalf("contents: %v", err)
+		}
+		if len(tenants) != 1 || tenants[0] != a.ID {
+			t.Errorf("tenants = %v, want only alpha", tenants)
+		}
+		if est < 0 {
+			t.Errorf("estimate = %d, want a non-negative number", est)
+		}
+		return
+	}
+	t.Fatalf("no partition %s", partitionName(next))
 }
 
 func TestPartitionMaintenanceTakesTheAdvisoryLock(t *testing.T) {

@@ -1,0 +1,27 @@
+{
+  "id": "FEAT-003",
+  "type": "feat",
+  "description": "Rewrite the retention sweep so whole events partitions past every relevant tenant window are dropped instead of deleted row by row, while still honouring per-tenant windows and plan caps; rows still inside some tenant's window are deleted row-wise as today. Every drop is audited. Depends on FEAT-002.",
+  "status": "pending",
+  "steps": [
+    "Read internal/server/retention/retention.go, retention_test.go, sweeper_test.go and store/event_partitions.go (FEAT-002) first.",
+    "In retention.go add Sweeper.partitionPass(ctx, now, tenants, stored): build, for every tenant from AllTenantIDs (soft-deleted included), the effective event cutoff = days(now, CapToPlan(SettingsFor(stored, id), s.planCap(ctx,id)).EventDays) -- exactly the cutoff Tenant() will use. List partitions with db.ListEventPartitions, oldest first. For each partition: skip when To is after now (the current and future months are never dropped); call db.EventPartitionHasLiveRows(ctx, p, tenantIDs, cutoffs); if false call db.DropEventPartition(ctx, p.Name), log Info, count it, and write the audit entry; if the advisory lock/ drop fails with a lock timeout, log Warn and continue (retry next pass). A failure to list settings must still skip the whole pass (existing comment about not deleting on wrong numbers applies; keep it).",
+    "Call partitionPass in Pass BEFORE the per-tenant loop (after tenants and settings were read and before Tenant() row-wise deletes), so the cheap path runs first and the row-wise path only handles what could not be dropped. Keep Tenant()/drain/PurgeEventsBefore/ExpireEvidenceBefore unchanged (evidence expiry is an update, not droppable; incidents unchanged).",
+    "Audit: add Sweeper.auditPartitionDrop(ctx, p, estimatedRows) using s.db.AppendAudit with Action 'retention.partition_dropped', TargetType 'events_partition', TargetID p.Name, Detail JSON {partition, from, to, estimated_rows, tenants_considered}; check store.AuditEntry for whether TenantID uuid.Nil is allowed for platform-level entries (see platform_audit.go / how deployment-wide audit is written); if per-tenant TenantID is required, write one entry per tenant that had rows in the partition instead (query tenants with rows via an InSystem `select distinct tenant_id` bounded by occurred_at before the drop) so every tenant's chain records that its data left. Capture the estimated row count (pg_class.reltuples via a store helper) BEFORE dropping. Audit failure must not fail the drop (same reasoning as audit()).",
+    "Add Report/Pass-level accounting: PartitionsDropped counter field on a new PassReport or log line, metric dlp_retention_partitions_dropped_total (add constant in metrics/http.go, reg.Counter). Update the package doc comment: events are now dropped by partition where possible; explain the rule (a partition is droppable when no row is inside its own tenant's window; unknown tenant means keep).",
+    "Tests in retention/sweeper_test.go (follow its harness): partition with only expired tenants is dropped; partition containing one row of a tenant with a longer window is NOT dropped and its expired rows from other tenants are deleted row-wise; plan cap shortens a tenant's window and enables the drop; current month never dropped; audit entry written per drop; second concurrent Pass is harmless (drop is idempotent: events_drop_partition on a missing table must not error the pass -- make the SQL function or Go treat undefined_table as success, update FEAT-002 function if needed with `drop table if exists`). Add a store test for the cutoff/`unknown tenant keeps` case if not already in FEAT-002."
+  ],
+  "acceptance_criteria": [
+    "A partition whose rows are all past their own tenant's (plan-capped) window is dropped with one DDL statement and no row-wise deletes.",
+    "A partition containing any row still inside its tenant's window is never dropped.",
+    "Every drop produces an audit entry and a log line; none for passes that drop nothing.",
+    "Row-wise purge behaviour for non-droppable partitions is unchanged (existing sweeper tests still pass).",
+    "Soft-deleted tenants are still part of the cutoff list."
+  ],
+  "verification": [
+    "CI: go test ./internal/server/retention/... ./internal/server/store/...",
+    "CI: go build ./... && go vet ./..."
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}
