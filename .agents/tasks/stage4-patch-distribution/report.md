@@ -7,6 +7,28 @@ authoring host has no Go toolchain, `make`, Docker or Node, and its shell is unr
 Everything below was written and checked by reading only. Nothing has run against a real
 Postgres, an S3 endpoint or a Windows host. Treat every claim of "built" as "written".
 
+Stages 1, 2 and 3 are in the same state. They were also never compiled or tested (no Go
+toolchain), so everything beneath Stage 4 on this branch (`phase1-rename-unify`) is
+unverified too. Nothing here is evidence that the branch builds. CI is the only gate.
+
+## Final review verdict
+
+Source: `review.json` in this folder (details in `review.md`, range `619b68d..HEAD`, 6
+commits, 114 files). Verdict: **APPROVED**, with these findings:
+
+1. The presigned URL is a bearer capability for its TTL (default 10m, capped at 1h). Device
+   binding exists only in the audited grant. Confirmed, non-blocking. Document in ADR-0015.
+2. The whole stage is unverified (no go build/vet/test/gofmt, no vitest). CI must gate the
+   merge. Confirmed.
+3. Pinned patch keys are delivered at enrollment only. No re-pin or rotation path. Likely.
+4. `internal/objstore/config.go` error text now names only the `_FILE` env var although the
+   inline variables still work, and `config_test.go` expects the variable name without the
+   suffix. Confirmed, minor, unrelated wording regression. NOT fixed in this step.
+5. MSI, MSU and ZIP vendor signatures are only reported as `unverified`, and MSIX is checked
+   structurally only. The console should surface that status. Confirmed.
+
+"APPROVED" was reached by reading the diff. It does not mean the code was run.
+
 ## What was built, per feature
 
 - **FEAT-001, repository and download.** Patch content moved onto `objstore.Store` with
@@ -56,10 +78,29 @@ Postgres, an S3 endpoint or a Windows host. Treat every claim of "built" as "wri
 
 ## Stage 3 review notes
 
-- Fixed: 1 inline-credential error text; 2 objstore doc on the lake layout; 3 fs empty
-  directory pruning.
+- Fixed (by reading only): 1 inline-credential error text; 2 objstore doc on the lake
+  layout; 3 fs empty directory pruning. Caveat: the final review (finding 4) says the error
+  text in `internal/objstore/config.go` still names only the `_FILE` variable and that
+  `config_test.go` disagrees, so treat note 1 as NOT reliably fixed and re-check it.
 - Open: 4 cursor `..` returns 500; 5 default compose `objects` volume ownership; 6 retention
   check and drop run in separate transactions; 7 compile and runtime unverified.
+
+## Files touched
+
+Per `review.md`: `internal/patch/repo`, `internal/objstore`, `internal/server/patch`,
+`internal/server/api` and `agentapi`, migrations 0079 and 0080, `internal/server/enrollment`,
+`internal/agent` (patch, client, agent.go, commands.go, patchtrust.go), `internal/protocol`,
+`internal/patch/acquire` (authenticode, msi), `bundletool`, `manifest`, `cmd/*`,
+`web/console`, `docs/*`, `deploy/airgap/INSTALL.md` and this task folder. Exact list:
+`git diff --stat 619b68d..HEAD`.
+
+## Open items
+
+- Stage 3 notes 4 to 7 (above) and the note 1 caveat.
+- Review findings 1 to 5. Findings 3 (key rotation) and 5 (console prominence of
+  `unverified`) need product decisions and were not addressed.
+- Everything under "Still deferred".
+- The `patch-repo` volume is unused in the production and airgap manifests. Review.
 
 ## Still deferred
 
