@@ -178,9 +178,10 @@ services:
     expose:
       - "8443"
     ports:
-      # Metrics, loopback only -- no authentication on this port. A distinct
-      # host port from the server's 9100 so both can run on one host.
-      - "127.0.0.1:9101:9100"
+      # Metrics, loopback only -- no authentication on this port. A range, so
+      # `--scale ingest=N` gives each replica the next free host port from 9101
+      # (clear of the server's 9100) instead of failing on a fixed one.
+      - "127.0.0.1:9101-9199:9100"
     healthcheck:
       test:
         ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]

@@ -417,13 +417,13 @@ func (a *Agent) uploadLoop(ctx context.Context) {
 		}
 
 		for {
-			sent, err := a.uploadBatch(ctx)
+			sent, ack, err := a.uploadBatch(ctx)
 			if err != nil {
 				if errors.Is(err, client.ErrUnauthorized) {
 					a.log.Error("control plane rejected our certificate; re-enrollment required")
 					return
 				}
-				wait := backoff.next()
+				wait := uploadPause(err, ack, backoff)
 				a.log.Debug("upload failed, backing off", "err", err, "retry_in", wait)
 				select {
 				case <-ctx.Done():
@@ -432,22 +432,72 @@ func (a *Agent) uploadLoop(ctx context.Context) {
 				}
 				break
 			}
-			backoff.reset()
 			if sent == 0 {
+				backoff.reset()
 				break // spool is empty
+			}
+			// The batch was taken. If the server asked us to slow down, honour
+			// that before the next batch rather than draining in a tight loop;
+			// nothing was dropped, the rest stays in the spool.
+			if wait := uploadPause(nil, ack, backoff); wait > 0 {
+				a.log.Debug("control plane asked for backpressure, pacing uploads", "retry_in", wait)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+				}
 			}
 		}
 	}
 }
 
-// uploadBatch sends one batch and acknowledges what the server took.
-func (a *Agent) uploadBatch(ctx context.Context) (int, error) {
+// Caps on how long one upload pause may last. A 429 hint is honoured up to the
+// client's own clamp; a soft-backpressure hint on a 200 is advice about pacing,
+// so it gets a tighter ceiling.
+const (
+	maxRateLimitPause    = 15 * time.Minute
+	maxBackpressurePause = 5 * time.Minute
+)
+
+// uploadPause decides how long the upload loop waits after one attempt. It is
+// pure so the policy can be tested without a network:
+//
+//   - A rate-limited error waits at least what the server asked (and at least
+//     a second), jittered upward only so the fleet spreads out without anyone
+//     retrying early. It does not grow the exponential backoff: the server is
+//     healthy, it is just asking for room.
+//   - Any other error is a failure and uses the exponential backoff.
+//   - A success that carried backpressure waits the jittered hint (capped) and
+//     resets the backoff, because the server did answer.
+//   - A plain success waits for nothing.
+func uploadPause(err error, ack protocol.BatchAck, b *backoff) time.Duration {
+	if err != nil {
+		var limited *client.RateLimitedError
+		if errors.As(err, &limited) {
+			d := max(limited.RetryAfter, time.Second)
+			// Jitter is symmetric; keep only the upward half so the pause is
+			// never shorter than the server's hint.
+			return min(max(jitter(d), d), maxRateLimitPause)
+		}
+		return b.next()
+	}
+	b.reset()
+	if ack.Backpressure {
+		return min(jitter(ack.RetryAfter), maxBackpressurePause)
+	}
+	return 0
+}
+
+// uploadBatch sends one batch and acknowledges what the server took. It also
+// returns the server's acknowledgement so the caller can pace itself on the
+// backpressure hint it carries.
+func (a *Agent) uploadBatch(ctx context.Context) (int, protocol.BatchAck, error) {
 	entries, err := a.spool.Peek(a.cfg.UploadBatchSize)
 	if err != nil {
-		return 0, err
+		return 0, protocol.BatchAck{}, err
 	}
 	if len(entries) == 0 {
-		return 0, nil
+		return 0, protocol.BatchAck{}, nil
 	}
 
 	batch := protocol.EventBatch{Events: make([]protocol.Event, 0, len(entries))}
@@ -460,7 +510,7 @@ func (a *Agent) uploadBatch(ctx context.Context) (int, error) {
 
 	ack, err := a.api().Upload(ctx, batch)
 	if err != nil {
-		return 0, err
+		return 0, ack, err
 	}
 
 	// Remove everything the server has a final answer about. Rejected events
@@ -485,9 +535,9 @@ func (a *Agent) uploadBatch(ctx context.Context) (int, error) {
 	}
 
 	if err := a.spool.Ack(done); err != nil {
-		return 0, err
+		return 0, ack, err
 	}
-	return len(done), nil
+	return len(done), ack, nil
 }
 
 func (a *Agent) heartbeatLoop(ctx context.Context) {
