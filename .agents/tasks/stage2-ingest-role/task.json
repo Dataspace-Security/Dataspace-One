@@ -1,0 +1,7 @@
+{
+  "task_id": "task-stage2-ingest-role",
+  "task_description": "Stage 2 of the Dataspace One enterprise-SaaS build: make the ingest role a real, independently-runnable server role so event intake scales separately from the console/API and survives an API/console outage. Implement -role ingest (today stubbed 'not implemented yet') to run only the agent-facing event-intake surface (agent event-upload over mTLS) plus the ingest pipeline (validate -> dedupe on-conflict-do-nothing -> enrich -> correlate -> risk score) and the agent mTLS/heartbeat endpoints ingest needs, but not the console/admin/superadmin surface. Keep -role api console-only and keep a combined/default role for single-box/on-prem. Preserve every replica-safety invariant the store concurrency suite asserts. Harden the existing per-tenant ingest volume counter into an enforceable quota + backpressure (reuse it; do not invent a parallel one). Add the ingest role to the deploy manifests as an OPTIONAL separately-scaled service, OFF by default, keeping all deploy_test invariants. Expose /healthz /readyz and the loopback metrics listener (no tenant label) from the ingest role. Stacks on branch phase1-rename-unify; no new branch or worktree. Out of scope: object storage, log-lake/search tier, events partitioning, patch distribution (Stages 3-4). Do not rename DLP_*/dlp_*.",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}
