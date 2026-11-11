@@ -42,6 +42,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/auth"
 	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/compliance"
@@ -541,6 +542,12 @@ func run(cfg config, log *slog.Logger) error {
 		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: cfg.baseURL, Log: log,
 	})
 
+	// Break-glass elevation: shared by the console API (which asks it whether a
+	// caller holds a live grant on every request) and the expiry sweep below.
+	breakGlassSvc := breakglass.New(db, breakglass.Options{
+		Webhooks: webhooksSvc, Notify: notifySvc, Metrics: reg, Log: log,
+	})
+
 	// Console-driven sweeps. These serve the console surface -- the ticket
 	// plan, the notification digest tick, the quarantine/escalation sweeps, the
 	// fleet gauges, the account and billing clocks -- so they run on api and
@@ -549,6 +556,11 @@ func run(cfg config, log *slog.Logger) error {
 	// the role, not to change what any one of them does.
 	if r.ServesConsole() {
 		go maintenance.RunNotificationTicks(ctx, notifySvc, log, reg)
+		// Break-glass expiry: writes the audit row and the alert when a grant
+		// ends. Expiry itself is enforced at read time in SQL, so this is not
+		// what keeps a grant from outliving its window. Idempotent
+		// (ended_audited under a row lock), so it is safe on every replica.
+		go breakGlassSvc.Run(ctx, reg)
 
 		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
 		if cfg.tenancy != "single" {
@@ -797,6 +809,7 @@ func run(cfg config, log *slog.Logger) error {
 			Enrollment:      enrollSvc,
 			Bundles:         bundleSvc,
 			Webhooks:        webhooksSvc,
+			BreakGlass:      breakGlassSvc,
 			Commands:        commandsSvc,
 			OIDC:            oidcSvc,
 			Mailer:          mailSvc,

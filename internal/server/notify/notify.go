@@ -44,6 +44,10 @@ const (
 	RolloutHalted       Kind = "rollout.halted"
 	EnforcementDisabled Kind = "enforcement.disabled"
 	WeeklySummary       Kind = "weekly.summary"
+	// BreakglassActivated and BreakglassEnded tell the owners that a
+	// time-boxed elevation began or ended (0084 widens the preference check).
+	BreakglassActivated Kind = "breakglass.activated"
+	BreakglassEnded     Kind = "breakglass.ended"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -89,6 +93,10 @@ var Catalog = []Definition{
 		DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
 	{Kind: WeeklySummary, Label: "Weekly summary", Note: "Monday 08:00, counts and trends",
 		DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: BreakglassActivated, Label: "Break-glass access started", Note: "Someone took time-boxed elevated access. Always on.",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
+	{Kind: BreakglassEnded, Label: "Break-glass access ended", Note: "An elevation was revoked or expired",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
 }
 
 // Lookup finds a kind's definition.

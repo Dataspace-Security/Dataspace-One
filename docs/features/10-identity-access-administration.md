@@ -406,7 +406,48 @@ a missing assignment all resolve to no access.
   uses its previous role check (see FEAT-003 findings for the list).
 - **Elevation hook.** `Server.SetElevation` accepts an active-grant checker; a caller under
   a grant gets the admin set minus `rbac.manage`, `approval.configure` and `breakglass.*`,
-  and every audit entry it writes carries `elevation_grant`. Nothing supplies a checker yet.
+  and every audit entry it writes carries `elevation_grant`. FEAT-004 now supplies the
+  checker (below).
+
+### Two-person change approval and break-glass (Stage 5 FEAT-004, UNVERIFIED: written without a Go toolchain)
+
+`internal/server/changeapproval`, `internal/server/breakglass`, `internal/server/api/changeapprovals.go`,
+`internal/server/api/breakglass.go`, migrations `0083_change_approvals.sql` and
+`0084_break_glass.sql`.
+
+**Change approval.** A tenant can require a second person for three actions:
+`enforcement.disable`, `retention.change` and `billing.change` (plan change). The mode is
+per action (`direct` or `two_person`), set with `PUT /api/v1/change-approvals/settings`
+(`approval.configure`). The default is `direct`: no row means direct, the covered handlers
+behave exactly as before, and nothing changes until a tenant opts in. In `two_person` mode
+the handler validates the input and the caller's own permission as usual, then answers
+`202 {approval_id, status:"pending"}` and applies nothing. A different person holding
+`approval.decide` approves (`POST /api/v1/change-approvals/{id}/approve`) or denies it; the
+requester can cancel. Self-approval is refused in Go and by a CHECK constraint, a request
+expires after 24 hours, and the decision, the change and the audit entry commit in one
+transaction (retention and enforcement). Billing calls the payment provider, so it applies
+right after the commit and a failure is recorded as `approved_apply_failed`. The audit entry
+names both requester and approver and carries a hash of the parameters. Webhooks:
+`change_approval.requested` and `change_approval.decided`.
+
+Two things to know. `enforcement.disable` is the panic button (ADR-0004 control 4); putting it
+behind two people delays the panic path by one approver, so the console and the runbook warn
+before it is switched on, and re-enabling enforcement is never gated. The superadmin plane
+changes entitlements with one shared platform token and no user identity, so it cannot be
+two-person; it stays covered by `platform_audit`.
+
+**Break-glass.** `POST /api/v1/break-glass {reason, minutes}` gives a user with
+`breakglass.request` the admin permission set, minus `rbac.manage`, `approval.configure` and
+break-glass administration, for at most 120 minutes (default 30). The reason must be at least
+15 characters; there is no extension and only one live grant per user; an auditor is refused.
+The grant row and its `break_glass.activate` audit entry are written in one transaction.
+Expiry is a SQL comparison on every request, so a stopped sweeper cannot leave a grant alive;
+the sweep (`breakglass_expiry` worker, every minute, every replica) only writes the
+`break_glass.expire` audit entry and the alert, once. Every audit entry written under a grant
+carries `elevation_grant`. An activation is never silent: webhook `breakglass.activated`,
+an in-app notification and email to every owner (`breakglass.activated`, locked on), a Warn
+log line, and the `breakglass_activations_total` counter. Ending a grant alerts with
+`breakglass.ended`. This is separate from the SSO recovery session.
 
 ### End-user transparency / self-service (narrow slice)
 `GET /api/v1/me/events` (`internal/server/api/myactivity.go`), the "My activity" page —

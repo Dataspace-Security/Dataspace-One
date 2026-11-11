@@ -21,6 +21,9 @@ type retentionRequest struct {
 	// LakeDays is the log-lake window. Omitted by clients that predate it,
 	// which leaves the stored (or default) value untouched.
 	LakeDays *int `json:"lake_days"`
+	// Reason is read only when the workspace requires a second person to
+	// approve retention changes (change_approval_settings); ignored otherwise.
+	Reason string `json:"reason"`
 }
 
 // handleGetRetention returns the tenant's windows, or the defaults.
@@ -135,6 +138,15 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 
 	if err := retention.Validate(current); err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// Two-person mode parks the validated change for a second person; the
+	// default (direct) falls through unchanged.
+	if s.gateChange(w, r, p, store.ChangeActionRetention, retentionParams{
+		EventDays: current.EventDays, EvidenceDays: current.EvidenceDays,
+		IncidentDays: current.IncidentDays, LakeDays: current.LakeDays,
+	}, req.Reason) {
 		return
 	}
 

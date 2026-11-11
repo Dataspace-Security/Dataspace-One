@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/changeapproval"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/compliance"
 	"github.com/dataspace-security/dssone/internal/server/dataset"
@@ -154,6 +156,12 @@ type Server struct {
 	// elevation grant (authz.go). Nil until the elevation feature supplies
 	// one through SetElevation; require treats nil as "no grant".
 	elevation ElevationChecker
+	// changes is the two-person change-approval workflow and breakglass the
+	// time-boxed elevation one. Never nil: New builds them, and the default
+	// approval mode is direct, so the former changes nothing until a tenant
+	// opts in.
+	changes    *changeapproval.Service
+	breakglass *breakglass.Service
 	// status probes the platform for the public status page. Never nil: New
 	// builds one from the other options when none is given.
 	status *status.Service
@@ -268,6 +276,9 @@ type Options struct {
 	// repository directory is configured; the patch role is then structurally
 	// absent and the api role answers 503 on the /api/v1/patch routes.
 	Patch *patchsvc.Service
+	// BreakGlass is the elevation service. main builds it so the same
+	// instance also runs the expiry sweep; nil builds one here (tests).
+	BreakGlass *breakglass.Service
 	// TrustedProxies (-trusted-proxies) are the address ranges of the load
 	// balancers and reverse proxies in front of this process. A request
 	// whose direct peer is in one of them has its client address read from
@@ -320,6 +331,15 @@ func New(db *store.DB, opt Options) *Server {
 			Mailer: opt.Mailer, Sealer: opt.Sealer, Reach: opt.SIEMReach, Log: log,
 		})
 	}
+	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
+	s.registerChangeExecutors()
+	s.breakglass = opt.BreakGlass
+	if s.breakglass == nil {
+		s.breakglass = breakglass.New(db, breakglass.Options{
+			Webhooks: opt.Webhooks, Notify: s.notify, Metrics: opt.Metrics, Log: log,
+		})
+	}
+	s.elevation = s.breakglass
 	s.platformAdminToken = opt.PlatformAdminToken
 	s.licenceGoverned = opt.LicenceGoverned
 	s.licenceGrant = opt.LicenceGrant
@@ -577,6 +597,19 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/rbac/roles/{name}", s.authenticated(s.handleDeleteRBACRole))
 	s.mux.Handle("GET /api/v1/rbac/users/{id}/roles", s.authenticated(s.handleGetUserRBACRoles))
 	s.mux.Handle("PUT /api/v1/rbac/users/{id}/roles", s.authenticated(s.handleSetUserRBACRoles))
+	// Two-person change approval (changeapprovals.go) and break-glass
+	// elevation (breakglass.go). The fixed "settings" segment is kept apart
+	// from /{id}/... by the mux.
+	s.mux.Handle("GET /api/v1/change-approvals", s.authenticated(s.handleListChangeApprovals))
+	s.mux.Handle("GET /api/v1/change-approvals/settings", s.authenticated(s.handleGetChangeSettings))
+	s.mux.Handle("PUT /api/v1/change-approvals/settings", s.authenticated(s.handlePutChangeSettings))
+	s.mux.Handle("POST /api/v1/change-approvals/{id}/approve", s.authenticated(s.handleApproveChange))
+	s.mux.Handle("POST /api/v1/change-approvals/{id}/deny", s.authenticated(s.handleDenyChange))
+	s.mux.Handle("POST /api/v1/change-approvals/{id}/cancel", s.authenticated(s.handleCancelChange))
+	s.mux.Handle("POST /api/v1/break-glass", s.authenticated(s.handleActivateBreakGlass))
+	s.mux.Handle("GET /api/v1/break-glass", s.authenticated(s.handleListBreakGlass))
+	s.mux.Handle("POST /api/v1/break-glass/{id}/revoke", s.authenticated(s.handleRevokeBreakGlass))
+
 	// An organisation's own detectors; see custom_detectors.go.
 	s.mux.Handle("GET /api/v1/detectors/custom", s.authenticated(s.handleListCustomDetectors))
 	s.mux.Handle("PUT /api/v1/detectors/custom", s.authenticated(s.handlePutCustomDetector))
