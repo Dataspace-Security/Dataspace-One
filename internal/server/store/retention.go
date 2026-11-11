@@ -83,6 +83,21 @@ func (db *DB) RetentionSettingsFor(ctx context.Context, tenantID uuid.UUID) (Ret
 // rather than an error case.
 func (db *DB) PutRetentionSettings(ctx context.Context, s RetentionSettings) (RetentionSettings, error) {
 	var out RetentionSettings
+	err := db.InTenant(ctx, s.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = PutRetentionSettingsTx(ctx, tx, s)
+		return err
+	})
+	if err != nil {
+		return RetentionSettings{}, fmt.Errorf("store: put retention settings: %w", err)
+	}
+	return out, nil
+}
+
+// PutRetentionSettingsTx is PutRetentionSettings inside a tenant transaction
+// the caller already holds, so an approved change commits with its audit row.
+func PutRetentionSettingsTx(ctx context.Context, tx pgx.Tx, s RetentionSettings) (RetentionSettings, error) {
+	var out RetentionSettings
 
 	// A zero LakeDays means "the caller did not say" (a client or test that
 	// predates 0077). A new row then takes the shipped default and an existing
@@ -93,8 +108,7 @@ func (db *DB) PutRetentionSettings(ctx context.Context, s RetentionSettings) (Re
 		lakeDays = DefaultLakeDays
 	}
 
-	err := db.InTenant(ctx, s.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 			with upserted as (
 				insert into retention_settings
 					(tenant_id, event_days, evidence_days, incident_days, lake_days, updated_at, updated_by)
@@ -114,10 +128,9 @@ func (db *DB) PutRetentionSettings(ctx context.Context, s RetentionSettings) (Re
 			       coalesce(u.email, '')
 			from upserted
 			left join users u on u.id = upserted.updated_by`,
-			s.TenantID, s.EventDays, s.EvidenceDays, s.IncidentDays, lakeDays, s.UpdatedBy, lakeGiven,
-		).Scan(&out.TenantID, &out.EventDays, &out.EvidenceDays, &out.IncidentDays, &out.LakeDays,
-			&out.UpdatedAt, &out.UpdatedBy, &out.UpdatedByEmail)
-	})
+		s.TenantID, s.EventDays, s.EvidenceDays, s.IncidentDays, lakeDays, s.UpdatedBy, lakeGiven,
+	).Scan(&out.TenantID, &out.EventDays, &out.EvidenceDays, &out.IncidentDays, &out.LakeDays,
+		&out.UpdatedAt, &out.UpdatedBy, &out.UpdatedByEmail)
 	if err != nil {
 		return RetentionSettings{}, fmt.Errorf("store: put retention settings: %w", err)
 	}

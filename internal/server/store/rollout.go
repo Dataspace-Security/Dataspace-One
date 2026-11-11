@@ -414,24 +414,30 @@ type EnforcementState struct {
 // SetEnforcement flips the kill switch for a tenant.
 func (db *DB) SetEnforcement(ctx context.Context, tenantID uuid.UUID, disabled bool, reason string, now time.Time) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var at *time.Time
-		if disabled {
-			at = &now
-		}
-		tag, err := tx.Exec(ctx, `
-			update tenants
-			set enforcement_disabled = $2,
-			    enforcement_disabled_at = $3,
-			    enforcement_disabled_reason = nullif($4, '')
-			where id = $1`, tenantID, disabled, at, reason)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return SetEnforcementTx(ctx, tx, tenantID, disabled, reason, now)
 	})
+}
+
+// SetEnforcementTx is SetEnforcement inside a tenant transaction the caller
+// already holds, so an approved change can commit with its audit row.
+func SetEnforcementTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, disabled bool, reason string, now time.Time) error {
+	var at *time.Time
+	if disabled {
+		at = &now
+	}
+	tag, err := tx.Exec(ctx, `
+		update tenants
+		set enforcement_disabled = $2,
+		    enforcement_disabled_at = $3,
+		    enforcement_disabled_reason = nullif($4, '')
+		where id = $1`, tenantID, disabled, at, reason)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 // Enforcement reads the kill-switch position.

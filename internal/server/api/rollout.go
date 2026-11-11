@@ -299,6 +299,13 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only the disable direction can be put behind a second person. Turning
+	// enforcement back on is never gated, so recovery stays as short as ever.
+	if req.Disabled && s.gateChange(w, r, p, store.ChangeActionEnforcementDisable,
+		enforcementParams{Reason: req.Reason}, req.Reason) {
+		return
+	}
+
 	if err := s.db.SetEnforcement(r.Context(), p.TenantID, req.Disabled, req.Reason, time.Now()); err != nil {
 		s.fail(w, r, err)
 		return

@@ -213,6 +213,9 @@ func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 type changePlanRequest struct {
 	Plan  string `json:"plan"`
 	Cycle string `json:"cycle"`
+	// Reason is read only when the workspace requires a second person to
+	// approve plan changes (change_approval_settings); ignored otherwise.
+	Reason string `json:"reason,omitempty"`
 }
 
 // handleChangePlan moves the workspace between plans.
@@ -234,8 +237,7 @@ func (s *Server) handleChangePlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
 		return
 	}
-	plan, known := billing.Find(req.Plan)
-	if !known {
+	if _, known := billing.Find(req.Plan); !known {
 		writeError(w, r, http.StatusBadRequest, "unknown plan")
 		return
 	}
@@ -246,6 +248,14 @@ func (s *Server) handleChangePlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "cycle must be monthly or yearly")
 		return
 	}
+	s.planChange(w, r, p, req, false)
+}
+
+// planChange is the rest of handleChangePlan. approved is true only when a
+// second person has approved this exact change (change_approval.go): it then
+// skips the approval gate and runs against the state as it is now.
+func (s *Server) planChange(w http.ResponseWriter, r *http.Request, p tenancy.Principal, req changePlanRequest, approved bool) {
+	plan, _ := billing.Find(req.Plan)
 
 	cur, err := s.db.BillingState(r.Context(), p.TenantID)
 	if err != nil {
@@ -300,6 +310,14 @@ func (s *Server) handleChangePlan(w http.ResponseWriter, r *http.Request) {
 		default:
 			change = billing.ChangeUpgrade
 		}
+	}
+
+	// Every refusal above has been given by now, so a request that is parked
+	// for approval is one that would otherwise have been applied. Direct mode
+	// (the default) falls straight through.
+	if !approved && s.gateChange(w, r, p, store.ChangeActionBilling,
+		planParams{Plan: plan.Key, Cycle: req.Cycle}, req.Reason) {
+		return
 	}
 
 	if change == billing.ChangeDowngrade && cur.PeriodEndsAt != nil {

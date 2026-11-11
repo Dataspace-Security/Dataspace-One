@@ -63,6 +63,12 @@ const (
 	EventRolloutHalted       = "rollout.halted"
 	EventEnforcementDisabled = "enforcement.disabled"
 
+	// Two-person change approval and break-glass elevation (FEAT-004).
+	EventChangeApprovalRequested = "change_approval.requested"
+	EventChangeApprovalDecided   = "change_approval.decided"
+	EventBreakglassActivated     = "breakglass.activated"
+	EventBreakglassEnded         = "breakglass.ended"
+
 	// EventTest is what "Send test" delivers. Not subscribable: it goes to
 	// the endpoint the button was pressed on, whatever its subscriptions.
 	EventTest = "test"
@@ -73,6 +79,8 @@ var Events = []string{
 	EventIncidentCreated, EventIncidentResolved,
 	EventApprovalRequested, EventApprovalDecided,
 	EventDeviceOffline, EventRolloutHalted, EventEnforcementDisabled,
+	EventChangeApprovalRequested, EventChangeApprovalDecided,
+	EventBreakglassActivated, EventBreakglassEnded,
 }
 
 // Known reports whether an event name may be subscribed to.

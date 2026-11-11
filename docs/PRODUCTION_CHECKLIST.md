@@ -269,6 +269,20 @@ header). What the state gates is the console: writes answer 423 Locked while rea
 `POST /api/v1/enrollment-tokens` is refused while enrollment is paused, and non-owners of a
 suspended workspace are refused on every request, not only at sign-in.
 
+**Two-person approval and break-glass (migrations 0083, 0084; FEAT-004).** Not required to go
+live, but decide before the first customer does:
+
+- [ ] Opt in `two_person` for `retention.change` and `billing.change` on workspaces that
+  need separation of duties (`PUT /api/v1/change-approvals/settings`). The default is
+  `direct`.
+- [ ] Think before enabling it on `enforcement.disable`: it puts a second person in front of
+  the panic button. Re-enabling is never gated.
+- [ ] Route the `breakglass.activated` webhook and notification kind to the on-call channel,
+  and confirm an owner exists on every workspace (the alert goes to owners).
+- [ ] Alert on a stale `dlp_worker_last_run_timestamp_seconds{worker="breakglass_expiry"}`;
+  the sweeper only audits and alerts, it does not enforce expiry (see
+  `docs/runbooks/break-glass.md`).
+
 ## 6. Security posture
 
 **Console headers** (`api.ConsoleHandler` → `setSecurityHeaders`, `internal/server/api/console.go`),
