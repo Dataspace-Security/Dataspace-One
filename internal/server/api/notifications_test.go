@@ -40,8 +40,8 @@ func TestNotificationPreferencesAreEveryRolesOwn(t *testing.T) {
 		t.Fatalf("GET = %d: %s", rec.Code, rec.Body)
 	}
 	body := decode(t, rec.Body)
-	if n := len(body["preferences"].([]any)); n != 8 {
-		t.Fatalf("catalogue has %d rows, want 8", n)
+	if n := len(body["preferences"].([]any)); n != 10 {
+		t.Fatalf("catalogue has %d rows, want 10", n)
 	}
 	assigned := prefRow(t, body, "incident.assigned")
 	if assigned["locked"] != true || assigned["email"] != true || assigned["timing"] != "instant" {
