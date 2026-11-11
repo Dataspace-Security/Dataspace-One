@@ -267,9 +267,12 @@ type EnrollResponse struct {
 	// patch tickets: the deployment's active patch signing key plus recently
 	// retired ones. Separate from SigningPublicKey so patch trust and policy
 	// trust never share a key.
-	PatchSigningKeys [][]byte  `json:"patch_signing_keys,omitempty"`
-	ServerTime       time.Time `json:"server_time"`
-	BundleVersion    int64     `json:"policy_bundle_version"`
+	PatchSigningKeys [][]byte `json:"patch_signing_keys,omitempty"`
+	// PatchKeySeq is the key-rotation sequence the delivered PatchSigningKeys
+	// already reflect; the device asks only for later documents.
+	PatchKeySeq   int64     `json:"patch_key_seq,omitempty"`
+	ServerTime    time.Time `json:"server_time"`
+	BundleVersion int64     `json:"policy_bundle_version"`
 }
 
 // EventBatch is the upload unit: 30 s, 100 events, or 1 MB, whichever comes first.

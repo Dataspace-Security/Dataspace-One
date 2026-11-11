@@ -210,6 +210,71 @@ func TestDownloadRefusals(t *testing.T) {
 	}
 }
 
+func TestPresignDefaultsAreTight(t *testing.T) {
+	if DefaultPresignTTL != 5*time.Minute || MaxPresignTTL != 15*time.Minute {
+		t.Fatalf("default/max presign TTL = %s/%s, want 5m/15m", DefaultPresignTTL, MaxPresignTTL)
+	}
+	s, err := New(storetest.Start(t).DB, nil, nil, Options{PresignTTL: 3 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.presignTTL != MaxPresignTTL {
+		t.Fatalf("an oversized TTL was kept as %s, want the %s cap", s.presignTTL, MaxPresignTTL)
+	}
+}
+
+func TestSeventhPresignedGrantIsRefused(t *testing.T) {
+	ctx := context.Background()
+	f := newDLFixture(t, presignStore{newFS(t)}, "")
+	for i := 1; i <= maxGrantsPerTarget; i++ {
+		if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); err != nil {
+			t.Fatalf("grant %d: %v", i, err)
+		}
+	}
+	_, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI)
+	if !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "grant limit") {
+		t.Fatalf("grant %d = %v, want ErrForbidden (grant limit)", maxGrantsPerTarget+1, err)
+	}
+
+	// A re-dispatch (the target goes back to pending and is assigned again)
+	// resets the counter.
+	f.exec(t, `update patch_targets set grants_issued = 0 where deployment_id = $1`, f.depID)
+	if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); err != nil {
+		t.Fatalf("after reset: %v", err)
+	}
+}
+
+func TestGrantAuditCarriesClientIPAndTTL(t *testing.T) {
+	ctx := WithClientIP(context.Background(), "203.0.113.9")
+	f := newDLFixture(t, presignStore{newFS(t)}, "")
+	if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(t, `select count(*) from audit_log where action = 'patch.download_granted'
+		and detail::jsonb ->> 'client_ip' = '203.0.113.9' and detail::jsonb ->> 'ttl' = '5m0s'`); n != 1 {
+		t.Fatalf("audit rows with client_ip and ttl = %d, want 1", n)
+	}
+	if n := f.count(t, `select count(*) from patch_targets where deployment_id = $1 and grants_issued = 1
+		and last_grant_ip = '203.0.113.9' and last_grant_at <> ''`, f.depID); n != 1 {
+		t.Fatalf("target grant accounting not recorded")
+	}
+}
+
+func TestStreamPathIsNotCountedAgainstTheGrantCeiling(t *testing.T) {
+	ctx := context.Background()
+	f := newDLFixture(t, newFS(t), "auto")
+	for i := 0; i < maxGrantsPerTarget+2; i++ {
+		if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); err != nil {
+			t.Fatalf("stream grant %d: %v", i+1, err)
+		}
+		rc, _, _, err := f.s.OpenContent(ctx, f.tenant, f.device, f.depID, f.packageI)
+		if err != nil {
+			t.Fatalf("stream open %d: %v", i+1, err)
+		}
+		rc.Close()
+	}
+}
+
 func TestNoObjectStoreIsAClearError(t *testing.T) {
 	s := &Service{}
 	if _, err := s.AuthorizeDownload(context.Background(), uuid.New(), uuid.New(), "d", "p"); !errors.Is(err, ErrObjectsNotConfigured) {

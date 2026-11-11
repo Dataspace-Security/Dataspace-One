@@ -84,6 +84,9 @@ type ManagerOptions struct {
 	// Downloader and Preflight replace the defaults (tests).
 	Downloader *Downloader
 	Preflight  func(ctx context.Context, size int64) string
+	// Keys applies patch signing key rotations delivered on the sync channel.
+	// Nil disables rotation (no document is applied).
+	Keys KeyStore
 }
 
 // Manager runs the two-phase flow.
@@ -890,6 +893,9 @@ func (m *Manager) maybeSync(ctx context.Context, urgent, holding bool) bool {
 
 func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 	req := protocol.PatchSyncRequest{AgentVersion: m.opt.AgentVersion}
+	if m.opt.Keys != nil {
+		req.KeyRotationSeq = m.opt.Keys.Seq()
+	}
 	if plat := m.opt.Platform; plat != nil && (m.invAt.IsZero() || now.Sub(m.invAt) >= inventoryTTL) {
 		if f, err := plat.Facts(); err == nil {
 			req.Hostname, req.OS, req.OSVersion, req.Build, req.Arch = f.Hostname, f.OS, f.OSVersion, f.Build, f.Arch
@@ -974,6 +980,9 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 		}
 	}
 	m.applyCancel(resp.Cancel)
+	// Rotations first: a re-issued ticket may be signed by a key this very
+	// response introduces.
+	m.applyKeyRotations(resp.KeyRotations)
 	m.applyTickets(resp.Tickets)
 	if more {
 		m.Wake()

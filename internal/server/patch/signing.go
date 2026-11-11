@@ -93,20 +93,29 @@ func (s *Service) loadOrCreateSigningKey(ctx context.Context) (*pki.SigningKey, 
 // SignManifest signs the exact manifest bytes with the deployment signing key.
 // The caller signs what it stores and transmits, never a re-serialisation.
 func (s *Service) SignManifest(payload []byte) ([]byte, error) {
-	if s.signer == nil {
+	sg := s.activeSigner()
+	if sg == nil {
 		return nil, errors.New("patch: no signing key loaded")
 	}
-	return s.signer.Sign(payload), nil
+	return sg.Sign(payload), nil
+}
+
+// activeSigner returns the current signing key (nil when none is loaded).
+func (s *Service) activeSigner() *pki.SigningKey {
+	s.signerMu.RLock()
+	defer s.signerMu.RUnlock()
+	return s.signer
 }
 
 // VerifyManifest checks a signature against the deployment signing key's public
 // half. The .pmb format's own verification lives in internal/patch/manifest;
 // this is the deployment-key path for content this deployment signed.
 func (s *Service) VerifyManifest(payload, signature []byte) error {
-	if s.signer == nil {
+	sg := s.activeSigner()
+	if sg == nil {
 		return errors.New("patch: no signing key loaded")
 	}
-	return pki.Verify(s.signer.Public, payload, signature)
+	return pki.Verify(sg.Public, payload, signature)
 }
 
 // SigningPublicKeys returns the public halves an agent pins at enrollment to
@@ -147,10 +156,11 @@ func (s *Service) SigningPublicKeys(ctx context.Context) ([][]byte, error) {
 func (s *Service) IssueTicket(ctx context.Context, tenantID, deviceID uuid.UUID, d Deployment, p Package,
 	approvals []Approval) (protocol.SignedPatchTicket, error) {
 
-	if s.signer == nil {
+	sg := s.activeSigner()
+	if sg == nil {
 		return protocol.SignedPatchTicket{}, errNoTicketSigner
 	}
-	keyID := manifest.KeyID(s.signer.Public)
+	keyID := manifest.KeyID(sg.Public)
 	t, err := buildTicket(s.now(), tenantID, deviceID, d, p, approvals, keyID)
 	if err != nil {
 		return protocol.SignedPatchTicket{}, err
@@ -159,17 +169,17 @@ func (s *Service) IssueTicket(ctx context.Context, tenantID, deviceID uuid.UUID,
 	if err != nil {
 		return protocol.SignedPatchTicket{}, fmt.Errorf("patch: marshal ticket: %w", err)
 	}
-	sig, err := s.SignManifest(raw)
-	if err != nil {
-		return protocol.SignedPatchTicket{}, err
-	}
+	// Sign with the same key whose id is in the ticket (a rotation between the
+	// two reads must not produce a ticket whose key id and signature disagree).
+	sig := sg.Sign(raw)
 	return protocol.SignedPatchTicket{Ticket: raw, Signature: sig, KeyID: keyID}, nil
 }
 
 // SigningPublicKey returns the active public key (for distribution/pinning).
 func (s *Service) SigningPublicKey() []byte {
-	if s.signer == nil {
+	sg := s.activeSigner()
+	if sg == nil {
 		return nil
 	}
-	return append([]byte(nil), s.signer.Public...)
+	return append([]byte(nil), sg.Public...)
 }

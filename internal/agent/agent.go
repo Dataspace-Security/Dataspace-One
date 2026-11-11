@@ -271,6 +271,7 @@ func New(opt Options) (*Agent, error) {
 			Trust:        trust,
 			Platform:     plat,
 			API:          patchAPI{a},
+			Keys:         newPatchKeyStore(a, trust.Ring),
 			Prompter:     patchengine.NewPrompter(),
 			Log:          opt.Log,
 			AgentVersion: opt.Version,
@@ -807,13 +808,18 @@ func (a *Agent) renew(ctx context.Context) error {
 	// Now it is safe to replace what is on disk. If the process dies between
 	// this and the swap below, the agent restarts holding the new certificate,
 	// which works -- the server recorded it.
+	//
+	// The write happens under the client lock, and the patch keys are taken
+	// from the CURRENT identity there: a key rotation applied while the renewal
+	// request was in flight must not be overwritten by the older keys.
+	a.clientMu.Lock()
+	defer a.clientMu.Unlock()
+	renewed.PatchSigningKeys = a.id.PatchSigningKeys
+	renewed.PatchKeySeq = a.id.PatchKeySeq
 	if err := config.SaveIdentity(a.cfg.DataDir, renewed); err != nil {
 		return err
 	}
-
-	a.clientMu.Lock()
 	a.id, a.client = renewed, api
-	a.clientMu.Unlock()
 
 	a.log.Info("certificate renewed")
 	return nil

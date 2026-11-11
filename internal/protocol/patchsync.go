@@ -87,6 +87,9 @@ type PatchSyncRequest struct {
 	RebootPending bool                 `json:"reboot_pending,omitempty"`
 	Inventory     []PatchInventoryItem `json:"inventory,omitempty"`
 	Targets       []PatchTargetReport  `json:"targets,omitempty"`
+	// KeyRotationSeq is the last patch-key rotation sequence this device has
+	// applied. The server sends only documents with a higher sequence.
+	KeyRotationSeq int64 `json:"key_rotation_seq,omitempty"`
 }
 
 // PatchSyncResponse tells the device what to do next.
@@ -98,4 +101,8 @@ type PatchSyncResponse struct {
 	Tickets []SignedPatchTicket `json:"tickets"`
 	// Reject maps a deployment id to why a report was ignored.
 	Reject map[string]string `json:"reject,omitempty"`
+	// KeyRotations are signed patch-key rotation documents with a sequence
+	// above the request's KeyRotationSeq, in ascending order. The device
+	// applies each only if a key it already pins signed it.
+	KeyRotations []SignedPatchKeyRotation `json:"key_rotations,omitempty"`
 }

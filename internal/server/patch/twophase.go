@@ -68,6 +68,8 @@ type SyncRequest struct {
 	RebootPending bool            `json:"reboot_pending,omitempty"`
 	Inventory     []InventoryItem `json:"inventory,omitempty"`
 	Targets       []ReportTarget  `json:"targets,omitempty"`
+	// KeyRotationSeq is the last patch-key rotation the device has applied.
+	KeyRotationSeq int64 `json:"key_rotation_seq,omitempty"`
 }
 
 // SyncResponse tells the device what to do next.
@@ -79,6 +81,9 @@ type SyncResponse struct {
 	Tickets []protocol.SignedPatchTicket `json:"tickets"`
 	// Reject maps a deployment id to why its report was ignored.
 	Reject map[string]string `json:"reject,omitempty"`
+	// KeyRotations are signed patch-key rotation documents newer than the
+	// device's KeyRotationSeq, in ascending order.
+	KeyRotations []protocol.SignedPatchKeyRotation `json:"key_rotations,omitempty"`
 }
 
 // reportable are the states a device may report. pending, assigned, verified
@@ -141,6 +146,12 @@ func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req Sy
 	})
 	if err != nil {
 		return SyncResponse{}, err
+	}
+	// Rotation documents are deployment-wide (no tenant), read in the system
+	// context after the tenant transaction. A failure here must not fail the
+	// sync: the device asks again next time and keeps its current keys.
+	if rots, rerr := s.PendingRotations(ctx, req.KeyRotationSeq); rerr == nil {
+		resp.KeyRotations = rots
 	}
 	return resp, nil
 }

@@ -30,8 +30,9 @@ func TestOpenS3MissingFields(t *testing.T) {
 	}{
 		{"bucket", func(c *S3Config) { c.Bucket = "" }, "DLP_OBJECTSTORE_S3_BUCKET"},
 		{"region", func(c *S3Config) { c.Region = "" }, "DLP_OBJECTSTORE_S3_REGION"},
-		{"key id", func(c *S3Config) { c.AccessKeyID = "" }, "DLP_OBJECTSTORE_S3_ACCESS_KEY_ID"},
-		{"secret", func(c *S3Config) { c.SecretAccessKey = "" }, "DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY"},
+		// The original wording names the inline variable AND the _FILE form.
+		{"key id", func(c *S3Config) { c.AccessKeyID = "" }, "(set DLP_OBJECTSTORE_S3_ACCESS_KEY_ID or DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE)"},
+		{"secret", func(c *S3Config) { c.SecretAccessKey = "" }, "(set DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY or DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE)"},
 	}
 	for _, tc := range cases {
 		c := full

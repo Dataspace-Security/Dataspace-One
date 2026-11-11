@@ -65,6 +65,33 @@ in both the hosted and the on-premises editions.
   under a Postgres advisory lock, writing the command row in the same transaction as the
   `assigned` state, so there is no revert path.
 
+### Presigned URL limits
+
+A presigned URL is a bearer capability for its lifetime. Whoever holds the URL can fetch
+that one object until it expires. It is not single-use, and it is not bound to a device at
+the URL layer, because S3 presigning can bind neither. Compensating controls:
+
+- a 5 minute default lifetime and a 15 minute cap (`DLP_PATCH_PRESIGN_TTL`, 30s to 15m);
+- a per-target grant ceiling: one assignment may be granted at most 6 presigned URLs
+  (`patch_targets.grants_issued`, migration 0086) until an administrator re-dispatches it;
+  stream grants carry no URL and are not counted;
+- an audited grant (`patch.download_granted`) that records the device, the mode, the TTL
+  and the client address the request came from (the mTLS peer address, so behind a load
+  balancer it is the balancer's address);
+- the agent ignores the server's hash and size and checks the download against the signed
+  ticket, so a swapped or tampered object installs nothing.
+
+For customers who need device or network binding, add a bucket policy with `aws:SourceIp`
+or `aws:SourceVpce` conditions, or serve through CloudFront signed URLs with IP restriction.
+
+## Patch key rotation
+
+The patch signing key can be rotated without re-enrolling devices (migration 0085,
+`-rotate-patch-key`, `docs/runbooks/patch-key-rotation.md`). A rotation document is signed
+by a key the device already pins and applied strictly in sequence. It chains from a trusted
+key, so it cannot recover from theft of the current private key; that case needs
+re-enrollment.
+
 ## Consequences
 
 - Devices enrolled before this change have no pinned patch key and refuse installs until

@@ -150,7 +150,9 @@ type Result struct {
 	// Empty when no patch key provider is configured. Enrollment only; renewal
 	// never re-delivers them.
 	PatchSigningKeys [][]byte
-	NotAfter         time.Time
+	// PatchKeySeq is the patch-key rotation sequence PatchSigningKeys reflect.
+	PatchKeySeq int64
+	NotAfter    time.Time
 	BundleVersion    int64
 	ServerTime       time.Time
 }
@@ -285,6 +287,12 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 		"token_id":   redemption.TokenID.String(),
 	})
 
+	// The rotation sequence is read BEFORE the keys. A rotation that lands in
+	// between then yields keys that are newer than the sequence, so the device
+	// re-applies one document harmlessly; the reverse order could hand out old
+	// keys with a new sequence and the device would skip the document that adds
+	// the current key.
+	patchKeySeq := s.patchKeySeq(ctx)
 	return &Result{
 		DeviceID:         device.ID,
 		TenantID:         redemption.TenantID,
@@ -292,6 +300,7 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 		CACertDER:        ca.Certificate,
 		SigningPublicKey: s.signingPublicKey(ctx, redemption.TenantID),
 		PatchSigningKeys: s.patchSigningKeys(ctx),
+		PatchKeySeq:      patchKeySeq,
 		NotAfter:         issued.NotAfter,
 		BundleVersion:    device.BundleVersion,
 		ServerTime:       now,
@@ -325,6 +334,20 @@ func (s *Service) patchSigningKeys(ctx context.Context) [][]byte {
 		return nil
 	}
 	return keys
+}
+
+// PatchKeySeqProvider is optionally implemented by the PatchKeyProvider: the
+// sequence of the latest patch-key rotation the delivered keys already reflect.
+// It is asserted at call time so existing providers and mocks keep compiling.
+type PatchKeySeqProvider interface {
+	CurrentKeySeq(ctx context.Context) int64
+}
+
+func (s *Service) patchKeySeq(ctx context.Context) int64 {
+	if p, ok := s.patchKeys.(PatchKeySeqProvider); ok {
+		return p.CurrentKeySeq(ctx)
+	}
+	return 0
 }
 
 // Renew issues a fresh certificate to an already-authenticated device.

@@ -100,8 +100,15 @@ type config struct {
 	// rekey re-seals every secret from DLP_CA_KEK to DLP_CA_KEK_NEXT and exits.
 	// The control plane must be stopped: a running replica holds the old key and
 	// would keep sealing new rows with it.
-	rekey        bool
-	devPrincipal string
+	rekey bool
+	// rotatePatchKey mints a new patch signing key, signs a rotation document
+	// with the old one and exits; see runRotatePatchKey and
+	// docs/runbooks/patch-key-rotation.md. rotatePatchKeyReason is required;
+	// rotatePatchKeyRevokeOld additionally tells devices to drop the old key.
+	rotatePatchKey          bool
+	rotatePatchKeyReason    string
+	rotatePatchKeyRevokeOld bool
+	devPrincipal            string
 	consoleDir   string
 	// metricsAddr is the Prometheus listener. Empty disables it: it carries no
 	// authentication, so exposing it is a deliberate act.
@@ -155,8 +162,8 @@ type config struct {
 	// the role additionally requires DLP_CA_KEK.
 	patchRepoDir string
 	// patchDownloadMode (auto|presigned|stream) and patchPresignTTL (a Go
-	// duration, 1m..1h) say how an approved package reaches a device; see
-	// patchDelivery. Empty selects the defaults, auto and 10m.
+	// duration, 30s..15m) say how an approved package reaches a device; see
+	// patchDelivery. Empty selects the defaults, auto and 5m.
 	patchDownloadMode string
 	patchPresignTTL   string
 	// patchMaxBundleBytes caps one uploaded bundle (POST /api/v1/patch/bundles;
@@ -235,6 +242,14 @@ func main() {
 	flag.BoolVar(&cfg.rekey, "rekey", false,
 		"re-seal every secret from the current key to the next one and exit; "+
 			"set DLP_CA_KEK_NEXT or DLP_KMS_NEXT_*, and stop the control plane first")
+	flag.BoolVar(&cfg.rotatePatchKey, "rotate-patch-key", false,
+		"mint a new patch signing key, publish a rotation document signed by the old one to devices, and exit; "+
+			"needs -rotate-patch-key-reason and DLP_CA_KEK; restart API replicas afterwards")
+	flag.StringVar(&cfg.rotatePatchKeyReason, "rotate-patch-key-reason", "",
+		"why the patch signing key is being rotated (required with -rotate-patch-key; recorded in the signed document)")
+	flag.BoolVar(&cfg.rotatePatchKeyRevokeOld, "rotate-patch-key-revoke-old", false,
+		"with -rotate-patch-key, also tell devices to stop trusting the old key; only for decommissioning "+
+			"a key whose private half is not believed compromised")
 	flag.StringVar(&cfg.consoleDir, "console-dir", "", "serve the built console from this directory")
 	flag.StringVar(&cfg.metricsAddr, "metrics-addr", "",
 		"Prometheus listen address, e.g. 127.0.0.1:9090 (empty disables it; there is no auth on this port)")
@@ -281,8 +296,8 @@ func main() {
 			"agent mTLS port), presigned (never streams; fails on an fs store) or stream "+
 			"(or set DLP_PATCH_DOWNLOAD_MODE; default auto)")
 	flag.StringVar(&cfg.patchPresignTTL, "patch-presign-ttl", os.Getenv("DLP_PATCH_PRESIGN_TTL"),
-		"lifetime of a presigned patch download URL, a Go duration from 1m to 1h "+
-			"(or set DLP_PATCH_PRESIGN_TTL; default 10m)")
+		"lifetime of a presigned patch download URL, a Go duration from 30s to 15m "+
+			"(or set DLP_PATCH_PRESIGN_TTL; default 5m)")
 	flag.StringVar(&cfg.patchMaxBundleBytes, "patch-max-bundle-bytes", os.Getenv("DLP_PATCH_MAX_BUNDLE_BYTES"),
 		"largest patch bundle POST /api/v1/patch/bundles accepts, in bytes "+
 			"(or set DLP_PATCH_MAX_BUNDLE_BYTES; default 2147483648 = 2 GiB)")
@@ -352,6 +367,12 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	if cfg.rekey {
 		return runRekey(ctx, log)
+	}
+	if cfg.rotatePatchKey {
+		return runRotatePatchKey(ctx, cfg)
+	}
+	if cfg.rotatePatchKeyReason != "" || cfg.rotatePatchKeyRevokeOld {
+		return errors.New("-rotate-patch-key-reason and -rotate-patch-key-revoke-old only apply with -rotate-patch-key")
 	}
 	r, err := parseRole(cfg.role)
 	if err != nil {
@@ -1476,6 +1497,46 @@ func runPreflight(ctx context.Context, cfg config) error {
 		// printing a wall of text somebody skims.
 		return errors.New("preflight checks failed")
 	}
+	return nil
+}
+
+// runRotatePatchKey rotates the deployment patch signing key and exits. The
+// reason is mandatory; it is recorded inside the signed rotation document.
+// Opens the database and sealer like runPreflight and runRekey; the patch
+// service's own start-up loads the active key, so it must exist already.
+func runRotatePatchKey(ctx context.Context, cfg config) error {
+	if strings.TrimSpace(cfg.rotatePatchKeyReason) == "" {
+		return errors.New("-rotate-patch-key needs -rotate-patch-key-reason, a short statement of why")
+	}
+	sealer, err := buildSealer(nil)
+	if err != nil {
+		return err
+	}
+	if sealer == nil {
+		return errors.New("-rotate-patch-key needs DLP_CA_KEK (or a key manager): the signing key is sealed under it")
+	}
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("open database (set DLP_DATABASE_URL and DLP_SYSTEM_DATABASE_URL): %w", err)
+	}
+	defer db.Close()
+
+	svc, err := patchsvc.New(db, nil, sealer, patchsvc.Options{})
+	if err != nil {
+		return fmt.Errorf("open patch service: %w", err)
+	}
+	res, err := svc.RotateSigningKey(ctx, "operator:cli", cfg.rotatePatchKeyReason, cfg.rotatePatchKeyRevokeOld)
+	if err != nil {
+		return fmt.Errorf("rotate patch signing key: %w", err)
+	}
+	fmt.Printf("rotated the patch signing key: %s -> %s (rotation seq %d)\n", res.OldKeyID, res.NewKeyID, res.Seq)
+	if res.Revoked {
+		fmt.Println("devices were told to stop trusting the old key")
+	}
+	fmt.Println("restart every API replica now: running replicas keep signing tickets with the retired key until restarted.")
 	return nil
 }
 

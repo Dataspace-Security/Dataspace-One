@@ -80,6 +80,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		CAChain:          result.CACertDER,
 		SigningPublicKey: result.SigningPublicKey,
 		PatchSigningKeys: result.PatchSigningKeys,
+		PatchKeySeq:      result.PatchKeySeq,
 		ServerTime:       result.ServerTime,
 		BundleVersion:    result.BundleVersion,
 	})

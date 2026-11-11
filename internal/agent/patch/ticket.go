@@ -60,6 +60,9 @@ type FeatureGate interface {
 type Trust struct {
 	// Keys are the patch signing public keys pinned at enrollment.
 	Keys []ed25519.PublicKey
+	// Ring, when non-nil, is the live key set and takes precedence over Keys.
+	// It is a pointer so every copy of this Trust sees a key rotation.
+	Ring *KeyRing
 	// Features gates the entitlement check. Nil denies everything.
 	Features FeatureGate
 	// TenantID and DeviceID are this device's own identity; a ticket for any
@@ -98,7 +101,8 @@ func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket,
 	var zeroP manifest.Package
 
 	// 1. A pinned key must exist.
-	if len(t.Keys) == 0 {
+	keys := t.keyList()
+	if len(keys) == 0 {
 		return zeroT, zeroP, ErrNoPinnedKey
 	}
 
@@ -109,7 +113,7 @@ func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket,
 		return zeroT, zeroP, ErrBadSignature
 	}
 	verified := false
-	for _, k := range t.Keys {
+	for _, k := range keys {
 		if len(k) != ed25519.PublicKeySize {
 			continue
 		}

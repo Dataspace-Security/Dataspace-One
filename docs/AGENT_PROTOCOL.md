@@ -643,6 +643,25 @@ after the deadline. An accepted time is clamped to now plus the deployment's def
 (default 240 minutes). A failed attempt returns to `pending` while attempts do not exceed the
 deployment's retries.
 
+#### Patch signing key rotation
+
+The sync request may carry `key_rotation_seq` (the last rotation the device applied, 0 if
+none) and the response may carry `key_rotations`: up to 8 `SignedPatchKeyRotation`
+(`doc`, `signature`, `signer_key_id`) with a higher sequence, in ascending order. Enrollment
+also returns `patch_key_seq`, the sequence the delivered `patch_signing_keys` already reflect,
+so a new device is not sent history it cannot verify.
+
+`doc` is the exact JSON the server signed: `v` (1), `seq`, `issued_at`, `not_after` (zero for
+no bound), `add_keys` (raw 32-byte Ed25519 keys), `revoke_key_ids` and `reason`. The signature
+is Ed25519 over the context `dssone-patch-key-rotation-v1\x00` followed by `doc`, so a ticket
+or manifest signature can never verify as a rotation. The device applies documents in slice
+order, before any re-issued ticket in the same response, and stops at the first failure. A
+document is applied only if a currently pinned key whose id equals `signer_key_id` signed it,
+`seq` equals the last applied sequence plus one (no skipping or replay), it is inside its
+validity window (`issued_at` at most 5 minutes ahead), at most 8 keys are added, at most 16 are
+pinned afterwards, and at least one key remains. The device persists the new keys and sequence
+before using them. A refused document leaves the keys unchanged and the sync continues.
+
 An administrator can ask staged devices to install now (`POST
 /api/v1/patch/deployments/{id}/install`). That queues an `install_staged` command only for
 targets already in `staged` or `deferred`; it never installs anything that is not staged.
