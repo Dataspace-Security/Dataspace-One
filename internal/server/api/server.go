@@ -702,6 +702,9 @@ func (s *Server) routes() {
 	// tenant data; the incident writes are guarded by the platform-level
 	// -status-admin-token rather than a console role -- see status.go.
 	s.mux.HandleFunc("GET /api/v1/status", s.handleStatus)
+	// The same data as server-rendered HTML. Under /public/, not /status,
+	// because the console SPA may own /status; see status_page.go.
+	s.mux.HandleFunc("GET /public/status", s.handleStatusPage)
 	s.mux.HandleFunc("POST /api/v1/status/incidents", s.handleCreateStatusIncident)
 	s.mux.HandleFunc("POST /api/v1/status/incidents/{id}/updates", s.handleAddStatusUpdate)
 
