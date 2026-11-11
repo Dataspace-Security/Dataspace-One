@@ -99,6 +99,14 @@ visible to a customer today:
   threshold and passing every time. A health signal nothing emits is worse than no gate,
   because it reads as evidence.
 
+**Stage 5 final status (UNVERIFIED).** Control 1: Linux user-mode enforcement built;
+Windows minifilter/WFP and macOS Endpoint Security remain scaffolding only
+([../ENFORCEMENT_SHIMS.md](../ENFORCEMENT_SHIMS.md), [0016](0016-enforcement-shim-scope.md)),
+so Windows and macOS are detect-only. Control 2: per-policy fail-closed built, console
+warning deferred. Controls 3-5: unchanged by Stage 5. Nothing in Stage 5 was compiled or
+run; the lab plan that would exercise these controls on real machines is
+[../validation/README.md](../validation/README.md) and has **not been executed**.
+
 **None of the enforcement path has run on Windows.** The verdict channel's semantics are
 tested — budget, fail-open, overload, framing, and the kill switch end to end through a real
 control plane — over a loopback transport, because the named pipe is the one piece nobody

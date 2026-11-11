@@ -255,6 +255,19 @@ run (no Go or Node toolchain on the authoring host). Decisions:
 - DR/HA: multi-AZ Postgres + PITR; documented, tested runbooks; status page.
 - **Exit:** passes a bank's security-review checklist.
 
+**Stage 5 status (UNVERIFIED: written with no Go toolchain, make, Docker, WDK or Xcode;
+nothing compiled, vetted, signed, run or tested):**
+
+| Item | Status |
+| --- | --- |
+| Linux enforcement (fanotify, user mode, per-policy fail-closed at budget expiry) | **BUILT-UNVERIFIED** -- [ENFORCEMENT_LINUX.md](ENFORCEMENT_LINUX.md). Write-to-USB is not covered |
+| Windows minifilter/WFP and macOS Endpoint Security shims | **SCAFFOLD ONLY** -- pending an EV code-signing certificate + Microsoft attestation signing, and Apple's ES entitlement. Windows/macOS are detect-only. [ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md), [ADR-0016](adr/0016-enforcement-shim-scope.md) |
+| SCIM Groups, deny-by-default RBAC, two-person change approvals, break-glass elevation | **BUILT-UNVERIFIED** -- console UI not built; some handlers still on the old role guards |
+| DR/HA docs, resilience preflight (`-verify`), public status page, restore drill | **BUILT-UNVERIFIED** -- [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md), [runbooks/restore-drill.md](runbooks/restore-drill.md), [../deploy/production/POSTGRES_HA.md](../deploy/production/POSTGRES_HA.md) |
+| Patch key rotation, tighter presigned grants | **BUILT-UNVERIFIED** -- [runbooks/patch-key-rotation.md](runbooks/patch-key-rotation.md), [runbooks/break-glass.md](runbooks/break-glass.md) |
+| Real-hardware validation labs | **WRITTEN, NOT EXECUTED** -- [validation/README.md](validation/README.md) |
+| Exit: passes a bank security review | **NOT MET** |
+
 ### Stage 6 — Commercial operations
 - Real payment provider behind the existing billing seam (collects nothing today).
 - Usage dashboards; invoicing from per-endpoint metering; dunning.

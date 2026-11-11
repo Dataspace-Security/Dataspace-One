@@ -43,6 +43,26 @@ Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reas
 risk and sellability — the earliest pillars are the ones a customer already runs in
 production today.
 
+## Stage 5 additions (UNVERIFIED)
+
+Written on a host with no Go toolchain; nothing below was compiled, run or tested, so none
+of it is counted as `[x]` in the table above. Status per
+[ENTERPRISE_SAAS_PLAN.md](ENTERPRISE_SAAS_PLAN.md) Stage 5.
+
+- `[~]` Linux user-mode enforcement via fanotify, per-policy fail-closed at budget expiry
+  (pillar 4) -- [ENFORCEMENT_LINUX.md](ENFORCEMENT_LINUX.md)
+- `[ ]` Windows minifilter/WFP and macOS Endpoint Security shims (pillar 4) -- scaffolding
+  only, blocked on signing and entitlement -- [ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md)
+- `[~]` SCIM Groups, deny-by-default RBAC with custom roles, two-person change approvals,
+  time-boxed break-glass elevation (pillar 10) -- [runbooks/break-glass.md](runbooks/break-glass.md)
+- `[~]` Resilience preflight, public status page, PITR/HA docs, restore drill (pillar 13) --
+  [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md),
+  [runbooks/restore-drill.md](runbooks/restore-drill.md)
+- `[~]` Patch signing key rotation, bounded presigned download grants (pillar 8) --
+  [runbooks/patch-key-rotation.md](runbooks/patch-key-rotation.md)
+- `[ ]` Real-hardware validation -- plan written, never executed --
+  [validation/README.md](validation/README.md)
+
 ## Deliberately out of scope, restated
 
 These are product-boundary decisions, not gaps waiting to be filled — see

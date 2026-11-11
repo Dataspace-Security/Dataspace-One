@@ -723,7 +723,16 @@ measurement exist (M0); what is left is the deployment.
 Now, and only now, the kernel work. Blocking one channel well beats blocking six badly.
 
 - [ ] Windows minifilter driver for file I/O — blocked on the EV certificate in M0, since
-      unsigned drivers do not load
+      unsigned drivers do not load. Stage 5 added scaffolding only (`deploy/shims/windows`,
+      [ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md)); still blocked on WDK, EV certificate and
+      Microsoft attestation signing
+- [~] **Linux user-mode enforcement (fanotify)** -- `internal/agent/verdict/fanotify_*.go`,
+      [ENFORCEMENT_LINUX.md](ENFORCEMENT_LINUX.md). Stage 5, **UNVERIFIED** (never compiled
+      or run). Gates opens of existing files on removable and network mounts; write-to-USB
+      is not covered. Lab plan in [validation/LINUX_ENFORCEMENT_LAB.md](validation/LINUX_ENFORCEMENT_LAB.md),
+      **not executed**
+- [ ] **Real-hardware validation** -- plan and never-executed smoke scripts in
+      [validation/README.md](validation/README.md); nothing has run on a real machine
 - [x] **User-mode verdict channel with hard timeout and fail-open** —
       `internal/agent/verdict`. The service side of ADR-0004 §1: a fixed binary frame over a
       named pipe, a 2-second budget inside the shim's 5, and an allow on every path that is
