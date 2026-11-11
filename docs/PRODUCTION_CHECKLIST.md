@@ -42,8 +42,11 @@ Before the release is tagged:
    `pg_dump` to a staging database, run `deploy/bootstrap.sql` there if the roles do not
    exist, then `dlp-server -migrate` with `DLP_MIGRATE_DATABASE_URL` pointing at it, then
    `dlp-server -verify` with the production `DLP_CA_KEK`. `-verify` must report `schema`,
-   `deployment`, `sealed` and `audit` clean (`internal/server/preflight`). Time the
-   `-migrate` run: it is the number the maintenance window is planned around.
+   `key manager`, `deployment key`, `sealed values`, `object store`, `patch repository`,
+   `patch signing key` and `audit chain` OK or skipped with a reason, never FAILED
+   (`internal/server/preflight`; [runbooks/restore-drill.md](runbooks/restore-drill.md) explains each). Time the
+   `-migrate` run: it is the number the maintenance window is planned around. The same
+   steps are scripted in [runbooks/restore-drill.md](runbooks/restore-drill.md).
 4. `make test-isolation` has been run after any change under
    `internal/server/store/migrations/`.
 5. `docs/RELEASES.md` has an entry for the version being shipped. The file is embedded in
@@ -211,8 +214,20 @@ need care on a populated database:
 **Backups** are the operator's: `pg_dump -Fc` of the one database, on whatever schedule the
 retention promise to tenants needs, plus the key encryption key held somewhere the dump is
 not. The restore procedure, the four `-verify` checks and the drill that was actually run
-are in [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md). No RTO or RPO is
-stated anywhere in this repository, and this document does not add one.
+are in [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md).
+
+- [ ] Continuous WAL archiving and base backups are on, so a restore can target a point in
+  time (PITR), not only the last dump. Guidance, settings and an unmeasured targets table:
+  [deploy/production/POSTGRES_HA.md](../deploy/production/POSTGRES_HA.md).
+- [ ] The database has a synchronous standby in a second availability zone (managed
+  Multi-AZ, or three Patroni nodes), and `DLP_DATABASE_URL` names the cluster endpoint.
+- [ ] The key encryption key (or key manager key) is backed up separately from the database
+  backups; a PITR database without the matching key is not usable.
+- [ ] The object store, if used, has versioning and replication (S3) or erasure coding
+  (MinIO).
+- [ ] The [restore drill](runbooks/restore-drill.md) has been run at production data
+  volume, and the measured times recorded. No RTO or RPO is stated anywhere in this
+  repository, and this document does not add one.
 
 **Pool size.** `dlp_db_pool_connections{state=...}` and
 `dlp_db_pool_acquire_waits_total` are exported every 15 seconds (`pollPoolStats`); a rising
@@ -401,12 +416,13 @@ writing first is `time() - dlp_worker_last_run_timestamp_seconds > <interval>` p
 this codebase has shipped background jobs that never ran at all, and that is the shape that
 catches it.
 
-**The status page.** `GET /api/v1/status` and the console's `/status` route (reachable
-signed out) probe six components live, cached 30 seconds, with 90 days of history from
+**The status page.** `GET /api/v1/status`, the console's `/status` route (reachable
+signed out) and the JavaScript-free HTML page at `GET /public/status` (same data, same
+cache, a tight CSP; tests assert it carries no tenant string or id) probe six components live, cached 30 seconds, with 90 days of history from
 `status_samples`: Console (`index.html` readable), Agent API (database ping, degraded over
 250 ms, outage over 2 s), Event ingestion (a rolled-back insert, same bands), Bundle signing
 (a sealer is loaded), Webhooks & SIEM (enabled destinations whose last error is newer than
-their last success, across every tenant), Sign-in (each configured OIDC issuer's discovery
+their last success, across every tenant; the public note is count-free), Sign-in (each configured OIDC issuer's discovery
 document). Overall is the worst component. A day with no samples draws as unknown, never
 healthy. Incidents are posted with the status token (section 2); the `curl` examples are in
 `docs/features/13-production-readiness-operations.md`.

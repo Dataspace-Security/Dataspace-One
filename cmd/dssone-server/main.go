@@ -230,7 +230,8 @@ func main() {
 	flag.StringVar(&cfg.agentKey, "agent-key", "", "PEM private key for the agent listener")
 	flag.BoolVar(&cfg.migrate, "migrate", false, "apply migrations and exit")
 	flag.BoolVar(&cfg.verify, "verify", false,
-		"check that this database is usable by this process and exit; run it after a restore")
+		"check that this database is usable by this process and exit; run it after a restore. "+
+			"Also checks the object store and patch repository when configured")
 	flag.BoolVar(&cfg.rekey, "rekey", false,
 		"re-seal every secret from the current key to the next one and exit; "+
 			"set DLP_CA_KEK_NEXT or DLP_KMS_NEXT_*, and stop the control plane first")
@@ -347,7 +348,7 @@ func run(cfg config, log *slog.Logger) error {
 		return runMigrations(ctx, log)
 	}
 	if cfg.verify {
-		return runPreflight(ctx)
+		return runPreflight(ctx, cfg)
 	}
 	if cfg.rekey {
 		return runRekey(ctx, log)
@@ -1430,7 +1431,7 @@ func runMigrations(ctx context.Context, log *slog.Logger) error {
 // Output goes to stdout as plain lines rather than to the JSON log, because the
 // audience is a person reading a terminal during a maintenance window, not a log
 // aggregator.
-func runPreflight(ctx context.Context) error {
+func runPreflight(ctx context.Context, cfg config) error {
 	db, err := store.Open(ctx, store.Config{
 		AppURL:    os.Getenv("DLP_DATABASE_URL"),
 		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
@@ -1445,7 +1446,30 @@ func runPreflight(ctx context.Context) error {
 		return err
 	}
 
-	report := preflight.Run(ctx, db, sealer)
+	// The stores are opened only when configured, so a database-only restore
+	// check behaves as before and those checks report Skipped. Neither store
+	// has a Close.
+	var extras preflight.Extras
+	objStore, err := buildObjectStore(cfg, slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	if err != nil {
+		return fmt.Errorf("open object store: %w", err)
+	}
+	if objStore != nil {
+		backend := cfg.objectStoreBackend
+		if backend == "" {
+			backend = "fs"
+		}
+		extras.Objects, extras.ObjectsName = objStore, "objectstore:"+backend
+	}
+	if objStore != nil || cfg.patchRepoDir != "" {
+		patchStore, patchName, err := patchContentStore(cfg, objStore)
+		if err != nil {
+			return fmt.Errorf("open patch repository: %w", err)
+		}
+		extras.PatchStore, extras.PatchStoreName = patchStore, patchName
+	}
+
+	report := preflight.RunWith(ctx, db, sealer, extras)
 	fmt.Print(report.String())
 	if !report.OK() {
 		// A non-zero exit, so a runbook step or a CI job fails rather than

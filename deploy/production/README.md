@@ -78,8 +78,9 @@ The console is on `https://<DOMAIN>/` (port 443, via Caddy). Metrics are on
 docker compose exec server /dssone-server -verify
 ```
 
-Must report `schema`, `deployment`, `sealed` and `audit` all clean before
-you consider this live.
+Must end with `preflight: this database is usable by this process` before you
+consider this live. No line may say `FAILED`; the object store and patch
+repository lines are `skipped` unless you configured them.
 
 ## 6. What's deliberately not on yet
 
@@ -114,3 +115,10 @@ docker compose up -d
 A schema change ships as a new file under
 `internal/server/store/migrations/`; `docker compose up -d` always runs
 `migrate` again first, and an already-applied migration is a no-op.
+
+## Backups, point-in-time restore and high availability
+
+[POSTGRES_HA.md](POSTGRES_HA.md) covers WAL archiving and point-in-time restore, multi-AZ
+failover (managed and Patroni), PgBouncer, and object store durability. Prove a restore
+works with the [restore drill](../../docs/runbooks/restore-drill.md) rather than assuming
+it. The key in `secrets/ca_kek` must be restorable separately from any database backup.
