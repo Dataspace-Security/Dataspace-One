@@ -15,8 +15,8 @@ import (
 // Bounds for -patch-presign-ttl. A presigned URL is a bearer credential for one
 // package object, so it is short-lived by default and capped.
 const (
-	minPatchPresignTTL = time.Minute
-	maxPatchPresignTTL = time.Hour
+	minPatchPresignTTL = 30 * time.Second
+	maxPatchPresignTTL = 15 * time.Minute
 )
 
 // patchDispatchInterval is how often the dispatcher turns pending patch targets
@@ -26,7 +26,7 @@ const patchDispatchInterval = 30 * time.Second
 
 // patchDelivery validates -patch-download-mode and -patch-presign-ttl at
 // startup, so a typo is refused when the operator is looking rather than at the
-// first device download. Empty values select the defaults (auto, 10m).
+// first device download. Empty values select the defaults (auto, 5m).
 func patchDelivery(cfg config) (mode string, ttl time.Duration, err error) {
 	mode = cfg.patchDownloadMode
 	if mode == "" {
@@ -42,7 +42,7 @@ func patchDelivery(cfg config) (mode string, ttl time.Duration, err error) {
 	if cfg.patchPresignTTL != "" {
 		ttl, err = time.ParseDuration(cfg.patchPresignTTL)
 		if err != nil {
-			return "", 0, fmt.Errorf("-patch-presign-ttl %q is not a duration (for example 10m): %w", cfg.patchPresignTTL, err)
+			return "", 0, fmt.Errorf("-patch-presign-ttl %q is not a duration (for example 5m): %w", cfg.patchPresignTTL, err)
 		}
 		if ttl < minPatchPresignTTL || ttl > maxPatchPresignTTL {
 			return "", 0, fmt.Errorf("-patch-presign-ttl %s is outside %s..%s", ttl, minPatchPresignTTL, maxPatchPresignTTL)
@@ -81,6 +81,12 @@ type patchKeyAdapter struct{ svc *patchsvc.Service }
 
 func (a patchKeyAdapter) PatchPublicKeys(ctx context.Context) ([][]byte, error) {
 	return a.svc.SigningPublicKeys(ctx)
+}
+
+// CurrentKeySeq lets enrollment tell a new device which patch-key rotation its
+// delivered keys already reflect (enrollment.PatchKeySeqProvider).
+func (a patchKeyAdapter) CurrentKeySeq(ctx context.Context) int64 {
+	return a.svc.CurrentKeySeq(ctx)
 }
 
 // patchContentStore picks where approved package content lives: the configured

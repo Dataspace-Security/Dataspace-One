@@ -225,9 +225,13 @@ type Identity struct {
 	// policy trust and patch trust are different keys. Like it, renewal never
 	// changes them. Empty on a device enrolled before patch distribution, which
 	// then refuses every patch install until it re-enrolls.
-	PatchSigningKeys [][]byte  `json:"patch_signing_keys"`
-	EnrolledAt       time.Time `json:"enrolled_at"`
-	MachineID        string    `json:"machine_id"`
+	PatchSigningKeys [][]byte `json:"patch_signing_keys"`
+	// PatchKeySeq is the last patch-key rotation applied to PatchSigningKeys.
+	// Renewal preserves it; zero on a device enrolled before rotation existed
+	// (it applies documents from seq 1).
+	PatchKeySeq int64     `json:"patch_key_seq"`
+	EnrolledAt  time.Time `json:"enrolled_at"`
+	MachineID   string    `json:"machine_id"`
 }
 
 func (i Identity) Valid() bool {

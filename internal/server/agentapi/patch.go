@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -75,6 +76,17 @@ func (s *Server) writePatchError(w http.ResponseWriter, err error, device tenanc
 	}
 }
 
+// peerIP is the transport peer address of the mTLS connection, for the audited
+// download grant. It deliberately ignores X-Forwarded-For (a header the device
+// controls); behind a load balancer it is the balancer's address.
+func peerIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
 // handlePatchDownload returns a download grant for one (deployment, package).
 // Device and tenant come only from the client certificate.
 func (s *Server) handlePatchDownload(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +111,7 @@ func (s *Server) handlePatchDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	grant, err := s.patch.AuthorizeDownload(r.Context(), device.TenantID, device.DeviceID, req.DeploymentID, req.PackageID)
+	grant, err := s.patch.AuthorizeDownload(patchsvc.WithClientIP(r.Context(), peerIP(r)), device.TenantID, device.DeviceID, req.DeploymentID, req.PackageID)
 	if err != nil {
 		s.writePatchError(w, err, device)
 		return

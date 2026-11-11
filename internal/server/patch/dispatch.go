@@ -196,7 +196,8 @@ func (s *Service) assign(ctx context.Context, tx pgx.Tx, tenantID, deviceID uuid
 	now := s.nowStr()
 	tag, err := tx.Exec(ctx, `
 		update patch_targets set state = 'assigned', assigned_at = $3, command_id = $4, ticket_id = $5,
-			ticket_not_after = $6, policy_rev = $7, detail = '', updated_at = $3
+			ticket_not_after = $6, policy_rev = $7, detail = '', updated_at = $3,
+			grants_issued = 0
 		where deployment_id = $1 and endpoint_id = $2 and state = 'pending'`,
 		c.depID, c.endpointID, now, cmdID, ticketID, notAfter, d.PolicyRev)
 	if err != nil {

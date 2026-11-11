@@ -46,7 +46,8 @@ var tenantScopedTables = []string{
 	// patch_signing_key and feature_prices. The len(seen) == len(...) assertion
 	// below stays green only because neither appears in the pg_class scan.
 	// Patch domain (0064-0067). patch_signing_key (0068) is deployment-wide,
-	// has no tenant_id and no RLS, so it is deliberately absent here.
+	// has no tenant_id and no RLS, so it is deliberately absent here. So is
+	// patch_key_rotations (0085): deployment-wide and append-only, like it.
 	"patch_bundles", "patch_source_sequences", "patch_packages",
 	"patch_package_approvals", "patch_deployment_approvals",
 	"patch_endpoints", "patch_deployments", "patch_targets", "patch_deployment_scope",

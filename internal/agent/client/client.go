@@ -276,6 +276,7 @@ func (c *Client) RenewCertificate(ctx context.Context, current config.Identity) 
 	renewed.BundleSigningKey = current.BundleSigningKey
 	// The patch signing keys are pinned the same way, for the same reason.
 	renewed.PatchSigningKeys = current.PatchSigningKeys
+	renewed.PatchKeySeq = current.PatchKeySeq
 	renewed.EnrolledAt = current.EnrolledAt
 	return renewed, nil
 }
@@ -293,6 +294,7 @@ func identityFrom(resp protocol.EnrollResponse, key *ecdsa.PrivateKey, machineID
 		CAPEM:            pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: resp.CAChain}),
 		BundleSigningKey: resp.SigningPublicKey,
 		PatchSigningKeys: resp.PatchSigningKeys,
+		PatchKeySeq:      resp.PatchKeySeq,
 		EnrolledAt:       time.Now().UTC(),
 		MachineID:        machineID,
 	}, nil

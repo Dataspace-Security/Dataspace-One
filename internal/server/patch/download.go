@@ -31,6 +31,28 @@ type DownloadGrant struct {
 	FileName  string    `json:"file_name"`
 }
 
+// maxGrantsPerTarget is how many presigned URLs one assignment may be granted
+// before an administrator must re-dispatch it. A healthy download needs one; the
+// rest cover retries and a cleaned-up staged copy.
+const maxGrantsPerTarget = 6
+
+type clientIPKey struct{}
+
+// WithClientIP records the device's network address (from the mTLS peer) so
+// the audited download grant can carry it. The Service methods keep their
+// signatures; the address travels in the context.
+func WithClientIP(ctx context.Context, ip string) context.Context {
+	if len(ip) > 64 {
+		ip = ip[:64]
+	}
+	return context.WithValue(ctx, clientIPKey{}, ip)
+}
+
+func clientIPFrom(ctx context.Context) string {
+	ip, _ := ctx.Value(clientIPKey{}).(string)
+	return ip
+}
+
 // ContentPath is the relative mTLS path of the streaming content endpoint for
 // one (deployment, package). Shared by the grant and the agent route.
 func ContentPath(deploymentID, packageID string) string {
@@ -139,12 +161,31 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 			ttl = s.presignTTL.String()
 		}
 
+		// A presigned URL is a bearer capability, so the number of them one
+		// assignment may mint is capped. The conditional update is the atomic
+		// check-and-increment; a stream grant carries no bearer URL and is not
+		// counted. The counter is reset when the target is (re)dispatched.
+		ip := clientIPFrom(ctx)
+		if grant.Mode == GrantPresigned {
+			tag, err := tx.Exec(ctx, `
+				update patch_targets
+				set grants_issued = grants_issued + 1, last_grant_at = $4, last_grant_ip = $5
+				where deployment_id = $1 and endpoint_id = $2 and package_id = $3 and grants_issued < $6`,
+				deploymentID, deviceID.String(), packageID, s.nowStr(), ip, maxGrantsPerTarget)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errf(ErrForbidden, "download grant limit reached; ask an administrator to re-dispatch")
+			}
+		}
+
 		return s.audit(ctx, tx, tenantID, ev{
 			Actor: "device:" + deviceID.String(), Action: "patch.download_granted",
 			ObjectType: "deployment", ObjectID: deploymentID, PackageID: packageID,
 			Details: map[string]any{
 				"device": deviceID.String(), "deployment": deploymentID, "package": packageID,
-				"mode": grant.Mode, "sha256": p.SHA256, "ttl": ttl,
+				"mode": grant.Mode, "sha256": p.SHA256, "ttl": ttl, "client_ip": ip,
 			},
 		})
 	})

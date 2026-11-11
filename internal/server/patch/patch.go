@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
@@ -82,6 +83,9 @@ type Service struct {
 	objects      objstore.Store
 	sealer       pki.Sealer
 	signer       *pki.SigningKey
+	// signerMu guards signer, which RotateSigningKey swaps. Read it through
+	// activeSigner.
+	signerMu sync.RWMutex
 	now          func() time.Time
 	policy       Policy
 	downloadMode string
@@ -107,10 +111,11 @@ const (
 )
 
 const (
-	// DefaultPresignTTL is the lifetime of a presigned download URL.
-	DefaultPresignTTL = 10 * time.Minute
+	// DefaultPresignTTL is the lifetime of a presigned download URL. A
+	// presigned URL is a bearer capability for this long; see ADR-0015.
+	DefaultPresignTTL = 5 * time.Minute
 	// MaxPresignTTL caps Options.PresignTTL.
-	MaxPresignTTL = time.Hour
+	MaxPresignTTL = 15 * time.Minute
 )
 
 // ErrObjectsNotConfigured is returned when package content is requested but the
@@ -128,7 +133,7 @@ type Options struct {
 	Objects objstore.Store
 	// DownloadMode is auto (default), presigned or stream.
 	DownloadMode string
-	// PresignTTL is the presigned URL lifetime: default 10m, capped at 1h.
+	// PresignTTL is the presigned URL lifetime: default 5m, capped at 15m.
 	PresignTTL time.Duration
 	// Notify wakes a device's command long-poll after a target is dispatched.
 	// Nil means no wake-up (wired in a later step).

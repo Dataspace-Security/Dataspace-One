@@ -131,10 +131,21 @@ presigned object-store URL or a stream over the agent mTLS port. Two settings
 | Variable | Flag | Values | Default |
 | --- | --- | --- | --- |
 | `DLP_PATCH_DOWNLOAD_MODE` | `-patch-download-mode` | `auto` (presigned when the object store can presign, else stream), `presigned` (never streams; fails the download request on a plain `fs` store), `stream` | `auto` |
-| `DLP_PATCH_PRESIGN_TTL` | `-patch-presign-ttl` | Go duration from `1m` to `1h` | `10m` |
+| `DLP_PATCH_PRESIGN_TTL` | `-patch-presign-ttl` | Go duration from `30s` to `15m` | `5m` |
 
 An invalid value stops the server at start. The local `fs` object store cannot
-presign, so on-premises installs stream through the agent port.
+presign, so on-premises installs stream through the agent port. A presigned URL
+is a bearer capability for its lifetime; each assignment may be granted at most
+six of them until an administrator re-dispatches it, and every grant is audited
+with the device's address (see ADR-0015).
+
+**Rotating the patch signing key.** `dssone-server -rotate-patch-key
+-rotate-patch-key-reason "<why>"` (optionally `-rotate-patch-key-revoke-old`)
+mints a new key and publishes a rotation document signed by the old one, which
+devices pick up on their next patch sync. Run it with the same database and
+`DLP_CA_KEK` environment as the server, then restart the API replicas. It cannot
+recover from theft of the current private key (devices must re-enroll then). See
+`docs/runbooks/patch-key-rotation.md`.
 
 **How signed bundles get in.** An owner or admin (or an admin API key with the
 `patch:intake` scope, which is how a connected acquisition host pushes bundles)
