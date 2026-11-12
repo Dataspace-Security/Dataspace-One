@@ -2191,6 +2191,11 @@ export const api = {
       "/api/v1/billing/invoices",
     ).then((r) => r.invoices ?? []),
 
+  // GET /api/v1/billing/summary -- the ledger as a page: who collects, the
+  // dunning state, this period's metered lines, and the newest invoices
+  // with their line items. Owners, admins and auditors.
+  billingSummary: () => request<BillingLedgerPage>("/api/v1/billing/summary"),
+
   // GET /api/v1/status -- public, no sign-in, no tenant data.
   status: () => request<PlatformStatus>("/api/v1/status"),
 
