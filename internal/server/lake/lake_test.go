@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -378,6 +379,14 @@ func TestQueryRefusesAnotherTenantsCursor(t *testing.T) {
 	_, err = scan.Query(context.Background(), a, Query{From: from, To: to, Cursor: "not-base64!"}, func(Record) error { return nil })
 	if !errors.Is(err, ErrBadCursor) {
 		t.Errorf("garbage cursor: err = %v, want ErrBadCursor", err)
+	}
+	// A cursor inside the tenant prefix that the store would refuse ("..") is
+	// the caller's mistake, not a store failure: it must surface as
+	// ErrBadCursor, which the API maps to a 400, not a 500 at read time.
+	forged := base64.RawURLEncoding.EncodeToString([]byte(TenantPrefix(a) + ".."))
+	_, err = scan.Query(context.Background(), a, Query{From: from, To: to, Cursor: forged}, func(Record) error { return nil })
+	if !errors.Is(err, ErrBadCursor) {
+		t.Errorf("forged .. cursor: err = %v, want ErrBadCursor", err)
 	}
 }
 

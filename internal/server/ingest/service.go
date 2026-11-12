@@ -72,9 +72,9 @@ const (
 	// the hard cap -- a margin wide enough that a tenant gets asked to ease off
 	// well before it is cut off, and the same proportion whatever the hard cap
 	// is overridden to, since the soft default is derived from it rather than
-	// pinned to a separate number. Kept equal-in-spirit to today by being
-	// below a cap no existing deployment was tripping, so nothing a deployment
-	// already does starts drawing a backpressure signal it did not get before.
+	// pinned to a separate number. Note the soft threshold is always active: a
+	// deployment at 80-100% of the hard cap now gets a slow-down hint it did
+	// not get before this threshold existed.
 	IngestRateLimitSoftEvents = IngestRateLimitMaxEvents * 4 / 5
 )
 
@@ -288,7 +288,15 @@ func (s *Service) ingestRateLimitSoftEventsFor() int {
 	if s.ingestRateLimitSoftEvents > 0 {
 		return s.ingestRateLimitSoftEvents
 	}
-	return s.ingestRateLimitMaxEventsFor() * 4 / 5
+	// Floor the derived value at 1: with a hard cap of 1, 80% computes to 0 in
+	// integer math, and every batch -- even one the cap still admits -- would
+	// be flagged for backpressuring. A soft threshold at the cap means "never
+	// backpressure, only reject", which is the right answer for such a cap.
+	soft := s.ingestRateLimitMaxEventsFor() * 4 / 5
+	if soft < 1 {
+		soft = 1
+	}
+	return soft
 }
 
 // ingestDecision is checkIngestRateLimit's three-way verdict on a batch.

@@ -40,8 +40,8 @@ Before the release is tagged:
    bundles, SSO, email codes, sign-up and webhooks are exercised only by the Go suites.
 3. Migrations have been applied in order on a copy of production: restore the latest
    `pg_dump` to a staging database, run `deploy/bootstrap.sql` there if the roles do not
-   exist, then `dlp-server -migrate` with `DLP_MIGRATE_DATABASE_URL` pointing at it, then
-   `dlp-server -verify` with the production `DLP_CA_KEK`. `-verify` must report `schema`,
+   exist, then `dssone-server -migrate` with `DLP_MIGRATE_DATABASE_URL` pointing at it, then
+   `dssone-server -verify` with the production `DLP_CA_KEK`. `-verify` must report `schema`,
    `key manager`, `deployment key`, `sealed values`, `object store`, `patch repository`,
    `patch signing key` and `audit chain` OK or skipped with a reason, never FAILED
    (`internal/server/preflight`; [runbooks/restore-drill.md](runbooks/restore-drill.md) explains each). Time the
@@ -78,7 +78,7 @@ anything that can list it.
 | `-base-url` | yes | this deployment's public console origin, e.g. `https://dlp.example.com` | Single sign-on is unavailable ("the redirect URI cannot be built"). Links in notification emails, webhook notices and SLA escalation emails have no origin. The SIEM forwarder identifies itself by the machine's hostname instead. |
 | `-console-dir` | yes, for the console | the `web/console/dist` of the same release | Empty serves the API only. The status page's Console component then reports ok with a note; a configured directory with no `index.html` reports an outage. |
 | `-metrics-addr` | recommended | an interface only the scraper reaches, e.g. `0.0.0.0:9100` published to loopback | Empty disables `/metrics`. The port has **no authentication**; the server logs a warning saying so. Never on the console or agent listener. |
-| `-ingest-max-events-per-minute` / `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap; a soft backpressure threshold is derived from it | `0` (the default) keeps the ingest package's built-in cap, so an unset value leaves every deployment's behaviour unchanged. Over the soft threshold a batch is still accepted but the agent is asked to slow (`dlp_ingest_backpressure_total`); over the hard cap it is refused with 429 + Retry-After (`dlp_ingest_throttled_total`). Read only on roles that run ingest (`ingest`, `combined`). |
+| `-ingest-max-events-per-minute` / `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap; a soft backpressure threshold is derived from it | `0` (the default) keeps the ingest package's built-in hard cap, but the derived soft threshold (80% of the cap in effect) is always on: a tenant between the soft threshold and the hard cap gets its batch accepted and stored, with a `Retry-After` hint and `dlp_ingest_backpressure_total` moving where neither existed before the soft threshold. Over the hard cap the batch is refused with 429 + Retry-After (`dlp_ingest_throttled_total`). Read only on roles that run ingest (`ingest`, `combined`). |
 | `-license` / `DLP_LICENSE_FILE` | `single` only | the signed entitlement file | `single` without it is a start-up error that quotes the deployment id to ask for one. `multi` runs unlicensed: seat and expiry limits are not enforced and `GET /api/v1/license` says so. A present but unreadable or unverifiable file is fatal in both modes; an expired one is never fatal. |
 | `-content` / `DLP_CONTENT_FILE` | no | a signed detector content pack, when one has been issued | The built-in detector set runs. A present but unverifiable pack is fatal at start, by design. |
 | `-smtp-host`, `-smtp-port` (default `587`), `-smtp-from` | yes, for the service | the relay, its STARTTLS port, and a From address the relay will send for | **Without SMTP there is no email sign-in** (`email_otp: false`, the two OTP endpoints answer 503), **no self-serve sign-up** (503 "sign-up needs email configured"), **invitations are created but not sent** (the response says `mail: "not configured"`), **no notification email** (the in-console feed and bell still work), no SLA-breach email, no cancellation email, and the **account sweep does not run** (see section 5). `-smtp-host` without `-smtp-from` logs a warning and behaves as unset. Credentials are `DLP_SMTP_USERNAME` / `DLP_SMTP_PASSWORD`, never flags. |
@@ -97,7 +97,7 @@ anything that can list it.
 | `DLP_DATABASE_URL` | yes | `dlp_app` connection string | `store.Open` fails; the process does not start. |
 | `DLP_SYSTEM_DATABASE_URL` | yes | `dlp_system` connection string | `store.Open` accepts its absence, but every cross-tenant operation then fails with "no system pool configured": tenant creation, enrollment token resolution, sign-in lookups, sign-up, retention, the status sampler, `-verify`'s schema check. Treat it as required. |
 | `DLP_MIGRATE_DATABASE_URL` | for `-migrate` | `dlp_migrate` connection string | `-migrate` refuses to run. Never give it to the long-running process: the request path has no DDL rights by design. |
-| `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap (see the `-ingest-max-events-per-minute` flag) | Unset or `0` keeps the built-in default, so no deployment's behaviour changes. Read only on roles that run ingest. |
+| `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap (see the `-ingest-max-events-per-minute` flag) | Unset or `0` keeps the built-in hard cap, but the derived soft threshold is always on: tenants between it and the cap are asked to slow with a `Retry-After` hint. Read only on roles that run ingest. |
 | `DLP_CA_KEK` or `DLP_CA_KEK_FILE` | yes, unless a key manager is used | base64 of 32 random bytes (`openssl rand -base64 32`) | **Without a key**: no agent enrollment, no bundle signing or distribution, no exact data matching, no document fingerprinting, no SSO, and webhook deliveries fail "cannot sign" (`webhooks.post` fails closed). Each is logged at start. `-agent-addr` is refused. |
 | `DLP_KMS_ADDR`, `_MOUNT`, `_KEY`, `_TOKEN` or `_TOKEN_FILE`, `_CA_CERT`, `_TIMEOUT` | alternative to the KEK | a Vault Transit key the process wraps data keys with (`internal/server/kms`) | Setting both `DLP_CA_KEK` and `DLP_KMS_ADDR` is a hard error: a deployment has one key. The key manager is checked for reachability before the deployment-key check, so a bad token reads as an outage, never as a key mismatch. |
 | `DLP_CA_KEK_NEXT` / `DLP_KMS_NEXT_*` | `-rekey` only | the key to move to | Only read by `-rekey`. Must not be set on a serving process. |
@@ -123,7 +123,7 @@ name). Generate it once, store it in the secret store the platform already has, 
 a file, and back it up separately from the database: a database restore without its key is
 rows nobody can open, and `-verify` is how that is caught before the fleet reconnects.
 
-**Rotation** is `dlp-server -rekey` with `DLP_CA_KEK` (current) and `DLP_CA_KEK_NEXT` (next),
+**Rotation** is `dssone-server -rekey` with `DLP_CA_KEK` (current) and `DLP_CA_KEK_NEXT` (next),
 or the `DLP_KMS_NEXT_*` set, **with the control plane stopped**: a running replica still
 holds the old key and would keep sealing new rows under it. Then set the new key as current,
 start, and confirm with `-verify`. Keep the old key until `-verify` is clean; it is the only
@@ -399,7 +399,7 @@ data), `GET /api/v1/releases`, the sign-in, OTP, sign-up, OIDC and recovery endp
 `GET /readyz` pings the `dlp_app` pool and answers 503 "database unavailable" on a blip. Point
 the load balancer and the orchestrator's readiness probe at `/readyz` and the liveness probe
 at `/healthz`: a database outage should drain traffic, not restart every replica. The image
-has no shell or curl, so a container healthcheck is `dlp-server -health-check
+has no shell or curl, so a container healthcheck is `dssone-server -health-check
 http://127.0.0.1:8080/readyz`, which exits non-zero unless it gets a 200.
 
 **Metrics** (`-metrics-addr`, Prometheus text format, `internal/server/metrics`):
@@ -521,7 +521,7 @@ Procedure:
 2. Do **not** restore the database to roll the schema back. A restore discards every event,
    incident and audit row written since the dump, and the audit hash chain will say so to
    the next `-verify`. The schema is the one thing that must only move forward.
-3. Run `dlp-server -verify` with the previous binary against the live database. `schema`,
+3. Run `dssone-server -verify` with the previous binary against the live database. `schema`,
    `deployment`, `sealed` and `audit` should all be clean.
 4. If the release included a key rotation (`-rekey`), the rollback must run under the **new**
    key: the database is sealed under it now. The old key opens nothing after a rotation,

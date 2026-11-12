@@ -42,6 +42,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/auth"
 	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/billing/providers"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
@@ -205,6 +206,16 @@ type config struct {
 	lakeEnabled bool
 	lakeMode    string
 	lakeNodeID  string
+
+	// The payment provider behind the billing seam (
+	// internal/server/billing/providers): "manual", the default that records
+	// what is owed and collects nothing, or "dryrun", the simulated gateway
+	// that runs the same path a real one will without a bank.
+	// paymentWebhookSecret is the dry-run's HMAC key, via
+	// DLP_PAYMENT_WEBHOOK_SECRET(_FILE) like the other secrets; empty means
+	// the dry-run accepts no callback, which is the safe state.
+	paymentProvider      string
+	paymentWebhookSecret string
 }
 
 // envInt reads an integer flag default from the environment, falling back to
@@ -342,6 +353,14 @@ func main() {
 			"(or set DLP_LAKE_MODE; unknown values refuse to start)")
 	flag.StringVar(&cfg.lakeNodeID, "lake-node-id", os.Getenv("DLP_LAKE_NODE_ID"),
 		"node name in log-lake object keys, distinguishing replicas (or set DLP_LAKE_NODE_ID; default the hostname)")
+	flag.StringVar(&cfg.paymentProvider, "payment-provider", os.Getenv("DLP_PAYMENT_PROVIDER"),
+		"the provider behind the billing ledger: manual (default, records what is owed and collects nothing) | "+
+			"dryrun (a simulated gateway: the same charge, refund and webhook path a real one takes, without a bank "+
+			"(or set DLP_PAYMENT_PROVIDER))")
+	flag.StringVar(&cfg.paymentWebhookSecret, "payment-webhook-secret", "",
+		"HMAC key the dry-run provider signs and verifies webhook callbacks with; "+
+			"read from DLP_PAYMENT_WEBHOOK_SECRET or its _FILE variant, like the other secrets "+
+			"(empty refuses every callback)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -406,6 +425,35 @@ func run(cfg config, log *slog.Logger) error {
 	})
 	if err != nil {
 		return fmt.Errorf("open database (set DLP_DATABASE_URL): %w", err)
+	}
+
+	// The payment provider behind the billing ledger (internal/server/billing/
+	// providers). Manual is the default and collects nothing: an invoice is
+	// recorded as owed and finance settles it. Dry-run simulates the same
+	// charge, refund and webhook path a contracted gateway would take, without
+	// a bank. A kind the selector does not know is a configuration error, not
+	// a silent fallback: starting with a provider the operator did not ask for
+	// is a ledger that bills in a shape nobody reads.
+	// The dry-run's webhook key comes through the same _FILE mechanism every
+	// other secret does; an empty key is a valid configuration, it just means
+	// the provider refuses every callback. The flag wins over the variable,
+	// like every other secret with a flag: the value the operator typed on
+	// the command line is the one in force. secretFrom's error (both inline
+	// and _FILE set) is fatal, not a dropped key: the question "which value
+	// is in force" must have one answer, the reason the KMS slots give.
+	webhookKey := cfg.paymentWebhookSecret
+	if webhookKey == "" {
+		webhookKey, err = secretFrom("DLP_PAYMENT_WEBHOOK_SECRET")
+		if err != nil {
+			return fmt.Errorf("payment webhook secret: %w", err)
+		}
+	}
+	paymentProvider, err := providers.Select(cfg.paymentProvider, providers.Options{
+		WebhookSecret: webhookKey,
+	})
+	if err != nil {
+		log.Error("unknown payment provider", "kind", cfg.paymentProvider, "err", err)
+		return err
 	}
 	// Cancel before closing the pool, never after.
 	//
@@ -597,10 +645,55 @@ func run(cfg config, log *slog.Logger) error {
 		// so it runs whether or not a relay is configured.
 		go maintenance.RunAccountSweep(ctx, db, log, reg)
 		// Period ends: pending downgrades take effect, cancellations complete,
-		// renewals are invoiced -- through the manual provider, which records
-		// what is owed and charges nothing. Also safe on every replica: a tenant
-		// rolled by one is no longer due for the next.
-		go billing.RunPeriodSweep(ctx, db, log, billing.Manual{})
+		// renewals are invoiced -- through the provider the deployment chose,
+		// manual by default (records what is owed, charges nothing), dry-run
+		// when a simulated gateway is wired in. The metered add-on invoice
+		// goes out beside the seat one, priced from the live sheet and with
+		// the platform kill switch applied -- so a superadmin's edit shows
+		// on the next pass, not the one at startup. SaaS only: on-prem the
+		// licence grant is the authority and there is no live sheet to read.
+		// Also safe on every replica: a tenant rolled by one is no longer
+		// due for the next.
+		var metering *billing.Metering
+		if cfg.tenancy != "single" {
+			metering = &billing.Metering{
+				Prices: func(ctx context.Context) billing.PriceSource {
+					// The live sheet, re-read every pass: a superadmin's
+					// price edit shows on the next invoice, not the one
+					// at startup. A read failure falls back to the
+					// compiled-in placeholder, the same direction the
+					// request path takes.
+					rows, err := db.ListFeaturePrices(ctx)
+					if err != nil {
+						return billing.CataloguePrices{}
+					}
+					out := make([]billing.TablePrice, 0, len(rows)+1)
+					for _, r := range rows {
+						out = append(out, billing.TablePrice{
+							Product: billing.Product(r.Product), Feature: billing.Feature(r.Feature), Paise: r.PricePaise,
+						})
+					}
+					return billing.NewTablePriceSource(out)
+				},
+				Kills: func(ctx context.Context) billing.KillSet {
+					// The platform kill switch, for the reason the usage
+					// page applies it: a killed feature is withheld
+					// before it is metered, so it produces no line at
+					// all. Fail open, the same direction the request
+					// path takes.
+					rows, err := db.ListKillSwitches(ctx)
+					if err != nil {
+						return billing.KillSet{}
+					}
+					pairs := map[billing.Product][]billing.Feature{}
+					for _, k := range rows {
+						pairs[billing.Product(k.Product)] = append(pairs[billing.Product(k.Product)], billing.Feature(k.Feature))
+					}
+					return billing.NewKillSet(pairs)
+				},
+			}
+		}
+		go billing.RunPeriodSweep(ctx, db, log, paymentProvider, metering)
 	}
 
 	// The promoter walks rollouts through the rings. Also safe on every
@@ -859,6 +952,12 @@ func run(cfg config, log *slog.Logger) error {
 			// The public status page and who may post incidents to it.
 			Status:           statusSvc,
 			StatusAdminToken: cfg.statusAdminToken,
+
+			// The provider behind the billing ledger and its webhook ingress,
+			// the same instance the period sweep above runs through, so a
+			// receipt the sweep records and a callback the gateway posts both
+			// key on one reference. Manual by default; see -payment-provider.
+			PaymentProvider: paymentProvider,
 		}
 		// Set outside the literal so the aligned block above stays as it was.
 		consoleOpts.PlatformAdminToken = cfg.platformAdminToken

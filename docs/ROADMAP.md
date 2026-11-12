@@ -187,7 +187,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
       - Tested end to end: role gating on both endpoints, tenant scoping, the audit
         entry, and that a group made through this endpoint is one an enrollment token and
         a bundle publish actually accept and report back.
-- [x] **Control-plane metrics** -- `internal/server/metrics`, `dlp-server -metrics-addr`.
+- [x] **Control-plane metrics** -- `internal/server/metrics`, `dssone-server -metrics-addr`.
       The exit criterion for this milestone is a hundred endpoints running for four weeks
       at a design partner, and the only observability the control plane had was `/healthz`
       and a database ping. You cannot operate what you cannot see.
@@ -308,7 +308,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         default Intel template while installing a 64-bit binary into ProgramFiles64Folder,
         which Windows redirects to Program Files (x86).
       - **The console hands over a command that runs.** The Enrollment page showed the
-        token and, directly beneath it, `dlp-agent enroll -server <url> -token <token>`
+        token and, directly beneath it, `dssone-agent enroll -server <url> -token <token>`
         with both in angle brackets -- on the screen whose own heading says the value will
         not be shown again. An administrator copied a secret, copied a command, and pasted
         one into the other by hand. It now prints the MSI, Windows and Unix commands with
@@ -1266,7 +1266,7 @@ market. Could be pulled forward if a deal demands it.
 - [ ] Air-gap install as a Helm chart. Not built: there is no cluster here to run one
       against, and an unrun chart is the half-support that becomes an escalation in week two.
 - [x] **Offline licensing** -- `internal/license`, `internal/server/licensing`,
-      `0022_deployment_identity.sql`, `dsctl license`. The codebase already reasoned about
+      `0022_deployment_identity.sql`, `dssonectl license`. The codebase already reasoned about
       a "licence seat" in five places -- the enrollment upsert, the store's token
       redemption, the agent's machine id derivation, the `devices` column comment in
       `0001_core.sql` -- and nothing anywhere counted one. The
@@ -1306,7 +1306,7 @@ market. Could be pulled forward if a deal demands it.
         before the context was cancelled, so every background worker logged "closed
         pool" on a clean exit.
 - [x] **Offline detector and content updates** -- `internal/detection/content`,
-      `detection.Extend`, `dsctl content`, `dlp-server -content`. An air-gapped bank
+      `detection.Extend`, `dssonectl content`, `dssone-server -content`. An air-gapped bank
       installs a version and keeps it for a year, while the things it is meant to detect
       keep moving: a payments provider launches and its UPI handles are simply not
       recognised, a remittance advice starts saying "beneficiary" where the term list says
@@ -1336,7 +1336,7 @@ market. Could be pulled forward if a deal demands it.
       - A pack that does not verify leaves the endpoint on its built-in detectors, loudly.
         The built-in set is complete; packs add to it. Refusing to evaluate would turn a
         badly copied file into an unprotected laptop.
-      - `dsctl accuracy -content pack.dscon` measures a pack against the labelled corpus
+      - `dssonectl accuracy -content pack.dscon` measures a pack against the labelled corpus
         before it ships. A pack that raises recall on one identifier and costs four points
         of precision on another is invisible without that, and is a hundred false positives
         a day in a bank.
@@ -1398,7 +1398,7 @@ market. Could be pulled forward if a deal demands it.
       - Measured what an upgrade costs: `0018` revalidates a foreign key on `events` under
         `ACCESS EXCLUSIVE`, about 200 ms per 2 million rows. Previously an assumption in a
         comment.
-- [x] **Restore verification** -- `internal/server/preflight`, `dlp-server -verify`. Generic
+- [x] **Restore verification** -- `internal/server/preflight`, `dssone-server -verify`. Generic
       PostgreSQL tooling can tell an operator the rows came back; it cannot tell them the
       rows are *openable*, which is the half that fails silently. Checks the schema is
       current, the deployment key matches, **every sealed value in the database actually
@@ -1462,7 +1462,7 @@ market. Could be pulled forward if a deal demands it.
         removing the lock, and separately the predicate, reliably fails the corresponding
         test before being reverted.
 - [x] **Deployment key rotation** -- `internal/server/deploykey/rekey.go`,
-      `dlp-server -rekey`. One key protects every secret at rest and the product had no way
+      `dssone-server -rekey`. One key protects every secret at rest and the product had no way
       to change it. A bank's key policy says annual rotation; PCI DSS and the RBI framework
       both require a defined cryptoperiod. The only path on offer was
       `-accept-kek-change`, which rotates nothing -- it abandons everything sealed under the

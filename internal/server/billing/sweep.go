@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -16,12 +17,28 @@ import (
 // noticed (see NextPeriodEnd).
 const SweepInterval = time.Hour
 
+// Metering is what one period-end pass needs to also build the metered
+// add-on invoice, beside the seat invoice. It is functions, not values,
+// because the two things they load are live deployment state a superadmin
+// edits between passes -- the price sheet and the kill set -- and a value
+// captured at startup goes stale on the first edit. Prices is the live
+// sheet, nil for the compiled-in placeholder (CataloguePrices); Kills is
+// the platform kill switch, nil for none. The whole struct is nil on a
+// deployment that bills seats only, and the sweep is exactly what it was
+// before the metered item landed.
+type Metering struct {
+	Prices func(ctx context.Context) PriceSource
+	Kills  func(ctx context.Context) KillSet
+}
+
 // RunPeriodSweep applies Transition to every workspace whose period has
-// ended, until ctx ends. Safe on every replica for the same reason the
+// ended, until ctx ends. metering is nil on a deployment that bills seats
+// only, where the pass is byte-for-byte what it was before the metered
+// add-on invoice existed. Safe on every replica for the same reason the
 // quarantine sweep is: the work per tenant is one read and one write under
 // that tenant's own row, and a second replica arriving after the first
 // finds nothing due.
-func RunPeriodSweep(ctx context.Context, db *store.DB, log *slog.Logger, provider Provider) {
+func RunPeriodSweep(ctx context.Context, db *store.DB, log *slog.Logger, provider Provider, metering *Metering) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -32,7 +49,7 @@ func RunPeriodSweep(ctx context.Context, db *store.DB, log *slog.Logger, provide
 	defer ticker.Stop()
 
 	sweep := func() {
-		n, err := SweepOnce(ctx, db, log, provider, time.Now())
+		n, err := SweepOnce(ctx, db, log, provider, metering, time.Now())
 		if err != nil {
 			log.Warn("billing period sweep failed", "err", err)
 		} else if n > 0 {
@@ -52,14 +69,14 @@ func RunPeriodSweep(ctx context.Context, db *store.DB, log *slog.Logger, provide
 
 // SweepOnce is one pass, returning how many workspaces moved. Exported so a
 // test can drive it with a clock of its choosing.
-func SweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, provider Provider, now time.Time) (int, error) {
+func SweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, provider Provider, metering *Metering, now time.Time) (int, error) {
 	due, err := db.DueBillingTenants(ctx, now)
 	if err != nil {
 		return 0, err
 	}
 	moved := 0
 	for _, id := range due {
-		if err := rollTenant(ctx, db, provider, id, now); err != nil {
+		if err := rollTenant(ctx, db, log, provider, metering, id, now); err != nil {
 			// One tenant's failure must not stop the rest from renewing.
 			// Logged, and the tenant stays due, so the next pass retries it.
 			log.Warn("billing period not rolled", "tenant", id, "err", err)
@@ -72,7 +89,7 @@ func SweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, provider Pro
 
 // rollTenant is Transition applied to one row, plus the ledger entries the
 // outcome calls for.
-func rollTenant(ctx context.Context, db *store.DB, provider Provider, tenantID uuid.UUID, now time.Time) error {
+func rollTenant(ctx context.Context, db *store.DB, log *slog.Logger, provider Provider, metering *Metering, tenantID uuid.UUID, now time.Time) error {
 	cur, err := db.BillingState(ctx, tenantID)
 	if err != nil {
 		return err
@@ -111,7 +128,23 @@ func rollTenant(ctx context.Context, db *store.DB, provider Provider, tenantID u
 	// finance's, not this ledger's, until a contract price has a column.
 	_, err = IssuePeriodInvoice(ctx, db, provider, tenantID, next.Plan, cur.Cycle,
 		cur.SeatLimit, *cur.PeriodEndsAt, *next.PeriodEndsAt, now)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// The metered add-on beside the seat invoice: one line per paid feature
+	// the tenant's endpoints ran this period, built the way the usage page
+	// meters. ErrNoMetering is the honest "nothing to invoice" -- a tenant
+	// that bought no product add-on -- and is not a failure of the pass.
+	// The seat invoice above is already recorded, which is the order a
+	// reconciliation reads: seats are the subscription, the metered lines
+	// are the usage on top of it.
+	if metering != nil {
+		if _, err := IssueMeteredInvoicePass(ctx, db, log, provider, metering, tenantID, *cur.PeriodEndsAt, *next.PeriodEndsAt, now); err != nil && !errors.Is(err, ErrNoMetering) {
+			return err
+		}
+	}
+	return nil
 }
 
 // IssuePeriodInvoice records one period's charge for seats on a plan and
@@ -137,6 +170,11 @@ func IssuePeriodInvoice(ctx context.Context, db *store.DB, provider Provider, te
 	}
 	return db.IssueInvoice(ctx, tenantID, store.Invoice{
 		PeriodStart: periodStart, PeriodEnd: periodEnd, Seats: seats,
-		AmountPaise: amount, Currency: "INR", Status: receipt.Status, CreatedAt: now,
+		AmountPaise: amount, Currency: "INR", Status: receipt.Status,
+		// The provider's own identifier for the collection: empty on the
+		// manual provider (nothing was collected, so nothing has a number),
+		// the dry-run's reference on a simulated one, the charge id a real
+		// gateway hands back. The webhook ingress resolves events against it.
+		Reference: receipt.Reference, CreatedAt: now,
 	})
 }

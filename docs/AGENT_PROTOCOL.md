@@ -486,7 +486,7 @@ action, not a change to what the fleet enforces.
 
 The second kind built on this plumbing, `kind: "label"`, is a write rather than a question:
 it sets or clears a `<path>.dlplabel` floor on the device's own disk, the console-dispatched
-side of `dsctl label set`/`clear` (§"User-applied classification" in
+side of `dssonectl label set`/`clear` (§"User-applied classification" in
 `docs/features/01-detection-classification.md`). Its payload:
 
 ```json

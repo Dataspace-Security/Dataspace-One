@@ -6,9 +6,13 @@
 // lives in internal/server/api/billing.go. This package is what both of
 // those agree on, and it is the one place a price is written down.
 //
-// There is no payment processor. Provider in provider.go is the seam one
-// will attach to; the only implementation today records what is owed and
-// collects nothing, and the docs say so plainly.
+// The payment provider is a seam (provider.go), and it now has a default
+// implementation that is real but collects nothing: Manual records what is
+// owed; providers/dryrun.go runs the same charge, refund and webhook path a
+// contracted gateway will take, without a bank, so "who collects" can be
+// chosen per deployment. The ledger's dunning states (dunning.go) are a
+// pure machine over the provider's events, and metered.go builds an
+// invoice from per-endpoint metering the way the usage page meters.
 package billing
 
 import (

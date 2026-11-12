@@ -577,7 +577,9 @@ type simulateRequest struct {
 // working needs to see, against their own fleet's history, how many operations
 // it would have stopped and whose.
 func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	// policy.publish is held by owner and admin and not by analyst or
+	// auditor, which is what the old requireAdmin said (see internal/server/rbac).
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -622,7 +624,9 @@ func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
 // handleSimulateBundle replays the whole enabled policy set, which is what the
 // fleet would actually enforce once the strictest match is taken across it.
 func (s *Server) handleSimulateBundle(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	// policy.publish is held by owner and admin and not by analyst or
+	// auditor, which is what the old requireAdmin said (see internal/server/rbac).
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}

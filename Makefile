@@ -20,6 +20,16 @@ test:
 test-ci:
 	CI=1 go test -race -count=1 ./...
 
+# The absorbed patch domain still keeps its SQLite-era behaviour behind the
+# dssone_patch_legacy build tag (internal/patch/{store,server,intake,...}).
+# Nothing in the default build or in go test compiles it, so a commit that
+# breaks the gated tree would pass every other gate green -- CI runs this
+# target for exactly that reason.
+build-legacy:
+	go build -tags dssone_patch_legacy ./...
+	GOOS=windows GOARCH=amd64 go build -tags dssone_patch_legacy ./...
+	GOOS=darwin GOARCH=arm64 go build -tags dssone_patch_legacy ./...
+
 # Detection accuracy against the labelled corpus. Run this after any change to a
 # detector, a validator, or the confidence model -- docs/DETECTION.md §3 makes it
 # a release gate, and the same numbers are asserted by the corpus test suite.

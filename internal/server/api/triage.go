@@ -263,8 +263,11 @@ func (s *Server) handleEventEvidence(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(evidence)
 }
 
-// canTriageRole is the roles triageOr403 lets work an incident, for the
-// other side of an assignment: who it may be handed to.
+// canTriageRole is the built-in roles triageOr403 lets work an incident, for
+// the other side of an assignment: who it may be handed to. It checks the
+// assignee's built-in role set, the same one incident.triage admits in the
+// rbac matrix (owner, admin, analyst -- not the auditor), so the two sides of
+// an assignment can never drift apart.
 func canTriageRole(role string) bool {
-	return role == "owner" || role == "admin" || role == "analyst"
+	return rbac.BuiltIn(role).Has(rbac.IncidentTriage)
 }

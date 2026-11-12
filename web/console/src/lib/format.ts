@@ -262,7 +262,7 @@ export interface InstallCommand {
  * The commands that put this token on an endpoint.
  *
  * The page they appear on says "copy this now — it will not be shown again",
- * and then used to print `dlp-agent enroll -server <url> -token <token>` with
+ * and then used to print `dssone-agent enroll -server <url> -token <token>` with
  * both of those literally in angle brackets. The one moment the token exists is
  * the one moment it was left out of the command, so an administrator copied a
  * secret, copied a command, and pasted one into the other by hand.
@@ -289,18 +289,18 @@ export function installCommands(token: {
     {
       platform: "Windows (fleet rollout)",
       command:
-        `msiexec /i DataspaceDLPAgent.msi SERVER=${server} ` +
+        `msiexec /i DataspaceOneAgent.msi SERVER=${server} ` +
         `TOKEN=${token.token} /quiet`,
       incomplete,
     },
     {
       platform: "Windows (one machine)",
-      command: `dlp-agent.exe install -server ${server} -token ${token.token}`,
+      command: `dssone-agent.exe install -server ${server} -token ${token.token}`,
       incomplete,
     },
     {
       platform: "macOS and Linux",
-      command: `sudo dlp-agent install -server ${server} -token ${token.token}`,
+      command: `sudo dssone-agent install -server ${server} -token ${token.token}`,
       incomplete,
     },
   ];

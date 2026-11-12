@@ -26,6 +26,16 @@ type BillingState struct {
 	PendingPlan       *string
 	PeriodEndsAt      *time.Time
 	CancelAtPeriodEnd bool
+	// The dunning record a provider webhook writes (0087): the state the
+	// machine last computed, and when it computed it. 'current' with a nil
+	// timestamp is the default: no provider has spoken for this tenant, and
+	// the console computes its live figure from PaymentFailedAt, not from
+	// this record. Read under the tenant's own RLS alongside the columns
+	// above; written only by the system-scoped SetDunningState.
+	DunningState   string
+	DunningStateAt *time.Time
+	// PaymentFailedAt is the account dunning clock (0056) the machine reads.
+	PaymentFailedAt *time.Time
 }
 
 // BillingState reads the tenant's own row. Under the tenant_self policy on
@@ -36,10 +46,12 @@ func (db *DB) BillingState(ctx context.Context, tenantID uuid.UUID) (BillingStat
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select id, region, plan, billing_cycle, trial_ends_at, seat_limit,
-			       pending_plan, period_ends_at, cancel_at_period_end
+			       pending_plan, period_ends_at, cancel_at_period_end,
+			       dunning_state, dunning_state_at, payment_failed_at
 			from tenants where id = $1`, tenantID).
 			Scan(&s.TenantID, &s.Region, &s.Plan, &s.Cycle, &s.TrialEndsAt, &s.SeatLimit,
-				&s.PendingPlan, &s.PeriodEndsAt, &s.CancelAtPeriodEnd)
+				&s.PendingPlan, &s.PeriodEndsAt, &s.CancelAtPeriodEnd,
+				&s.DunningState, &s.DunningStateAt, &s.PaymentFailedAt)
 	})
 	if err != nil {
 		return BillingState{}, fmt.Errorf("store: billing state: %w", err)
@@ -127,6 +139,12 @@ type Invoice struct {
 	Number      string
 	PeriodStart time.Time
 	PeriodEnd   time.Time
+	// Reference is the provider's own identifier for the collection of this
+	// invoice (0087), empty until a provider that has one answers. The
+	// webhook ingress resolves its events against it, which is why it rides
+	// on the row rather than on a side table: the invoice is what the
+	// processor was paid for, and the number that names it is its own.
+	Reference   string
 	Seats       int
 	AmountPaise int64
 	Currency    string
@@ -174,10 +192,10 @@ func (db *DB) IssueInvoice(ctx context.Context, tenantID uuid.UUID, inv Invoice)
 		_, err := tx.Exec(ctx, `
 			insert into invoices
 			    (id, tenant_id, number, period_start, period_end, seats,
-			     amount_paise, currency, status, pdf_url, created_at)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			     amount_paise, currency, status, reference, pdf_url, created_at)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 			inv.ID, tenantID, inv.Number, inv.PeriodStart, inv.PeriodEnd, inv.Seats,
-			inv.AmountPaise, inv.Currency, inv.Status, inv.PDFURL, inv.CreatedAt)
+			inv.AmountPaise, inv.Currency, inv.Status, inv.Reference, inv.PDFURL, inv.CreatedAt)
 		return err
 	})
 	if err != nil {
@@ -192,7 +210,7 @@ func (db *DB) ListInvoices(ctx context.Context, tenantID uuid.UUID) ([]Invoice, 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, number, period_start, period_end, seats,
-			       amount_paise, currency, status, pdf_url, created_at
+			       amount_paise, currency, status, reference, pdf_url, created_at
 			from invoices where tenant_id = $1
 			order by created_at desc, number desc`, tenantID)
 		if err != nil {
@@ -202,7 +220,8 @@ func (db *DB) ListInvoices(ctx context.Context, tenantID uuid.UUID) ([]Invoice, 
 		for rows.Next() {
 			var inv Invoice
 			if err := rows.Scan(&inv.ID, &inv.TenantID, &inv.Number, &inv.PeriodStart, &inv.PeriodEnd,
-				&inv.Seats, &inv.AmountPaise, &inv.Currency, &inv.Status, &inv.PDFURL, &inv.CreatedAt); err != nil {
+				&inv.Seats, &inv.AmountPaise, &inv.Currency, &inv.Status, &inv.Reference,
+				&inv.PDFURL, &inv.CreatedAt); err != nil {
 				return err
 			}
 			out = append(out, inv)

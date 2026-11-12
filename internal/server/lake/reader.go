@@ -116,7 +116,9 @@ func encodeCursor(c cursor) string {
 
 // decodeCursor refuses any cursor whose key is not inside this tenant's prefix,
 // so a cursor minted for (or forged to name) another tenant's object is an
-// error rather than a read.
+// error rather than a read. A key the store itself would refuse (a ".."
+// segment, an absolute path) is refused here too, so a forged cursor is the
+// caller's 400 rather than a store read that 500s on its way through.
 func decodeCursor(tenant uuid.UUID, s string) (cursor, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
@@ -124,6 +126,9 @@ func decodeCursor(tenant uuid.UUID, s string) (cursor, error) {
 	}
 	key, lineStr, ok := strings.Cut(string(raw), "\n")
 	if !ok || !strings.HasPrefix(key, TenantPrefix(tenant)) {
+		return cursor{}, ErrBadCursor
+	}
+	if err := objstore.ValidateKey(key); err != nil {
 		return cursor{}, ErrBadCursor
 	}
 	line, err := strconv.Atoi(lineStr)

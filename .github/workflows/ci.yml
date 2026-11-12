@@ -74,6 +74,22 @@ jobs:
           check-latest: false
       - run: make vet-windows
 
+  # The absorbed patch domain keeps its SQLite-era behaviour behind the
+  # dssone_patch_legacy build tag; the default build and go test never compile
+  # it. Without this job a commit that breaks the gated tree would pass every
+  # other gate green.
+  build-legacy:
+    name: Legacy build tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - run: make build-legacy
+
   # Detection accuracy against the labelled corpus. The numbers are asserted by
   # the test suite above; this job prints the table into the build log so a
   # change in precision is visible in the diff rather than only in a failure.

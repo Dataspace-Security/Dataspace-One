@@ -40,6 +40,10 @@ var tenantScopedTables = []string{
 	// price catalogue: it has no tenant_id and no RLS, so it is deliberately
 	// absent here, like deployment_key and patch_signing_key.
 	"tenant_entitlements", "feature_assignments",
+	// Commercial operations (0087). invoice_lines is the per-endpoint metering
+	// behind an invoice, tenant-scoped with forced RLS exactly like invoices;
+	// the dunning_state columns ride on tenants, which is already here.
+	"invoice_lines",
 	// Superadmin plane (0073-0074). platform_audit (0073) and
 	// feature_kill_switches (0074) are deployment-wide: they have no tenant_id
 	// and no RLS, so they are deliberately absent here, like deployment_key,

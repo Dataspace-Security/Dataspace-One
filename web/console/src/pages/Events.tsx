@@ -238,7 +238,7 @@ export function Events({
                           <div
                             className="tile-note"
                             style={{ margin: 0 }}
-                            title="This label came from an operator's own sidecar label (dsctl label set), not from a detector match or a dataset hit."
+                            title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
                           >
                             via label floor
                           </div>

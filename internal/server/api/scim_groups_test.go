@@ -224,6 +224,55 @@ func TestGroupMembershipMapsRolesAndNeverTouchesAnOwner(t *testing.T) {
 	}
 }
 
+// A group's rbacRole lands on every member, so a key may only mint a role it
+// fully holds -- the same rule the direct role-grant API enforces. Regression
+// test for the Stage 5 review finding: applyGroupExt checked that the role
+// existed but not that the key held it.
+func TestGroupRBACRoleGrantHonoursWhatTheKeyItselfHolds(t *testing.T) {
+	f, _, _ := newSCIMFixture(t)
+	adminKey, _ := f.createAPIKey(t, "token-a", "okta-scim", []string{"scim"}, 365)
+
+	// A SCIM key's service account resolves to the admin role, so it holds the
+	// admin permission set. Two custom roles exercise the guard both ways:
+	// one carrying a permission the key does NOT hold, one it does.
+	roles := []struct {
+		name  string
+		perms []string
+	}{
+		{"finance", []string{"billing.change"}},   // owner-only: admin does not hold it
+		{"publisher", []string{"policy.publish"}}, // admin holds it
+	}
+	for _, r := range roles {
+		if _, err := f.env.DB.CreateRBACRole(context.Background(), store.RBACRole{
+			TenantID: f.tenantA.ID, Name: r.name, Permissions: r.perms,
+		}); err != nil {
+			t.Fatalf("create role %s: %v", r.name, err)
+		}
+	}
+
+	// The key may not mint a role it does not fully hold.
+	rec := f.scim(t, http.MethodPost, "/scim/v2/Groups", adminKey,
+		scimGroup("Finance", nil, map[string]any{"rbacRole": "finance"}))
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("admin key grants a role it does not hold = %d %s, want 403", rec.Code, rec.Body)
+	}
+
+	// A role the key does fully hold is admitted -- the refusal is about
+	// holding the permission, not the name.
+	rec = f.scim(t, http.MethodPost, "/scim/v2/Groups", adminKey,
+		scimGroup("Publishers", nil, map[string]any{"rbacRole": "publisher"}))
+	if rec.Code != http.StatusCreated {
+		t.Errorf("admin key grants a role it fully holds = %d %s, want 201", rec.Code, rec.Body)
+	}
+
+	// An unknown role stays a validation 400, distinct from the 403 above.
+	rec = f.scim(t, http.MethodPost, "/scim/v2/Groups", adminKey,
+		scimGroup("Nobody", nil, map[string]any{"rbacRole": "ghost"}))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown rbacRole = %d %s, want 400", rec.Code, rec.Body)
+	}
+}
+
 func TestSCIMDiscoveryListsGroups(t *testing.T) {
 	f := newFixture(t)
 	token, _ := f.createAPIKey(t, "token-a", "okta-scim", []string{"scim"}, 365)
