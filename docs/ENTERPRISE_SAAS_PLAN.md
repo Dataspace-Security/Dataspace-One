@@ -274,6 +274,50 @@ nothing compiled, vetted, signed, run or tested):**
 - Data-residency controls; onboarding automation; cost monitoring.
 - **Exit:** a tenant can sign up, be metered, be billed, be operated.
 
+### Where work stopped, and what remains (checkpoint)
+
+Work was paused on purpose at the end of Stage 5 implementation. The live checklist is
+[PROGRESS.md](PROGRESS.md); this section is the plan-side summary. **Nothing below has been
+compiled or tested** (the authoring host has no Go toolchain).
+
+**Written, reviewed by reading, committed, pushed:** the 7-phase merge; Stages 1, 2, 3 and 4
+(each independently reviewed, APPROVED); Stage 5 features FEAT-001 to FEAT-007 plus the
+FEAT-004 database tests.
+
+**Stage 5 is implemented but not closed.** Still to do before it can be called done:
+- The independent Stage 5 review was started and then aborted. It has to be run again
+  (read-only; checks fail-open on the 5 s timeout, deny-by-default roles, break-glass limits,
+  forced RLS on migrations 0081-0086, key-rotation cannot be forged, status page leaks no
+  tenant data).
+- The convergence check covered migrations and RLS only. Its remaining seams are open: build
+  tags, permission-constant consistency, webhook event lists, flags/env against
+  `deploy/deploy_test.go`.
+- The closing report and the "Stage 5:" commit are not written.
+
+**Stage 6 (commercial operations): not started.** Real payment provider, invoices from
+per-endpoint metering, dunning, usage dashboards, data residency, onboarding automation, cost
+monitoring.
+
+**Known gaps inside finished stages:**
+- Console UI for SCIM groups, RBAC roles, change approvals and break-glass is not built; some
+  API handlers still use the old role guards.
+- Linux enforcement does not cover write-to-USB.
+- Superadmin entitlement changes cannot be two-person (the shared platform token carries no
+  user identity); they are covered by the platform audit instead.
+- Pinned patch signing keys now have a rotation path (Stage 5), but it has never been run.
+- A search engine over the log-lake is only a seam (`lake.Source`); a stream buffer is not built.
+- Load test at the target endpoint count is outstanding.
+- Open low-severity review notes from Stages 2, 3 and 4 (see each stage's `review.md`).
+- Older docs still use the `dsctl` / `dlp-*` names.
+
+**Needs a person, outside the code:**
+1. Run `go mod tidy`, then build, vet and test on a machine with Go, and fix what breaks. This
+   gates everything.
+2. Obtain the EV code-signing certificate and Apple's Endpoint Security entitlement (months).
+3. Build and sign the real Windows and macOS shims on machines with WDK / Xcode.
+4. Run the real-hardware lab plans in `docs/validation/`.
+5. Replace the placeholder image digest in the air-gap compose file at bundle time.
+
 ---
 
 ## 8. Future roadmap — horizons, every pillar detailed

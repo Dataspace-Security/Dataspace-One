@@ -1,0 +1,7 @@
+{
+  "task_id": "task-stage1-edition-split",
+  "task_description": "Stage 1 edition-split hardening for Dataspace One on branch phase1-rename-unify: one entitlement-source resolver per deployment (signed dslic2 licence on-prem, DB catalogue in SaaS) feeding every entitlement/price caller so the two editions cannot drift; gate licence governance on single-tenancy; add a pure edition self-check; audit -tenancy single correctness (degrade not hard-fail on-prem, no assumption of >1 tenant or internet reach); reconcile installer paths to exactly one per edition (SaaS enrollment-token one-liner/MSI, on-prem deploy/airgap bundle), no pm* anywhere. Additive source work only; host has no Go toolchain so CI verifies together with the unverified 7-phase merge. Does NOT build object storage, ingest-role, or patch distribution (Stages 2-4), and does NOT rename DLP_* env vars or dlp_* DB roles.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}
