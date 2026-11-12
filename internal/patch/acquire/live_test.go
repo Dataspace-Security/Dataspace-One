@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (live)
+//go:build dssone_patch_legacy && live
 
 package acquire
 

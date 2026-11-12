@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 func writeZip(t *testing.T, dir string, files [][2]string) (string, []manifest.ArchiveFile) {

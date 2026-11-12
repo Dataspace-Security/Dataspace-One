@@ -15,8 +15,8 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 const (

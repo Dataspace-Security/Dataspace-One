@@ -109,7 +109,7 @@ type config struct {
 	rotatePatchKeyReason    string
 	rotatePatchKeyRevokeOld bool
 	devPrincipal            string
-	consoleDir   string
+	consoleDir              string
 	// metricsAddr is the Prometheus listener. Empty disables it: it carries no
 	// authentication, so exposing it is a deliberate act.
 	metricsAddr string

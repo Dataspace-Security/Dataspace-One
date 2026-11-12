@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // Linux installs .deb (dpkg) and .rpm (rpm) packages from the internal
@@ -62,7 +62,7 @@ func (l *Linux) Facts() (Facts, error) {
 	if name == "" {
 		name = "Linux"
 	}
-	// Edition carries the distribution ID (debian, ubuntu, rhel, rockyâ€¦) so
+	// Edition carries the distribution ID (debian, ubuntu, rhel, rocky…) so
 	// packages can be restricted with applicability.editions.
 	return Facts{Hostname: host, OS: "linux", OSVersion: name, Arch: goArch(), Edition: r["ID"]}, nil
 }

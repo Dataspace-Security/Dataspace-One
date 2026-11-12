@@ -408,8 +408,8 @@ func (c *Config) IntakeConfig() (intake.Config, error) {
 // one defers the install to the next check-in (not a failure).
 type PreinstallConfig struct {
 	// MinFreeDiskMB by endpoint OS (windows, linux, macos): free space needed
-	// on the system volume, or 2 Ã— the package size if larger. 0 = only the
-	// 2 Ã— size rule. Defaults: windows 5120, macos 2048, linux 1024.
+	// on the system volume, or 2 × the package size if larger. 0 = only the
+	// 2 × size rule. Defaults: windows 5120, macos 2048, linux 1024.
 	MinFreeDiskMB map[string]int `json:"min_free_disk_mb"`
 	// MinBatteryPct: laptops on battery below this wait for AC power.
 	// Default 40; 0 = no battery check.

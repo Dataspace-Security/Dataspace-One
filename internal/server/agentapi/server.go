@@ -69,13 +69,13 @@ type Server struct {
 	ingest   *ingest.Service
 	commands *commands.Service
 	// patch may be nil; see SetPatch.
-	patch    PatchDistributor
-	db       *store.DB
-	log      *slog.Logger
-	issuers  *issuerCache
-	mux      *http.ServeMux
-	handle   http.Handler
-	reg      *metrics.Registry
+	patch   PatchDistributor
+	db      *store.DB
+	log     *slog.Logger
+	issuers *issuerCache
+	mux     *http.ServeMux
+	handle  http.Handler
+	reg     *metrics.Registry
 	// notifier announces a new approval request; nil-safe, see SetNotifier.
 	notifier *notify.Service
 

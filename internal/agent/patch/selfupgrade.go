@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // ErrRestart tells the caller the agent replaced its own binary and must
@@ -212,7 +212,7 @@ func (a *Agent) selfUpgrade(ctx context.Context, deploymentID string, p manifest
 		return Result{State: "failed", ExitCode: -1, Detail: err.Error()}
 	}
 	a.restart = true
-	return Result{State: "installed", Detail: fmt.Sprintf("agent %s â†’ %s staged; restarting (%s)", Version, p.Version, runtime.GOOS)}
+	return Result{State: "installed", Detail: fmt.Sprintf("agent %s → %s staged; restarting (%s)", Version, p.Version, runtime.GOOS)}
 }
 
 // verifyBinary runs `<bin> version` and requires it to print want. This

@@ -11,7 +11,7 @@ import (
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
-// Live progress (docs/proposals/ux-api-contract.md, "Agent â†” server"): while
+// Live progress (docs/proposals/ux-api-contract.md, "Agent ↔ server"): while
 // the agent works an assignment it adds a progress object to its heartbeats
 // so the console can show Target.live. Progress is informational only: it is
 // not audited, and the report() state transitions are unchanged.
@@ -67,7 +67,7 @@ func downloadPct(done, total int64) int {
 	return int(done * 100 / total)
 }
 
-// hintJitter is the spread applied to a hinted wait (Â±20 %), so endpoints
+// hintJitter is the spread applied to a hinted wait (±20 %), so endpoints
 // released by the same deployment do not check in in lockstep.
 const hintJitter = 0.2
 
@@ -76,7 +76,7 @@ var jitterFrac = func() float64 { return rand.Float64()*2 - 1 }
 
 // nextWait is the delay before the next cycle. After failures the backoff
 // applies; otherwise a positive server hint (next_checkin_seconds) shortens
-// the wait to clamp(hint Â± 20 %, minNextCheckin, interval).
+// the wait to clamp(hint ± 20 %, minNextCheckin, interval).
 func nextWait(interval, hint time.Duration, failures int) time.Duration {
 	if failures > 0 || hint <= 0 {
 		return backoffDelay(interval, failures)

@@ -80,12 +80,12 @@ type Service struct {
 	db *store.DB
 	// objects holds approved package content, one tenant-confined repo.Repo per
 	// call (repoFor). Nil means content publish/download is not configured.
-	objects      objstore.Store
-	sealer       pki.Sealer
-	signer       *pki.SigningKey
+	objects objstore.Store
+	sealer  pki.Sealer
+	signer  *pki.SigningKey
 	// signerMu guards signer, which RotateSigningKey swaps. Read it through
 	// activeSigner.
-	signerMu sync.RWMutex
+	signerMu     sync.RWMutex
 	now          func() time.Time
 	policy       Policy
 	downloadMode string

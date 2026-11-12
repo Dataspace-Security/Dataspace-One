@@ -96,7 +96,10 @@ export interface SheetGroup {
  * same way the desktop sidebar does. The per-item feature gate is applied
  * where the sheet renders its items (visibleItems with the same context).
  */
-export function moreSheetGroups(role: string, ctx: NavContext = {}): SheetGroup[] {
+export function moreSheetGroups(
+  role: string,
+  ctx: NavContext = {},
+): SheetGroup[] {
   const tabbed = new Set(PHONE_TABS.map((t) => t.to));
   return groupsFor(role)
     .filter((g) => showsGroup(g, ctx))

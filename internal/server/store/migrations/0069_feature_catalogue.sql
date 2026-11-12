@@ -25,7 +25,7 @@ create table feature_prices (
 
 -- Grants follow 0020_deployment_key.sql: the superadmin writes through the
 -- system role, the request path only reads.
-grant select, insert, update on feature_prices to dlp_system;
+grant select, insert, update, delete on feature_prices to dlp_system;
 grant select on feature_prices to dlp_app;
 
 -- Seed the catalogue. ON CONFLICT DO NOTHING so the migration is idempotent and

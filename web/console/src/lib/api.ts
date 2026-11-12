@@ -1536,11 +1536,7 @@ export const api = {
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
 
-  installStagedPatch: (
-    id: string,
-    scope: PatchInstallScope,
-    reason: string,
-  ) =>
+  installStagedPatch: (id: string, scope: PatchInstallScope, reason: string) =>
     request<PatchInstallResult>(
       `/api/v1/patch/deployments/${encodeURIComponent(id)}/install`,
       { method: "POST", body: JSON.stringify({ scope, reason }) },

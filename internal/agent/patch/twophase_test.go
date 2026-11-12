@@ -415,7 +415,9 @@ func TestNothingInstallsOnAnyVerificationOrIntegrityFailure(t *testing.T) {
 
 func TestUserTriggerAndDeferCannotInstallPastPolicy(t *testing.T) {
 	deadline := tkNow.Add(time.Hour)
-	policy := func(tk *protocol.PatchTicket) { tk.Policy = protocol.DeliveryPolicy{DeadlineAt: &deadline, DeferStepMinutes: 60} }
+	policy := func(tk *protocol.PatchTicket) {
+		tk.Policy = protocol.DeliveryPolicy{DeadlineAt: &deadline, DeferStepMinutes: 60}
+	}
 	ctx := context.Background()
 
 	t.Run("defer answered after the deadline is refused", func(t *testing.T) {
@@ -470,7 +472,9 @@ func TestUserTriggerAndDeferCannotInstallPastPolicy(t *testing.T) {
 
 func TestPromptAnswers(t *testing.T) {
 	deadline := tkNow.Add(48 * time.Hour)
-	policy := func(tk *protocol.PatchTicket) { tk.Policy = protocol.DeliveryPolicy{DeadlineAt: &deadline, DeferStepMinutes: 60} }
+	policy := func(tk *protocol.PatchTicket) {
+		tk.Policy = protocol.DeliveryPolicy{DeadlineAt: &deadline, DeferStepMinutes: 60}
+	}
 	ctx := context.Background()
 
 	t.Run("install now installs through the user trigger", func(t *testing.T) {

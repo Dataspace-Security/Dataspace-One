@@ -227,10 +227,10 @@ type Options struct {
 	// LicenceGrant is the DLP grant the price-source selector reads on-prem.
 	// Only read when LicenceGoverned is true.
 	LicenceGrant license.Grant
-	Fingerprints       *fingerprintsvc.Service
-	Sealer             pki.Sealer
-	Compliance         *compliance.Service
-	Snapshotter        *compliance.Snapshotter
+	Fingerprints *fingerprintsvc.Service
+	Sealer       pki.Sealer
+	Compliance   *compliance.Service
+	Snapshotter  *compliance.Snapshotter
 	// Licensing is nil on a deployment that is not licensed.
 	Licensing *licensing.Service
 	// Content describes the detector content pack this deployment distributes.

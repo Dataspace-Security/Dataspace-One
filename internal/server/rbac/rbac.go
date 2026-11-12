@@ -30,25 +30,25 @@ import (
 type Permission string
 
 const (
-	PatchApprove        Permission = "patch.approve"
-	PatchDeploy         Permission = "patch.deploy"
-	PatchInstallNow     Permission = "patch.install_now"
-	PatchIntake         Permission = "patch.intake"
-	PatchKeyManage      Permission = "patch.key.manage"
-	PolicyPublish       Permission = "policy.publish"
-	IncidentTriage      Permission = "incident.triage"
-	ExportRead          Permission = "export.read"
-	EnforcementKillSw   Permission = "enforcement.kill_switch"
-	RetentionChange     Permission = "retention.change"
-	BillingChange       Permission = "billing.change"
-	SCIMManage          Permission = "scim.manage"
-	RBACManage          Permission = "rbac.manage"
-	RolloutManage       Permission = "rollout.manage"
-	ApprovalDecide      Permission = "approval.decide"
-	ApprovalConfigure   Permission = "approval.configure"
-	BreakglassRequest   Permission = "breakglass.request"
-	BreakglassView      Permission = "breakglass.view"
-	BreakglassRevoke    Permission = "breakglass.revoke"
+	PatchApprove      Permission = "patch.approve"
+	PatchDeploy       Permission = "patch.deploy"
+	PatchInstallNow   Permission = "patch.install_now"
+	PatchIntake       Permission = "patch.intake"
+	PatchKeyManage    Permission = "patch.key.manage"
+	PolicyPublish     Permission = "policy.publish"
+	IncidentTriage    Permission = "incident.triage"
+	ExportRead        Permission = "export.read"
+	EnforcementKillSw Permission = "enforcement.kill_switch"
+	RetentionChange   Permission = "retention.change"
+	BillingChange     Permission = "billing.change"
+	SCIMManage        Permission = "scim.manage"
+	RBACManage        Permission = "rbac.manage"
+	RolloutManage     Permission = "rollout.manage"
+	ApprovalDecide    Permission = "approval.decide"
+	ApprovalConfigure Permission = "approval.configure"
+	BreakglassRequest Permission = "breakglass.request"
+	BreakglassView    Permission = "breakglass.view"
+	BreakglassRevoke  Permission = "breakglass.revoke"
 )
 
 const (
@@ -218,6 +218,15 @@ func Effective(role string, custom []string, elevated bool) Set {
 			}
 			s[p] = struct{}{}
 		}
+		// An elevation must not widen or extend itself, so it also cannot grant
+		// the governance acts -- no matter whether the caller's base role
+		// already held them. An elevated admin keeps its ordinary powers but
+		// loses approval.configure and rbac.manage for the duration of the
+		// grant. (breakglass.* acts are left as the base role held them: the
+		// admin set added above already excludes them, and a role that
+		// legitimately holds breakglass.request keeps it.)
+		delete(s, ApprovalConfigure)
+		delete(s, RBACManage)
 	}
 	return s
 }

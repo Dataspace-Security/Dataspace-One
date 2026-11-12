@@ -46,7 +46,7 @@ func (w *Windows) installExe(ctx context.Context, p manifest.Package, file strin
 	// The copy is what runs: hash it again so nothing can swap the file
 	// between the agent's check and the installer start.
 	if n, h, err := manifest.HashFile(exe); err != nil || n != p.File.Size || h != p.File.SHA256 {
-		return Result{State: "failed", ExitCode: -1, Detail: "staged installer does not match signed manifest (sha256) â€” possible tampering"}
+		return Result{State: "failed", ExitCode: -1, Detail: "staged installer does not match signed manifest (sha256) — possible tampering"}
 	}
 	if err := signatureCheck(exe, p.Exe.Signer, winVerifyTrust); err != nil {
 		return sigFailure(err)

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/acqstatus"
 	"github.com/dataspace-security/dssone/internal/agent/patch"
+	"github.com/dataspace-security/dssone/internal/patch/acqstatus"
 	"github.com/dataspace-security/dssone/internal/patch/intel"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/store"

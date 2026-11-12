@@ -24,9 +24,9 @@ import (
 	"testing"
 	"time"
 
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/pki"
-	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))

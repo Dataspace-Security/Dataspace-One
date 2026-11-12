@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 func exeBlock(typ string) *manifest.ExeInstall {
@@ -362,7 +362,7 @@ func TestExeInventoryMatching(t *testing.T) {
 		t.Error("package version fallback")
 	}
 	// Neither detect.display_version nor the package version known: nothing
-	// proves presence, so the installer must run â€” matching the server's
+	// proves presence, so the installer must run — matching the server's
 	// exePresent (internal/store/exe.go), which also requires want != "".
 	// Regression: exeUpToDate used to return true here ("want == "" ||"),
 	// which let the agent report "installed" without installing while the
@@ -374,7 +374,7 @@ func TestExeInventoryMatching(t *testing.T) {
 }
 
 // Regression: an exe package with detect.display_name empty (but
-// package_name set) used to make exeAppMatch match nothing at all â€” the
+// package_name set) used to make exeAppMatch match nothing at all — the
 // agent could never recognise the app as already installed, no matter what
 // was really there. exeDetect falls back to package_name here exactly as it
 // already does when the whole exe: block is missing, matching the server's
@@ -416,7 +416,7 @@ func TestChooseARPEntry(t *testing.T) {
 	}
 	// Regression: chooseARPEntry used to read p.Exe.Detect raw instead of
 	// through exeDetect, so a package relying on the package_name fallback
-	// (detect.display_name empty) could never find its ARP entry â€” a
+	// (detect.display_name empty) could never find its ARP entry — a
 	// rollback would silently report "not installed; nothing to remove"
 	// for an app exeAppMatch itself already recognises as present.
 	p.Exe.Detect = manifest.ExeDetect{} // no display_name; p.PackageName == "Example App"

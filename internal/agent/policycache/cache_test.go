@@ -380,8 +380,8 @@ func TestFeatureOnReadsTheVerifiedBundle(t *testing.T) {
 	}{
 		{"dlp", "ai_prompt", true},
 		{"dlp", "discovery", true},
-		{"dlp", "edm", false},        // carried but off
-		{"dlp", "siem", false},       // absent feature
+		{"dlp", "edm", false},  // carried but off
+		{"dlp", "siem", false}, // absent feature
 		{"patcher", "staged_rollout", true},
 		{"patcher", "auto_approve", false},
 		{"other", "whatever", false}, // absent product

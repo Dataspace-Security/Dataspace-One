@@ -144,9 +144,9 @@ describe("product and feature gating", () => {
   it("holdsRequirement needs the product, then the feature", () => {
     expect(holdsRequirement({ product: "patcher" }, both)).toBe(true);
     expect(holdsRequirement({ product: "patcher" }, dlpOnly)).toBe(false);
-    expect(
-      holdsRequirement({ product: "dlp", feature: "siem" }, dlpOnly),
-    ).toBe(true);
+    expect(holdsRequirement({ product: "dlp", feature: "siem" }, dlpOnly)).toBe(
+      true,
+    );
     expect(
       holdsRequirement({ product: "dlp", feature: "ticketing" }, dlpOnly),
     ).toBe(false);
