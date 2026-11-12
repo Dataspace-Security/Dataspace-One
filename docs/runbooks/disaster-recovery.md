@@ -27,7 +27,7 @@ serving while the ingest tier is down, which is the whole point of the split.
 
 **The process itself holds no durable state.** Every fact this control plane knows —
 tenants, devices, events, incidents, policy, audit log — lives in PostgreSQL. A crashed or
-killed `dlp-server` process is not a data-loss event: start a fresh one pointed at the same
+killed `dssone-server` process is not a data-loss event: start a fresh one pointed at the same
 `DLP_DATABASE_URL` / `DLP_SYSTEM_DATABASE_URL`, or restart the existing one, and it picks up
 exactly where the database is. Nothing needs to be recovered on the process side.
 
@@ -95,7 +95,7 @@ infrastructure, not aspirational:
    in this database is sealed under it; the wrong key does not fail loudly — see
    `internal/server/deploykey`'s own header for exactly why a quiet failure here is worse
    than a loud one.
-3. Run `dlp-server -verify` before pointing any traffic, agent or console, at the restored
+3. Run `dssone-server -verify` before pointing any traffic, agent or console, at the restored
    database. This is the answer to "did the restore actually work" that generic Postgres
    tooling cannot give: it does not just confirm the rows are present, it confirms they are
    *openable* — schema version, the KEK, and every sealed value, the object store and patch
@@ -144,12 +144,12 @@ snapshots (POSTGRES_HA.md, "Object store durability").
 
 ## A drill has actually been run
 
-The four steps above were exercised for real, once, against a live `dlp-server` and a real
+The four steps above were exercised for real, once, against a live `dssone-server` and a real
 Postgres 16 instance — not read through and assumed correct. What was done: a tenant, three
 devices, fifteen events, and a bundle signing key and tenant CA sealed under a real
 `DLP_CA_KEK` were created through the real enrollment service and console API; `pg_dump -Fc`
 took a real backup; the database was dropped outright (`DROP DATABASE`, the actual "the disk
-is gone" scenario, not a simulation of one); `pg_restore` rebuilt it; `dlp-server -verify`
+is gone" scenario, not a simulation of one); `pg_restore` rebuilt it; `dssone-server -verify`
 reported all four checks clean (schema, deployment key, both sealed values, the audit
 chain); and the process then started for real and served the restored tenant's events back
 over the real console API. Run twice more with a deliberately wrong `DLP_CA_KEK`: `-verify`

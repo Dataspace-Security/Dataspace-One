@@ -104,6 +104,33 @@ turn it on with the commented `patch-repo` volume and
 `docker-compose.yml`. Patch content is sealed with the `DLP_CA_KEK` you
 already hold (`secrets/ca_kek`), so there is no extra secret to manage.
 
+**The ingest tier.** `docker-compose.yml` ships an `ingest` service behind
+`profiles: [ingest]`, off in a plain `docker compose up` — the combined
+server above runs console, agent intake, ingest and workers in one process
+until you outgrow that. When you do, start replicas with
+`docker compose --profile ingest up -d --scale ingest=N`; each replica takes
+the next free metrics port from `127.0.0.1:9101-9199`, so a second one
+collides with nothing. Three more things to wire up, because a replica
+serves only the agent listener and the event pipeline, not the console:
+
+- The replicas' agent mTLS port (8443 in the container, `expose`d, not
+  published) needs the same load balancer as the combined server's — in
+  front of Caddy, or a second frontend pointing at the replicas — and the
+  fleet's `-agent-url`/`DLP_AGENT_URL` must name that origin, not a single
+  replica. The console keeps being served by the combined server; the
+  replicas are stateless event intake.
+- They present `agent_cert`/`agent_key`, declared as `file:` secrets under
+  `./secrets/` (`agent_cert.pem`, `agent_key.pem`). Create those files the
+  same way §6 describes for the combined server's enrollment, before
+  starting the profile; a plain `up` without `--profile ingest` does not
+  read them, so their absence does not break a non-ingest stack — only the
+  profile-gated service does.
+- Sweeps that used to run on any replica now run only where the console
+  runs: with ingest replicas but no `combined`/`api` process you get no
+  retention, no SIEM export and no escalation. Keep at least one
+  console-serving process (the combined server or `server` with
+  `-role=combined`).
+
 ## Updating later
 
 ```sh

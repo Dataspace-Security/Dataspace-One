@@ -36,6 +36,7 @@ import (
 var manifests = []string{
 	"airgap/compose.yml",
 	"docker-compose.yml",
+	"production/docker-compose.yml",
 }
 
 // examples are opt-in compose OVERRIDES. They are deliberately not in
@@ -371,11 +372,17 @@ func TestComposeAcceptsTheManifests(t *testing.T) {
 			// is the only reason this can run at all in an environment with no
 			// container runtime.
 			cmd := exec.Command("docker", "compose", "-f", name, "config", "--quiet")
-			// The air-gap manifest requires these; supplying placeholders keeps
-			// the test about structure rather than about a local .env file.
+			// Every manifest's ${VAR:?} guards, as placeholders, so the test is
+			// about structure rather than about a local .env file: the
+			// air-gap-ish ones need the passwords and base URL, the production
+			// one additionally its SMTP relay and the platform/status tokens.
 			cmd.Env = append(os.Environ(),
 				"DLP_MIGRATE_PASSWORD=x", "DLP_APP_PASSWORD=x",
-				"DLP_SYSTEM_PASSWORD=x", "DLP_BASE_URL=https://dlp.example")
+				"DLP_SYSTEM_PASSWORD=x", "DLP_BASE_URL=https://dlp.example",
+				"DLP_DATABASE_HOST=localhost",
+				"DLP_SMTP_HOST=smtp.example", "DLP_SMTP_FROM=noreply@example",
+				"DLP_SMTP_USERNAME=u", "DLP_SMTP_PASSWORD=p",
+				"DLP_PLATFORM_ADMIN_TOKEN=x", "DLP_STATUS_ADMIN_TOKEN=x")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("compose rejected %s: %v\n%s", name, err, out)
 			}
@@ -430,11 +437,10 @@ func TestNoManifestBundlesAServiceNothingUses(t *testing.T) {
 func TestMinioIsNeverInADefaultManifest(t *testing.T) {
 	imageLine := regexp.MustCompile(`(?m)^\s+image:\s*(\S+)`)
 
-	// The three default manifests: the two in `manifests`, plus the production
-	// one, which deploy_test otherwise does not parse (it needs a .env and a
-	// built image), so it is read directly here.
-	defaults := append([]string{"production/docker-compose.yml"}, manifests...)
-	for _, name := range defaults {
+	// Every default manifest: all three in `manifests` now (the production
+	// one joined the air-gap and local ones when deploy_test started parsing
+	// it, so its flags, env and images are mechanically checked there too).
+	for _, name := range manifests {
 		raw, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)

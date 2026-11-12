@@ -155,7 +155,7 @@ macro-enabled document past the 8 MiB scan cap is invisible to this detector.
 
 Text extraction now exists for Office Open XML (.docx/.xlsx/.pptx), OpenDocument and ZIP
 archives (`internal/extract`, wired into the decision loop, the discovery scanner and
-`dsctl scan`): the pattern detectors, EDM and fingerprints see the extracted text, rows on
+`dssonectl scan`): the pattern detectors, EDM and fingerprints see the extracted text, rows on
 their own lines and cells tab-separated. A structural detector still needs the file itself,
 so `Options.Container` carries the original bytes to any detector marked as reading the
 container (`containerReader`); the macro check is the first. PDF, OCR, gzip/7z and legacy
@@ -381,7 +381,7 @@ recording that the engine is the reason rather than an oversight.
 
 Packs are additive by construction: an `Extension` can add terms, table entries and
 detectors, and has no way to remove or weaken one. The most damaging pack imaginable is
-therefore one that adds a noisy detector, which `dsctl accuracy -content` will show against
+therefore one that adds a noisy detector, which `dssonectl accuracy -content` will show against
 the labelled corpus before anybody ships it.
 
 The pack travels to endpoints inside the signed policy bundle and the **agent verifies the

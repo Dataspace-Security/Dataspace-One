@@ -107,7 +107,19 @@ Still to close Stage 5:
 
 Known gaps inside Stage 5:
 - [ ] Console UI for SCIM groups, roles, change approvals and break-glass (API only so far)
-- [ ] Some API handlers still use the old role guards
+- [ ] Some API handlers still use the old role guards — narrowed: every guard with a 1:1
+      mapping in `internal/server/rbac/rbac_test.go`'s `TestLegacyEquivalenceMatrix` is
+      migrated (approvals → `approval.decide`, policies incl. simulate → `policy.publish`,
+      triage/incidents → `incident.triage`, lake → `export.read`, rollout, enforcement,
+      `patch.*`, retention, SCIM, billing → `billing.change`); the remaining pre-RBAC
+      guards have no matrix entry, so naming their permission is a product call, not a
+      mechanical swap: generic `adminOr403` domains (datasets, labels, fingerprints,
+      lifecycle, device groups, SIEM, working hours, risk-ticket threshold, privileged
+      users, escalation contacts, custom detectors, compliance, ticketing), `requireAdmin`
+      domains (api keys, DSAR, SSO, notifications, service accounts, invitations,
+      members, webhooks, billing seats/invoice details), `requireAuditor` sites (audit
+      log, billing pages), the enrollment `IsAdmin` checks, and `investigatorOr403` on
+      the live device query and ticket filing (its own comment calls both "triage work")
 - [ ] Linux blocking does not cover write-to-USB
 
 ### Stage 6 — Commercial operations
@@ -157,6 +169,27 @@ Known gaps inside Stage 5:
 
 ## 6. Small open items carried forward
 
-- [ ] Remaining low-severity review notes from Stages 2–4 (each later stage fixes the ones in files it touches)
-- [ ] Rename leftover `dsctl` / `dlp-*` names in older docs (`AGENT.md`, `AGENT_PROTOCOL.md`, `DETECTION.md`, runbooks)
+- [!] Remaining low-severity review notes from Stages 2–4 — closed as of this pass:
+      Stage 2 #3 (the soft backpressure threshold is always on; PRODUCTION_CHECKLIST and the
+      `IngestRateLimitSoftEvents` comment now say so), Stage 2 #5 (the derived soft threshold
+      is floored at 1, so a cap of 1 means "never backpressure, only reject"), Stage 2 #6
+      (production ingest tier: LB/agent-url step, `agent_cert`/`agent_key` secret files, and
+      the console-serving-replica requirement are documented in
+      `deploy/production/README.md`), Stage 2 #2 (`deploy/production/docker-compose.yml` is
+      in `deploy_test.go`'s `manifests`, mechanically checked like the others), and
+      Stage 3 #4 (a forged `..` lake cursor now surfaces as `ErrBadCursor` → 400 in
+      `decodeCursor`, not a 500 at store read time). Already fixed by later stages:
+      Stage 2 #1 (ports are ranges, `TestTheIngestServiceHasNoFixedHostPorts` pins it),
+      #4 (the agent paces off a 200+Retry-After in `internal/agent/client`),
+      Stage 3 #1/#4 (objstore wording restored in FEAT-006; `pruneEmptyDirs` landed in
+      Stage 4), #5 (default compose no longer sets `DLP_OBJECTSTORE_DIR`), #6 (the
+      ingestion-window guard is in the partition drop check). Left open: Stage 1 #4
+      (`TenantAllows` stays gated by call site; a design call), Stage 4 #3 (patch-key
+      rotation landed in FEAT-006; recovery from private-key compromise is not covered,
+      documented in `docs/runbooks/patch-key-rotation.md`), Stage 4 #5 (console surfacing
+      of "unverified" vendor signatures — the console now has `vendorSignatureLabel`/
+      `vendorSignatureTone` in `web/console/src/lib/patch.ts`; wording/approver-awareness
+      polish is a console task), and the two "confirm in CI" notes (#2 builds/tests, the
+      airgap placeholder digest)
+- [x] Rename leftover `dsctl` / `dlp-*` names in older docs (`AGENT.md`, `AGENT_PROTOCOL.md`, `DETECTION.md`, runbooks) — done: docs, runbooks, ROADMAP, feature docs, design boards, console install commands, and the extension's native-host manifest now use `dssonectl` / `dssone-*`. The Go usage/help strings, metric names, MSI source filename, and Windows service executable are still `dlp-*`/`dsctl` — that is a code change, tracked in the ADR-0013 consequences
 - [ ] Superadmin entitlement changes cannot be two-person (shared platform token has no user identity); covered by the platform audit instead

@@ -175,6 +175,51 @@ func (db *DB) MarkPaymentFailed(ctx context.Context, slug string, now time.Time)
 	return id, nil
 }
 
+// MarkPaymentFailedFor is MarkPaymentFailed for a caller who holds the
+// tenant's id, not its slug: a provider webhook names the tenant by id,
+// and the slug is the operator's handle, not the processor's. Same rule --
+// the clock starts on the first failure and a retry does not restart it.
+func (db *DB) MarkPaymentFailedFor(ctx context.Context, tenantID uuid.UUID, now time.Time) error {
+	return db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update tenants
+			set payment_failed_at = coalesce(payment_failed_at, $2),
+			    dunning_step = greatest(dunning_step, 1)
+			where id = $1 and deleted_at is null`, tenantID, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// MarkPaymentRecoveredFor is MarkPaymentRecovered for a caller who holds
+// the tenant's id. Lifts only the non-payment suspension, the same way the
+// slug form does: a legal hold outlives a card that finally worked.
+func (db *DB) MarkPaymentRecoveredFor(ctx context.Context, tenantID uuid.UUID) error {
+	return db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update tenants
+			set payment_failed_at = null,
+			    dunning_step = 0,
+			    read_only_since = case when (plan = 'trial' and trial_ends_at <= now()) or plan = 'cancelled'
+			                           then read_only_since else null end,
+			    suspended_at = case when suspended_reason = 'non_payment' then null else suspended_at end,
+			    suspended_reason = case when suspended_reason = 'non_payment' then null else suspended_reason end
+			where id = $1 and deleted_at is null`, tenantID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
 // MarkPaymentRecovered ends dunning after a successful charge: the clock,
 // the step, the read-only mark, and a suspension that was for non-payment
 // (and only that one -- a legal hold does not lift because a card worked).

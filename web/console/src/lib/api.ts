@@ -242,7 +242,7 @@ export interface EventRow {
    *  it, someone else with the authority to decide signed off. */
   approved?: boolean;
   /** `label` came from an operator's own sidecar label
-   *  (`dsctl label set`), not from a detector match or a dataset hit --
+   *  (`dssonectl label set`), not from a detector match or a dataset hit --
    *  the fact that answers "why is this Restricted" when the evidence
    *  panel below shows nothing that would explain it on its own. */
   user_applied?: boolean;
@@ -530,7 +530,7 @@ export interface FindingRow {
   truncated: boolean;
   first_seen: string;
   last_seen: string;
-  /** label came from an operator's own sidecar label (`dsctl label set`),
+  /** label came from an operator's own sidecar label (`dssonectl label set`),
    *  not from a detector match or a dataset hit. */
   user_applied?: boolean;
 }
@@ -1615,7 +1615,7 @@ export const api = {
 
   /**
    * Remote label-floor write: the console-dispatched side of
-   * `dsctl label set`/`clear`, for a file an earlier scan already reported
+   * `dssonectl label set`/`clear`, for a file an earlier scan already reported
    * for this device. An empty `label` clears any existing floor instead of
    * setting one. Admin-only, unlike queryDevice — this changes what the
    * device's own decision loop and discovery scanner do with the file
@@ -3065,9 +3065,79 @@ export interface BillingInvoice {
   amount_paise: number;
   currency: string;
   status: "paid" | "open" | "refunded" | "trial";
+  /**
+   * The provider's own identifier for the collection: empty on a manual
+   * invoice (nothing was collected, so nothing has a number), the dry-run's
+   * sequence on a simulated one, and the charge id a real gateway hands back.
+   */
+  reference: string;
   /** Always null today: nothing generates the document yet. */
   pdf_url: string | null;
   created_at: string;
+}
+
+/** One metered paid-feature charge for the current period, from the usage
+ *  report's metering block: priced live, kill switch applied. In paise. */
+export interface UsageMeteringLine {
+  product: string;
+  feature: string;
+  distinct_endpoints: number;
+  unit_paise: number;
+  amount_paise: number;
+}
+
+/** One line of an invoice: a metered add-on the tenant actually ran, with
+ *  what it cost. The "why that number" detail beside an invoice total. */
+export interface BillingInvoiceLine {
+  product: string;
+  feature: string;
+  endpoints: number;
+  unit_paise: number;
+  amount_paise: number;
+}
+
+/**
+ * The workspace's ledger as a page, from GET /api/v1/billing/summary: who
+ * collects, the dunning state the machine answers with beside the record the
+ * last provider event wrote, this period's metered lines, and the newest
+ * invoices with their line items. Readable by owners, admins and auditors,
+ * for the reason the ledger is: what a workspace owes is a governance fact.
+ */
+export interface BillingLedgerPage {
+  /** The provider's name as the console shows it ("manual", "dry-run", ...). */
+  provider: string;
+  /** The dunning machine's live answer, with the record a webhook last wrote. */
+  dunning: {
+    /** The machine's answer at now, from the failed-charge clock. */
+    state: "current" | "past_due" | "grace" | "service_stopped";
+    /** The state the last provider event recorded; may lag `state`. */
+    recorded_state: string;
+    /** When the failed-charge clock started; null when nothing has failed. */
+    payment_failed_at: string | null;
+    /** When the recorded state was computed. */
+    recorded_at: string | null;
+    /** Present only while the clock runs: when service stops. */
+    service_stops_at?: string;
+  };
+  /** This period's metered paid-feature lines, priced live, kill switch applied. */
+  metering: {
+    lines: UsageMeteringLine[];
+    total_paise: number;
+  };
+  /** The five newest invoices with their line items. */
+  invoices: {
+    id: string;
+    number: string;
+    period_start: string;
+    period_end: string;
+    seats: number;
+    amount_paise: number;
+    currency: string;
+    status: string;
+    reference: string;
+    created_at: string;
+    lines: BillingInvoiceLine[];
+  }[];
 }
 
 export interface BillingDetails {

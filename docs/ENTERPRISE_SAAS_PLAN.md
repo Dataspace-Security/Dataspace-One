@@ -308,7 +308,9 @@ monitoring.
 - A search engine over the log-lake is only a seam (`lake.Source`); a stream buffer is not built.
 - Load test at the target endpoint count is outstanding.
 - Open low-severity review notes from Stages 2, 3 and 4 (see each stage's `review.md`).
-- Older docs still use the `dsctl` / `dlp-*` names.
+- Docs now use the `dssone` names; the Go usage/help strings, metric names, and the
+  MSI source filename still carry the older `dsctl` / `dlp-*` identity — a code change,
+  not a doc one (tracked in the ADR-0013 consequences).
 
 **Needs a person, outside the code:**
 1. Run `go mod tidy`, then build, vet and test on a machine with Go, and fix what breaks. This

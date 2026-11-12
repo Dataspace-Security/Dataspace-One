@@ -36,7 +36,7 @@ interception; this is that decision made concrete.
 | `manifest.json`             | MV3 manifest. Content script at `document_start`, all frames. |
 | `background.js`             | Service worker. The only part that speaks native messaging.   |
 | `content.js`                | Runs in the page. Intercepts, asks, replays or refuses.       |
-| `native-host-manifest.json` | Registers `dlp-browser-host` with the browser.                |
+| `native-host-manifest.json` | Registers `dssone-browser-host` with the browser.                |
 
 ## Installing it
 

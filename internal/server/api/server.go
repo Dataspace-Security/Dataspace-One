@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/changeapproval"
@@ -127,6 +128,12 @@ type Server struct {
 	// the price-source selector reads features, seats and prices from it. The
 	// zero value is fine when licenceGoverned is false (it is never read then).
 	licenceGrant license.Grant
+	// paymentProvider is the seam a payment processor attaches to. Never nil:
+	// New builds the manual provider when Options.PaymentProvider is empty,
+	// which is the honest default -- an invoice is recorded as owed and
+	// nothing is collected -- and the webhook ingress and the sweep read it
+	// through, so the path a gateway takes is already the one that runs.
+	paymentProvider billing.Provider
 	// accountCache holds each tenant's billing row for accountStateCacheTTL;
 	// accountCacheTTL overrides that for tests. See account.go.
 	accountCacheMu  sync.Mutex
@@ -279,6 +286,14 @@ type Options struct {
 	// BreakGlass is the elevation service. main builds it so the same
 	// instance also runs the expiry sweep; nil builds one here (tests).
 	BreakGlass *breakglass.Service
+	// PaymentProvider is the seam a payment processor attaches to (
+	// internal/server/billing/provider.go): the ledger, the sweep and the
+	// webhook ingress all run through it, so main wires the kind the
+	// deployment chose (manual or dry-run) and every read of "who collects"
+	// answers the same name. Nil runs the manual provider -- the honest
+	// default, an invoice recorded as owed and nothing collected -- so a
+	// deployment that never configured a gateway still runs the real path.
+	PaymentProvider billing.Provider
 	// TrustedProxies (-trusted-proxies) are the address ranges of the load
 	// balancers and reverse proxies in front of this process. A request
 	// whose direct peer is in one of them has its client address read from
@@ -343,6 +358,10 @@ func New(db *store.DB, opt Options) *Server {
 	s.platformAdminToken = opt.PlatformAdminToken
 	s.licenceGoverned = opt.LicenceGoverned
 	s.licenceGrant = opt.LicenceGrant
+	s.paymentProvider = opt.PaymentProvider
+	if s.paymentProvider == nil {
+		s.paymentProvider = billing.Manual{}
+	}
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
@@ -717,6 +736,13 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/billing/details", s.authenticated(s.handlePutBillingDetails))
 	s.mux.Handle("GET /api/v1/billing/invoices", s.authenticated(s.handleListInvoices))
 	s.mux.Handle("GET /api/v1/billing/invoices.csv", s.authenticated(s.handleInvoicesCSV))
+	// The provider side of the ledger: the callback a payment processor
+	// posts to and the summary the dashboards read. The webhook is
+	// unauthenticated by design -- the gateway's signature is its
+	// credential, for the reason billingwebhook.go gives -- and the summary
+	// reads like the ledger itself, so an auditor may read it.
+	s.mux.HandleFunc("POST /api/v1/billing/webhook", s.handleBillingWebhook)
+	s.mux.Handle("GET /api/v1/billing/summary", s.authenticated(s.handleGetBillingSummary))
 	// Usage and quotas. Readable by every role, auditors included: how much
 	// of the installation is in use is a fact about it, not about any one
 	// tenant's data (see handleGetUsage).

@@ -345,7 +345,7 @@ The concurrency suite (`internal/server/store/concurrency_test.go`,
 question, correctness under contention, not throughput.
 
 ### End-to-end smoke test
-`make e2e` (`e2e/run.sh`, documented in `e2e/README.md`) runs the real `dlp-server` against
+`make e2e` (`e2e/run.sh`, documented in `e2e/README.md`) runs the real `dssone-server` against
 a local PostgreSQL seeded through the store package, serves the real console build, and
 drives it in a headless Chromium: sign-in through the development token, every sidebar
 route in both colour schemes with a screenshot each, and three write-through flows

@@ -19,10 +19,12 @@ import (
 // Billing and plan: what this workspace pays for, how much of it is in use,
 // and every invoice so far.
 //
-// There is no payment processor behind these handlers. billingProvider is
-// billing.Manual: an invoice is recorded as owed and nothing is charged. The
-// console says so, docs/features/14-plans-and-billing.md says so, and the
-// response carries the provider's name so a client can say so too.
+// The payment provider is the seam main wires in (Options.PaymentProvider,
+// default billing.Manual): an invoice is recorded as owed and, on manual,
+// nothing is charged. The console says so, docs/features/14-plans-and-
+// billing.md says so, and the response carries the provider's name so a
+// client can say so too. A dry-run or a real gateway runs the same code
+// path, so "who collects" changes in one place.
 //
 // Reads are open to the auditor role as well as owners and admins -- what
 // the workspace is paying for and the invoices behind it are governance
@@ -30,7 +32,7 @@ import (
 // runs the fleet, the owner signs the cheque. Adding seats and keeping the
 // invoice details current are an admin's job.
 
-func (s *Server) billingProvider() billing.Provider { return billing.Manual{} }
+func (s *Server) billingProvider() billing.Provider { return s.paymentProvider }
 
 // ownerOr403 is the billing.change guard: plan change, cancel and keep. Only
 // the owner holds billing.change among the built-in roles (an admin may add
@@ -116,15 +118,20 @@ type invoiceJSON struct {
 	AmountPaise int64     `json:"amount_paise"`
 	Currency    string    `json:"currency"`
 	Status      string    `json:"status"`
-	PDFURL      *string   `json:"pdf_url"`
-	CreatedAt   time.Time `json:"created_at"`
+	// Reference is the provider's own identifier for the collection (0087):
+	// empty on a manual invoice, the dry-run's sequence on a simulated one,
+	// and the charge id a real gateway hands back. The webhook ingress
+	// resolves its events against it.
+	Reference string    `json:"reference"`
+	PDFURL    *string   `json:"pdf_url"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 func invoiceToJSON(inv store.Invoice) invoiceJSON {
 	return invoiceJSON{
 		ID: inv.ID.String(), Number: inv.Number, PeriodStart: inv.PeriodStart, PeriodEnd: inv.PeriodEnd,
 		Seats: inv.Seats, AmountPaise: inv.AmountPaise, Currency: inv.Currency, Status: inv.Status,
-		PDFURL: inv.PDFURL, CreatedAt: inv.CreatedAt,
+		Reference: inv.Reference, PDFURL: inv.PDFURL, CreatedAt: inv.CreatedAt,
 	}
 }
 
@@ -607,6 +614,12 @@ func (s *Server) handlePutBillingDetails(w http.ResponseWriter, r *http.Request)
 	switch req.PaymentMethodKind {
 	case "none":
 	case "card":
+		// No provider this build ships with tokenises a card: the manual
+		// one collects nothing and the dry-run simulates a charge
+		// without holding a card on file. Recording four digits somebody
+		// typed would be a lie about where the money comes from, so the
+		// refusal stays until a provider that can store one lands -- the
+		// columns that would carry it are already here (0054).
 		writeError(w, r, http.StatusBadRequest, "no payment provider is connected, so a card cannot be stored yet")
 		return
 	case "invoice":

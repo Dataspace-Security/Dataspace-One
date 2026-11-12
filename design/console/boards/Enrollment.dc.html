@@ -184,9 +184,9 @@ details summary{cursor:pointer;list-style:none}
         <strong>Copy this now. It will not be shown again.</strong>
         <div style="display: flex; gap: 8px; align-items: center"><code class="mono" style="flex-grow: 1; padding: 8px 10px; border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; overflow: hidden; text-overflow: ellipsis">{{newToken}}</code><button type="button" class="btn btn-sm" onClick="{{copy}}">{{copyLabel}}</button></div>
         <span style="font-size: 12px">Run one of these on the endpoint. It enrols the machine, registers the agent as a service and starts it{{groupSuffix}}.</span>
-        <pre class="mono" style="margin: 0; padding: 10px; border-radius: 8px; background: var(--surface); color: var(--text); font-size: 11px; white-space: pre-wrap">Windows  dlp-agent.exe enroll --token {{newTokenShort}} --server https://cp.acme-india.dataspace.app
-macOS    sudo dlp-agent enroll --token {{newTokenShort}} --server https://cp.acme-india.dataspace.app
-Linux    sudo dlp-agent enroll --token {{newTokenShort}} --server https://cp.acme-india.dataspace.app</pre>
+        <pre class="mono" style="margin: 0; padding: 10px; border-radius: 8px; background: var(--surface); color: var(--text); font-size: 11px; white-space: pre-wrap">Windows  dssone-agent.exe enroll --token {{newTokenShort}} --server https://cp.acme-india.dataspace.app
+macOS    sudo dssone-agent enroll --token {{newTokenShort}} --server https://cp.acme-india.dataspace.app
+Linux    sudo dssone-agent enroll --token {{newTokenShort}} --server https://cp.acme-india.dataspace.app</pre>
       </div>
     </sc-if>
   </section>

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -119,8 +120,14 @@ func trimmedOrNil(v string) *string {
 
 // applyGroupExt validates the extension values and records them on ch. A role
 // must be one the identity provider may assign (never owner); an rbacRole must
-// name a role the tenant has defined.
-func (s *Server) applyGroupExt(r *http.Request, tenantID uuid.UUID, ext scimGroupExtBody, ch *store.SCIMGroupChange) error {
+// name a role the tenant has defined that the SCIM principal fully holds.
+//
+// The holder-of-every-permission check mirrors the direct role-grant API
+// (SetUserRBACRoles in rbac.go): a group's rbacRole lands on every member, so
+// letting a key mint a role it does not itself hold would widen access beyond
+// what the key is entitled to. A role the principal already holds in full is
+// still admitted -- keeping a grant is not making one.
+func (s *Server) applyGroupExt(r *http.Request, p tenancy.Principal, ext scimGroupExtBody, ch *store.SCIMGroupChange) error {
 	if ext.Role != nil {
 		role := trimmedOrNil(strings.ToLower(*ext.Role))
 		if role != nil && !slices.Contains(scimRoles, *role) {
@@ -131,11 +138,21 @@ func (s *Server) applyGroupExt(r *http.Request, tenantID uuid.UUID, ext scimGrou
 	if ext.RBACRole != nil {
 		name := trimmedOrNil(*ext.RBACRole)
 		if name != nil {
-			if _, err := s.db.GetRBACRole(r.Context(), tenantID, *name); err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					return errors.New("rbacRole names no role defined in this workspace")
-				}
+			role, err := s.db.GetRBACRole(r.Context(), p.TenantID, *name)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				return errors.New("rbacRole names no role defined in this workspace")
+			case err != nil:
 				return err
+			}
+			set, _, err := s.effectivePermissions(r.Context(), p)
+			if err != nil {
+				return err
+			}
+			for _, perm := range role.Permissions {
+				if !set.Has(rbac.Permission(perm)) {
+					return errors.New("rbacRole grants a role that includes " + perm + ", which this key does not hold")
+				}
 			}
 		}
 		ch.SetRBACRole, ch.RBACRole = true, name
@@ -262,7 +279,7 @@ func (s *Server) handleSCIMCreateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Ext != nil {
 		var ch store.SCIMGroupChange
-		if err := s.applyGroupExt(r, p.TenantID, *body.Ext, &ch); err != nil {
+		if err := s.applyGroupExt(r, p, *body.Ext, &ch); err != nil {
 			s.scimGroupExtError(w, r, err)
 			return
 		}
@@ -290,13 +307,19 @@ func derefString(s *string) string {
 }
 
 // scimGroupExtError answers a bad extension value: our own validation
-// messages are the client's mistake (400), anything else is ours (500).
+// messages are the client's mistake (400), a permission refusal the caller
+// cannot widen past is a 403, and anything else is ours (500).
 func (s *Server) scimGroupExtError(w http.ResponseWriter, r *http.Request, err error) {
-	if strings.HasPrefix(err.Error(), "role ") || strings.HasPrefix(err.Error(), "rbacRole ") {
+	switch {
+	case strings.HasPrefix(err.Error(), "rbacRole grants a role"):
+		// The key may not mint a role it does not fully hold; this mirrors
+		// the 403 the direct role-grant API returns for the same act.
+		writeSCIMError(w, http.StatusForbidden, "", err.Error())
+	case strings.HasPrefix(err.Error(), "role ") || strings.HasPrefix(err.Error(), "rbacRole "):
 		writeSCIMError(w, http.StatusBadRequest, "invalidValue", err.Error())
-		return
+	default:
+		s.fail(w, r, err)
 	}
-	s.fail(w, r, err)
 }
 
 // updateGroup applies a change, audits it and answers with the group.
@@ -349,7 +372,7 @@ func (s *Server) handleSCIMReplaceGroup(w http.ResponseWriter, r *http.Request) 
 		ch.ReplaceMembers = &ids
 	}
 	if body.Ext != nil {
-		if err := s.applyGroupExt(r, p.TenantID, *body.Ext, &ch); err != nil {
+		if err := s.applyGroupExt(r, p, *body.Ext, &ch); err != nil {
 			s.scimGroupExtError(w, r, err)
 			return
 		}
@@ -536,7 +559,7 @@ func (s *Server) handleSCIMPatchGroup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if extSet {
-		if err := s.applyGroupExt(r, p.TenantID, ext, &gp.ch); err != nil {
+		if err := s.applyGroupExt(r, p, ext, &gp.ch); err != nil {
 			s.scimGroupExtError(w, r, err)
 			return
 		}

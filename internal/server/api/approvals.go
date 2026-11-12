@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
@@ -11,11 +12,12 @@ import (
 )
 
 // handleListApprovals returns the tenant's queue of undecided remote-approval
-// requests -- what an operator triages. Gated the same as the live device
-// query: an auditor may read what already happened, not act on a device's
-// pending request.
+// requests -- what an operator triages. Gated on approval.decide: an auditor
+// may read what already happened, not act on a device's pending request.
+// (The built-in matrix admits exactly the roles the old investigatorOr403
+// admitted: owner, admin, analyst -- see internal/server/rbac.)
 func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.investigatorOr403(w, r)
+	p, ok := s.require(w, r, rbac.ApprovalDecide)
 	if !ok {
 		return
 	}
@@ -35,11 +37,11 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 // Readable by any role, unlike the pending queue: this is history and
 // justification, not an actionable queue, the same distinction
 // handleListIncidentNotes already draws ("an auditor's whole job is reading
-// these") against triageOr403's action-only gate on assigning or resolving
-// an incident. Reviewing whether approvals were decided soundly is exactly
-// an auditor's job, and investigatorOr403's own excluded-auditor rule is
-// about acting -- deciding, querying a live device -- not reading what
-// already happened, which this endpoint only ever does.
+// these") against the incident.triage action-only gate on assigning or
+// resolving an incident. Reviewing whether approvals were decided soundly is
+// exactly an auditor's job, and the approval.decide gate's exclusion of the
+// auditor is about acting -- deciding, querying a live device -- not reading
+// what already happened, which this endpoint only ever does.
 func (s *Server) handleListDecidedApprovals(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := tenancy.TenantID(r.Context())
 	if err != nil {
@@ -64,7 +66,7 @@ type decideApprovalRequest struct {
 // agent's own status poll is what turns this into an enforcement outcome on
 // the endpoint; this call only ever writes the decision down.
 func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.investigatorOr403(w, r)
+	p, ok := s.require(w, r, rbac.ApprovalDecide)
 	if !ok {
 		return
 	}

@@ -86,7 +86,7 @@ comments and speaker notes are included. Bounded by the inspection budget (a zip
 at it and is marked truncated) and by a member limit. Encrypted ZIP members and
 password-protected Office files cannot be read and are reported as encrypted. Used by the
 decision loop (every channel), the discovery scanner (ZIP is no longer skipped) and
-`dsctl scan`. Redaction is not offered for an extracted document: match positions are in
+`dssonectl scan`. Redaction is not offered for an extracted document: match positions are in
 the text, and a plain-text "redaction" would replace the file. Not yet: PDF, OCR of images,
 gzip/7z, legacy .doc/.xls, and surfacing "encrypted" as a policy condition.
 
@@ -213,7 +213,7 @@ explaining why. Live-verified end to end against a real file, a real sidecar, an
 policy bundle: raises the label, changes the verdict, and an ordinary file with no sidecar
 behaves exactly as it did before this shipped.
 
-There is now one write path: `dsctl label set <file> <PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED>`
+There is now one write path: `dssonectl label set <file> <PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED>`
 (`cmd/dssonectl/label.go`), plus `show` and `clear`. It validates the name against
 `detection.ParseLabelName` -- the exact lookup `LabelFloor` itself applies to a sidecar's
 contents, exported for this reason rather than duplicated -- refuses to write beside a file
@@ -239,7 +239,7 @@ out what it means, so an analyst sees a Restricted row and knows immediately whe
 a detector's finding or an operator's own sidecar label -- the "shown with nothing
 explaining why" gap this entry described is closed for the two places a label is surfaced.
 
-`dsctl scan` now applies the same floor `runScan` (`cmd/dssonectl/main.go`) used to bypass: the
+`dssonectl scan` now applies the same floor `runScan` (`cmd/dssonectl/main.go`) used to bypass: the
 same "raise, never lower" check the decision loop and discovery scanner already run
 (`res.Label.Rank < floor.Rank`), so the preview tool's output matches what actually happens
 on the endpoint for the same file instead of silently pretending the sidecar was not there
@@ -254,9 +254,9 @@ There is now a console path too, closing what this entry used to name as the rem
 new operator command kind, `internal/protocol.CommandKindLabel`, alongside the existing
 `CommandKindQuery`, carrying a `LabelPayload{Path, Label}` (empty `Label` means clear, not
 set). `internal/agent/commands.go`'s `answerLabel` writes or clears the sidecar through the
-same `detection.SetLabelFloor`/`ClearLabelFloor` functions `dsctl label set`/`clear` now
+same `detection.SetLabelFloor`/`ClearLabelFloor` functions `dssonectl label set`/`clear` now
 share rather than duplicate -- `SetLabelFloor` carries over the write-then-read-back check
-`dsctl label set` always did, so a write the agent cannot itself read back as the label it
+`dssonectl label set` always did, so a write the agent cannot itself read back as the label it
 just wrote is reported as an error, not silently accepted. `handleSetLabelFloor`
 (`internal/server/api/commands.go`) dispatches it the same asynchronous way
 `handleQueryDevice` already does -- creates the command row, waits up to `queryWaitTimeout`
@@ -291,10 +291,10 @@ never reaches a real agent) did not. The console's Inventory.tsx page carries a 
 hierarchy" admin panel (add/remove, name + rank) and the existing "Set floor…" select is
 populated from it alongside the four built-ins.
 
-Still `[~]`, not `[x]`: `dsctl scan`/`dsctl label set` run standalone with no network
+Still `[~]`, not `[x]`: `dssonectl scan`/`dssonectl label set` run standalone with no network
 connection and no bundle to read a tenant's labels from, so they stay built-in-only --
 a sidecar naming a custom label is reported the same quiet way a typo is when read by
-`dsctl`, not an error, just not recognised outside a live agent. No policy condition
+`dssonectl`, not an error, just not recognised outside a live agent. No policy condition
 selects a label by name yet either (the same v1 scope note `Fingerprints` already carries),
 and automatic content-based classification still only ever produces one of the four
 built-ins -- this reaches the operator-applied floor only.

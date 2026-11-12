@@ -189,7 +189,7 @@ details summary{cursor:pointer;list-style:none}
     <tbody>
       <sc-for list="{{rows}}" as="f" hint-placeholder-count="8">
         <tr>
-          <td><div style="display: flex; flex-direction: column"><span class="mono" style="font-size: 12px">{{f.path}}</span><sc-if value="{{f.truncated}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; color: var(--warn-text)">counts are a floor; the file exceeded the scan budget</span></sc-if><sc-if value="{{f.userApplied}}" hint-placeholder-val="{{ false }}"><span class="muted" style="font-size: 11px">{{f.label}} via label floor (dsctl label set)</span></sc-if></div></td>
+          <td><div style="display: flex; flex-direction: column"><span class="mono" style="font-size: 12px">{{f.path}}</span><sc-if value="{{f.truncated}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; color: var(--warn-text)">counts are a floor; the file exceeded the scan budget</span></sc-if><sc-if value="{{f.userApplied}}" hint-placeholder-val="{{ false }}"><span class="muted" style="font-size: 11px">{{f.label}} via label floor (dssonectl label set)</span></sc-if></div></td>
           <td class="mono muted" style="font-size: 12.5px">{{f.device}}</td>
           <td class="num mono" style="font-size: 12.5px">{{f.size}}</td>
           <td style="white-space: normal; min-width: 180px"><span style="font-size: 12px">{{f.contains}}</span><sc-if value="{{f.hasEdm}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: 11px; color: var(--serious-text)">{{f.edm}}</span></sc-if></td>
