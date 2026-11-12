@@ -168,7 +168,7 @@ func (db *DB) SetFeatureAssignment(ctx context.Context, tenantID uuid.UUID, a Fe
 
 // PatcherSeatsInUse counts the patcher endpoints occupying a seat: every live
 // one. patch_endpoints.retired_at is a TEXT column ported from SQLite where
-// the empty string is the live state (not null, which is why this is '' and
+// the empty string is the live state (not null, which is why this is ” and
 // the DLP SeatsInUse is `is null`).
 func (db *DB) PatcherSeatsInUse(ctx context.Context, tenantID uuid.UUID) (int, error) {
 	var n int
@@ -228,7 +228,7 @@ func (db *DB) AllEntitledTenants(ctx context.Context, product string) ([]Entitle
 //
 // DLP joins feature_assignments to devices/device_groups and filters
 // retired_at is null; patcher joins to patch_endpoints and filters
-// retired_at = '' (the TEXT empty-string live state). An unknown product is
+// retired_at = ” (the TEXT empty-string live state). An unknown product is
 // an error, not a silent zero.
 func (db *DB) MeterFeature(ctx context.Context, tenantID uuid.UUID, product, feature string) (int, error) {
 	var n int

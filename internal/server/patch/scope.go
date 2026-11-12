@@ -164,5 +164,3 @@ func (s *Service) overlappingDeployment(ctx context.Context, tx pgx.Tx, n NewDep
 	}
 	return nil
 }
-
-

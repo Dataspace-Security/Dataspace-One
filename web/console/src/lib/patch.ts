@@ -139,7 +139,9 @@ export function vendorSignatureLabel(sig: {
     case "valid":
       return sig.signer ? `Valid, signed by ${sig.signer}` : "Valid";
     case "invalid":
-      return sig.signer ? `Invalid signature (${sig.signer})` : "Invalid signature";
+      return sig.signer
+        ? `Invalid signature (${sig.signer})`
+        : "Invalid signature";
     case "unsigned":
       return "Not signed by the vendor";
     case "unverified":
@@ -228,7 +230,9 @@ export function canIgnoreWindow(d: { ignore_windows: boolean }): boolean {
 }
 
 /** "3 staged, 1 failed": the non-zero counts in pipeline order. */
-export function countsSummary(counts: Record<string, number> | undefined): string {
+export function countsSummary(
+  counts: Record<string, number> | undefined,
+): string {
   if (!counts) return "";
   const seen = new Set<string>();
   const parts: string[] = [];

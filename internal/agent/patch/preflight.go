@@ -42,8 +42,8 @@ func defaultPreinstall(osName string) patchtypes.PreinstallPolicy {
 }
 
 // preflight returns "" when the endpoint may install now, or why not. size
-// is the package size (0 for an uninstall): the disk needs max(2Ã—size, the
-// configured minimum) free â€” room for the cached download plus what the
+// is the package size (0 for an uninstall): the disk needs max(2×size, the
+// configured minimum) free — room for the cached download plus what the
 // installer unpacks.
 func (a *Agent) preflight(ctx context.Context, size int64, osName string) string {
 	pol := defaultPreinstall(osName)
@@ -71,7 +71,7 @@ func (a *Agent) preflight(ctx context.Context, size int64, osName string) string
 			continue
 		}
 		if free < need {
-			return fmt.Sprintf("not enough free disk space on %s: %s free, need %s (max of 2 Ã— %s package and %s minimum); will retry at the next check-in",
+			return fmt.Sprintf("not enough free disk space on %s: %s free, need %s (max of 2 × %s package and %s minimum); will retry at the next check-in",
 				path, fmtSize(free), fmtSize(need), fmtSize(size), fmtSize(int64(pol.MinFreeDiskMB)<<20))
 		}
 	}

@@ -47,12 +47,12 @@ var (
 
 // rebootHealth is one target waiting for its post-restart health check.
 type rebootHealth struct {
-	DeploymentID string              `json:"deployment_id"`
-	PackageID    string              `json:"package_id"`
+	DeploymentID string                   `json:"deployment_id"`
+	PackageID    string                   `json:"package_id"`
 	Checks       []patchtypes.HealthCheck `json:"checks"`
-	ExitCode     int                 `json:"exit_code"`
-	Detail       string              `json:"detail"`
-	RecordedAt   time.Time           `json:"recorded_at"`
+	ExitCode     int                      `json:"exit_code"`
+	Detail       string                   `json:"detail"`
+	RecordedAt   time.Time                `json:"recorded_at"`
 }
 
 // bootTimer is implemented by platforms that know when the OS started.

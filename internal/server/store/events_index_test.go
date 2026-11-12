@@ -60,6 +60,43 @@ func TestTheVendorFilterUsesItsIndex(t *testing.T) {
 		}
 	}
 
+	// The forward-month partitions 0076 created hold no rows, and the planner
+	// sequential-scans a small partition: the choice is made per partition, so
+	// seeding only events_legacy leaves every other partition a free seq scan
+	// and the assertion "none is sequential" can never hold. Seed every
+	// non-legacy partition at fleet scale -- enough rows that a sequential
+	// scan is what the planner would pick without the index -- with the same
+	// shape as the legacy seed: mostly events with no vendor at all, and a
+	// small vendor-carrying minority the partial index should carry.
+	const perPartition = 1200
+	parts, err := env.DB.ListEventPartitions(ctx)
+	if err != nil {
+		t.Fatalf("list partitions: %v", err)
+	}
+	for pi, p := range parts {
+		if p.Legacy {
+			continue
+		}
+		at := p.From.Add(p.To.Sub(*p.From) / 2)
+		for i := 0; i < perPartition; i++ {
+			ev := store.IncomingEvent{
+				EventID: fmt.Sprintf("part%d-%d", pi, i), DeviceID: device.ID,
+				OccurredAt: at.Add(time.Duration(i) * time.Second),
+				Channel:    "browser_upload", Operation: "upload", Verdict: "log",
+				Matches:         json.RawMessage(`{}`),
+				DestinationKind: "personal", DestinationDetail: "mail.google.com",
+			}
+			if i%100 == 0 {
+				ev.Channel, ev.DestinationKind = "usb", "removable"
+				ev.DestinationVID, ev.DestinationPID = "0781", "5583"
+				ev.DestinationDetail = fmt.Sprintf("SERIAL-%d-%d", pi, i)
+			}
+			if _, err := env.DB.IngestEvent(ctx, tenant.ID, ev, nil); err != nil {
+				t.Fatalf("seed %s %d: %v", p.Name, i, err)
+			}
+		}
+	}
+
 	conn := env.AdminConn(t)
 	if _, err := conn.Exec(ctx, `analyze events`); err != nil {
 		t.Fatalf("analyze: %v", err)

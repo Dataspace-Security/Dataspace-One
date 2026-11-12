@@ -128,7 +128,12 @@ export const GROUPS: readonly NavGroup[] = [
       // plan already hides them. Driven off the server's per-product
       // effective set (account.products.dlp), which is seeded from the plan
       // so a plan-based tenant sees exactly what its plan includes.
-      { to: "/siem", label: "SIEM", icon: Radio, requires: { product: "dlp", feature: "siem" } },
+      {
+        to: "/siem",
+        label: "SIEM",
+        icon: Radio,
+        requires: { product: "dlp", feature: "siem" },
+      },
       {
         to: "/ticketing",
         label: "Ticketing",

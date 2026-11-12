@@ -13,9 +13,9 @@ import (
 	"sort"
 	"strings"
 
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/safezip"
-	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 )
 
 // App formats (agent 0.10.0; internal/manifest/formats.go). The pure parts
@@ -405,8 +405,8 @@ type userRun struct {
 }
 
 // aggregateUserRuns turns the per-user outcomes into the target's result:
-// no session â†’ deferred (waiting for the user to sign in); any failure â†’
-// failed (a busy one: retry later); a restart needed by any â†’ pending
+// no session → deferred (waiting for the user to sign in); any failure →
+// failed (a busy one: retry later); a restart needed by any → pending
 // reboot; else installed.
 func aggregateUserRuns(runs []userRun) Result {
 	if len(runs) == 0 {

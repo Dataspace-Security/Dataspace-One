@@ -285,6 +285,17 @@ func TestSweeperAuditsAnExpiryOnceAndIsIdempotent(t *testing.T) {
 	az := newAuthzFixture(t)
 	ctx := context.Background()
 
+	// The sweep is a deployment-wide worker (ExpiredBreakGlassIDs carries no
+	// tenant filter), so it sees every tenant's grants in this binary's
+	// shared database. The earlier break-glass tests in this file leave
+	// live 30-minute grants that fall due inside this test's +1h window
+	// and would skew "want 1". Clear the table first: this file is the
+	// only user of break_glass_grants in the package, and every prior
+	// test has finished its assertions.
+	if _, err := az.env.AdminConn(t).Exec(ctx, `truncate break_glass_grants`); err != nil {
+		t.Fatalf("clear stale grants: %v", err)
+	}
+
 	if rec := bgActivate(t, az.fixture, "token-a-analyst", bgReason, 30); rec.Code != http.StatusCreated {
 		t.Fatalf("activate = %d: %s", rec.Code, rec.Body)
 	}

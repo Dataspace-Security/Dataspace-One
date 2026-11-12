@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && (windows)
+//go:build dssone_patch_legacy && windows
 
 package acquire
 

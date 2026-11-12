@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // SimConfig controls the simulated Windows endpoint used for demos and tests
@@ -43,11 +43,11 @@ type SimConfig struct {
 }
 
 type simState struct {
-	KBs             []string              `json:"kbs"`
+	KBs             []string                   `json:"kbs"`
 	Products        []patchtypes.InventoryItem `json:"products"`
-	RebootCountdown int                   `json:"reboot_countdown"`
-	Reboots         int                   `json:"reboots"`
-	AgentVersion    string                `json:"agent_version"`
+	RebootCountdown int                        `json:"reboot_countdown"`
+	Reboots         int                        `json:"reboots"`
+	AgentVersion    string                     `json:"agent_version"`
 }
 
 type Sim struct {

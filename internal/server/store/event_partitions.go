@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +17,13 @@ import (
 // ASCII of "EVTPARTS" so it is recognisable in pg_locks and cannot collide with
 // the per-tenant keys audit.go derives with hashtextextended.
 const eventPartitionLockKey int64 = 0x4556545041525453
+
+// isEventsPartitionName reports whether name has the shape of an events
+// partition -- events_p<YYYYMM> or events_legacy -- the same shape 0076's
+// events_drop_partition refuses anything else for. Keeping the Go-side check
+// and the SQL-side check on one rule means the Go side can only ever short-
+// circuit a name the SQL function would accept, never one it would refuse.
+var isEventsPartitionName = regexp.MustCompile(`^events_(p[0-9]{6}|legacy)$`).MatchString
 
 // ErrPartitionMaintenanceBusy is returned by DropEventPartition when another
 // replica holds the maintenance lock. The caller retries on its next pass.
@@ -115,19 +123,27 @@ func (db *DB) EnsureEventPartitions(ctx context.Context, monthsAhead int) (int, 
 // the right response is the same: try again on the next pass.
 func (db *DB) DropEventPartition(ctx context.Context, name string) error {
 	acquired, err := db.withEventPartitionLock(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		var exists bool
-		if err := tx.QueryRow(ctx, `
-			select exists (
-				select 1
-				from pg_inherits i
-				join pg_class c on c.oid = i.inhrelid
-				where i.inhparent = 'public.events'::regclass
-				  and c.relnamespace = 'public'::regnamespace
-				  and c.relname = $1)`, name).Scan(&exists); err != nil {
-			return fmt.Errorf("check event partition %s: %w", name, err)
-		}
-		if !exists {
-			return nil
+		// The idempotency short-circuit ("already gone, another replica dropped
+		// it") must only wave a WELL-FORMED events partition name through.
+		// Gating on the same shape the SQL function enforces keeps a caller
+		// naming users/events/tenants -- or an injection like
+		// "events_legacy; drop table users" -- on the refusal path, where the
+		// function raises, rather than silently returning success.
+		if isEventsPartitionName(name) {
+			var exists bool
+			if err := tx.QueryRow(ctx, `
+				select exists (
+					select 1
+					from pg_inherits i
+					join pg_class c on c.oid = i.inhrelid
+					where i.inhparent = 'public.events'::regclass
+					  and c.relnamespace = 'public'::regnamespace
+					  and c.relname = $1)`, name).Scan(&exists); err != nil {
+				return fmt.Errorf("check event partition %s: %w", name, err)
+			}
+			if !exists {
+				return nil
+			}
 		}
 		if _, err := tx.Exec(ctx, `select events_drop_partition($1)`, name); err != nil {
 			return fmt.Errorf("drop event partition %s: %w", name, err)

@@ -25,9 +25,9 @@ import (
 	"strings"
 	"time"
 
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/pki"
-	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/trust"
 )
 
@@ -39,7 +39,7 @@ type State struct {
 	ServerURL   string            `json:"server_url"`
 	EndpointID  string            `json:"endpoint_id"`
 	Secret      string            `json:"secret"`
-	TrustedKeys map[string]string `json:"trusted_keys"`       // key_id â†’ PEM public key
+	TrustedKeys map[string]string `json:"trusted_keys"`       // key_id → PEM public key
 	CAFile      string            `json:"ca_file"`            // relative to the state dir
 	CertFile    string            `json:"cert_file"`          // mTLS client certificate (relative)
 	KeyFile     string            `json:"key_file"`           // mTLS client key (relative)
@@ -207,7 +207,7 @@ type Agent struct {
 	// (0 = use interval); it shortens the wait while a deployment is active.
 	nextHint time.Duration
 	// awaitingReboot: targets installed but waiting for a reboot (progress
-	// key â†’ waiting_reboot progress), re-sent while the reboot is pending.
+	// key → waiting_reboot progress), re-sent while the reboot is pending.
 	awaitingReboot map[string]Progress
 	// recheckSoon: an installer (or uninstaller) ran this cycle: check in
 	// again after postInstallRecheck with a fresh inventory, so the server
@@ -686,10 +686,10 @@ func (a *Agent) Cycle(ctx context.Context) error {
 	inv = append(inv, patchtypes.InventoryItem{Kind: "agent", ID: "offpatch-agent", Name: "offpatch agent", Version: a.agentVersion()})
 	var resp struct {
 		Assignments            []patchtypes.Assignment      `json:"assignments"`
-		CheckinIntervalSeconds int                     `json:"checkin_interval_seconds"`
-		RebootNow              bool                    `json:"reboot_now"`
-		Trust                  *trust.Signed           `json:"trust"`
-		DownloadRateKbps       int                     `json:"download_rate_kbps"`
+		CheckinIntervalSeconds int                          `json:"checkin_interval_seconds"`
+		RebootNow              bool                         `json:"reboot_now"`
+		Trust                  *trust.Signed                `json:"trust"`
+		DownloadRateKbps       int                          `json:"download_rate_kbps"`
 		Preinstall             *patchtypes.PreinstallPolicy `json:"preinstall"`
 		// Decoded here rather than via patchtypes.CheckinResult so the agent does
 		// not depend on the server's struct; unknown fields are ignored.
@@ -1132,7 +1132,7 @@ func (a *Agent) download(ctx context.Context, as patchtypes.Assignment, p manife
 	}
 	if n != p.File.Size || h != p.File.SHA256 {
 		os.Remove(part)
-		return "", fmt.Errorf("content does not match signed manifest (size %d/%d, sha256 %s) â€” possible tampering", n, p.File.Size, h[:16])
+		return "", fmt.Errorf("content does not match signed manifest (size %d/%d, sha256 %s) — possible tampering", n, p.File.Size, h[:16])
 	}
 	return final, os.Rename(part, final)
 }

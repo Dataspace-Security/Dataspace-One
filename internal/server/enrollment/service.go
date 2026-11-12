@@ -151,10 +151,10 @@ type Result struct {
 	// never re-delivers them.
 	PatchSigningKeys [][]byte
 	// PatchKeySeq is the patch-key rotation sequence PatchSigningKeys reflect.
-	PatchKeySeq int64
-	NotAfter    time.Time
-	BundleVersion    int64
-	ServerTime       time.Time
+	PatchKeySeq   int64
+	NotAfter      time.Time
+	BundleVersion int64
+	ServerTime    time.Time
 }
 
 // Enroll redeems a token and issues the device its first certificate.

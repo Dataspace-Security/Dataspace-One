@@ -112,12 +112,14 @@ func TestPlatformEntitlementGrantReflectsInAccount(t *testing.T) {
 	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "starter", nil); err != nil {
 		t.Fatal(err)
 	}
+	// The grant is reflected in the per-product entitlement view, not the
+	// plan-based features map, which account.go keeps plan-gated on purpose.
 	rec := f.do(t, http.MethodGet, "/api/v1/account", "token-a")
-	if feat := accountFeatures(t, rec)["siem"]; feat != false {
+	if feat := accountProductFeatures(t, rec, "dlp")["siem"]; feat != false {
 		t.Fatalf("precondition: starter should not have siem, got %v", feat)
 	}
 
-	// Grant SIEM through the plane. The account features map reflects it.
+	// Grant SIEM through the plane. The account's dlp entitlement view reflects it.
 	rec = f.accountJSON(t, http.MethodPost, "/api/v1/platform/entitlements/grant", "",
 		map[string]any{"tenant": f.tenantA.Slug, "product": "dlp", "feature": "siem"}, with)
 	if rec.Code != http.StatusOK {
@@ -131,7 +133,7 @@ func TestPlatformEntitlementGrantReflectsInAccount(t *testing.T) {
 	}
 
 	rec = f.do(t, http.MethodGet, "/api/v1/account", "token-a")
-	if feat := accountFeatures(t, rec)["siem"]; feat != true {
+	if feat := accountProductFeatures(t, rec, "dlp")["siem"]; feat != true {
 		t.Errorf("siem not on after grant: %v", feat)
 	}
 
@@ -142,7 +144,7 @@ func TestPlatformEntitlementGrantReflectsInAccount(t *testing.T) {
 		t.Fatalf("revoke = %d (%s)", rec.Code, rec.Body)
 	}
 	rec = f.do(t, http.MethodGet, "/api/v1/account", "token-a")
-	if feat := accountFeatures(t, rec)["siem"]; feat != false {
+	if feat := accountProductFeatures(t, rec, "dlp")["siem"]; feat != false {
 		t.Errorf("siem still on after revoke: %v", feat)
 	}
 
@@ -310,6 +312,29 @@ func accountFeatures(t *testing.T, rec *httptest.ResponseRecorder) map[string]bo
 	raw, ok := body["features"].(map[string]any)
 	if !ok {
 		t.Fatalf("no features map in account response: %v", body)
+	}
+	out := make(map[string]bool, len(raw))
+	for k, v := range raw {
+		b, _ := v.(bool)
+		out[k] = b
+	}
+	return out
+}
+
+// accountProductFeatures pulls one product's view out of the response's
+// products map -- the per-product entitlement authority account.go resolves
+// through the licence grant on-prem and tenant_entitlements in SaaS -- as a
+// plain map[string]bool keyed by feature name.
+func accountProductFeatures(t *testing.T, rec *httptest.ResponseRecorder, product string) map[string]bool {
+	t.Helper()
+	body := decode(t, rec.Body)
+	prods, ok := body["products"].(map[string]any)
+	if !ok {
+		t.Fatalf("no products map in account response: %v", body)
+	}
+	raw, ok := prods[product].(map[string]any)
+	if !ok {
+		t.Fatalf("no %q product view in account response: %v", product, body)
 	}
 	out := make(map[string]bool, len(raw))
 	for k, v := range raw {

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // MacOS installs signed .pkg installers via /usr/sbin/installer. It does not
@@ -67,7 +67,7 @@ func (m *MacOS) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 		items = append(items, patchtypes.InventoryItem{Kind: "pkg", ID: id, Name: id, Version: parsePkgInfo(string(info))})
 	}
 	// Drag-installed apps have no package receipt; report them by bundle ID so
-	// updates can be matched (e.g. com.google.Chrome 155 â†’ 156).
+	// updates can be matched (e.g. com.google.Chrome 155 → 156).
 	items = append(items, appBundles(ctx, "/Applications")...)
 	return items, false, nil
 }

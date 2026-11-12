@@ -27,6 +27,18 @@
 -- (the starter entitlement: none of the five gated features), matching
 -- billing.Allows. Re-running it is a no-op once the rows already hold '{}'.
 -- Seats, cycle and expiry are left untouched -- only the feature set was wrong.
+--
+-- # RLS escape
+--
+-- This is a data migration: it rewrites tenant_entitlements, a FORCE ROW LEVEL
+-- SECURITY table, as dlp_migrate with no tenant bound. Under RLS the policy
+-- matches nothing, so the UPDATE below would silently do nothing in every
+-- deployment and still be recorded as applied. Disable RLS for the duration of
+-- this transaction -- ALTER TABLE is transactional, so a failure anywhere rolls
+-- the disable back with everything else, leaving no unprotected window -- and
+-- re-enable it at the end. The same idiom 0021_triage_backfill_redo.sql uses.
+alter table tenant_entitlements disable row level security;
+
 update tenant_entitlements e
 set allowed_features = array[]::text[],
     updated_at = now()
@@ -36,3 +48,5 @@ where e.tenant_id = t.id
   and t.plan = 'trial'
   and t.pending_plan = 'starter'
   and e.allowed_features <> array[]::text[];
+
+alter table tenant_entitlements enable row level security;

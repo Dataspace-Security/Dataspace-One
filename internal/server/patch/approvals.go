@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -31,9 +32,11 @@ func (s *Service) fillApprovals(ctx context.Context, tx pgx.Tx, d *Deployment) e
 	d.Approvals = []Approval{}
 	for rows.Next() {
 		var a Approval
-		if err := rows.Scan(&a.By, &a.Reason, &a.At); err != nil {
+		var at time.Time // patch_deployment_approvals.at is timestamptz, not the text-timestamp the other patch_* columns use
+		if err := rows.Scan(&a.By, &a.Reason, &at); err != nil {
 			return err
 		}
+		a.At = at.UTC().Format(time.RFC3339Nano)
 		d.Approvals = append(d.Approvals, a)
 	}
 	return rows.Err()

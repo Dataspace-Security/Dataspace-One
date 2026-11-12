@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROUPS, PINNED, groupsFor } from "./nav";
+import { GROUPS, PINNED, groupsFor, type NavContext } from "./nav";
 import {
   MORE_TAB,
   PHONE_BELOW,
@@ -95,11 +95,17 @@ describe("activeTab", () => {
   });
 });
 
+// Stage 4 product-gated the Patches nav group on the tenant's per-product
+// entitlement (account.products). These invariants are about role and layout,
+// not purchase state, so they run against a tenant that holds the patcher
+// product -- one that sees every group the sidebar can show.
+const patcher: NavContext = { products: { patcher: {} } };
+
 describe("moreSheetGroups", () => {
   it("lists every page the sidebar would, minus the ones with a tab", () => {
     const tabbed = new Set(PHONE_TABS.map((t) => t.to));
     for (const role of ["owner", "admin", "analyst", "auditor"]) {
-      const listed = moreSheetGroups(role).flatMap((g) =>
+      const listed = moreSheetGroups(role, patcher).flatMap((g) =>
         g.items.map((i) => i.to),
       );
       const expected = groupsFor(role)
@@ -111,9 +117,9 @@ describe("moreSheetGroups", () => {
   });
 
   it("keeps sidebar order and group labels", () => {
-    const ids = moreSheetGroups("owner").map((g) => g.id);
+    const ids = moreSheetGroups("owner", patcher).map((g) => g.id);
     expect(ids).toEqual(GROUPS.map((g) => g.id));
-    expect(moreSheetGroups("owner").map((g) => g.label)).toEqual(
+    expect(moreSheetGroups("owner", patcher).map((g) => g.label)).toEqual(
       GROUPS.map((g) => g.label),
     );
   });

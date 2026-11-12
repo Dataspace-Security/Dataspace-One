@@ -214,6 +214,13 @@ func (db *DB) VerifyAuditChain(ctx context.Context, tenantID uuid.UUID) (int64, 
 				&e.PrevHash, &e.RowHash); err != nil {
 				return err
 			}
+			// detail round-tripped through jsonb, which renders its own
+			// canonical text (a space after each colon). The row was hashed
+			// over the compact canonicalJSON bytes at append time, so
+			// re-canonicalise before re-hashing or every row "breaks".
+			if e.Detail, err = canonicalJSON(e.Detail); err != nil {
+				return err
+			}
 
 			if e.Seq != expectedSeq {
 				// A gap means rows were deleted, which the grants are supposed

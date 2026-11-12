@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/repo"
@@ -98,9 +99,11 @@ func loadApprovals(ctx context.Context, tx pgx.Tx, id string) (map[string][]Appr
 	for rows.Next() {
 		var pid string
 		var a Approval
-		if err := rows.Scan(&pid, &a.By, &a.Reason, &a.At); err != nil {
+		var at time.Time // patch_package_approvals.at is timestamptz, not the text-timestamp the other patch_* columns use
+		if err := rows.Scan(&pid, &a.By, &a.Reason, &at); err != nil {
 			return nil, err
 		}
+		a.At = at.UTC().Format(time.RFC3339Nano)
 		out[pid] = append(out[pid], a)
 	}
 	return out, rows.Err()

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // Facts describe the endpoint for applicability and fleet reporting.
@@ -121,7 +121,7 @@ func fillNetwork(h *patchtypes.Hardware) {
 }
 
 // windowsProductName corrects the registry ProductName, which still reads
-// "Windows 10 â€¦" on Windows 11 (first Windows 11 build: 22000).
+// "Windows 10 …" on Windows 11 (first Windows 11 build: 22000).
 func windowsProductName(product string, build int) string {
 	if build >= 22000 && strings.HasPrefix(product, "Windows 10") {
 		return "Windows 11" + strings.TrimPrefix(product, "Windows 10")

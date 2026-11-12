@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // EXE-kind packages (plain exe, Inno Setup, NSIS, WiX Burn) are vendor
@@ -25,7 +25,7 @@ const (
 	// sigCheckFailed prefixes Authenticode failures. "possible tampering"
 	// makes the server treat it as critical, like a hash mismatch.
 	sigCheckFailed  = "signature check failed: "
-	sigTampering    = " â€” possible tampering"
+	sigTampering    = " — possible tampering"
 	burnLogHeader   = "\nburn log (last lines):\n"
 	maxExeArgs      = 32
 	maxExeArgLen    = 256
@@ -241,7 +241,10 @@ func quietUninstall(cmdline, system32 string) (exe string, argv []string, err er
 	}
 	if !strings.HasSuffix(base, ".exe") {
 		if base == "msiexec" {
-			return filepath.Join(system32, "msiexec.exe"), argv, nil
+			// Windows registry data: msiexec.exe always lives under the
+			// system volume, so join with a backslash regardless of the host
+			// OS this runs on (the test executes on every platform).
+			return system32 + `\msiexec.exe`, argv, nil
 		}
 		if !strings.HasPrefix(s, `"`) && strings.Contains(strings.ToLower(s), ".exe") {
 			return "", nil, errors.New("QuietUninstallString has an unquoted program path with spaces (ambiguous)")
@@ -249,7 +252,7 @@ func quietUninstall(cmdline, system32 string) (exe string, argv []string, err er
 		return "", nil, fmt.Errorf("QuietUninstallString program %q is not an .exe", prog)
 	}
 	if base == "msiexec.exe" && !strings.ContainsAny(prog, `\/:`) {
-		return filepath.Join(system32, "msiexec.exe"), argv, nil
+		return system32 + `\msiexec.exe`, argv, nil
 	}
 	if !drivePathRe.MatchString(prog) {
 		return "", nil, fmt.Errorf("QuietUninstallString program %q is not an absolute local path", prog)
@@ -392,7 +395,7 @@ func exeWantVersion(p manifest.Package) string {
 // Mirrors the server's exePresent (internal/store/exe.go) exactly: if this
 // diverged, the agent could skip installing (and so never attempt it) for a
 // package the server can never independently verify as present, leaving the
-// target stuck "installed Â· confirming by inventory" forever.
+// target stuck "installed · confirming by inventory" forever.
 func exeUpToDate(p manifest.Package, it patchtypes.InventoryItem) bool {
 	if !exeAppMatch(p, it) {
 		return false

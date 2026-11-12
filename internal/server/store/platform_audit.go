@@ -225,6 +225,13 @@ func (db *DB) VerifyPlatformAuditChain(ctx context.Context) (int64, error) {
 				return err
 			}
 			e.Detail = json.RawMessage(detail)
+			// detail round-tripped through jsonb, which renders its own
+			// canonical text (a space after each colon). The row was hashed
+			// over the compact canonicalJSON bytes at append time, so
+			// re-canonicalise before re-hashing or every row "breaks".
+			if e.Detail, err = canonicalJSON(e.Detail); err != nil {
+				return err
+			}
 
 			if e.Seq != expectedSeq {
 				return &AuditChainError{Seq: e.Seq, Reason: fmt.Sprintf("expected seq %d", expectedSeq)}

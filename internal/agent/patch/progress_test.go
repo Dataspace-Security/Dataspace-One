@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // noJitter pins the hint jitter to 0 for the test.
@@ -51,7 +51,7 @@ func TestNextWaitJitter(t *testing.T) {
 	lo, hi := time.Duration(float64(10*s)*0.8), time.Duration(float64(10*s)*1.2)
 	for range 200 {
 		if got := nextWait(m, 10*s, 0); got < lo || got > hi {
-			t.Fatalf("random jitter out of Â±20%%: %s", got)
+			t.Fatalf("random jitter out of ±20%%: %s", got)
 		}
 	}
 }

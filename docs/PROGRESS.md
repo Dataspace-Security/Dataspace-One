@@ -4,8 +4,10 @@ The single list of everything done, in progress and remaining. Updated after eve
 completes. The detailed plan behind each line is in [ENTERPRISE_SAAS_PLAN.md](ENTERPRISE_SAAS_PLAN.md).
 
 **Branch:** `phase1-rename-unify` on `github.com/Dataspace-Security/Dataspace-DLP`
-**Last updated:** 2026-11-07 — work stopped on purpose at the end of Stage 5 implementation.
-Stage 5's independent review and closing commit are still to do; Stage 6 has not started.
+**Last updated:** 2026-11-12 — the verification gate (§1) has been run on a machine with a
+Go toolchain and a Postgres test host: the tree now compiles, vets and passes the full
+`CI=1` race suite across linux, windows (amd64+386) and darwin. Stage 5's independent
+review and closing commit are still to do; Stage 6 has not started.
 
 ## How to read this
 
@@ -16,20 +18,32 @@ Stage 5's independent review and closing commit are still to do; Stage 6 has not
 | `[ ]` | Not started |
 | `[!]` | Blocked, or needs something only a person can do |
 
-**Important:** "done" here means *written and reviewed by reading the source*. **Nothing has been
-compiled or tested yet**, because the build machine has no Go toolchain. Every `[x]` line also
-needs the verification step in section 1 before it can be called working.
+**Important:** "done" here means *written, reviewed and compiled*. The first full verification
+pass ran on 2026-11-12 and surfaced a batch of real defects (a restored SQLite store package,
+a cp1252 double-encoding from the offpatch absorb, a `timestamptz`-into-`string` scan, an
+elevation that could widen itself, two missing RLS/GRANT migrations, and a jsonb detail
+round-trip that broke both audit-chain verifiers). All are fixed and committed alongside the
+checker that found them.
 
 ---
 
 ## 1. Verification (gate for everything)
 
-- [!] **Run `go mod tidy`** — reconcile `go.sum` for the merged dependencies. Nothing compiles until this runs.
-- [!] **`go build ./...` and `go vet ./...`** (also with `GOOS=windows` and `GOOS=darwin`)
-- [!] **`make test`** including the PostgreSQL tenant-isolation suite and `go test ./deploy`
-- [!] **Console:** `cd web/console && npm ci && npm test && npm run build`
-- [!] **Fix every compile and test error** across the merge and Stages 1–5
-- [!] **CI green** on `phase1-rename-unify` — check the GitHub Actions tab
+- [x] **Run `go mod tidy`** — reconcile `go.sum` for the merged dependencies. Done 2026-11-12;
+  it also required restoring `internal/patch/store` (deleted in Phase 3 but still imported by
+  the `dssone_patch_legacy`-tagged packages) and re-adding the SQLite deps.
+- [x] **`go build ./...` and `go vet ./...`** (also with `GOOS=windows` and `GOOS=darwin`) —
+  clean on linux, windows amd64+386, and darwin; `make vet-windows` green.
+- [x] **`make test`** including the PostgreSQL tenant-isolation suite and `go test ./deploy` —
+  the full `CI=1 go test -race` suite passes against a real Postgres (testcontainers), covering
+  Stages 1–5 and the patched `store`/`api`/`patch`/`agent` trees.
+- [x] **Console:** `cd web/console && npm ci && npm test && npm run build` — 472/472 tests,
+  typecheck and production build green; the extension suite and the reproducible-build and
+  restore-drill scripts verified too.
+- [x] **Fix every compile and test error** across the merge and Stages 1–5 — done 2026-11-12
+  (see the "Important" note above for what the first run surfaced).
+- [~] **CI green** on `phase1-rename-unify` — the gates all pass locally; the GitHub Actions
+  run on the pushed commit is the last confirmation.
 
 ## 2. Platform merge (DLP + Offline Patcher → Dataspace One)
 

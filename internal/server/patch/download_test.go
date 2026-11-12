@@ -93,8 +93,10 @@ func newDLFixture(t *testing.T, objects objstore.Store, mode string) *dlFixture 
 		}
 		if _, err := tx.Exec(ctx, `
 			insert into patch_deployments (id, tenant_id, deployment_id, package_id, name, state, justification,
-				current_ring, max_failure_pct, max_retries, window_start, window_end, created_by, created_at, updated_at)
-			values ($1,$2,$3,$4,'roll','active','',0,10,3,'','','user:c','now','now')`,
+				rings, current_ring, max_failure_pct, max_retries, window_start, window_end, created_by, created_at, updated_at)
+			-- An active deployment always has >=1 ring (NewDeployment.validate requires
+			-- 1-10), and evaluate's auto-pause path indexes d.Rings[failRing].
+			values ($1,$2,$3,$4,'roll','active','','[{"name":"all","groups":["all"]}]',0,10,3,'','','user:c','now','now')`,
 			store.NewID(), tenant.ID, f.depID, f.packageI); err != nil {
 			return err
 		}

@@ -144,7 +144,6 @@ func (s *Server) TLSConfig() *tls.Config {
 	return cfg
 }
 
-
 func (s *Server) internalTLSConfig() *tls.Config {
 	pool := x509.NewCertPool()
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: pool}
@@ -668,7 +667,7 @@ func (s *Server) packageAction(w http.ResponseWriter, r *http.Request) {
 	if !s.agentAllowed(w, r, r.PathValue("id"), superAdminOnly, agentVendorOnly, store.RoleSuperAdmin) {
 		return
 	}
-	publish := func(p store.Package) error { return s.repo.Publish(p.QuarantinePath, p.SHA256, p.Size) }
+	publish := func(p store.Package) error { return s.repo.Publish(r.Context(), p.QuarantinePath, p.SHA256, p.Size) }
 	v, err := s.store.SetPackageState(r.Context(), actor(r), r.PathValue("id"), action, body.Reason, publish)
 	if err != nil {
 		s.fail(w, err)
@@ -1053,22 +1052,26 @@ func (s *Server) agentContent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "content not available to this endpoint")
 		return
 	}
-	path, err := s.repo.Path(sha)
+	f, info, err := s.repo.Open(r.Context(), sha)
 	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		s.fail(w, err)
+		writeErr(w, 404, err.Error())
 		return
 	}
 	defer f.Close()
-	st, _ := f.Stat()
+	if seek, ok := f.(io.ReadSeeker); ok {
+		// On-disk backends return a seekable handle, so ServeContent can
+		// honour Range requests for resumable downloads.
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("X-Content-SHA256", sha)
+		http.ServeContent(w, r, p.FileName, info.ModTime, seek)
+		return
+	}
+	// Streaming-only backends: ship the whole object with no Range support.
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-SHA256", sha)
-	// ServeContent handles Range for resumable downloads.
-	http.ServeContent(w, r, p.FileName, st.ModTime(), f)
+	w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
+	w.Header().Set("Content-Disposition", `attachment; filename="`+p.FileName+`"`)
+	io.Copy(w, f)
 }
 
 func (s *Server) agentReport(w http.ResponseWriter, r *http.Request) {

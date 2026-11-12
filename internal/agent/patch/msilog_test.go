@@ -47,7 +47,7 @@ func sampleMSILog(props int) string {
 }
 
 func TestDecodeLogText(t *testing.T) {
-	text := "MSI (s) (2C:30) [10:00:00:000]: Produkt: CafÃ© â€” Fehler 1603\r\n"
+	text := "MSI (s) (2C:30) [10:00:00:000]: Produkt: Café — Fehler 1603\r\n"
 	cases := map[string]struct {
 		head, body []byte
 		atStart    bool
@@ -89,7 +89,7 @@ func TestMeaningfulTail(t *testing.T) {
 	if !strings.Contains(got, "Error 1722") || !strings.Contains(got, "CA_ConfigureService. Return value 3.") {
 		t.Errorf("cause missing:\n%s", got)
 	}
-	if !strings.Contains(got, "\nâ€¦\n") {
+	if !strings.Contains(got, "\n…\n") {
 		t.Errorf("no gap marker between the cause and the end:\n%s", got)
 	}
 	if lines[len(lines)-1] != "MainEngineThread is returning 1603" {
@@ -107,8 +107,8 @@ func TestMeaningfulTail(t *testing.T) {
 		t.Errorf("small budget (%d bytes): %q", len(small), small)
 	}
 	// One huge line: cut to the budget at a rune boundary.
-	huge := meaningfulTail(strings.Repeat("Ã©", 1000), 20, 101)
-	if len(huge) > 101 || !strings.HasPrefix(huge, "Ã©") {
+	huge := meaningfulTail(strings.Repeat("é", 1000), 20, 101)
+	if len(huge) > 101 || !strings.HasPrefix(huge, "é") {
 		t.Errorf("huge line: %d bytes %q", len(huge), huge[:8])
 	}
 	if meaningfulTail("\r\n=== Verbose logging stopped ===\r\nProperty(C): A = b\r\n", 20, 1500) != "" {
@@ -177,7 +177,7 @@ func TestWithMSILogKnownConflict(t *testing.T) {
 	os.WriteFile(p, []byte(sb.String()), 0o600)
 
 	got := withMSILog(classifyInstall("msi", 1603), p)
-	want := "blocked: already installed via a different (non-MSI) installer â€” uninstall it manually, then retry"
+	want := "blocked: already installed via a different (non-MSI) installer — uninstall it manually, then retry"
 	if !strings.HasPrefix(got.Detail, want+msiLogHeader) {
 		t.Errorf("detail: %q", got.Detail)
 	}
