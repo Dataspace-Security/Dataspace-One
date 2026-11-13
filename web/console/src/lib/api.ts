@@ -1514,6 +1514,32 @@ export const api = {
   },
 
   /**
+   * The signed-in user's own console actions, from the tenant's audit log.
+   *
+   * The fleet-wide audit log (auditLog) is an auditor function -- it records
+   * who viewed match evidence and who was refused it, so an analyst cannot
+   * read colleagues' rows. But a user's own rows are their own history, and
+   * this is what lets every role -- an analyst included -- see what they did
+   * in this console without /audit access. The server pins the actor to the
+   * caller's email, same construction as myEvents: no actor parameter.
+   *
+   * Paged on seq, the chain position, for the same reason auditLog is.
+   */
+  myAudit: (params: Omit<AuditQuery, "actor"> = {}) => {
+    const query = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== "") query.set(k, String(v));
+    }
+    const suffix = query.toString() ? `?${query}` : "";
+    return request<{ entries: AuditEntry[] | null; next_before?: number }>(
+      `/api/v1/me/audit${suffix}`,
+    ).then((r) => ({
+      entries: r.entries ?? [],
+      nextBefore: r.next_before,
+    }));
+  },
+
+  /**
    * The removable-media estate: which USB vendors are in this tenant's fleet.
    *
    * The event list can already be filtered to a vendor, which answers "show me

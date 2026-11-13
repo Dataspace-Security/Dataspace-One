@@ -505,6 +505,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/events", s.authenticated(s.handleListEvents))
 	s.mux.Handle("GET /api/v1/analytics/data-flow", s.authenticated(s.handleDataFlow))
 	s.mux.Handle("GET /api/v1/me/events", s.authenticated(s.handleMyEvents))
+	// Self-scoped audit log: any role may read its own rows, unlike /audit
+	// above which stays auditor-gated -- see handleMyAudit's own comment.
+	s.mux.Handle("GET /api/v1/me/audit", s.authenticated(s.handleMyAudit))
 
 	s.mux.Handle("POST /api/v1/policies", s.authenticated(s.handleCreatePolicy))
 	s.mux.Handle("GET /api/v1/policies/{id}", s.authenticated(s.handleGetPolicy))
