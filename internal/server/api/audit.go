@@ -44,6 +44,18 @@ type auditRow struct {
 	RowHash string `json:"row_hash"`
 }
 
+// auditRowFromEntry renders one log entry the way the console reads it.
+// handleListAudit and handleMyAudit share it: a second, drifted copy of the
+// field mapping would mean the same entry looks different on two pages.
+func auditRowFromEntry(e store.AuditEntry) auditRow {
+	return auditRow{
+		Seq: e.Seq, OccurredAt: e.OccurredAt.Format(time.RFC3339Nano),
+		Actor: e.ActorEmail, Action: e.Action,
+		TargetType: e.TargetType, TargetID: e.TargetID,
+		Detail: e.Detail, RowHash: hex.EncodeToString(e.RowHash),
+	}
+}
+
 // handleListAudit returns the tenant's audit log, newest first.
 //
 // GET /api/v1/audit?action=&actor=&target_type=&target_id=&since=&until=&before=&limit=
@@ -98,12 +110,7 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 
 	rows := make([]auditRow, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, auditRow{
-			Seq: e.Seq, OccurredAt: e.OccurredAt.Format(time.RFC3339Nano),
-			Actor: e.ActorEmail, Action: e.Action,
-			TargetType: e.TargetType, TargetID: e.TargetID,
-			Detail: e.Detail, RowHash: hex.EncodeToString(e.RowHash),
-		})
+		rows = append(rows, auditRowFromEntry(e))
 	}
 
 	body := map[string]any{"entries": rows}
