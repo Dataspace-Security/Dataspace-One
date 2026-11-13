@@ -157,8 +157,9 @@ Known gaps inside Stage 5:
       persisted in migration 0087 and driven by the payment-provider webhook.
 - [x] Usage dashboards -- a `GET /api/v1/billing/summary` endpoint returns
       provider, dunning state, this period's metered lines and the newest
-      invoices; the console client method is in (`api.billingSummary`).
-      Page rendering is the remaining console polish.
+      invoices; the console Billing page renders the ledger (provider,
+      dunning badge, invoice line items + reference) and the Usage page
+      renders the metered lines, so the dashboard is end to end.
 - [x] Data-residency controls -- a tenant `data_residency` pin
       (migration 0088) that answers "where may this tenant's data live",
       distinct from the 0053 home region; enforced on object writes in
@@ -169,8 +170,11 @@ Known gaps inside Stage 5:
       consumed, invoices issued, the dunning distribution and MRR-like totals
       per product; `GET /api/v1/platform/cost` is the operator-facing view and
       refuses a total whose price catalogue moved out from under a row.
-- [ ] Onboarding automation -- the sign-up → working-workspace path is not
-      yet automated; this is the one Stage 6 item not landed.
+- [x] Onboarding automation -- `CompleteSignup` now seeds the new tenant's
+      `dlp` entitlement in the same transaction (a shared `IncludedFeatures`
+      mapping keeps the code and the 0072 migration's back-fill from
+      drifting), so a fresh sign-up is metered, billed and operable from the
+      first row; `TestCompleteSignupSeedsDlpEntitlement` pins it.
 
 ## 4. Needs a person, outside the code
 
