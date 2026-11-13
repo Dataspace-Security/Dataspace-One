@@ -53,8 +53,8 @@ func TestIngestRefusesATenantOverItsPerTenantRateLimit(t *testing.T) {
 		t.Errorf("throttled batch rejected = %v, want none -- rejection means permanently dropped", second.Rejected)
 	}
 
-	if got := h.metric(t, `dlp_ingest_throttled_total`); got != 1 {
-		t.Errorf("dlp_ingest_throttled_total = %v, want 1", got)
+	if got := h.metric(t, `dssone_ingest_throttled_total`); got != 1 {
+		t.Errorf("dssone_ingest_throttled_total = %v, want 1", got)
 	}
 }
 
@@ -62,9 +62,9 @@ func TestIngestRefusesATenantOverItsPerTenantRateLimit(t *testing.T) {
 // three-way classification the quota draws on one shared per-tenant window
 // total: under the soft threshold a batch is accepted with no signal; over the
 // soft threshold but at or under the hard cap it is accepted in full and the
-// acknowledgement carries a backpressure flag with dlp_ingest_backpressure_total
+// acknowledgement carries a backpressure flag with dssone_ingest_backpressure_total
 // moving; over the hard cap it is refused with ErrIngestRateLimited and
-// dlp_ingest_throttled_total moving, exactly as before any soft threshold
+// dssone_ingest_throttled_total moving, exactly as before any soft threshold
 // existed. One counter drives both thresholds, so a batch is never counted
 // once for the cap and again for the soft line.
 func TestIngestBackpressureIsSignalledBetweenTheSoftThresholdAndTheHardCap(t *testing.T) {
@@ -84,8 +84,8 @@ func TestIngestBackpressureIsSignalledBetweenTheSoftThresholdAndTheHardCap(t *te
 	if under.Backpressure {
 		t.Error("under-soft batch raised backpressure; the tenant is well below the soft threshold")
 	}
-	if got := h.metric(t, `dlp_ingest_backpressure_total`); got != 0 {
-		t.Errorf("dlp_ingest_backpressure_total = %v after an under-soft batch, want 0", got)
+	if got := h.metric(t, `dssone_ingest_backpressure_total`); got != 0 {
+		t.Errorf("dssone_ingest_backpressure_total = %v after an under-soft batch, want 0", got)
 	}
 
 	// 4 more -> running total 9: over the soft threshold (8) but under the
@@ -100,12 +100,12 @@ func TestIngestBackpressureIsSignalledBetweenTheSoftThresholdAndTheHardCap(t *te
 	if !soft.Backpressure {
 		t.Error("batch over the soft threshold did not raise backpressure")
 	}
-	if got := h.metric(t, `dlp_ingest_backpressure_total`); got != 1 {
-		t.Errorf("dlp_ingest_backpressure_total = %v, want 1", got)
+	if got := h.metric(t, `dssone_ingest_backpressure_total`); got != 1 {
+		t.Errorf("dssone_ingest_backpressure_total = %v, want 1", got)
 	}
 	// The hard-reject counter must not have moved: backpressure is not a refusal.
-	if got := h.metric(t, `dlp_ingest_throttled_total`); got != 0 {
-		t.Errorf("dlp_ingest_throttled_total = %v after a backpressured batch, want 0", got)
+	if got := h.metric(t, `dssone_ingest_throttled_total`); got != 0 {
+		t.Errorf("dssone_ingest_throttled_total = %v after a backpressured batch, want 0", got)
 	}
 
 	// 2 more -> running total 11: over the hard cap, refused unchanged.
@@ -119,12 +119,12 @@ func TestIngestBackpressureIsSignalledBetweenTheSoftThresholdAndTheHardCap(t *te
 	if hard.Backpressure {
 		t.Error("a hard-refused batch must not also carry a backpressure signal")
 	}
-	if got := h.metric(t, `dlp_ingest_throttled_total`); got != 1 {
-		t.Errorf("dlp_ingest_throttled_total = %v, want 1", got)
+	if got := h.metric(t, `dssone_ingest_throttled_total`); got != 1 {
+		t.Errorf("dssone_ingest_throttled_total = %v, want 1", got)
 	}
 	// And the backpressure counter did not move on the refusal.
-	if got := h.metric(t, `dlp_ingest_backpressure_total`); got != 1 {
-		t.Errorf("dlp_ingest_backpressure_total = %v after a hard refusal, want it unchanged at 1", got)
+	if got := h.metric(t, `dssone_ingest_backpressure_total`); got != 1 {
+		t.Errorf("dssone_ingest_backpressure_total = %v after a hard refusal, want it unchanged at 1", got)
 	}
 }
 

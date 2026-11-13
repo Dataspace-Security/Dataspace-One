@@ -13,7 +13,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/license"
 )
 
-// The licensing side of dsctl. Two of these three subcommands are vendor tools
+// The licensing side of dssonectl. Two of these three subcommands are vendor tools
 // and one is a customer tool:
 //
 //	keygen  -- vendor, once. Mints the signing key whose public half is stamped
@@ -27,12 +27,12 @@ import (
 // format is not a secret -- the private key is, and it is not here.
 
 func licenseUsage() {
-	fmt.Fprint(os.Stderr, `dsctl license - offline licence files
+	fmt.Fprint(os.Stderr, `dssonectl license - offline licence files
 
 Usage:
-  dsctl license keygen -out <private-key-file>
-  dsctl license issue  -key <private-key-file> -customer <name> -devices <n> -days <n> [flags]
-  dsctl license show   [-pubkey <base64>] <license-file>
+  dssonectl license keygen -out <private-key-file>
+  dssonectl license issue  -key <private-key-file> -customer <name> -devices <n> -days <n> [flags]
+  dssonectl license show   [-pubkey <base64>] <license-file>
 
 issue flags:
   -id <string>          vendor reference (default: generated from the date)
@@ -104,7 +104,7 @@ func runLicenseKeygen(args []string) error {
 
 func runLicenseIssue(args []string) error {
 	fs := flag.NewFlagSet("license issue", flag.ExitOnError)
-	keyPath := fs.String("key", "", "private key file from `dsctl license keygen` (required)")
+	keyPath := fs.String("key", "", "private key file from `dssonectl license keygen` (required)")
 	id := fs.String("id", "", "vendor reference (default: generated from the date)")
 	customer := fs.String("customer", "", "legal entity (required)")
 	edition := fs.String("edition", "private", "what was bought")

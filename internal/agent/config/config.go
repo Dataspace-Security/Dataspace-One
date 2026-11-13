@@ -317,8 +317,8 @@ func SpoolKey(dataDir string) ([]byte, error) {
 // DefaultDataDir is where the agent keeps its state when nothing says otherwise.
 //
 // Lives here rather than in a command, because two binaries need the same answer
-// and must not be able to disagree: dlp-agent creates the directory and
-// dlp-browser-host looks for a socket inside it, so a second copy that drifted
+// and must not be able to disagree: dssone-agent creates the directory and
+// dssone-browser-host looks for a socket inside it, so a second copy that drifted
 // would present as "the extension silently stopped working".
 func DefaultDataDir() string {
 	if runtime.GOOS == "windows" {

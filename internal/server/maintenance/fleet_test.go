@@ -17,7 +17,7 @@ import (
 // The deployment-wide fleet gauges, against a real database.
 //
 // The control plane has counted events the endpoints *discarded* since the
-// spool work -- dlp_endpoint_events_dropped_total -- and published nothing at
+// spool work -- dssone_endpoint_events_dropped_total -- and published nothing at
 // all about what they are still holding. Those are different questions.
 // Dropped is data that is gone; by the time the counter moves, the only thing
 // left to do is explain it. Queued is data that still exists on a disk, and it
@@ -335,12 +335,12 @@ func TestAFailedQueryDoesNotReportAHealthyFleet(t *testing.T) {
 			metrics.SpoolEvents, got)
 	}
 	if got := workerErrors(t, f.reg, "fleet_spool"); got != 1 {
-		t.Errorf(`dlp_worker_errors_total{worker="fleet_spool"} = %v, want 1 -- the `+
+		t.Errorf(`dssone_worker_errors_total{worker="fleet_spool"} = %v, want 1 -- the `+
 			`failure has to be visible somewhere, and this is the series that `+
 			`should be alerted on for it`, got)
 	}
 	if got := workerErrors(t, f.reg, "fleet_siem"); got != 1 {
-		t.Errorf(`dlp_worker_errors_total{worker="fleet_siem"} = %v, want 1: the `+
+		t.Errorf(`dssone_worker_errors_total{worker="fleet_siem"} = %v, want 1: the `+
 			`second query is not skipped because the first failed`, got)
 	}
 }

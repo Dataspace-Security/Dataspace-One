@@ -67,7 +67,7 @@ func install(d Definition) error {
 	}
 
 	s, err := m.CreateService(Name, d.Executable, mgr.Config{
-		DisplayName:  "Dataspace DLP Agent",
+		DisplayName:  "Dataspace One Agent",
 		Description:  Description,
 		StartType:    mgr.StartAutomatic,
 		ErrorControl: mgr.ErrorNormal,

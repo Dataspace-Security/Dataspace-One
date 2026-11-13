@@ -560,8 +560,8 @@ func TestMetricsRecordTheOutcome(t *testing.T) {
 
 	out := reg.Render()
 	for _, want := range []string{
-		`dlp_kms_requests_total{operation="encrypt",outcome="ok"} 1`,
-		`dlp_kms_requests_total{operation="encrypt",outcome="denied"} 1`,
+		`dssone_kms_requests_total{operation="encrypt",outcome="ok"} 1`,
+		`dssone_kms_requests_total{operation="encrypt",outcome="denied"} 1`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("metrics missing %q in:\n%s", want, out)

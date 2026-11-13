@@ -27,13 +27,13 @@ func TestTheGeneratedPlistParsesAsAPropertyList(t *testing.T) {
 
 	for name, d := range map[string]Definition{
 		"ordinary": {
-			Executable: "/usr/local/bin/dlp-agent",
+			Executable: "/usr/local/bin/dssone-agent",
 			DataDir:    "/Library/Application Support/Dataspace",
 		},
 		// The characters that break XML, in the places they really appear: a
 		// volume called "R&D", a directory somebody put angle brackets in.
 		"characters that need escaping": {
-			Executable: "/Volumes/R&D/Dataspace DLP/dlp-agent",
+			Executable: "/Volumes/R&D/Dataspace One/dssone-agent",
 			DataDir:    `/Library/Application Support/<Dataspace> & "co"`,
 		},
 	} {
@@ -66,7 +66,7 @@ func TestThePlistPreservesThePathsThroughEscaping(t *testing.T) {
 	}
 
 	d := Definition{
-		Executable: "/Volumes/R&D/dlp-agent",
+		Executable: "/Volumes/R&D/dssone-agent",
 		DataDir:    "/Library/Application Support/<Dataspace>",
 	}
 	body, err := d.LaunchdPlist()

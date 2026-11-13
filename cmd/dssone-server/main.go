@@ -1,4 +1,4 @@
-// Command dlp-server is the control plane: API, event ingest, and policy
+// Command dssone-server is the control plane: API, event ingest, and policy
 // distribution.
 //
 // The API and ingest tiers are separate deployments of this binary, selected by
@@ -1711,7 +1711,7 @@ func pollPoolStats(ctx context.Context, db *store.DB, reg *metrics.Registry) {
 		// Not a gauge of a moment: this is the count of callers that had to wait
 		// for a connection since start. A rising rate is the early warning that
 		// the pool is too small, well before anything times out.
-		reg.Gauge("dlp_db_pool_acquire_waits_total",
+		reg.Gauge("dssone_db_pool_acquire_waits_total",
 			"Acquires that had to wait for a free connection, since start.",
 			nil, float64(s.EmptyAcquireCount()))
 	}

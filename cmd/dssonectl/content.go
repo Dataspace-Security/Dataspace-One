@@ -14,7 +14,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/license"
 )
 
-// The detector content pack side of dsctl.
+// The detector content pack side of dssonectl.
 //
 //	sign  -- vendor. Turns a JSON pack into a signed token.
 //	show  -- either. Verifies one and prints what it changes, which is what an
@@ -25,11 +25,11 @@ import (
 // bespoke format would make both harder for no benefit.
 
 func contentUsage() {
-	fmt.Fprint(os.Stderr, `dsctl content - signed detector content packs
+	fmt.Fprint(os.Stderr, `dssonectl content - signed detector content packs
 
 Usage:
-  dsctl content sign -key <private-key-file> -in <pack.json> [-out <pack.dscon>]
-  dsctl content show [-pubkey <base64>] <pack.dscon>
+  dssonectl content sign -key <private-key-file> -in <pack.json> [-out <pack.dscon>]
+  dssonectl content show [-pubkey <base64>] <pack.dscon>
 
 A pack is JSON:
 
@@ -52,7 +52,7 @@ A pack is JSON:
   }
 
 Measure a pack against the labelled corpus before shipping it:
-  dsctl accuracy -content <pack.dscon>
+  dssonectl accuracy -content <pack.dscon>
 `)
 }
 
@@ -77,7 +77,7 @@ func runContent(args []string) error {
 
 func runContentSign(args []string) error {
 	fs := flag.NewFlagSet("content sign", flag.ExitOnError)
-	keyPath := fs.String("key", "", "private key file from `dsctl license keygen` (required)")
+	keyPath := fs.String("key", "", "private key file from `dssonectl license keygen` (required)")
 	in := fs.String("in", "", "pack JSON (required)")
 	out := fs.String("out", "", "write here instead of stdout")
 	if err := fs.Parse(args); err != nil {

@@ -192,7 +192,7 @@ func TestQueryDeviceIsAudited(t *testing.T) {
 }
 
 // Remote label-floor write from the console: the console-dispatched side of
-// dsctl label set/clear. Unlike the read-only query above, this is
+// dssonectl label set/clear. Unlike the read-only query above, this is
 // admin-only -- see handleSetLabelFloor.
 
 func TestSetLabelFloorRequiresAdmin(t *testing.T) {

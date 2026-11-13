@@ -9,34 +9,34 @@ import (
 // Metric names. Gathered here rather than typed at each call site, because a
 // typo produces a second silent time series rather than an error.
 const (
-	HTTPRequests = "dlp_http_requests_total"
-	HTTPDuration = "dlp_http_request_duration_seconds"
-	BuildInfo    = "dlp_build_info"
-	DBPool       = "dlp_db_pool_connections"
-	WorkerRuns   = "dlp_worker_runs_total"
-	WorkerErrors = "dlp_worker_errors_total"
+	HTTPRequests = "dssone_http_requests_total"
+	HTTPDuration = "dssone_http_request_duration_seconds"
+	BuildInfo    = "dssone_build_info"
+	DBPool       = "dssone_db_pool_connections"
+	WorkerRuns   = "dssone_worker_runs_total"
+	WorkerErrors = "dssone_worker_errors_total"
 	// EventPartitionsCreated counts monthly events partitions the maintenance
 	// worker created. It moves about once a month; a flat line in a month
 	// where it should have moved is the early warning for the failure that
 	// otherwise shows up as rejected ingest.
-	EventPartitionsCreated = "dlp_events_partitions_created_total"
+	EventPartitionsCreated = "dssone_events_partitions_created_total"
 
 	// RetentionPartitionsDropped counts whole events partitions the retention
 	// sweep dropped because every row in them was past its own tenant's window.
-	RetentionPartitionsDropped = "dlp_retention_partitions_dropped_total"
+	RetentionPartitionsDropped = "dssone_retention_partitions_dropped_total"
 
 	// The optional log lake (internal/server/lake). All deployment-wide and
 	// unlabelled by tenant, like every other series here.
-	LakeObjectsWritten = "dlp_lake_objects_written_total"
-	LakeBytesWritten   = "dlp_lake_bytes_written_total"
+	LakeObjectsWritten = "dssone_lake_objects_written_total"
+	LakeBytesWritten   = "dssone_lake_bytes_written_total"
 	// LakeRecordsDropped counts records the lake could not take (mirror mode
 	// under backpressure or after a shutdown drain gave up). In tiered mode
 	// nothing is dropped: the batch is refused instead.
-	LakeRecordsDropped = "dlp_lake_records_dropped_total"
-	LakeFlushErrors    = "dlp_lake_flush_errors_total"
-	LakeBufferedBytes  = "dlp_lake_buffered_bytes"
+	LakeRecordsDropped = "dssone_lake_records_dropped_total"
+	LakeFlushErrors    = "dssone_lake_flush_errors_total"
+	LakeBufferedBytes  = "dssone_lake_buffered_bytes"
 	// RetentionLakeObjectsDeleted counts lake objects the retention sweep removed.
-	RetentionLakeObjectsDeleted = "dlp_retention_lake_objects_deleted_total"
+	RetentionLakeObjectsDeleted = "dssone_retention_lake_objects_deleted_total"
 
 	// The fleet. These two were declared when this package was written and
 	// incremented by nothing, so the control plane's only signal that a bank's
@@ -46,7 +46,7 @@ const (
 	// EventsTotal carries an outcome: accepted, duplicate or rejected. The split
 	// matters because the three failure modes look identical from outside.
 	// Duplicates are normal and expected; the agent retries hard by design.
-	EventsTotal = "dlp_events_total"
+	EventsTotal = "dssone_events_total"
 	// EventsRejected breaks the rejected outcome down by reason. A rejected
 	// event is a permanently lost event -- the agent is told to drop it from its
 	// spool -- so this is the series that catches a fleet and a control plane
@@ -57,7 +57,7 @@ const (
 	// label taken from one would let a single misbehaving endpoint mint
 	// unbounded series. The registry's own guard does not catch that: it
 	// defends against disclosure and id-shaped values, not against cardinality.
-	EventsRejected = "dlp_events_rejected_total"
+	EventsRejected = "dssone_events_rejected_total"
 	// IngestThrottled is batches refused because the tenant that sent them was
 	// over its per-tenant ingest rate limit (ADR-0003's mitigation for a noisy
 	// tenant sharing a database with everyone else). Deliberately not folded
@@ -66,7 +66,7 @@ const (
 	// unacknowledged and still spooled, tried again once the window rolls
 	// over. Counted once per throttled batch, not per event inside it, the
 	// same granularity the decision was made at.
-	IngestThrottled = "dlp_ingest_throttled_total"
+	IngestThrottled = "dssone_ingest_throttled_total"
 	// IngestBackpressure is batches the control plane accepted and stored in
 	// full while asking the tenant that sent them to slow down: over a soft
 	// threshold below the hard cap, but not yet over the cap. The distinction
@@ -79,8 +79,8 @@ const (
 	// a tenant climb toward its cap needs to see the second start moving
 	// before the first does. Counted once per backpressured batch, the same
 	// granularity the decision is made at, matching IngestThrottled.
-	IngestBackpressure = "dlp_ingest_backpressure_total"
-	EnrollTotal        = "dlp_enrollments_total"
+	IngestBackpressure = "dssone_ingest_backpressure_total"
+	EnrollTotal        = "dssone_enrollments_total"
 	// EventsDropped is events the *endpoints* threw away because their spools
 	// were full -- data the product has already lost, as distinct from
 	// EventsRejected, which is data the control plane refused.
@@ -89,7 +89,7 @@ const (
 	// A fleet that cannot reach the control plane is exactly a fleet whose
 	// console nobody is watching, and by the time anyone looks the events are
 	// gone.
-	EventsDropped = "dlp_endpoint_events_dropped_total"
+	EventsDropped = "dssone_endpoint_events_dropped_total"
 
 	// What the fleet is still holding, as distinct from what it has already
 	// lost. EventsDropped above is the loss; these are the warning that comes
@@ -104,16 +104,16 @@ const (
 	// deployment where these numbers matter most is the one with no fleet size
 	// to read them against. Zero queued events across zero devices and zero
 	// queued across a healthy fleet are the same reading without it.
-	FleetDevices = "dlp_fleet_devices"
+	FleetDevices = "dssone_fleet_devices"
 	// SpoolEvents is events sitting undelivered on endpoint disks, summed. A
 	// risk rather than a loss -- they drain when the uplink returns -- but it is
 	// the number that rises before EventsDropped starts moving, and the only one
 	// that can be acted on while the data still exists.
-	SpoolEvents = "dlp_endpoint_spool_events"
+	SpoolEvents = "dssone_endpoint_spool_events"
 	// SpoolEventsMax is the deepest single endpoint. Published alongside the sum
 	// because the sum cannot tell one laptop that spent a fortnight offline from
 	// a site that lost egress this morning, and those want different people.
-	SpoolEventsMax = "dlp_endpoint_spool_events_max"
+	SpoolEventsMax = "dssone_endpoint_spool_events_max"
 
 	// SIEM forwarding. SIEMBacklogSeconds is the age of the oldest un-forwarded
 	// event across every enabled destination in the deployment: the quiet
@@ -122,29 +122,29 @@ const (
 	//
 	// The threshold lives in the alerting rule, not here. What is published is
 	// the measurement.
-	SIEMBacklogSeconds = "dlp_siem_backlog_seconds"
+	SIEMBacklogSeconds = "dssone_siem_backlog_seconds"
 	// SIEMDestinations is how many enabled destinations exist, and it is what
 	// stops a zero backlog from lying. No feeds configured and every feed
 	// current both read as zero seconds; only this tells them apart.
-	SIEMDestinations = "dlp_siem_destinations"
+	SIEMDestinations = "dssone_siem_destinations"
 
 	// Licence. Seats used against seats bought is the number an operator wants
 	// an alert on well before it is reached, because the alternative is finding
 	// out when a rollout stops halfway through a branch.
-	LicenseValid     = "dlp_license_valid"
-	LicenseExpiry    = "dlp_license_expiry_timestamp_seconds"
-	LicenseSeatsUsed = "dlp_license_seats_used"
-	LicenseSeatsMax  = "dlp_license_seats_max"
+	LicenseValid     = "dssone_license_valid"
+	LicenseExpiry    = "dssone_license_expiry_timestamp_seconds"
+	LicenseSeatsUsed = "dssone_license_seats_used"
+	LicenseSeatsMax  = "dssone_license_seats_max"
 
 	// ContentVersion is the detector content pack in use. 0 means the built-in
 	// set. Worth a series because detection quietly not improving is invisible.
-	ContentVersion = "dlp_content_pack_version"
+	ContentVersion = "dssone_content_pack_version"
 
 	// The customer's key manager. Worth its own series because when it is down,
 	// every symptom elsewhere -- enrollments failing, bundles not publishing --
 	// points somewhere else entirely.
-	KMSRequests = "dlp_kms_requests_total"
-	KMSDuration = "dlp_kms_request_duration_seconds"
+	KMSRequests = "dssone_kms_requests_total"
+	KMSDuration = "dssone_kms_request_duration_seconds"
 )
 
 // statusRecorder captures the status code, which http.ResponseWriter does not
@@ -260,14 +260,14 @@ func Handler(reg *Registry) http.Handler {
 }
 
 // WorkerLastRun is when a background worker last completed a pass.
-const WorkerLastRun = "dlp_worker_last_run_timestamp_seconds"
+const WorkerLastRun = "dssone_worker_last_run_timestamp_seconds"
 
 // WorkerPass records that a background worker finished a pass.
 //
 // One call per worker per pass, and the timestamp is the point of it. A counter
 // that stops increasing is only visible if somebody is watching the rate; a
 // timestamp that stops moving is an alert anyone can write in one line
-// (`time() - dlp_worker_last_run_timestamp_seconds > 3600`). This codebase has
+// (`time() - dssone_worker_last_run_timestamp_seconds > 3600`). This codebase has
 // already shipped two background jobs that never ran at all, and neither was
 // noticed by anything.
 func (r *Registry) WorkerPass(name string, err error) {

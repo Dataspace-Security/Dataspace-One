@@ -108,7 +108,7 @@ middleware rather than needing its own opt-in (see the bullet below).
   with 429 and `Retry-After` (`internal/server/agentapi/events.go`) but, unlike a rejected
   event, never acknowledged: the whole batch stays spooled on the agent and is retried once
   the window rolls over, the same as a storage failure, and is counted on its own metric
-  (`dlp_ingest_throttled_total`) rather than folded into `dlp_events_rejected_total`, which
+  (`dssone_ingest_throttled_total`) rather than folded into `dssone_events_rejected_total`, which
   means permanently dropped.
 - **The same counter, reused for a third caller: `internal/server/agentapi/ratelimit.go`'s
   `checkEnrollRateLimit`, applied to `POST /api/agent/v1/enroll` before the body is

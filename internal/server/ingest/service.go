@@ -163,7 +163,7 @@ func (s *Service) SetWebhooks(w *webhooks.Service) { s.webhooks = w }
 // New builds the ingest service.
 //
 // The registry is a required argument rather than an optional setter, and that
-// is the whole point: `dlp_events_total` existed as a declared metric name for
+// is the whole point: `dssone_events_total` existed as a declared metric name for
 // as long as this package has existed and nothing ever incremented it. A
 // `WithMetrics` that main.go could forget to call would reproduce exactly that,
 // and reproduce it silently. A parameter cannot be forgotten.
@@ -185,7 +185,7 @@ func New(db *store.DB, now Clock, reg *metrics.Registry) *Service {
 	//
 	// This registry creates a series on first use, which is the right default
 	// and is wrong for exactly this metric. The alert an operator wants is
-	// `rate(dlp_events_total{outcome="accepted"}[15m]) == 0`, and in PromQL a
+	// `rate(dssone_events_total{outcome="accepted"}[15m]) == 0`, and in PromQL a
 	// comparison against a series that does not exist matches nothing -- so the
 	// case it most needs to catch, a deployment where the fleet has never
 	// reported at all, would be the one case it stayed silent for. Found by

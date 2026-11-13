@@ -18,19 +18,19 @@ import (
 
 func TestCountersAndGaugesRender(t *testing.T) {
 	r := New()
-	r.Counter("dlp_things_total", "Things.", map[string]string{"kind": "a"}, 1)
-	r.Counter("dlp_things_total", "Things.", map[string]string{"kind": "a"}, 2)
-	r.Counter("dlp_things_total", "Things.", map[string]string{"kind": "b"}, 5)
-	r.Gauge("dlp_depth", "Depth.", nil, 7)
+	r.Counter("dssone_things_total", "Things.", map[string]string{"kind": "a"}, 1)
+	r.Counter("dssone_things_total", "Things.", map[string]string{"kind": "a"}, 2)
+	r.Counter("dssone_things_total", "Things.", map[string]string{"kind": "b"}, 5)
+	r.Gauge("dssone_depth", "Depth.", nil, 7)
 
 	out := r.Render()
 	for _, want := range []string{
-		"# HELP dlp_things_total Things.",
-		"# TYPE dlp_things_total counter",
-		`dlp_things_total{kind="a"} 3`,
-		`dlp_things_total{kind="b"} 5`,
-		"# TYPE dlp_depth gauge",
-		"dlp_depth 7",
+		"# HELP dssone_things_total Things.",
+		"# TYPE dssone_things_total counter",
+		`dssone_things_total{kind="a"} 3`,
+		`dssone_things_total{kind="b"} 5`,
+		"# TYPE dssone_depth gauge",
+		"dssone_depth 7",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -41,7 +41,7 @@ func TestCountersAndGaugesRender(t *testing.T) {
 func TestHistogramBucketsAreCumulative(t *testing.T) {
 	r := New()
 	for _, v := range []float64{0.001, 0.02, 0.3, 30} {
-		r.Observe("dlp_latency_seconds", "Latency.", nil, v)
+		r.Observe("dssone_latency_seconds", "Latency.", nil, v)
 	}
 	out := r.Render()
 
@@ -49,11 +49,11 @@ func TestHistogramBucketsAreCumulative(t *testing.T) {
 	// below 0.05, not just what fell in that band. Getting this wrong produces a
 	// chart that looks plausible and is wrong at every quantile.
 	for _, want := range []string{
-		`dlp_latency_seconds_bucket{le="0.005"} 1`,
-		`dlp_latency_seconds_bucket{le="0.05"} 2`,
-		`dlp_latency_seconds_bucket{le="0.5"} 3`,
-		`dlp_latency_seconds_bucket{le="+Inf"} 4`,
-		"dlp_latency_seconds_count 4",
+		`dssone_latency_seconds_bucket{le="0.005"} 1`,
+		`dssone_latency_seconds_bucket{le="0.05"} 2`,
+		`dssone_latency_seconds_bucket{le="0.5"} 3`,
+		`dssone_latency_seconds_bucket{le="+Inf"} 4`,
+		"dssone_latency_seconds_count 4",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -62,7 +62,7 @@ func TestHistogramBucketsAreCumulative(t *testing.T) {
 
 	// The one above every bucket must still be in +Inf and in the sum, or a
 	// timeout disappears from the very chart drawn to find timeouts.
-	if !strings.Contains(out, "dlp_latency_seconds_sum 30.321") {
+	if !strings.Contains(out, "dssone_latency_seconds_sum 30.321") {
 		t.Errorf("the sum omits the outlier:\n%s", out)
 	}
 }
@@ -92,7 +92,7 @@ func TestATenantLabelIsRefused(t *testing.T) {
 				t.Error("Counter accepted a tenant label without panicking")
 			}
 		}()
-		New().Counter("dlp_x_total", "x", map[string]string{"tenant": "alpha"}, 1)
+		New().Counter("dssone_x_total", "x", map[string]string{"tenant": "alpha"}, 1)
 	}()
 }
 
@@ -115,9 +115,9 @@ func TestOrdinaryLabelsAreAccepted(t *testing.T) {
 func TestRenderIsStable(t *testing.T) {
 	r := New()
 	for _, kind := range []string{"c", "a", "b"} {
-		r.Counter("dlp_z_total", "Z.", map[string]string{"kind": kind}, 1)
+		r.Counter("dssone_z_total", "Z.", map[string]string{"kind": kind}, 1)
 	}
-	r.Gauge("dlp_a_gauge", "A.", nil, 1)
+	r.Gauge("dssone_a_gauge", "A.", nil, 1)
 
 	// Byte-identical between scrapes of an unchanged process. That is what makes
 	// a diff meaningful and the output readable during an incident, and it is
@@ -128,7 +128,7 @@ func TestRenderIsStable(t *testing.T) {
 			t.Fatalf("render is not stable:\n%s\n---\n%s", first, got)
 		}
 	}
-	if strings.Index(first, "dlp_a_gauge") > strings.Index(first, "dlp_z_total") {
+	if strings.Index(first, "dssone_a_gauge") > strings.Index(first, "dssone_z_total") {
 		t.Error("metric names are not sorted")
 	}
 }
@@ -157,7 +157,7 @@ func TestTheRouteLabelIsThePatternNotThePath(t *testing.T) {
 			t.Errorf("the path segment %q reached the metrics output:\n%s", id, out)
 		}
 	}
-	if !strings.Contains(out, `dlp_http_requests_total{listener="console",method="GET",route="/api/v1/devices/{id}",status="2xx"} 3`) {
+	if !strings.Contains(out, `dssone_http_requests_total{listener="console",method="GET",route="/api/v1/devices/{id}",status="2xx"} 3`) {
 		t.Errorf("three requests did not collapse into one series:\n%s", out)
 	}
 }
@@ -218,15 +218,15 @@ func TestWorkerPassRecordsTheHeartbeat(t *testing.T) {
 	r.WorkerPass("retention", errAny{})
 
 	out := r.Render()
-	if !strings.Contains(out, `dlp_worker_runs_total{worker="retention"} 3`) {
+	if !strings.Contains(out, `dssone_worker_runs_total{worker="retention"} 3`) {
 		t.Errorf("runs not counted:\n%s", out)
 	}
-	if !strings.Contains(out, `dlp_worker_errors_total{worker="retention"} 1`) {
+	if !strings.Contains(out, `dssone_worker_errors_total{worker="retention"} 1`) {
 		t.Errorf("errors not counted:\n%s", out)
 	}
 	// The timestamp is the point: a counter that stops rising is only visible to
 	// somebody watching a rate, but a stalled timestamp is a one-line alert.
-	if !strings.Contains(out, `dlp_worker_last_run_timestamp_seconds{worker="retention"}`) {
+	if !strings.Contains(out, `dssone_worker_last_run_timestamp_seconds{worker="retention"}`) {
 		t.Errorf("no heartbeat timestamp:\n%s", out)
 	}
 }
@@ -266,14 +266,14 @@ func TestConcurrentUpdatesDoNotRace(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			r.Counter("dlp_c_total", "C.", map[string]string{"n": string(rune('a' + i%5))}, 1)
-			r.Observe("dlp_h_seconds", "H.", nil, float64(i)/100)
+			r.Counter("dssone_c_total", "C.", map[string]string{"n": string(rune('a' + i%5))}, 1)
+			r.Observe("dssone_h_seconds", "H.", nil, float64(i)/100)
 			_ = r.Render()
 		}(i)
 	}
 	wg.Wait()
 
-	if !strings.Contains(r.Render(), "dlp_h_seconds_count 50") {
+	if !strings.Contains(r.Render(), "dssone_h_seconds_count 50") {
 		t.Errorf("lost an observation:\n%s", r.Render())
 	}
 }
@@ -282,7 +282,7 @@ func TestLabelValuesAreEscaped(t *testing.T) {
 	r := New()
 	// A proxy can put anything in a method. One unescaped quote breaks every
 	// metric in the response, not only the offending line.
-	r.Counter("dlp_x_total", "X.", map[string]string{"method": `GE"T`}, 1)
+	r.Counter("dssone_x_total", "X.", map[string]string{"method": `GE"T`}, 1)
 	if !strings.Contains(r.Render(), `method="GE\"T"`) {
 		t.Errorf("a quote was not escaped:\n%s", r.Render())
 	}
@@ -290,7 +290,7 @@ func TestLabelValuesAreEscaped(t *testing.T) {
 
 func TestHandlerServesTheTextFormat(t *testing.T) {
 	r := New()
-	r.Gauge("dlp_up", "Up.", nil, 1)
+	r.Gauge("dssone_up", "Up.", nil, 1)
 
 	rec := httptest.NewRecorder()
 	Handler(r).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -305,7 +305,7 @@ func TestHandlerServesTheTextFormat(t *testing.T) {
 	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("cache-control %q", cc)
 	}
-	if !strings.Contains(rec.Body.String(), "dlp_up 1") {
+	if !strings.Contains(rec.Body.String(), "dssone_up 1") {
 		t.Errorf("body:\n%s", rec.Body.String())
 	}
 }

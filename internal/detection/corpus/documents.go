@@ -411,8 +411,8 @@ const (
 )
 
 var checksums = map[string]string{
-	"dlp-agent-amd64.exe": "sha256:9c1e8b7d0356af914c2e7b8d05a3f1c69e424f2a9c1e8b7d0356af914c2e7b8d",
-	"dlp-agent-386.exe":   "sha256:0356af914c2e7b8d05a3f1c69e424f2a9c1e8b7d0356af914c2e7b8d05a3f1c6",
+	"dssone-agent-amd64.exe": "sha256:9c1e8b7d0356af914c2e7b8d05a3f1c69e424f2a9c1e8b7d0356af914c2e7b8d",
+	"dssone-agent-386.exe":   "sha256:0356af914c2e7b8d05a3f1c69e424f2a9c1e8b7d0356af914c2e7b8d05a3f1c6",
 }
 `,
 		WantLabel: detection.Internal,

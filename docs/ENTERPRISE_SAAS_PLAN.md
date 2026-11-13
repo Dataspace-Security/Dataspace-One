@@ -308,9 +308,11 @@ monitoring.
 - A search engine over the log-lake is only a seam (`lake.Source`); a stream buffer is not built.
 - Load test at the target endpoint count is outstanding.
 - Open low-severity review notes from Stages 2, 3 and 4 (see each stage's `review.md`).
-- Docs now use the `dssone` names; the Go usage/help strings, metric names, and the
-  MSI source filename still carry the older `dsctl` / `dlp-*` identity — a code change,
-  not a doc one (tracked in the ADR-0013 consequences).
+- Docs and the Go code now both use the `dssone` names: usage/help strings, the
+  operator-visible `dssone_*` metric names, the service description and the agent
+  event actor all carry the new identity. The MSI source filename and the MSI
+  GUIDs / installed `.exe` filenames stay on the older name deliberately
+  (tracked in the ADR-0013 consequences).
 
 **Needs a person, outside the code:**
 1. Run `go mod tidy`, then build, vet and test on a machine with Go, and fix what breaks. This

@@ -15,7 +15,7 @@ import (
 
 func def() Definition {
 	return Definition{
-		Executable: "/usr/local/bin/dlp-agent",
+		Executable: "/usr/local/bin/dssone-agent",
 		DataDir:    "/var/lib/dataspace-dlp",
 	}
 }
@@ -63,9 +63,9 @@ func TestTheServiceIsToldWhichDataDirectoryToUse(t *testing.T) {
 // manager. It installs cleanly and then cannot start.
 func TestRelativePathsAreRefused(t *testing.T) {
 	for name, d := range map[string]Definition{
-		"relative executable": {Executable: "dlp-agent", DataDir: "/var/lib/dlp"},
-		"relative data dir":   {Executable: "/usr/local/bin/dlp-agent", DataDir: "state"},
-		"both relative":       {Executable: "dlp-agent", DataDir: "state"},
+		"relative executable": {Executable: "dssone-agent", DataDir: "/var/lib/dlp"},
+		"relative data dir":   {Executable: "/usr/local/bin/dssone-agent", DataDir: "state"},
+		"both relative":       {Executable: "dssone-agent", DataDir: "state"},
 	} {
 		if err := d.Validate(); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -114,7 +114,7 @@ func TestThePlistRunsAtLoadAndStaysRunning(t *testing.T) {
 // silently never registers.
 func TestPlistPathsAreXMLEscaped(t *testing.T) {
 	d := Definition{
-		Executable: "/Volumes/R&D/dlp-agent",
+		Executable: "/Volumes/R&D/dssone-agent",
 		DataDir:    "/Library/Application Support/<Dataspace>",
 	}
 	plist, err := d.LaunchdPlist()
@@ -140,8 +140,8 @@ func TestPlistPathsAreXMLEscaped(t *testing.T) {
 // because the obvious mistake is to apply one format's rules to the other.
 func TestPlistArgumentsWithSpacesAreNotQuoted(t *testing.T) {
 	d := Definition{
-		Executable: "/Applications/Dataspace DLP/dlp-agent",
-		DataDir:    "/Library/Application Support/Dataspace DLP",
+		Executable: "/Applications/Dataspace One/dssone-agent",
+		DataDir:    "/Library/Application Support/Dataspace One",
 	}
 	plist, err := d.LaunchdPlist()
 	if err != nil {
@@ -161,7 +161,7 @@ func TestPlistArgumentsWithSpacesAreNotQuoted(t *testing.T) {
 	if strings.Contains(args, `"`) || strings.Contains(args, "&quot;") {
 		t.Errorf("a plist argument was quoted; each is already its own element:\n%s", args)
 	}
-	if !strings.Contains(args, "<string>/Applications/Dataspace DLP/dlp-agent</string>") {
+	if !strings.Contains(args, "<string>/Applications/Dataspace One/dssone-agent</string>") {
 		t.Errorf("the spaced path was mangled:\n%s", args)
 	}
 }
@@ -183,8 +183,8 @@ func TestThePlistLogsSomewhereUnderTheDataDirectoryByDefault(t *testing.T) {
 // fails to start with an error naming a file nobody has heard of.
 func TestSystemdQuotesArgumentsContainingSpaces(t *testing.T) {
 	d := Definition{
-		Executable: "/opt/Dataspace DLP/dlp-agent",
-		DataDir:    "/var/lib/Dataspace DLP",
+		Executable: "/opt/Dataspace One/dssone-agent",
+		DataDir:    "/var/lib/Dataspace One",
 	}
 	unit, err := d.SystemdUnit()
 	if err != nil {
@@ -200,11 +200,11 @@ func TestSystemdQuotesArgumentsContainingSpaces(t *testing.T) {
 	if exec == "" {
 		t.Fatalf("no ExecStart:\n%s", unit)
 	}
-	if !strings.Contains(exec, `"/opt/Dataspace DLP/dlp-agent"`) {
+	if !strings.Contains(exec, `"/opt/Dataspace One/dssone-agent"`) {
 		t.Errorf("the spaced executable is not quoted, so systemd reads it as two "+
 			"arguments: %s", exec)
 	}
-	if !strings.Contains(exec, `"/var/lib/Dataspace DLP"`) {
+	if !strings.Contains(exec, `"/var/lib/Dataspace One"`) {
 		t.Errorf("the spaced data directory is not quoted: %s", exec)
 	}
 }
@@ -216,7 +216,7 @@ func TestSystemdLeavesOrdinaryPathsUnquoted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unit: %v", err)
 	}
-	if !strings.Contains(unit, "ExecStart=/usr/local/bin/dlp-agent run -data-dir /var/lib/dataspace-dlp") {
+	if !strings.Contains(unit, "ExecStart=/usr/local/bin/dssone-agent run -data-dir /var/lib/dataspace-dlp") {
 		t.Errorf("an ordinary path was quoted or reordered:\n%s", unit)
 	}
 }
@@ -242,7 +242,7 @@ func TestSystemdRestartsTheAgentAndConfinesIt(t *testing.T) {
 // directory listed the agent cannot write its spool -- and the failure is at
 // runtime, not at install.
 func TestTheDataDirectoryStaysWritableUnderProtectSystem(t *testing.T) {
-	d := Definition{Executable: "/usr/local/bin/dlp-agent", DataDir: "/srv/dlp-state"}
+	d := Definition{Executable: "/usr/local/bin/dssone-agent", DataDir: "/srv/dlp-state"}
 	unit, err := d.SystemdUnit()
 	if err != nil {
 		t.Fatalf("unit: %v", err)

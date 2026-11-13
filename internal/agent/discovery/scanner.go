@@ -89,7 +89,7 @@ var skipDirs = map[string]bool{
 	"$recycle.bin": true, "system volume information": true,
 	"windows": true, "winsxs": true, "program files": true,
 	"program files (x86)": true, "programdata": true,
-	"appdata": true, "library": true, "dlp-agent": true, "dataspace": true,
+	"appdata": true, "library": true, "dssone-agent": true, "dataspace": true,
 	"__pycache__": true, "vendor": true, ".cache": true,
 }
 

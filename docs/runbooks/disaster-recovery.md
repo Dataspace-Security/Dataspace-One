@@ -57,10 +57,10 @@ Two endpoints, deliberately different questions (`internal/server/api/handlers.g
   is broken — check Postgres first.
 
 Background workers publish their own health independent of request traffic:
-`dlp_worker_runs_total` and `dlp_worker_errors_total`, both labelled `worker=...`
+`dssone_worker_runs_total` and `dssone_worker_errors_total`, both labelled `worker=...`
 (`escalation`, `retention`, `quarantine`, `fleet_spool`, `fleet_siem` —
 `internal/server/metrics/http.go`'s `WorkerPass`), and
-`dlp_worker_last_run_timestamp_seconds` per worker. A worker that has stopped running
+`dssone_worker_last_run_timestamp_seconds` per worker. A worker that has stopped running
 entirely — not erroring, simply silent — shows up as that timestamp aging past its own
 interval, the same alert shape `docs/ROADMAP.md` already specifies for the fleet-gauge
 worker.
@@ -78,7 +78,7 @@ worker.
    one. In the air-gap reference deployment this is `docker compose restart server`; under
    any other supervisor, whatever that supervisor's own restart command is.
 3. Confirm recovery with `/readyz`, then confirm the workers resumed:
-   `dlp_worker_last_run_timestamp_seconds` should advance within each worker's own interval
+   `dssone_worker_last_run_timestamp_seconds` should advance within each worker's own interval
    (`EscalationSweepInterval` and the equivalent constants for the others).
 
 ### Restoring from backup

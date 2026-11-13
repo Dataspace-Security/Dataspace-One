@@ -15,7 +15,7 @@ import (
 const CommandKindQuery = "query"
 
 // CommandKindLabel asks the agent to set or clear a <path>.dlplabel
-// sidecar -- the console-dispatched side of the same floor dsctl label
+// sidecar -- the console-dispatched side of the same floor dssonectl label
 // set/clear writes from a terminal on the endpoint. Unlike
 // CommandKindQuery, which only answers a question, this changes what the
 // device's own decision loop and discovery scanner do with the file
@@ -199,9 +199,9 @@ type LabelPayload struct {
 	// an operator-chosen table name.
 	Path string `json:"path"`
 	// Label names the floor to set, one of detection's four built-in names
-	// (case-insensitive, same as dsctl label set). Empty clears any
+	// (case-insensitive, same as dssonectl label set). Empty clears any
 	// existing floor instead of setting one -- the same two operations
-	// dsctl label exposes as set/clear, chosen by whether this field is
+	// dssonectl label exposes as set/clear, chosen by whether this field is
 	// empty rather than a second command kind, since the agent-side effect
 	// is one code path either way.
 	Label string `json:"label,omitempty"`

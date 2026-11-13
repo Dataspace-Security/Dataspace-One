@@ -115,7 +115,10 @@ Stage 5 closing (done 2026-11-13):
       review and defect-fix are in, the report update is the last step.
 
 Known gaps inside Stage 5:
-- [ ] Console UI for SCIM groups, roles, change approvals and break-glass (API only so far)
+- [x] Console UI for SCIM groups, roles, change approvals and break-glass
+      -- four pages in `web/console/src/pages/` (ScimGroups, Roles,
+      ChangeApprovals, BreakGlass) bound to the existing endpoints; the SCIM
+      page pastes a scim-scoped key (a session cookie is refused by design).
 - [x] Some API handlers still use the old role guards -- narrowed and closed for
       everything with a 1:1 mapping: every guard named in
       `internal/server/rbac/rbac_test.go`'s `TestLegacyEquivalenceMatrix` is
@@ -133,7 +136,14 @@ Known gaps inside Stage 5:
       pages), the enrollment `IsAdmin` checks, and `investigatorOr403` on the
       live device query and ticket filing (its own comment calls both
       "triage work")
-- [~] Linux blocking does not cover write-to-USB -- in progress
+- [x] Linux blocking does not cover write-to-USB -- closed: the fanotify
+      enforcer now classifies the moment an open becomes a write on a
+      removable mount (kernel write-ability probe, sysfs `ro` flag with
+      class/disk fallbacks). Every unknown answer degrades to the read
+      classification, so the path fails open exactly like the rest of the
+      enforcer (`fanotify_writedetect_linux.go` + the fake-sysfs tests).
+      Hardware-lab validation of the real stick still lives under
+      `docs/validation/`.
 
 ### Stage 6 — Commercial operations
 - [x] Real payment provider behind the billing seam (today it collects nothing)
@@ -148,9 +158,19 @@ Known gaps inside Stage 5:
 - [x] Usage dashboards -- a `GET /api/v1/billing/summary` endpoint returns
       provider, dunning state, this period's metered lines and the newest
       invoices; the console client method is in (`api.billingSummary`).
-      Page rendering and the two remaining items below are the outstanding work.
-- [~] Data-residency controls -- in progress
-- [ ] Onboarding automation and cost monitoring
+      Page rendering is the remaining console polish.
+- [x] Data-residency controls -- a tenant `data_residency` pin
+      (migration 0088) that answers "where may this tenant's data live",
+      distinct from the 0053 home region; enforced on object writes in
+      `internal/objstore/residency.go`, exposed through `store/residency.go`
+      and the superadmin plane. Default (no pin) is the deployment's home
+      region, so existing behaviour is unchanged.
+- [x] Cost monitoring -- `store/cost.go` `CostReport` aggregates meters
+      consumed, invoices issued, the dunning distribution and MRR-like totals
+      per product; `GET /api/v1/platform/cost` is the operator-facing view and
+      refuses a total whose price catalogue moved out from under a row.
+- [ ] Onboarding automation -- the sign-up → working-workspace path is not
+      yet automated; this is the one Stage 6 item not landed.
 
 ## 4. Needs a person, outside the code
 
@@ -214,5 +234,5 @@ Known gaps inside Stage 5:
       `vendorSignatureTone` in `web/console/src/lib/patch.ts`; wording/approver-awareness
       polish is a console task), and the two "confirm in CI" notes (#2 builds/tests, the
       airgap placeholder digest)
-- [x] Rename leftover `dsctl` / `dlp-*` names in older docs (`AGENT.md`, `AGENT_PROTOCOL.md`, `DETECTION.md`, runbooks) — done: docs, runbooks, ROADMAP, feature docs, design boards, console install commands, and the extension's native-host manifest now use `dssonectl` / `dssone-*`. The Go usage/help strings, metric names, MSI source filename, and Windows service executable are still `dlp-*`/`dsctl` — that is a code change, tracked in the ADR-0013 consequences
+- [x] Rename leftover `dsctl` / `dlp-*` names in older docs (`AGENT.md`, `AGENT_PROTOCOL.md`, `DETECTION.md`, runbooks) — done: docs, runbooks, ROADMAP, feature docs, design boards, console install commands, and the extension's native-host manifest now use `dssonectl` / `dssone-*`. The Go usage/help strings, metric names (`dssone_*`), MSI source filename, and Windows service executable now carry the `dssone` name as well (code-side pass complete; the MSI GUIDs and installed `.exe` filenames stay stable per ADR-0013).
 - [ ] Superadmin entitlement changes cannot be two-person (shared platform token has no user identity); covered by the platform audit instead

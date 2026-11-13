@@ -130,7 +130,7 @@ func (a *Agent) answerDeviceInfo() protocol.CommandResult {
 }
 
 // answerLabel writes or clears a label floor on this device's own
-// filesystem -- the same write dsctl label set/clear performs from a
+// filesystem -- the same write dssonectl label set/clear performs from a
 // terminal here, dispatched from the console instead. Trusts Path the way
 // it trusts any operator-issued command: the control plane that can push a
 // policy bundle this agent blocks or redacts on can already do far more

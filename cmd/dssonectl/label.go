@@ -7,7 +7,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/detection"
 )
 
-// The user-applied classification side of dsctl: the write path
+// The user-applied classification side of dssonectl: the write path
 // docs/features/01-detection-classification.md names as the one thing this
 // mechanism still lacks. detection.LabelFloor and the agent's decision loop
 // and discovery scanner already read a <path>.dlplabel sidecar file; nothing
@@ -16,12 +16,12 @@ import (
 // editor.
 
 func labelUsage() {
-	fmt.Fprint(os.Stderr, `dsctl label - user-applied classification sidecar files
+	fmt.Fprint(os.Stderr, `dssonectl label - user-applied classification sidecar files
 
 Usage:
-  dsctl label set <file> <PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED>
-  dsctl label show <file>
-  dsctl label clear <file>
+  dssonectl label set <file> <PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED>
+  dssonectl label show <file>
+  dssonectl label clear <file>
 
 Writes, reads, or removes <file>.dlplabel -- the sidecar the agent's decision
 loop and discovery scanner read as a floor on the label they would otherwise
@@ -53,7 +53,7 @@ func runLabel(args []string) error {
 
 func runLabelSet(args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf("set: usage: dsctl label set <file> <label>")
+		return fmt.Errorf("set: usage: dssonectl label set <file> <label>")
 	}
 	path, name := args[0], args[1]
 
@@ -70,7 +70,7 @@ func runLabelSet(args []string) error {
 
 func runLabelShow(args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("show: usage: dsctl label show <file>")
+		return fmt.Errorf("show: usage: dssonectl label show <file>")
 	}
 	path := args[0]
 
@@ -85,7 +85,7 @@ func runLabelShow(args []string) error {
 
 func runLabelClear(args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("clear: usage: dsctl label clear <file>")
+		return fmt.Errorf("clear: usage: dssonectl label clear <file>")
 	}
 	path := args[0]
 

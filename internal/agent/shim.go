@@ -189,7 +189,7 @@ func (a *Agent) ServeVerdicts(ctx context.Context, ln net.Listener) error {
 	return a.shim.Serve(ctx, ln)
 }
 
-// VerdictStats are the shim counters, for tests and for `dlp-agent status`.
+// VerdictStats are the shim counters, for tests and for `dssone-agent status`.
 func (a *Agent) VerdictStats() verdict.Stats { return a.shim.Stats() }
 
 // browserLoop serves the web channel until ctx ends.
@@ -228,5 +228,5 @@ func (a *Agent) ServeBrowser(ctx context.Context, ln net.Listener) error {
 }
 
 // BrowserStats are the web-channel counters, for the heartbeat and for
-// `dlp-agent status`.
+// `dssone-agent status`.
 func (a *Agent) BrowserStats() browser.Stats { return a.browser.Stats() }

@@ -12,9 +12,9 @@ import (
 
 // The guard for the defect this file was written after.
 //
-// `dlp_events_total` and `dlp_enrollments_total` were declared in this package's
-// const block from the day it was written, and nothing anywhere incremented
-// them. Nothing said so. They are not in the README's table, no test referred to
+// `dssone_events_total` and `dssone_enrollments_total` are declared in this
+// package's const block and nothing anywhere increments them. Nothing says
+// so. They are not in the README's table, no test referred to
 // them, and a scrape simply did not contain them -- an absent series and a
 // series sitting at zero look the same to a human skimming /metrics, and the
 // same to a dashboard that was never built because the data was not there.
@@ -49,7 +49,7 @@ func TestEveryDeclaredMetricIsReferencedSomewhere(t *testing.T) {
 	}
 }
 
-// declaredMetricNames returns constant name to string value for every `dlp_`
+// declaredMetricNames returns constant name to string value for every `dssone_`
 // metric declared in the package.
 func declaredMetricNames(t *testing.T, dir string) map[string]string {
 	t.Helper()
@@ -85,7 +85,7 @@ func declaredMetricNames(t *testing.T, dir string) map[string]string {
 							continue
 						}
 						value := strings.Trim(lit.Value, `"`)
-						if strings.HasPrefix(value, "dlp_") {
+						if strings.HasPrefix(value, "dssone_") {
 							out[ident.Name] = value
 						}
 					}
@@ -136,8 +136,8 @@ func referencesOutsideDeclaration(t *testing.T, sources []string, ident string) 
 			t.Fatalf("read %s: %v", path, err)
 		}
 		for _, line := range strings.Split(string(body), "\n") {
-			// The declaration itself: `Name = "dlp_..."` or `const Name = ...`.
-			if strings.Contains(line, ident) && strings.Contains(line, `"dlp_`) {
+			// The declaration itself: `Name = "dssone_..."` or `const Name = ...`.
+			if strings.Contains(line, ident) && strings.Contains(line, `"dssone_`) {
 				continue
 			}
 			if containsIdentifier(line, ident) {

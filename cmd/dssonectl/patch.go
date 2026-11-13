@@ -1,6 +1,6 @@
 package main
 
-// The patch-bundle side of dsctl, folded out of the retired cmd/pmctl
+// The patch-bundle side of dssonectl, folded out of the retired cmd/pmctl
 // (Phase 6). dssonectl is now the only patch CLI; there is no standalone
 // pmctl. Four verbs survive as `dssonectl patch <sub>`:
 //
@@ -33,15 +33,15 @@ import (
 )
 
 func patchUsage() {
-	fmt.Fprint(os.Stderr, `dsctl patch - signed patch bundles
+	fmt.Fprint(os.Stderr, `dssonectl patch - signed patch bundles
 
 Usage:
-  dsctl patch keygen  -out <prefix>
+  dssonectl patch keygen  -out <prefix>
                       write <prefix>.key (private, 0600) and <prefix>.pub
-  dsctl patch build   -key <file.key|exec:cmd> [-pub <file.pub>] -spec <spec.json> -out <bundle.pmb>
+  dssonectl patch build   -key <file.key|exec:cmd> [-pub <file.pub>] -spec <spec.json> -out <bundle.pmb>
                       [-source s] [-seq n] [-state f] [-ttl 720h]
-  dsctl patch inspect -bundle <bundle.pmb> [-pub <file.pub>]
-  dsctl patch send    -bundle <bundle.pmb> [-via dropdir|command|api] [-to <dir|console URL>] [-command "cmd {file}"]
+  dssonectl patch inspect -bundle <bundle.pmb> [-pub <file.pub>]
+  dssonectl patch send    -bundle <bundle.pmb> [-via dropdir|command|api] [-to <dir|console URL>] [-command "cmd {file}"]
                       [-token-file <file>] [-key <file.key|exec:cmd>] [-pub <file.pub>] [-log sent.jsonl] [-timeout 2h]
                       -via api uploads to <console URL>/api/v1/patch/bundles with the API token in
                       -token-file (an admin API key with the patch:intake scope)
