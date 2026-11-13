@@ -76,7 +76,7 @@ func StartLocalEnforcer(ctx context.Context, srv *Server, log *slog.Logger, opt 
 		mask |= unix.FAN_ACCESS_PERM
 	}
 
-	l := &localEnforcer{group: group, mask: mask, log: log, writable: sysfsWritableProbe{}, users: map[string]string{}}
+	l := newLocalEnforcer(group, mask, log, map[string]string{})
 	enforcer := NewEnforcer(EnforcerOptions{
 		Server:       srv,
 		Log:          log,
@@ -204,6 +204,18 @@ type localEnforcer struct {
 	mu     sync.RWMutex
 	mounts []markedMount
 	users  map[string]string // uid -> user name, "" when unknown
+}
+
+// newLocalEnforcer builds the enforcer with the production sysfs writable
+// probe; the mount table starts empty and fills on the first scan.
+func newLocalEnforcer(group *fanotifyGroup, mask uint64, log *slog.Logger, users map[string]string) *localEnforcer {
+	return &localEnforcer{
+		group:    group,
+		mask:     mask,
+		log:      log,
+		writable: newSysfsWritableProbe(),
+		users:    users,
+	}
 }
 
 // scan re-reads mountinfo and (re)marks every classified mount. Marking an
