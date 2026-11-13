@@ -17,6 +17,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -24,12 +25,45 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/risk"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
+
+// seedSealer builds the same AES sealer the server builds from DLP_CA_KEK,
+// so a seeded bundle signing key opens under the key the deployment verifies
+// with. DLP_E2E_CA_KEK wins, then DLP_CA_KEK: the first is the run-scoped
+// handle, the second is what the server in the same e2e/run.sh already reads,
+// and the two must agree or the preflight "sealed values" check refuses the
+// deployment. No key, not even the documented KEK-free default, is invented
+// here -- without one the seed stays raw, exactly as it has always been.
+func seedSealer() (pki.Sealer, bool) {
+	for _, v := range []string{"DLP_E2E_CA_KEK", "DLP_CA_KEK"} {
+		raw := strings.TrimSpace(os.Getenv(v))
+		if raw == "" {
+			continue
+		}
+		key, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			// A key that does not decode is a misconfiguration the operator has
+			// to fix, not something the seed papers over with its own key.
+			// Store the raw placeholder and let the deployment-key check say
+			// plainly which key this database was sealed under.
+			fmt.Fprintln(os.Stderr, "seed:", v, "is not base64; storing the placeholder unsealed:", err)
+			return nil, false
+		}
+		sealer, err := pki.NewAESSealer(key)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "seed:", v, "is not a 32-byte key; storing the placeholder unsealed:", err)
+			return nil, false
+		}
+		return sealer, true
+	}
+	return nil, false
+}
 
 const (
 	tenantSlug = "acme-india"
@@ -290,19 +324,58 @@ func seedPolicies(ctx context.Context, db *store.DB, tenantID, author uuid.UUID)
 	return out, nil
 }
 
+// rawSealer adapts the seed's sealer-or-absent state to pki.Sealer: seal and
+// open are the identity when there is no key, which is exactly the
+// KEK-free default the server runs with (it stores nothing it cannot open).
+// The raw private key stored through it is only ever loaded by a server
+// that likewise has no sealer; a deployment with a key mints its own.
+type rawSealer struct {
+	inner pki.Sealer
+}
+
+func (r rawSealer) Seal(ctx context.Context, plain []byte) ([]byte, error) {
+	if r.inner == nil {
+		return plain, nil
+	}
+	return r.inner.Seal(ctx, plain)
+}
+
+func (r rawSealer) Open(ctx context.Context, sealed []byte) ([]byte, error) {
+	if r.inner == nil {
+		return sealed, nil
+	}
+	return r.inner.Open(ctx, sealed)
+}
+
 // seedBundle records one distributed bundle so the Bundles and Rollout pages
 // have a version to show and every device can report running it.
 //
-// The signing key is a placeholder: without DLP_CA_KEK the server starts
-// with no sealer and no bundle service, so nothing ever unseals it. Keeping
-// the smoke test KEK-free is deliberate -- it is the configuration a first
-// `go run ./cmd/dssone-server` lands in, and the one most likely to be broken by
-// a change nobody ran locally.
+// The signing key is a real throwaway ed25519 pair, minted per run: a
+// structurally valid row is publish-ready the moment a deployment with a
+// sealer serves this database (EnsureSigningKey would otherwise return the
+// active row and never mint a real one), and it is re-minted each run by the
+// TRUNCATE+reseed contract -- a fresh fixture every time. Whether the pair is
+// sealed or stored raw follows the run's key configuration: KEK-free (the
+// documented default, a first `go run ./cmd/dssone-server`'s shape) stores it
+// raw because the server has no sealer and nothing ever unseals it; when the
+// patch control plane is enabled -- DLP_CA_KEK (or DLP_E2E_CA_KEK) is set --
+// the server verifies every sealed value opens under its sealer before it
+// will serve, so the key is sealed under that same key and the preflight
+// check passes instead of refusing the deployment.
 func seedBundle(ctx context.Context, db *store.DB, tenantID, author uuid.UUID, policies []store.Policy) (store.Bundle, error) {
-	key, err := db.InsertSigningKey(ctx, store.SigningKeyRecord{
+	key, err := pki.NewSigningKey()
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("mint throwaway signing key: %w", err)
+	}
+	sealer, _ := seedSealer()
+	public, sealed, err := key.Seal(ctx, rawSealer{sealer})
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("seal throwaway signing key: %w", err)
+	}
+	record, err := db.InsertSigningKey(ctx, store.SigningKeyRecord{
 		TenantID:   tenantID,
-		PublicKey:  []byte("e2e-placeholder-public-key"),
-		PrivateKey: []byte("e2e-placeholder-sealed-private-key"),
+		PublicKey:  public,
+		PrivateKey: sealed,
 	})
 	if err != nil {
 		return store.Bundle{}, fmt.Errorf("insert signing key: %w", err)
@@ -314,7 +387,7 @@ func seedBundle(ctx context.Context, db *store.DB, tenantID, author uuid.UUID, p
 			enabled++
 		}
 	}
-	return db.InsertBundleFunc(ctx, tenantID, nil, &author, key.ID, enabled,
+	return db.InsertBundleFunc(ctx, tenantID, nil, &author, record.ID, enabled,
 		func(version int64) ([]byte, []byte, error) {
 			payload, err := json.Marshal(policy.Bundle{
 				TenantID: tenantID.String(), Version: version, CompiledAt: time.Now().UTC(),
