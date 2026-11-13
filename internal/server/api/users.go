@@ -47,8 +47,19 @@ func (s *Server) handleGetTenant(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// DataResidency is the tenant's residency pin (0088): the region its
+	// objects may live in. The empty string is "no pin", which the storage
+	// router answers with the deployment's home region -- so this field is
+	// always present, and always the honest answer, whether or not one was
+	// ever set.
+	residency, err := s.db.DataResidency(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"id": t.ID, "slug": t.Slug, "name": t.Name, "edition": t.Edition,
+		"data_residency": residency,
 	})
 }
 

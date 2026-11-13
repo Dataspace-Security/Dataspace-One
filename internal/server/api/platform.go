@@ -377,6 +377,165 @@ func (s *Server) handlePlatformCreateTenant(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// --- Tenant data residency (0088) -----------------------------------------
+
+// residencyBody is the shape both residency handlers take: one tenant, one
+// region. The region is the only free-text field, and it is validated against
+// the same closed pattern the store writes with -- a label that does not
+// parse is a 400 here rather than a stored pin no router can serve.
+type residencyBody struct {
+	Tenant string `json:"tenant"` // slug
+	Region string `json:"region"` // "" clears the pin
+}
+
+// handlePlatformListResidency: GET /api/v1/platform/residency. The operator's
+// read side of the control: every tenant, its region, and its pin. The pin is
+// the one knob that changes where a tenant's objects live, and an operator
+// settling or auditing a residency contract asks "which tenants are pinned,
+// and where" -- that is this list.
+func (s *Server) handlePlatformListResidency(w http.ResponseWriter, r *http.Request) {
+	if !s.platformAuthorized(w, r) {
+		return
+	}
+	rows, err := s.db.ListTenantResidency(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// A snake_case view rather than the store struct shipped raw: store
+	// structs carry no json tags, and this codebase's own userRow comment
+	// (users.go) is the reason that is a defect, not a style point.
+	tenants := make([]map[string]any, 0, len(rows))
+	for _, t := range rows {
+		tenants = append(tenants, map[string]any{
+			"id": t.TenantID, "slug": t.Slug,
+			"region": t.Region, "data_residency": t.DataResidency,
+		})
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"tenants": tenants})
+}
+
+// handlePlatformSetResidency: PUT /api/v1/platform/residency {tenant, region}.
+// Sets (or, with an empty region, clears) one tenant's data-residency pin. A
+// platform act, for the reason the suspension and dunning operations above
+// give: the pin is a contract the operator writes, not a tenant's own
+// setting, so it is reached by the shared token and recorded on the
+// platform_audit chain, off any tenant's own evidence chain.
+func (s *Server) handlePlatformSetResidency(w http.ResponseWriter, r *http.Request) {
+	if !s.platformAuthorized(w, r) {
+		return
+	}
+	var body residencyBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	slug := strings.TrimSpace(body.Tenant)
+	region := strings.TrimSpace(body.Region)
+	if slug == "" {
+		writeError(w, r, http.StatusBadRequest, "tenant is required")
+		return
+	}
+	// A label the storage router could never serve is a 400, not a stored pin
+	// that every later write trips over: the closed pattern (the sign-up form's
+	// own region vocabulary plus a deployment's additions) is checked before
+	// the write, the way the store checks it on its side.
+	if region != "" && !store.DataResidencyRegionPattern.MatchString(region) {
+		writeError(w, r, http.StatusBadRequest, "region is not a region label")
+		return
+	}
+
+	tenantID, err := s.db.TenantIDBySlug(r.Context(), slug)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "no such tenant")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.db.SetTenantDataResidency(r.Context(), tenantID, region); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditPlatformAct(r, "platform.residency.set", "tenant", tenantID.String(), &tenantID, map[string]any{
+		"tenant": slug, "region": region,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{"tenant": slug, "data_residency": region})
+}
+
+// handlePlatformCost: GET /api/v1/platform/cost. The operator's spend
+// snapshot: the live paid-plan workspaces with their MRR contribution and
+// dunning state, the invoice ledger by status (collected versus owed), and
+// the dunning distribution across tenants. A read -- it audits nothing, the
+// way the other GETs on this plane do; the acts that change what it reports
+// (suspension, dunning writes, plan changes) are the ones that carry
+// platform_audit rows.
+//
+// The MRR is what the catalogue prices it at: billing.MonthlyTotal per
+// tenant, which for a yearly cycle is the month the paid-up year costs
+// (the board's "Rs 92 / device / mo, billed yearly"), not the whole year.
+// Enterprise workspaces have no list price -- MonthlyTotal refuses them with
+// ErrCustomPlan for exactly that reason -- so they are counted, not summed:
+// their number is the honest answer to "how much of the revenue is off
+// this ledger".
+func (s *Server) handlePlatformCost(w http.ResponseWriter, r *http.Request) {
+	if !s.platformAuthorized(w, r) {
+		return
+	}
+	report, err := s.db.CostReport(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	mrrPaise := int64(0)
+	unpricedTenants := 0
+	for _, t := range report.Tenants {
+		monthly, err := billing.MonthlyTotal(t.Plan, t.Cycle, t.SeatLimit)
+		if err != nil {
+			if errors.Is(err, billing.ErrCustomPlan) {
+				unpricedTenants++
+				continue
+			}
+			// An unknown plan is a catalogue that moved out from under
+			// the rows: report the tenant and refuse the total rather
+			// than silently dropping its seats from the number.
+			s.fail(w, r, err)
+			return
+		}
+		mrrPaise += monthly
+	}
+
+	// A snake_case view rather than the store structs shipped raw: store
+	// structs carry no json tags (the userRow comment in users.go is the
+	// codebase-wide reason that is a defect, not a style point).
+	tenants := make([]map[string]any, 0, len(report.Tenants))
+	invoices := make([]map[string]any, 0, len(report.Invoices))
+	dunning := map[string]int{}
+	for _, t := range report.Tenants {
+		dunning[t.DunningState]++
+		tenants = append(tenants, map[string]any{
+			"id": t.TenantID, "plan": t.Plan, "cycle": t.Cycle,
+			"seat_limit": t.SeatLimit, "dunning_state": t.DunningState,
+			"data_residency": t.Residency,
+		})
+	}
+	for _, a := range report.Invoices {
+		invoices = append(invoices, map[string]any{
+			"status": a.Status, "count": a.Count, "amount_paise": a.AmountPaise,
+		})
+	}
+
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"tenants":          tenants,
+		"mrr_paise":        mrrPaise,
+		"unpriced_tenants": unpricedTenants,
+		"invoices":         invoices,
+		"dunning":          dunning,
+	})
+}
+
 // --- Global kill switch ----------------------------------------------------
 
 type killSwitchBody struct {
