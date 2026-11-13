@@ -67,5 +67,5 @@ are computed per request and never cached. `break_glass.revoke` is audited and
 A grant stops working at `expires_at` because every request compares the time in SQL; no
 worker has to run. The `breakglass_expiry` worker (every minute, every replica) writes the
 `break_glass.expire` audit entry and sends `breakglass.ended` once. If
-`dlp_worker_last_run_timestamp_seconds{worker="breakglass_expiry"}` goes stale, grants still
+`dssone_worker_last_run_timestamp_seconds{worker="breakglass_expiry"}` goes stale, grants still
 expire; only the end-of-grant audit entry and alert are late.

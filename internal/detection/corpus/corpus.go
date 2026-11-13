@@ -235,7 +235,7 @@ func union(a, b map[string]int) []string {
 
 /* --- Rendering ------------------------------------------------------------ */
 
-// String renders the report as a fixed-width table, for `dsctl accuracy` and for
+// String renders the report as a fixed-width table, for `dssonectl accuracy` and for
 // a failing test's output.
 func (r *Report) String() string {
 	var b strings.Builder

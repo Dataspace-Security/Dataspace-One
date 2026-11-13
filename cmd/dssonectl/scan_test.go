@@ -80,7 +80,7 @@ type scanJSONLine struct {
 }
 
 // TestScanReportsTheLabelFloorWhenItOutranksDetection closes the gap
-// docs/features/01-detection-classification.md names: `dsctl scan` used to
+// docs/features/01-detection-classification.md names: `dssonectl scan` used to
 // call reg.Scan directly and never consulted a .dlplabel sidecar, so its
 // output diverged from what the decision loop and discovery scanner both
 // actually do with the same file.

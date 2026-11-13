@@ -1,4 +1,4 @@
-// Command dlp-agent is the endpoint agent.
+// Command dssone-agent is the endpoint agent.
 //
 // M1 is user-mode and monitor-only on Windows: the decision loop produces a
 // verdict for every observation and records it, but nothing is blocked. The
@@ -6,8 +6,8 @@
 // engine's false-positive rate has been measured against real traffic. See
 // docs/adr/0002-monitor-before-block.md.
 //
-//	dlp-agent enroll -server https://dlp.example.com:8443 -token dsdlp_ent_...
-//	dlp-agent run
+//	dssone-agent enroll -server https://dlp.example.com:8443 -token dsdlp_ent_...
+//	dssone-agent run
 package main
 
 import (
@@ -60,7 +60,7 @@ func main() {
 		usage()
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "dlp-agent: unknown command %q\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "dssone-agent: unknown command %q\n", os.Args[1])
 		usage()
 		os.Exit(2)
 	}
@@ -72,14 +72,14 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `dlp-agent - Dataspace DLP endpoint agent
+	fmt.Fprint(os.Stderr, `dssone-agent - Dataspace One endpoint agent
 
 Usage:
-  dlp-agent install -server <url> -token <enrollment-token> [-data-dir <path>]
-  dlp-agent uninstall [-purge]
-  dlp-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
-  dlp-agent run [-data-dir <path>] [-config <path>]
-  dlp-agent status [-data-dir <path>]
+  dssone-agent install -server <url> -token <enrollment-token> [-data-dir <path>]
+  dssone-agent uninstall [-purge]
+  dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
+  dssone-agent run [-data-dir <path>] [-config <path>]
+  dssone-agent status [-data-dir <path>]
 
 install is the one an installer calls: it enrols, remembers where, registers
 the agent as a system service and starts it. enroll and run are the same thing
@@ -95,7 +95,7 @@ nothing. Enforcement arrives with the kernel filter in M2.
 // Under ProgramData on Windows rather than a user profile: the agent runs as a
 // service, must survive a user profile being deleted, and its state must not be
 // writable by the user it is watching.
-// defaultDataDir delegates so that this binary and dlp-browser-host cannot
+// defaultDataDir delegates so that this binary and dssone-browser-host cannot
 // disagree about where the agent keeps its socket.
 func defaultDataDir() string { return config.DefaultDataDir() }
 
@@ -188,7 +188,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 
 	// An explicit -config wins; otherwise use what enrollment wrote in the data
-	// directory. That is what lets a service definition be `dlp-agent run` with
+	// directory. That is what lets a service definition be `dssone-agent run` with
 	// no arguments, which is what the installers register.
 	cfg := config.Default()
 	switch {
@@ -225,10 +225,10 @@ func runAgent(args []string, log *slog.Logger) error {
 
 	identity, err := config.LoadIdentity(cfg.DataDir)
 	if err != nil {
-		return fmt.Errorf("run: not enrolled (%w); run `dlp-agent enroll` first", err)
+		return fmt.Errorf("run: not enrolled (%w); run `dssone-agent enroll` first", err)
 	}
 	if cfg.ServerURL == "" {
-		return errors.New("run: no control plane address; re-run `dlp-agent enroll` " +
+		return errors.New("run: no control plane address; re-run `dssone-agent enroll` " +
 			"or pass -server")
 	}
 	warnInsecure(log, cfg)

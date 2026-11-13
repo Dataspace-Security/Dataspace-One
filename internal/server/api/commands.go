@@ -168,7 +168,7 @@ type setLabelResponse struct {
 
 // handleSetLabelFloor dispatches a label-floor write (or clear, when Label
 // is empty) to a device and waits for its answer, up to queryWaitTimeout --
-// the console-dispatched side of dsctl label set/clear
+// the console-dispatched side of dssonectl label set/clear
 // (docs/features/01-detection-classification.md, "User-applied
 // classification").
 //

@@ -227,7 +227,7 @@ func TestUnknownTokenIsRejected(t *testing.T) {
 
 	_, csr := newKeyAndCSR(t)
 	_, err := h.svc.Enroll(context.Background(), enrollment.Request{
-		Token: "dsdlp_ent_NOTAREALTOKEN", MachineID: "M", Hostname: "h", OS: "windows", CSR: csr,
+		Token: "dsdssone_ent_NOTAREALTOKEN", MachineID: "M", Hostname: "h", OS: "windows", CSR: csr,
 	})
 	if !errors.Is(err, enrollment.ErrRejected) {
 		t.Errorf("err = %v, want ErrRejected", err)
@@ -734,7 +734,7 @@ func TestARetiredMachineIsRefusedEvenWithAValidToken(t *testing.T) {
 
 // --- Observability --------------------------------------------------------
 //
-// `dlp_enrollments_total` was declared when the metrics package was written and
+// `dssone_enrollments_total` was declared when the metrics package was written and
 // incremented by nothing, so a control plane turning an entire fleet away looked
 // identical to one nobody was enrolling against.
 
@@ -744,7 +744,7 @@ func TestEnrollmentsAreCounted(t *testing.T) {
 	h.enroll(t, token, "MACHINE-1")
 	h.enroll(t, token, "MACHINE-2")
 
-	if got := h.metric(t, `dlp_enrollments_total{outcome="enrolled"}`); got != 2 {
+	if got := h.metric(t, `dssone_enrollments_total{outcome="enrolled"}`); got != 2 {
 		t.Fatalf("enrolled counter = %v, want 2", got)
 	}
 }
@@ -757,20 +757,20 @@ func TestARefusedEnrollmentIsCountedAsRejectedNotAsAnError(t *testing.T) {
 	h := newHarness(t)
 
 	_, err := h.svc.Enroll(context.Background(), enrollment.Request{
-		Token: "dsdlp_ent_not-a-real-token", MachineID: "MACHINE-1",
+		Token: "dsdssone_ent_not-a-real-token", MachineID: "MACHINE-1",
 		Hostname: "laptop", OS: "windows", CSR: []byte("nonsense"),
 	})
 	if !errors.Is(err, enrollment.ErrRejected) {
 		t.Fatalf("err = %v, want ErrRejected", err)
 	}
 
-	if got := h.metric(t, `dlp_enrollments_total{outcome="rejected"}`); got != 1 {
+	if got := h.metric(t, `dssone_enrollments_total{outcome="rejected"}`); got != 1 {
 		t.Errorf("rejected counter = %v, want 1", got)
 	}
-	if got := h.metric(t, `dlp_enrollments_total{outcome="error"}`); got != 0 {
+	if got := h.metric(t, `dssone_enrollments_total{outcome="error"}`); got != 0 {
 		t.Errorf("a rejection was counted as a server error (%v)", got)
 	}
-	if got := h.metric(t, `dlp_enrollments_total{outcome="enrolled"}`); got != 0 {
+	if got := h.metric(t, `dssone_enrollments_total{outcome="enrolled"}`); got != 0 {
 		t.Errorf("a rejection was counted as an enrollment (%v)", got)
 	}
 }
@@ -810,7 +810,7 @@ func TestTheEnrollmentCountersArePublishedBeforeAnyAttempt(t *testing.T) {
 
 	scrape := h.reg.Render()
 	for _, outcome := range []string{"enrolled", "rejected", "error"} {
-		series := `dlp_enrollments_total{outcome="` + outcome + `"}`
+		series := `dssone_enrollments_total{outcome="` + outcome + `"}`
 		if !strings.Contains(scrape, series) {
 			t.Errorf("%s is absent from a fresh scrape:\n%s", series, scrape)
 		}

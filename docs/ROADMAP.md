@@ -204,7 +204,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         metrics endpoint becomes the thing that falls over.
       - Worker heartbeats for retention, quarantine and the compliance snapshot, because
         this codebase has already shipped two background jobs that never ran and nothing
-        noticed. `time() - dlp_worker_last_run_timestamp_seconds > 86400` is the alert.
+        noticed. `time() - dssone_worker_last_run_timestamp_seconds > 86400` is the alert.
       - Its own listener, never the console's or the agent's: there is no authentication on
         `/metrics`, so exposing it is a deliberate act and it is off by default.
       - **Not covered:** the static console file handler, and per-route metrics for a
@@ -508,15 +508,15 @@ where it's going" sells, and it sells without the risk of blocking anything.
         the operator of a multi-tenant service actually watches from -- there was nothing
         to alert on, so a site that lost egress this morning stayed invisible until its
         endpoints began overwriting their own telemetry.
-      - Five gauges, no labels at all: `dlp_endpoint_spool_events` and `_max`,
-        `dlp_fleet_devices`, `dlp_siem_backlog_seconds`, `dlp_siem_destinations`.
+      - Five gauges, no labels at all: `dssone_endpoint_spool_events` and `_max`,
+        `dssone_fleet_devices`, `dssone_siem_backlog_seconds`, `dssone_siem_destinations`.
       - **Two of them exist only to stop the other three from lying**, which is the part
         worth recording. A zero backlog means "every feed is current" or "nothing is
         configured to forward anywhere", and those are opposite situations;
-        `dlp_siem_destinations` is the only thing that separates them. `dlp_fleet_devices`
+        `dssone_siem_destinations` is the only thing that separates them. `dssone_fleet_devices`
         does the same for the spool: zero queued across zero endpoints reads exactly like
         zero queued across a healthy fleet. It is published here rather than taken from
-        `dlp_license_seats_used` because the multi-tenant service runs **unlicensed by
+        `dssone_license_seats_used` because the multi-tenant service runs **unlicensed by
         design** -- so the deployment where these numbers matter most is precisely the one
         where that gauge is absent.
       - `_max` alongside the sum because a sum cannot separate one laptop that spent a
@@ -533,7 +533,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         moment the control plane stopped being able to see one. A monitoring system that
         says "fine" when it is broken is worse than none. The two queries record
         separately as `fleet_spool` and `fleet_siem`, so one failing does not blank the
-        other's series, and `dlp_worker_errors_total` is what carries the failure.
+        other's series, and `dssone_worker_errors_total` is what carries the failure.
       - Published once before the first tick, because a restart would otherwise leave
         every series absent for a minute and an absent series reads as healthy to most
         alerting rules -- the mistake this package's metrics have been bitten by before.
@@ -548,8 +548,8 @@ where it's going" sells, and it sells without the risk of blocking anything.
         the per-tenant one. Re-run against the right line, it failed as it should.
       - **Ran it and looked at the scrape**, which is where the numbers were confirmed
         rather than assumed: 824 events queued across 8 endpoints with a deepest of 412,
-        matching the database directly, and `dlp_siem_destinations 0` alongside
-        `dlp_siem_backlog_seconds 0` -- the case the destination count exists for, showing
+        matching the database directly, and `dssone_siem_destinations 0` alongside
+        `dssone_siem_backlog_seconds 0` -- the case the destination count exists for, showing
         up on the first run.
       - The README's metric table and alerting examples are updated, including the note
         that the thresholds there are examples rather than defaults: where the line sits
@@ -894,16 +894,16 @@ Now, and only now, the kernel work. Blocking one channel well beats blocking six
         been built toward.
 - [x] **The control plane could not tell you the fleet had gone quiet** —
       `internal/server/metrics`, `server/ingest`, `server/enrollment`.
-      `dlp_events_total` and `dlp_enrollments_total` were declared in the metrics package
+      `dssone_events_total` and `dssone_enrollments_total` were declared in the metrics package
       from the day it was written and incremented by nothing. Not in the README's table,
       not in a test, not in a scrape.
       - The M1 exit criterion is a hundred endpoints running for four weeks at a design
         partner. The way anybody knows that is going well is the ingest rate, and the only
-        evidence the control plane had was `dlp_http_requests_total` -- which stays
+        evidence the control plane had was `dssone_http_requests_total` -- which stays
         perfectly healthy while every event in every batch is being discarded.
       - **A rejected event is a permanently lost event.** The acknowledgement tells the
         agent to drop it from its spool and nothing ever sends it again. So
-        `dlp_events_rejected_total{reason}` is the series that catches a fleet and a
+        `dssone_events_rejected_total{reason}` is the series that catches a fleet and a
         control plane that have stopped agreeing about the protocol -- a mismatch that
         destroys data quietly and continuously and, until now, produced no signal at all.
       - **The reason label is a closed set of codes, never the rejection message.** Two of
@@ -929,8 +929,8 @@ Now, and only now, the kernel work. Blocking one channel well beats blocking six
         in its heartbeat and the console shows it per device, but nothing aggregates it
         deployment-wide. *Partly closed by the entry below -- and the claim that the
         console showed spool depth per device was wrong: it was stored and displayed
-        nowhere. Closed in full by `dlp_endpoint_spool_events` and
-        `dlp_siem_backlog_seconds`; see the fleet-gauge entry at the end of M0.*
+        nowhere. Closed in full by `dssone_endpoint_spool_events` and
+        `dssone_siem_backlog_seconds`; see the fleet-gauge entry at the end of M0.*
 - [x] **The endpoint counted what it threw away and told nobody** — `agent/spool`,
       `0026_events_dropped.sql`, `agentapi/handlers.go`, `console/src/pages/Devices.tsx`.
       - The agent's spool has a byte cap. Past it, `makeRoom` discards the
@@ -952,8 +952,8 @@ Now, and only now, the kernel work. Blocking one channel well beats blocking six
         a device that lost a hundred events and then restarted read as having lost none.
         Negative deltas are clamped -- an endpoint is a program on somebody's laptop and
         must not be able to subtract its way back to a clean sheet.
-      - `dlp_endpoint_events_dropped_total` is the fleet-wide series. Distinct from
-        `dlp_events_rejected_total` on purpose: one is the control plane refusing what
+      - `dssone_endpoint_events_dropped_total` is the fleet-wide series. Distinct from
+        `dssone_events_rejected_total` on purpose: one is the control plane refusing what
         arrived, the other is data that never left the endpoint. A fleet that cannot reach
         us is exactly a fleet whose console nobody is watching.
       - The Devices page gains a **Delivery** column. Three states, and the distinction

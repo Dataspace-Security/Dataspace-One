@@ -190,14 +190,14 @@ func buildHost(t *testing.T) string {
 	hostOnce.Do(func() {
 		// Not t.TempDir: the binary is shared by every test in this file and
 		// would be deleted when whichever test built it first finished.
-		dir, err := os.MkdirTemp("", "dlp-host-build")
+		dir, err := os.MkdirTemp("", "dssone-host-build")
 		if err != nil {
 			hostErr = err
 			return
 		}
 		hostDir = dir
 		// Named so that a leftover binary is obviously a test artefact.
-		hostPath = filepath.Join(dir, "dlp-browser-host-test")
+		hostPath = filepath.Join(dir, "dssone-browser-host-test")
 		out, err := exec.Command("go", "build", "-o", hostPath,
 			"github.com/dataspace-security/dssone/cmd/dssone-browser-host").CombinedOutput()
 		if err != nil {

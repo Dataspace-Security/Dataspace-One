@@ -78,7 +78,7 @@ anything that can list it.
 | `-base-url` | yes | this deployment's public console origin, e.g. `https://dlp.example.com` | Single sign-on is unavailable ("the redirect URI cannot be built"). Links in notification emails, webhook notices and SLA escalation emails have no origin. The SIEM forwarder identifies itself by the machine's hostname instead. |
 | `-console-dir` | yes, for the console | the `web/console/dist` of the same release | Empty serves the API only. The status page's Console component then reports ok with a note; a configured directory with no `index.html` reports an outage. |
 | `-metrics-addr` | recommended | an interface only the scraper reaches, e.g. `0.0.0.0:9100` published to loopback | Empty disables `/metrics`. The port has **no authentication**; the server logs a warning saying so. Never on the console or agent listener. |
-| `-ingest-max-events-per-minute` / `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap; a soft backpressure threshold is derived from it | `0` (the default) keeps the ingest package's built-in hard cap, but the derived soft threshold (80% of the cap in effect) is always on: a tenant between the soft threshold and the hard cap gets its batch accepted and stored, with a `Retry-After` hint and `dlp_ingest_backpressure_total` moving where neither existed before the soft threshold. Over the hard cap the batch is refused with 429 + Retry-After (`dlp_ingest_throttled_total`). Read only on roles that run ingest (`ingest`, `combined`). |
+| `-ingest-max-events-per-minute` / `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap; a soft backpressure threshold is derived from it | `0` (the default) keeps the ingest package's built-in hard cap, but the derived soft threshold (80% of the cap in effect) is always on: a tenant between the soft threshold and the hard cap gets its batch accepted and stored, with a `Retry-After` hint and `dssone_ingest_backpressure_total` moving where neither existed before the soft threshold. Over the hard cap the batch is refused with 429 + Retry-After (`dssone_ingest_throttled_total`). Read only on roles that run ingest (`ingest`, `combined`). |
 | `-license` / `DLP_LICENSE_FILE` | `single` only | the signed entitlement file | `single` without it is a start-up error that quotes the deployment id to ask for one. `multi` runs unlicensed: seat and expiry limits are not enforced and `GET /api/v1/license` says so. A present but unreadable or unverifiable file is fatal in both modes; an expired one is never fatal. |
 | `-content` / `DLP_CONTENT_FILE` | no | a signed detector content pack, when one has been issued | The built-in detector set runs. A present but unverifiable pack is fatal at start, by design. |
 | `-smtp-host`, `-smtp-port` (default `587`), `-smtp-from` | yes, for the service | the relay, its STARTTLS port, and a From address the relay will send for | **Without SMTP there is no email sign-in** (`email_otp: false`, the two OTP endpoints answer 503), **no self-serve sign-up** (503 "sign-up needs email configured"), **invitations are created but not sent** (the response says `mail: "not configured"`), **no notification email** (the in-console feed and bell still work), no SLA-breach email, no cancellation email, and the **account sweep does not run** (see section 5). `-smtp-host` without `-smtp-from` logs a warning and behaves as unset. Credentials are `DLP_SMTP_USERNAME` / `DLP_SMTP_PASSWORD`, never flags. |
@@ -146,7 +146,7 @@ AUTHENTICATION ENABLED" and for `key_source=build` on the licence line.
 build and bound to the deployment id recorded in the `deployment` table on first start
 (`0022_deployment_identity.sql`). Rebuilding a deployment from scratch produces a new id and
 needs a re-issued licence. An expired licence is reported (`GET /api/v1/license`,
-`dlp_license_valid`) and never stops the process: a lapsed invoice must not stop a
+`dssone_license_valid`) and never stops the process: a lapsed invoice must not stop a
 deployment from protecting data.
 
 **Database passwords.** `deploy/bootstrap.sql` creates the three roles with the passwords
@@ -229,8 +229,8 @@ are in [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md).
   volume, and the measured times recorded. No RTO or RPO is stated anywhere in this
   repository, and this document does not add one.
 
-**Pool size.** `dlp_db_pool_connections{state=...}` and
-`dlp_db_pool_acquire_waits_total` are exported every 15 seconds (`pollPoolStats`); a rising
+**Pool size.** `dssone_db_pool_connections{state=...}` and
+`dssone_db_pool_acquire_waits_total` are exported every 15 seconds (`pollPoolStats`); a rising
 wait count is the early warning that the pool is too small for the replica count.
 
 ## 5. Background workers and multi-replica behaviour
@@ -238,8 +238,8 @@ wait count is the early warning that the pool is too small for the replica count
 Every replica is the same process with the same flags; there is no leader election and no
 special replica (`docs/features/11-platform-deployment.md`). Every loop `main.go` starts is
 declared safe on every replica, and the mechanism is named below so the claim can be checked.
-Each publishes `dlp_worker_runs_total`, `dlp_worker_errors_total` and
-`dlp_worker_last_run_timestamp_seconds` labelled `worker=<name>` where it calls
+Each publishes `dssone_worker_runs_total`, `dssone_worker_errors_total` and
+`dssone_worker_last_run_timestamp_seconds` labelled `worker=<name>` where it calls
 `WorkerPass`.
 
 | Loop | Interval | On every replica because | Metric label |
@@ -294,7 +294,7 @@ live, but decide before the first customer does:
   the panic button. Re-enabling is never gated.
 - [ ] Route the `breakglass.activated` webhook and notification kind to the on-call channel,
   and confirm an owner exists on every workspace (the alert goes to owners).
-- [ ] Alert on a stale `dlp_worker_last_run_timestamp_seconds{worker="breakglass_expiry"}`;
+- [ ] Alert on a stale `dssone_worker_last_run_timestamp_seconds{worker="breakglass_expiry"}`;
   the sweeper only audits and alerts, it does not enforce expiry (see
   `docs/runbooks/break-glass.md`).
 
@@ -403,16 +403,16 @@ has no shell or curl, so a container healthcheck is `dssone-server -health-check
 http://127.0.0.1:8080/readyz`, which exits non-zero unless it gets a 200.
 
 **Metrics** (`-metrics-addr`, Prometheus text format, `internal/server/metrics`):
-`dlp_build_info{version,commit}`, `dlp_http_requests_total`,
-`dlp_http_request_duration_seconds`, `dlp_db_pool_connections{state}`,
-`dlp_db_pool_acquire_waits_total`, `dlp_events_total`, `dlp_events_rejected_total` (dropped
-for good), `dlp_ingest_throttled_total` (refused with `Retry-After`, still spooled on the
-endpoint), `dlp_enrollments_total`, `dlp_endpoint_events_dropped_total`,
-`dlp_endpoint_spool_events` and `_max`, `dlp_fleet_devices`, `dlp_siem_backlog_seconds`,
-`dlp_siem_destinations`, `dlp_license_valid`, `dlp_license_expiry_timestamp_seconds`,
-`dlp_license_seats_used` / `_max`, `dlp_content_pack_version`, `dlp_kms_requests_total`,
-`dlp_kms_request_duration_seconds`, and the three worker series above. The one alert worth
-writing first is `time() - dlp_worker_last_run_timestamp_seconds > <interval>` per worker:
+`dssone_build_info{version,commit}`, `dssone_http_requests_total`,
+`dssone_http_request_duration_seconds`, `dssone_db_pool_connections{state}`,
+`dssone_db_pool_acquire_waits_total`, `dssone_events_total`, `dssone_events_rejected_total` (dropped
+for good), `dssone_ingest_throttled_total` (refused with `Retry-After`, still spooled on the
+endpoint), `dssone_enrollments_total`, `dssone_endpoint_events_dropped_total`,
+`dssone_endpoint_spool_events` and `_max`, `dssone_fleet_devices`, `dssone_siem_backlog_seconds`,
+`dssone_siem_destinations`, `dssone_license_valid`, `dssone_license_expiry_timestamp_seconds`,
+`dssone_license_seats_used` / `_max`, `dssone_content_pack_version`, `dssone_kms_requests_total`,
+`dssone_kms_request_duration_seconds`, and the three worker series above. The one alert worth
+writing first is `time() - dssone_worker_last_run_timestamp_seconds > <interval>` per worker:
 this codebase has shipped background jobs that never ran at all, and that is the shape that
 catches it.
 
@@ -528,7 +528,7 @@ Procedure:
    which is why `-rekey` tells you to keep it only until `-verify` is clean, not as a
    rollback path.
 5. Watch `/readyz`, the `listening` log line's `version`, and
-   `dlp_worker_last_run_timestamp_seconds` per worker, as for a forward deploy.
+   `dssone_worker_last_run_timestamp_seconds` per worker, as for a forward deploy.
 
 Rolling the schema back is possible only by restoring a dump taken before `-migrate` ran,
 and only in the window before the new binary served traffic. If the migration itself is what

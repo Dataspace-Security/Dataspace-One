@@ -73,7 +73,7 @@ type Service struct {
 }
 
 // New builds the enrollment service. The registry is required for the reason
-// given on ingest.New: `dlp_enrollments_total` was a declared metric name that
+// given on ingest.New: `dssone_enrollments_total` was a declared metric name that
 // nothing incremented, and an optional setter is how that happens again.
 func New(db *store.DB, sealer pki.Sealer, now Clock, reg *metrics.Registry) *Service {
 	if now == nil {

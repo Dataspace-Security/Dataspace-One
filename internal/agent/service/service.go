@@ -18,7 +18,7 @@
 //
 // # Why the service runs the agent with no arguments
 //
-// Every definition here is `dlp-agent run` and nothing else. The control plane
+// Every definition here is `dssone-agent run` and nothing else. The control plane
 // address, the data directory and everything else came from enrollment and live
 // in the agent's own config file. A service definition carrying a second copy of
 // the server URL is a second place for it to be wrong, and the failure is
@@ -42,7 +42,7 @@ const (
 	Label = "com.dataspace.dlp.agent"
 	// Description is shown in the Windows services list. Written for the
 	// administrator who is deciding whether it is safe to stop.
-	Description = "Dataspace DLP endpoint agent. Watches for sensitive data " +
+	Description = "Dataspace One endpoint agent. Watches for sensitive data " +
 		"leaving this device and reports to the control plane. Stopping it " +
 		"removes data-loss protection from this machine."
 )

@@ -168,7 +168,7 @@ func TestMachineGeneratedTreesAreSkipped(t *testing.T) {
 
 	tr.write(t, "node_modules/pkg/fixture.json", body)
 	tr.write(t, ".git/objects/blob", body)
-	tr.write(t, "dlp-agent/spool/000001.evt", body)
+	tr.write(t, "dssone-agent/spool/000001.evt", body)
 	tr.write(t, "Documents/real.csv", body)
 
 	if err := tr.scanner(t).ScanOnce(context.Background()); err != nil {

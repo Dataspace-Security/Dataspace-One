@@ -1,4 +1,4 @@
-// Command dsctl is the operator and developer CLI.
+// Command dssonectl is the operator and developer CLI.
 //
 // Today it exposes the detection engine so detectors can be exercised against
 // real files without deploying an agent. This is the loop the detection work
@@ -34,39 +34,39 @@ func main() {
 	switch os.Args[1] {
 	case "scan":
 		if err := runScan(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
 	case "accuracy":
 		if err := runAccuracy(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
 	case "version":
-		fmt.Printf("dsctl %s\ncommit  %s\nbuilt with %s\n", version, commit, runtime.Version())
+		fmt.Printf("dssonectl %s\ncommit  %s\nbuilt with %s\n", version, commit, runtime.Version())
 	case "content":
 		if err := runContent(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
 	case "license":
 		if err := runLicense(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
 	case "label":
 		if err := runLabel(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
 	case "sanitize":
 		if err := runSanitize(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
 	case "patch":
 		if err := runPatch(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "dsctl:", err)
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
 	case "detectors":
@@ -76,25 +76,25 @@ func main() {
 	case "-h", "--help", "help":
 		usage()
 	default:
-		fmt.Fprintf(os.Stderr, "dsctl: unknown command %q\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "dssonectl: unknown command %q\n", os.Args[1])
 		usage()
 		os.Exit(2)
 	}
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `dsctl - Dataspace DLP command line
+	fmt.Fprint(os.Stderr, `dssonectl - Dataspace One command line
 
 Usage:
-  dsctl scan [-min-confidence f] [-json] <file>...
-  dsctl accuracy [-min-confidence f] [-v]
-  dsctl license keygen | issue | show
-  dsctl content sign | show
-  dsctl label set | show | clear
-  dsctl sanitize -out <file> <file>
-  dsctl patch keygen | build | inspect | send
-  dsctl detectors
-  dsctl version
+  dssonectl scan [-min-confidence f] [-json] <file>...
+  dssonectl accuracy [-min-confidence f] [-v]
+  dssonectl license keygen | issue | show
+  dssonectl content sign | show
+  dssonectl label set | show | clear
+  dssonectl sanitize -out <file> <file>
+  dssonectl patch keygen | build | inspect | send
+  dssonectl detectors
+  dssonectl version
 `)
 }
 
@@ -137,10 +137,10 @@ func runScan(args []string) error {
 		// outranks it. Without this, a document with no regulated identifier
 		// for any detector to find -- sensitive purely by context, exactly
 		// the case the sidecar exists for -- scanned as though the sidecar
-		// were not there, which is the one place `dsctl scan`'s own output
+		// were not there, which is the one place `dssonectl scan`'s own output
 		// diverged from what actually happens on the endpoint.
 		//
-		// detection.LabelFloor, not LabelFloorIn: dsctl runs standalone,
+		// detection.LabelFloor, not LabelFloorIn: dssonectl runs standalone,
 		// with no network connection and no signed bundle to read a
 		// tenant's custom labels from, so a sidecar naming one is reported
 		// the same quiet way a typo is -- not recognised, not an error.

@@ -21,7 +21,7 @@ const GaugeInterval = time.Minute
 // RunFleetGauges publishes what the fleet is holding, until ctx ends.
 //
 // The gap this closes: the control plane has counted events the endpoints
-// *discarded* since the spool work -- dlp_endpoint_events_dropped_total -- and
+// *discarded* since the spool work -- dssone_endpoint_events_dropped_total -- and
 // has never published what they are still holding. Those are different
 // questions with different answers. Dropped is data that is gone, and by the
 // time the counter moves the only thing left to do is explain it. Queued is
@@ -63,7 +63,7 @@ func publishFleetGauges(ctx context.Context, db *store.DB, log *slog.Logger, reg
 		// query failed would report an idle, healthy fleet -- the single most
 		// misleading thing this code could do -- and publishing a stale value is
 		// what leaving the gauge alone already does. The failure itself is
-		// visible as dlp_worker_errors_total{worker="fleet_spool"}, which is the
+		// visible as dssone_worker_errors_total{worker="fleet_spool"}, which is the
 		// series that should be alerted on for exactly this.
 		log.Warn("fleet spool gauges not refreshed", "err", err)
 	} else {

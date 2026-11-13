@@ -70,7 +70,7 @@ var validatedDetectors = []string{
 //
 //	go test -v -run TestDetectionAccuracy ./internal/detection/corpus/
 //
-// or `make accuracy`, which prints the same report through dsctl.
+// or `make accuracy`, which prints the same report through dssonectl.
 func TestDetectionAccuracy(t *testing.T) {
 	report := corpus.Build().Score(detection.Default(), detection.DefaultOptions())
 	t.Log("\n" + report.String())

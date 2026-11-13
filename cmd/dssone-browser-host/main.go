@@ -1,4 +1,4 @@
-// Command dlp-browser-host relays between a browser extension and the agent.
+// Command dssone-browser-host relays between a browser extension and the agent.
 //
 // The browser spawns this process and talks to it over stdin and stdout using
 // Chrome's native-messaging framing. It forwards each message to the agent and
@@ -53,7 +53,7 @@ func main() {
 	flag.Parse()
 
 	if showVersion {
-		fmt.Printf("dlp-browser-host %s (%s)\n", version, commit)
+		fmt.Printf("dssone-browser-host %s (%s)\n", version, commit)
 		return
 	}
 	if dataDir == "" {
@@ -72,21 +72,21 @@ func run(in io.Reader, out io.Writer, dataDir string) {
 		if err := browser.ReadMessage(in, &req); err != nil {
 			// Closed stdin is the browser shutting us down, which is ordinary.
 			if err != browser.ErrClosed {
-				fmt.Fprintf(os.Stderr, "dlp-browser-host: %v\n", err)
+				fmt.Fprintf(os.Stderr, "dssone-browser-host: %v\n", err)
 			}
 			return
 		}
 
 		resp, err := ask(dataDir, req)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "dlp-browser-host: agent unreachable: %v\n", err)
+			fmt.Fprintf(os.Stderr, "dssone-browser-host: agent unreachable: %v\n", err)
 			resp = browser.Response{
 				ID: req.ID, Allow: true, Reason: browser.ReasonUnavailable,
 			}
 		}
 
 		if err := browser.WriteMessage(out, resp); err != nil {
-			fmt.Fprintf(os.Stderr, "dlp-browser-host: %v\n", err)
+			fmt.Fprintf(os.Stderr, "dssone-browser-host: %v\n", err)
 			return
 		}
 	}

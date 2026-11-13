@@ -88,7 +88,7 @@ func LabelFloorIn(custom []Label, path string) (Label, bool) {
 
 // ParseLabelName matches name, trimmed and case-insensitively, against the
 // four built-in labels -- the same lookup LabelFloor applies to a sidecar
-// file's contents, exported so a writer (dsctl's "label set" command is the
+// file's contents, exported so a writer (dssonectl's "label set" command is the
 // first one) validates against the exact set a reader will later recognise,
 // rather than keeping its own copy of the same four names to drift out of
 // sync with this one.
@@ -117,7 +117,7 @@ func ParseLabelNameIn(custom []Label, name string) (Label, bool) {
 }
 
 // SetLabelFloor writes path+LabelFloorExt so it reads back as label -- the
-// one write path for a floor, shared by dsctl label set (run from a
+// one write path for a floor, shared by dssonectl label set (run from a
 // terminal on the endpoint) and the "label" operator command
 // (internal/protocol.CommandKindLabel, dispatched from the console). Reads
 // its own write back before returning success: a sidecar this function

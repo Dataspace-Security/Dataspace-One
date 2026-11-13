@@ -184,7 +184,7 @@ For fleet rollout on Windows there is an MSI source in `deploy/msi/`, which take
 two values as properties. It has never been built or run — see the table above.
 
 ```bash
-msiexec /i DataspaceDLPAgent.msi SERVER=https://dlp.example.com:8443 TOKEN=dsdlp_ent_... /quiet
+msiexec /i DataspaceOneAgent.msi SERVER=https://dlp.example.com:8443 TOKEN=dsdlp_ent_... /quiet
 ```
 
 State lives under `%ProgramData%\Dataspace\DLP` — not a user profile, because the agent

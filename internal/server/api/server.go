@@ -477,7 +477,7 @@ func (s *Server) routes() {
 	// admin-only -- see investigatorOr403.
 	s.mux.Handle("POST /api/v1/devices/{id}/query", s.authenticated(s.handleQueryDevice))
 
-	// Remote label-floor write: the console-dispatched side of dsctl label
+	// Remote label-floor write: the console-dispatched side of dssonectl label
 	// set/clear. Admin-only, unlike the read-only query above -- see
 	// handleSetLabelFloor.
 	s.mux.Handle("POST /api/v1/devices/{id}/label", s.authenticated(s.handleSetLabelFloor))
@@ -682,6 +682,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/platform/entitlements/revoke", s.handlePlatformRevokeEntitlement)
 	s.mux.HandleFunc("PUT /api/v1/platform/entitlements/seats", s.handlePlatformSetSeats)
 	s.mux.HandleFunc("POST /api/v1/platform/tenants", s.handlePlatformCreateTenant)
+	// Data-residency pin (0088): where a tenant's objects may live.
+	s.mux.HandleFunc("GET /api/v1/platform/residency", s.handlePlatformListResidency)
+	s.mux.HandleFunc("PUT /api/v1/platform/residency", s.handlePlatformSetResidency)
+	// Platform spend read (the 0087 ledger, for the operator).
+	s.mux.HandleFunc("GET /api/v1/platform/cost", s.handlePlatformCost)
 	s.mux.HandleFunc("GET /api/v1/platform/kill-switch", s.handlePlatformListKillSwitches)
 	s.mux.HandleFunc("POST /api/v1/platform/kill-switch", s.handlePlatformSetKillSwitch)
 	s.mux.HandleFunc("DELETE /api/v1/platform/kill-switch", s.handlePlatformClearKillSwitch)

@@ -174,7 +174,7 @@ func New(opt Options) (*Agent, error) {
 
 	user := collectors.CurrentUser()
 	actor := func() collector.Actor {
-		return collector.Actor{User: user, Process: "dlp-agent"}
+		return collector.Actor{User: user, Process: "dssone-agent"}
 	}
 
 	enabled := opt.Collectors

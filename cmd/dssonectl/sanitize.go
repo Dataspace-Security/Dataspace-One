@@ -8,16 +8,16 @@ import (
 	"github.com/dataspace-security/dssone/internal/cdr"
 )
 
-// The Content Disarm & Reconstruction side of dsctl: the sanitiser half of
+// The Content Disarm & Reconstruction side of dssonectl: the sanitiser half of
 // the gap docs/features/04-policy-enforcement.md names -- macros_present
 // finds a VBA macro project, and until this command existed nothing acted
 // on that beyond a policy's own allow/block choice.
 
 func sanitizeUsage() {
-	fmt.Fprint(os.Stderr, `dsctl sanitize - Content Disarm & Reconstruction: strip VBA macros
+	fmt.Fprint(os.Stderr, `dssonectl sanitize - Content Disarm & Reconstruction: strip VBA macros
 
 Usage:
-  dsctl sanitize -out <output-file> <input-file>
+  dssonectl sanitize -out <output-file> <input-file>
 
 Removes the VBA macro project (word/vbaProject.bin, xl/vbaProject.bin, or
 ppt/vbaProject.bin -- the same three parts macros_present detects) from an

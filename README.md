@@ -436,9 +436,9 @@ Lake API (owner, admin or auditor; the tenant always comes from the session):
 | `GET /api/v1/lake/events` | Query a tenant's lake events by time range, with a continuation cursor |
 | `GET /api/v1/lake/export` | Stream the matching events as an export (audited as `lake.exported`) |
 
-Metrics: `dlp_lake_objects_written_total`, `dlp_lake_bytes_written_total`,
-`dlp_lake_records_dropped_total`, `dlp_lake_flush_errors_total`, `dlp_lake_buffered_bytes`,
-`dlp_retention_lake_objects_deleted_total`, `dlp_retention_partitions_dropped_total`.
+Metrics: `dssone_lake_objects_written_total`, `dssone_lake_bytes_written_total`,
+`dssone_lake_records_dropped_total`, `dssone_lake_flush_errors_total`, `dssone_lake_buffered_bytes`,
+`dssone_retention_lake_objects_deleted_total`, `dssone_retention_partitions_dropped_total`.
 
 Retention: besides `event_days`, each tenant has `lake_days` (default 365, 30 to 3650,
 capped by plan). The sweep drops a monthly `events` partition when no row in it is still
@@ -716,21 +716,21 @@ What it exports:
 
 | Metric | Answers |
 | --- | --- |
-| `dlp_http_requests_total{listener,method,route,status}` | Is it serving, and is it erroring |
-| `dlp_http_request_duration_seconds{listener,route}` | How slow, as a histogram |
-| `dlp_events_total{outcome}` | Is the fleet still reporting — accepted, duplicate or rejected |
-| `dlp_events_rejected_total{reason}` | What the control plane is throwing away, and why |
-| `dlp_endpoint_events_dropped_total` | What the *endpoints* have already thrown away — data that is gone |
-| `dlp_endpoint_spool_events`, `_max` | What they are still holding — the warning that comes before the line above, summed and worst-single |
-| `dlp_fleet_devices` | Endpoints the control plane is in contact with — the denominator for the two above |
-| `dlp_siem_backlog_seconds`, `dlp_siem_destinations` | Is forwarding keeping up, and is anything configured to forward at all |
-| `dlp_enrollments_total{outcome}` | Are devices getting in — enrolled, rejected, or failing on our side |
-| `dlp_worker_runs_total`, `_errors_total`, `dlp_worker_last_run_timestamp_seconds{worker}` | Are the background jobs still running |
-| `dlp_db_pool_connections{state}`, `dlp_db_pool_acquire_waits_total` | Pool exhaustion, before it becomes "everything is slow" |
-| `dlp_kms_requests_total{operation,outcome}`, `dlp_kms_request_duration_seconds` | Is the customer's key manager answering, and how fast |
-| `dlp_content_pack_version` | Which detection content this deployment distributes |
-| `dlp_license_seats_used`, `_seats_max`, `_expiry_timestamp_seconds`, `_valid` | Is the fleet about to hit its cap, or the term its end |
-| `dlp_build_info{version,commit}` | Which build is actually running |
+| `dssone_http_requests_total{listener,method,route,status}` | Is it serving, and is it erroring |
+| `dssone_http_request_duration_seconds{listener,route}` | How slow, as a histogram |
+| `dssone_events_total{outcome}` | Is the fleet still reporting — accepted, duplicate or rejected |
+| `dssone_events_rejected_total{reason}` | What the control plane is throwing away, and why |
+| `dssone_endpoint_events_dropped_total` | What the *endpoints* have already thrown away — data that is gone |
+| `dssone_endpoint_spool_events`, `_max` | What they are still holding — the warning that comes before the line above, summed and worst-single |
+| `dssone_fleet_devices` | Endpoints the control plane is in contact with — the denominator for the two above |
+| `dssone_siem_backlog_seconds`, `dssone_siem_destinations` | Is forwarding keeping up, and is anything configured to forward at all |
+| `dssone_enrollments_total{outcome}` | Are devices getting in — enrolled, rejected, or failing on our side |
+| `dssone_worker_runs_total`, `_errors_total`, `dssone_worker_last_run_timestamp_seconds{worker}` | Are the background jobs still running |
+| `dssone_db_pool_connections{state}`, `dssone_db_pool_acquire_waits_total` | Pool exhaustion, before it becomes "everything is slow" |
+| `dssone_kms_requests_total{operation,outcome}`, `dssone_kms_request_duration_seconds` | Is the customer's key manager answering, and how fast |
+| `dssone_content_pack_version` | Which detection content this deployment distributes |
+| `dssone_license_seats_used`, `_seats_max`, `_expiry_timestamp_seconds`, `_valid` | Is the fleet about to hit its cap, or the term its end |
+| `dssone_build_info{version,commit}` | Which build is actually running |
 
 **No tenant appears in any label, ever.** The registry refuses a label named `tenant`,
 `device_id`, `email` and their relatives, and refuses any value shaped like a UUID — and it
@@ -746,11 +746,11 @@ The worker heartbeat is the metric worth alerting on. This codebase has already 
 background jobs that never ran at all and were noticed by nothing:
 
 ```
-time() - dlp_worker_last_run_timestamp_seconds > 86400
+time() - dssone_worker_last_run_timestamp_seconds > 86400
 ```
 
 The fleet counters exist for the same reason and were themselves an instance of it:
-`dlp_events_total` and `dlp_enrollments_total` were declared when this package was written
+`dssone_events_total` and `dssone_enrollments_total` were declared when this package was written
 and incremented by nothing, so the only evidence that a bank's endpoints were still
 reporting was the HTTP request count — which stays healthy while every event in every batch
 is being discarded. An absent series and a series sitting at zero look identical to a human
@@ -758,9 +758,9 @@ skimming `/metrics`. There is now a test that fails if a metric name is declared
 emitted by nothing.
 
 ```
-rate(dlp_events_total{outcome="accepted"}[15m]) == 0      # the fleet has gone quiet
-rate(dlp_events_rejected_total[15m]) > 0                  # the control plane is refusing events
-rate(dlp_endpoint_events_dropped_total[15m]) > 0          # the endpoints are discarding them
+rate(dssone_events_total{outcome="accepted"}[15m]) == 0      # the fleet has gone quiet
+rate(dssone_events_rejected_total[15m]) > 0                  # the control plane is refusing events
+rate(dssone_endpoint_events_dropped_total[15m]) > 0          # the endpoints are discarding them
 ```
 
 The last two are both data loss and they fail in opposite directions, which is why they are
@@ -787,14 +787,14 @@ Dropped events are a loss; queued events are a loss about to happen, and they ar
 worth paging on, because they are the only ones you can still do something about:
 
 ```
-dlp_endpoint_spool_events_max > 5000                     # one endpoint is backing up badly
-dlp_siem_backlog_seconds > 900                           # a feed is falling behind the events
-dlp_siem_destinations == 0                               # nothing is being forwarded anywhere
+dssone_endpoint_spool_events_max > 5000                     # one endpoint is backing up badly
+dssone_siem_backlog_seconds > 900                           # a feed is falling behind the events
+dssone_siem_destinations == 0                               # nothing is being forwarded anywhere
 ```
 
 The third is not a redundant check. A deployment with no destinations configured and a
 deployment whose feeds are all current both report a backlog of zero seconds, and the
-difference between them is whether anyone's SOC is receiving anything. `dlp_fleet_devices`
+difference between them is whether anyone's SOC is receiving anything. `dssone_fleet_devices`
 does the same job for the spool gauges: zero queued events across zero endpoints and zero
 queued across a healthy fleet are the same reading without it.
 
@@ -803,11 +803,11 @@ measurement; where the line sits depends on the fleet, and hard-coding one here 
 statement about how much of a bank's record it is acceptable to lose.
 
 These are refreshed by a background sweep once a minute, so they carry
-`dlp_worker_runs_total{worker="fleet_spool"}` and `{worker="fleet_siem"}` like any other
+`dssone_worker_runs_total{worker="fleet_spool"}` and `{worker="fleet_siem"}` like any other
 job. When the query behind them fails **no gauge is written** — not a zero. Publishing zero
 because the database did not answer would report an idle, healthy fleet at the moment the
 control plane stopped being able to see one, and a monitoring system that says "fine" when
-it is broken is worse than none. The failure shows up on `dlp_worker_errors_total` instead,
+it is broken is worse than none. The failure shows up on `dssone_worker_errors_total` instead,
 which is the series to alert on for it.
 
 ## Licensing
@@ -880,11 +880,11 @@ when restrictions do arrive, a binary too old to enforce one refuses the licence
 instead of ignoring it.
 
 `GET /api/v1/license` reports the state to any authenticated role, auditors included, and
-`dlp_license_seats_used` / `_seats_max` / `_expiry_timestamp_seconds` / `_valid` are on the
+`dssone_license_seats_used` / `_seats_max` / `_expiry_timestamp_seconds` / `_valid` are on the
 metrics listener. Alert on seats before the rollout that runs into the cap:
 
 ```
-dlp_license_seats_used / dlp_license_seats_max > 0.9
+dssone_license_seats_used / dssone_license_seats_max > 0.9
 ```
 
 ## Detector content updates
