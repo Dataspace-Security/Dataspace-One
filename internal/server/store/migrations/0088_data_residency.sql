@@ -1,0 +1,29 @@
+-- Data-residency controls (Stage 6): where a tenant's data may live, and the
+-- platform's one knob for changing it.
+--
+-- One column, not a table: a tenant has at most one residence, and the
+-- record of the platform act of pinning it belongs on the platform_audit
+-- chain (0073), exactly like the suspension and dunning states this column
+-- joins on the same tenants row. What the column holds is the pin itself --
+-- a region label, or '' for "no pin" -- and what the pin routes is code, not
+-- schema: the storage layer resolves it (internal/objstore's Residency
+-- router) to the region's store, and multi-region backends and their
+-- replication are a deployment concern. A deployment with N regions runs N
+-- stores; this column says which one a tenant's objects belong to, and is
+-- deliberately all of it.
+--
+-- Default is '', not a region: no pin means the deployment's home region,
+-- which is exactly where every tenant's objects live today -- nothing is
+-- written anywhere else -- so a deployment that never pins a tenant, and
+-- every existing test, sees byte-for-byte the behaviour it has. "No pin"
+-- and "pinned to home" are the same place, and both answers come from the
+-- same row, so a tenant read back through either path sees one coherent
+-- answer rather than a pin and a store that disagree.
+--
+-- RLS, like the sibling tenant columns 0056 and 0087 added: this one rides
+-- the tenants table's own forced row-level security (0002 -- enable plus
+-- force, the tenant_self policy), so a tenant reads its pin through the one
+-- row it can see, and the platform's write of it is a system-role act, not
+-- an application write. Nothing new to enable or grant.
+
+alter table tenants add column if not exists data_residency text not null default '';

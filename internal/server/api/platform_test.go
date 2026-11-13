@@ -226,6 +226,66 @@ func TestPlatformCreateTenant(t *testing.T) {
 	}
 }
 
+func TestPlatformResidencyPinAndCostRead(t *testing.T) {
+	f := platformFixture(t)
+	with := map[string]string{"X-Platform-Token": platformSecret}
+
+	// Put tenant A on a priced plan so the cost read has a paid row, then
+	// pin it to a data region through the plane.
+	if err := f.env.DB.SetTenantPlan(t.Context(), f.tenantA.ID, "team", nil); err != nil {
+		t.Fatalf("set team plan: %v", err)
+	}
+	rec := f.accountJSON(t, http.MethodPut, "/api/v1/platform/residency", "",
+		map[string]any{"tenant": f.tenantA.Slug, "region": "eu-central-1"}, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set residency = %d (%s)", rec.Code, rec.Body)
+	}
+	if f.countPlatformAudit(t, "platform.residency.set") != 1 {
+		t.Error("residency set not recorded on the platform chain")
+	}
+
+	// The operator's read side lists the pin.
+	rec = f.accountJSON(t, http.MethodGet, "/api/v1/platform/residency", "", nil, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list residency = %d (%s)", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	found := false
+	for _, row := range body["tenants"].([]any) {
+		if m, _ := row.(map[string]any); m["data_residency"] == "eu-central-1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("residency list has no row pinned to eu-central-1: %v", body)
+	}
+
+	// A label the router could never serve is a 400, and the act did not
+	// take effect: the audit row is still just the one that set the pin.
+	rec = f.accountJSON(t, http.MethodPut, "/api/v1/platform/residency", "",
+		map[string]any{"tenant": f.tenantA.Slug, "region": "not a region label"}, with)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("bad label = %d, want 400", rec.Code)
+	}
+	if f.countPlatformAudit(t, "platform.residency.set") != 1 {
+		t.Error("a refused label still landed a platform audit row")
+	}
+
+	// The cost read answers: tenant A is on team (priced) and pinned, and the
+	// dunning distribution is a glance.
+	rec = f.accountJSON(t, http.MethodGet, "/api/v1/platform/cost", "", nil, with)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cost = %d (%s)", rec.Code, rec.Body)
+	}
+	cost := decode(t, rec.Body)
+	if cost["mrr_paise"] == nil || cost["dunning"] == nil {
+		t.Errorf("cost read missing its fields: %v", cost)
+	}
+	if f.countPlatformAudit(t, "platform.residency.set") != 1 {
+		t.Error("the cost read is a read: it must not add a platform audit row")
+	}
+}
+
 func TestPlatformAuditIsReadableAndChainIntact(t *testing.T) {
 	f := platformFixture(t)
 	with := map[string]string{"X-Platform-Token": platformSecret}

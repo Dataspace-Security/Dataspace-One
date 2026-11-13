@@ -17,16 +17,49 @@ import (
 // tenant-relative keys ("evidence/abc"), built with Key; they never see, and
 // cannot construct, another tenant's prefix. Code that handles tenant data
 // takes a TenantStore, never the raw Store.
+//
+// The region attribute is the data-residency half of the confinement
+// (0088_data_residency.sql). Region() answers which region this tenant's
+// objects may live in: the tenant's pin when one is set, else the
+// deployment's home region -- "no pin" and "pinned to home" are the same
+// place, and a tenant read back through either path sees one coherent
+// answer. The attribute carries the decision; which physical store a
+// region's objects actually live in is a deployment concern (one store per
+// region, and a cross-region replica routes requests at its gateway), so
+// the seam stops at naming the region.
 type TenantStore struct {
 	inner  Store
 	tenant uuid.UUID
 	prefix string // "tenants/<uuid>/"
+	region string // the tenant's data-residency pin; "" answers the home region
 }
 
-// NewTenantStore wraps inner for one tenant.
+// NewTenantStore wraps inner for one tenant, with no pin: Region() answers
+// the empty string, which means "the deployment's home region". The pin is
+// what ForTenant (residency.go) resolves before handing a store out; a
+// wrapper built this way is the default -- every tenant's state until a pin
+// says otherwise.
 func NewTenantStore(inner Store, tenant uuid.UUID) *TenantStore {
 	return &TenantStore{inner: inner, tenant: tenant, prefix: "tenants/" + tenant.String() + "/"}
 }
+
+// NewTenantStoreWithRegion wraps inner for one tenant and records the region
+// resolved for it: the tenant's pin when one is set, else the deployment's
+// home region. ForTenant is the resolver form; this is what it returns and
+// what tests build directly.
+func NewTenantStoreWithRegion(inner Store, tenant uuid.UUID, region string) *TenantStore {
+	return &TenantStore{inner: inner, tenant: tenant, prefix: "tenants/" + tenant.String() + "/", region: region}
+}
+
+// Region names the region this tenant's objects may live in: the pin when
+// one is set, else the empty string, which the deployment reads as its home
+// region. One store, one answer: the pin and the store that serves it are
+// what a read back through Region() reports, and the two never disagree.
+func (t *TenantStore) Region() string { return t.region }
+
+// Pin sets the tenant's data-residency pin on this store, the region its
+// objects live in. The empty string clears it back to home.
+func (t *TenantStore) Pin(region string) { t.region = region }
 
 // Tenant returns the tenant this store is confined to.
 func (t *TenantStore) Tenant() uuid.UUID { return t.tenant }

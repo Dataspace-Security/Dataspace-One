@@ -36,6 +36,11 @@ type BillingState struct {
 	DunningStateAt *time.Time
 	// PaymentFailedAt is the account dunning clock (0056) the machine reads.
 	PaymentFailedAt *time.Time
+	// DataResidency is the tenant's data-residency pin (0088): the region its
+	// objects may live in. The empty string is "no pin", which the storage
+	// router answers with the deployment's home region -- the state every
+	// tenant is in until a superadmin sets one.
+	DataResidency string
 }
 
 // BillingState reads the tenant's own row. Under the tenant_self policy on
@@ -47,11 +52,13 @@ func (db *DB) BillingState(ctx context.Context, tenantID uuid.UUID) (BillingStat
 		return tx.QueryRow(ctx, `
 			select id, region, plan, billing_cycle, trial_ends_at, seat_limit,
 			       pending_plan, period_ends_at, cancel_at_period_end,
-			       dunning_state, dunning_state_at, payment_failed_at
+			       dunning_state, dunning_state_at, payment_failed_at,
+			       coalesce(data_residency, '')
 			from tenants where id = $1`, tenantID).
 			Scan(&s.TenantID, &s.Region, &s.Plan, &s.Cycle, &s.TrialEndsAt, &s.SeatLimit,
 				&s.PendingPlan, &s.PeriodEndsAt, &s.CancelAtPeriodEnd,
-				&s.DunningState, &s.DunningStateAt, &s.PaymentFailedAt)
+				&s.DunningState, &s.DunningStateAt, &s.PaymentFailedAt,
+				&s.DataResidency)
 	})
 	if err != nil {
 		return BillingState{}, fmt.Errorf("store: billing state: %w", err)
