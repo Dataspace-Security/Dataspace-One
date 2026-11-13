@@ -14,8 +14,12 @@ import (
 // state and residency pin, a trial is not (it is not revenue), and the
 // invoice ledger is aggregated by status.
 
+// CostReport is a deployment-wide read, so this test needs the whole
+// database to itself: it asserts exact tenant counts and invoice bucket
+// totals, which every other test's tenants and invoices would pollute on
+// the shared Env.
 func TestCostReportListsPaidPlansAndAggregatesInvoices(t *testing.T) {
-	env := storetest.Start(t)
+	env := storetest.NewIsolatedEnv(t, "costreport")
 	ctx := context.Background()
 	paid := env.NewTenant(t, "cost-paid")
 	// A trial is not revenue: it is listed nowhere in the report. Created
