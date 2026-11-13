@@ -149,7 +149,7 @@ var requestStrings = []string{
 }
 
 // EncodeRequest writes a request. Used by tests and by the shim simulator in
-// dsctl; the driver has its own implementation in C.
+// dssonectl; the driver has its own implementation in C.
 func EncodeRequest(w io.Writer, r Request) error {
 	values := []string{
 		r.SID, r.Channel, r.Operation, r.User, r.Process,
@@ -262,7 +262,7 @@ func EncodeResponse(w io.Writer, resp Response) error {
 	return err
 }
 
-// DecodeResponse reads one response. For tests and for the dsctl simulator.
+// DecodeResponse reads one response. For tests and for the dssonectl simulator.
 func DecodeResponse(r io.Reader) (Response, error) {
 	var buf [responseBytes]byte
 	if _, err := io.ReadFull(r, buf[:]); err != nil {
