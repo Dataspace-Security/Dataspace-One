@@ -62,8 +62,9 @@ type Signup struct {
 	CreatedAt    time.Time
 }
 
-// SignupResult is what CompleteSignup made: the tenant, its owner, and the
-// owner's first session with the cookie value the caller sets once.
+// SignupResult is what CompleteSignup made: the tenant (with its starting
+// dlp entitlement row), its owner, and the owner's first session with the
+// cookie value the caller sets once.
 type SignupResult struct {
 	Signup  Signup
 	Tenant  Tenant
@@ -187,6 +188,29 @@ func (db *DB) CompleteSignup(ctx context.Context, id uuid.UUID, codeHash []byte,
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 				return ErrSlugTaken
 			}
+			return err
+		}
+
+		// The workspace must be meterable from its first row: 0072 back-filled
+		// an entitlement for every tenant that existed when it ran, but a
+		// sign-up tenant is new, so the seeding 0072 did for the old tenants
+		// happens here instead, in this same transaction -- a failed sign-up
+		// rolls the entitlement back with the tenant. The features are the
+		// chosen plan's (s.Plan): a trial's effective plan is the one it is a
+		// trial of, and that is the plan the tenant will pay for, so seeding
+		// the entitlement with it keeps the row and the request-path plan
+		// gate agreeing. IncludedFeatures is the shared 0072 mapping (the
+		// migration is applied and cannot call a function, and billing
+		// imports store, not the reverse, so the one source lives here).
+		// Only a dlp row: a plan includes no patcher features, and the
+		// patcher product is sold a la carte through the superadmin grant
+		// (SetTenantEntitlement), so sign-up owns no patcher row.
+		if _, err := tx.Exec(ctx, `
+			insert into tenant_entitlements
+			    (id, tenant_id, product, allowed_features, seats, cycle, expires_at)
+			values ($1, $2, 'dlp', $3, $4, $5, null)`,
+			NewID(), tenant.ID, IncludedFeatures(s.Plan), TrialSeatLimit, s.BillingCycle,
+		); err != nil {
 			return err
 		}
 

@@ -21,6 +21,33 @@ import (
 // arithmetic are pure functions in internal/server/billing. It copies the
 // InTenant/InSystem idioms from billing.go.
 
+// IncludedFeatures is the gated DLP features a plan includes: the one shared
+// source of the plan-to-features mapping that migration 0072's back-fill CASE
+// (applied and immutable, so it cannot call a function) and sign-up's
+// entitlement seeding must agree on. It lives in the store, not billing,
+// because billing imports the store and not the reverse -- a mapping in
+// billing would be unreachable from CompleteSignup -- and
+// TestIncludedFeaturesMirrorsMigration0072 pins it to both authorities: the
+// 0072 CASE word for word, and billing's plan gate feature for feature.
+//
+// The rule is 0072's exactly: team, enterprise and trial carry the five
+// gated features; starter, cancelled and any unknown plan carry none. 0072's
+// "trial" is a tenant whose plan column reads trial -- the column a sign-up
+// writes -- and the back-fill seeded every one of those with the
+// team-equivalent set, which 0075 later narrowed for trials of starter. A
+// new sign-up's row is seeded from the plan it is a trial of (the chosen
+// paid plan), so a trial of starter takes starter's none and a trial of team
+// or enterprise takes the five -- consistent with the 0075 narrowing and with
+// what EffectivePlan reads for that trial on the request path.
+func IncludedFeatures(plan string) []string {
+	switch plan {
+	case "team", "enterprise", "trial":
+		return []string{"ai_prompt", "edm", "siem", "ticketing", "sso"}
+	default:
+		return []string{}
+	}
+}
+
 // Entitlement is one tenant_entitlements row: what a tenant may use for a
 // product and how many seats it paid for.
 type Entitlement struct {
