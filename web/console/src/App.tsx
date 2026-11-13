@@ -52,6 +52,10 @@ import { Onboarding } from "./pages/Onboarding";
 import { Signup } from "./pages/Signup";
 import { Workspaces } from "./pages/Workspaces";
 import { Developers } from "./pages/Developers";
+import { Roles } from "./pages/Roles";
+import { ScimGroups } from "./pages/ScimGroups";
+import { ChangeApprovals } from "./pages/ChangeApprovals";
+import { BreakGlass } from "./pages/BreakGlass";
 import { PatchesNeeded } from "./pages/patch/Needed";
 import { PatchesCatalog } from "./pages/patch/Catalog";
 import { PatchesApprove } from "./pages/patch/Approve";
@@ -453,6 +457,41 @@ function Shell({
                   path="/developers"
                   element={
                     <Developers
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* Identity administration: the pages stay reachable by
+                their paths for every role, as the rest do; the sidebar
+                offers them only to the roles that the server's own
+                guards admit (an owner or admin for Roles and SCIM
+                groups, a decider for the approval queue, and the
+                analyst/auditor pair for break-glass) -- the same split
+                the Organisation group draws for its own pages. */}
+                <Route
+                  path="/roles"
+                  element={
+                    <Roles session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/scim-groups"
+                  element={<ScimGroups onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/change-approvals"
+                  element={
+                    <ChangeApprovals
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/break-glass"
+                  element={
+                    <BreakGlass
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />

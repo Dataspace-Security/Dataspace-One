@@ -26,13 +26,29 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+// bearer is how a console page reaches an endpoint that only a service
+// account may reach: the SCIM provisioning resource, whose handlers refuse
+// a human session outright (see scimPrincipal). The token is passed per call
+// -- never stored -- so a page can show the list and stay out of the way
+// when no key is available.
+//
+// A bearer call must NOT send the ambient session cookie: the server's
+// middleware reads the cookie before the Authorization header, and a valid
+// session would shadow the key and re-instate the human principal that the
+// handler refuses. credentials: "omit" keeps the call on the service
+// account branch.
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  bearer?: string,
+): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    credentials: "same-origin",
+    credentials: bearer ? "omit" : "same-origin",
     headers: {
       Accept: "application/json",
       ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
       ...init.headers,
     },
   });
@@ -52,8 +68,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
+    // The SCIM resource answers its errors in "detail" (RFC 7643), not
+    // "error" -- a refusal the person must read, such as the 403 that says
+    // which role the key cannot hand out, would otherwise be hidden behind
+    // "403 Forbidden".
     const message =
-      (body as { error?: string } | undefined)?.error ??
+      (body as { error?: string; detail?: string } | undefined)?.error ??
+      (body as { detail?: string } | undefined)?.detail ??
       `${response.status} ${response.statusText}`;
     throw new ApiError(response.status, message);
   }
@@ -419,6 +440,171 @@ export interface CreatedServiceAccountToken {
   token: string;
   label: string;
   expires_at: string;
+}
+
+/* --- SCIM Groups (RFC 7643 §4.2) + this product's extension --------------
+ * The extension (`urn:dssone:params:scim:schemas:extension:2.0:Group`) is
+ * how an identity provider maps a group to a role. It rides in the same body
+ * as the standard fields, under the extension's schema id. */
+
+export const SCIM_GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group";
+export const SCIM_GROUP_EXT =
+  "urn:dssone:params:scim:schemas:extension:2.0:Group";
+
+/** `role` may be one of these; owner is granted in the console only. */
+export type ScimRole = "admin" | "analyst" | "auditor";
+
+export interface ScimGroupExt {
+  /** The group's built-in role; "" clears the mapping. owner is refused. */
+  role?: ScimRole | "" | null;
+  /** A custom role from /api/v1/rbac/roles; "" clears it. */
+  rbacRole?: string | null;
+}
+
+export interface ScimGroup {
+  id: string;
+  displayName: string;
+  externalId?: string | null;
+  /** Member user ids; the $ref the server adds is only for the IdP. */
+  members?: { value: string }[];
+  [SCIM_GROUP_EXT]?: ScimGroupExt;
+  meta?: { resourceType: string; created: string; location: string };
+}
+
+export interface ScimGroupList {
+  /** RFC 7643's list response key; the server writes "Resources", not the
+   * JSON-style lowercase, and the page reads it back. */
+  Resources?: ScimGroup[];
+  totalResults?: number;
+}
+
+/** What the console sends for create or a whole-group replace; the method
+ *  below turns it into the RFC 7643 body, including the extension under its
+ *  schema id. A `role`/`rbacRole` of "" clears the mapping (the server maps
+ *  "" to nil); leaving the field out keeps the server's value. */
+export interface ScimGroupInput {
+  displayName: string;
+  externalId?: string;
+  /** User ids from /api/v1/users; the server answers 400 when one is not a
+   *  current member of this workspace. */
+  memberIds?: string[];
+  role?: ScimRole | "" | null;
+  rbacRole?: string | null;
+}
+
+/** The RFC 7643 body of one group, extension included. */
+function scimGroupBody(input: ScimGroupInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    schemas: [SCIM_GROUP_SCHEMA, SCIM_GROUP_EXT],
+    displayName: input.displayName,
+  };
+  if (input.externalId !== undefined) body.externalId = input.externalId;
+  if (input.memberIds !== undefined)
+    body.members = input.memberIds.map((value) => ({ value }));
+  const ext: ScimGroupExt = {};
+  if (input.role !== undefined) ext.role = input.role;
+  if (input.rbacRole !== undefined) ext.rbacRole = input.rbacRole;
+  if (ext.role !== undefined || ext.rbacRole !== undefined)
+    body[SCIM_GROUP_EXT] = ext;
+  return body;
+}
+
+/** One entry of a PATCH's Operations list. `path` empty means the value is
+ *  an attribute object. */
+export interface ScimPatchOp {
+  op: "add" | "remove" | "replace";
+  path?: string;
+  value?: unknown;
+}
+
+/* --- RBAC: tenant-defined roles (internal/server/rbac) ------------------- */
+
+export interface RbacPermission {
+  name: string;
+  description: string;
+  /** The catalogue's display grouping: "patch", "identity", … */
+  group: string;
+}
+
+export interface RbacPermissions {
+  permissions: RbacPermission[];
+  /** built_in: what each of the four built-in roles holds, verbatim from
+   * the server, so the page never has to mirror a matrix in Go. */
+  built_in: Record<string, string[]>;
+}
+
+export interface RbacRole {
+  name: string;
+  description: string;
+  permissions: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RbacRoleInput {
+  name?: string;
+  description: string;
+  permissions: string[];
+}
+
+/** GET/PUT /api/v1/rbac/users/{id}/roles: one member's whole picture. */
+export interface RbacUserRoles {
+  user_id: string;
+  built_in: string;
+  /** Custom roles assigned directly to this member. */
+  roles: string[];
+  /** Custom roles that reach this member through a SCIM group. */
+  group_roles: string[];
+  /** Built-in role + custom roles (+ an active elevation, when present). */
+  effective: string[];
+}
+
+/* --- Two-person change approval (Stage 5 FEAT-004) ------------------------ */
+
+export type ChangeAction =
+  "enforcement.disable" | "retention.change" | "billing.change";
+
+export type ChangeApprovalMode = "direct" | "two_person";
+
+export type ChangeApprovalStatus =
+  | "pending"
+  | "approved"
+  | "denied"
+  | "expired"
+  | "cancelled"
+  | "approved_apply_failed";
+
+export interface ChangeApproval {
+  id: string;
+  action: ChangeAction;
+  /** The parameters of the change, exactly as the request sent them. */
+  params: unknown;
+  reason: string;
+  requested_by: string;
+  requested_by_email: string;
+  requested_at: string;
+  expires_at: string;
+  status: ChangeApprovalStatus;
+  decided_by_email?: string;
+  decided_at?: string;
+  decision_note?: string;
+}
+
+/* --- Break-glass elevation grants (Stage 5 FEAT-004) ---------------------- */
+
+export interface BreakGlassGrant {
+  id: string;
+  user_id: string;
+  user_email: string;
+  reason: string;
+  requested_at: string;
+  expires_at: string;
+  /** Set once the grant ended (expiry sweep or revocation). */
+  revoked_at?: string;
+  revoked_by?: string;
+  /** "expired" when the sweep ended it, "" while live. */
+  end_reason?: string;
+  client_ip?: string;
 }
 
 export interface BundleSummary {
@@ -2349,6 +2535,163 @@ export const api = {
     request<NotificationRoute>(
       `/api/v1/notification-routes/${encodeURIComponent(id)}/resume`,
       { method: "POST" },
+    ),
+
+  /* --- SCIM groups -----------------------------------------------------
+   * The identity provider's view of "who belongs to which role group".
+   * Reached with a bearer token rather than the session cookie, because
+   * the server refuses a human session here (scimPrincipal: provisioning
+   * is a key's job). `detail` is the SCIM error field, not `error`. */
+
+  scimGroups: (bearer: string) =>
+    request<ScimGroupList>("/scim/v2/Groups", {}, bearer).then(
+      (r) => r.Resources ?? [],
+    ),
+
+  scimGroup: (id: string, bearer: string) =>
+    request<ScimGroup>(`/scim/v2/Groups/${encodeURIComponent(id)}`, {}, bearer),
+
+  scimCreateGroup: (body: ScimGroupInput, bearer: string) =>
+    request<ScimGroup>(
+      "/scim/v2/Groups",
+      {
+        method: "POST",
+        body: JSON.stringify(scimGroupBody(body)),
+        headers: { "Content-Type": "application/scim+json" },
+      },
+      bearer,
+    ),
+
+  /** add/remove/replace in one body, the forms Okta and Entra send. */
+  scimPatchGroup: (id: string, ops: ScimPatchOp[], bearer: string) =>
+    request<ScimGroup>(
+      `/scim/v2/Groups/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ Operations: ops }),
+        headers: { "Content-Type": "application/scim+json" },
+      },
+      bearer,
+    ),
+
+  scimDeleteGroup: (id: string, bearer: string) =>
+    request<void>(
+      `/scim/v2/Groups/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+      bearer,
+    ),
+
+  /* --- RBAC: tenant-defined roles and their assignments. Reads admit
+   * an owner or admin, or rbac.manage; every mutation needs rbac.manage,
+   * and a caller may only grant what it holds itself -- the 403 detail
+   * below names the exact permission it cannot pass on. */
+
+  rbacPermissions: () => request<RbacPermissions>("/api/v1/rbac/permissions"),
+
+  rbacRoles: () =>
+    request<{ roles: RbacRole[] | null }>("/api/v1/rbac/roles").then(
+      (r) => r.roles ?? [],
+    ),
+
+  rbacCreateRole: (body: RbacRoleInput) =>
+    request<RbacRole>("/api/v1/rbac/roles", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  rbacUpdateRole: (name: string, body: RbacRoleInput) =>
+    request<RbacRole>(`/api/v1/rbac/roles/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  rbacDeleteRole: (name: string) =>
+    request<{ deleted: string }>(
+      `/api/v1/rbac/roles/${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    ),
+
+  rbacUserRoles: (userId: string) =>
+    request<RbacUserRoles>(
+      `/api/v1/rbac/users/${encodeURIComponent(userId)}/roles`,
+    ),
+
+  /** Replace a member's custom roles. Keeping one already held is never
+   * re-checked; a new grant the caller does not fully hold is a 403
+   * naming the permission. */
+  rbacSetUserRoles: (userId: string, roles: string[]) =>
+    request<RbacUserRoles>(
+      `/api/v1/rbac/users/${encodeURIComponent(userId)}/roles`,
+      { method: "PUT", body: JSON.stringify({ roles }) },
+    ),
+
+  /* --- Two-person change approval ------------------------------------
+   * A tenant can require a second, different person to confirm three
+   * sensitive actions. The list admits deciders, approval administrators
+   * and auditors; deciding needs approval.decide, and never the
+   * requester. */
+
+  changeApprovals: (status?: ChangeApprovalStatus) => {
+    const query = status ? `?status=${encodeURIComponent(status)}` : "";
+    return request<{ approvals: ChangeApproval[] | null }>(
+      `/api/v1/change-approvals${query}`,
+    ).then((r) => r.approvals ?? []);
+  },
+
+  changeApprove: (id: string, note?: string) =>
+    request<ChangeApproval>(
+      `/api/v1/change-approvals/${encodeURIComponent(id)}/approve`,
+      { method: "POST", body: JSON.stringify({ note }) },
+    ),
+
+  changeDeny: (id: string, note?: string) =>
+    request<ChangeApproval>(
+      `/api/v1/change-approvals/${encodeURIComponent(id)}/deny`,
+      { method: "POST", body: JSON.stringify({ note }) },
+    ),
+
+  /** The requester only; the server refuses anyone else. */
+  changeCancel: (id: string) =>
+    request<ChangeApproval>(
+      `/api/v1/change-approvals/${encodeURIComponent(id)}/cancel`,
+      { method: "POST" },
+    ),
+
+  changeSettings: () =>
+    request<{
+      settings: Record<string, ChangeApprovalMode>;
+      warnings: Record<string, string>;
+    }>("/api/v1/change-approvals/settings"),
+
+  /** approval.configure; the server re-answers with the full mode map. */
+  changeSetSetting: (action: ChangeAction, mode: ChangeApprovalMode) =>
+    request<{ settings: Record<string, ChangeApprovalMode> }>(
+      "/api/v1/change-approvals/settings",
+      {
+        method: "PUT",
+        body: JSON.stringify({ action, mode }),
+      },
+    ),
+
+  /* --- Break-glass elevation: time-boxed, reason-required. -- */
+
+  breakGlass: () =>
+    request<{ grants: BreakGlassGrant[] | null }>("/api/v1/break-glass").then(
+      (r) => r.grants ?? [],
+    ),
+
+  breakGlassRequest: (reason: string, minutes: number) =>
+    request<BreakGlassGrant>("/api/v1/break-glass", {
+      method: "POST",
+      body: JSON.stringify({ reason, minutes }),
+    }),
+
+  /** The holder, or breakglass.revoke. A 409 means the grant already
+   * ended; a 403 that this person may only end their own grant. */
+  breakGlassRevoke: (id: string, why?: string) =>
+    request<BreakGlassGrant>(
+      `/api/v1/break-glass/${encodeURIComponent(id)}/revoke`,
+      { method: "POST", body: JSON.stringify(why ? { why } : {}) },
     ),
 
   // GET /api/v1/account

@@ -10,21 +10,25 @@ import {
   FileCog,
   FingerprintPattern,
   Gauge,
+  Gavel,
   GitBranch,
   History,
   Laptop,
   LayoutDashboard,
   ListChecks,
+  Network,
   Package,
   Radio,
   Rocket,
   Settings as SettingsIcon,
   ShieldAlert,
+  Siren,
   Table2,
   Ticket,
   UserCircle,
   UserPlus,
   Users,
+  UsersRound,
   type LucideIcon,
   ScanText,
 } from "lucide-react";
@@ -117,6 +121,7 @@ export const GROUPS: readonly NavGroup[] = [
     items: [
       { to: "/compliance", label: "Compliance", icon: ClipboardList },
       { to: "/audit", label: "Audit log", icon: History },
+      { to: "/change-approvals", label: "Change approvals", icon: Gavel },
     ],
   },
   {
@@ -149,6 +154,12 @@ export const GROUPS: readonly NavGroup[] = [
     roles: ["owner", "admin"],
     items: [
       { to: "/members", label: "Members", icon: Users },
+      // Fine-grained RBAC: tenant-defined roles and their assignments. The
+      // group's owner/admin gate matches the reads; a custom role holding
+      // rbac.manage can still reach /roles by its path, the way the routes
+      // admit more than the sidebar lists.
+      { to: "/roles", label: "Roles", icon: UsersRound },
+      { to: "/scim-groups", label: "SCIM groups", icon: Network },
       { to: "/billing", label: "Billing & plan", icon: CreditCard },
       { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
       { to: "/developers", label: "Developers", icon: Code2 },
@@ -166,6 +177,10 @@ export const GROUPS: readonly NavGroup[] = [
       { to: "/datasets", label: "Datasets", icon: Table2 },
       { to: "/data-flow", label: "Data flow", icon: GitBranch },
       { to: "/my-activity", label: "My activity", icon: UserCircle },
+      // Listed for every role: without breakglass.view a caller reads their
+      // own grants, and the auditor's read-only view is the reason the page
+      // exists for that role at all. The server keeps the split.
+      { to: "/break-glass", label: "Break-glass", icon: Siren },
     ],
   },
   {
