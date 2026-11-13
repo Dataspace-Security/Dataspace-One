@@ -137,9 +137,28 @@ func (r *permResponder) answer(allow bool) (won bool) {
 // --- Mounts ---------------------------------------------------------------
 
 type mountPoint struct {
-	Point  string
+	Point string
+	// Dev is the mountinfo major:minor, verbatim: "0:0" for non-block
+	// filesystems, "8:17" for sdb1. The write probe keys off it, the way
+	// /sys/dev/block names its entries.
+	Dev string
+	// Flags is the mount-options field ("rw,nosuid", "ro,nosuid").
+	Flags  string
 	FSType string
 	Source string
+}
+
+// mountedReadonly reports whether the mount itself is read-only, which is the
+// kernel's own answer to "will a write to a file on this mount point ever
+// succeed". It is independent of the device flag: a writable stick mounted
+// -o ro refuses writes with EROFS just like a read-only one does.
+func mountedReadonly(m mountPoint) bool {
+	for _, f := range strings.Split(m.Flags, ",") {
+		if f == "ro" {
+			return true
+		}
+	}
+	return false
 }
 
 // parseMountInfo reads /proc/self/mountinfo. Lines look like
@@ -165,6 +184,8 @@ func parseMountInfo(r io.Reader) []mountPoint {
 		}
 		out = append(out, mountPoint{
 			Point:  unescapeMountField(fields[4]),
+			Dev:    fields[2],
+			Flags:  fields[5],
 			FSType: fields[sep+1],
 			Source: unescapeMountField(fields[sep+2]),
 		})
@@ -209,6 +230,64 @@ func classifyMount(m mountPoint, removable func(dev string) bool) (channel, dest
 		return collector.ChannelUSB, "removable", true
 	}
 	return "", "", false
+}
+
+// opForMount is the operation a gated open on m carries into the decision
+// layer.
+//
+// The question write-to-USB asks is one fanotify cannot see directly: a
+// permission event has no open flags, so an open for read and an open that
+// will write are indistinguishable from the mask alone. The one fact that
+// does separate them at open time is the file's own size: a zero-byte open is
+// the open that is about to create or truncate -- the moment a write is
+// visible -- while an open of a file that already has bytes is classified
+// read, exactly as the blocking path has always classified it.
+//
+// The write classification is earned, not assumed. Every input that is not a
+// positive signal degrades to the read operation, which is the path the
+// blocking path has covered and tested all along:
+//
+//   - the channel is not a removable one: the risk on a network share runs
+//     the other way, and its opens keep the read classification;
+//   - the mount is read-only (the mount's own flags say "ro"): nothing
+//     writes to it, ever;
+//   - the device's write-ability cannot be positively proven (no probe, or
+//     the probe found nothing): "unknown" must not become "write", so a
+//     read-only stick, a probe failure, or a non-Linux build all degrade to
+//     the read rules, which are the covered legacy ones;
+//   - the file has bytes in it: an in-place append to an existing file is not
+//     visible at open time and stays a read.
+//
+// A zero-byte read of an empty file on a writable stick is classified as a
+// write. That is deliberate: at open time the two are indistinguishable, and
+// the cost of the misclassification is one extra decision round under a
+// write-blocking policy, while the opposite error -- a write labelled a read
+// and through the read-only rules -- is the exfiltration nobody wants
+// silent.
+func opForMount(channel string, m mountPoint, zeroSize bool, probe WritableProbe) string {
+	if !zeroSize || channel != collector.ChannelUSB || mountedReadonly(m) {
+		return collector.OpRead
+	}
+	if probe == nil || !probe.Writable(m.Dev, m.Source) {
+		return collector.OpRead
+	}
+	return collector.OpWrite
+}
+
+// WritableProbe answers whether writes to a device can succeed at all. The
+// answer is a bool, not an error, on purpose: only a positive read of the
+// kernel's own read-only flag says "no", and every other outcome -- no
+// probe, an unreadable sysfs, a device we cannot find -- is "unknown", which
+// the caller treats as not writable. That is the fail-open direction:
+// misclassifying an unknown device as writable would relabel reads as
+// writes; relabeling an unknown one as read only keeps the covered legacy
+// rules in force.
+//
+// Dev is the mountinfo major:minor field, verbatim (the way /sys/dev/block
+// names its entries) and Source is the mount's source (a block device path
+// like /dev/sdb1 on removable media).
+type WritableProbe interface {
+	Writable(dev, source string) bool
 }
 
 // markedMount is a classified mount the enforcer has marked.

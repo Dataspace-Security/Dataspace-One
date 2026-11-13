@@ -46,12 +46,23 @@ const (
 
 // Operations an observation can describe.
 const (
-	OpCreate  = "create"
-	OpModify  = "modify"
-	OpCopy    = "file_copy"
-	OpRename  = "rename"
-	OpDelete  = "delete"
-	OpRead    = "read"
+	OpCreate = "create"
+	OpModify = "modify"
+	OpCopy   = "file_copy"
+	OpRename = "rename"
+	OpDelete = "delete"
+	OpRead   = "read"
+
+	// OpWrite is an open whose intent is to put data *onto* a destination --
+	// the write-to-USB direction. The Linux fanotify blocking path
+	// (internal/agent/verdict) cannot read an opener's flags, so it classifies
+	// every gated open on a removable mount as this: on a stick, the risk is
+	// data leaving the machine. A policy that blocks writes to removable media
+	// engages there. The risk on a network share runs the other way -- data
+	// being pulled -- so those stays OpRead. "write" is already a known
+	// operation string end to end (the server stores and the console filters on
+	// it); this constant is the shared name, not a new wire value.
+	OpWrite   = "write"
 	OpCopyOut = "clipboard_copy"
 	OpPrint   = "print_job"
 	OpMount   = "volume_mount"

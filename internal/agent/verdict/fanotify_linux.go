@@ -76,7 +76,7 @@ func StartLocalEnforcer(ctx context.Context, srv *Server, log *slog.Logger, opt 
 		mask |= unix.FAN_ACCESS_PERM
 	}
 
-	l := &localEnforcer{group: group, mask: mask, log: log, users: map[string]string{}}
+	l := &localEnforcer{group: group, mask: mask, log: log, writable: sysfsWritableProbe{}, users: map[string]string{}}
 	enforcer := NewEnforcer(EnforcerOptions{
 		Server:       srv,
 		Log:          log,
@@ -194,6 +194,12 @@ type localEnforcer struct {
 	group *fanotifyGroup
 	mask  uint64
 	log   *slog.Logger
+	// writable decides, for a gated open on a removable mount, whether the
+	// device can be written to at all. nil means "no probe", which opForMount
+	// treats as "unknown -> read", so a host that lacks the sysfs layout the
+	// probe reads still classifies every open as a read: the covered legacy
+	// path.
+	writable WritableProbe
 
 	mu     sync.RWMutex
 	mounts []markedMount
@@ -248,8 +254,15 @@ func (l *localEnforcer) snapshot() []markedMount {
 // resolve builds the Request for one open. Anything it cannot establish
 // returns false, which the Enforcer answers with allow.
 //
-// Operation is the existing collector read operation: fanotify reports an open,
-// not whether it is for write, so no new operation name is invented.
+// Operation is the collector read operation, except for one case: a zero-byte
+// open on a removable mount whose device is proven writable is the open that
+// is about to create or truncate, so it is classified write and rides the
+// write-to-USB channel into the decision layer with every other fact about
+// it. Everything else -- a non-empty open, a read-only mount or device, a
+// probe that found nothing, or a channel that is not removable -- keeps the
+// read classification, because that is the one the blocking path has covered
+// all along. A probe that cannot prove the device writable never invents a
+// write, which is the fail-open rule opForMount is written around.
 func (l *localEnforcer) resolve(pid, evFD int32) (Request, bool) {
 	path, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(int(evFD)))
 	if err != nil {
@@ -273,7 +286,7 @@ func (l *localEnforcer) resolve(pid, evFD int32) (Request, bool) {
 	req := Request{
 		PID:       uint32(pid),
 		Channel:   m.Channel,
-		Operation: "read",
+		Operation: opForMount(m.Channel, m.mountPoint, st.Size == 0, l.writable),
 		Path:      path,
 		Size:      st.Size,
 		DestKind:  m.DestKind,

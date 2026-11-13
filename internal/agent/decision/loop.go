@@ -125,7 +125,7 @@ func New(bundles BundleSource, opt Options) *Loop {
 		cache:   newVerdictCache(cacheEntries),
 		// The agent's own directories. Inspecting the spool would classify our
 		// own copies of detector results as sensitive data and feed itself.
-		skipDirs: []string{"dlp-agent", "Dataspace"},
+		skipDirs: []string{"dssone-agent", "Dataspace"},
 	}
 }
 
@@ -313,6 +313,24 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 func (l *Loop) shouldSkip(obs collector.Observation) bool {
 	if obs.Object.Path == "" {
 		return len(obs.Inline) == 0
+	}
+	// OpWrite is a gated open whose intent is putting data onto a removable
+	// destination: the file is empty at open time, so the cheap filters below
+	// -- which all answer a content question -- cannot answer the question a
+	// write rule asks. A policy that blocks writes by operation and
+	// destination is the point of intercepting the open, and skipping the
+	// observation here would leave that rule dormant on the platform that
+	// gates it: a fail-open gap this path must not have. The only filter a
+	// write must respect is the agent's own state, which is checked below and
+	// kept for writes.
+	if obs.Operation == collector.OpWrite {
+		path := filepath.ToSlash(obs.Object.Path)
+		for _, dir := range l.skipDirs {
+			if strings.Contains(path, "/"+dir+"/") {
+				return true
+			}
+		}
+		return false
 	}
 	if obs.Operation == collector.OpDelete {
 		return true

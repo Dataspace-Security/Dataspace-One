@@ -374,6 +374,15 @@ func TestParseMountInfo(t *testing.T) {
 	if usb.Point != "/media/priya/USB STICK" || usb.FSType != "vfat" || usb.Source != "/dev/sdb1" {
 		t.Errorf("usb mount = %+v", usb)
 	}
+	// The fields opForMount keys off: the device major:minor and the
+	// mount-options string, both verbatim from the mountinfo line.
+	if usb.Dev != "8:17" || usb.Flags != "rw,nosuid" {
+		t.Errorf("usb mount dev/flags = %q/%q, want 8:17 and rw,nosuid", usb.Dev, usb.Flags)
+	}
+	root := ms[1]
+	if root.Dev != "8:1" || root.Flags != "rw,relatime" {
+		t.Errorf("root mount dev/flags = %q/%q, want 8:1 and rw,relatime", root.Dev, root.Flags)
+	}
 }
 
 func TestClassifyMount(t *testing.T) {
@@ -385,14 +394,14 @@ func TestClassifyMount(t *testing.T) {
 		wantDestKind string
 		wantOK       bool
 	}{
-		{"nfs", mountPoint{"/mnt/a", "nfs", "srv:/x"}, collector.ChannelNetworkShare, "share", true},
-		{"nfs4", mountPoint{"/mnt/a", "nfs4", "srv:/x"}, collector.ChannelNetworkShare, "share", true},
-		{"cifs", mountPoint{"/mnt/a", "cifs", "//srv/x"}, collector.ChannelNetworkShare, "share", true},
-		{"smb3", mountPoint{"/mnt/a", "smb3", "//srv/x"}, collector.ChannelNetworkShare, "share", true},
-		{"removable disk", mountPoint{"/media/u", "vfat", "/dev/sdb1"}, collector.ChannelUSB, "removable", true},
-		{"fixed disk", mountPoint{"/", "ext4", "/dev/sda1"}, "", "", false},
-		{"tmpfs", mountPoint{"/run", "tmpfs", "tmpfs"}, "", "", false},
-		{"removable-looking non-device source", mountPoint{"/x", "vfat", "sdb1"}, "", "", false},
+		{"nfs", mountPoint{Point: "/mnt/a", FSType: "nfs", Source: "srv:/x"}, collector.ChannelNetworkShare, "share", true},
+		{"nfs4", mountPoint{Point: "/mnt/a", FSType: "nfs4", Source: "srv:/x"}, collector.ChannelNetworkShare, "share", true},
+		{"cifs", mountPoint{Point: "/mnt/a", FSType: "cifs", Source: "//srv/x"}, collector.ChannelNetworkShare, "share", true},
+		{"smb3", mountPoint{Point: "/mnt/a", FSType: "smb3", Source: "//srv/x"}, collector.ChannelNetworkShare, "share", true},
+		{"removable disk", mountPoint{Point: "/media/u", FSType: "vfat", Source: "/dev/sdb1"}, collector.ChannelUSB, "removable", true},
+		{"fixed disk", mountPoint{Point: "/", FSType: "ext4", Source: "/dev/sda1"}, "", "", false},
+		{"tmpfs", mountPoint{Point: "/run", FSType: "tmpfs", Source: "tmpfs"}, "", "", false},
+		{"removable-looking non-device source", mountPoint{Point: "/x", FSType: "vfat", Source: "sdb1"}, "", "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -402,15 +411,15 @@ func TestClassifyMount(t *testing.T) {
 			}
 		})
 	}
-	if _, _, ok := classifyMount(mountPoint{"/media/u", "vfat", "/dev/sdb1"}, nil); ok {
+	if _, _, ok := classifyMount(mountPoint{Point: "/media/u", FSType: "vfat", Source: "/dev/sdb1"}, nil); ok {
 		t.Error("a nil removable probe must never classify a block device as removable")
 	}
 }
 
 func TestLookupMountPrefersLongestPoint(t *testing.T) {
 	mounts := []markedMount{
-		{mountPoint{"/mnt", "nfs", "a"}, collector.ChannelNetworkShare, "share"},
-		{mountPoint{"/mnt/usb", "vfat", "/dev/sdb1"}, collector.ChannelUSB, "removable"},
+		{mountPoint: mountPoint{Point: "/mnt", FSType: "nfs", Source: "a"}, Channel: collector.ChannelNetworkShare, DestKind: "share"},
+		{mountPoint: mountPoint{Point: "/mnt/usb", FSType: "vfat", Source: "/dev/sdb1"}, Channel: collector.ChannelUSB, DestKind: "removable"},
 	}
 	if m, ok := lookupMount("/mnt/usb/file.csv", mounts); !ok || m.Channel != collector.ChannelUSB {
 		t.Errorf("nested mount not preferred: %+v ok=%v", m, ok)
