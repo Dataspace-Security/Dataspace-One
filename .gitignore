@@ -12,6 +12,7 @@
 /dssone-agent
 /dssonectl
 /dssone-browser-host
+/seed # e2e seeder built by e2e/run.sh (`go build -o e2e/out/seed`) if run with a stale OUT dir
 
 # Test artifacts
 *.test
