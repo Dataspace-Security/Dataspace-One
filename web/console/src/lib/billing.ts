@@ -8,7 +8,12 @@
  * the server will do with the request. Kept out of the component so each
  * rule has a test that does not render.
  */
-import type { BillingPlan, BillingSummary, PlanFeature } from "./api";
+import type {
+  BillingLedgerPage,
+  BillingPlan,
+  BillingSummary,
+  PlanFeature,
+} from "./api";
 
 /** The CSV export, a plain link rather than a fetch: the session cookie
  *  goes with it and the browser handles the download. */
@@ -381,4 +386,85 @@ export function retentionTile(
         ? "default"
         : "your setting",
   };
+}
+
+/**
+ * What "who collects" means for the provider the ledger page carries:
+ * "manual" collects nothing (finance settles open invoices against their
+ * number), "dry-run" is the simulated gateway that runs the real charge
+ * and webhook path without a bank, and a named gateway collects.
+ */
+export function providerCopy(provider: string): { name: string; note: string } {
+  switch (provider) {
+    case "manual":
+      return {
+        name: "Manual",
+        note: "No payment provider is connected. Invoices stay open and finance settles them against their number.",
+      };
+    case "dry-run":
+      return {
+        name: "Dry-run",
+        note: "A simulated gateway: the charge, refund and webhook path a real one takes, without a bank.",
+      };
+    default:
+      return {
+        name: provider,
+        note: "The gateway behind this workspace's charges.",
+      };
+  }
+}
+
+/** The dunning states the page shows, in the board's words. */
+export const DUNNING_STATE_LABELS: Record<
+  BillingLedgerPage["dunning"]["state"],
+  string
+> = {
+  current: "Current",
+  past_due: "Past due",
+  grace: "Grace period",
+  service_stopped: "Service stopped",
+};
+
+/** Badge tone per dunning state: good standing is quiet, the clock running
+ *  is amber, stopped is red. */
+export function dunningTone(
+  state: BillingLedgerPage["dunning"]["state"],
+): "good" | "warning" | "critical" {
+  switch (state) {
+    case "current":
+      return "good";
+    case "past_due":
+    case "grace":
+      return "warning";
+    case "service_stopped":
+      return "critical";
+  }
+}
+
+/**
+ * The line under the badge: when the clock started, when service stops, and
+ * where the recorded state the last provider event wrote sits, when it has
+ * not caught up with the machine's live answer yet.
+ */
+export function dunningDetail(dunning: BillingLedgerPage["dunning"]): string {
+  if (dunning.state === "current") {
+    return "the charge is in or nothing has failed";
+  }
+  const parts: string[] = [];
+  if (dunning.payment_failed_at) {
+    parts.push(`since ${shortDate(dunning.payment_failed_at)}`);
+  }
+  if (dunning.service_stops_at) {
+    parts.push(
+      `service stops ${shortDate(dunning.service_stops_at)} unless the charge recovers`,
+    );
+  }
+  // The record a webhook last wrote may lag the machine's live answer while
+  // an event is in flight; a mismatch is the reason both are shown.
+  if (dunning.recorded_state && dunning.recorded_state !== dunning.state) {
+    parts.push(
+      `recorded ${DUNNING_STATE_LABELS[dunning.recorded_state as keyof typeof DUNNING_STATE_LABELS] ?? dunning.recorded_state} on ${shortDate(dunning.recorded_at) || "an unknown time"}`,
+    );
+  }
+  return parts.join(" · ");
 }

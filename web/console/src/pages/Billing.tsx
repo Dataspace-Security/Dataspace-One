@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { CreditCard, Download, FileText, Receipt } from "lucide-react";
 import {
   api,
   type BillingInvoice,
+  type BillingInvoiceLine,
+  type BillingLedgerPage,
   type BillingPlan,
   type BillingSummary,
   type RetentionResponse,
@@ -14,6 +16,9 @@ import {
   classifyChange,
   currentPlanTitle,
   ctaLabel,
+  dunningDetail,
+  DUNNING_STATE_LABELS,
+  dunningTone,
   formatINR,
   invoiceBillingAllowed,
   periodLabel,
@@ -21,6 +26,7 @@ import {
   perSeatPaise,
   planChangeConfirm,
   planName,
+  providerCopy,
   regionLabel,
   renewalLine,
   retentionTile,
@@ -43,9 +49,10 @@ import {
  * and every invoice so far.
  *
  * Owners change the plan and cancel; admins add seats and keep the invoice
- * details current; auditors read. There is no payment processor behind any
- * of it -- the ledger is real, the collection is manual -- and the page says
- * so where the board had a card on file.
+ * details current; auditors read. Who collects comes from the deployment's
+ * payment provider -- manual by default, the dry-run gateway on a simulated
+ * collection, a real one where one is wired in -- and the page says who it
+ * is and whether a card can be stored on file where that answer matters.
  */
 
 type Tone = "success" | "warning" | "error";
@@ -58,6 +65,7 @@ interface Loaded {
   billing: BillingSummary;
   invoices: BillingInvoice[];
   retention?: RetentionResponse;
+  ledger?: BillingLedgerPage;
 }
 
 export function Billing({
@@ -76,14 +84,17 @@ export function Billing({
 
   const state = useAsync<Loaded>(
     async () => {
-      const [billing, invoices, retention] = await Promise.all([
+      const [billing, invoices, retention, ledger] = await Promise.all([
         api.billing(),
         api.billingInvoices(),
         // Retention is one of the four tiles. Its endpoint is open to every
         // role, but a failure there must not take the whole page down.
         api.retention().catch(() => undefined),
+        // The ledger page (provider, dunning, line items) fails the same
+        // way: a refused read shows the rest of the page, not a blank one.
+        api.billingSummary().catch(() => undefined),
       ]);
-      return { billing, invoices, retention };
+      return { billing, invoices, retention, ledger };
     },
     [],
     { onUnauthenticated },
@@ -127,7 +138,7 @@ export function Billing({
   if (state.error && !state.data) return <Notice>{state.error}</Notice>;
   if (!state.data) return null;
 
-  const { billing: b, invoices, retention } = state.data;
+  const { billing: b, invoices, retention, ledger } = state.data;
   const current = b.plans.find((p) => p.key === b.plan);
   const pct = usedPercent(b.seats.used, b.seats.limit);
   const cycleLabel = b.cycle === "yearly" ? "billed yearly" : "billed monthly";
@@ -382,10 +393,11 @@ export function Billing({
             />
           ) : null}
 
-          <Invoices invoices={invoices} />
+          <Invoices invoices={invoices} ledger={ledger} />
         </div>
 
         <div className="split-aside">
+          <ProviderLedger ledger={ledger} />
           <PaymentMethod billing={b} canEdit={isAdmin} busy={busy} run={run} />
           <DetailsForm billing={b} canEdit={isAdmin} busy={busy} run={run} />
         </div>
@@ -574,7 +586,23 @@ function invoiceTone(status: BillingInvoice["status"]) {
   }
 }
 
-function Invoices({ invoices }: { invoices: BillingInvoice[] }) {
+/** The line items the ledger page carries for each of its newest invoices,
+ *  keyed by the ledger's invoice id -- the "why that number" detail beside
+ *  the total. */
+function linesFor(
+  ledger: BillingLedgerPage | undefined,
+  id: string,
+): BillingInvoiceLine[] {
+  return ledger?.invoices.find((inv) => inv.id === id)?.lines ?? [];
+}
+
+function Invoices({
+  invoices,
+  ledger,
+}: {
+  invoices: BillingInvoice[];
+  ledger?: BillingLedgerPage;
+}) {
   return (
     <section className="card">
       <div className="billing-card-head">
@@ -602,55 +630,166 @@ function Invoices({ invoices }: { invoices: BillingInvoice[] }) {
                 <th>Seats</th>
                 <th>Amount</th>
                 <th>Status</th>
+                <th>Reference</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              {invoices.map((inv) => (
-                <tr key={inv.id}>
-                  <td className="mono">{inv.number}</td>
-                  <td className="muted">
-                    {periodLabel(
-                      inv.period_start,
-                      inv.status === "trial"
-                        ? "trial"
-                        : periodMonths(inv.period_start, inv.period_end) >= 12
-                          ? "yearly"
-                          : "monthly",
-                    )}
-                  </td>
-                  <td>{inv.seats}</td>
-                  <td className="mono">
-                    {formatINR(inv.amount_paise, { decimals: true })}
-                  </td>
-                  <td>
-                    <span className="badge" data-tone={invoiceTone(inv.status)}>
-                      <span className="badge-dot" aria-hidden="true" />
-                      {inv.status.charAt(0).toUpperCase() + inv.status.slice(1)}
-                    </span>
-                  </td>
-                  <td>
-                    {inv.pdf_url ? (
-                      <a className="button button-small" href={inv.pdf_url}>
-                        <FileText size={13} aria-hidden="true" /> PDF
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        className="button button-small"
-                        disabled
-                        title="PDF not generated yet"
-                      >
-                        <FileText size={13} aria-hidden="true" /> PDF
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {invoices.map((inv) => {
+                const lines = linesFor(ledger, inv.id);
+                return (
+                  <Fragment key={inv.id}>
+                    <tr>
+                      <td className="mono">{inv.number}</td>
+                      <td className="muted">
+                        {periodLabel(
+                          inv.period_start,
+                          inv.status === "trial"
+                            ? "trial"
+                            : periodMonths(inv.period_start, inv.period_end) >=
+                                12
+                              ? "yearly"
+                              : "monthly",
+                        )}
+                      </td>
+                      <td>{inv.seats}</td>
+                      <td className="mono">
+                        {formatINR(inv.amount_paise, { decimals: true })}
+                      </td>
+                      <td>
+                        <span
+                          className="badge"
+                          data-tone={invoiceTone(inv.status)}
+                        >
+                          <span className="badge-dot" aria-hidden="true" />
+                          {inv.status.charAt(0).toUpperCase() +
+                            inv.status.slice(1)}
+                        </span>
+                      </td>
+                      <td className="mono muted">{inv.reference || "—"}</td>
+                      <td>
+                        {inv.pdf_url ? (
+                          <a className="button button-small" href={inv.pdf_url}>
+                            <FileText size={13} aria-hidden="true" /> PDF
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            className="button button-small"
+                            disabled
+                            title="PDF not generated yet"
+                          >
+                            <FileText size={13} aria-hidden="true" /> PDF
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                    {lines.length > 0 ? (
+                      <tr className="invoice-lines-row">
+                        <td colSpan={7} className="invoice-lines-cell">
+                          <details>
+                            <summary>
+                              {lines.length} line
+                              {lines.length === 1 ? " item" : " items"}
+                            </summary>
+                            <ul className="invoice-lines">
+                              {lines.map((l) => (
+                                <li key={`${l.product}-${l.feature}`}>
+                                  <span className="mono muted">
+                                    {l.product} · {l.feature}
+                                  </span>
+                                  <span className="mono muted">
+                                    {l.endpoints}{" "}
+                                    {l.endpoints === 1
+                                      ? "endpoint"
+                                      : "endpoints"}{" "}
+                                    ×{" "}
+                                    {formatINR(l.unit_paise, {
+                                      decimals: true,
+                                    })}
+                                  </span>
+                                  <span className="mono">
+                                    {formatINR(l.amount_paise, {
+                                      decimals: true,
+                                    })}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * The provider side of the ledger: who collects, and the dunning state the
+ * machine answers with beside the record the last provider event wrote.
+ * Reads GET /api/v1/billing/summary; when the read fails the card says the
+ * ledger is not readable rather than showing numbers the server did not send.
+ */
+function ProviderLedger({ ledger }: { ledger?: BillingLedgerPage }) {
+  if (!ledger) {
+    return (
+      <section className="card">
+        <h2 className="card-title">Provider &amp; dunning</h2>
+        <p className="billing-sub" style={{ marginTop: 10, marginBottom: 0 }}>
+          The ledger is not readable on this deployment, so who collects and the
+          dunning clock are not shown.
+        </p>
+      </section>
+    );
+  }
+  const d = ledger.dunning;
+  const prov = providerCopy(ledger.provider);
+
+  return (
+    <section className="card">
+      <div className="billing-pm-head">
+        <h2 className="card-title">Provider &amp; dunning</h2>
+        <span className="badge" data-tone={dunningTone(d.state)}>
+          <span className="badge-dot" aria-hidden="true" />
+          {DUNNING_STATE_LABELS[d.state]}
+        </span>
+      </div>
+      <p className="billing-sub" style={{ margin: "10px 0 12px" }}>
+        <strong>{prov.name}</strong>
+        <span className="mono muted"> · {ledger.provider}</span>
+      </p>
+      <p className="billing-sub" style={{ marginTop: 0, marginBottom: 12 }}>
+        {prov.note}
+      </p>
+      <dl className="ledger-kv">
+        <div>
+          <dt>State</dt>
+          <dd>{dunningDetail(d)}</dd>
+        </div>
+        <div>
+          <dt>Metered this period</dt>
+          <dd>
+            {ledger.metering.lines.length === 0
+              ? "none"
+              : `${formatINR(ledger.metering.total_paise, { decimals: true })} across ${ledger.metering.lines.length} line${ledger.metering.lines.length === 1 ? "" : "s"}`}
+          </dd>
+        </div>
+        <div>
+          <dt>Latest invoices</dt>
+          <dd>
+            {ledger.invoices.length === 0
+              ? "none yet"
+              : `${ledger.invoices.length} shown, newest ${shortDate(ledger.invoices[0]!.created_at)}`}
+          </dd>
+        </div>
+      </dl>
     </section>
   );
 }
@@ -706,9 +845,10 @@ function PaymentMethod({
           </>
         ) : (
           <>
-            No payment provider is connected (provider: {pm.provider}). Invoices
-            are recorded as open and settled manually against their number;
-            nothing is charged automatically.
+            No payment provider is connected (the deployment runs{" "}
+            {providerCopy(pm.provider).name}). Invoices are recorded as open and
+            settled manually against their number; nothing is charged
+            automatically.
           </>
         )}
       </p>
@@ -718,8 +858,24 @@ function PaymentMethod({
             <button
               type="button"
               className="button button-small"
-              disabled
-              title="Card payments are not available yet"
+              disabled={busy}
+              // The server refuses card-on-file until a processor can
+              // tokenise one; the request is the point, so its 400 --
+              // "no payment provider is connected..." -- is the answer the
+              // page shows rather than a pre-judged disabled button.
+              onClick={() =>
+                run(
+                  () =>
+                    api.putBillingDetails({
+                      ...b.details,
+                      payment_method_kind: "card",
+                    }),
+                  () => ({
+                    text: "Card on file.",
+                    tone: "success",
+                  }),
+                )
+              }
             >
               Update card
             </button>
