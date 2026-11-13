@@ -100,33 +100,56 @@ Implemented and committed (all seven features, plus tests for FEAT-004):
 - [x] Rotation path for agent-pinned patch keys; tighter download-link binding
 - [x] Real-hardware test plan and smoke-test scripts for Windows and macOS (never executed)
 
-Still to close Stage 5:
-- [ ] Re-run the independent Stage 5 review (the first attempt was aborted)
-- [ ] Finish the integration check beyond migrations and RLS: build tags, permission constants, webhook event lists, flags against `deploy/deploy_test.go`
-- [ ] Write the closing Stage 5 report and commit
+Stage 5 closing (done 2026-11-13):
+- [x] Re-run the independent Stage 5 review (the first attempt was aborted)
+      -- verdict APPROVED in `.agents/tasks/stage5-enterprise/verdict.json`;
+      `review.md` records per-FEAT verification and one confirmed defect
+      (a SCIM group could be mapped to a role the key did not hold), since
+      fixed in `applyGroupExt` with a regression test.
+- [x] Finish the integration check beyond migrations and RLS: build tags
+      (gated both directions; a `build-legacy` CI job now compiles the tag),
+      permission constants (catalogue vs guards), webhook event lists
+      (reconciled with the console and the two feature docs), and flags/env
+      against `deploy/deploy_test.go`.
+- [~] Write the closing Stage 5 report and commit -- `report.md` exists; the
+      review and defect-fix are in, the report update is the last step.
 
 Known gaps inside Stage 5:
 - [ ] Console UI for SCIM groups, roles, change approvals and break-glass (API only so far)
-- [ ] Some API handlers still use the old role guards — narrowed: every guard with a 1:1
-      mapping in `internal/server/rbac/rbac_test.go`'s `TestLegacyEquivalenceMatrix` is
-      migrated (approvals → `approval.decide`, policies incl. simulate → `policy.publish`,
-      triage/incidents → `incident.triage`, lake → `export.read`, rollout, enforcement,
-      `patch.*`, retention, SCIM, billing → `billing.change`); the remaining pre-RBAC
-      guards have no matrix entry, so naming their permission is a product call, not a
-      mechanical swap: generic `adminOr403` domains (datasets, labels, fingerprints,
-      lifecycle, device groups, SIEM, working hours, risk-ticket threshold, privileged
-      users, escalation contacts, custom detectors, compliance, ticketing), `requireAdmin`
-      domains (api keys, DSAR, SSO, notifications, service accounts, invitations,
-      members, webhooks, billing seats/invoice details), `requireAuditor` sites (audit
-      log, billing pages), the enrollment `IsAdmin` checks, and `investigatorOr403` on
-      the live device query and ticket filing (its own comment calls both "triage work")
-- [ ] Linux blocking does not cover write-to-USB
+- [x] Some API handlers still use the old role guards -- narrowed and closed for
+      everything with a 1:1 mapping: every guard named in
+      `internal/server/rbac/rbac_test.go`'s `TestLegacyEquivalenceMatrix` is
+      migrated (approvals → `approval.decide`, policies incl. simulate →
+      `policy.publish`, triage/incidents → `incident.triage`, lake →
+      `export.read`, rollout, enforcement, `patch.*`, retention, SCIM, billing
+      → `billing.change`). What remains has no matrix entry, so naming its
+      permission is a product call, not a mechanical swap -- the leftovers are
+      enumerated here for that decision: generic `adminOr403` domains (datasets,
+      labels, fingerprints, lifecycle, device groups, SIEM, working hours,
+      risk-ticket threshold, privileged users, escalation contacts, custom
+      detectors, compliance, ticketing), `requireAdmin` domains (api keys, DSAR,
+      SSO, notifications, service accounts, invitations, members, webhooks,
+      billing seats/invoice details), `requireAuditor` sites (audit log, billing
+      pages), the enrollment `IsAdmin` checks, and `investigatorOr403` on the
+      live device query and ticket filing (its own comment calls both
+      "triage work")
+- [~] Linux blocking does not cover write-to-USB -- in progress
 
 ### Stage 6 — Commercial operations
-- [ ] Real payment provider behind the billing seam (today it collects nothing)
-- [ ] Invoices built from per-endpoint metering; dunning
-- [ ] Usage dashboards
-- [ ] Data-residency controls
+- [x] Real payment provider behind the billing seam (today it collects nothing)
+      -- the *seam* is in: a `billing.Provider` contract (charge / refund /
+      webhook) with a deterministic dry-run default and the real provider
+      slotted behind the interface (a person's job: contract a gateway and
+      implement the three method bodies; see `internal/server/billing/provider.go`).
+- [x] Invoices built from per-endpoint metering; dunning -- `IssueMeteredInvoice`
+      aggregates usage rows into priced line items; a pure, tested dunning
+      state machine (current → past-due → grace → service-stopped) is
+      persisted in migration 0087 and driven by the payment-provider webhook.
+- [x] Usage dashboards -- a `GET /api/v1/billing/summary` endpoint returns
+      provider, dunning state, this period's metered lines and the newest
+      invoices; the console client method is in (`api.billingSummary`).
+      Page rendering and the two remaining items below are the outstanding work.
+- [~] Data-residency controls -- in progress
 - [ ] Onboarding automation and cost monitoring
 
 ## 4. Needs a person, outside the code

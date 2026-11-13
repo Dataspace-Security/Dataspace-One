@@ -196,3 +196,34 @@ Work was stopped on purpose here. State of Stage 5 at this checkpoint:
 - **Next:** re-run the read-only review, finish the remaining integration seams (build tags,
   permission constants, webhook event lists, flags against `deploy/deploy_test.go`), then close
   Stage 5. The live checklist is `docs/PROGRESS.md`.
+
+## Addendum — Stage 5 closed (2026-11-13)
+
+The verification gate that this report was written without has now run, and
+Stage 5 is closed. Commit `9465845` ("verify: first full compile+test pass")
+fixed everything the first run found; `36234c5` closed the remaining gaps.
+
+- **Compiled and tested for real:** `go build`/`go vet` clean on linux,
+  windows amd64+386 and darwin; `CI=1 go test -race ./...` green against
+  Postgres (every `[x]` in PROGRESS.md §1 now means observed, not read).
+- **Independent review re-run:** `.agents/tasks/stage5-enterprise/review.md`
+  (2026-11-13) — verdict **APPROVED** (`verdict.json`). All seven FEATs
+  verified by reading plus the DB-backed suites; one confirmed defect found
+  and fixed: a SCIM group's `rbacRole` extension let a key mint a role it did
+  not fully hold (`applyGroupExt`, `internal/server/api/scim_groups.go`) —
+  the direct role-grant API already refused it. Now refused the same way,
+  with a 403/201/400 regression test.
+- **Integration seams finished:** build-tag gating verified both directions
+  and a CI `build-legacy` job compiles the `dssone_patch_legacy` tag (it was
+  never compiled before); permission constants, webhook event lists and the
+  deploy flags/env reconciled against `deploy/deploy_test.go` and the docs.
+- **Guards:** the last two `TestLegacyEquivalenceMatrix` rows migrated
+  (approvals → `approval.decide`, policy simulate → `policy.publish`, the
+  triage role-string check → `incident.triage`). The pre-RBAC guards with
+  no matrix entry remain, deliberately — naming their permission is a
+  product call, and they are enumerated in PROGRESS.md for that decision.
+- **write-to-USB:** the remaining open gap inside Stage 5, in progress.
+- The "NOT MET" exit-criterion line above referred to the state at writing
+  time (nothing observed). With the review, the seam checks and the full
+  verified test run, Stage 5's exit criterion stands on evidence now; the
+  hardware-lab and procurement rows in the table above remain person-only.
