@@ -29,6 +29,11 @@ rm -f "$OUT/seed.json" "$OUT/server.log" "$OUT/result.json"
 # Role passwords are deploy/bootstrap.sql's defaults, the same literal every
 # local-dev connection string in this repository uses -- this is a throwaway
 # database that must never hold real tenant data.
+#
+# This literal is the shell-side mirror of the Go constant
+# storetest.RolePassword: the two are the single source of truth for the
+# bootstrap role password, and e2e/cmd/seed's TestRolePasswordDrift pins this
+# line to that constant so the two can't silently diverge.
 DB_NAME="dlp_e2e"
 ROLE_PASSWORD="${DLP_E2E_ROLE_PASSWORD:-change-me-in-production}"
 MANAGED_DB=0
@@ -71,9 +76,23 @@ if [ "$KEK_FROM_KMS" = 0 ]; then
   export DLP_E2E_CA_KEK="${DLP_E2E_CA_KEK:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}"
 fi
 
-# Swap the credentials in a postgres:// URL for a bootstrap role's.
+# Swap the credentials in a postgres:// URL for a bootstrap role's. When the
+# URL carries no credentials the swap is a silent no-op, so the function warns
+# on stderr (see the comment inside as_role for why that matters).
 as_role() {
-  printf '%s' "$DLP_E2E_DATABASE_URL" | sed -E "s#^(postgres(ql)?://)[^@]*@#\\1$1:${ROLE_PASSWORD}@#"
+  local role="$1"
+  # The sed below only swaps credentials when the URL carries an '@' between
+  # the scheme and the host (its left side is ^postgres(ql)?://...@). A URL
+  # with no '@' -- one relying on PGPASSWORD, trust/peer auth, or a
+  # ~/.pgpass file -- is exactly what it leaves untouched, so the swap is a
+  # silent no-op and the server runs as whatever role that URL actually named
+  # (or as no user at all). That misconfiguration would otherwise surface only
+  # as an opaque /readyz failure, so name it: no '@' anywhere means there are
+  # no credentials for the sed to latch onto.
+  if [[ "${DLP_E2E_DATABASE_URL}" != *@* ]]; then
+    log "WARN: as_role '${role}': ${DLP_E2E_DATABASE_URL%%\?*} carries no '@' credentials to swap -- the URL passes through unchanged, so the server connects as whatever user (or role) it names, not ${role}:${ROLE_PASSWORD}"
+  fi
+  printf '%s' "$DLP_E2E_DATABASE_URL" | sed -E "s#^(postgres(ql)?://)[^@]*@#\\1${role}:${ROLE_PASSWORD}@#"
 }
 
 if ! command -v psql >/dev/null; then
