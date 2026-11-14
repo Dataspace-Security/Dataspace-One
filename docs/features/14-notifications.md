@@ -31,6 +31,8 @@ hours and routes decide who hears about it and how.
 | `incident.overdue` | the escalation sweep's SLA-breach detection (`internal/server/maintenance/escalation.go`) | on, daily |
 | `rollout.halted` | the console's halt button and the promoter's automatic halt (`internal/server/rollout`) | on, instant |
 | `enforcement.disabled` | `PUT /api/v1/enforcement` with `disabled: true` | on, instant |
+| `breakglass.activated` | a time-boxed elevation grant starts (`internal/server/breakglass`) | on, always (no preference can turn it off) |
+| `breakglass.ended` | an elevation grant is revoked or expires | on, always |
 | `weekly.summary` | the notification tick, Monday 08:00 in the tenant's working-hours timezone, once per tenant per week: the tick claims `tenants.weekly_summary_sent_at` (0058) before emitting, so the summary goes once whether or not anyone receives it in their feed, and a deleted workspace gets none | on, daily |
 
 What a notification contains: who, which device, which channel, the risk band

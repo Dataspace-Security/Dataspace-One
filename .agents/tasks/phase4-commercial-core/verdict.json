@@ -1,0 +1,16 @@
+{
+  "verdict": "APPROVED",
+  "summary": "Phase 4 commercial core satisfies every brief invariant on source cross-check. feature_prices (0069) is deployment-wide with no tenant_id and no RLS, grants copied from 0020_deployment_key.sql, and is deliberately ABSENT from tenantScopedTables in isolation_test.go. The two tenant-scoped tables tenant_entitlements (0070) and feature_assignments (0071) each carry forced RLS, a tenant_isolation policy with USING and WITH CHECK on app_current_tenant(), composite UNIQUE (tenant_id, id), and are both registered in tenantScopedTables. dslic1 Sign/Parse/Prefix/signingContext in license.go are byte-for-byte unchanged (not in the diff name-status); dslic2 is a new prefix with its own signing context, and v2_test confirms the old v1 Parse routes a dslic2 token to ErrWrongVersion naming dslic2. The 0072 data migration's CASE mirrors billing.Allows exactly (team/enterprise/trial -> the five gated features ai_prompt/edm/siem/ticketing/sso; starter/cancelled/other -> none) and is idempotent via ON CONFLICT DO NOTHING, so no existing tenant loses a feature; discovery/long_retention/patcher features are intentionally not back-granted since none was ever sold a la carte. The single commit 33ec9f4 touches exactly the 13 intended files, go.sum is untouched, cmd/pmctl and cmd/dssonectl are unchanged, and the subject starts 'Phase 4:'. Critically, no FEAT finding or report.md claims the build or tests passed; every one states plainly that no Go toolchain/make/Docker exists on this host and that CI (go build ./..., go test ./internal/server/billing, go test ./internal/license, make test-isolation) must run. Catalogue paise in products.go match the 0069 seed, resolution.go imports neither store nor license (pure), and the new store methods use the correct retired_at conventions (devices: is null; patch_endpoints: = '' text). Two non-blocking observations are recorded as minor findings.",
+  "findings": [
+    {
+      "severity": "minor",
+      "file": "internal/server/store/migrations/0072_entitlements_from_plan.sql",
+      "issue": "The data migration seeds every trial tenant with the full team-equivalent five-feature set unconditionally. The plan-era TenantAllows resolved a trial through EffectivePlan(plan, pending_plan): a trial whose pending_plan is 'starter' would have been denied the five gated features, yet the migration grants them. This is over-granting for that narrow case, not feature loss, so the brief's no-loss invariant holds; worth a note only because it diverges slightly from exact plan-era behaviour for trial-of-starter. Not blocking."
+    },
+    {
+      "severity": "minor",
+      "file": "internal/server/store/entitlements.go",
+      "issue": "MeterFeature's patcher branch matches a group assignment with position(a.target_id in e.groups) > 0 against the opaque comma/space-joined groups TEXT column. A substring match can over-count if one group id is a substring of another (e.g. 'g1' inside 'g12'). Acceptable given groups is opaque ported text, but a delimiter-aware match would be safer. Verify under CI/make test-isolation. Not blocking."
+    }
+  ]
+}

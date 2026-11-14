@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/config"
 )
 
 // Checking a renewed credential.

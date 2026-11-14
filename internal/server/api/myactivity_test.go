@@ -3,10 +3,11 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 
@@ -116,7 +117,10 @@ func TestMyEventsPagesWithBefore(t *testing.T) {
 		t.Fatal("a full page carried no next_before cursor")
 	}
 
-	rec2 := f.do(t, http.MethodGet, "/api/v1/me/events?limit=2&before="+cursor, "token-a")
+	// QueryEscape: in a non-UTC host timezone the cursor carries a `+`
+	// offset, and an unescaped `+` in a query string decodes to a space, so
+	// the handler would see "… 05:30" and reject it as malformed.
+	rec2 := f.do(t, http.MethodGet, "/api/v1/me/events?limit=2&before="+url.QueryEscape(cursor), "token-a")
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec2.Code, rec2.Body)
 	}

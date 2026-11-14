@@ -3,7 +3,7 @@ package agent
 import (
 	"context"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // softwarePublisher sends software-inventory reports through whichever client

@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"sync/atomic"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/detection/content"
-	"github.com/dataspace-security/dlp/internal/license"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection/content"
+	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // The endpoint's side of detector content updates.

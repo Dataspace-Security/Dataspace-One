@@ -22,8 +22,8 @@ import (
 	"time"
 
 	coreoidc "github.com/coreos/go-oidc/v3/oidc"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 )

@@ -106,7 +106,7 @@ and this package has no clear-text fallback.
 
 ### Service accounts / API tokens
 The gap this closed had a concrete symptom, not a theoretical one:
-`cmd/dlp-server/main.go`'s `buildVerifier` returns `auth.Disabled{}` — reject everything —
+`cmd/dssone-server/main.go`'s `buildVerifier` returns `auth.Disabled{}` — reject everything —
 unless `-dev-principal` is set, so a production deployment with no identity provider yet
 configured had *no* credential a script or integration could ever authenticate with. The
 console's own `authenticate` middleware comment has named "a bearer token, used by scripts
@@ -334,7 +334,120 @@ remembers to remove them. `internal/server/api/scim.go`, `internal/server/store/
   rest to the console (`api.WithConsole`); a missing prefix would answer an identity
   provider with the page shell and a 200, which is what the routing test pins.
 
-Not yet: Groups (role by group membership), bulk, ETags, and seat limits on provisioning.
+#### SCIM hardening and Groups (Stage 5 FEAT-003, UNVERIFIED: written without a Go toolchain)
+
+- **The key must hold `scim.manage`.** The scope still decides what the key may reach; the
+  service-account's role now also has to carry `scim.manage` (owner and admin do; an
+  analyst-role key gets a SCIM 403 and an `authz.denied` audit entry). A `scim` key is minted
+  as admin, so nothing changes unless that account is later demoted.
+- **Deprovision is one transaction.** `active: false` and `DELETE` call
+  `store.DeprovisionUser`: the account is suspended (or removed), every live session ends,
+  and every service-account token the person **created** is revoked, together or not at all.
+  `scim.user.deactivate` / `scim.user.delete` record `sessions_ended` and `tokens_revoked`.
+  A key someone else created, such as the SCIM key itself, keeps working.
+- **Groups.** `GET/POST /scim/v2/Groups`, `GET/PUT/PATCH/DELETE /scim/v2/Groups/{id}`,
+  `filter=displayName eq "..."`, members as `[{"value": "<user id>"}]`. PATCH accepts
+  `add`/`remove`/`replace` on `members` (a list, or the Entra form
+  `members[value eq "<id>"]`), `displayName`, `externalId`, and the extension below, with or
+  without a path. Audited as `scim.group.create|replace|update|delete`.
+- **Role by group membership.** Role mapping is not in the standard Group schema, so it
+  lives in the extension `urn:dssone:params:scim:schemas:extension:2.0:Group`:
+  `{"role": "admin|analyst|auditor", "rbacRole": "<custom role name>"}`. A member's console
+  role becomes the **highest-ranking** `role` among their groups (auditor < analyst <
+  admin). It never touches an **owner**, never promotes to owner (the column refuses
+  `owner`), and does nothing for a person whose groups carry no role, so deleting a group
+  leaves its members with the role they hold. `rbacRole` gives members that custom role
+  (below) on top of their built-in role. An identity provider that does not send the
+  extension never wipes a mapping an administrator set.
+
+### Fine-grained RBAC (Stage 5 FEAT-003, UNVERIFIED: written without a Go toolchain)
+
+`internal/server/rbac`, `internal/server/api/authz.go`, `internal/server/api/rbac.go`,
+migration `0082_rbac_roles.sql`. Deny by default: an unknown permission, an unknown role, or
+a missing assignment all resolve to no access.
+
+- **Catalogue.** `patch.approve`, `patch.deploy`, `patch.install_now`, `patch.intake`,
+  `patch.key.manage`, `policy.publish`, `incident.triage`, `export.read`,
+  `enforcement.kill_switch`, `retention.change`, `billing.change`, `scim.manage`,
+  `rbac.manage`, `rollout.manage`, `approval.decide`, `approval.configure`,
+  `breakglass.request`, `breakglass.view`, `breakglass.revoke`.
+  `GET /api/v1/rbac/permissions` returns it with the built-in matrix.
+- **Built-in roles reproduce the old guards exactly.**
+
+  | Permission | owner | admin | analyst | auditor |
+  |---|---|---|---|---|
+  | patch.approve / deploy / install_now / intake / key.manage | yes | yes | no | no |
+  | policy.publish, enforcement.kill_switch, retention.change, rollout.manage, scim.manage, approval.configure | yes | yes | no | no |
+  | incident.triage, approval.decide | yes | yes | yes | no |
+  | export.read | yes | yes | no | yes |
+  | breakglass.view | yes | yes | no | yes |
+  | billing.change (plan change, cancel, keep) | yes | no | no | no |
+  | rbac.manage, breakglass.revoke | yes | no | no | no |
+  | breakglass.request | no | no | yes | no |
+
+- **Custom roles only add.** A tenant-defined role (name `^[a-z][a-z0-9_-]{1,39}$`, never
+  `owner`, `admin`, `analyst` or `auditor`) adds permissions to a person's built-in role; it
+  can never remove access, so a custom role cannot silently lift an existing guard.
+  Separation of duties (a patch approver who cannot deploy, and the reverse) is an analyst
+  plus a custom role holding one permission.
+- **API.** `GET/POST /api/v1/rbac/roles`, `PUT/DELETE /api/v1/rbac/roles/{name}`,
+  `GET/PUT /api/v1/rbac/users/{id}/roles`. Mutations need `rbac.manage` (owner only), a
+  caller can grant only permissions it holds itself, permission strings are checked against
+  the catalogue (not in SQL, so a catalogue change needs no migration), and every change is
+  audited (`rbac.role.create|update|delete`, `rbac.assign`). Reads are open to owner/admin.
+- **Effective immediately.** Nothing is cached across requests: removing an assignment or
+  deleting a role applies on the person's very next request. Denials write an
+  `authz.denied` audit entry naming only the permission.
+- **Converted guards.** Patch package/deployment approve, reject, revoke; deployment create
+  and pause/resume/cancel/advance; install-now; bundle intake; trusted keys; policy
+  create/update/delete/enable and bundle publish; incident assign/status/note/resolve; the
+  log lake (`export.read`); enforcement kill switch; retention; plan change, cancel and
+  keep; rollout promote/halt and device ring pin/unpin; SCIM. Every other handler still
+  uses its previous role check (see FEAT-003 findings for the list).
+- **Elevation hook.** `Server.SetElevation` accepts an active-grant checker; a caller under
+  a grant gets the admin set minus `rbac.manage`, `approval.configure` and `breakglass.*`,
+  and every audit entry it writes carries `elevation_grant`. FEAT-004 now supplies the
+  checker (below).
+
+### Two-person change approval and break-glass (Stage 5 FEAT-004, UNVERIFIED: written without a Go toolchain)
+
+`internal/server/changeapproval`, `internal/server/breakglass`, `internal/server/api/changeapprovals.go`,
+`internal/server/api/breakglass.go`, migrations `0083_change_approvals.sql` and
+`0084_break_glass.sql`.
+
+**Change approval.** A tenant can require a second person for three actions:
+`enforcement.disable`, `retention.change` and `billing.change` (plan change). The mode is
+per action (`direct` or `two_person`), set with `PUT /api/v1/change-approvals/settings`
+(`approval.configure`). The default is `direct`: no row means direct, the covered handlers
+behave exactly as before, and nothing changes until a tenant opts in. In `two_person` mode
+the handler validates the input and the caller's own permission as usual, then answers
+`202 {approval_id, status:"pending"}` and applies nothing. A different person holding
+`approval.decide` approves (`POST /api/v1/change-approvals/{id}/approve`) or denies it; the
+requester can cancel. Self-approval is refused in Go and by a CHECK constraint, a request
+expires after 24 hours, and the decision, the change and the audit entry commit in one
+transaction (retention and enforcement). Billing calls the payment provider, so it applies
+right after the commit and a failure is recorded as `approved_apply_failed`. The audit entry
+names both requester and approver and carries a hash of the parameters. Webhooks:
+`change_approval.requested` and `change_approval.decided`.
+
+Two things to know. `enforcement.disable` is the panic button (ADR-0004 control 4); putting it
+behind two people delays the panic path by one approver, so the console and the runbook warn
+before it is switched on, and re-enabling enforcement is never gated. The superadmin plane
+changes entitlements with one shared platform token and no user identity, so it cannot be
+two-person; it stays covered by `platform_audit`.
+
+**Break-glass.** `POST /api/v1/break-glass {reason, minutes}` gives a user with
+`breakglass.request` the admin permission set, minus `rbac.manage`, `approval.configure` and
+break-glass administration, for at most 120 minutes (default 30). The reason must be at least
+15 characters; there is no extension and only one live grant per user; an auditor is refused.
+The grant row and its `break_glass.activate` audit entry are written in one transaction.
+Expiry is a SQL comparison on every request, so a stopped sweeper cannot leave a grant alive;
+the sweep (`breakglass_expiry` worker, every minute, every replica) only writes the
+`break_glass.expire` audit entry and the alert, once. Every audit entry written under a grant
+carries `elevation_grant`. An activation is never silent: webhook `breakglass.activated`,
+an in-app notification and email to every owner (`breakglass.activated`, locked on), a Warn
+log line, and the `breakglass_activations_total` counter. Ending a grant alerts with
+`breakglass.ended`. This is separate from the SSO recovery session.
 
 ### End-user transparency / self-service (narrow slice)
 `GET /api/v1/me/events` (`internal/server/api/myactivity.go`), the "My activity" page —
@@ -457,8 +570,9 @@ Admin, auditor, and analyst roles exist and are enforced — an auditor role's w
 is deliberately separate from an analyst's, so triaging an incident and reading the
 evidence fragments that caused it are different permissions
 (`users.may_view_evidence` is its own grant, see
-[09-compliance-governance.md](09-compliance-governance.md)). `[~]` because there is no
-fine-grained custom-role support: the three roles are fixed, not composable.
+[09-compliance-governance.md](09-compliance-governance.md)). `[~]` because not
+every guard has moved onto the permission model yet (custom roles only add to the built-in
+roles; see "Fine-grained RBAC" above). Stage 5 FEAT-003 is UNVERIFIED: no Go toolchain.
 
 ## Not started
 

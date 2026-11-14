@@ -18,11 +18,12 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/config"
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 const (
@@ -60,10 +61,66 @@ var (
 	ErrApprovalNotFound = errors.New("client: approval request not found")
 )
 
+// maxRetryAfter bounds what a server (or anything between us and it) can make
+// the agent wait. A hint is advice about pacing, not a licence to park the
+// spool for a day.
+const maxRetryAfter = 15 * time.Minute
+
+// RateLimitedError is a 429 from the control plane. Nothing was stored; the
+// batch is still in the spool and should be retried after RetryAfter. It is
+// not ErrUnauthorized and is not a reason to stop.
+type RateLimitedError struct {
+	// RetryAfter is the server's hint, zero when it sent none or sent garbage.
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitedError) Error() string {
+	if e.RetryAfter > 0 {
+		return fmt.Sprintf("client: rate limited by control plane, retry after %s", e.RetryAfter)
+	}
+	return "client: rate limited by control plane"
+}
+
+// parseRetryAfter reads a Retry-After header: delta-seconds or an HTTP-date.
+// It clamps to [0, maxRetryAfter] and returns 0 for an absent or malformed
+// value, so a hostile or broken header can only ever make the agent wait a
+// bounded time.
+func parseRetryAfter(h string, now time.Time) time.Duration {
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return 0
+	}
+	var d time.Duration
+	if secs, err := strconv.ParseInt(h, 10, 64); err == nil {
+		if secs > int64(maxRetryAfter/time.Second) {
+			return maxRetryAfter
+		}
+		d = time.Duration(secs) * time.Second
+	} else if t, err := http.ParseTime(h); err == nil {
+		d = t.Sub(now)
+	} else {
+		return 0
+	}
+	if d < 0 {
+		return 0
+	}
+	if d > maxRetryAfter {
+		return maxRetryAfter
+	}
+	return d
+}
+
 // Client talks to the control plane over mTLS.
 type Client struct {
 	base *url.URL
 	http *http.Client
+	// stream shares http's transport (same mTLS identity and connection pool)
+	// but has no overall timeout and never follows a redirect: it carries
+	// patch payload downloads, which legitimately run for many minutes.
+	stream *http.Client
+	// insecure mirrors the agent's insecure-transport flag; the patch
+	// downloader reads it through InsecureTransport.
+	insecure bool
 }
 
 // New builds a client authenticated by the device's certificate.
@@ -88,18 +145,32 @@ func New(serverURL string, id config.Identity, insecure bool) (*Client, error) {
 		InsecureSkipVerify: insecure,
 	}
 
+	transport := &http.Transport{
+		TLSClientConfig:     tlsCfg,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     90 * time.Second,
+	}
 	return &Client{
 		base: base,
 		http: &http.Client{
-			Timeout: policyTimeout + time.Minute,
-			Transport: &http.Transport{
-				TLSClientConfig:     tlsCfg,
-				MaxIdleConnsPerHost: 4,
-				IdleConnTimeout:     90 * time.Second,
-			},
+			Timeout:   policyTimeout + time.Minute,
+			Transport: transport,
 		},
+		stream: &http.Client{
+			Transport:     transport,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		insecure: insecure,
 	}, nil
 }
+
+// InsecureTransport reports whether this client was built with certificate
+// verification off (lab/test only). The patch downloader uses it to decide
+// whether a plain-http control plane is acceptable.
+func (c *Client) InsecureTransport() bool { return c.insecure }
+
+// BaseIsHTTP reports whether the control-plane URL itself is plain http.
+func (c *Client) BaseIsHTTP() bool { return c.base.Scheme == "http" }
 
 // --- Enrollment -----------------------------------------------------------
 
@@ -203,6 +274,9 @@ func (c *Client) RenewCertificate(ctx context.Context, current config.Identity) 
 	// enrollment established. Accepting a new one here would turn every
 	// renewal into an opportunity to re-pin policy trust.
 	renewed.BundleSigningKey = current.BundleSigningKey
+	// The patch signing keys are pinned the same way, for the same reason.
+	renewed.PatchSigningKeys = current.PatchSigningKeys
+	renewed.PatchKeySeq = current.PatchKeySeq
 	renewed.EnrolledAt = current.EnrolledAt
 	return renewed, nil
 }
@@ -219,6 +293,8 @@ func identityFrom(resp protocol.EnrollResponse, key *ecdsa.PrivateKey, machineID
 		KeyPEM:           pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}),
 		CAPEM:            pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: resp.CAChain}),
 		BundleSigningKey: resp.SigningPublicKey,
+		PatchSigningKeys: resp.PatchSigningKeys,
+		PatchKeySeq:      resp.PatchKeySeq,
 		EnrolledAt:       time.Now().UTC(),
 		MachineID:        machineID,
 	}, nil
@@ -302,8 +378,17 @@ func (c *Client) Policy(ctx context.Context, since int64) (policy.SignedBundle, 
 // Upload sends a batch of events and returns the per-event acknowledgement.
 func (c *Client) Upload(ctx context.Context, batch protocol.EventBatch) (protocol.BatchAck, error) {
 	var ack protocol.BatchAck
-	err := c.postJSON(ctx, eventsPath, batch, &ack, shortTimeout)
-	return ack, err
+	header, err := c.postJSONHeader(ctx, eventsPath, batch, &ack, shortTimeout)
+	if err != nil {
+		return ack, err
+	}
+	// A 200 carrying Retry-After is the server's soft backpressure: the batch
+	// was stored in full and the next one should be paced.
+	if v := header.Get("Retry-After"); v != "" {
+		ack.Backpressure = true
+		ack.RetryAfter = parseRetryAfter(v, time.Now())
+	}
+	return ack, nil
 }
 
 // Commands long-polls for operator commands newer than `since`. Always
@@ -401,9 +486,16 @@ func (c *Client) ApprovalStatus(ctx context.Context, id string) (protocol.Approv
 }
 
 func (c *Client) postJSON(ctx context.Context, path string, in, out any, timeout time.Duration) error {
+	_, err := c.postJSONHeader(ctx, path, in, out, timeout)
+	return err
+}
+
+// postJSONHeader is postJSON that also returns the response headers, for the
+// callers (Upload) that act on Retry-After. A 429 becomes *RateLimitedError.
+func (c *Client) postJSONHeader(ctx context.Context, path string, in, out any, timeout time.Duration) (http.Header, error) {
 	body, err := json.Marshal(in)
 	if err != nil {
-		return fmt.Errorf("client: encode request: %w", err)
+		return nil, fmt.Errorf("client: encode request: %w", err)
 	}
 
 	target := *c.base
@@ -414,30 +506,32 @@ func (c *Client) postJSON(ctx context.Context, path string, in, out any, timeout
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("client: %s: %w", path, err)
+		return nil, fmt.Errorf("client: %s: %w", path, err)
 	}
 	defer resp.Body.Close()
 
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
-		return ErrUnauthorized
+		return nil, ErrUnauthorized
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, &RateLimitedError{RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	case resp.StatusCode >= 300:
-		return fmt.Errorf("client: %s: %s", path, statusDetail(resp))
+		return nil, fmt.Errorf("client: %s: %s", path, statusDetail(resp))
 	}
 
 	if out == nil {
-		return nil
+		return resp.Header, nil
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out); err != nil {
-		return fmt.Errorf("client: decode %s response: %w", path, err)
+		return nil, fmt.Errorf("client: decode %s response: %w", path, err)
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // statusDetail renders a failure without dumping an unbounded response body

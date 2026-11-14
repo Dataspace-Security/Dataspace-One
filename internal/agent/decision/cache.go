@@ -4,7 +4,7 @@ import (
 	"container/list"
 	"sync"
 
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // cacheKey is everything that determines a verdict.

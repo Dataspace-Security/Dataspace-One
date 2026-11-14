@@ -1,0 +1,694 @@
+import { useState } from "react";
+import {
+  api,
+  type PatchDeployment,
+  type PatchInstallScope,
+  type PatchNewDeployment,
+  type PatchTarget,
+} from "../../lib/api";
+import { absoluteTime, relativeTime } from "../../lib/format";
+import {
+  canIgnoreWindow,
+  countsSummary,
+  deadlineText,
+  deploymentStateLabel,
+  deploymentStateTone,
+  downloadPercent,
+  installableCount,
+  localToRFC3339,
+  overdueCount,
+  parseRings,
+  targetStateLabel,
+  targetStateTone,
+  triggerLabel,
+} from "../../lib/patch";
+import { useAsync } from "../../lib/useAsync";
+import { EmptyState, Loading, Notice, PageHead } from "../../components/ui";
+import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
+
+/**
+ * Patches · Deploy.
+ *
+ * Deployments, their delivery policy and the two-phase state of every target
+ * (download and stage first, install later). Owner/admin can create a
+ * deployment and ask staged devices to install now; the API enforces both
+ * again. A deployment that end users may defer needs a deadline, so the form
+ * says so up front rather than waiting for the server to refuse it.
+ */
+export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
+  const isAdmin = isPatchAdmin(session);
+  const list = useAsync(() => api.patchDeployments(), [], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
+  const [selected, setSelected] = useState<string | undefined>();
+  const [creating, setCreating] = useState(false);
+  const [notice, setNotice] = useState<string | undefined>();
+
+  const rows = list.data?.deployments ?? [];
+
+  if (list.loading && !list.data) return <Loading />;
+  if (list.error && !list.data) return <Notice>{list.error}</Notice>;
+
+  return (
+    <>
+      <PageHead
+        title="Deploy patches"
+        subtitle="Approved patches rolling out to the fleet, and the history of past deployments."
+        actions={
+          isAdmin ? (
+            <button
+              className="button button-primary"
+              onClick={() => setCreating((v) => !v)}
+            >
+              {creating ? "Close form" : "New deployment"}
+            </button>
+          ) : undefined
+        }
+      />
+      {notice ? <Notice tone="success">{notice}</Notice> : null}
+      {creating && isAdmin ? (
+        <CreateDeployment
+          onCreated={(d) => {
+            setCreating(false);
+            setNotice(
+              `Deployment ${d.name} created. It waits for approval before any device is told to download.`,
+            );
+            list.reload();
+          }}
+        />
+      ) : null}
+
+      {rows.length === 0 ? (
+        <EmptyState>
+          No deployments yet. An approved patch sent to the fleet appears here
+          while it rolls out.
+        </EmptyState>
+      ) : (
+        <div className="table-wrap">
+          <table className="table-cards">
+            <thead>
+              <tr>
+                <th>Deployment</th>
+                <th>State</th>
+                <th>Policy</th>
+                <th>Targets</th>
+                <th>Created</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((d) => (
+                <tr key={d.id}>
+                  <td data-label="Deployment">
+                    <strong>{d.name}</strong>
+                    <div className="muted">
+                      {d.operation} · ring {d.current_ring + 1} of{" "}
+                      {d.rings.length}
+                    </div>
+                  </td>
+                  <td data-label="State">
+                    <ToneBadge
+                      tone={deploymentStateTone(d.state)}
+                      title={d.state_reason}
+                    >
+                      {deploymentStateLabel(d.state)}
+                    </ToneBadge>
+                  </td>
+                  <td data-label="Policy" className="muted">
+                    {d.admin_only ? "Admin only" : "Users may defer"}
+                    {d.deadline ? ` · ${deadlineText(d.deadline, false)}` : ""}
+                  </td>
+                  <td data-label="Targets">
+                    {countsSummary(d.counts) || "none yet"}
+                  </td>
+                  <td
+                    data-label="Created"
+                    className="muted"
+                    title={absoluteTime(d.created_at)}
+                  >
+                    {relativeTime(d.created_at)}
+                  </td>
+                  <td data-label="Details">
+                    <button
+                      className="button button-small"
+                      onClick={() =>
+                        setSelected(
+                          selected === d.deployment_id
+                            ? undefined
+                            : d.deployment_id,
+                        )
+                      }
+                    >
+                      {selected === d.deployment_id ? "Hide" : "Details"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {selected ? (
+        <DeploymentDetail
+          id={selected}
+          isAdmin={isAdmin}
+          onUnauthenticated={onUnauthenticated}
+          onChanged={() => list.reload()}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/* --- Detail: per-device targets and the admin install action ------------- */
+
+function DeploymentDetail({
+  id,
+  isAdmin,
+  onUnauthenticated,
+  onChanged,
+}: {
+  id: string;
+  isAdmin: boolean;
+  onUnauthenticated: () => void;
+  onChanged: () => void;
+}) {
+  const detail = useAsync(() => api.patchDeployment(id), [id], {
+    refreshMs: 15_000,
+    onUnauthenticated,
+  });
+  const [notice, setNotice] = useState<string | undefined>();
+
+  if (detail.loading && !detail.data) return <Loading />;
+  if (detail.error && !detail.data) return <Notice>{detail.error}</Notice>;
+  if (!detail.data) return null;
+
+  const { deployment: d, targets } = detail.data;
+  const installable = installableCount(targets);
+  const overdue = overdueCount(targets);
+
+  return (
+    <div className="card">
+      <h2 className="card-title">{d.name}</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        {countsSummary(d.counts) || "No targets yet"}
+        {overdue > 0 ? ` · ${overdue} overdue` : ""}. Bandwidth{" "}
+        {d.bandwidth_kbps > 0 ? `${d.bandwidth_kbps} kbps` : "uncapped"}, reboot{" "}
+        {d.reboot_policy.replace(/_/g, " ")}, defer step {d.defer_step_minutes}{" "}
+        min
+        {d.window_start ? `, window ${d.window_start}-${d.window_end} UTC` : ""}
+        .
+      </p>
+      {notice ? <Notice tone="success">{notice}</Notice> : null}
+
+      {isAdmin && d.state === "active" ? (
+        <InstallStaged
+          deployment={d}
+          installable={installable}
+          onDone={(msg) => {
+            setNotice(msg);
+            detail.reload();
+            onChanged();
+          }}
+        />
+      ) : null}
+
+      {targets.length === 0 ? (
+        <EmptyState>No devices are targeted yet.</EmptyState>
+      ) : (
+        <TargetTable targets={targets} />
+      )}
+    </div>
+  );
+}
+
+function TargetTable({ targets }: { targets: PatchTarget[] }) {
+  return (
+    <div className="table-wrap">
+      <table className="table-cards">
+        <thead>
+          <tr>
+            <th>Device</th>
+            <th>Ring</th>
+            <th>State</th>
+            <th>Deadline</th>
+            <th>Deferred until</th>
+            <th>Staged</th>
+          </tr>
+        </thead>
+        <tbody>
+          {targets.map((t) => {
+            const pct = downloadPercent(t.bytes_done, t.bytes_total);
+            return (
+              <tr key={`${t.deployment_id}:${t.endpoint_id}`}>
+                <td data-label="Device">
+                  {t.hostname || t.endpoint_id}
+                  {t.detail ? <div className="muted">{t.detail}</div> : null}
+                </td>
+                <td data-label="Ring" className="num">
+                  {t.ring + 1}
+                </td>
+                <td data-label="State">
+                  <ToneBadge tone={targetStateTone(t.state)}>
+                    {targetStateLabel(t.state)}
+                    {t.state === "downloading" && pct !== undefined
+                      ? ` ${pct}%`
+                      : ""}
+                  </ToneBadge>
+                  {t.trigger ? (
+                    <div className="muted">
+                      {triggerLabel(t.trigger)}
+                      {t.trigger_by ? ` (${t.trigger_by})` : ""}
+                    </div>
+                  ) : null}
+                </td>
+                <td data-label="Deadline">
+                  {t.overdue ? (
+                    <ToneBadge tone="critical">
+                      {deadlineText(t.deadline, true)}
+                    </ToneBadge>
+                  ) : (
+                    <span className="muted">
+                      {deadlineText(t.deadline, false)}
+                    </span>
+                  )}
+                </td>
+                <td data-label="Deferred until" className="muted">
+                  {t.deferred_until
+                    ? `${relativeTime(t.deferred_until)}${t.defer_count ? ` (x${t.defer_count})` : ""}`
+                    : "-"}
+                </td>
+                <td
+                  data-label="Staged"
+                  className="muted"
+                  title={absoluteTime(t.staged_at)}
+                >
+                  {t.staged_at ? relativeTime(t.staged_at) : "-"}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * The admin "install staged now" action. Rendered for owner/admin only. It
+ * touches staged or deferred devices only; a reason is required; the window
+ * override is offered only when the deployment allows ignoring windows.
+ */
+function InstallStaged({
+  deployment,
+  installable,
+  onDone,
+}: {
+  deployment: PatchDeployment;
+  installable: number;
+  onDone: (message: string) => void;
+}) {
+  const [scopeKind, setScopeKind] = useState<"all" | "ring" | "devices">("all");
+  const [ring, setRing] = useState(1);
+  const [devices, setDevices] = useState("");
+  const [ignoreWindow, setIgnoreWindow] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const ids = devices
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const scopeReady =
+    scopeKind === "all" ||
+    (scopeKind === "ring" && ring >= 1) ||
+    (scopeKind === "devices" && ids.length > 0);
+
+  const submit = async () => {
+    const scope: PatchInstallScope = {};
+    if (scopeKind === "all") scope.all = true;
+    if (scopeKind === "ring") scope.ring = ring - 1;
+    if (scopeKind === "devices") scope.endpoint_ids = ids;
+    if (canIgnoreWindow(deployment) && ignoreWindow) scope.ignore_window = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const res = await api.installStagedPatch(
+        deployment.deployment_id,
+        scope,
+        reason.trim(),
+      );
+      setReason("");
+      onDone(
+        `Install requested on ${res.requested} ${res.requested === 1 ? "device" : "devices"}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (scopeReady && reason.trim()) void submit();
+      }}
+    >
+      <fieldset className="fieldset">
+        <legend>Install staged now</legend>
+        <p className="tile-note">
+          Asks devices that have already downloaded the patch to install it now.
+          Only staged or deferred devices are affected ({installable} right
+          now).
+        </p>
+        {error ? <Notice>{error}</Notice> : null}
+        <div className="field">
+          <label htmlFor="install-scope">Scope</label>
+          <select
+            id="install-scope"
+            className="select"
+            value={scopeKind}
+            onChange={(e) =>
+              setScopeKind(e.target.value as "all" | "ring" | "devices")
+            }
+          >
+            <option value="all">Every staged device</option>
+            <option value="ring">One ring</option>
+            <option value="devices">Selected devices</option>
+          </select>
+        </div>
+        {scopeKind === "ring" ? (
+          <div className="field">
+            <label htmlFor="install-ring">Ring number (1 is the first)</label>
+            <input
+              id="install-ring"
+              className="input"
+              type="number"
+              min={1}
+              max={Math.max(1, deployment.rings.length)}
+              value={ring}
+              onChange={(e) => setRing(Number(e.target.value))}
+            />
+          </div>
+        ) : null}
+        {scopeKind === "devices" ? (
+          <div className="field">
+            <label htmlFor="install-devices">
+              Endpoint ids (separated by commas or spaces)
+            </label>
+            <input
+              id="install-devices"
+              className="input"
+              value={devices}
+              onChange={(e) => setDevices(e.target.value)}
+            />
+          </div>
+        ) : null}
+        {canIgnoreWindow(deployment) ? (
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={ignoreWindow}
+              onChange={(e) => setIgnoreWindow(e.target.checked)}
+            />
+            Install outside the maintenance window
+          </label>
+        ) : null}
+        <div className="field">
+          <label htmlFor="install-reason">Reason</label>
+          <input
+            id="install-reason"
+            className="input"
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Required, and written to the audit log."
+          />
+        </div>
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={busy || !scopeReady || !reason.trim()}
+        >
+          {busy ? "Requesting…" : "Install staged now"}
+        </button>
+      </fieldset>
+    </form>
+  );
+}
+
+/* --- Create -------------------------------------------------------------- */
+
+function CreateDeployment({
+  onCreated,
+}: {
+  onCreated: (d: PatchDeployment) => void;
+}) {
+  const approved = useAsync(() => api.patchPackages("approved"), []);
+  const [packageId, setPackageId] = useState("");
+  const [name, setName] = useState("");
+  const [operation, setOperation] = useState("install");
+  const [ringsText, setRingsText] = useState("");
+  const [windowStart, setWindowStart] = useState("");
+  const [windowEnd, setWindowEnd] = useState("");
+  const [deadline, setDeadline] = useState("");
+  const [rebootPolicy, setRebootPolicy] = useState("never");
+  const [bandwidth, setBandwidth] = useState(0);
+  const [deferStep, setDeferStep] = useState(240);
+  const [adminOnly, setAdminOnly] = useState(false);
+  const [ignoreWindows, setIgnoreWindows] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(false);
+  const [justification, setJustification] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const rings = parseRings(ringsText);
+  const rollback = operation === "rollback";
+  const forcedAdminOnly = rollback || adminOnly;
+  const needsDeadline = operation === "install" && !adminOnly && !deadline;
+  const ready =
+    packageId !== "" &&
+    name.trim() !== "" &&
+    rings.length > 0 &&
+    !needsDeadline &&
+    (!rollback || justification.trim() !== "");
+
+  const submit = async () => {
+    const body: PatchNewDeployment = {
+      package_id: packageId,
+      name: name.trim(),
+      rings,
+      max_failure_pct: 20,
+      max_retries: 2,
+      window_start: windowStart,
+      window_end: windowEnd,
+      emergency: false,
+      justification: justification.trim(),
+      deadline: localToRFC3339(deadline),
+      max_concurrent: 0,
+      reboot_policy: rebootPolicy,
+      ignore_windows: ignoreWindows,
+      operation,
+      auto_advance: autoAdvance,
+      keep_apps_open: false,
+      admin_only: forcedAdminOnly,
+      bandwidth_kbps: bandwidth,
+      defer_step_minutes: deferStep,
+    };
+    setBusy(true);
+    setError(undefined);
+    try {
+      onCreated(await api.createPatchDeployment(body));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="card"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) void submit();
+      }}
+    >
+      <h2 className="card-title">New deployment</h2>
+      {error ? <Notice>{error}</Notice> : null}
+      <div className="field">
+        <label htmlFor="dep-package">Approved package</label>
+        <select
+          id="dep-package"
+          className="select"
+          value={packageId}
+          onChange={(e) => setPackageId(e.target.value)}
+        >
+          <option value="">Choose a package</option>
+          {(approved.data?.packages ?? []).map((p) => (
+            <option key={p.id} value={p.package_id}>
+              {p.title} {p.version}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="dep-name">Name</label>
+        <input
+          id="dep-name"
+          className="input"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="dep-op">Operation</label>
+        <select
+          id="dep-op"
+          className="select"
+          value={operation}
+          onChange={(e) => setOperation(e.target.value)}
+        >
+          <option value="install">Install</option>
+          <option value="rollback">Roll back (admin only)</option>
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="dep-rings">
+          Rings: one per line, as name: group, group
+        </label>
+        <textarea
+          id="dep-rings"
+          className="input"
+          rows={3}
+          value={ringsText}
+          onChange={(e) => setRingsText(e.target.value)}
+          placeholder={"Pilot: it-staff\nEveryone: all-devices"}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="dep-deadline">
+          Install deadline
+          {needsDeadline ? " (required when users may defer)" : ""}
+        </label>
+        <input
+          id="dep-deadline"
+          className="input"
+          type="datetime-local"
+          value={deadline}
+          onChange={(e) => setDeadline(e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="dep-ws">Maintenance window start (UTC, HH:MM)</label>
+        <input
+          id="dep-ws"
+          className="input"
+          type="time"
+          value={windowStart}
+          onChange={(e) => setWindowStart(e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="dep-we">Maintenance window end (UTC, HH:MM)</label>
+        <input
+          id="dep-we"
+          className="input"
+          type="time"
+          value={windowEnd}
+          onChange={(e) => setWindowEnd(e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="dep-reboot">Reboot policy</label>
+        <select
+          id="dep-reboot"
+          className="select"
+          value={rebootPolicy}
+          onChange={(e) => setRebootPolicy(e.target.value)}
+        >
+          <option value="never">Never reboot</option>
+          <option value="in_window">Reboot inside the window</option>
+          <option value="at_deadline">Reboot at the deadline</option>
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="dep-bw">
+          Download bandwidth limit (kbps, 0 = none)
+        </label>
+        <input
+          id="dep-bw"
+          className="input"
+          type="number"
+          min={0}
+          value={bandwidth}
+          onChange={(e) => setBandwidth(Number(e.target.value))}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="dep-defer">
+          Longest single postponement (minutes, 5 to 10080)
+        </label>
+        <input
+          id="dep-defer"
+          className="input"
+          type="number"
+          min={5}
+          max={10080}
+          value={deferStep}
+          onChange={(e) => setDeferStep(Number(e.target.value))}
+        />
+      </div>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={forcedAdminOnly}
+          disabled={rollback}
+          onChange={(e) => setAdminOnly(e.target.checked)}
+        />
+        Admin only: end users cannot defer or start the install
+      </label>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={ignoreWindows}
+          onChange={(e) => setIgnoreWindows(e.target.checked)}
+        />
+        Allow administrators to install outside the maintenance window
+      </label>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={autoAdvance}
+          onChange={(e) => setAutoAdvance(e.target.checked)}
+        />
+        Advance to the next ring automatically
+      </label>
+      {rollback ? (
+        <div className="field">
+          <label htmlFor="dep-just">
+            Justification (required for a rollback)
+          </label>
+          <input
+            id="dep-just"
+            className="input"
+            value={justification}
+            onChange={(e) => setJustification(e.target.value)}
+          />
+        </div>
+      ) : null}
+      <button
+        type="submit"
+        className="button button-primary"
+        disabled={busy || !ready}
+      >
+        {busy ? "Creating…" : "Create deployment"}
+      </button>
+    </form>
+  );
+}

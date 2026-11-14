@@ -91,20 +91,28 @@ function initialsOf(email: string): string {
 }
 
 /** A headline number. No plot: the form heuristic says a handful of numbers is
- *  a KPI row, not a chart. */
+ *  a KPI row, not a chart. The optional icon is decoration only -- the label
+ *  already says what the number is -- so it is hidden from assistive tech. */
 export function StatTile({
   label,
   value,
   note,
   attention,
+  icon,
 }: {
   label: string;
   value: number | string;
   note?: string;
   attention?: boolean;
+  icon?: ReactNode;
 }) {
   return (
-    <div className="tile">
+    <div className="tile" data-icon={icon ? "true" : undefined}>
+      {icon ? (
+        <span className="tile-icon" aria-hidden="true">
+          {icon}
+        </span>
+      ) : null}
       <div className="tile-label">{label}</div>
       <div className="tile-value">{value}</div>
       {note ? (

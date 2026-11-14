@@ -9,9 +9,9 @@ package policy
 import (
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/edm"
-	"github.com/dataspace-security/dlp/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
 )
 
 // Verdict is what the agent does with an intercepted operation.
@@ -139,6 +139,18 @@ type Action struct {
 	// actually arrives on that channel. Refused at publish time on any other
 	// channel, the same check RedactContent's own doc comment describes.
 	SanitizeAttachment bool `json:"sanitize_attachment"`
+
+	// FailClosed asks a user-mode enforcer to DENY, rather than allow, when
+	// the 2 s decision budget expires while this policy could have applied
+	// (ADR-0004 control 2). It is never a default: the zero value keeps the
+	// fail-open stance every other path has.
+	//
+	// It only has meaning on a blocking Verdict (Verdict.Blocks); the API
+	// refuses it on any other verdict at publish time. The endpoint honours it
+	// only on budget expiry while enforcement is applied -- not on a decider
+	// error, a panic, overload, the 5 s hard watchdog, monitor mode or the
+	// kill switch, all of which still allow.
+	FailClosed bool `json:"fail_closed,omitempty"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions
@@ -345,6 +357,22 @@ type Bundle struct {
 	// content-based classification, which still only ever produces a
 	// built-in label. See docs/features/01-detection-classification.md.
 	Labels []detection.Label `json:"labels,omitempty"`
+
+	// Features is the device's effective feature set, per product -- the
+	// commercial entitlements the group this bundle was compiled for has
+	// resolved to on. Keyed product string ("dlp", "patcher") -> feature
+	// string -> on. Carried inside the bundle for the same reason Datasets
+	// and Labels are: a device holding a verified bundle holds its
+	// entitlements too, so there is no second distribution channel and no
+	// second signature -- this map marshals into the exact byte slice
+	// SignedBundle.Signature already covers (see bundle.go Verify).
+	//
+	// omitempty so an un-upgraded compile path and the existing fixtures and
+	// signatures are unaffected: a bundle that carries no feature map is
+	// byte-identical to one cut before this field existed. The policy
+	// package imports no billing package -- this is plain map data, and
+	// internal/server/bundle does the billing resolution that fills it.
+	Features map[string]map[string]bool `json:"features,omitempty"`
 }
 
 // Blocks reports whether a verdict stops the operation.

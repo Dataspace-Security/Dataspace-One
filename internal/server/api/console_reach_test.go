@@ -48,7 +48,7 @@ var mutatingDeviceRoutes = map[string][]string{
 	"query": {"queryDevice"},
 	// Remote label-floor write, dispatched from Inventory.tsx's per-file
 	// "Set floor…" select -- the console-dispatched side of
-	// dsctl label set/clear. Admin-only like retire/reinstate/ring above.
+	// dssonectl label set/clear. Admin-only like retire/reinstate/ring above.
 	"label": {"setDeviceLabel"},
 }
 

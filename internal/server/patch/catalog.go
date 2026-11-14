@@ -1,0 +1,391 @@
+package patch
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/patch/repo"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// packageCols lists the patch_packages columns in scan order.
+const packageCols = `id, package_id, bundle_id, title, vendor, kind, version, kb, product_code, severity, release_date,
+	supersedes, applicability, file_name, size, sha256, source_url, vendor_signature, quarantine_path,
+	state, state_reason, state_by, state_at, created_at, superseded_by, package_name, prerequisites, expected_ubr, exe, formats`
+
+// packageFormats is the formats column: the manifest's app-format blocks.
+type packageFormats struct {
+	Archive  *manifest.Archive  `json:"archive,omitempty"`
+	Portable *manifest.Portable `json:"portable,omitempty"`
+	Msix     *manifest.Msix     `json:"msix,omitempty"`
+}
+
+func formatsJSON(p manifest.Package) string {
+	if p.Archive == nil && p.Portable == nil && p.Msix == nil {
+		return ""
+	}
+	return string(mustJSON(packageFormats{Archive: p.Archive, Portable: p.Portable, Msix: p.Msix}))
+}
+
+func exeJSON(e *manifest.ExeInstall) string {
+	if e == nil {
+		return ""
+	}
+	return string(mustJSON(e))
+}
+
+func scanPackage(sc interface{ Scan(...any) error }) (Package, error) {
+	var p Package
+	var sup, app, vs, prq, exe, formats string
+	err := sc.Scan(&p.ID, &p.PackageID, &p.BundleID, &p.Title, &p.Vendor, &p.Kind, &p.Version, &p.KB, &p.ProductCode,
+		&p.Severity, &p.ReleaseDate, &sup, &app, &p.FileName, &p.Size, &p.SHA256, &p.SourceURL, &vs, &p.QuarantinePath,
+		&p.State, &p.StateReason, &p.StateBy, &p.StateAt, &p.CreatedAt, &p.SupersededBy, &p.PackageName, &prq,
+		&p.ExpectedUBR, &exe, &formats)
+	if err != nil {
+		return p, err
+	}
+	if formats != "" {
+		var f packageFormats
+		if json.Unmarshal([]byte(formats), &f) == nil {
+			p.Archive, p.Portable, p.Msix = f.Archive, f.Portable, f.Msix
+		}
+	}
+	if exe != "" {
+		p.Exe = &manifest.ExeInstall{}
+		if json.Unmarshal([]byte(exe), p.Exe) != nil {
+			p.Exe = nil
+		}
+	}
+	json.Unmarshal([]byte(sup), &p.Supersedes)
+	json.Unmarshal([]byte(app), &p.Applicability)
+	json.Unmarshal([]byte(vs), &p.VendorSignature)
+	p.Supersedes = nonNil(p.Supersedes)
+	json.Unmarshal([]byte(prq), &p.Prerequisites)
+	p.Prerequisites = nonNil(p.Prerequisites)
+	p.RollbackUnsupported = RollbackUnsupported(p)
+	return p, nil
+}
+
+// getPackage loads one package (no approvals filled) inside the caller's tx.
+// No tenant predicate: RLS scopes it to the bound tenant.
+func getPackage(ctx context.Context, tx pgx.Tx, id string) (Package, error) {
+	p, err := scanPackage(tx.QueryRow(ctx, `select `+packageCols+` from patch_packages where package_id = $1`, id))
+	if noRows(err) {
+		return p, errf(ErrNotFound, "package %s", id)
+	}
+	return p, err
+}
+
+// loadApprovals returns approvals by package (all when id is "").
+func loadApprovals(ctx context.Context, tx pgx.Tx, id string) (map[string][]Approval, error) {
+	q := `select package_id, approver, reason, at from patch_package_approvals`
+	var args []any
+	if id != "" {
+		q += ` where package_id = $1`
+		args = append(args, id)
+	}
+	rows, err := tx.Query(ctx, q+` order by at`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]Approval{}
+	for rows.Next() {
+		var pid string
+		var a Approval
+		var at time.Time // patch_package_approvals.at is timestamptz, not the text-timestamp the other patch_* columns use
+		if err := rows.Scan(&pid, &a.By, &a.Reason, &at); err != nil {
+			return nil, err
+		}
+		a.At = at.UTC().Format(time.RFC3339Nano)
+		out[pid] = append(out[pid], a)
+	}
+	return out, rows.Err()
+}
+
+// loadPackage loads one package with its approvals and required-approvals.
+func (s *Service) loadPackage(ctx context.Context, tx pgx.Tx, id string) (Package, error) {
+	p, err := getPackage(ctx, tx, id)
+	if err != nil {
+		return p, err
+	}
+	ap, err := loadApprovals(ctx, tx, id)
+	if err != nil {
+		return p, err
+	}
+	p.Approvals = ap[id]
+	if p.Approvals == nil {
+		p.Approvals = []Approval{}
+	}
+	p.ApprovalsRequired = s.policy.required(p.Severity)
+	return p, nil
+}
+
+// GetPackage returns one package with its approvals.
+func (s *Service) GetPackage(ctx context.Context, tenantID uuid.UUID, id string) (Package, error) {
+	var out Package
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = s.loadPackage(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+// ListPackages returns the catalog, optionally filtered by state.
+func (s *Service) ListPackages(ctx context.Context, tenantID uuid.UUID, state string) ([]Package, error) {
+	out := []Package{}
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		q := `select ` + packageCols + ` from patch_packages`
+		var args []any
+		if state != "" {
+			q += ` where state = $1`
+			args = append(args, state)
+		}
+		q += ` order by created_at desc, package_id`
+		rows, err := tx.Query(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		pkgs := []Package{}
+		for rows.Next() {
+			p, err := scanPackage(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			pkgs = append(pkgs, p)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		ap, err := loadApprovals(ctx, tx, "")
+		if err != nil {
+			return err
+		}
+		for i := range pkgs {
+			pkgs[i].Approvals = ap[pkgs[i].PackageID]
+			if pkgs[i].Approvals == nil {
+				pkgs[i].Approvals = []Approval{}
+			}
+			pkgs[i].ApprovalsRequired = s.policy.required(pkgs[i].Severity)
+		}
+		out = pkgs
+		return nil
+	})
+	return out, err
+}
+
+func approvedBy(p Package, actor string) bool {
+	for _, a := range p.Approvals {
+		if a.By == actor {
+			return true
+		}
+	}
+	return false
+}
+
+// SetPackageState applies approve/reject/revoke.
+//
+// For the approval that completes the policy, publish runs BEFORE the
+// transaction (copying and hashing a large file must not hold a connection);
+// it is content-addressed and idempotent, so publishing then losing a race is
+// harmless. The database only says "approved" once the content is in the
+// repository. Revoke cancels every pending/active/paused install deployment of
+// the package (rollbacks keep running: removing bad content is often why it was
+// revoked). Every step audits in the same transaction (db.AppendAuditTx).
+func (s *Service) SetPackageState(ctx context.Context, tenantID uuid.UUID, actor, id, action, reason string, publish func(Package) error) (Package, error) {
+	if err := requireReason(reason); err != nil {
+		return Package{}, err
+	}
+	var from, to string
+	switch action {
+	case "approve":
+		from, to = "quarantined", "approved"
+	case "reject":
+		from, to = "quarantined", "rejected"
+	case "revoke":
+		from, to = "approved", "revoked"
+	default:
+		return Package{}, errf(ErrInvalid, "unknown action %s", action)
+	}
+
+	// Pre-transaction publish for the completing approval.
+	published := false
+	if action == "approve" && publish != nil {
+		if p, err := s.GetPackage(ctx, tenantID, id); err == nil &&
+			p.State == from && !approvedBy(p, actor) && len(p.Approvals)+1 >= p.ApprovalsRequired {
+			if err := publish(p); err != nil {
+				return Package{}, fmt.Errorf("publish to repository: %w", err)
+			}
+			published = true
+		}
+	}
+
+	var out Package
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		p, err := s.loadPackage(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if p.State != from {
+			return errf(ErrConflict, "package is %s; %s requires %s", p.State, action, from)
+		}
+		if action == "approve" {
+			if approvedBy(p, actor) {
+				return errf(ErrConflict, "%s already approved this package; a different approver is required", actor)
+			}
+			if _, err := tx.Exec(ctx, `
+				insert into patch_package_approvals (tenant_id, package_id, approver, reason, at)
+				values ($1, $2, $3, $4, now())`, tenantID, id, actor, reason); err != nil {
+				return err
+			}
+			have := len(p.Approvals) + 1
+			if have < p.ApprovalsRequired {
+				if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "package.approval_recorded", ObjectType: "package", ObjectID: id, PackageID: id,
+					Details: map[string]any{"reason": reason, "approvals": have, "required": p.ApprovalsRequired, "severity": p.Severity}}); err != nil {
+					return err
+				}
+				out, err = s.loadPackage(ctx, tx, id)
+				return err
+			}
+			if publish != nil && !published {
+				// Another approval landed between the pre-check and here, so this
+				// one now completes the policy unpublished.
+				return errf(ErrConflict, "approvals changed while publishing; retry the approval")
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			update patch_packages set state = $2, state_reason = $3, state_by = $4, state_at = $5
+			where package_id = $1`, id, to, reason, actor, s.nowStr()); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "package." + to, ObjectType: "package", ObjectID: id, PackageID: id,
+			Details: map[string]any{"from": from, "to": to, "reason": reason, "sha256": p.SHA256}}); err != nil {
+			return err
+		}
+		if action == "revoke" {
+			if err := s.cancelInstallsForRevoke(ctx, tx, tenantID, actor, id, reason); err != nil {
+				return err
+			}
+		}
+		out, err = s.loadPackage(ctx, tx, id)
+		return err
+	})
+	if err == nil && out.State == "approved" && published {
+		// The content is in the repository now; its quarantine object is
+		// not needed (a package sharing the payload publishes by sha).
+		if derr := s.dropQuarantined(ctx, tenantID, out.QuarantinePath); derr != nil {
+			slog.Default().Warn("patch: approved package's quarantine object not removed", "package_id", id, "err", derr)
+		}
+	}
+	return out, err
+}
+
+// cancelInstallsForRevoke cancels pending/active/paused install deployments of
+// a revoked package. Rollbacks are left running on purpose.
+func (s *Service) cancelInstallsForRevoke(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, actor, packageID, reason string) error {
+	rows, err := tx.Query(ctx, `
+		select deployment_id from patch_deployments
+		where package_id = $1 and state in ('pending_approval','active','paused') and operation = 'install'`, packageID)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, d := range ids {
+		if _, err := tx.Exec(ctx, `
+			update patch_deployments set state = 'cancelled', state_reason = $2, updated_at = $3
+			where deployment_id = $1`, d, "package revoked: "+reason, s.nowStr()); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "deployment.cancelled", ObjectType: "deployment", ObjectID: d, PackageID: packageID,
+			Details: map[string]any{"reason": "package revoked: " + reason}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PurgePackage frees a quarantined or rejected package's file and marks the
+// catalog entry "purged" (kept for history). Approved and revoked content is
+// never eligible: once published, the repository is immutable.
+func (s *Service) PurgePackage(ctx context.Context, tenantID uuid.UUID, actor, id, reason string) (Package, error) {
+	if err := requireReason(reason); err != nil {
+		return Package{}, err
+	}
+	var out Package
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		p, err := s.loadPackage(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if p.State != "quarantined" && p.State != "rejected" {
+			return errf(ErrConflict, "package is %s; only quarantined or rejected packages can be purged (approved content is kept for audit)", p.State)
+		}
+		now := s.nowStr()
+		if _, err := tx.Exec(ctx, `
+			update patch_packages set state = 'purged', state_reason = $2, state_by = $3, state_at = $4
+			where package_id = $1`, id, reason, actor, now); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "package.purged", ObjectType: "package", ObjectID: id, PackageID: id,
+			Details: map[string]any{"from": p.State, "reason": reason, "sha256": p.SHA256, "file_name": p.FileName}}); err != nil {
+			return err
+		}
+		p.State, p.StateReason, p.StateBy, p.StateAt = "purged", reason, actor, now
+		out = p
+		return nil
+	})
+	if err != nil {
+		return Package{}, err
+	}
+	if repo.IsQuarantineKey(out.QuarantinePath) {
+		// Same rule as the local file below, for a quarantine object.
+		if rmErr := s.dropQuarantined(ctx, tenantID, out.QuarantinePath); rmErr != nil {
+			return out, fmt.Errorf("catalog entry purged, but removing its quarantined object failed: %w", rmErr)
+		}
+	} else if out.QuarantinePath != "" {
+		// The state change committed; once "purged" the guard refuses a second
+		// call, so the file simply outlives the catalog entry on a removal
+		// failure. The caller decides what to tell the operator.
+		if rmErr := os.Remove(out.QuarantinePath); rmErr != nil && !os.IsNotExist(rmErr) {
+			return out, fmt.Errorf("catalog entry purged, but removing its file failed: %w", rmErr)
+		}
+	}
+	return out, nil
+}
+
+// SignedManifest returns the original signed bytes of the bundle that delivered
+// packageID, for end-to-end verification on the endpoint.
+func (s *Service) SignedManifest(ctx context.Context, tenantID uuid.UUID, packageID string) (manifestBytes []byte, sig, keyID string, err error) {
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		e := tx.QueryRow(ctx, `
+			select b.manifest, b.signature, b.key_id
+			from patch_packages p join patch_bundles b on b.bundle_id = p.bundle_id and b.state = 'validated'
+			where p.package_id = $1`, packageID).Scan(&manifestBytes, &sig, &keyID)
+		if noRows(e) {
+			return errf(ErrNotFound, "package %s", packageID)
+		}
+		return e
+	})
+	return
+}

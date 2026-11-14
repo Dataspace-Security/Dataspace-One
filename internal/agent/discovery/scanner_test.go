@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/discovery"
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/discovery"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // recorder captures what a scan published.
@@ -168,7 +168,7 @@ func TestMachineGeneratedTreesAreSkipped(t *testing.T) {
 
 	tr.write(t, "node_modules/pkg/fixture.json", body)
 	tr.write(t, ".git/objects/blob", body)
-	tr.write(t, "dlp-agent/spool/000001.evt", body)
+	tr.write(t, "dssone-agent/spool/000001.evt", body)
 	tr.write(t, "Documents/real.csv", body)
 
 	if err := tr.scanner(t).ScanOnce(context.Background()); err != nil {

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dataspace-security/dlp/docs"
+	"github.com/dataspace-security/dssone/docs"
 )
 
 // Kind is what an entry changes. The vocabulary is closed because the panel

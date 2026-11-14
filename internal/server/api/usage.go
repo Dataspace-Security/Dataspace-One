@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -8,13 +9,15 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/bundle"
-	"github.com/dataspace-security/dlp/internal/server/dataset"
-	"github.com/dataspace-security/dlp/internal/server/ingest"
-	"github.com/dataspace-security/dlp/internal/server/retention"
-	"github.com/dataspace-security/dlp/internal/server/siem"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/dataset"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/retention"
+	"github.com/dataspace-security/dssone/internal/server/siem"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
 )
 
 // Usage and quotas: what this workspace consumes against what the server
@@ -250,6 +253,11 @@ func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
 		"by_channel":     channels,
 		"api":            apiLimit,
 		"quotas":         usageQuotas(u),
+		// Metered paid-feature lines for the current period, priced by the
+		// live price source and with the platform kill switch applied: a
+		// killed feature yields no line and is withheld before it is metered.
+		// This is billing.MeteringLines' first live (non-test) caller.
+		"metering": s.meteringLines(r.Context(), tenantID),
 		// What happens at a limit, stated by the server that enforces it
 		// rather than assumed by the page. A throttled batch is refused with
 		// Retry-After and stays spooled on the endpoint (agentapi/events.go);
@@ -261,6 +269,94 @@ func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
 			"retry_after_seconds":   int(ingest.IngestRateLimitWindow.Seconds()),
 		},
 	})
+}
+
+// usageMeteringLine is one metered paid-feature charge as the usage page
+// reads it: the product, the feature, how many distinct endpoints had it on
+// this period, the per-endpoint price and the line total, all in paise.
+type usageMeteringLine struct {
+	Product           string `json:"product"`
+	Feature           string `json:"feature"`
+	DistinctEndpoints int    `json:"distinct_endpoints"`
+	UnitPaise         int64  `json:"unit_paise"`
+	AmountPaise       int64  `json:"amount_paise"`
+}
+
+// usageMetering is the metered side of usage: the lines and their sum. It is
+// the live consumer of both deferred Phase-5 seams -- billing.PriceSource (via
+// s.priceSource) and billing.KillSet (via s.killSetFor) -- threaded into the
+// pure billing.MeteringLines resolver.
+type usageMetering struct {
+	Lines      []usageMeteringLine `json:"lines"`
+	TotalPaise int64               `json:"total_paise"`
+}
+
+// meteringLines resolves the current-period metered invoice lines for the
+// tenant across both products. It is the first live caller of
+// billing.MeteringLines, and it is where the two Phase-5 deferred seams are
+// finally consumed on a request path:
+//
+//   - s.priceSource(ctx) supplies the concrete billing.PriceSource (the SaaS
+//     feature_prices catalogue or the on-prem licence grant), removing the
+//     unused-seam vet risk by giving the selector a real caller; and
+//   - s.killSetFor(ctx) supplies the platform billing.KillSet, so a killed
+//     feature is WITHHELD before it is metered -- it produces no invoice line
+//     at all, not a zero-priced one.
+//
+// Everything after the seams is the pure resolver: billing.MeteringLines
+// prices one line per entitled paid feature from its distinct live-endpoint
+// count (store.MeterFeature), skipping defaults. Fails soft: a per-tenant read
+// error logs and yields no lines rather than failing the whole usage page,
+// which also reports quotas, seats and retention.
+func (s *Server) meteringLines(ctx context.Context, tenantID uuid.UUID) usageMetering {
+	src := s.priceSource(ctx)
+	kills := s.killSetFor(ctx)
+
+	// The entitlement authority: the licence grant on-prem, tenant_entitlements
+	// in SaaS, resolved by the single seam (entsource.go) so metering agrees
+	// with prices and the account view. Soft-fails to no views, so the usage
+	// page still reports quotas, seats and retention.
+	ents := s.entitledProducts(ctx, tenantID)
+
+	out := usageMetering{Lines: []usageMeteringLine{}}
+	for _, view := range ents {
+		product := view.Product
+
+		// The distinct live-endpoint count per entitled paid feature, with a
+		// killed feature withheld: it is dropped from the count map entirely
+		// so MeteringLines emits no line for it.
+		counts := map[billing.Feature]int{}
+		for _, f := range billing.PaidFeatures(product) {
+			if !view.Allowed[f] || kills.Killed(product, f) {
+				continue
+			}
+			n, err := s.db.MeterFeature(ctx, tenantID, string(product), string(f))
+			if err != nil {
+				s.log.Warn("could not meter feature; skipping it",
+					"tenant", tenantID, "product", product, "feature", f, "err", err)
+				continue
+			}
+			counts[f] = n
+		}
+
+		for _, line := range billing.MeteringLines(src, view, counts) {
+			// A killed feature was already dropped from counts; MeteringLines
+			// still emits a zero line for an entitled feature we withheld, so
+			// skip any feature the kill set covers to keep the invoice honest.
+			if kills.Killed(product, line.Feature) {
+				continue
+			}
+			out.Lines = append(out.Lines, usageMeteringLine{
+				Product:           string(line.Product),
+				Feature:           string(line.Feature),
+				DistinctEndpoints: line.DistinctEndpoints,
+				UnitPaise:         line.UnitPaise,
+				AmountPaise:       line.AmountPaise,
+			})
+			out.TotalPaise += line.AmountPaise
+		}
+	}
+	return out
 }
 
 // usageQuotas builds the quota table from the server's own constants and the

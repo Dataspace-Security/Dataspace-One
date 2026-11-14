@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -357,6 +357,110 @@ func TestConcurrentIngestOfOneEventStoresItOnce(t *testing.T) {
 	}
 	if rows != 1 {
 		t.Fatalf("%d event rows for one event id", rows)
+	}
+}
+
+// TestConcurrentIngestSharesOneQuotaBucketAndDedupes ties the two ingest
+// invariants together on one shared database, which is what proves the
+// hardened quota is a property of the tenant's row and not of a process. N
+// ingest paths -- the shape of several replicas behind a load balancer -- each
+// record the same batch's volume against RecordIngestVolume AND store the same
+// repeated event through IngestEvent at the same instant. Afterwards exactly
+// one event row exists (dedupe held across every path), and the tenant's
+// window total is the sum of every path's volume (one bucket, not one per
+// process). A per-process counter would pass TestConcurrentIngestOfOneEvent...
+// and still be wrong here, because each replica would keep its own tally and no
+// single one would reflect the fleet's load -- which is the whole reason the
+// quota is enforced on a shared Postgres row.
+func TestConcurrentIngestSharesOneQuotaBucketAndDedupes(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha-ingest-quota")
+
+	device, err := env.DB.EnrollDevice(ctx, store.Device{
+		TenantID: tenant.ID, MachineID: "m-1", Hostname: "laptop", OS: "windows",
+	})
+	if err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+
+	eventID := uuid.NewString()
+	occurred := time.Now().UTC().Truncate(time.Microsecond)
+	now := time.Now()
+	score := func(int) (int, json.RawMessage) { return 40, nil }
+
+	const paths = 10
+	const eventsPerPath = 7
+
+	type outcome struct {
+		total     int  // running window total this path saw
+		duplicate bool // whether its IngestEvent was told the event already existed
+	}
+	results, errs := racers(t, paths, func(int) (outcome, error) {
+		total, err := env.DB.RecordIngestVolume(ctx, tenant.ID, time.Minute, now, eventsPerPath)
+		if err != nil {
+			return outcome{}, err
+		}
+		res, err := env.DB.IngestEvent(ctx, tenant.ID, store.IncomingEvent{
+			EventID:    eventID,
+			DeviceID:   device.ID,
+			OccurredAt: occurred,
+			Channel:    "usb",
+			Operation:  "write",
+			Verdict:    "log",
+		}, score)
+		if err != nil {
+			return outcome{}, err
+		}
+		return outcome{total: total, duplicate: res.Duplicate}, nil
+	})
+	if len(errs) > 0 {
+		t.Fatalf("%d ingest paths failed, first: %v", len(errs), errs[0])
+	}
+
+	// Dedupe: exactly one path stored the event, the rest saw a duplicate.
+	stored := 0
+	for _, r := range results {
+		if !r.duplicate {
+			stored++
+		}
+	}
+	if stored != 1 {
+		t.Fatalf("%d of %d concurrent paths stored the repeated event as new; dedupe did not hold "+
+			"across the shared database", stored, paths)
+	}
+	var rows int
+	conn := env.AdminConn(t)
+	if err := conn.QueryRow(ctx,
+		`select count(*) from events where tenant_id = $1 and event_id = $2`,
+		tenant.ID, eventID).Scan(&rows); err != nil {
+		t.Fatalf("count events: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("%d event rows for one event id across %d paths", rows, paths)
+	}
+
+	// One quota bucket: the running totals every path saw are the distinct
+	// multiples of eventsPerPath from one bucket counting all of them, and the
+	// final total is the full sum -- not paths separate per-process tallies.
+	seen := map[int]bool{}
+	for _, r := range results {
+		if r.total%eventsPerPath != 0 {
+			t.Fatalf("running total %d is not a multiple of %d; a partial update landed", r.total, eventsPerPath)
+		}
+		seen[r.total] = true
+	}
+	if len(seen) != paths {
+		t.Fatalf("%d distinct running totals across %d paths, want %d: the quota bucket is not shared",
+			len(seen), paths, paths)
+	}
+	final, err := env.DB.RecordIngestVolume(ctx, tenant.ID, time.Minute, now, 0)
+	if err != nil {
+		t.Fatalf("read back window total: %v", err)
+	}
+	if want := paths * eventsPerPath; final != want {
+		t.Fatalf("tenant window total = %d after %d paths of %d events, want %d: the volume is not "+
+			"accumulating into one shared bucket", final, paths, eventsPerPath, want)
 	}
 }
 

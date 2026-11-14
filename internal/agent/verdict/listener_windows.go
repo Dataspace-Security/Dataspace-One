@@ -9,6 +9,10 @@ import (
 	"github.com/Microsoft/go-winio"
 )
 
+// Windows is one of three platform listeners: this file (named pipe),
+// listener_darwin.go (Unix socket) and listener_other.go (ErrNoShim stub for
+// Linux, where StartLocalEnforcer is used instead).
+
 // PipeName is where the kernel shim connects.
 const PipeName = `\\.\pipe\dataspace-dlp-verdict`
 

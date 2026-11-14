@@ -4,10 +4,13 @@ import {
   PINNED,
   groupOf,
   groupsFor,
+  holdsRequirement,
   isGroupOpen,
   matches,
+  showsGroup,
   showsItem,
   visibleItems,
+  type NavContext,
 } from "./nav";
 
 /**
@@ -99,6 +102,64 @@ describe("showsItem", () => {
     }).map((i) => i.to);
     expect(kept).toEqual(
       organization.items.map((i) => i.to).filter((to) => to !== "/welcome"),
+    );
+  });
+});
+
+describe("product and feature gating", () => {
+  const patches = byId("patches");
+  const siem = byId("integrations").items.find((i) => i.to === "/siem")!;
+  const ticketing = byId("integrations").items.find(
+    (i) => i.to === "/ticketing",
+  )!;
+
+  // A DLP tenant that holds Patcher too.
+  const both: NavContext = {
+    products: {
+      dlp: { core: true, siem: true, ticketing: false },
+      patcher: { inventory: true, staged_rollout: true },
+    },
+  };
+  // A DLP-only tenant: no patcher key, and one DLP feature it does not hold.
+  const dlpOnly: NavContext = {
+    products: { dlp: { core: true, siem: true, ticketing: false } },
+  };
+
+  it("hides the Patcher pillar without the Patcher product", () => {
+    expect(showsGroup(patches, dlpOnly)).toBe(false);
+    // ...and with no product data at all (account not yet loaded).
+    expect(showsGroup(patches, {})).toBe(false);
+  });
+
+  it("shows the Patcher pillar when the tenant holds Patcher", () => {
+    expect(showsGroup(patches, both)).toBe(true);
+  });
+
+  it("hides a DLP paid item the tenant is not entitled to", () => {
+    // siem is on for this tenant, ticketing is off: one shows, one hides.
+    expect(showsItem(siem, dlpOnly)).toBe(true);
+    expect(showsItem(ticketing, dlpOnly)).toBe(false);
+  });
+
+  it("holdsRequirement needs the product, then the feature", () => {
+    expect(holdsRequirement({ product: "patcher" }, both)).toBe(true);
+    expect(holdsRequirement({ product: "patcher" }, dlpOnly)).toBe(false);
+    expect(holdsRequirement({ product: "dlp", feature: "siem" }, dlpOnly)).toBe(
+      true,
+    );
+    expect(
+      holdsRequirement({ product: "dlp", feature: "ticketing" }, dlpOnly),
+    ).toBe(false);
+    // No gate: always holds.
+    expect(holdsRequirement(undefined, {})).toBe(true);
+  });
+
+  it("drops a gated group's items only when the gate holds", () => {
+    // The pillar's items all share the group gate via the group, but each
+    // item also passes showsItem on its own (no per-item requires), so with
+    // the product held every page is listed.
+    expect(visibleItems(patches, both).map((i) => i.to)).toEqual(
+      patches.items.map((i) => i.to),
     );
   });
 });

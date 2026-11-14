@@ -145,11 +145,11 @@ agent as a system service and starts it — and it is re-runnable, because an in
 failed halfway has to be fixable by running the same thing again:
 
 ```bash
-dlp-agent.exe install -server https://dlp.example.com:8443 -token dsdlp_ent_...
+dssone-agent.exe install -server https://dlp.example.com:8443 -token dsdlp_ent_...
 ```
 
 ```bash
-dlp-agent.exe uninstall
+dssone-agent.exe uninstall
 ```
 
 `uninstall` deliberately keeps the enrolled identity. That is what lets a machine come back
@@ -160,11 +160,11 @@ Retiring a device is a separate, deliberate act in the console.
 The two halves are still available for anyone debugging:
 
 ```bash
-dlp-agent.exe enroll -server https://dlp.example.com:8443 -token dsdlp_ent_...
+dssone-agent.exe enroll -server https://dlp.example.com:8443 -token dsdlp_ent_...
 ```
 
 ```bash
-dlp-agent.exe run
+dssone-agent.exe run
 ```
 
 **`-insecure` is refused by release builds.** It is a development flag, and because enrolment now persists it, one hurried pilot would otherwise leave an endpoint skipping certificate verification for ever with nothing ever saying so. A development build warns on every start and reports it on every heartbeat, so the Devices page names any machine in that state.
@@ -184,7 +184,7 @@ For fleet rollout on Windows there is an MSI source in `deploy/msi/`, which take
 two values as properties. It has never been built or run — see the table above.
 
 ```bash
-msiexec /i DataspaceDLPAgent.msi SERVER=https://dlp.example.com:8443 TOKEN=dsdlp_ent_... /quiet
+msiexec /i DataspaceOneAgent.msi SERVER=https://dlp.example.com:8443 TOKEN=dsdlp_ent_... /quiet
 ```
 
 State lives under `%ProgramData%\Dataspace\DLP` — not a user profile, because the agent
@@ -194,5 +194,5 @@ writable by the user it is watching.
 For development on macOS or Linux the same commands work with the polling collectors:
 
 ```bash
-go run ./cmd/dlp-agent enroll -server https://localhost:8443 -token dsdlp_ent_... -insecure
+go run ./cmd/dssone-agent enroll -server https://localhost:8443 -token dsdlp_ent_... -insecure
 ```

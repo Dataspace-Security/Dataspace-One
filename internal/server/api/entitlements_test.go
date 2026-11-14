@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/api"
 )
 
 // Plan entitlements: what Starter does not include is refused with 402 and a

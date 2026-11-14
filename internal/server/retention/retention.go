@@ -13,7 +13,8 @@
 //
 // # What it deletes, and what it deliberately cannot
 //
-//	Events           deleted at EventDays, oldest first, in batches
+//	Events           dropped by partition where possible, otherwise deleted at
+//	                 EventDays, oldest first, in batches
 //	Match evidence   nulled at EvidenceDays, leaving the event row intact
 //	Incidents        deleted at IncidentDays, taking their notes by cascade
 //	Sessions         deleted once expired, which had a store method and no caller
@@ -35,6 +36,17 @@
 //     and building retention for a store that does not exist would leave a
 //     convincing-looking function nobody could ever have run.
 //
+// # Events: partitions first, rows second
+//
+// The events table is partitioned by month. A partition is droppable when no row
+// in it is still inside its own tenant's (plan-capped) window; an unknown tenant
+// counts as keep, so a tenant missing from the snapshot never loses data. A drop
+// is one DDL statement instead of millions of row deletes and returns the disk
+// at once. Partitions that still hold live rows for some tenant are left alone
+// and their expired rows are deleted row-wise by Tenant, as before. The current
+// and future months are never dropped. Every drop is audited in each affected
+// tenant's chain, because their data left.
+//
 // # Concurrency
 //
 // Safe on every replica with no lease. Deleting a row that another replica has
@@ -47,12 +59,13 @@ package retention
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 
@@ -67,7 +80,11 @@ var Defaults = store.RetentionSettings{
 	EventDays:    400,
 	EvidenceDays: 90,
 	IncidentDays: 7 * 365,
-	Default:      true,
+	// The one default that is also a column default (0077): a NOT NULL add
+	// needs a value for existing rows. Taken from the store's constant so Go
+	// has a single home for it, and tested against the database.
+	LakeDays: store.DefaultLakeDays,
+	Default:  true,
 }
 
 // Floors and ceilings, mirroring the check constraints in 0017_retention.sql.
@@ -80,6 +97,7 @@ const (
 	MinEventDays    = 30
 	MinEvidenceDays = 1
 	MinIncidentDays = 30
+	MinLakeDays     = 30
 	MaxDays         = 3650
 )
 
@@ -117,6 +135,19 @@ type Sweeper struct {
 	// planCap, when set, is the most days of events and evidence a tenant's
 	// plan keeps, 0 for no cap. Nil applies none (the private edition).
 	planCap func(context.Context, uuid.UUID) int
+
+	// lake, when set, sweeps one tenant's log-lake objects with that tenant's
+	// effective (plan-capped) settings. Nil when the lake is disabled. A func
+	// rather than an import of the lake package keeps the dependency pointing
+	// one way: the lake never needs to know about retention.
+	lake func(context.Context, uuid.UUID, store.RetentionSettings) error
+}
+
+// WithLake makes each pass also sweep the tenant's log-lake objects older than
+// settings.LakeDays. See internal/server/lake.Sweeper.Tenant.
+func (s *Sweeper) WithLake(sweep func(context.Context, uuid.UUID, store.RetentionSettings) error) *Sweeper {
+	s.lake = sweep
+	return s
 }
 
 // WithPlanCap makes each pass shorten a tenant's event and evidence windows
@@ -128,6 +159,10 @@ func (s *Sweeper) WithPlanCap(capDays func(context.Context, uuid.UUID) int) *Swe
 
 // CapToPlan shortens the event and evidence windows to capDays (0: no cap).
 //
+// The log-lake window is cut too: the lake is a second copy of the raw event
+// stream, so a plan that keeps 30 days of events must not quietly keep a year
+// of the same events in the object store.
+//
 // Incidents are never cut. They are the record of what happened -- what an
 // auditor or a regulator asks for years later -- and a plan change is not a
 // decision to destroy it; the board's "30-day retention" is about the raw
@@ -138,6 +173,7 @@ func CapToPlan(s store.RetentionSettings, capDays int) store.RetentionSettings {
 	}
 	s.EventDays = min(s.EventDays, capDays)
 	s.EvidenceDays = min(s.EvidenceDays, capDays)
+	s.LakeDays = min(s.LakeDays, capDays)
 	return s
 }
 
@@ -198,6 +234,8 @@ func Validate(s store.RetentionSettings) error {
 		return fmt.Errorf("evidence retention must be between %d and %d days", MinEvidenceDays, MaxDays)
 	case s.IncidentDays < MinIncidentDays || s.IncidentDays > MaxDays:
 		return fmt.Errorf("incident retention must be between %d and %d days", MinIncidentDays, MaxDays)
+	case s.LakeDays < MinLakeDays || s.LakeDays > MaxDays:
+		return fmt.Errorf("log lake retention must be between %d and %d days", MinLakeDays, MaxDays)
 	case s.EvidenceDays > s.EventDays:
 		// Not arbitrary: evidence is a column on the event row, so the row's
 		// deletion takes it regardless. Accepting the setting would store a
@@ -271,6 +309,13 @@ func (s *Sweeper) Pass(ctx context.Context) {
 		return
 	}
 
+	// The cheap path first: whole partitions past every tenant's window. What
+	// remains is what the row-wise loop below has to handle.
+	if err := s.partitionPass(ctx, now, tenants, stored); err != nil {
+		passErr = err
+		s.log.Warn("retention partition pass failed", "err", err)
+	}
+
 	for _, tenantID := range tenants {
 		if ctx.Err() != nil {
 			return
@@ -278,6 +323,16 @@ func (s *Sweeper) Pass(ctx context.Context) {
 		settings := SettingsFor(stored, tenantID)
 		if s.planCap != nil {
 			settings = CapToPlan(settings, s.planCap(ctx, tenantID))
+		}
+		// The cold tier, on the same schedule and with the same plan-capped
+		// settings as the hot one so there is one retention clock. Its failure
+		// is the lake's and is logged and counted, but must not skip the
+		// Postgres sweep for this tenant: the two tiers are independent copies.
+		if s.lake != nil {
+			if err := s.lake(ctx, tenantID, settings); err != nil {
+				passErr = err
+				s.log.Warn("lake retention sweep failed", "tenant", tenantID, "err", err)
+			}
 		}
 		report, err := s.Tenant(ctx, tenantID, settings)
 		if err != nil {
@@ -302,6 +357,122 @@ func (s *Sweeper) Pass(ctx context.Context) {
 				args = append(args, "capped", report.Capped)
 			}
 			s.log.Info("retention sweep deleted data", args...)
+		}
+	}
+}
+
+// ingestAcceptWindow mirrors ingest.MaxEventAge (30 days) plus a day of slack.
+// It is repeated here rather than imported to keep retention free of an ingest
+// dependency; keep the two in step.
+const ingestAcceptWindow = 31 * 24 * time.Hour
+
+// partitionPass drops every events partition that holds nothing retention
+// requires keeping. The cutoff per tenant is computed exactly as Pass does for
+// Tenant (stored settings or Defaults, then the plan cap), and includes
+// soft-deleted tenants because AllTenantIDs does.
+func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uuid.UUID, stored map[uuid.UUID]store.RetentionSettings) error {
+	cutoffs := make([]time.Time, len(tenants))
+	for i, id := range tenants {
+		settings := SettingsFor(stored, id)
+		if s.planCap != nil {
+			settings = CapToPlan(settings, s.planCap(ctx, id))
+		}
+		cutoffs[i] = days(now, settings.EventDays)
+	}
+
+	partitions, err := s.db.ListEventPartitions(ctx)
+	if err != nil {
+		return err
+	}
+
+	var firstErr error
+	for _, p := range partitions { // oldest first
+		if ctx.Err() != nil {
+			return nil
+		}
+		// The current and future months are never dropped, whatever the
+		// windows say: they are where ingest is writing.
+		if p.To.After(now) {
+			continue
+		}
+		// Ingest still accepts events dated up to ingestAcceptWindow back and
+		// there is no default partition, so an empty partition inside that
+		// window must stay or a late event would fail forever.
+		if p.To.After(now.Add(-ingestAcceptWindow)) {
+			continue
+		}
+		live, err := s.db.EventPartitionHasLiveRows(ctx, p, tenants, cutoffs)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if live {
+			continue
+		}
+
+		// Captured before the drop: afterwards there is nothing to ask.
+		affected, estimated, err := s.db.EventPartitionContents(ctx, p)
+		if err != nil {
+			// Without it the audit entries cannot name whose data left; do not
+			// drop without a record.
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+
+		if err := s.db.DropEventPartition(ctx, p.Name); err != nil {
+			if errors.Is(err, store.ErrPartitionMaintenanceBusy) {
+				s.log.Warn("events partition drop deferred; will retry next pass", "partition", p.Name)
+				continue
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+
+		s.log.Info("retention dropped events partition",
+			"partition", p.Name, "estimated_rows", estimated, "tenants", len(affected))
+		s.metrics.Counter(metrics.RetentionPartitionsDropped,
+			"Events partitions dropped by the retention sweep.", nil, 1)
+		s.auditPartitionDrop(ctx, p, estimated, affected, len(tenants))
+	}
+	return firstErr
+}
+
+// auditPartitionDrop records a drop in the chain of every tenant that had rows
+// in the partition, so each tenant's record shows that its data left. The audit
+// log is per tenant (there is no platform-level chain), hence one entry each.
+// A failure to audit must not fail the drop it describes: the partition is
+// already gone, and chain verification surfaces a gap anyway.
+func (s *Sweeper) auditPartitionDrop(ctx context.Context, p store.EventPartition, estimatedRows int64, affected []uuid.UUID, tenantsConsidered int) {
+	var from any
+	if p.From != nil {
+		from = p.From.UTC().Format(time.RFC3339)
+	}
+	detail, err := json.Marshal(map[string]any{
+		"partition":          p.Name,
+		"from":               from,
+		"to":                 p.To.UTC().Format(time.RFC3339),
+		"estimated_rows":     estimatedRows,
+		"tenants_considered": tenantsConsidered,
+	})
+	if err != nil {
+		detail = []byte(`{}`)
+	}
+	for _, id := range affected {
+		if _, err := s.db.AppendAudit(ctx, store.AuditEntry{
+			TenantID:   id,
+			OccurredAt: s.now(),
+			Action:     "retention.partition_dropped",
+			TargetType: "events_partition",
+			TargetID:   p.Name,
+			Detail:     detail,
+		}); err != nil {
+			s.log.Warn("could not audit events partition drop", "tenant", id, "partition", p.Name, "err", err)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Builds the dlp-server image for this compose file, the same way
+# Builds the dssone-server image for this compose file, the same way
 # scripts/airgap-bundle.sh does for the private edition: the binary comes
 # from scripts/build-release.sh (deterministic, reproducible -- see that
 # script's own header) and this just packages it with deploy/Dockerfile.
@@ -20,7 +20,7 @@ fi
 
 echo "==> building the release binary"
 GOOS=linux GOARCH=amd64 scripts/build-release.sh >/dev/null
-binary="dist/dlp-server-linux-amd64"
+binary="dist/dssone-server-linux-amd64"
 if [ ! -f "$binary" ]; then
     echo "build.sh: expected $binary from build-release.sh" >&2
     exit 1
@@ -29,7 +29,7 @@ fi
 echo "==> assembling the image context"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-cp "$binary" "$stage/dlp-server"
+cp "$binary" "$stage/dssone-server"
 cp deploy/Dockerfile "$stage/Dockerfile"
 
 if [ -f /etc/ssl/certs/ca-certificates.crt ]; then
@@ -46,10 +46,10 @@ echo "==> building the console"
 ( cd web/console && npm ci && npm run build )
 
 echo "==> building the image"
-docker build --quiet --tag "dataspace-dlp:${tag}" "$stage" >/dev/null
+docker build --quiet --tag "dssone:${tag}" "$stage" >/dev/null
 
 echo
-echo "image: dataspace-dlp:${tag}"
+echo "image: dssone:${tag}"
 echo "console: web/console/dist (mounted by docker-compose.yml, not baked in)"
 echo
 echo "Next: deploy/production/README.md"

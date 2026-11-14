@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/pki"
 )
 
 // The single most dangerous confusion in this package, now that a key can live

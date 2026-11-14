@@ -1,11 +1,17 @@
 import { useState } from "react";
-import { api, type EventRow, type SessionInfo } from "../lib/api";
+import {
+  api,
+  type AuditEntry,
+  type EventRow,
+  type SessionInfo,
+} from "../lib/api";
 import {
   absoluteTime,
   describeMatches,
   relativeTime,
   shortPath,
 } from "../lib/format";
+import { describeDetail } from "./Audit";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 
@@ -34,6 +40,17 @@ function outcomeFor(event: EventRow): string {
   return copy;
 }
 
+/**
+ * The person's own DLP verdicts and their console actions, side by side.
+ *
+ * Two different logs, labelled so they stay different: the events table is
+ * agent telemetry about this account's own devices (what the DLP engine did
+ * on files this user touched), and the audit table is what this user did in
+ * this console (policy changes, evidence reads, device actions) -- the rows
+ * the fleet-wide audit log already records, scoped to the caller. An analyst,
+ * who has no access to the fleet log, has no self-history surface anywhere
+ * else in the console.
+ */
 export function MyActivity({
   session,
   onUnauthenticated,
@@ -67,8 +84,40 @@ export function MyActivity({
     }
   };
 
-  if (activity.loading && !activity.data) return <Loading />;
-  if (activity.error) return <Notice>{activity.error}</Notice>;
+  // The console-actions section: the caller's own audit rows, paged on seq.
+  const [extraAuditPages, setExtraAuditPages] = useState<AuditEntry[]>([]);
+  const [auditLoadingMore, setAuditLoadingMore] = useState(false);
+  const [auditMoreError, setAuditMoreError] = useState<
+    string | undefined
+  >();
+  const [auditExhausted, setAuditExhausted] = useState(false);
+
+  const audit = useAsync(() => api.myAudit(), [], { onUnauthenticated });
+
+  const auditRows = [...(audit.data?.entries ?? []), ...extraAuditPages];
+  const auditCursor =
+    extraAuditPages.at(-1)?.seq ?? audit.data?.nextBefore;
+  const canLoadMoreAudit = !auditExhausted && Boolean(auditCursor);
+
+  const loadMoreAudit = async () => {
+    if (!auditCursor) return;
+    setAuditLoadingMore(true);
+    setAuditMoreError(undefined);
+    try {
+      const next = await api.myAudit({ before: auditCursor });
+      setExtraAuditPages((pages) => [...pages, ...next.entries]);
+      if (!next.nextBefore) setAuditExhausted(true);
+    } catch (err) {
+      setAuditMoreError(
+        err instanceof Error ? err.message : "Could not load more",
+      );
+    } finally {
+      setAuditLoadingMore(false);
+    }
+  };
+
+  if ((activity.loading || audit.loading) && !(activity.data && audit.data))
+    return <Loading />;
 
   return (
     <>
@@ -76,16 +125,25 @@ export function MyActivity({
         title="My activity"
         subtitle={`Everything this console has recorded about ${session.email}'s own actions, and why -- nothing about anyone else.`}
         actions={
-          <button className="button button-small" onClick={activity.reload}>
+          <button
+            className="button button-small"
+            onClick={() => {
+              activity.reload();
+              audit.reload();
+            }}
+          >
             Refresh
           </button>
         }
       />
 
+      {activity.error ? <Notice>{activity.error}</Notice> : null}
       {moreError ? <Notice>{moreError}</Notice> : null}
 
+      {/* The events table: DLP telemetry about this user's own devices. */}
       <div className="table-wrap">
-        {rows.length === 0 ? (
+        <h3 style={{ marginTop: 0 }}>What the DLP engine recorded</h3>
+        {activity.data && rows.length === 0 ? (
           <EmptyState>
             Nothing recorded for your own account yet. This page only ever shows
             your own activity, not the whole fleet.
@@ -137,6 +195,58 @@ export function MyActivity({
             disabled={loadingMore}
           >
             {loadingMore ? "Loading…" : "Load more"}
+          </button>
+        </div>
+      ) : null}
+
+      {audit.error ? <Notice>{audit.error}</Notice> : null}
+      {auditMoreError ? <Notice>{auditMoreError}</Notice> : null}
+
+      <div className="table-wrap" style={{ marginTop: 24 }}>
+        <h3 style={{ marginTop: 0 }}>Your console actions</h3>
+        {audit.data && auditRows.length === 0 ? (
+          <EmptyState>
+            No console actions recorded for your account yet. This section
+            shows what you did in this console -- policy changes, evidence
+            reads, device actions -- not agent activity on your devices.
+          </EmptyState>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Action</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {auditRows.map((entry) => (
+                <tr key={entry.seq}>
+                  <td
+                    className="muted"
+                    title={absoluteTime(entry.occurred_at)}
+                  >
+                    {relativeTime(entry.occurred_at)}
+                  </td>
+                  <td>{entry.action}</td>
+                  <td className="muted">
+                    {describeDetail(entry.detail) || "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {canLoadMoreAudit ? (
+        <div style={{ marginTop: 12 }}>
+          <button
+            className="button button-small"
+            onClick={loadMoreAudit}
+            disabled={auditLoadingMore}
+          >
+            {auditLoadingMore ? "Loading…" : "Load more"}
           </button>
         </div>
       ) : null}

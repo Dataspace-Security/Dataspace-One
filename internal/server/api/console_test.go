@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/api"
 )
 
 // consoleDir builds a minimal dist tree the way `npm run build` would.
@@ -160,7 +160,7 @@ func TestTheAPIOwnsItsPrefixesBesideTheConsole(t *testing.T) {
 	}
 	apiHit := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := api.WithConsole(apiHit, console)
-	for _, path := range []string{"/api/v1/incidents", "/scim/v2/Users", "/scim/v2/ServiceProviderConfig", "/healthz", "/readyz"} {
+	for _, path := range []string{"/api/v1/incidents", "/scim/v2/Users", "/scim/v2/ServiceProviderConfig", "/healthz", "/readyz", "/public/status"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusTeapot {

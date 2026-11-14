@@ -94,7 +94,7 @@ type Config struct {
 
 	// InsecureSkipVerify disables verification of the control plane's server
 	// certificate. Development only, and enforced as such: see
-	// cmd/dlp-agent.refuseInsecureRelease.
+	// cmd/dssone-agent.refuseInsecureRelease.
 	//
 	// What it does and does not expose, because "insecure" on its own invites
 	// both panic and complacency.
@@ -219,9 +219,19 @@ type Identity struct {
 	// BundleSigningKey is the Ed25519 public key pinned at enrollment. Policy
 	// that does not verify under it is not installed, whatever the transport
 	// says.
-	BundleSigningKey []byte    `json:"bundle_signing_key"`
-	EnrolledAt       time.Time `json:"enrolled_at"`
-	MachineID        string    `json:"machine_id"`
+	BundleSigningKey []byte `json:"bundle_signing_key"`
+	// PatchSigningKeys are the Ed25519 public keys pinned at enrollment to
+	// verify signed patch tickets. Deliberately separate from BundleSigningKey:
+	// policy trust and patch trust are different keys. Like it, renewal never
+	// changes them. Empty on a device enrolled before patch distribution, which
+	// then refuses every patch install until it re-enrolls.
+	PatchSigningKeys [][]byte `json:"patch_signing_keys"`
+	// PatchKeySeq is the last patch-key rotation applied to PatchSigningKeys.
+	// Renewal preserves it; zero on a device enrolled before rotation existed
+	// (it applies documents from seq 1).
+	PatchKeySeq int64     `json:"patch_key_seq"`
+	EnrolledAt  time.Time `json:"enrolled_at"`
+	MachineID   string    `json:"machine_id"`
 }
 
 func (i Identity) Valid() bool {
@@ -307,8 +317,8 @@ func SpoolKey(dataDir string) ([]byte, error) {
 // DefaultDataDir is where the agent keeps its state when nothing says otherwise.
 //
 // Lives here rather than in a command, because two binaries need the same answer
-// and must not be able to disagree: dlp-agent creates the directory and
-// dlp-browser-host looks for a socket inside it, so a second copy that drifted
+// and must not be able to disagree: dssone-agent creates the directory and
+// dssone-browser-host looks for a socket inside it, so a second copy that drifted
 // would present as "the extension silently stopped working".
 func DefaultDataDir() string {
 	if runtime.GOOS == "windows" {

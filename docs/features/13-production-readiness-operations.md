@@ -108,7 +108,7 @@ middleware rather than needing its own opt-in (see the bullet below).
   with 429 and `Retry-After` (`internal/server/agentapi/events.go`) but, unlike a rejected
   event, never acknowledged: the whole batch stays spooled on the agent and is retried once
   the window rolls over, the same as a storage failure, and is counted on its own metric
-  (`dlp_ingest_throttled_total`) rather than folded into `dlp_events_rejected_total`, which
+  (`dssone_ingest_throttled_total`) rather than folded into `dssone_events_rejected_total`, which
   means permanently dropped.
 - **The same counter, reused for a third caller: `internal/server/agentapi/ratelimit.go`'s
   `checkEnrollRateLimit`, applied to `POST /api/agent/v1/enroll` before the body is
@@ -345,7 +345,7 @@ The concurrency suite (`internal/server/store/concurrency_test.go`,
 question, correctness under contention, not throughput.
 
 ### End-to-end smoke test
-`make e2e` (`e2e/run.sh`, documented in `e2e/README.md`) runs the real `dlp-server` against
+`make e2e` (`e2e/run.sh`, documented in `e2e/README.md`) runs the real `dssone-server` against
 a local PostgreSQL seeded through the store package, serves the real console build, and
 drives it in a headless Chromium: sign-in through the development token, every sidebar
 route in both colour schemes with a screenshot each, and three write-through flows

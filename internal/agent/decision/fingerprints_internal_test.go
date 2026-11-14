@@ -3,7 +3,7 @@ package decision
 import (
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // lowestMinSimilarity is matchFingerprints' own per-scan threshold picker --

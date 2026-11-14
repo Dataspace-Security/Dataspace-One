@@ -27,7 +27,10 @@ refusal there instead).
 resolved incident reopens), `incident.resolved`, `approval.requested`, `approval.decided`,
 `device.offline` (the quarantine sweep flagging a device unseen for 60 days),
 `rollout.halted` (by hand or by the promoter's health check), `enforcement.disabled`
-(the kill switch going off; re-enabling is not announced). Each emission point calls
+(the kill switch going off; re-enabling is not announced), and the two-person and
+break-glass kinds `change_approval.requested`, `change_approval.decided` (from
+`internal/server/changeapproval`) and `breakglass.activated`, `breakglass.ended` (from
+`internal/server/breakglass`). Each emission point calls
 `webhooks.Emit(ctx, tenantID, event, data)`, which is nil-safe and best-effort: a
 failure to enqueue is logged, never returned, because the incident was still opened.
 

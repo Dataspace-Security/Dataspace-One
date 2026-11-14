@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"net/http"
@@ -8,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/status"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/status"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -72,11 +73,13 @@ func statusIncidentJSON(inc store.StatusIncident) statusIncidentRow {
 	return row
 }
 
-func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	snap, err := s.status.Snapshot(r.Context())
+// statusSnapshot builds the public status body. It is the single source for
+// both GET /api/v1/status and the HTML page, so the two cannot disagree about
+// what is public.
+func (s *Server) statusSnapshot(ctx context.Context) (statusResponse, error) {
+	snap, err := s.status.Snapshot(ctx)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statusResponse{}, err
 	}
 
 	resp := statusResponse{
@@ -107,6 +110,15 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, inc := range snap.Incidents {
 		resp.Incidents = append(resp.Incidents, statusIncidentJSON(inc))
+	}
+	return resp, nil
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.statusSnapshot(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	// Public and cheap to recompute: let a browser or a CDN hold it for the
 	// same thirty seconds the server does.

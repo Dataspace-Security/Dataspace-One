@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 

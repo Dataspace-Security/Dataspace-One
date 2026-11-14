@@ -37,13 +37,44 @@ if [ -z "${DLP_E2E_DATABASE_URL:-}" ]; then
   DLP_E2E_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/${DB_NAME}?sslmode=disable"
 fi
 export DLP_E2E_DATABASE_URL
+# The run's key-sealing secret: the seed and the server must agree on it, or
+# the preflight "sealed values" check refuses a deployment where one sealed
+# the tenant signing key under a key the other cannot open. One variable is
+# the source of truth for both -- defaulting to the 32 zero-byte development
+# secret (this database is throwaway; it never holds real tenant data) and
+# overridable for a run that wants to point at a managed key.
+#
+# Except when the inherited environment already configures the server's key
+# sealing in a form sealerFrom (cmd/dssone-server/main.go) will not share with
+# the DLP_CA_KEK this script would pass:
+#   DLP_KMS_ADDR -- the current key-manager slot; DLP_CA_KEK + DLP_KMS_ADDR
+#     is a hard "a deployment has one key, not two" error.
+#   DLP_CA_KEK_FILE -- the file form of the inline key; DLP_CA_KEK +
+#     DLP_CA_KEK_FILE is a hard "both set; use one" error.
+# (The *_NEXT variants are rekey-only, never read at startup, so they don't
+# count.) In those cases leave DLP_E2E_CA_KEK unexported and pass no
+# DLP_CA_KEK to the server: the sealer is whatever the operator configured.
+# The seed's sealer sources (DLP_E2E_CA_KEK and DLP_CA_KEK) are then both
+# unset here, so the seed stores its signing key raw -- the KEK-free part of
+# the KEK-free-or-operator-KMS mode. An operator inline DLP_CA_KEK (no KMS,
+# no _FILE) is not detected: this script's own DLP_E2E_CA_KEK mirrors it,
+# which is today's intended behaviour.
+
+log() { printf '\033[1me2e\033[0m %s\n' "$*" >&2; }
+
+KEK_FROM_KMS=0
+if [ -n "${DLP_KMS_ADDR:-}" ] || [ -n "${DLP_CA_KEK_FILE:-}" ]; then
+  KEK_FROM_KMS=1
+  log "operator key configuration detected (DLP_KMS_ADDR/DLP_CA_KEK_FILE); e2e runs KEK-free-or-operator-KMS: not exporting DLP_E2E_CA_KEK, not passing DLP_CA_KEK to the server"
+fi
+if [ "$KEK_FROM_KMS" = 0 ]; then
+  export DLP_E2E_CA_KEK="${DLP_E2E_CA_KEK:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}"
+fi
 
 # Swap the credentials in a postgres:// URL for a bootstrap role's.
 as_role() {
   printf '%s' "$DLP_E2E_DATABASE_URL" | sed -E "s#^(postgres(ql)?://)[^@]*@#\\1$1:${ROLE_PASSWORD}@#"
 }
-
-log() { printf '\033[1me2e\033[0m %s\n' "$*" >&2; }
 
 if ! command -v psql >/dev/null; then
   log "psql is not on PATH; the seed needs it to run deploy/bootstrap.sql"
@@ -62,8 +93,14 @@ if [ "$MANAGED_DB" = 1 ] && ! psql "$DLP_E2E_DATABASE_URL" -Atqc 'select 1' >/de
 fi
 
 # --- Seed -------------------------------------------------------------------
+# The seed writes its JSON summary to stdout, so it must be a real binary:
+# `go run` re-execs the compiled program and, on some sandboxes, the child's
+# redirected /dev/stdout is already closed by the time it writes, which is a
+# spurious "bad file descriptor" after every table was seeded. Same prebuild
+# pattern as the server below.
 log "bootstrapping, migrating and seeding ${DLP_E2E_DATABASE_URL%%\?*}"
-go run ./e2e/cmd/seed > "$OUT/seed.json"
+go build -o "$OUT/seed" ./e2e/cmd/seed
+"$OUT/seed" > "$OUT/seed.json"
 
 # --- Builds -----------------------------------------------------------------
 if [ "${DLP_E2E_SKIP_CONSOLE_BUILD:-0}" = 1 ] && [ -f web/console/dist/index.html ]; then
@@ -78,7 +115,7 @@ else
 fi
 
 log "building the server"
-go build -o "$OUT/dlp-server" ./cmd/dlp-server
+go build -o "$OUT/dssone-server" ./cmd/dssone-server
 
 # --- Server -----------------------------------------------------------------
 PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
@@ -87,6 +124,30 @@ BASE_URL="http://127.0.0.1:${PORT}"
 # Access token tab is what the smoke test pastes it into.
 DEV_TOKEN="${DLP_E2E_DEV_TOKEN:-e2e-dev-token-0123456789}"
 DEV_PRINCIPAL="acme-india:samiran@acme.in"
+# The smoke test exercises the combined platform, not just DLP: the patch
+# control plane needs a key sealer and a store, or it answers 503 and the four
+# /patches routes fail safe (correct behaviour, but then untested). So enable
+# it with the run's development KEK (DLP_E2E_CA_KEK, set above) and a
+# throwaway repo directory under e2e/out/. DLP_CA_KEK mirrors the same
+# variable rather than a second default that could drift from the seed's --
+# one source of truth, or the preflight "sealed values" check could fail with
+# one key when the other sealed the tenant signing key.
+PATCH_REPO="${DLP_E2E_PATCH_REPO_DIR:-$OUT/patch-repo}"
+mkdir -p "$PATCH_REPO"
+
+# The environment the server runs with. DLP_CA_KEK mirrors the run's
+# development KEK unless the inherited environment brings operator key
+# configuration (KEK_FROM_KMS, decided above), in which case it is simply
+# absent and the server's sealer is the operator's key manager.
+SERVER_ENV=(
+  DLP_DATABASE_URL="$(as_role dlp_app)"
+  DLP_SYSTEM_DATABASE_URL="$(as_role dlp_system)"
+  DLP_DEV_TOKEN="$DEV_TOKEN"
+  DLP_PATCH_REPO_DIR="$PATCH_REPO"
+)
+if [ "$KEK_FROM_KMS" = 0 ]; then
+  SERVER_ENV+=(DLP_CA_KEK="$DLP_E2E_CA_KEK")
+fi
 
 SERVER_PID=""
 cleanup() {
@@ -97,11 +158,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-log "starting dlp-server on ${BASE_URL} as ${DEV_PRINCIPAL}"
-DLP_DATABASE_URL="$(as_role dlp_app)" \
-DLP_SYSTEM_DATABASE_URL="$(as_role dlp_system)" \
-DLP_DEV_TOKEN="$DEV_TOKEN" \
-  "$OUT/dlp-server" \
+log "starting dssone-server on ${BASE_URL} as ${DEV_PRINCIPAL}"
+env \
+  "${SERVER_ENV[@]}" \
+  "$OUT/dssone-server" \
     -addr "127.0.0.1:${PORT}" \
     -console-dir web/console/dist \
     -dev-principal "$DEV_PRINCIPAL" \
@@ -116,14 +176,14 @@ for _ in $(seq 1 60); do
   fi
   if ! kill -0 "$SERVER_PID" 2>/dev/null; then
     tail -30 "$OUT/server.log" >&2
-    log "dlp-server exited before it was ready; see $OUT/server.log"
+    log "dssone-server exited before it was ready; see $OUT/server.log"
     exit 1
   fi
   sleep 0.5
 done
 if ! curl -fsS "${BASE_URL}/readyz" >/dev/null 2>&1; then
   tail -30 "$OUT/server.log" >&2
-  log "dlp-server did not become ready within 30s; see $OUT/server.log"
+  log "dssone-server did not become ready within 30s; see $OUT/server.log"
   exit 1
 fi
 

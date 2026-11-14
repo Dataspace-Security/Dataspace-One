@@ -3,7 +3,7 @@ package agent
 import (
 	"context"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // findingPublisher sends discovery results through whichever client is current.

@@ -12,8 +12,8 @@ Installer (carries tenant enrollment token, short-lived, revocable)
    │     { enrollment_token, machine_id, hostname, os, os_version,
    │       agent_version, csr }
    │
-   ◄─┤ 201 { device_id, certificate, ca_chain, server_time,
-   │        policy_bundle_version, config }
+   ◄─┤ 201 { device_id, certificate, ca_chain, signing_public_key,
+   │        patch_signing_keys, server_time, policy_bundle_version, config }
    │
    └─► persist cert + key in OS keystore (DPAPI / Keychain / kernel keyring)
 ```
@@ -29,6 +29,13 @@ Installer (carries tenant enrollment token, short-lived, revocable)
   holder can re-enroll an existing machine id, which supersedes that device's
   certificates. That is a real capability and it is why tokens are short-lived,
   use-capped, revocable, and audited.
+- Two key sets are pinned here, over the token-authenticated connection, and renewal never
+  changes either: `signing_public_key` verifies policy bundles, and `patch_signing_keys`
+  (the deployment's active patch signing key plus recently retired ones, omitted when the
+  server has no patch plane) verifies signed patch tickets (§7, "Patch assignments"). They
+  are different keys so patch trust and policy trust stay separate. A device enrolled before
+  patch distribution has no pinned patch key and refuses every patch install until it
+  re-enrolls.
 - Device certificates are short-lived (30 days) and renewed automatically at 50% of life
   over the same mTLS channel. A device that cannot renew for 60 days is quarantined in
   the console, not silently dropped.
@@ -479,7 +486,7 @@ action, not a change to what the fleet enforces.
 
 The second kind built on this plumbing, `kind: "label"`, is a write rather than a question:
 it sets or clears a `<path>.dlplabel` floor on the device's own disk, the console-dispatched
-side of `dsctl label set`/`clear` (§"User-applied classification" in
+side of `dssonectl label set`/`clear` (§"User-applied classification" in
 `docs/features/01-detection-classification.md`). Its payload:
 
 ```json
@@ -507,3 +514,154 @@ Unlike query, this is admin-only: `POST /api/v1/devices/{id}/label` is gated by
 decision loop and discovery scanner do with the file afterward — the same "fleet-changing,
 not read-only" line `RetireDevice` and `RevokeUserSession` already draw against their own
 endpoint-facing actions, not the lighter bar a read-only question clears.
+
+### Patch assignments: `update`, `uninstall`, `install_staged`
+
+The patch kinds are the fail-safe counterpart of the fail-open DLP core (ADR-0004): an
+endpoint that cannot verify an assignment installs nothing. `update` now means "deliver this
+signed assignment": download, verify and stage. The install happens later, on a trigger or
+at the deadline, via `install_staged`. Both `update` and `uninstall` carry a signed ticket:
+
+```json
+{
+  "package_id": "pkg-1", "kb": "KB5031234",
+  "ticket": { "ticket": "<base64 signed bytes>", "signature": "<base64 Ed25519>", "key_id": "ed25519:ab12..." }
+}
+```
+
+`ticket.ticket` is the exact JSON the server signed (never a re-serialisation), a
+`PatchTicket`: `v`, `ticket_id`, `tenant_id`, `device_id`, `deployment_id`, `package_id`,
+`operation` (`install` or `rollback`), `sha256`, `size`, `file_name`, `package` (the approved
+`manifest.Package`, embedded so the agent installs exactly what was signed), `approval_refs`
+(package and deployment approvers), `policy` (deadline, UTC `HH:MM` window, bandwidth, reboot
+policy, admin-only, ignore-windows, defer step, policy revision), `issued_at`, `not_after`
+and `key_id`. It is signed with the deployment patch signing key, not the per-tenant policy
+key. `not_after` is the deadline plus 14 days, capped at 45 days from issue.
+
+The agent verifies, failing closed in this order, and installs nothing on the first failure,
+reporting why: a patch key is pinned (else "no pinned patch key, re-enroll"); the signature
+verifies over the exact bytes under a pinned key; the JSON decodes strictly; tenant and device
+equal the agent's own; now is within `[issued_at − 5m, not_after]`; the embedded package's
+`sha256`, `size` and `package_id` equal the signed ones; `approval_refs` is non-empty; and the
+tenant is entitled (`patcher` product, `windows` for Windows packages, `multi_os` otherwise).
+A command with no ticket is refused as an unsigned assignment.
+
+`install_staged` names an assignment the agent has already staged:
+
+```json
+{ "deployment_id": "d-1", "package_id": "pkg-1", "trigger_id": "t-9",
+  "requested_by": "user", "ignore_window": false }
+```
+
+The agent re-verifies the ticket it holds before installing, re-hashes the staged file against
+the ticket's `sha256`/`size`, and runs the disk/battery preflight. The command carries no
+authority of its own: a forged, stale or premature one installs nothing.
+
+#### The agent's two-phase engine (fail-safe)
+
+`internal/agent/patch.Manager` runs in its own goroutines, started only on a device that has a
+pinned patch key or staged work, and it shares nothing with the DLP loops except the agent's
+recover wrapper. A patch error is logged and retried; a patch panic is recovered; neither can
+stop a collector, the decision loop, the spool or the event upload. DLP stays fail-open and
+the patch path stays fail-safe (ADR-0004), as two code paths.
+
+- **Stage.** `update` verifies the ticket and writes
+  `<data dir>/patch/staged/<deployment>__<sha256>/` (`ticket.json`, `state.json`, later
+  `payload.bin`) under a root only SYSTEM/Administrators (Windows) or root (0700) can write,
+  then answers at once with state `assigned`. Staged files are hash-checked, not encrypted.
+- **Download.** In the background, resumable (HTTP Range into `payload.bin.part`), shaped by
+  the ticket's `bandwidth_kbps`, paused by the disk/battery preflight. There is no window
+  restriction on download. The SHA-256 and size are checked against the SIGNED TICKET, never
+  against the grant's own `sha256`/`size`. A `presigned` grant is fetched over https (http only
+  when the agent's own control-plane URL is http) with no client certificate and no redirects;
+  a `stream` grant uses the mTLS client. A mismatch deletes the file and the same grant is not
+  tried more than three times in a row.
+- **Install, only on a decision.** An admin `install_staged`; the user answering "Install now"
+  (not for an admin-only deployment, not after the deadline); or the deadline having passed
+  with the maintenance window open. The user may defer only when the deployment is not
+  admin-only and has a deadline, to `min(now + defer step, deadline)`, so a deferral can never
+  move past the deadline. An admin request outside the window is remembered and runs when the
+  window opens, unless it asked to ignore the window and the signed policy allows that.
+- **Install body.** `VerifyTicket` again (so expiry counts), fresh hash + size check, preflight
+  (a failure defers, it does not fail), `installing` persisted before the installer starts,
+  the installer, then the result is reported. If the agent restarts while `installing`, the
+  target is reported failed with an "outcome unknown" detail and is not installed again.
+- **Reboot.** `Platform.Reboot` is called only when the ticket's `reboot_policy` allows it:
+  `never` no; `in_window` inside the window; `at_deadline` at or after the deadline.
+- **Prompt.** On Windows the service calls `WTSSendMessageW` to show a Yes/No box in the
+  active console session (Yes = install now, No = defer, 60 minute timeout), so no user
+  session helper is needed. No session, a timeout or any error is "no answer": it is never
+  consent and does not move the deferral clock. macOS and Linux have no prompt yet (a stub that
+  reports unsupported); the admin trigger and the deadline install work there unchanged.
+- **Sync.** Every 30 s the manager looks at its work; it calls `patch/sync` when a state
+  changed, every 5 minutes while holding staged work, and every 15 minutes when idle (inventory
+  is attached then). It reports one server state at a time. Agent-side wire types are in
+  `internal/protocol/patchsync.go`; the client calls are `PatchSync`, `PatchDownloadGrant`
+  and `PatchContent` (`GET /api/agent/v1/patch/content/{deployment}/{package}` with `Range`).
+- **Cleanup.** Staged items are deleted when the server cancels the deployment, when the ticket
+  is past `not_after`, for failed leftovers after 7 days and installed records after a day;
+  `.part` files after 24 hours; and oldest first once staged payloads pass 10 GiB. An item that
+  is installing is never deleted.
+
+#### Target states and `POST /api/agent/v1/patch/sync`
+
+The server keeps one state per (deployment, device). It moves forward only:
+
+```
+pending -> assigned -> downloading -> staged -> installing -> installed -> verified
+                                  \-> failed    staged <-> deferred    installing -> pending_reboot
+```
+
+The server sets `assigned` (the dispatcher queued an `update` command with the ticket) and
+`verified` (inventory confirms the install). The device reports the rest through the sync
+call, which needs the client certificate; tenant and device come from the certificate and
+nothing in the body is trusted for identity.
+
+```json
+{
+  "hostname": "pc-7", "os": "windows", "os_version": "Windows 11 (26100.1)", "build": 26100,
+  "arch": "x64", "agent_version": "1.4.0", "reboot_pending": false,
+  "inventory": [ { "kind": "kb", "id": "KB5031234" } ],
+  "targets": [ { "deployment_id": "d-1", "package_id": "pkg-1", "state": "deferred",
+                 "deferred_until": "2025-03-10T16:00:00Z", "detail": "", "exit_code": 0,
+                 "trigger": "", "bytes_done": 0, "bytes_total": 0, "ticket_id": "..." } ]
+}
+```
+
+The response is `{ "cancel": ["d-1"], "tickets": [ <SignedPatchTicket> ], "reject": { "d-2": "reason" } }`:
+
+- `cancel`: deployments that are no longer active or whose package was revoked. Purge what you
+  staged for them. Each is told once.
+- `tickets`: replacement tickets where the deployment's delivery policy changed.
+- `reject`: reports the server ignored, by deployment id. A stale or out-of-order report, an
+  illegal transition, or a refused deferral changes nothing. Repeating the current state is
+  harmless. Report `downloading` before `staged`: a device cannot skip a state.
+
+Deferral is enforced by the server, not only by the agent: it is refused when the deployment
+is admin-only, has no deadline, the deadline has passed, `deferred_until` is in the past or
+after the deadline. An accepted time is clamped to now plus the deployment's defer step
+(default 240 minutes). A failed attempt returns to `pending` while attempts do not exceed the
+deployment's retries.
+
+#### Patch signing key rotation
+
+The sync request may carry `key_rotation_seq` (the last rotation the device applied, 0 if
+none) and the response may carry `key_rotations`: up to 8 `SignedPatchKeyRotation`
+(`doc`, `signature`, `signer_key_id`) with a higher sequence, in ascending order. Enrollment
+also returns `patch_key_seq`, the sequence the delivered `patch_signing_keys` already reflect,
+so a new device is not sent history it cannot verify.
+
+`doc` is the exact JSON the server signed: `v` (1), `seq`, `issued_at`, `not_after` (zero for
+no bound), `add_keys` (raw 32-byte Ed25519 keys), `revoke_key_ids` and `reason`. The signature
+is Ed25519 over the context `dssone-patch-key-rotation-v1\x00` followed by `doc`, so a ticket
+or manifest signature can never verify as a rotation. The device applies documents in slice
+order, before any re-issued ticket in the same response, and stops at the first failure. A
+document is applied only if a currently pinned key whose id equals `signer_key_id` signed it,
+`seq` equals the last applied sequence plus one (no skipping or replay), it is inside its
+validity window (`issued_at` at most 5 minutes ahead), at most 8 keys are added, at most 16 are
+pinned afterwards, and at least one key remains. The device persists the new keys and sequence
+before using them. A refused document leaves the keys unchanged and the sync continues.
+
+An administrator can ask staged devices to install now (`POST
+/api/v1/patch/deployments/{id}/install`). That queues an `install_staged` command only for
+targets already in `staged` or `deferred`; it never installs anything that is not staged.

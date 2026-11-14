@@ -1,0 +1,342 @@
+// Package changeapproval is the generic two-person rule for high-risk tenant
+// actions: one person requests, a DIFFERENT person approves, and only then is
+// the action applied.
+//
+// Which actions are covered is a closed list (store.ChangeAction*). Which of
+// them need two people is the tenant's choice, per action, and the default is
+// "direct": with no setting, nothing here is consulted and the handlers behave
+// exactly as they did before this package existed.
+//
+// The rules, all enforced in Go and the first also in the schema:
+//
+//   - the approver is never the requester (ErrSelfApproval; 0083 has the same
+//     rule as a CHECK, so a bug here cannot write such a row);
+//   - a request that has passed its expiry cannot be approved, and trying to
+//     marks it expired and audits that;
+//   - the decision, the action's own write and the audit row commit in one
+//     transaction wherever the action is a pure database write. An action that
+//     cannot run in that transaction (billing, which calls a payment provider)
+//     runs right after the commit, and a failure there is recorded as
+//     "approved_apply_failed" rather than swallowed.
+//
+// The package knows nothing about HTTP; internal/server/api registers one
+// Executor per action and owns the routes.
+package changeapproval
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Policy constants.
+const (
+	// ExpiryWindow is how long a request stays approvable.
+	ExpiryWindow = 24 * time.Hour
+	// MinReasonLen mirrors the CHECK in 0083.
+	MinReasonLen = 10
+)
+
+// Errors a caller maps to HTTP statuses.
+var (
+	ErrUnknownAction  = errors.New("changeapproval: unknown action")
+	ErrReasonTooShort = errors.New("changeapproval: a reason of at least 10 characters is required")
+	ErrNotPending     = errors.New("changeapproval: request is not pending")
+	ErrExpired        = errors.New("changeapproval: request has expired")
+	ErrSelfApproval   = errors.New("changeapproval: the requester cannot decide their own request")
+	ErrNotRequester   = errors.New("changeapproval: only the requester can cancel")
+	ErrApplyFailed    = errors.New("changeapproval: approved, but applying the change failed")
+	// ErrInvalidParams is wrapped by an Executor's Validate so a caller can
+	// answer 400 rather than 500.
+	ErrInvalidParams = errors.New("changeapproval: invalid parameters")
+)
+
+// Executor applies one action. Validate is run when the request is made and
+// again when it is approved; a request whose params no longer validate cannot
+// be approved.
+type Executor struct {
+	// Validate checks the stored params. Required.
+	Validate func(params json.RawMessage) error
+	// Apply performs the action as a pure database write inside the deciding
+	// transaction, so it commits or rolls back with the approval and its audit
+	// row. Nil when the action has no in-transaction part.
+	Apply func(ctx context.Context, tx pgx.Tx, approver tenancy.Principal, a store.ChangeApproval) error
+	// AfterCommit runs once the approval has committed: for an action that
+	// cannot run in the transaction, or for notices that must only go out for
+	// a change that really happened. An error marks the request
+	// approved_apply_failed. Nil when there is nothing to do.
+	AfterCommit func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error
+}
+
+// Options configure a Service. Everything is optional.
+type Options struct {
+	Webhooks *webhooks.Service
+	Log      *slog.Logger
+	Now      func() time.Time
+}
+
+// Service is the workflow. Register executors before serving.
+type Service struct {
+	db       *store.DB
+	webhooks *webhooks.Service
+	log      *slog.Logger
+	now      func() time.Time
+	exec     map[string]Executor
+}
+
+// New builds a Service with no executors registered.
+func New(db *store.DB, opt Options) *Service {
+	s := &Service{db: db, webhooks: opt.Webhooks, log: opt.Log, now: opt.Now, exec: map[string]Executor{}}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	return s
+}
+
+// Register installs the executor for an action. Call before serving; it is not
+// safe to change while requests are in flight.
+func (s *Service) Register(action string, e Executor) {
+	s.exec[action] = e
+}
+
+// Mode reports whether an action applies directly or needs a second person.
+// An error is returned as an error, never read as "direct": failing open would
+// let a database fault switch a tenant's approval rule off.
+func (s *Service) Mode(ctx context.Context, tenantID uuid.UUID, action string) (string, error) {
+	if !store.ChangeAction(action) {
+		return "", ErrUnknownAction
+	}
+	return s.db.ChangeApprovalMode(ctx, tenantID, action)
+}
+
+// ParamsHash is a stable digest of the params, recorded in the audit rows so
+// the request and the decision can be shown to refer to the same change
+// without copying the values into the log.
+func ParamsHash(params json.RawMessage) string {
+	var v any
+	if err := json.Unmarshal(params, &v); err != nil {
+		sum := sha256.Sum256(params)
+		return hex.EncodeToString(sum[:])
+	}
+	norm, err := json.Marshal(v) // map keys are sorted, so this is canonical
+	if err != nil {
+		sum := sha256.Sum256(params)
+		return hex.EncodeToString(sum[:])
+	}
+	sum := sha256.Sum256(norm)
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) audit(p tenancy.Principal, action, id string, detail map[string]any) store.AuditEntry {
+	if p.ElevationGrantID != uuid.Nil {
+		detail["elevation_grant"] = p.ElevationGrantID.String()
+	}
+	body, _ := json.Marshal(detail)
+	uid := p.UserID
+	return store.AuditEntry{
+		TenantID: p.TenantID, ActorID: &uid, ActorEmail: p.Email,
+		Action: action, TargetType: "change_approval", TargetID: id, Detail: body,
+	}
+}
+
+// Request stores a pending request for params and audits it in the same
+// transaction. The caller has already checked that p may perform the action
+// itself and that the action's mode is two_person.
+func (s *Service) Request(ctx context.Context, p tenancy.Principal, action string, params any, reason string) (store.ChangeApproval, error) {
+	e, ok := s.exec[action]
+	if !ok || !store.ChangeAction(action) {
+		return store.ChangeApproval{}, ErrUnknownAction
+	}
+	reason = strings.TrimSpace(reason)
+	if len(reason) < MinReasonLen {
+		return store.ChangeApproval{}, ErrReasonTooShort
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return store.ChangeApproval{}, fmt.Errorf("changeapproval: marshal params: %w", err)
+	}
+	if err := e.Validate(raw); err != nil {
+		return store.ChangeApproval{}, err
+	}
+
+	now := s.now()
+	a := store.ChangeApproval{
+		TenantID: p.TenantID, ID: store.NewID(), Action: action, Params: raw, Reason: reason,
+		RequestedBy: p.UserID, RequestedByEmail: p.Email, RequestedAt: now,
+		ExpiresAt: now.Add(ExpiryWindow), Status: store.ChangeStatusPending,
+	}
+	err = s.db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := store.InsertChangeApprovalTx(ctx, tx, a); err != nil {
+			return err
+		}
+		_, err := s.db.AppendAuditTx(ctx, tx, s.audit(p, "change_approval.request", a.ID.String(), map[string]any{
+			"action": action, "params_hash": ParamsHash(raw), "reason": reason,
+			"expires_at": a.ExpiresAt,
+		}))
+		return err
+	})
+	if err != nil {
+		return store.ChangeApproval{}, fmt.Errorf("changeapproval: request: %w", err)
+	}
+
+	s.webhooks.Emit(ctx, p.TenantID, webhooks.EventChangeApprovalRequested, map[string]any{
+		"approval_id": a.ID.String(), "action": action, "requested_by": p.Email,
+		"expires_at": a.ExpiresAt, "link": s.webhooks.Link("/settings/approvals"),
+	})
+	return a, nil
+}
+
+// Decide approves or denies a pending request.
+//
+// One transaction: the row is locked FOR UPDATE so two deciders serialise, the
+// status, expiry and self-approval rules are checked on what was read under
+// the lock, the in-transaction part of the action runs, the status changes and
+// the audit row is written. Any failure rolls all of it back and the request
+// stays pending.
+//
+// An expired request is the one case that commits on a refusal: it is marked
+// expired and audited, then ErrExpired is returned.
+func (s *Service) Decide(ctx context.Context, approver tenancy.Principal, id uuid.UUID, approve bool, note string) (store.ChangeApproval, error) {
+	note = strings.TrimSpace(note)
+	var (
+		out     store.ChangeApproval
+		expired bool
+	)
+	err := s.db.InTenant(ctx, approver.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		a, err := store.LockChangeApprovalTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if a.Status != store.ChangeStatusPending {
+			return ErrNotPending
+		}
+		if a.RequestedBy == approver.UserID {
+			return ErrSelfApproval
+		}
+		now := s.now()
+		if now.After(a.ExpiresAt) {
+			if err := store.UpdateChangeApprovalTx(ctx, tx, id, store.ChangeStatusExpired, nil, "", now); err != nil {
+				return err
+			}
+			if _, err := s.db.AppendAuditTx(ctx, tx, s.audit(approver, "change_approval.expire", id.String(), map[string]any{
+				"action": a.Action, "requested_by": a.RequestedByEmail, "requested_by_id": a.RequestedBy.String(),
+				"params_hash": ParamsHash(a.Params), "attempted_by": approver.Email,
+			})); err != nil {
+				return err
+			}
+			expired = true
+			return nil
+		}
+
+		e, ok := s.exec[a.Action]
+		if !ok {
+			return ErrUnknownAction
+		}
+		status, auditAction := store.ChangeStatusDenied, "change_approval.deny"
+		if approve {
+			status, auditAction = store.ChangeStatusApproved, "change_approval.approve"
+			if err := e.Validate(a.Params); err != nil {
+				return err
+			}
+			if e.Apply != nil {
+				if err := e.Apply(ctx, tx, approver, a); err != nil {
+					return err
+				}
+			}
+		}
+		by := approver.UserID
+		if err := store.UpdateChangeApprovalTx(ctx, tx, id, status, &by, note, now); err != nil {
+			return err
+		}
+		// Requester and approver both on the one entry: the point of the rule.
+		if _, err := s.db.AppendAuditTx(ctx, tx, s.audit(approver, auditAction, id.String(), map[string]any{
+			"action": a.Action, "requested_by": a.RequestedByEmail, "requested_by_id": a.RequestedBy.String(),
+			"approver": approver.Email, "approver_id": approver.UserID.String(),
+			"params_hash": ParamsHash(a.Params), "note": note,
+		})); err != nil {
+			return err
+		}
+		a.Status, a.DecidedBy, a.DecidedByEmail, a.DecidedAt, a.DecisionNote = status, &by, approver.Email, &now, note
+		out = a
+		return nil
+	})
+	if err != nil {
+		return store.ChangeApproval{}, err
+	}
+	if expired {
+		return store.ChangeApproval{}, ErrExpired
+	}
+
+	var applyErr error
+	if out.Status == store.ChangeStatusApproved {
+		if e := s.exec[out.Action]; e.AfterCommit != nil {
+			if err := e.AfterCommit(ctx, approver, out); err != nil {
+				applyErr = err
+				s.log.Error("approved change could not be applied",
+					"approval", out.ID, "action", out.Action, "err", err)
+				if serr := s.db.SetChangeApprovalStatus(ctx, out.TenantID, out.ID, store.ChangeStatusApprovedApplyFail); serr != nil {
+					s.log.Error("could not record approved_apply_failed", "approval", out.ID, "err", serr)
+				}
+				out.Status = store.ChangeStatusApprovedApplyFail
+			}
+		}
+	}
+
+	s.webhooks.Emit(ctx, approver.TenantID, webhooks.EventChangeApprovalDecided, map[string]any{
+		"approval_id": out.ID.String(), "action": out.Action, "status": out.Status,
+		"requested_by": out.RequestedByEmail, "decided_by": approver.Email,
+		"link": s.webhooks.Link("/settings/approvals"),
+	})
+	if applyErr != nil {
+		return out, fmt.Errorf("%w: %v", ErrApplyFailed, applyErr)
+	}
+	return out, nil
+}
+
+// Cancel withdraws a pending request. Only the requester may.
+func (s *Service) Cancel(ctx context.Context, p tenancy.Principal, id uuid.UUID) (store.ChangeApproval, error) {
+	var out store.ChangeApproval
+	err := s.db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		a, err := store.LockChangeApprovalTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if a.RequestedBy != p.UserID {
+			return ErrNotRequester
+		}
+		if a.Status != store.ChangeStatusPending {
+			return ErrNotPending
+		}
+		now := s.now()
+		if err := store.UpdateChangeApprovalTx(ctx, tx, id, store.ChangeStatusCancelled, nil, "", now); err != nil {
+			return err
+		}
+		if _, err := s.db.AppendAuditTx(ctx, tx, s.audit(p, "change_approval.cancel", id.String(), map[string]any{
+			"action": a.Action, "requested_by": a.RequestedByEmail, "params_hash": ParamsHash(a.Params),
+		})); err != nil {
+			return err
+		}
+		a.Status = store.ChangeStatusCancelled
+		out = a
+		return nil
+	})
+	if err != nil {
+		return store.ChangeApproval{}, err
+	}
+	return out, nil
+}

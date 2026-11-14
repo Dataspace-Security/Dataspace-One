@@ -1,0 +1,1763 @@
+// Command dssone-server is the control plane: API, event ingest, and policy
+// distribution.
+//
+// The API and ingest tiers are separate deployments of this binary, selected by
+// -role, so they scale independently: a console outage must not stop ingestion,
+// and an ingest backlog must not make the console unusable.
+//
+// The console and agent surfaces are two listeners. They are separate because
+// they authenticate differently: the console port authenticates humans through
+// an identity provider, and the agent port authenticates endpoints with client
+// certificates. On one listener, one of those would have to be optional on
+// every route.
+//
+// -role selects which surfaces this process runs: api (console only), ingest
+// (the agent mTLS listener and the event pipeline), or combined (both, the
+// single-box default). See role.go.
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection/content"
+	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/server/agentapi"
+	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/auth"
+	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/billing/providers"
+	"github.com/dataspace-security/dssone/internal/server/breakglass"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/commands"
+	"github.com/dataspace-security/dssone/internal/server/compliance"
+	"github.com/dataspace-security/dssone/internal/server/dataset"
+	"github.com/dataspace-security/dssone/internal/server/deploykey"
+	"github.com/dataspace-security/dssone/internal/server/edition"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/kms"
+	"github.com/dataspace-security/dssone/internal/server/lake"
+	"github.com/dataspace-security/dssone/internal/server/licensing"
+	"github.com/dataspace-security/dssone/internal/server/mailer"
+	"github.com/dataspace-security/dssone/internal/server/maintenance"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/oidc"
+	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/preflight"
+	"github.com/dataspace-security/dssone/internal/server/retention"
+	"github.com/dataspace-security/dssone/internal/server/rollout"
+	"github.com/dataspace-security/dssone/internal/server/siem"
+	"github.com/dataspace-security/dssone/internal/server/simulate"
+	"github.com/dataspace-security/dssone/internal/server/status"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Stamped at link time by scripts/build-release.sh. A binary that cannot say
+// which source it came from is not much use in an incident.
+var (
+	version = "0.0.0-dev"
+	commit  = "unknown"
+)
+
+type config struct {
+	role      string
+	tenancy   string
+	addr      string
+	agentAddr string
+	// agentURL is the public name endpoints are told to reach. Not derivable
+	// from agentAddr: behind NAT, a load balancer, or split-horizon DNS the
+	// bind address and the reachable address are different strings.
+	agentURL  string
+	agentCert string
+	agentKey  string
+	migrate   bool
+	// verify runs the preflight checks and exits. Separate from -migrate because
+	// the question it answers -- can this process read what is in here -- is the
+	// one an operator has after a restore, before anything reconnects.
+	verify bool
+	// rekey re-seals every secret from DLP_CA_KEK to DLP_CA_KEK_NEXT and exits.
+	// The control plane must be stopped: a running replica holds the old key and
+	// would keep sealing new rows with it.
+	rekey bool
+	// rotatePatchKey mints a new patch signing key, signs a rotation document
+	// with the old one and exits; see runRotatePatchKey and
+	// docs/runbooks/patch-key-rotation.md. rotatePatchKeyReason is required;
+	// rotatePatchKeyRevokeOld additionally tells devices to drop the old key.
+	rotatePatchKey          bool
+	rotatePatchKeyReason    string
+	rotatePatchKeyRevokeOld bool
+	devPrincipal            string
+	consoleDir              string
+	// metricsAddr is the Prometheus listener. Empty disables it: it carries no
+	// authentication, so exposing it is a deliberate act.
+	metricsAddr string
+	baseURL     string
+	// healthCheck probes a URL and exits. The image has no shell and no curl, so
+	// a container healthcheck has nothing else to call.
+	healthCheck string
+	// licensePath is the signed entitlement file. Required by the private
+	// edition, ignored by the multi-tenant service where we are the operator.
+	licensePath string
+	// contentPath is the signed detector content pack. Optional everywhere: the
+	// built-in detector set is complete, and a pack adds to it.
+	contentPath string
+	// acceptKEKChange lets a deployment start when DLP_CA_KEK no longer opens
+	// what sealed the database. Everything sealed under the old key stays
+	// unreadable; this only stops the check from blocking a deployment whose key
+	// is genuinely lost. Named to be hard to type by accident.
+	acceptKEKChange bool
+	// smtpHost, smtpPort and smtpFrom configure the email one-time-code
+	// platformAdminToken guards the platform operations on an account
+	// (suspend, unsuspend, record a failed or recovered charge). Empty
+	// disables them; see internal/server/api/account.go.
+	platformAdminToken string
+	// sign-in path. Empty smtpHost disables it -- the console then reports
+	// email_otp: false and the two endpoints answer 503. Credentials are not
+	// flags: see DLP_SMTP_USERNAME and DLP_SMTP_PASSWORD.
+	smtpHost, smtpPort, smtpFrom string
+	// statusAdminToken guards posting incidents to the public status page.
+	// Platform-level, not a tenant role: an incident is a message to every
+	// tenant at once. Empty disables the write endpoints.
+	statusAdminToken string
+	// region is the static label the status page prints for where this
+	// deployment runs, e.g. "India · ap-south-1". Informational only.
+	region string
+	// selfServeSignup exposes POST /api/v1/signup and its two siblings, so a
+	// person with a work email can create a workspace without an operator.
+	// Only the multi-tenant service: -tenancy single ignores it.
+	selfServeSignup bool
+	// trustedProxies names the load balancers in front of this process, as
+	// comma-separated CIDRs. Only a request from one of them has its client
+	// address read from X-Forwarded-For; empty ignores the header entirely.
+	// Keys the per-source throttles and the session list, never authorisation.
+	trustedProxies string
+	// patchRepoDir is the on-premises/local-filesystem fallback directory the
+	// patch control plane stores approved package binaries under
+	// (content-addressed by SHA-256), used only when no object store is
+	// configured. With neither this nor an object store the patch role is
+	// disabled: the module is still compiled in, but no patch.Service is
+	// constructed and the api role behaves as it does today. The deployment-wide bundle-signing key also needs a sealer, so
+	// the role additionally requires DLP_CA_KEK.
+	patchRepoDir string
+	// patchDownloadMode (auto|presigned|stream) and patchPresignTTL (a Go
+	// duration, 30s..15m) say how an approved package reaches a device; see
+	// patchDelivery. Empty selects the defaults, auto and 5m.
+	patchDownloadMode string
+	patchPresignTTL   string
+	// patchMaxBundleBytes caps one uploaded bundle (POST /api/v1/patch/bundles;
+	// a positive integer, default 2 GiB), patchQuarantineDir is the local
+	// intake scratch directory (never served; default
+	// <os.TempDir>/dssone-patch-quarantine), patchVendorRootsFile adds pinned
+	// code-signing roots (PEM) to the system roots for the intake
+	// vendor-signature check, and patchRequireVendorSignature rejects bundles
+	// with an invalid or unsigned payload. See patchIntake.
+	patchMaxBundleBytes         string
+	patchQuarantineDir          string
+	patchVendorRootsFile        string
+	patchRequireVendorSignature bool
+	// ingestMaxEventsPerMinute is the per-tenant hard ingest cap, the number
+	// of events one tenant may push across all ingest replicas (shared DB counter) in the rate-limit
+	// window before batches are refused with a 429 and asked to retry. The
+	// soft backpressure threshold is derived from it (see ingest package).
+	// Zero means the ingest package default, so an unset flag leaves every
+	// deployment's behaviour exactly as it is today. Read only on roles that
+	// run ingest.
+	ingestMaxEventsPerMinute int
+	// objectStore* select and configure the object-storage backend that holds
+	// evidence, reports, exports and the log lake (internal/objstore). All empty
+	// means nothing is configured and nothing is opened: no directory is created
+	// and startup is exactly as before. The S3 access key and secret are
+	// deliberately not flags: see DLP_OBJECTSTORE_S3_ACCESS_KEY_ID and
+	// DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY (each with a _FILE variant).
+	objectStoreBackend     string
+	objectStoreDir         string
+	objectStoreS3Endpoint  string
+	objectStoreS3Region    string
+	objectStoreS3Bucket    string
+	objectStoreS3Prefix    string
+	objectStoreS3PathStyle bool
+
+	// lake* configure the optional log lake (internal/server/lake): off by
+	// default, and when off nothing below runs, no route answers and ingest
+	// is byte-for-byte as before. It needs an object store (above).
+	lakeEnabled bool
+	lakeMode    string
+	lakeNodeID  string
+
+	// The payment provider behind the billing seam (
+	// internal/server/billing/providers): "manual", the default that records
+	// what is owed and collects nothing, or "dryrun", the simulated gateway
+	// that runs the same path a real one will without a bank.
+	// paymentWebhookSecret is the dry-run's HMAC key, via
+	// DLP_PAYMENT_WEBHOOK_SECRET(_FILE) like the other secrets; empty means
+	// the dry-run accepts no callback, which is the safe state.
+	paymentProvider      string
+	paymentWebhookSecret string
+}
+
+// envInt reads an integer flag default from the environment, falling back to
+// fallback when the variable is unset. A set but malformed value returns -1 so
+// run() can refuse to start rather than silently ignore an operator's cap.
+// Separate from the string env defaults the other flags use inline because a
+// flag.IntVar default must already be an int: the parse cannot live in the
+// flag call.
+func envInt(name string, fallback int) int {
+	s := os.Getenv(name)
+	if s == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil {
+		return -1
+	}
+	return v
+}
+
+func main() {
+	var cfg config
+	flag.StringVar(&cfg.role, "role", "combined", "api | ingest | combined")
+	flag.StringVar(&cfg.tenancy, "tenancy", "multi", "multi | single (single = private edition)")
+	flag.StringVar(&cfg.addr, "addr", ":8443", "console API listen address")
+	flag.StringVar(&cfg.agentAddr, "agent-addr", "", "agent mTLS listen address (empty disables the agent listener)")
+	flag.StringVar(&cfg.agentURL, "agent-url", "",
+		"public URL of the agent listener, shown in the console's install command")
+	flag.StringVar(&cfg.agentCert, "agent-cert", "", "PEM certificate for the agent listener")
+	flag.StringVar(&cfg.agentKey, "agent-key", "", "PEM private key for the agent listener")
+	flag.BoolVar(&cfg.migrate, "migrate", false, "apply migrations and exit")
+	flag.BoolVar(&cfg.verify, "verify", false,
+		"check that this database is usable by this process and exit; run it after a restore. "+
+			"Also checks the object store and patch repository when configured")
+	flag.BoolVar(&cfg.rekey, "rekey", false,
+		"re-seal every secret from the current key to the next one and exit; "+
+			"set DLP_CA_KEK_NEXT or DLP_KMS_NEXT_*, and stop the control plane first")
+	flag.BoolVar(&cfg.rotatePatchKey, "rotate-patch-key", false,
+		"mint a new patch signing key, publish a rotation document signed by the old one to devices, and exit; "+
+			"needs -rotate-patch-key-reason and DLP_CA_KEK; restart API replicas afterwards")
+	flag.StringVar(&cfg.rotatePatchKeyReason, "rotate-patch-key-reason", "",
+		"why the patch signing key is being rotated (required with -rotate-patch-key; recorded in the signed document)")
+	flag.BoolVar(&cfg.rotatePatchKeyRevokeOld, "rotate-patch-key-revoke-old", false,
+		"with -rotate-patch-key, also tell devices to stop trusting the old key; only for decommissioning "+
+			"a key whose private half is not believed compromised")
+	flag.StringVar(&cfg.consoleDir, "console-dir", "", "serve the built console from this directory")
+	flag.StringVar(&cfg.metricsAddr, "metrics-addr", "",
+		"Prometheus listen address, e.g. 127.0.0.1:9090 (empty disables it; there is no auth on this port)")
+	flag.StringVar(&cfg.healthCheck, "health-check", "",
+		"GET this URL, print the status, and exit non-zero unless it answers 200; "+
+			"for a container healthcheck in an image with no shell")
+	flag.StringVar(&cfg.licensePath, "license", "",
+		"path to the signed licence file; required with -tenancy single "+
+			"(or set DLP_LICENSE_FILE)")
+	flag.StringVar(&cfg.platformAdminToken, "platform-admin-token", os.Getenv("DLP_PLATFORM_ADMIN_TOKEN"),
+		"shared secret for the platform account operations (POST /api/v1/account/suspend and friends) "+
+			"(or set DLP_PLATFORM_ADMIN_TOKEN; empty disables them)")
+	flag.StringVar(&cfg.contentPath, "content", "",
+		"path to a signed detector content pack; adds to the built-in detectors "+
+			"(or set DLP_CONTENT_FILE)")
+	flag.StringVar(&cfg.baseURL, "base-url", "",
+		"this deployment's public origin, e.g. https://dlp.example.com — required for single sign-on")
+	flag.StringVar(&cfg.smtpHost, "smtp-host", "",
+		"SMTP relay for the email sign-in code, e.g. smtp.example.com (empty disables email sign-in; "+
+			"credentials are DLP_SMTP_USERNAME / DLP_SMTP_PASSWORD)")
+	flag.StringVar(&cfg.smtpPort, "smtp-port", "587", "SMTP relay port; 587 (STARTTLS) unless the relay says otherwise")
+	flag.StringVar(&cfg.smtpFrom, "smtp-from", "", "envelope and header From address for the sign-in code email")
+	flag.StringVar(&cfg.statusAdminToken, "status-admin-token", os.Getenv("DLP_STATUS_ADMIN_TOKEN"),
+		"bearer token that may post incidents to the public status page "+
+			"(or set DLP_STATUS_ADMIN_TOKEN; empty disables posting)")
+	flag.StringVar(&cfg.region, "region", "",
+		"label for where this deployment runs, shown on the status page, e.g. \"India · ap-south-1\"")
+	flag.BoolVar(&cfg.acceptKEKChange, "accept-kek-change", false,
+		"start even though the configured key does not match what sealed this database; "+
+			"everything sealed under the previous key becomes permanently unreadable. "+
+			"Refused when the key manager simply did not answer: that is an outage, not a lost key")
+	flag.BoolVar(&cfg.selfServeSignup, "signup", false,
+		"offer self-serve workspace sign-up on the console (multi-tenant service only; needs -smtp-host)")
+	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
+		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
+	flag.StringVar(&cfg.trustedProxies, "trusted-proxies", "",
+		"comma-separated CIDRs of the load balancers in front of this process; X-Forwarded-For is believed only from them (empty: never)")
+	flag.StringVar(&cfg.patchRepoDir, "patch-repo-dir", os.Getenv("DLP_PATCH_REPO_DIR"),
+		"on-premises/local-filesystem fallback directory for approved package binaries, used only when no object store "+
+			"is configured (or set DLP_PATCH_REPO_DIR; with neither this nor an object store the patch role is "+
+			"disabled; also needs DLP_CA_KEK)")
+	flag.StringVar(&cfg.patchDownloadMode, "patch-download-mode", os.Getenv("DLP_PATCH_DOWNLOAD_MODE"),
+		"how devices fetch approved patches: auto (presigned URL when the object store can, else streamed over the "+
+			"agent mTLS port), presigned (never streams; fails on an fs store) or stream "+
+			"(or set DLP_PATCH_DOWNLOAD_MODE; default auto)")
+	flag.StringVar(&cfg.patchPresignTTL, "patch-presign-ttl", os.Getenv("DLP_PATCH_PRESIGN_TTL"),
+		"lifetime of a presigned patch download URL, a Go duration from 30s to 15m "+
+			"(or set DLP_PATCH_PRESIGN_TTL; default 5m)")
+	flag.StringVar(&cfg.patchMaxBundleBytes, "patch-max-bundle-bytes", os.Getenv("DLP_PATCH_MAX_BUNDLE_BYTES"),
+		"largest patch bundle POST /api/v1/patch/bundles accepts, in bytes "+
+			"(or set DLP_PATCH_MAX_BUNDLE_BYTES; default 2147483648 = 2 GiB)")
+	flag.StringVar(&cfg.patchQuarantineDir, "patch-quarantine-dir", os.Getenv("DLP_PATCH_QUARANTINE_DIR"),
+		"local scratch directory uploaded patch bundles are extracted into for checking; never served "+
+			"(or set DLP_PATCH_QUARANTINE_DIR; default <temp dir>/dssone-patch-quarantine; must be writable)")
+	flag.StringVar(&cfg.patchVendorRootsFile, "patch-vendor-roots-file", os.Getenv("DLP_PATCH_VENDOR_ROOTS_FILE"),
+		"PEM file of extra code-signing roots trusted when patch intake verifies vendor (Authenticode) signatures, "+
+			"added to the system roots (or set DLP_PATCH_VENDOR_ROOTS_FILE; empty: system roots only)")
+	flag.BoolVar(&cfg.patchRequireVendorSignature, "patch-require-vendor-signature", os.Getenv("DLP_PATCH_REQUIRE_VENDOR_SIGNATURE") == "true",
+		"reject an uploaded patch bundle whose payload has an invalid or missing vendor signature; formats with no "+
+			"in-tree verifier (msu, msi, msix structural) still pass as unverified "+
+			"(or set DLP_PATCH_REQUIRE_VENDOR_SIGNATURE=true; default off)")
+	flag.IntVar(&cfg.ingestMaxEventsPerMinute, "ingest-max-events-per-minute",
+		envInt("DLP_INGEST_MAX_EVENTS_PER_MINUTE", 0),
+		"per-tenant hard ingest cap: events one tenant may push per minute across ALL ingest replicas "+
+			"(the counter is a shared database row) before batches are refused with 429 "+
+			"(or set DLP_INGEST_MAX_EVENTS_PER_MINUTE; 0 keeps the built-in hard cap, a negative or "+
+			"malformed value refuses to start; a soft backpressure threshold at 80% of the cap adds a "+
+			"Retry-After header and a metric, advisory only)")
+	flag.StringVar(&cfg.objectStoreBackend, "objectstore-backend", os.Getenv("DLP_OBJECTSTORE_BACKEND"),
+		"object storage backend for evidence, reports and the log lake: fs | s3 "+
+			"(or set DLP_OBJECTSTORE_BACKEND; empty opens nothing)")
+	flag.StringVar(&cfg.objectStoreDir, "objectstore-dir", os.Getenv("DLP_OBJECTSTORE_DIR"),
+		"root directory of the fs object store (or set DLP_OBJECTSTORE_DIR; default /var/lib/dssone/objects)")
+	flag.StringVar(&cfg.objectStoreS3Endpoint, "objectstore-s3-endpoint", os.Getenv("DLP_OBJECTSTORE_S3_ENDPOINT"),
+		"S3-compatible endpoint, e.g. https://minio.internal:9000; empty uses AWS (or set DLP_OBJECTSTORE_S3_ENDPOINT)")
+	flag.StringVar(&cfg.objectStoreS3Region, "objectstore-s3-region", os.Getenv("DLP_OBJECTSTORE_S3_REGION"),
+		"S3 region used for request signing (or set DLP_OBJECTSTORE_S3_REGION)")
+	flag.StringVar(&cfg.objectStoreS3Bucket, "objectstore-s3-bucket", os.Getenv("DLP_OBJECTSTORE_S3_BUCKET"),
+		"S3 bucket (or set DLP_OBJECTSTORE_S3_BUCKET)")
+	flag.StringVar(&cfg.objectStoreS3Prefix, "objectstore-s3-prefix", os.Getenv("DLP_OBJECTSTORE_S3_PREFIX"),
+		"key prefix inside the bucket (or set DLP_OBJECTSTORE_S3_PREFIX)")
+	flag.BoolVar(&cfg.objectStoreS3PathStyle, "objectstore-s3-path-style", os.Getenv("DLP_OBJECTSTORE_S3_PATH_STYLE") == "true",
+		"use path-style S3 addressing (or set DLP_OBJECTSTORE_S3_PATH_STYLE=true; always on when an endpoint is set)")
+	flag.BoolVar(&cfg.lakeEnabled, "lake-enabled", os.Getenv("DLP_LAKE_ENABLED") == "true",
+		"write events to the optional log lake in the object store, with a tenant-scoped query/export API "+
+			"(or set DLP_LAKE_ENABLED=true; needs an object store; default off)")
+	flag.StringVar(&cfg.lakeMode, "lake-mode", cmp.Or(os.Getenv("DLP_LAKE_MODE"), "mirror"),
+		"log lake mode: mirror (every event also goes to the lake, best effort; Postgres unchanged) | "+
+			"tiered (allow/log events go only to the lake and the batch is not acknowledged until written) "+
+			"(or set DLP_LAKE_MODE; unknown values refuse to start)")
+	flag.StringVar(&cfg.lakeNodeID, "lake-node-id", os.Getenv("DLP_LAKE_NODE_ID"),
+		"node name in log-lake object keys, distinguishing replicas (or set DLP_LAKE_NODE_ID; default the hostname)")
+	flag.StringVar(&cfg.paymentProvider, "payment-provider", os.Getenv("DLP_PAYMENT_PROVIDER"),
+		"the provider behind the billing ledger: manual (default, records what is owed and collects nothing) | "+
+			"dryrun (a simulated gateway: the same charge, refund and webhook path a real one takes, without a bank "+
+			"(or set DLP_PAYMENT_PROVIDER))")
+	flag.StringVar(&cfg.paymentWebhookSecret, "payment-webhook-secret", "",
+		"HMAC key the dry-run provider signs and verifies webhook callbacks with; "+
+			"read from DLP_PAYMENT_WEBHOOK_SECRET or its _FILE variant, like the other secrets "+
+			"(empty refuses every callback)")
+	flag.Parse()
+
+	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	if err := run(cfg, log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(cfg config, log *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if cfg.healthCheck != "" {
+		return runHealthCheck(ctx, cfg.healthCheck)
+	}
+	if cfg.migrate {
+		return runMigrations(ctx, log)
+	}
+	if cfg.verify {
+		return runPreflight(ctx, cfg)
+	}
+	if cfg.rekey {
+		return runRekey(ctx, log)
+	}
+	if cfg.rotatePatchKey {
+		return runRotatePatchKey(ctx, cfg)
+	}
+	if cfg.rotatePatchKeyReason != "" || cfg.rotatePatchKeyRevokeOld {
+		return errors.New("-rotate-patch-key-reason and -rotate-patch-key-revoke-old only apply with -rotate-patch-key")
+	}
+	r, err := parseRole(cfg.role)
+	if err != nil {
+		return err
+	}
+	if cfg.ingestMaxEventsPerMinute < 0 {
+		return errors.New("-ingest-max-events-per-minute / DLP_INGEST_MAX_EVENTS_PER_MINUTE must be a non-negative integer")
+	}
+	// The object store is opened only when an operator configured one, so a
+	// deployment that sets nothing starts exactly as before. No consumer takes
+	// it but the log lake, which is why a bad configuration is refused here
+	// rather than at first use.
+	objStore, err := buildObjectStore(cfg, log)
+	if err != nil {
+		return err
+	}
+	if err := validateLakeConfig(cfg, objStore, log); err != nil {
+		return err
+	}
+	if cfg.agentAddr != "" && !r.RunsIngest() {
+		log.Warn("-agent-addr is set but this role does not run ingest; no agent listener will be served", "role", cfg.role)
+	}
+
+	reg := metrics.New()
+	reg.Gauge(metrics.BuildInfo, "Always 1; the labels carry the build.",
+		map[string]string{"version": version, "commit": commit}, 1)
+
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("open database (set DLP_DATABASE_URL): %w", err)
+	}
+
+	// The payment provider behind the billing ledger (internal/server/billing/
+	// providers). Manual is the default and collects nothing: an invoice is
+	// recorded as owed and finance settles it. Dry-run simulates the same
+	// charge, refund and webhook path a contracted gateway would take, without
+	// a bank. A kind the selector does not know is a configuration error, not
+	// a silent fallback: starting with a provider the operator did not ask for
+	// is a ledger that bills in a shape nobody reads.
+	// The dry-run's webhook key comes through the same _FILE mechanism every
+	// other secret does; an empty key is a valid configuration, it just means
+	// the provider refuses every callback. The flag wins over the variable,
+	// like every other secret with a flag: the value the operator typed on
+	// the command line is the one in force. secretFrom's error (both inline
+	// and _FILE set) is fatal, not a dropped key: the question "which value
+	// is in force" must have one answer, the reason the KMS slots give.
+	webhookKey := cfg.paymentWebhookSecret
+	if webhookKey == "" {
+		webhookKey, err = secretFrom("DLP_PAYMENT_WEBHOOK_SECRET")
+		if err != nil {
+			return fmt.Errorf("payment webhook secret: %w", err)
+		}
+	}
+	paymentProvider, err := providers.Select(cfg.paymentProvider, providers.Options{
+		WebhookSecret: webhookKey,
+	})
+	if err != nil {
+		log.Error("unknown payment provider", "kind", cfg.paymentProvider, "err", err)
+		return err
+	}
+	// Cancel before closing the pool, never after.
+	//
+	// The deferred stop() above is registered first and so runs last, which left
+	// every background worker running against a pool that had just gone away.
+	// They report that as an error, so a clean shutdown -- or any failure further
+	// down this function -- printed "closed pool" from three goroutines as though
+	// something had broken. Cancelling first means they see a cancelled context,
+	// which they already know to keep quiet about.
+	defer func() {
+		stop()
+		db.Close()
+	}()
+	go pollPoolStats(ctx, db, reg)
+
+	// events is range-partitioned by month (0076) and an insert into a month with
+	// no partition fails, so make sure the next few exist before any listener can
+	// take an event. A failure only warns: the worker below retries hourly, and
+	// refusing to start would turn a transient database error into an outage.
+	// The worker runs on EVERY role, ingest-only replicas included; it is
+	// advisory-locked in the database, so replicas cannot both create.
+	if _, err := db.EnsureEventPartitions(ctx, maintenance.EventPartitionMonthsAhead); err != nil {
+		log.Warn("could not ensure events partitions at startup", "err", err)
+	}
+	go maintenance.RunEventPartitionMaintenance(ctx, db, log, reg)
+
+	// One sealer for the whole process, built here and passed down.
+	//
+	// It used to be constructed at each of five call sites, which was harmless
+	// while it was a key in memory and is not once it can be a client with a
+	// connection pool pointed at the customer's key manager: five of those means
+	// five pools, five health checks, and five different objects to reason about
+	// when one of them starts failing.
+	sealer, err := buildSealer(reg)
+	if err != nil {
+		return err
+	}
+
+	// Can the key be reached at all, before asking whether it is the right one.
+	// A key manager that does not answer must never be diagnosed as a key that
+	// does not match; see internal/server/deploykey.
+	if err := checkKeyManager(ctx, sealer, log); err != nil {
+		return err
+	}
+
+	// Before anything reads or writes a sealed value, and before any background
+	// worker starts. Coming up with the wrong key and then discovering it at the
+	// first bundle publish is the failure this replaces; every minute spent
+	// running on the wrong key seals more data nothing can read later.
+	if err := checkDeploymentKey(ctx, db, sealer, cfg, log); err != nil {
+		return err
+	}
+
+	// The installation's own identity, and the licence that names it. Before the
+	// enrollment service, because the seat check hangs off it.
+	deployment, err := db.EstablishDeployment(ctx, time.Now())
+	if err != nil {
+		return err
+	}
+	log.Info("deployment", "id", deployment.ID, "installed_at", deployment.InstalledAt)
+
+	licenseSvc, err := loadLicense(ctx, db, cfg, deployment, log)
+	if err != nil {
+		return err
+	}
+
+	// Which edition this process is -- the hosted multi-tenant plane or the
+	// private single-tenant one -- is not a build flag but a reading of how it
+	// was started. Resolve is pure (no store, no licence, no network), so this
+	// one self-check line and any later caller classify it the same way. A
+	// licensed deployment is only governed by its licence when it is also
+	// single-tenant; the patch plane needs both a repo directory and a sealer,
+	// the same pair patchSvc is constructed from below.
+	licenceConfigured := licenseSvc != nil
+	patchEnabled := (cfg.patchRepoDir != "" || objStore != nil) && sealer != nil
+	ed := edition.Resolve(cfg.tenancy, licenceConfigured, patchEnabled)
+	log.Info("edition", ed.LogArgs()...)
+
+	enrollSvc, bundleSvc, err := buildEnrollment(db, sealer, log, reg)
+	if err != nil {
+		return err
+	}
+	// Needs no optional configuration the way enrollment and bundles do --
+	// commands have no CA, no signing key, nothing that fails to configure --
+	// so it is always available rather than conditionally nil.
+	commandsSvc := commands.New(db, time.Now)
+	contentPack, contentInfo, err := loadContent(cfg, reg, log)
+	if err != nil {
+		return err
+	}
+	if bundleSvc != nil && contentPack != "" {
+		bundleSvc.WithContent(contentPack)
+	}
+	if enrollSvc != nil {
+		// Typed nil is fine and deliberate: every method on *licensing.Service is
+		// nil-safe, and an unlicensed deployment enrolls without limit.
+		enrollSvc.SetSeatChecker(licenseSvc)
+	}
+	go licenseSvc.Run(ctx, log, reg)
+
+	verifier, err := buildVerifier(ctx, db, cfg.devPrincipal, log)
+	if err != nil {
+		return err
+	}
+
+	var mailSvc mailer.Sender
+	switch {
+	case cfg.smtpHost == "":
+		log.Info("-smtp-host is not set; email sign-in is unavailable")
+	case cfg.smtpFrom == "":
+		log.Warn("-smtp-host is set but -smtp-from is not; email sign-in is unavailable")
+	default:
+		mailSvc = &mailer.SMTPSender{
+			Host: cfg.smtpHost, Port: cfg.smtpPort, From: cfg.smtpFrom,
+			Username: os.Getenv("DLP_SMTP_USERNAME"), Password: os.Getenv("DLP_SMTP_PASSWORD"),
+		}
+		log.Info("email sign-in available", "smtp_host", cfg.smtpHost)
+	}
+
+	// Ingest-role workers: both long-polls feed the agent listener the ingest
+	// role serves. The bundle poller fans policy out to the agents' policy
+	// long-poll, and the command poller feeds the agents' command long-poll;
+	// the bundle poller is not needed by the console, so an api-only replica
+	// does not run it. The command poller runs on EVERY role: besides waking
+	// agent long-polls it polls CommandsCompletedSince to wake the console's
+	// Results().Wait when an agent reports on another replica, so an api-only
+	// replica needs it or dispatch-and-wait stalls to its timeout. It takes a
+	// row lock, so it is safe wherever it runs.
+	//
+	// Known bound in the split topology: a ring promotion runs on the api
+	// replica and its NotifyTenant wake is in-process, so ingest replicas pick
+	// up the new ring assignment when the agents' policy long-poll expires,
+	// not instantly.
+	if r.RunsIngest() && bundleSvc != nil {
+		go bundleSvc.Run(ctx, log)
+	}
+	go commandsSvc.Run(ctx, log)
+
+	// Outbound webhooks. The service is constructed for every role because both
+	// the console and the ingest pipeline emit webhooks; the delivery worker
+	// runs on every replica (both roles legitimately produce deliveries) and is
+	// safe there -- a due delivery is claimed with a locked UPDATE, so two
+	// workers split the queue rather than each sending it. The address policy is
+	// the SIEM forwarder's, for the same reason: a tenant's URL is input to our
+	// own network.
+	webhooksSvc := webhooks.New(db, sealer, siem.ReachFor(cfg.tenancy), cfg.baseURL, time.Now)
+	go webhooksSvc.Run(ctx, log)
+
+	// Notifications: each person's feed, their email on their own schedule,
+	// and the workspace routes. One service, shared by the console API,
+	// ingest, the rollout promoter and the escalation sweep, so every event
+	// goes through the same preferences and the same content rule. The
+	// tick below drains queued digests and emits the weekly summary; safe
+	// on every replica for the reasons its own comment gives.
+	notifySvc := notify.New(db, notify.Options{
+		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: cfg.baseURL, Log: log,
+	})
+
+	// Break-glass elevation: shared by the console API (which asks it whether a
+	// caller holds a live grant on every request) and the expiry sweep below.
+	breakGlassSvc := breakglass.New(db, breakglass.Options{
+		Webhooks: webhooksSvc, Notify: notifySvc, Metrics: reg, Log: log,
+	})
+
+	// Console-driven sweeps. These serve the console surface -- the ticket
+	// plan, the notification digest tick, the quarantine/escalation sweeps, the
+	// fleet gauges, the account and billing clocks -- so they run on api and
+	// combined but not on an ingest-only replica, which has no console to serve.
+	// Each is safe wherever it runs; they are grouped here only to gate them on
+	// the role, not to change what any one of them does.
+	if r.ServesConsole() {
+		go maintenance.RunNotificationTicks(ctx, notifySvc, log, reg)
+		// Break-glass expiry: writes the audit row and the alert when a grant
+		// ends. Expiry itself is enforced at read time in SQL, so this is not
+		// what keeps a grant from outliving its window. Idempotent
+		// (ended_audited under a row lock), so it is safe on every replica.
+		go breakGlassSvc.Run(ctx, reg)
+
+		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
+		if cfg.tenancy != "single" {
+			maintenance.TicketingPlanAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
+				return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
+			}
+		}
+		go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
+		go maintenance.RunFleetGauges(ctx, db, log, reg)
+		// Account clocks: dunning steps, read-only marks, day-30 suspension.
+		// Independent of SMTP -- the sweep records state, it does not email --
+		// so it runs whether or not a relay is configured.
+		go maintenance.RunAccountSweep(ctx, db, log, reg)
+		// Period ends: pending downgrades take effect, cancellations complete,
+		// renewals are invoiced -- through the provider the deployment chose,
+		// manual by default (records what is owed, charges nothing), dry-run
+		// when a simulated gateway is wired in. The metered add-on invoice
+		// goes out beside the seat one, priced from the live sheet and with
+		// the platform kill switch applied -- so a superadmin's edit shows
+		// on the next pass, not the one at startup. SaaS only: on-prem the
+		// licence grant is the authority and there is no live sheet to read.
+		// Also safe on every replica: a tenant rolled by one is no longer
+		// due for the next.
+		var metering *billing.Metering
+		if cfg.tenancy != "single" {
+			metering = &billing.Metering{
+				Prices: func(ctx context.Context) billing.PriceSource {
+					// The live sheet, re-read every pass: a superadmin's
+					// price edit shows on the next invoice, not the one
+					// at startup. A read failure falls back to the
+					// compiled-in placeholder, the same direction the
+					// request path takes.
+					rows, err := db.ListFeaturePrices(ctx)
+					if err != nil {
+						return billing.CataloguePrices{}
+					}
+					out := make([]billing.TablePrice, 0, len(rows)+1)
+					for _, r := range rows {
+						out = append(out, billing.TablePrice{
+							Product: billing.Product(r.Product), Feature: billing.Feature(r.Feature), Paise: r.PricePaise,
+						})
+					}
+					return billing.NewTablePriceSource(out)
+				},
+				Kills: func(ctx context.Context) billing.KillSet {
+					// The platform kill switch, for the reason the usage
+					// page applies it: a killed feature is withheld
+					// before it is metered, so it produces no line at
+					// all. Fail open, the same direction the request
+					// path takes.
+					rows, err := db.ListKillSwitches(ctx)
+					if err != nil {
+						return billing.KillSet{}
+					}
+					pairs := map[billing.Product][]billing.Feature{}
+					for _, k := range rows {
+						pairs[billing.Product(k.Product)] = append(pairs[billing.Product(k.Product)], billing.Feature(k.Feature))
+					}
+					return billing.NewKillSet(pairs)
+				},
+			}
+		}
+		go billing.RunPeriodSweep(ctx, db, log, paymentProvider, metering)
+	}
+
+	// The promoter walks rollouts through the rings. Also safe on every
+	// replica: AdvanceRollout takes a row lock, so two promoters cannot skip a
+	// ring between them. The service is constructed for every role (the console
+	// reads it), but promotion is a console-driven sweep, so only api/combined
+	// run its goroutine.
+	rolloutSvc := rollout.New(db, time.Now).WithNotifier(notifySvc)
+	rolloutSvc.SetWebhooks(webhooksSvc)
+	if bundleSvc != nil {
+		rolloutSvc.SetOnAdvance(bundleSvc.Notifier().NotifyTenant)
+	}
+	if r.ServesConsole() {
+		go rolloutSvc.Run(ctx, log)
+	}
+
+	var oidcSvc *oidc.Service
+	switch {
+	case sealer == nil:
+		log.Warn("DLP_CA_KEK is not set; single sign-on is unavailable")
+	case cfg.baseURL == "":
+		log.Warn("-base-url is not set; single sign-on is unavailable (the redirect URI cannot be built)")
+	default:
+		oidcSvc = oidc.New(db, sealer, cfg.baseURL, time.Now)
+		log.Info("single sign-on available", "redirect_uri", cfg.baseURL+oidc.RedirectPath)
+	}
+
+	simulateSvc := simulate.New(db, time.Now)
+
+	// The Compliance Center answers "are we meeting this control" from the
+	// system's own data, so it needs nothing but the store.
+	complianceSvc := compliance.New(
+		compliance.NewRegistry(compliance.StoreProbes(db, time.Now, sealer,
+			func() int { return contentInfo.Version })...), log)
+
+	// The daily point-in-time record. Safe on every replica: the unique
+	// constraint on (tenant, date) refuses the second write, so there is no lease
+	// to hold for a job whose only risk is running twice.
+	snapshotter := compliance.NewSnapshotter(db, complianceSvc, time.Now, log, reg)
+	// The compliance snapshot serves the console's Compliance Center, so its
+	// tick runs on api/combined only. The snapshotter object is still passed to
+	// the console api below; only its goroutine is role-gated.
+	if r.ServesConsole() {
+		go snapshotter.Run(ctx, log)
+	}
+
+	// Retention. Also safe on every replica and also without a lease: deleting a
+	// row a second sweeper already deleted is not an error, and the batches are
+	// taken with `for update skip locked` so two of them do disjoint work rather
+	// than queueing behind each other. See internal/server/retention. It is a
+	// console-driven policy sweep, so it runs on api/combined only.
+	sweeper := retention.NewSweeper(db, time.Now, log, reg)
+	if cfg.tenancy != "single" {
+		// Starter keeps 30 days of events and evidence; incidents are never
+		// cut by a plan. The private edition keeps what it configures.
+		sweeper.WithPlanCap(func(ctx context.Context, tenantID uuid.UUID) int {
+			return billing.TenantRetentionCap(ctx, db, tenantID)
+		})
+	}
+	// The log lake, when enabled. The sink (writer) runs where events arrive;
+	// the lake sweep rides the retention sweeper's pass so there is one
+	// retention schedule and one set of plan-capped windows; the reader serves
+	// the console API.
+	var lakeSink *lake.Sink
+	var lakeReader lake.Source
+	if cfg.lakeEnabled {
+		if r.RunsIngest() {
+			var stopLake func()
+			lakeSink, stopLake = startLakeSink(cfg, objStore, log, reg)
+			// Deferred, so it runs after the listeners have drained below.
+			defer stopLake()
+		}
+		if r.ServesConsole() {
+			lakeReader = lake.NewObjectScanner(objStore)
+			sweeper.WithLake(lake.NewSweeper(objStore, time.Now, log, reg, lakeAudit(db)).Tenant)
+		}
+		log.Info("log lake enabled", "mode", cfg.lakeMode, "role", cfg.role)
+	}
+	if r.ServesConsole() {
+		go sweeper.Run(ctx, log)
+	}
+
+	// Exact data matching needs a sealer for the per-dataset salt, so it is only
+	// available where key management is configured.
+	var datasetSvc *dataset.Service
+	if sealer != nil {
+		datasetSvc = dataset.New(db, sealer, time.Now)
+		if bundleSvc != nil {
+			bundleSvc.WithDatasets(datasetSvc)
+		}
+	} else {
+		log.Warn("DLP_CA_KEK is not set; exact data matching is unavailable")
+	}
+
+	// Document fingerprints need a sealer for the per-fingerprint salt too --
+	// the same condition datasets follows, and for the same reason.
+	var fingerprintSvc *fingerprintsvc.Service
+	if sealer != nil {
+		fingerprintSvc = fingerprintsvc.New(db, sealer, time.Now)
+		if bundleSvc != nil {
+			bundleSvc.WithFingerprints(fingerprintSvc)
+		}
+	} else {
+		log.Warn("DLP_CA_KEK is not set; document fingerprinting is unavailable")
+	}
+
+	// The patch control plane: intake, approval, staged rollout and
+	// verification over the patch_* tables. Folded into this binary as a
+	// constructed module rather than a separate pmserver, so the patch role is
+	// structurally part of dssone-server. It needs two things, for the same
+	// reasons datasets and fingerprints do -- a sealer for the deployment-wide
+	// bundle-signing key, and somewhere to keep the approved binaries. Missing
+	// either leaves patchSvc nil, which the api role treats exactly as "this
+	// feature is not configured". "Somewhere to keep the binaries" is the
+	// object store when one is configured (the hosted service's S3, or the fs
+	// object store), else the -patch-repo-dir fallback. The agent listener
+	// serves downloads from it; the console HTTP surface lands in a later phase.
+	patchMode, patchTTL, err := patchDelivery(cfg)
+	if err != nil {
+		return err
+	}
+	patchMaxBundle, patchVendorRoots, err := patchIntake(cfg)
+	if err != nil {
+		return err
+	}
+	var patchSvc *patchsvc.Service
+	switch {
+	case objStore == nil && cfg.patchRepoDir == "":
+		log.Info("neither an object store nor -patch-repo-dir is configured; the patch control plane is disabled")
+	case sealer == nil:
+		log.Warn("patch content storage is configured but DLP_CA_KEK is not; the patch control plane is disabled")
+	default:
+		patchObjects, patchBackend, err := patchContentStore(cfg, objStore)
+		if err != nil {
+			return fmt.Errorf("open patch content store: %w", err)
+		}
+		patchSvc, err = patchsvc.New(db, patchObjects, sealer, patchsvc.Options{
+			Now:          time.Now,
+			DownloadMode: patchMode,
+			PresignTTL:   patchTTL,
+			// A dispatched assignment or an admin install trigger wakes the
+			// device's command long-poll, the same wake-up a console command uses.
+			Notify: commandsSvc.Pending().Notify,
+			// Bundle intake (POST /api/v1/patch/bundles).
+			QuarantineDir:          cfg.patchQuarantineDir,
+			MaxBundleBytes:         patchMaxBundle,
+			VendorRoots:            patchVendorRoots,
+			RequireVendorSignature: cfg.patchRequireVendorSignature,
+		})
+		if err != nil {
+			return fmt.Errorf("start patch control plane: %w", err)
+		}
+		// Turns pending targets into signed `update` commands. Console roles
+		// only (api/combined); the advisory lock inside the pass makes any
+		// number of replicas dispatch once. Fail-safe and separate from the DLP
+		// loops: a failed pass is logged and retried, and never stops them.
+		if r.ServesConsole() {
+			go patchSvc.RunDispatcher(ctx, patchDispatchInterval)
+		}
+		log.Info("patch control plane available", "content_backend", patchBackend,
+			"download_mode", patchMode, "presign_ttl", patchTTL.String())
+		// An enrolling agent also pins the patch signing keys, next to the
+		// bundle key, so it can verify signed patch tickets. No patch plane
+		// means none are delivered and such a device refuses patch installs.
+		if enrollSvc != nil {
+			enrollSvc.SetPatchKeyProvider(patchKeyAdapter{svc: patchSvc})
+		}
+	}
+
+	// SIEM forwarding. The address policy follows the deployment: in the
+	// multi-tenant service a tenant's destination URL is untrusted input to our
+	// own network, and in the customer-hosted edition the collector is
+	// legitimately on a private one. See internal/server/siem/guard.go.
+	siemReach := siem.ReachFor(cfg.tenancy)
+	siemHost := cfg.baseURL
+	if u, err := url.Parse(cfg.baseURL); err == nil && u.Host != "" {
+		siemHost = u.Hostname()
+	}
+	if siemHost == "" {
+		siemHost, _ = os.Hostname()
+	}
+	// Safe to run on every replica. Draining a destination requires taking its
+	// lease first, so two replicas cannot read from the same cursor and deliver
+	// the same batch twice.
+	forwarder := siem.NewForwarder(db, siemHost, siemReach, sealer)
+	if cfg.tenancy != "single" {
+		// Hosted workspaces get SIEM export with their plan; the private
+		// edition is licensed, not billed, and always forwards.
+		forwarder.WithPlanCheck(func(ctx context.Context, tenantID uuid.UUID) bool {
+			return billing.TenantAllows(ctx, db, tenantID, billing.FeatureSIEM)
+		})
+	}
+	// SIEM export is a console-configured feature, so its forwarder runs on
+	// api/combined only.
+	if r.ServesConsole() {
+		go forwarder.Run(ctx, log)
+	}
+
+	// The public status page's probes and its five-minute sampling tick. Safe
+	// on every replica: a sample is keyed by the minute, so replicas agree
+	// rather than duplicate. The same instance serves GET /api/v1/status, so
+	// the page and the history are built from one set of probes.
+	statusOpt := status.Options{
+		ConsoleDir: cfg.consoleDir, SignerLoaded: bundleSvc != nil, Region: cfg.region,
+	}
+	if oidcSvc != nil {
+		statusOpt.Discover = oidcSvc.CheckIssuer
+	}
+	statusSvc := status.New(db, statusOpt)
+	// The public status page is served from the console surface, so its
+	// sampling tick runs on api/combined only; the service is still passed to
+	// the console api below.
+	if r.ServesConsole() {
+		go statusSvc.Run(ctx, log, reg)
+	}
+	if cfg.statusAdminToken == "" {
+		log.Info("-status-admin-token is not set; status incidents cannot be posted")
+	}
+
+	// The console/admin/superadmin surface. Built only for roles that serve the
+	// console (api and combined); an ingest-only process never constructs this
+	// mux and serves the health probe on its primary listener instead. handler
+	// stays nil for ingest; the primary listener below picks its handler by role.
+	var handler http.Handler
+	if r.ServesConsole() {
+		consoleOpts := api.Options{
+			Auth:            verifier,
+			Enrollment:      enrollSvc,
+			Bundles:         bundleSvc,
+			Webhooks:        webhooksSvc,
+			BreakGlass:      breakGlassSvc,
+			Commands:        commandsSvc,
+			OIDC:            oidcSvc,
+			Mailer:          mailSvc,
+			Notify:          notifySvc,
+			Simulate:        simulateSvc,
+			Rollouts:        rolloutSvc,
+			Datasets:        datasetSvc,
+			Fingerprints:    fingerprintSvc,
+			Patch:           patchSvc,
+			Sealer:          sealer,
+			Compliance:      complianceSvc,
+			Snapshotter:     snapshotter,
+			Licensing:       licenseSvc,
+			Content:         contentInfo,
+			SIEMReach:       siemReach,
+			SIEMHost:        siemHost,
+			AgentURL:        cfg.agentURL,
+			DevTokenEnabled: cfg.devPrincipal != "",
+			SingleTenant:    cfg.tenancy == "single",
+			ConsoleURL:      cfg.baseURL,
+			SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
+			Metrics:         reg,
+			Log:             log,
+
+			// The public status page and who may post incidents to it.
+			Status:           statusSvc,
+			StatusAdminToken: cfg.statusAdminToken,
+
+			// The provider behind the billing ledger and its webhook ingress,
+			// the same instance the period sweep above runs through, so a
+			// receipt the sweep records and a callback the gateway posts both
+			// key on one reference. Manual by default; see -payment-provider.
+			PaymentProvider: paymentProvider,
+		}
+		// Set outside the literal so the aligned block above stays as it was.
+		consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+		// Licence governance is on-prem (single-tenant) only. There the signed
+		// licence is the authority on entitlement and prices, not a live catalogue:
+		// the superadmin plane reads prices from the grant and refuses catalogue/
+		// entitlement writes. A licensed *multi-tenant* deployment must keep the DB-
+		// catalogue path -- flipping it to licence-governed would make one tenant's
+		// licence speak for every tenant -- so the gate is cfg.tenancy == "single".
+		// licenseSvc is a typed nil on an unlicensed service, where DLPGrant reports
+		// false and the api layer keeps the DB-catalogue path anyway. See
+		// internal/server/api/pricesource.go.
+		if grant, ok := licenseSvc.DLPGrant(); ok && cfg.tenancy == "single" {
+			consoleOpts.LicenceGoverned = true
+			consoleOpts.LicenceGrant = grant
+
+			// The signed-bundle feature compilation must read the same authority as
+			// the api layer on-prem: on a fresh on-prem install tenant_entitlements
+			// is empty, so the bundle service reads entitlement from the grant
+			// instead (the twin of entsource.go). Build the per-product allowed-
+			// feature map from every product the licence grants -- dlp always,
+			// patcher when a dslic2 grant for it is loaded -- and only for a
+			// single-tenant deployment, never multi-tenant. Guarded by bundleSvc !=
+			// nil, mirroring the gated LicenceGoverned wiring above.
+			if bundleSvc != nil {
+				grants := map[string][]string{}
+				for _, product := range []string{license.ProductDLP, license.ProductPatcher} {
+					if g, ok := licenseSvc.GrantFor(product); ok {
+						grants[product] = g.AllowedFeatures()
+					}
+				}
+				bundleSvc.WithLicenceGrant(grants)
+			}
+		}
+		// A bad CIDR is a startup error, not a warning: a deployment that meant
+		// to trust its load balancer and silently trusts nothing would throttle
+		// every tenant behind it as one source.
+		if consoleOpts.TrustedProxies, err = api.ParseTrustedProxies(cfg.trustedProxies); err != nil {
+			return fmt.Errorf("-trusted-proxies: %w", err)
+		}
+		if len(consoleOpts.TrustedProxies) == 0 {
+			log.Info("-trusted-proxies is not set; X-Forwarded-For is ignored and the peer address is the client")
+		}
+		consoleAPI := api.New(db, consoleOpts)
+		if lakeReader != nil {
+			consoleAPI.WithLake(lakeReader, true)
+		}
+
+		handler = consoleAPI
+		if cfg.consoleDir != "" {
+			console, err := api.ConsoleHandler(cfg.consoleDir)
+			if err != nil {
+				return fmt.Errorf("serve console from %s: %w", cfg.consoleDir, err)
+			}
+			// The API owns its prefixes (/api/, /scim/, the probes); everything
+			// else is the console's, because its router needs deep links to resolve.
+			handler = api.WithConsole(consoleAPI, console)
+			log.Info("serving console", "dir", cfg.consoleDir)
+		}
+	}
+
+	// The primary listener on cfg.addr. For a console role it serves the console
+	// handler built above; for an ingest-only process it serves the standalone
+	// health probe (GET /healthz, GET /readyz) so the container healthcheck
+	// (-health-check=.../readyz) works exactly as it does for api/combined, since
+	// the ingest role builds no console mux of its own.
+	if handler == nil {
+		handler = healthHandler(dbReadyProbe(db))
+		log.Info("ingest role: serving health probe on primary listener", "addr", cfg.addr)
+	}
+
+	servers := []*http.Server{{
+		Addr:              cfg.addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}}
+
+	// The agent mTLS listener and the ingest pipeline are the ingest role's
+	// whole data surface, so they are built only for ingest/combined. An api-only
+	// process serves the console and never constructs them. buildAgentListener
+	// keeps its existing precondition (a sealer via enrollSvc and -agent-cert/
+	// -agent-key); it still returns a nil server when -agent-addr is unset.
+	if r.RunsIngest() {
+		ingestSvc := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
+		ingestSvc.SetWebhooks(webhooksSvc)
+		if lakeSink != nil {
+			ingestSvc.SetLake(lakeSink, cfg.lakeMode)
+		}
+		// The per-tenant ingest quota. Zero leaves the ingest package's own
+		// default hard cap in place; a value raises or lowers it. The soft
+		// backpressure threshold (80% of the cap in effect) is always active
+		// and adds a Retry-After header and a metric for tenants above it,
+		// even with the flag unset. The counter is shared across replicas.
+		if cfg.ingestMaxEventsPerMinute > 0 {
+			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
+		}
+
+		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc)
+		if err != nil {
+			return err
+		}
+		if agentSrv != nil {
+			servers = append(servers, agentSrv)
+		}
+	}
+
+	// The metrics port is its own listener, never the console's and never the
+	// agent's.
+	//
+	// The console port is reachable by anyone who can reach the product, and the
+	// agent port is reachable by the fleet. /metrics is an operations surface: it
+	// says how much traffic there is, which routes error, how deep the database
+	// pool is. Bind it where the scraper is and nowhere else -- and because it
+	// has no authentication of its own, leaving it unset is the default.
+	if cfg.metricsAddr != "" {
+		mmux := http.NewServeMux()
+		mmux.Handle("GET /metrics", metrics.Handler(reg))
+		servers = append(servers, &http.Server{
+			Addr:              cfg.metricsAddr,
+			Handler:           mmux,
+			ReadHeaderTimeout: 10 * time.Second,
+			WriteTimeout:      30 * time.Second,
+		})
+		log.Info("serving metrics", "addr", cfg.metricsAddr,
+			"warning", "no authentication; bind this to an internal interface only")
+	}
+
+	errc := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func(srv *http.Server) {
+			kind := "console"
+			if srv.TLSConfig != nil {
+				kind = "agent-mtls"
+			}
+			log.Info("listening", "addr", srv.Addr, "listener", kind,
+				"role", cfg.role, "tenancy", cfg.tenancy, "version", version, "commit", commit)
+
+			var err error
+			if srv.TLSConfig != nil {
+				// Certificates come from TLSConfig, so the file arguments are empty.
+				err = srv.ListenAndServeTLS("", "")
+			} else {
+				err = srv.ListenAndServe()
+			}
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- err
+			}
+		}(srv)
+	}
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		log.Info("shutting down")
+		// Drain in-flight requests rather than cutting them off: an interrupted
+		// write leaves an incident half-created, or a certificate signed and
+		// unrecorded.
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+
+		var firstErr error
+		for _, srv := range servers {
+			if err := srv.Shutdown(shutdownCtx); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		return firstErr
+	}
+}
+
+// buildSealer opens the deployment key, or returns nil when there is none.
+//
+// One key protects every secret the platform holds at rest: tenant CA private
+// keys, bundle signing keys, EDM dataset salts, SIEM secrets, IdP client
+// secrets. Without it those features are off rather than sealed under a default,
+// which would be worse than not offering them.
+func buildSealer(reg *metrics.Registry) (pki.Sealer, error) {
+	return sealerFrom(currentKey, reg)
+}
+
+// keySlot names the environment a sealer is configured from. Two slots exist so
+// that -rekey can hold the current key and the next one at the same time, and
+// each slot can be filled either way -- a locally held key or the customer's own
+// key manager. Rotating between the two directions is the migration path onto
+// customer-managed keys, and off it again.
+type keySlot struct {
+	kek string // a base64 32-byte key held by this process
+	kms string // prefix of the key-manager variables
+}
+
+var (
+	currentKey = keySlot{kek: "DLP_CA_KEK", kms: "DLP_KMS"}
+	nextKey    = keySlot{kek: "DLP_CA_KEK_NEXT", kms: "DLP_KMS_NEXT"}
+)
+
+// sealerFrom builds whichever sealer this slot is configured for, or nil when it
+// is not configured at all.
+// secretFrom reads a secret from a variable, or from the file named by that
+// variable with _FILE appended.
+//
+// The file form is what a container platform actually offers. Docker secrets,
+// Kubernetes secret volumes and a Vault Agent sidecar all present a secret as a
+// file; passing it through the environment instead means it is visible to
+// anything that can read /proc on the host, and `docker inspect` prints it to
+// everyone in the docker group -- which in a bank is a team, not a person.
+//
+// Both set is an error rather than a precedence rule, for the same reason two
+// keys are: the question "which value is in force" must have one answer.
+func secretFrom(variable string) (string, error) {
+	inline := os.Getenv(variable)
+	path := os.Getenv(variable + "_FILE")
+	switch {
+	case inline != "" && path != "":
+		return "", fmt.Errorf("both %s and %s_FILE are set; use one", variable, variable)
+	case path != "":
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("read %s_FILE: %w", variable, err)
+		}
+		// Trailed newlines are what every editor and every `echo` adds, and a
+		// key that fails to decode because of one is a bad first hour.
+		return strings.TrimSpace(string(raw)), nil
+	default:
+		return inline, nil
+	}
+}
+
+func sealerFrom(slot keySlot, reg *metrics.Registry) (pki.Sealer, error) {
+	encoded, err := secretFrom(slot.kek)
+	if err != nil {
+		return nil, err
+	}
+	addr := os.Getenv(slot.kms + "_ADDR")
+
+	// Both is a hard error, never a precedence rule. "Which key is this
+	// deployment actually on" has to have exactly one answer, and the failure
+	// mode of picking one silently is a database half-sealed under each -- the
+	// same unrecoverable state the deployment-key check exists to prevent.
+	if encoded != "" && addr != "" {
+		return nil, fmt.Errorf("both %s and %s_ADDR are set; a deployment has one key, "+
+			"not two — use -rekey to move between them", slot.kek, slot.kms)
+	}
+
+	switch {
+	case addr != "":
+		return kmsSealer(slot, reg)
+	case encoded != "":
+		key, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("%s must be base64: %w", slot.kek, err)
+		}
+		return pki.NewAESSealer(key)
+	default:
+		return nil, nil
+	}
+}
+
+func kmsSealer(slot keySlot, reg *metrics.Registry) (pki.Sealer, error) {
+	env := func(suffix string) string { return os.Getenv(slot.kms + suffix) }
+
+	timeout := kms.DefaultTimeout
+	if raw := env("_TIMEOUT"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s_TIMEOUT: %w", slot.kms, err)
+		}
+		timeout = d
+	}
+
+	client, err := kms.NewTransit(kms.Config{
+		Addr:       env("_ADDR"),
+		Mount:      env("_MOUNT"),
+		Key:        env("_KEY"),
+		Token:      env("_TOKEN"),
+		TokenFile:  env("_TOKEN_FILE"),
+		CACertFile: env("_CA_CERT"),
+		Timeout:    timeout,
+		Metrics:    reg,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", slot.kms, err)
+	}
+	return pki.NewEnvelopeSealer(client)
+}
+
+// checkKeyManager proves the key manager answers before anything depends on it.
+//
+// Separate from the deployment-key check that follows, and before it, because
+// the two answer different questions and an operator who has just configured a
+// key manager wants them answered in that order: can I reach it at all, and then
+// is it holding the key this database was sealed under. Without this, a bad
+// token reads as a key mismatch, which is the one conclusion that leads somewhere
+// destructive.
+func checkKeyManager(ctx context.Context, sealer pki.Sealer, log *slog.Logger) error {
+	env, ok := sealer.(*pki.EnvelopeSealer)
+	if !ok {
+		return nil // a locally held key has nothing to reach
+	}
+	checker, ok := env.Wrapper().(interface{ Check(context.Context) error })
+	if !ok {
+		return nil
+	}
+	if err := checker.Check(ctx); err != nil {
+		return fmt.Errorf("key manager %s: %w", env.KeyName(), err)
+	}
+	log.Info("key manager reachable", "key", env.KeyName())
+	return nil
+}
+
+// checkDeploymentKey refuses to start under a key that cannot open what sealed
+// this database. See internal/server/deploykey for why that is the safe
+// direction.
+func checkDeploymentKey(ctx context.Context, db *store.DB, sealer pki.Sealer, cfg config, log *slog.Logger) error {
+	if sealer == nil {
+		// No KEK is a supported configuration: the features needing one are off
+		// rather than sealed under a default. Nothing to check.
+		return nil
+	}
+
+	outcome, err := deploykey.Verify(ctx, db, sealer, deploykey.Options{
+		AcceptLoss: cfg.acceptKEKChange,
+	})
+	if err != nil {
+		return err
+	}
+
+	fp := keyIdentity(sealer)
+	switch outcome {
+	case deploykey.Established:
+		log.Info("key encryption key recorded for this database", "kek_fingerprint", fp)
+	case deploykey.Replaced:
+		// Loud, and at error level rather than warn. Somebody has just declared
+		// every previously sealed secret unrecoverable, and that should not scroll
+		// past in a deployment log looking routine.
+		log.Error("KEY ENCRYPTION KEY REPLACED: everything sealed under the previous "+
+			"key is permanently unreadable. Tenant CAs must be re-minted, datasets "+
+			"re-uploaded, and SIEM secrets re-entered.", "kek_fingerprint", fp)
+	default:
+		log.Info("key encryption key verified", "kek_fingerprint", fp)
+	}
+	return nil
+}
+
+// keyIdentity names the key in a log line, whichever kind it is.
+//
+// A locally held key is named by its truncated fingerprint; a managed key has no
+// fingerprint at all, and logging "unknown" there is worse than useless -- the
+// operator reading that line wants to know *which* managed key this process is
+// pointed at, which is exactly what the mount and key name say.
+func keyIdentity(sealer pki.Sealer) string {
+	if env, ok := sealer.(*pki.EnvelopeSealer); ok {
+		return env.KeyName()
+	}
+	return deploykey.Fingerprint(fingerprintOf(sealer))
+}
+
+func fingerprintOf(sealer pki.Sealer) []byte {
+	if f, ok := sealer.(pki.Fingerprinter); ok {
+		return f.Fingerprint()
+	}
+	return nil
+}
+
+// buildEnrollment returns nil services when no key encryption key is configured.
+// Without one there is nowhere safe to keep a tenant's CA private key, so the
+// honest outcome is no enrollment rather than a key sealed under a default.
+// loadLicense reads the entitlement, or decides the deployment does not need
+// one.
+//
+// Required by the private edition and not by the multi-tenant service, because
+// the two are licensed by entirely different means: the customer-hosted
+// installation is the thing being sold as a unit, and in the service we are the
+// operator and entitlement is the billing system's problem. Requiring one
+// everywhere would mean every development build and every test fixture needed a
+// signed file; requiring one nowhere would mean the feature is decoration.
+//
+// A licence that is present but unreadable is fatal in either mode. "Looks like
+// a configuration problem, carry on" is how an installation runs unlicensed for
+// a year, and this failure happens at start, in front of the operator who just
+// installed the file.
+//
+// A licence that is readable and *expired* is not fatal, ever. See
+// internal/server/licensing: a lapsed invoice must not stop a deployment from
+// protecting data.
+func loadLicense(ctx context.Context, db *store.DB, cfg config,
+	deployment store.Deployment, log *slog.Logger) (*licensing.Service, error) {
+
+	path := cmp.Or(cfg.licensePath, os.Getenv("DLP_LICENSE_FILE"))
+	if path == "" {
+		if cfg.tenancy == "single" {
+			return nil, fmt.Errorf(
+				"-tenancy single requires -license; ask for a licence quoting deployment id %s",
+				deployment.ID)
+		}
+		log.Info("no licence installed; seat and expiry limits are not enforced",
+			"deployment", deployment.ID)
+		return nil, nil
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read licence: %w", err)
+	}
+	key, source, err := license.VendorKey()
+	if err != nil {
+		return nil, fmt.Errorf("verify licence: %w (a development build carries no "+
+			"vendor key; set %s to verify one)", err, license.VendorKeyEnv)
+	}
+
+	svc, err := licensing.Load(db, licensing.Options{
+		Token:      string(raw),
+		PublicKey:  key,
+		Deployment: deployment,
+		Now:        time.Now,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("licence %s: %w", path, err)
+	}
+
+	st, err := svc.State(ctx)
+	if err != nil {
+		return nil, err
+	}
+	log.Info("licence",
+		"id", st.ID, "customer", st.Customer, "edition", st.Edition,
+		"status", st.Status, "seats", fmt.Sprintf("%d/%d", st.SeatsUsed, st.SeatsMax),
+		"expires_at", st.ExpiresAt.Format(time.RFC3339),
+		"bound", st.Bound, "key", license.KeyFingerprint(key), "key_source", source)
+
+	// Diagnostic only; nothing reads it back. It is here so a support engineer
+	// with a database dump and no filesystem can still say which licence was
+	// installed.
+	if err := db.RecordLicense(ctx, st.ID, time.Now()); err != nil {
+		log.Warn("licence: could not record which licence is installed", "err", err)
+	}
+	return svc, nil
+}
+
+// loadContent reads the detector content pack, or decides there is none.
+//
+// Optional everywhere, unlike the licence, and the difference is what the two
+// are. A missing licence in the private edition means an entitlement nobody can
+// check; a missing content pack means the built-in detector set, which is a
+// complete and working detector set that every deployment ran before packs
+// existed.
+//
+// A pack that is present and unreadable is fatal, for the same reason a licence
+// is: an operator who has just copied a content file in should find out now,
+// not from a detection rate that quietly never improved.
+func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token string, info api.ContentInfo, err error) {
+	path := cmp.Or(cfg.contentPath, os.Getenv("DLP_CONTENT_FILE"))
+	if path == "" {
+		def := detection.Default()
+		return "", api.ContentInfo{Detectors: def.IDs(), ConfidenceCeilings: def.ConfidenceCeilings()}, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", api.ContentInfo{}, fmt.Errorf("read content pack: %w", err)
+	}
+	key, source, err := license.VendorKey()
+	if err != nil {
+		return "", api.ContentInfo{}, fmt.Errorf("verify content pack: %w (a development build carries no "+
+			"vendor key; set %s to verify one)", err, license.VendorKeyEnv)
+	}
+	pack, err := content.Parse(key, string(raw))
+	if err != nil {
+		return "", api.ContentInfo{}, fmt.Errorf("content pack %s: %w", path, err)
+	}
+	// Built here and thrown away: the point is to fail at startup rather than in
+	// a scan if the pack is signed but cannot produce a detector set.
+	set, err := pack.Registry()
+	if err != nil {
+		return "", api.ContentInfo{}, fmt.Errorf("content pack %s: %w", path, err)
+	}
+
+	log.Info("detector content pack loaded",
+		"version", pack.Version, "released", pack.Released.Format("2006-01-02"),
+		"detectors", len(set.IDs()), "notes", pack.Notes, "key_source", source)
+	reg.Gauge(metrics.ContentVersion,
+		"Detector content pack version in use; 0 is the built-in set.", nil, float64(pack.Version))
+	return strings.TrimSpace(string(raw)),
+		api.ContentInfo{Version: pack.Version, Released: pack.Released, Notes: pack.Notes,
+			Detectors: set.IDs(), ConfidenceCeilings: set.ConfidenceCeilings()}, nil
+}
+
+func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
+	reg *metrics.Registry) (*enrollment.Service, *bundle.Service, error) {
+	if sealer == nil {
+		log.Warn("DLP_CA_KEK is not set; agent enrollment and policy distribution are disabled")
+		return nil, nil, nil
+	}
+
+	enrollSvc := enrollment.New(db, sealer, time.Now, reg)
+	bundleSvc := bundle.New(db, sealer, time.Now)
+	// So an enrolling agent receives the key it will pin for bundle
+	// verification, over the connection the enrollment token authenticated.
+	enrollSvc.SetSigningKeyProvider(bundleSvc)
+
+	return enrollSvc, bundleSvc, nil
+}
+
+func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
+	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
+	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service) (*http.Server, error) {
+	if cfg.agentAddr == "" {
+		return nil, nil
+	}
+	if svc == nil {
+		return nil, errors.New("-agent-addr requires DLP_CA_KEK to be set")
+	}
+	if cfg.agentCert == "" || cfg.agentKey == "" {
+		return nil, errors.New("-agent-addr requires -agent-cert and -agent-key")
+	}
+
+	serverCert, err := tls.LoadX509KeyPair(cfg.agentCert, cfg.agentKey)
+	if err != nil {
+		return nil, fmt.Errorf("load agent listener certificate: %w", err)
+	}
+
+	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
+	handler.SetWebhooks(hooks)
+	handler.SetNotifier(notifier)
+	// A nil *Service must not become a non-nil interface: the patch routes
+	// answer 503 only while the interface itself is nil.
+	if patch != nil {
+		handler.SetPatch(patch)
+	}
+	return &http.Server{
+		Addr:              cfg.agentAddr,
+		Handler:           handler,
+		TLSConfig:         handler.TLSConfig(serverCert),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		// Agents long-poll for policy, so this must exceed the poll timeout.
+		IdleTimeout: 10 * time.Minute,
+	}, nil
+}
+
+// buildVerifier defaults to rejecting everything. A control plane that starts
+// with no identity provider configured must not serve tenant data to whoever
+// asks; it serves health checks and 401s until it is configured properly.
+func buildVerifier(ctx context.Context, db *store.DB, devPrincipal string, log *slog.Logger) (api.TokenVerifier, error) {
+	if devPrincipal == "" {
+		log.Warn("no identity provider configured; all authenticated console endpoints will return 401")
+		return auth.Disabled{}, nil
+	}
+
+	token := os.Getenv("DLP_DEV_TOKEN")
+	if token == "" {
+		return nil, errors.New("-dev-principal requires DLP_DEV_TOKEN to be set")
+	}
+
+	verifier, err := auth.NewDevVerifier(ctx, db, devPrincipal, token)
+	if err != nil {
+		return nil, err
+	}
+	log.Warn("DEVELOPMENT AUTHENTICATION ENABLED: every request with the dev token acts as this principal",
+		"principal", devPrincipal)
+	return verifier, nil
+}
+
+// runMigrations connects as the migration role, which is not the role the server
+// runs as: the request path has no DDL rights.
+func runMigrations(ctx context.Context, log *slog.Logger) error {
+	url := os.Getenv("DLP_MIGRATE_DATABASE_URL")
+	if url == "" {
+		return errors.New("set DLP_MIGRATE_DATABASE_URL to the dlp_migrate connection string")
+	}
+
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	defer conn.Close(ctx)
+
+	if err := store.Migrate(ctx, conn); err != nil {
+		return err
+	}
+	log.Info("migrations applied")
+	return nil
+}
+
+// runPreflight checks a database and exits, without starting anything.
+//
+// The command an operator runs after a restore, before the fleet reconnects.
+// Output goes to stdout as plain lines rather than to the JSON log, because the
+// audience is a person reading a terminal during a maintenance window, not a log
+// aggregator.
+func runPreflight(ctx context.Context, cfg config) error {
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("open database (set DLP_DATABASE_URL and DLP_SYSTEM_DATABASE_URL): %w", err)
+	}
+	defer db.Close()
+
+	sealer, err := buildSealer(nil)
+	if err != nil {
+		return err
+	}
+
+	// The stores are opened only when configured, so a database-only restore
+	// check behaves as before and those checks report Skipped. Neither store
+	// has a Close.
+	var extras preflight.Extras
+	objStore, err := buildObjectStore(cfg, slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	if err != nil {
+		return fmt.Errorf("open object store: %w", err)
+	}
+	if objStore != nil {
+		backend := cfg.objectStoreBackend
+		if backend == "" {
+			backend = "fs"
+		}
+		extras.Objects, extras.ObjectsName = objStore, "objectstore:"+backend
+	}
+	if objStore != nil || cfg.patchRepoDir != "" {
+		patchStore, patchName, err := patchContentStore(cfg, objStore)
+		if err != nil {
+			return fmt.Errorf("open patch repository: %w", err)
+		}
+		extras.PatchStore, extras.PatchStoreName = patchStore, patchName
+	}
+
+	report := preflight.RunWith(ctx, db, sealer, extras)
+	fmt.Print(report.String())
+	if !report.OK() {
+		// A non-zero exit, so a runbook step or a CI job fails rather than
+		// printing a wall of text somebody skims.
+		return errors.New("preflight checks failed")
+	}
+	return nil
+}
+
+// runRotatePatchKey rotates the deployment patch signing key and exits. The
+// reason is mandatory; it is recorded inside the signed rotation document.
+// Opens the database and sealer like runPreflight and runRekey; the patch
+// service's own start-up loads the active key, so it must exist already.
+func runRotatePatchKey(ctx context.Context, cfg config) error {
+	if strings.TrimSpace(cfg.rotatePatchKeyReason) == "" {
+		return errors.New("-rotate-patch-key needs -rotate-patch-key-reason, a short statement of why")
+	}
+	sealer, err := buildSealer(nil)
+	if err != nil {
+		return err
+	}
+	if sealer == nil {
+		return errors.New("-rotate-patch-key needs DLP_CA_KEK (or a key manager): the signing key is sealed under it")
+	}
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("open database (set DLP_DATABASE_URL and DLP_SYSTEM_DATABASE_URL): %w", err)
+	}
+	defer db.Close()
+
+	svc, err := patchsvc.New(db, nil, sealer, patchsvc.Options{})
+	if err != nil {
+		return fmt.Errorf("open patch service: %w", err)
+	}
+	res, err := svc.RotateSigningKey(ctx, "operator:cli", cfg.rotatePatchKeyReason, cfg.rotatePatchKeyRevokeOld)
+	if err != nil {
+		return fmt.Errorf("rotate patch signing key: %w", err)
+	}
+	fmt.Printf("rotated the patch signing key: %s -> %s (rotation seq %d)\n", res.OldKeyID, res.NewKeyID, res.Seq)
+	if res.Revoked {
+		fmt.Println("devices were told to stop trusting the old key")
+	}
+	fmt.Println("restart every API replica now: running replicas keep signing tickets with the retired key until restarted.")
+	return nil
+}
+
+// runRekey rotates the deployment key and exits.
+//
+// Both keys come from the environment rather than from flags, so that neither
+// ends up in a shell history or a process listing.
+func runRekey(ctx context.Context, log *slog.Logger) error {
+	current, err := buildSealer(nil)
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		return errors.New("-rekey needs DLP_CA_KEK, the key this database is currently sealed under")
+	}
+	next, err := sealerFrom(nextKey, nil)
+	if err != nil {
+		return err
+	}
+	if next == nil {
+		return errors.New("-rekey needs DLP_CA_KEK_NEXT, the key to move to " +
+			`(generate one with: openssl rand -base64 32)`)
+	}
+
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("open database (set DLP_DATABASE_URL and DLP_SYSTEM_DATABASE_URL): %w", err)
+	}
+	defer db.Close()
+
+	fmt.Printf("rotating the deployment key: %s -> %s\n",
+		keyIdentity(current), keyIdentity(next))
+	fmt.Println("the control plane must be stopped; a running replica still holds the old key")
+
+	result, err := deploykey.Rekey(ctx, db, current, next, log)
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("re-sealed %d secret(s) across %d tenant(s)\n", result.Resealed, len(result.Tenants))
+	if result.SkippedRetired > 0 {
+		fmt.Printf("left %d retired key(s) alone: they no longer open and nothing loads them\n",
+			result.SkippedRetired)
+	}
+	fmt.Println("\nnow set DLP_CA_KEK to the new key, start the control plane, and confirm with -verify.")
+	fmt.Println("keep the old key until you have: it is the only way back if the rotation is reverted.")
+	return nil
+}
+
+// pollPoolStats exports database pool depth.
+//
+// Polled rather than hooked, because pgxpool reports a snapshot and there is no
+// callback to attach to. Fifteen seconds is well inside a Prometheus scrape
+// interval, so the scraper never sees a stale number, and the cost is one
+// struct read.
+//
+// Pool exhaustion is the failure mode that looks like everything being slow at
+// once, and it is invisible from the outside until requests start timing out.
+func pollPoolStats(ctx context.Context, db *store.DB, reg *metrics.Registry) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+
+	report := func() {
+		s := db.AppPool().Stat()
+		const help = "Connections in the request-path pool, by state."
+		reg.Gauge(metrics.DBPool, help, map[string]string{"state": "acquired"}, float64(s.AcquiredConns()))
+		reg.Gauge(metrics.DBPool, help, map[string]string{"state": "idle"}, float64(s.IdleConns()))
+		reg.Gauge(metrics.DBPool, help, map[string]string{"state": "total"}, float64(s.TotalConns()))
+		reg.Gauge(metrics.DBPool, help, map[string]string{"state": "max"}, float64(s.MaxConns()))
+		// Not a gauge of a moment: this is the count of callers that had to wait
+		// for a connection since start. A rising rate is the early warning that
+		// the pool is too small, well before anything times out.
+		reg.Gauge("dssone_db_pool_acquire_waits_total",
+			"Acquires that had to wait for a free connection, since start.",
+			nil, float64(s.EmptyAcquireCount()))
+	}
+
+	report()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			report()
+		}
+	}
+}
+
+// runHealthCheck probes a URL and exits.
+//
+// It exists because the image is built FROM scratch: there is no shell, no curl
+// and no wget, so a compose or Kubernetes healthcheck has nothing to invoke
+// except this binary. Shipping a shell purely to run a healthcheck would put a
+// package manager and its CVE feed into an image whose entire job is to exec one
+// static file.
+//
+// Deliberately minimal. It does not reuse the server's HTTP stack, it does not
+// read the database, and it does not consult any configuration -- a probe that
+// can fail for reasons of its own is a probe that restarts healthy containers.
+func runHealthCheck(ctx context.Context, url string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		return fmt.Errorf("health check %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	// Drained so the connection can be reused and, more to the point, so a
+	// server writing a long body does not see a client that hung up.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("health check %s: %d", url, resp.StatusCode)
+	}
+	fmt.Printf("ok %s\n", url)
+	return nil
+}

@@ -74,7 +74,7 @@ fi
 #                tarball then cannot reproduce a clone's binary -- and a tarball
 #                is what an air-gapped customer or a regulator is handed. We
 #                stamp the commit ourselves instead, so it is still in there and
-#                still printed by `dsctl version`; it just comes from something
+#                still printed by `dssonectl version`; it just comes from something
 #                anyone can supply.
 export CGO_ENABLED=0
 export GOFLAGS=-mod=readonly
@@ -83,7 +83,7 @@ ldflags="-s -w -buildid= -X main.version=${version} -X main.commit=${commit}"
 
 # --- Targets ---------------------------------------------------------------
 #
-# The server runs in the control plane, which is Linux. dsctl is an operator
+# The server runs in the control plane, which is Linux. dssonectl is an operator
 # tool and follows the operator.
 #
 # The agent ships for all three, and the difference between them is worth being
@@ -94,22 +94,22 @@ ldflags="-s -w -buildid= -X main.version=${version} -X main.commit=${commit}"
 # proving the install flow, not for protecting a bank's laptops. See
 # docs/AGENT.md.
 #
-# dlp-browser-host ships wherever the agent does and for the same architectures:
+# dssone-browser-host ships wherever the agent does and for the same architectures:
 # the browser spawns it, so a 32-bit browser on a 64-bit machine needs the build
 # that matches the browser rather than the one that matches the agent.
 targets=(
-    "dlp-agent        windows amd64 .exe"
-    "dlp-agent        windows 386   .exe"
-    "dlp-agent        darwin  arm64"
-    "dlp-agent        darwin  amd64"
-    "dlp-agent        linux   amd64"
-    "dlp-browser-host windows amd64 .exe"
-    "dlp-browser-host windows 386   .exe"
-    "dlp-server       linux   amd64"
-    "dlp-server       linux   arm64"
-    "dsctl            linux   amd64"
-    "dsctl            darwin  arm64"
-    "dsctl            windows amd64 .exe"
+    "dssone-agent        windows amd64 .exe"
+    "dssone-agent        windows 386   .exe"
+    "dssone-agent        darwin  arm64"
+    "dssone-agent        darwin  amd64"
+    "dssone-agent        linux   amd64"
+    "dssone-browser-host windows amd64 .exe"
+    "dssone-browser-host windows 386   .exe"
+    "dssone-server       linux   amd64"
+    "dssone-server       linux   arm64"
+    "dssonectl           linux   amd64"
+    "dssonectl           darwin  arm64"
+    "dssonectl           windows amd64 .exe"
 )
 
 rm -rf "$OUT"
@@ -154,7 +154,7 @@ env:       CGO_ENABLED=0 GOFLAGS=${GOFLAGS}
 
 To reproduce:
 
-  git clone https://github.com/dataspace-security/dlp && cd dlp
+  git clone https://github.com/dataspace-security/dssone && cd dssone
   git checkout ${commit}
   scripts/build-release.sh ${version%%-dirty}
   cd dist && sha256sum -c SHA256SUMS

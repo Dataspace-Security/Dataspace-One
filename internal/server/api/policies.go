@@ -9,10 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/server/simulate"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/simulate"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -54,6 +56,15 @@ func (r policyRequest) validate() error {
 	}
 	if !validVerdict(r.Document.Action.Verdict) {
 		return errors.New("unknown action verdict")
+	}
+	if err := conditionSingleFieldPerNode(r.Document.Match); err != nil {
+		return err
+	}
+	// Run the specific checks before the catch-all: an author who set
+	// data:{} (a pointer with nothing in it) or not:{} (the fleet-wide
+	// block) gets a message naming the field, not "the condition is empty".
+	if err := conditionNoEmptyLeaves(r.Document.Match); err != nil {
+		return err
 	}
 	if conditionIsEmpty(r.Document.Match) {
 		return errors.New("the match condition is empty, so this policy could never fire")
@@ -104,6 +115,12 @@ func (r policyRequest) validate() error {
 			"nowhere synchronous to send the masked content back to, so it is evaluated and has " +
 			"no observable effect. Scope this rule's condition to those channels, or turn " +
 			"redact_content off")
+	}
+	if r.Document.Action.FailClosed && !r.Document.Action.Verdict.Blocks() {
+		return errors.New("action.fail_closed: only means anything on a blocking verdict " +
+			"(block or quarantine); on a non-blocking verdict the budget-expiry fail-open it " +
+			"overrides never produces a deny, so it is evaluated and has no observable effect. " +
+			"Set a blocking verdict, or turn fail_closed off")
 	}
 	if r.Document.Action.RedactContent && r.Document.Action.SanitizeAttachment {
 		// The decision loop checks RedactedContent before SanitizedContent and
@@ -352,12 +369,207 @@ func conditionCanReachChannel(c policy.Condition, ch policy.Channel) bool {
 	}
 }
 
+// conditionIsEmpty reports whether c is semantically empty -- every field a
+// node can carry is zero, looking through sub-struct pointers: a present
+// subject:{} is not content, because policy.Subject's matches() compares
+// against values no endpoint reports and so can never be true of anything.
+//
+// The old check was a non-nil test on the leaf pointers, which is why
+// match:{subject:{}} slipped through and shipped as a rule that could never
+// fire -- and {"not":{}} shipped as its opposite: an empty condition matches
+// nothing, a negation of nothing matches everything, so the "negated empty"
+// rule is a fleet-wide block. The not case is rejected on its own grounds
+// below with a message that says that; the top-level case is refused here.
 func conditionIsEmpty(c policy.Condition) bool {
 	if len(c.All) > 0 || len(c.Any) > 0 || c.Not != nil {
 		return false
 	}
-	return len(c.Channel) == 0 && len(c.Operation) == 0 && c.Data == nil && c.Subject == nil &&
-		c.Device == nil && c.Destination == nil && c.Application == nil
+	return len(c.Channel) == 0 && len(c.Operation) == 0 &&
+		conditionDataEmpty(c.Data) && conditionSubjectEmpty(c.Subject) &&
+		conditionDeviceEmpty(c.Device) && conditionDestinationEmpty(c.Destination) &&
+		conditionApplicationEmpty(c.Application)
+}
+
+// conditionDataEmpty: DataCondition.matches returns false when none of
+// detector, label, dataset or fingerprint is set, and a MinCount or
+// MinConfidence or MinRecords or MinSimilarity on its own cannot match,
+// because the thresholds are read only when their selector names something.
+func conditionDataEmpty(d *policy.DataCondition) bool {
+	return d == nil || (d.Detector == "" && d.Label == "" && d.Dataset == "" && d.Fingerprint == "")
+}
+
+func conditionSubjectEmpty(s *policy.Subject) bool {
+	return s == nil || (len(s.Users) == 0 && len(s.Groups) == 0 && len(s.Departments) == 0)
+}
+
+func conditionDeviceEmpty(d *policy.DeviceSel) bool {
+	return d == nil || (len(d.IDs) == 0 && len(d.Tags) == 0 && len(d.OS) == 0)
+}
+
+func conditionDestinationEmpty(d *policy.DestinationSel) bool {
+	return d == nil || (len(d.Kinds) == 0 && len(d.Domains) == 0 &&
+		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0)
+}
+
+// conditionApplicationEmpty: signed alone looks set but means nothing -- the
+// endpoint reports no signature, so conditionIsFeedable already refuses it,
+// and an all-zero application{} has no process to name anyway.
+func conditionApplicationEmpty(a *policy.ApplicationSel) bool {
+	return a == nil || (len(a.Processes) == 0 && len(a.Publishers) == 0)
+}
+
+// conditionSingleFieldPerNode refuses a node that says more than one thing.
+//
+// policy.Condition.eval takes one branch of its priority switch per node --
+// the first set field in the order all, any, not, channel, operation, data,
+// subject, device, destination, application -- and never reads the rest. A
+// node carrying channel and data both, the form an editor writes for "USB
+// AND Aadhaar", would ship as "any channel": the channel branch wins and
+// the data clause is silently dropped, so the stored rule enforces
+// something the author never wrote. One field per node, or the two clauses
+// under an all of their own -- which is what every editor shape already is.
+func conditionSingleFieldPerNode(c policy.Condition) error {
+	set := 0
+	for _, sub := range c.All {
+		if err := conditionSingleFieldPerNode(sub); err != nil {
+			return err
+		}
+	}
+	for _, sub := range c.Any {
+		if err := conditionSingleFieldPerNode(sub); err != nil {
+			return err
+		}
+	}
+	if c.Not != nil {
+		if err := conditionSingleFieldPerNode(*c.Not); err != nil {
+			return err
+		}
+	}
+	if len(c.All) > 0 {
+		set++
+	}
+	if len(c.Any) > 0 {
+		set++
+	}
+	if c.Not != nil {
+		set++
+	}
+	if len(c.Channel) > 0 {
+		set++
+	}
+	if len(c.Operation) > 0 {
+		set++
+	}
+	if !conditionDataEmpty(c.Data) {
+		set++
+	}
+	if !conditionSubjectEmpty(c.Subject) {
+		set++
+	}
+	if !conditionDeviceEmpty(c.Device) {
+		set++
+	}
+	if !conditionDestinationEmpty(c.Destination) {
+		set++
+	}
+	if !conditionApplicationEmpty(c.Application) {
+		set++
+	}
+	if set > 1 {
+		var names []string
+		if len(c.All) > 0 {
+			names = append(names, "all")
+		}
+		if len(c.Any) > 0 {
+			names = append(names, "any")
+		}
+		if c.Not != nil {
+			names = append(names, "not")
+		}
+		if len(c.Channel) > 0 {
+			names = append(names, "channel")
+		}
+		if len(c.Operation) > 0 {
+			names = append(names, "operation")
+		}
+		if !conditionDataEmpty(c.Data) {
+			names = append(names, "data")
+		}
+		if !conditionSubjectEmpty(c.Subject) {
+			names = append(names, "subject")
+		}
+		if !conditionDeviceEmpty(c.Device) {
+			names = append(names, "device")
+		}
+		if !conditionDestinationEmpty(c.Destination) {
+			names = append(names, "destination")
+		}
+		if !conditionApplicationEmpty(c.Application) {
+			names = append(names, "application")
+		}
+		return fmt.Errorf("match: one condition node says one thing, but this one says %s at "+
+			"the same time -- only %s would be enforced and the rest silently dropped. Say each "+
+			"clause in its own node, all of them under one all",
+			strings.Join(names, " and "), names[0])
+	}
+	return nil
+}
+
+// conditionNoEmptyLeaves refuses an empty selector anywhere in the tree.
+//
+// A sub-struct pointer that is present but carries no content is a promise
+// the evaluator cannot keep -- its matches() returns false for every input,
+// so under a negation it is the fleet-wide match (a not of nothing is
+// everything), and anywhere else it is a dead clause that matches no
+// observation. Refuse it at every depth, not just the top: the nested
+// all:[..., destination:{}] is the same empty leaf one level down.
+func conditionNoEmptyLeaves(c policy.Condition) error {
+	for _, sub := range c.All {
+		if err := conditionNoEmptyLeaves(sub); err != nil {
+			return err
+		}
+	}
+	for _, sub := range c.Any {
+		if err := conditionNoEmptyLeaves(sub); err != nil {
+			return err
+		}
+	}
+	if c.Not != nil {
+		// Not of an empty condition matches everything: an empty condition
+		// matches no operation, so the negation matches every one -- a
+		// fleet-wide block the author never wrote. Checked before recursing
+		// into the child, so "not: {subject: {}}" says the fleet-wide thing
+		// rather than the narrower "subject is empty".
+		if conditionIsEmpty(*c.Not) {
+			return fmt.Errorf("match: negating an empty condition matches everything on the "+
+				"fleet -- an empty condition matches no operation, so every one passes this "+
+				"rule. Write down what you mean to exclude, or drop the not")
+		}
+		if err := conditionNoEmptyLeaves(*c.Not); err != nil {
+			return err
+		}
+	}
+	if c.Subject != nil && conditionSubjectEmpty(c.Subject) {
+		return fmt.Errorf("match: subject names no user, group or department, so it matches "+
+			"nothing; name the users in subject.users")
+	}
+	if c.Device != nil && conditionDeviceEmpty(c.Device) {
+		return fmt.Errorf("match: device names no id or os, so it matches nothing; scope by "+
+			"device.ids or device.os")
+	}
+	if c.Destination != nil && conditionDestinationEmpty(c.Destination) {
+		return fmt.Errorf("match: destination names no kind, domain or serial, so it matches "+
+			"nothing; name at least one of destination.kinds, .domains or .serials")
+	}
+	if c.Application != nil && conditionApplicationEmpty(c.Application) {
+		return fmt.Errorf("match: application names no process, so it matches nothing; name the "+
+			"executables in application.processes")
+	}
+	if c.Data != nil && conditionDataEmpty(c.Data) {
+		return fmt.Errorf("match: data names no detector, label, dataset or fingerprint, so it "+
+			"matches nothing; name a detector or a dataset or a fingerprint")
+	}
+	return nil
 }
 
 func conditionDepth(c policy.Condition) int {
@@ -382,7 +594,7 @@ func conditionDepth(c policy.Condition) int {
 
 // handleCreatePolicy creates a policy and publishes its first version.
 func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -423,7 +635,7 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 
 	s.audit(r, p, "policy.create", created.ID.String(), map[string]any{
 		"name": created.Name, "verdict": string(req.Document.Action.Verdict),
-		"enabled": created.Enabled,
+		"enabled": created.Enabled, "fail_closed": req.Document.Action.FailClosed,
 	})
 
 	writeJSON(w, r, http.StatusCreated, created)
@@ -435,7 +647,7 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 // unchanged, because an incident cites the exact version that produced it and
 // "which rule text was in force" must have one answer per version number.
 func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -483,6 +695,7 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 
 	s.audit(r, p, "policy.update", policyID.String(), map[string]any{
 		"name": req.Name, "version": version, "enabled": req.Enabled,
+		"fail_closed": req.Document.Action.FailClosed,
 	})
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"version": version})
@@ -509,7 +722,7 @@ func (s *Server) handleGetPolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -569,7 +782,9 @@ type simulateRequest struct {
 // working needs to see, against their own fleet's history, how many operations
 // it would have stopped and whose.
 func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	// policy.publish is held by owner and admin and not by analyst or
+	// auditor, which is what the old requireAdmin said (see internal/server/rbac).
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -614,7 +829,9 @@ func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
 // handleSimulateBundle replays the whole enabled policy set, which is what the
 // fleet would actually enforce once the strictest match is taken across it.
 func (s *Server) handleSimulateBundle(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	// policy.publish is held by owner and admin and not by analyst or
+	// auditor, which is what the old requireAdmin said (see internal/server/rbac).
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -653,6 +870,16 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 	// `detail` that is sometimes an object and sometimes null. Existing rows
 	// keep their stored bytes and still verify, because the chain covers each
 	// row's own detail rather than a schema.
+	if p.ElevationGrantID != uuid.Nil {
+		// Acting under a time-boxed elevation: say so on the record without
+		// mutating the caller's map.
+		withGrant := make(map[string]any, len(detail)+1)
+		for k, v := range detail {
+			withGrant[k] = v
+		}
+		withGrant["elevation_grant"] = p.ElevationGrantID.String()
+		detail = withGrant
+	}
 	body := []byte("{}")
 	if detail != nil {
 		marshalled, err := json.Marshal(detail)
@@ -701,7 +928,7 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 // Deliberately not a PATCH on the policy: this endpoint takes one boolean and
 // can do nothing else, which is what makes it safe to reach for under pressure.
 func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, ok := s.require(w, r, rbac.PolicyPublish)
 	if !ok {
 		return
 	}
@@ -772,6 +999,34 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": *req.Enabled})
 }
 
+// validPolicyOperations is every operation the collectors report (collector's
+// Op* set in internal/agent/collector), compared case-insensitively -- that is
+// how policy.Condition.eval matches them, so the vocabulary here is the exact
+// set an endpoint can emit. "copy" for file_copy, "moved" for rename: typos a
+// console author reaches for that are not among these. A rule naming one of
+// them compiled, signed, shipped and never fired -- the silent-never-fires
+// case this check exists to end.
+var validPolicyOperations = map[string]bool{
+	collector.OpCreate: true, collector.OpModify: true, collector.OpCopy: true,
+	collector.OpRename: true, collector.OpDelete: true, collector.OpRead: true,
+	collector.OpWrite: true, collector.OpCopyOut: true, collector.OpPrint: true,
+	collector.OpMount: true, collector.OpUpload: true, collector.OpPrompt: true,
+	collector.OpPasteOut: true, collector.OpResponse: true,
+	collector.OpIntegrityChanged: true, collector.OpIntegrityDeleted: true,
+}
+
+// operationNames lists validPolicyOperations for an error message. The
+// comparison below is case-insensitive, so the message offers the spelling
+// an endpoint actually reports rather than the typo the author wrote.
+func operationNames() []string {
+	names := make([]string, 0, len(validPolicyOperations))
+	for op := range validPolicyOperations {
+		names = append(names, strings.ToLower(op))
+	}
+	slices.Sort(names)
+	return names
+}
+
 // validPolicyChannels is every policy.Channel constant: the vocabulary a
 // condition's channel leaf is drawn from, and the one the agent reports
 // (internal/agent/decision fills policy.Input.Channel straight from the
@@ -828,6 +1083,17 @@ func conditionNamesKnownVocabulary(c policy.Condition) error {
 		if !validPolicyChannels[ch] {
 			return fmt.Errorf("channel: %q is not a channel the agent reports, so the rule "+
 				"could never fire; the channels are %s", ch, strings.Join(policyChannelNames(), ", "))
+		}
+	}
+	for _, op := range c.Operation {
+		// Case-insensitive, the way policy.Condition.eval matches operations
+		// (containsFold); a typo like "copy" for file_copy would pass an
+		// exact comparison here but still never match, so the check has to
+		// use the same matching the evaluator does.
+		if !validPolicyOperations[strings.ToLower(op)] {
+			return fmt.Errorf("operation: %q is not an operation the collector reports, so "+
+				"the rule could never fire; the operations are %s",
+				op, strings.Join(operationNames(), ", "))
 		}
 	}
 	if c.Destination != nil {

@@ -14,7 +14,7 @@
 // Neither mistake is catchable by running the manifest here, because there is no
 // container runtime in this environment and there is certainly not a bank's. So
 // the check is textual and structural: every DLP_ variable and every flag the
-// manifests use has to exist in cmd/dlp-server, and the test fails the build if
+// manifests use has to exist in cmd/dssone-server, and the test fails the build if
 // one drifts.
 //
 // It is the same technique as TestTheConsoleFilterOffersOnlyRealChannels, and for
@@ -36,6 +36,15 @@ import (
 var manifests = []string{
 	"airgap/compose.yml",
 	"docker-compose.yml",
+	"production/docker-compose.yml",
+}
+
+// examples are opt-in compose OVERRIDES. They are deliberately not in
+// manifests: an override cannot be parsed or rendered without the base file it
+// extends, so the flag/env/digest checks above (which assume a whole manifest)
+// do not apply to it. They have their own checks.
+var examples = []string{
+	"examples/compose.minio.yml",
 }
 
 // readManifests returns the manifests' contents, keyed by path.
@@ -52,20 +61,20 @@ func readManifests(t *testing.T) map[string]string {
 	return out
 }
 
-// serverSource is cmd/dlp-server, which is where both the flags and the
+// serverSource is cmd/dssone-server, which is where both the flags and the
 // environment variables are read.
 func serverSource(t *testing.T) string {
 	t.Helper()
 	var b strings.Builder
-	entries, err := os.ReadDir(filepath.Join("..", "cmd", "dlp-server"))
+	entries, err := os.ReadDir(filepath.Join("..", "cmd", "dssone-server"))
 	if err != nil {
-		t.Fatalf("read cmd/dlp-server: %v", err)
+		t.Fatalf("read cmd/dssone-server: %v", err)
 	}
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".go") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join("..", "cmd", "dlp-server", e.Name()))
+		raw, err := os.ReadFile(filepath.Join("..", "cmd", "dssone-server", e.Name()))
 		if err != nil {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
@@ -108,7 +117,7 @@ func TestEveryFlagInAManifestExists(t *testing.T) {
 		for _, m := range manifestFlag.FindAllStringSubmatch(body, -1) {
 			flag := strings.TrimPrefix(m[1], "-")
 			if !declared[flag] {
-				t.Errorf("%s passes -%s, which cmd/dlp-server does not declare; "+
+				t.Errorf("%s passes -%s, which cmd/dssone-server does not declare; "+
 					"the container would exit with a usage dump and restart for ever",
 					name, flag)
 			}
@@ -153,7 +162,7 @@ func TestEveryEnvironmentVariableInAManifestIsRead(t *testing.T) {
 			found++
 			v := m[1]
 			if !read[v] {
-				t.Errorf("%s sets %s, which cmd/dlp-server never reads; the server would "+
+				t.Errorf("%s sets %s, which cmd/dssone-server never reads; the server would "+
 					"start with that configuration silently ignored", name, v)
 			}
 		}
@@ -232,6 +241,44 @@ func TestTheMetricsPortIsNotPublishedToEveryInterface(t *testing.T) {
 			t.Errorf("the metrics port is published as %q; it has no authentication "+
 				"and must be bound to loopback", mapping)
 		}
+	}
+}
+
+// The optional ingest service must be scalable, so it may not publish a fixed
+// host port: a second replica from `--scale ingest=N` would collide with the
+// first. Ranges (or an unset host side) let each replica take the next free port.
+func TestTheIngestServiceHasNoFixedHostPorts(t *testing.T) {
+	body := readManifests(t)["airgap/compose.yml"]
+
+	start := strings.Index(body, "\n  ingest:")
+	if start < 0 {
+		t.Fatal("airgap/compose.yml has no ingest service; this guard would pass vacuously")
+	}
+	block := body[start+1:]
+	// The block ends at the next top-level service or the top-level secrets key.
+	next := regexp.MustCompile(`(?m)^(  [a-z]|secrets:)`)
+	if loc := next.FindStringIndex(block[len("  ingest:"):]); loc != nil {
+		block = block[:len("  ingest:")+loc[0]]
+	}
+
+	mappings := portMappings(block)
+	if len(mappings) == 0 {
+		t.Fatal("the ingest service publishes no ports; this guard would pass vacuously")
+	}
+	for _, mapping := range mappings {
+		parts := strings.Split(mapping, ":")
+		if len(parts) < 2 {
+			continue // container port only: compose picks an ephemeral host port
+		}
+		// Drop the container side; the host port is then the last remaining
+		// part, with an optional leading ip.
+		host := parts[len(parts)-2]
+		if host == "" || strings.Contains(host, "-") {
+			continue
+		}
+		t.Errorf("the ingest service publishes %q with a fixed host port; use a range "+
+			"such as \"8444-8499:8443\" so `docker compose --profile ingest up -d "+
+			"--scale ingest=N` can start every replica", mapping)
 	}
 }
 
@@ -325,11 +372,17 @@ func TestComposeAcceptsTheManifests(t *testing.T) {
 			// is the only reason this can run at all in an environment with no
 			// container runtime.
 			cmd := exec.Command("docker", "compose", "-f", name, "config", "--quiet")
-			// The air-gap manifest requires these; supplying placeholders keeps
-			// the test about structure rather than about a local .env file.
+			// Every manifest's ${VAR:?} guards, as placeholders, so the test is
+			// about structure rather than about a local .env file: the
+			// air-gap-ish ones need the passwords and base URL, the production
+			// one additionally its SMTP relay and the platform/status tokens.
 			cmd.Env = append(os.Environ(),
 				"DLP_MIGRATE_PASSWORD=x", "DLP_APP_PASSWORD=x",
-				"DLP_SYSTEM_PASSWORD=x", "DLP_BASE_URL=https://dlp.example")
+				"DLP_SYSTEM_PASSWORD=x", "DLP_BASE_URL=https://dlp.example",
+				"DLP_DATABASE_HOST=localhost",
+				"DLP_SMTP_HOST=smtp.example", "DLP_SMTP_FROM=noreply@example",
+				"DLP_SMTP_USERNAME=u", "DLP_SMTP_PASSWORD=p",
+				"DLP_PLATFORM_ADMIN_TOKEN=x", "DLP_STATUS_ADMIN_TOKEN=x")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("compose rejected %s: %v\n%s", name, err, out)
 			}
@@ -340,13 +393,20 @@ func TestComposeAcceptsTheManifests(t *testing.T) {
 // The manifests must not name a service this codebase does not have.
 //
 // The roadmap line for this work asked for bundled MinIO, OpenSearch and NATS.
-// None of them is referenced by any Go file: events are in PostgreSQL, there is
-// no object store and there is no message bus. Shipping them would give a bank
-// three more services to patch, scan and get change-board approval for, in aid
-// of components that do not exist -- and this test is what stops one being added
-// back because a diagram said so.
+// OpenSearch, Elasticsearch, NATS, Redis and Kafka are referenced by no Go file:
+// events are in PostgreSQL (plus the optional object-store log lake, ADR-0014),
+// and there is no message bus. Shipping them would give a bank more services to
+// patch, scan and get change-board approval for, in aid of components that do
+// not exist -- and this test is what stops one being added back because a
+// diagram said so.
+//
+// MinIO was on this list until the object store landed. It is now referenced by
+// code (the internal/objstore S3 backend speaks to any S3-compatible service),
+// but only as an opt-in: it is removed from this list deliberately, and
+// TestMinioIsNeverInADefaultManifest keeps it out of every default manifest and
+// behind a compose profile in the one example that mentions it.
 func TestNoManifestBundlesAServiceNothingUses(t *testing.T) {
-	unused := []string{"minio", "opensearch", "elasticsearch", "nats", "redis", "kafka"}
+	unused := []string{"opensearch", "elasticsearch", "nats", "redis", "kafka"}
 
 	for name, body := range readManifests(t) {
 		lower := strings.ToLower(body)
@@ -364,6 +424,91 @@ func TestNoManifestBundlesAServiceNothingUses(t *testing.T) {
 	// And the claim above stays true.
 	if slices.Contains(unused, "postgres") {
 		t.Fatal("postgres is not unused")
+	}
+}
+
+// MinIO is an opt-in, never a default.
+//
+// The object store is a local directory unless the operator points it at an
+// S3-compatible service, so no default manifest may start a MinIO. The one
+// example that defines it must put every minio-image service behind the
+// `objectstore` compose profile, which is what makes a plain `docker compose up`
+// unable to start it even with the override file listed.
+func TestMinioIsNeverInADefaultManifest(t *testing.T) {
+	imageLine := regexp.MustCompile(`(?m)^\s+image:\s*(\S+)`)
+
+	// Every default manifest: all three in `manifests` now (the production
+	// one joined the air-gap and local ones when deploy_test started parsing
+	// it, so its flags, env and images are mechanically checked there too).
+	for _, name := range manifests {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		for _, m := range imageLine.FindAllStringSubmatch(withoutComments(string(raw)), -1) {
+			if strings.Contains(strings.ToLower(m[1]), "minio") {
+				t.Errorf("%s has a minio image (%s); MinIO is opt-in via "+
+					"examples/compose.minio.yml only", name, m[1])
+			}
+		}
+	}
+
+	// Every minio-image service in the examples must declare the objectstore
+	// profile. Services are the two-space-indented keys under `services:`.
+	serviceKey := regexp.MustCompile(`^  ([a-z][a-z0-9_-]*):\s*$`)
+	profiles := regexp.MustCompile(`^\s+profiles:\s*\[(.*)\]`)
+	sawMinio := false
+	for _, name := range examples {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		var (
+			inServices bool
+			service    string
+			minio      = map[string]bool{}
+			gated      = map[string]bool{}
+		)
+		for _, line := range strings.Split(withoutComments(string(raw)), "\n") {
+			line = strings.TrimRight(line, "\r")
+			if line != "" && !strings.HasPrefix(line, " ") {
+				inServices = strings.HasPrefix(line, "services:")
+				service = ""
+				continue
+			}
+			if !inServices {
+				continue
+			}
+			if m := serviceKey.FindStringSubmatch(line); m != nil {
+				service = m[1]
+				continue
+			}
+			if service == "" {
+				continue
+			}
+			if m := imageLine.FindStringSubmatch(line); m != nil &&
+				strings.Contains(strings.ToLower(m[1]), "minio") {
+				minio[service] = true
+			}
+			if m := profiles.FindStringSubmatch(line); m != nil {
+				for _, p := range strings.Split(m[1], ",") {
+					if strings.TrimSpace(p) == "objectstore" {
+						gated[service] = true
+					}
+				}
+			}
+		}
+		for svc := range minio {
+			sawMinio = true
+			if !gated[svc] {
+				t.Errorf("%s: service %s uses a minio image but does not declare "+
+					"profiles: [objectstore]; a plain `docker compose up` could start it",
+					name, svc)
+			}
+		}
+	}
+	if !sawMinio {
+		t.Fatal("no minio service found in the examples; this guard would pass vacuously")
 	}
 }
 

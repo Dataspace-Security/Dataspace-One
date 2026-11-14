@@ -56,7 +56,7 @@ user, which file, which process), and useless for remote workers off the corpora
 ## Implementation status
 
 Built 2026-09-11. `internal/agent/browser` (protocol, decision path, platform listeners),
-`cmd/dlp-browser-host` (the relay), `web/extension` (MV3).
+`cmd/dssone-browser-host` (the relay), `web/extension` (MV3).
 
 | Consequence above | Where it landed |
 | --- | --- |

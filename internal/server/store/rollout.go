@@ -262,6 +262,36 @@ func (db *DB) RolloutsReadyToPromote(ctx context.Context, soakedBefore time.Time
 	return out, err
 }
 
+// RolloutChangesSince returns the tenants that had a rollout row change after a
+// cutoff: a ring promoted, a rollout completed, halted or superseded.
+//
+// System-scoped and cross-tenant on purpose, for the same reason as
+// BundleHeadsSince: it is a fan-out signal that names no more than which tenant
+// changed, and the poller that consumes it must watch every tenant at once.
+// Every status is included -- waking a waiter that then finds nothing new for
+// its ring is cheap, and missing a wake costs a whole long poll.
+func (db *DB) RolloutChangesSince(ctx context.Context, since time.Time) ([]uuid.UUID, error) {
+	var out []uuid.UUID
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select distinct tenant_id from policy_rollouts where updated_at > $1`, since)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			out = append(out, id)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // --- Bundle selection by ring ---------------------------------------------
 
 // LatestBundleForRing returns the newest bundle a device in this ring may have.
@@ -384,24 +414,30 @@ type EnforcementState struct {
 // SetEnforcement flips the kill switch for a tenant.
 func (db *DB) SetEnforcement(ctx context.Context, tenantID uuid.UUID, disabled bool, reason string, now time.Time) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var at *time.Time
-		if disabled {
-			at = &now
-		}
-		tag, err := tx.Exec(ctx, `
-			update tenants
-			set enforcement_disabled = $2,
-			    enforcement_disabled_at = $3,
-			    enforcement_disabled_reason = nullif($4, '')
-			where id = $1`, tenantID, disabled, at, reason)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return SetEnforcementTx(ctx, tx, tenantID, disabled, reason, now)
 	})
+}
+
+// SetEnforcementTx is SetEnforcement inside a tenant transaction the caller
+// already holds, so an approved change can commit with its audit row.
+func SetEnforcementTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, disabled bool, reason string, now time.Time) error {
+	var at *time.Time
+	if disabled {
+		at = &now
+	}
+	tag, err := tx.Exec(ctx, `
+		update tenants
+		set enforcement_disabled = $2,
+		    enforcement_disabled_at = $3,
+		    enforcement_disabled_reason = nullif($4, '')
+		where id = $1`, tenantID, disabled, at, reason)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 // Enforcement reads the kill-switch position.

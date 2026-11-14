@@ -545,6 +545,7 @@ function EscalationContactsCard({
               <input
                 className="input"
                 type="email"
+                aria-label="Email address to notify"
                 placeholder="oncall@example.com"
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}

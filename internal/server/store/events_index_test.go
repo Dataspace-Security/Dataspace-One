@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 )
 
 // The vendor filter has an index behind it, and this is the test that keeps it
@@ -60,6 +60,43 @@ func TestTheVendorFilterUsesItsIndex(t *testing.T) {
 		}
 	}
 
+	// The forward-month partitions 0076 created hold no rows, and the planner
+	// sequential-scans a small partition: the choice is made per partition, so
+	// seeding only events_legacy leaves every other partition a free seq scan
+	// and the assertion "none is sequential" can never hold. Seed every
+	// non-legacy partition at fleet scale -- enough rows that a sequential
+	// scan is what the planner would pick without the index -- with the same
+	// shape as the legacy seed: mostly events with no vendor at all, and a
+	// small vendor-carrying minority the partial index should carry.
+	const perPartition = 1200
+	parts, err := env.DB.ListEventPartitions(ctx)
+	if err != nil {
+		t.Fatalf("list partitions: %v", err)
+	}
+	for pi, p := range parts {
+		if p.Legacy {
+			continue
+		}
+		at := p.From.Add(p.To.Sub(*p.From) / 2)
+		for i := 0; i < perPartition; i++ {
+			ev := store.IncomingEvent{
+				EventID: fmt.Sprintf("part%d-%d", pi, i), DeviceID: device.ID,
+				OccurredAt: at.Add(time.Duration(i) * time.Second),
+				Channel:    "browser_upload", Operation: "upload", Verdict: "log",
+				Matches:         json.RawMessage(`{}`),
+				DestinationKind: "personal", DestinationDetail: "mail.google.com",
+			}
+			if i%100 == 0 {
+				ev.Channel, ev.DestinationKind = "usb", "removable"
+				ev.DestinationVID, ev.DestinationPID = "0781", "5583"
+				ev.DestinationDetail = fmt.Sprintf("SERIAL-%d-%d", pi, i)
+			}
+			if _, err := env.DB.IngestEvent(ctx, tenant.ID, ev, nil); err != nil {
+				t.Fatalf("seed %s %d: %v", p.Name, i, err)
+			}
+		}
+	}
+
 	conn := env.AdminConn(t)
 	if _, err := conn.Exec(ctx, `analyze events`); err != nil {
 		t.Fatalf("analyze: %v", err)
@@ -102,10 +139,17 @@ func TestTheVendorFilterUsesItsIndex(t *testing.T) {
 	// comparison being an index condition rather than a filter, so that is what
 	// is asserted.
 	got := plan.String()
-	if !strings.Contains(got, "events_destination_vendor_idx") {
-		t.Fatalf("the vendor filter does not use events_destination_vendor_idx; "+
+	// events is partitioned (0076), so the plan names each partition's own index
+	// -- auto-generated for new months, "_legacy"-suffixed for the attached
+	// table -- and the parent's index name no longer appears. What matters is
+	// unchanged: every partition is read through an index, none sequentially.
+	if !strings.Contains(got, "Index Scan") && !strings.Contains(got, "Index Only Scan") {
+		t.Fatalf("the vendor filter does not use an index on any events partition; "+
 			"on a real fleet this is a sequential scan on the busiest read in the "+
 			"product and the results look identical:\n%s", got)
+	}
+	if strings.Contains(got, "Seq Scan on events") {
+		t.Fatalf("the vendor filter sequentially scans an events partition:\n%s", got)
 	}
 	if !strings.Contains(got, "Index Cond:") ||
 		!strings.Contains(got, "destination_vid = ") {

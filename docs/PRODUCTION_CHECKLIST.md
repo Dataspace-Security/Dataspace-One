@@ -1,7 +1,7 @@
 # Production go-live checklist
 
 What to check, set and watch before the multi-tenant service takes real tenants, written
-from what `cmd/dlp-server` and `internal/server` do today rather than from the target
+from what `cmd/dssone-server` and `internal/server` do today rather than from the target
 architecture. Every claim names the file it was read from. Where the code is honest about
 a gap, this document repeats the gap rather than papering over it; see "Known gaps".
 
@@ -26,7 +26,7 @@ Every gate below exists and runs today. None of them is optional for a productio
 | Extension | `npm ci`, prettier, `npm run test` in `web/extension` | job `extension` | The content script against a real DOM. |
 | Reproducible build | `scripts/verify-reproducible.sh` | job `reproducible` | Two builds from two directories produce identical bytes; the published checksums mean something. |
 | Dependency vulnerabilities | `make vulncheck`, `npm audit --audit-level=high` | `.github/workflows/vulnerabilities.yml`, on every push and weekly | Reachable CVEs in the Go module graph and the two npm trees. |
-| Deployment manifests | `go test ./deploy` | part of `make test-ci` | Every `DLP_` variable and every flag in `deploy/docker-compose.yml` and `deploy/airgap/compose.yml` exists in `cmd/dlp-server`. |
+| Deployment manifests | `go test ./deploy` | part of `make test-ci` | Every `DLP_` variable and every flag in `deploy/docker-compose.yml` and `deploy/airgap/compose.yml` exists in `cmd/dssone-server`. |
 | End-to-end smoke | `make e2e` | **by hand; not in CI** (`e2e/README.md`, "Why this is not in CI yet") | The real server, a real PostgreSQL, the real console build in a headless Chromium: every route in both colour schemes and three write-through flows, each confirmed against the API. |
 
 Before the release is tagged:
@@ -40,10 +40,13 @@ Before the release is tagged:
    bundles, SSO, email codes, sign-up and webhooks are exercised only by the Go suites.
 3. Migrations have been applied in order on a copy of production: restore the latest
    `pg_dump` to a staging database, run `deploy/bootstrap.sql` there if the roles do not
-   exist, then `dlp-server -migrate` with `DLP_MIGRATE_DATABASE_URL` pointing at it, then
-   `dlp-server -verify` with the production `DLP_CA_KEK`. `-verify` must report `schema`,
-   `deployment`, `sealed` and `audit` clean (`internal/server/preflight`). Time the
-   `-migrate` run: it is the number the maintenance window is planned around.
+   exist, then `dssone-server -migrate` with `DLP_MIGRATE_DATABASE_URL` pointing at it, then
+   `dssone-server -verify` with the production `DLP_CA_KEK`. `-verify` must report `schema`,
+   `key manager`, `deployment key`, `sealed values`, `object store`, `patch repository`,
+   `patch signing key` and `audit chain` OK or skipped with a reason, never FAILED
+   (`internal/server/preflight`; [runbooks/restore-drill.md](runbooks/restore-drill.md) explains each). Time the
+   `-migrate` run: it is the number the maintenance window is planned around. The same
+   steps are scripted in [runbooks/restore-drill.md](runbooks/restore-drill.md).
 4. `make test-isolation` has been run after any change under
    `internal/server/store/migrations/`.
 5. `docs/RELEASES.md` has an entry for the version being shipped. The file is embedded in
@@ -52,7 +55,7 @@ Before the release is tagged:
 
 ## 2. Configuration matrix
 
-Everything `cmd/dlp-server/main.go` reads, with what happens when it is absent. The server
+Everything `cmd/dssone-server/main.go` reads, with what happens when it is absent. The server
 starts with almost nothing set; the cost of a missing value is a feature that is quietly off,
 logged once at start-up. Read the start-up log on the first deploy and compare it to this
 table.
@@ -66,7 +69,7 @@ anything that can list it.
 
 | Flag | Required | Production value | When missing or wrong |
 | --- | --- | --- | --- |
-| `-role` | yes (default `api`) | `api` | `ingest` and `worker` refuse to start: "role %q is not implemented yet". One process serves the console API, the agent listener, ingest and every background worker. |
+| `-role` | yes (default `combined`) | `combined` for a single box; `api` + `ingest` to split the tiers | `api` = console only (no agent listener, no ingest pipeline); `ingest` = the agent mTLS listener + event pipeline, scaled on its own; `combined` = everything in one process (the single-box default). An unknown value refuses to start naming the valid set. The `worker` role is still unimplemented. The deploy manifests ship `ingest` as an off-by-default, profiles-gated service. |
 | `-tenancy` | yes (default `multi`) | `multi` for the service; `single` for the private edition | `single` makes `-license` mandatory, lets SIEM, webhook and notification routes reach private addresses and plain `http` (`siem.ReachFor`), and ignores `-signup`. `multi` refuses private and link-local destinations: a tenant's URL is input to our own network. |
 | `-addr` | yes (default `:8443`) | an internal bind address behind the TLS-terminating proxy, e.g. `0.0.0.0:8080` | The console listener is plain HTTP; the binary never terminates TLS on it. The image documents 8080 (`deploy/Dockerfile` `EXPOSE`); the default `:8443` is the one to change. |
 | `-agent-addr` | yes, for a fleet | `0.0.0.0:8443` | Empty disables the agent listener: no enrollment, no heartbeat, no ingest, no bundle distribution. Setting it without `DLP_CA_KEK` or without `-agent-cert`/`-agent-key` is a start-up error. |
@@ -75,11 +78,12 @@ anything that can list it.
 | `-base-url` | yes | this deployment's public console origin, e.g. `https://dlp.example.com` | Single sign-on is unavailable ("the redirect URI cannot be built"). Links in notification emails, webhook notices and SLA escalation emails have no origin. The SIEM forwarder identifies itself by the machine's hostname instead. |
 | `-console-dir` | yes, for the console | the `web/console/dist` of the same release | Empty serves the API only. The status page's Console component then reports ok with a note; a configured directory with no `index.html` reports an outage. |
 | `-metrics-addr` | recommended | an interface only the scraper reaches, e.g. `0.0.0.0:9100` published to loopback | Empty disables `/metrics`. The port has **no authentication**; the server logs a warning saying so. Never on the console or agent listener. |
+| `-ingest-max-events-per-minute` / `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap; a soft backpressure threshold is derived from it | `0` (the default) keeps the ingest package's built-in hard cap, but the derived soft threshold (80% of the cap in effect) is always on: a tenant between the soft threshold and the hard cap gets its batch accepted and stored, with a `Retry-After` hint and `dssone_ingest_backpressure_total` moving where neither existed before the soft threshold. Over the hard cap the batch is refused with 429 + Retry-After (`dssone_ingest_throttled_total`). Read only on roles that run ingest (`ingest`, `combined`). |
 | `-license` / `DLP_LICENSE_FILE` | `single` only | the signed entitlement file | `single` without it is a start-up error that quotes the deployment id to ask for one. `multi` runs unlicensed: seat and expiry limits are not enforced and `GET /api/v1/license` says so. A present but unreadable or unverifiable file is fatal in both modes; an expired one is never fatal. |
 | `-content` / `DLP_CONTENT_FILE` | no | a signed detector content pack, when one has been issued | The built-in detector set runs. A present but unverifiable pack is fatal at start, by design. |
 | `-smtp-host`, `-smtp-port` (default `587`), `-smtp-from` | yes, for the service | the relay, its STARTTLS port, and a From address the relay will send for | **Without SMTP there is no email sign-in** (`email_otp: false`, the two OTP endpoints answer 503), **no self-serve sign-up** (503 "sign-up needs email configured"), **invitations are created but not sent** (the response says `mail: "not configured"`), **no notification email** (the in-console feed and bell still work), no SLA-breach email, no cancellation email, and the **account sweep does not run** (see section 5). `-smtp-host` without `-smtp-from` logs a warning and behaves as unset. Credentials are `DLP_SMTP_USERNAME` / `DLP_SMTP_PASSWORD`, never flags. |
 | `-signup` | the service's choice | set, on the multi-tenant service | Exposes `POST /api/v1/signup` and its two siblings. Needs SMTP: there is no start-up check, the endpoint answers 503 at request time. Ignored under `-tenancy single`. |
-| `-platform-admin-token` | yes, for the service | a long random bearer token held by the operator, not by any tenant | Empty answers 503 "platform operations are not configured" on `POST /api/v1/account/suspend`, `unsuspend`, `payment-failed`, `payment-recovered`. Without it there is no way to suspend a tenant or start the dunning clock (`internal/server/api/account.go`). |
+| `-platform-admin-token` | yes, for the service | a long random bearer token held by the operator, not by any tenant | Empty answers 503 "platform operations are not configured". This token now guards the whole **superadmin plane** (`internal/server/api/platform.go`), not just suspend/unsuspend: catalogue and pricing (`/api/v1/platform/features`), entitlement grant/revoke and seat ceilings (`/api/v1/platform/entitlements/*`), tenant creation (`POST /api/v1/platform/tenants`), the global kill switch (`/api/v1/platform/kill-switch`) and the platform audit trail (`GET /api/v1/platform/audit`), plus the original account operations (`/api/v1/account/suspend`, `unsuspend`, `payment-failed`, `payment-recovered`). Every superadmin act is recorded on the deployment-wide `platform_audit` chain, distinct from any tenant's own log. Without the token there is no way to suspend a tenant, grant a feature, or flip the kill switch. |
 | `-status-admin-token` / `DLP_STATUS_ADMIN_TOKEN` | yes, for the service | a separate long random bearer token | Empty: incidents cannot be posted to the public status page (503); logged at start. `GET /api/v1/status` works regardless. |
 | `-region` | recommended | the label the status page prints, e.g. `India · ap-south-1` | The page prints no region. Informational only; it does not move data. |
 | `-dev-principal` + `DLP_DEV_TOKEN` | **must be unset** | unset | Set, every request carrying `DLP_DEV_TOKEN` acts as that principal, the console shows an *Access token* tab, and the server logs "DEVELOPMENT AUTHENTICATION ENABLED" at warn. Nothing refuses it in production; only configuration does. |
@@ -93,6 +97,7 @@ anything that can list it.
 | `DLP_DATABASE_URL` | yes | `dlp_app` connection string | `store.Open` fails; the process does not start. |
 | `DLP_SYSTEM_DATABASE_URL` | yes | `dlp_system` connection string | `store.Open` accepts its absence, but every cross-tenant operation then fails with "no system pool configured": tenant creation, enrollment token resolution, sign-in lookups, sign-up, retention, the status sampler, `-verify`'s schema check. Treat it as required. |
 | `DLP_MIGRATE_DATABASE_URL` | for `-migrate` | `dlp_migrate` connection string | `-migrate` refuses to run. Never give it to the long-running process: the request path has no DDL rights by design. |
+| `DLP_INGEST_MAX_EVENTS_PER_MINUTE` | no | the per-tenant hard ingest cap (see the `-ingest-max-events-per-minute` flag) | Unset or `0` keeps the built-in hard cap, but the derived soft threshold is always on: tenants between it and the cap are asked to slow with a `Retry-After` hint. Read only on roles that run ingest. |
 | `DLP_CA_KEK` or `DLP_CA_KEK_FILE` | yes, unless a key manager is used | base64 of 32 random bytes (`openssl rand -base64 32`) | **Without a key**: no agent enrollment, no bundle signing or distribution, no exact data matching, no document fingerprinting, no SSO, and webhook deliveries fail "cannot sign" (`webhooks.post` fails closed). Each is logged at start. `-agent-addr` is refused. |
 | `DLP_KMS_ADDR`, `_MOUNT`, `_KEY`, `_TOKEN` or `_TOKEN_FILE`, `_CA_CERT`, `_TIMEOUT` | alternative to the KEK | a Vault Transit key the process wraps data keys with (`internal/server/kms`) | Setting both `DLP_CA_KEK` and `DLP_KMS_ADDR` is a hard error: a deployment has one key. The key manager is checked for reachability before the deployment-key check, so a bad token reads as an outage, never as a key mismatch. |
 | `DLP_CA_KEK_NEXT` / `DLP_KMS_NEXT_*` | `-rekey` only | the key to move to | Only read by `-rekey`. Must not be set on a serving process. |
@@ -104,7 +109,7 @@ anything that can list it.
 | `TZ`, `ZONEINFO` | from the image | `UTC`; `/usr/share/zoneinfo.tar.gz` | The image is `FROM scratch` with no tzdata; without `ZONEINFO` a tenant's `Asia/Kolkata` working hours resolve to UTC. `deploy/Dockerfile` sets it. |
 
 `DLP_TEST_DATABASE_URL` is read only by the test suites and `DLP_ENROLLMENT_TOKEN` only by
-`cmd/dlp-agent`; neither belongs on a server.
+`cmd/dssone-agent`; neither belongs on a server.
 
 ## 3. Secrets and keys
 
@@ -118,7 +123,7 @@ name). Generate it once, store it in the secret store the platform already has, 
 a file, and back it up separately from the database: a database restore without its key is
 rows nobody can open, and `-verify` is how that is caught before the fleet reconnects.
 
-**Rotation** is `dlp-server -rekey` with `DLP_CA_KEK` (current) and `DLP_CA_KEK_NEXT` (next),
+**Rotation** is `dssone-server -rekey` with `DLP_CA_KEK` (current) and `DLP_CA_KEK_NEXT` (next),
 or the `DLP_KMS_NEXT_*` set, **with the control plane stopped**: a running replica still
 holds the old key and would keep sealing new rows under it. Then set the new key as current,
 start, and confirm with `-verify`. Keep the old key until `-verify` is clean; it is the only
@@ -141,7 +146,7 @@ AUTHENTICATION ENABLED" and for `key_source=build` on the licence line.
 build and bound to the deployment id recorded in the `deployment` table on first start
 (`0022_deployment_identity.sql`). Rebuilding a deployment from scratch produces a new id and
 needs a re-issued licence. An expired licence is reported (`GET /api/v1/license`,
-`dlp_license_valid`) and never stops the process: a lapsed invoice must not stop a
+`dssone_license_valid`) and never stops the process: a lapsed invoice must not stop a
 deployment from protecting data.
 
 **Database passwords.** `deploy/bootstrap.sql` creates the three roles with the passwords
@@ -209,11 +214,23 @@ need care on a populated database:
 **Backups** are the operator's: `pg_dump -Fc` of the one database, on whatever schedule the
 retention promise to tenants needs, plus the key encryption key held somewhere the dump is
 not. The restore procedure, the four `-verify` checks and the drill that was actually run
-are in [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md). No RTO or RPO is
-stated anywhere in this repository, and this document does not add one.
+are in [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md).
 
-**Pool size.** `dlp_db_pool_connections{state=...}` and
-`dlp_db_pool_acquire_waits_total` are exported every 15 seconds (`pollPoolStats`); a rising
+- [ ] Continuous WAL archiving and base backups are on, so a restore can target a point in
+  time (PITR), not only the last dump. Guidance, settings and an unmeasured targets table:
+  [deploy/production/POSTGRES_HA.md](../deploy/production/POSTGRES_HA.md).
+- [ ] The database has a synchronous standby in a second availability zone (managed
+  Multi-AZ, or three Patroni nodes), and `DLP_DATABASE_URL` names the cluster endpoint.
+- [ ] The key encryption key (or key manager key) is backed up separately from the database
+  backups; a PITR database without the matching key is not usable.
+- [ ] The object store, if used, has versioning and replication (S3) or erasure coding
+  (MinIO).
+- [ ] The [restore drill](runbooks/restore-drill.md) has been run at production data
+  volume, and the measured times recorded. No RTO or RPO is stated anywhere in this
+  repository, and this document does not add one.
+
+**Pool size.** `dssone_db_pool_connections{state=...}` and
+`dssone_db_pool_acquire_waits_total` are exported every 15 seconds (`pollPoolStats`); a rising
 wait count is the early warning that the pool is too small for the replica count.
 
 ## 5. Background workers and multi-replica behaviour
@@ -221,8 +238,8 @@ wait count is the early warning that the pool is too small for the replica count
 Every replica is the same process with the same flags; there is no leader election and no
 special replica (`docs/features/11-platform-deployment.md`). Every loop `main.go` starts is
 declared safe on every replica, and the mechanism is named below so the claim can be checked.
-Each publishes `dlp_worker_runs_total`, `dlp_worker_errors_total` and
-`dlp_worker_last_run_timestamp_seconds` labelled `worker=<name>` where it calls
+Each publishes `dssone_worker_runs_total`, `dssone_worker_errors_total` and
+`dssone_worker_last_run_timestamp_seconds` labelled `worker=<name>` where it calls
 `WorkerPass`.
 
 | Loop | Interval | On every replica because | Metric label |
@@ -266,6 +283,20 @@ the last published bundle and keep delivering events (`internal/server/api/accou
 header). What the state gates is the console: writes answer 423 Locked while read-only,
 `POST /api/v1/enrollment-tokens` is refused while enrollment is paused, and non-owners of a
 suspended workspace are refused on every request, not only at sign-in.
+
+**Two-person approval and break-glass (migrations 0083, 0084; FEAT-004).** Not required to go
+live, but decide before the first customer does:
+
+- [ ] Opt in `two_person` for `retention.change` and `billing.change` on workspaces that
+  need separation of duties (`PUT /api/v1/change-approvals/settings`). The default is
+  `direct`.
+- [ ] Think before enabling it on `enforcement.disable`: it puts a second person in front of
+  the panic button. Re-enabling is never gated.
+- [ ] Route the `breakglass.activated` webhook and notification kind to the on-call channel,
+  and confirm an owner exists on every workspace (the alert goes to owners).
+- [ ] Alert on a stale `dssone_worker_last_run_timestamp_seconds{worker="breakglass_expiry"}`;
+  the sweeper only audits and alerts, it does not enforce expiry (see
+  `docs/runbooks/break-glass.md`).
 
 ## 6. Security posture
 
@@ -368,29 +399,30 @@ data), `GET /api/v1/releases`, the sign-in, OTP, sign-up, OIDC and recovery endp
 `GET /readyz` pings the `dlp_app` pool and answers 503 "database unavailable" on a blip. Point
 the load balancer and the orchestrator's readiness probe at `/readyz` and the liveness probe
 at `/healthz`: a database outage should drain traffic, not restart every replica. The image
-has no shell or curl, so a container healthcheck is `dlp-server -health-check
+has no shell or curl, so a container healthcheck is `dssone-server -health-check
 http://127.0.0.1:8080/readyz`, which exits non-zero unless it gets a 200.
 
 **Metrics** (`-metrics-addr`, Prometheus text format, `internal/server/metrics`):
-`dlp_build_info{version,commit}`, `dlp_http_requests_total`,
-`dlp_http_request_duration_seconds`, `dlp_db_pool_connections{state}`,
-`dlp_db_pool_acquire_waits_total`, `dlp_events_total`, `dlp_events_rejected_total` (dropped
-for good), `dlp_ingest_throttled_total` (refused with `Retry-After`, still spooled on the
-endpoint), `dlp_enrollments_total`, `dlp_endpoint_events_dropped_total`,
-`dlp_endpoint_spool_events` and `_max`, `dlp_fleet_devices`, `dlp_siem_backlog_seconds`,
-`dlp_siem_destinations`, `dlp_license_valid`, `dlp_license_expiry_timestamp_seconds`,
-`dlp_license_seats_used` / `_max`, `dlp_content_pack_version`, `dlp_kms_requests_total`,
-`dlp_kms_request_duration_seconds`, and the three worker series above. The one alert worth
-writing first is `time() - dlp_worker_last_run_timestamp_seconds > <interval>` per worker:
+`dssone_build_info{version,commit}`, `dssone_http_requests_total`,
+`dssone_http_request_duration_seconds`, `dssone_db_pool_connections{state}`,
+`dssone_db_pool_acquire_waits_total`, `dssone_events_total`, `dssone_events_rejected_total` (dropped
+for good), `dssone_ingest_throttled_total` (refused with `Retry-After`, still spooled on the
+endpoint), `dssone_enrollments_total`, `dssone_endpoint_events_dropped_total`,
+`dssone_endpoint_spool_events` and `_max`, `dssone_fleet_devices`, `dssone_siem_backlog_seconds`,
+`dssone_siem_destinations`, `dssone_license_valid`, `dssone_license_expiry_timestamp_seconds`,
+`dssone_license_seats_used` / `_max`, `dssone_content_pack_version`, `dssone_kms_requests_total`,
+`dssone_kms_request_duration_seconds`, and the three worker series above. The one alert worth
+writing first is `time() - dssone_worker_last_run_timestamp_seconds > <interval>` per worker:
 this codebase has shipped background jobs that never ran at all, and that is the shape that
 catches it.
 
-**The status page.** `GET /api/v1/status` and the console's `/status` route (reachable
-signed out) probe six components live, cached 30 seconds, with 90 days of history from
+**The status page.** `GET /api/v1/status`, the console's `/status` route (reachable
+signed out) and the JavaScript-free HTML page at `GET /public/status` (same data, same
+cache, a tight CSP; tests assert it carries no tenant string or id) probe six components live, cached 30 seconds, with 90 days of history from
 `status_samples`: Console (`index.html` readable), Agent API (database ping, degraded over
 250 ms, outage over 2 s), Event ingestion (a rolled-back insert, same bands), Bundle signing
 (a sealer is loaded), Webhooks & SIEM (enabled destinations whose last error is newer than
-their last success, across every tenant), Sign-in (each configured OIDC issuer's discovery
+their last success, across every tenant; the public note is count-free), Sign-in (each configured OIDC issuer's discovery
 document). Overall is the worst component. A day with no samples draws as unknown, never
 healthy. Incidents are posted with the status token (section 2); the `curl` examples are in
 `docs/features/13-production-readiness-operations.md`.
@@ -444,8 +476,9 @@ Stated in the code and in `docs/features/`; repeated here so go-live does not di
 - **Rate limiting at the gateway, an SLA and support tiers, a third-party security audit, a
   load test on production-shaped hardware, an RTO/RPO** are the unfilled items in
   `docs/features/13-production-readiness-operations.md` and
-  `runbooks/disaster-recovery.md`. `-role ingest` and `-role worker` do not exist; the
-  architecture's split tiers are one process today.
+  `runbooks/disaster-recovery.md`. `-role ingest` now runs as its own tier (off by default in
+  the manifests); `-role worker` still does not exist, so the periodic workers run inside the
+  console-serving roles.
 - **`make e2e` is not in CI** and does not exercise the KEK-, SMTP- or licence-dependent
   paths (section 1).
 
@@ -488,14 +521,14 @@ Procedure:
 2. Do **not** restore the database to roll the schema back. A restore discards every event,
    incident and audit row written since the dump, and the audit hash chain will say so to
    the next `-verify`. The schema is the one thing that must only move forward.
-3. Run `dlp-server -verify` with the previous binary against the live database. `schema`,
+3. Run `dssone-server -verify` with the previous binary against the live database. `schema`,
    `deployment`, `sealed` and `audit` should all be clean.
 4. If the release included a key rotation (`-rekey`), the rollback must run under the **new**
    key: the database is sealed under it now. The old key opens nothing after a rotation,
    which is why `-rekey` tells you to keep it only until `-verify` is clean, not as a
    rollback path.
 5. Watch `/readyz`, the `listening` log line's `version`, and
-   `dlp_worker_last_run_timestamp_seconds` per worker, as for a forward deploy.
+   `dssone_worker_last_run_timestamp_seconds` per worker, as for a forward deploy.
 
 Rolling the schema back is possible only by restoring a dump taken before `-migrate` ran,
 and only in the window before the new binary served traffic. If the migration itself is what

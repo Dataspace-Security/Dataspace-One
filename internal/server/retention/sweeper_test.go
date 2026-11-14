@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 )
 
@@ -399,6 +399,8 @@ func TestFloorsMatchTheDatabase(t *testing.T) {
 		{"evidence", store.RetentionSettings{EventDays: 400, EvidenceDays: MinEvidenceDays - 1, IncidentDays: 365}},
 		{"incidents", store.RetentionSettings{EventDays: 400, EvidenceDays: 90, IncidentDays: MinIncidentDays - 1}},
 		{"ceiling", store.RetentionSettings{EventDays: MaxDays + 1, EvidenceDays: 90, IncidentDays: 365}},
+		{"lake", store.RetentionSettings{EventDays: 400, EvidenceDays: 90, IncidentDays: 365, LakeDays: MinLakeDays - 1}},
+		{"lake ceiling", store.RetentionSettings{EventDays: 400, EvidenceDays: 90, IncidentDays: 365, LakeDays: MaxDays + 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := Validate(tc.in); err == nil {
@@ -416,20 +418,80 @@ func TestFloorsMatchTheDatabase(t *testing.T) {
 	floor := store.RetentionSettings{
 		TenantID: f.tenant.ID, EventDays: MinEventDays,
 		EvidenceDays: MinEvidenceDays, IncidentDays: MinIncidentDays,
+		LakeDays: MinLakeDays,
 	}
 	if err := Validate(floor); err != nil {
 		t.Errorf("this package refused its own floor: %v", err)
 	}
-	if _, err := f.db.PutRetentionSettings(ctx, floor); err != nil {
-		t.Errorf("the database refused the floor this package advertises: %v", err)
+	saved, err := f.db.PutRetentionSettings(ctx, floor)
+	if err != nil {
+		t.Fatalf("the database refused the floor this package advertises: %v", err)
+	}
+	if saved.LakeDays != MinLakeDays {
+		t.Errorf("stored lake_days %d, want %d", saved.LakeDays, MinLakeDays)
+	}
+
+	// A caller that does not name lake_days (an old client) must neither fail
+	// the constraint nor reset what is stored.
+	omitted := floor
+	omitted.LakeDays = 0
+	kept, err := f.db.PutRetentionSettings(ctx, omitted)
+	if err != nil {
+		t.Fatalf("a write without lake_days was refused: %v", err)
+	}
+	if kept.LakeDays != MinLakeDays {
+		t.Errorf("a write without lake_days changed it to %d, want it kept at %d", kept.LakeDays, MinLakeDays)
+	}
+}
+
+// Defaults.LakeDays is duplicated by the NOT NULL column default in 0077, which
+// a NOT NULL add requires. A tenant that has a row but never chose a lake window
+// gets the column default, so the two must be the same number.
+func TestLakeDaysDefaultMatchesTheDatabase(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+
+	// A first write that omits lake_days takes the shipped default.
+	saved, err := f.db.PutRetentionSettings(ctx, store.RetentionSettings{
+		TenantID: f.tenant.ID, EventDays: 400, EvidenceDays: 90, IncidentDays: 365,
+	})
+	if err != nil {
+		t.Fatalf("put: %v", err)
+	}
+	if saved.LakeDays != Defaults.LakeDays {
+		t.Errorf("a new row without lake_days stored %d, want Defaults.LakeDays %d", saved.LakeDays, Defaults.LakeDays)
+	}
+
+	// And a row inserted without naming the column gets the column default.
+	conn := f.env.AdminConn(t)
+	other := f.tenant.ID
+	if _, err := conn.Exec(ctx, `delete from retention_settings where tenant_id = $1`, other); err != nil {
+		// dlp_system has no delete; the admin connection does. If even that
+		// is refused, fall back to asserting only the Go-side default above.
+		t.Skipf("cannot reset the row to probe the column default: %v", err)
+	}
+	if _, err := conn.Exec(ctx,
+		`insert into retention_settings (tenant_id, event_days, evidence_days, incident_days)
+		 values ($1, 400, 90, 365)`, other); err != nil {
+		t.Fatalf("insert without lake_days: %v", err)
+	}
+	var got int
+	if err := conn.QueryRow(ctx, `select lake_days from retention_settings where tenant_id = $1`, other).Scan(&got); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if got != Defaults.LakeDays {
+		t.Errorf("column default is %d, Defaults.LakeDays is %d", got, Defaults.LakeDays)
 	}
 }
 
 func TestCapToPlanShortensEventsAndEvidenceButNeverIncidents(t *testing.T) {
-	s := Defaults // 400 / 90 / 7 years
+	s := Defaults // 400 / 90 / 7 years, lake 365
 	got := CapToPlan(s, 30)
 	if got.EventDays != 30 || got.EvidenceDays != 30 {
 		t.Errorf("capped to 30: events %d evidence %d, want 30 and 30", got.EventDays, got.EvidenceDays)
+	}
+	if got.LakeDays != 30 {
+		t.Errorf("capped to 30: lake %d, want 30: the lake is a second copy of the event stream", got.LakeDays)
 	}
 	if got.IncidentDays != s.IncidentDays {
 		t.Errorf("incidents %d, want %d: the incident record is never cut by a plan", got.IncidentDays, s.IncidentDays)

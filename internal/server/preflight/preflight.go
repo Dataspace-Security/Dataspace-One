@@ -28,6 +28,13 @@
 //	              one nothing else covers: a canary written last week opens under
 //	              a key that cannot open a CA sealed last year, if somebody has
 //	              been through -accept-kek-change in between.
+//	object store  (when one is configured) a sealed canary object is written,
+//	              read back, opened, presigned if the backend can, and deleted.
+//	              Reachability and credentials are the usual restore casualties.
+//	patch repo    (when patch distribution has a store) a canary is published
+//	              through the code path an approved package uses, re-hashed,
+//	              and deleted.
+//	patch key     the active patch_signing_key row opens under this process's key.
 //	audit         every tenant's hash chain verifies. A chain that survived the
 //	              round trip is strong evidence the dump was consistent; one that
 //	              did not is evidence it was taken mid-write or edited.
@@ -45,9 +52,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/server/deploykey"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/objstore"
+	"github.com/dataspace-security/dssone/internal/server/deploykey"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
 )
 
 // Check is one question and its answer.
@@ -101,6 +110,27 @@ func (r Report) String() string {
 // Run performs every check. It never returns an error for a failed check --
 // a failure is a result, and the caller wants all of them, not the first.
 func Run(ctx context.Context, db *store.DB, sealer pki.Sealer) Report {
+	return RunWith(ctx, db, sealer, Extras{})
+}
+
+// preflightTenant is the reserved platform namespace the canaries live under.
+// It is a fixed value that is never a real tenant id, so a canary can neither
+// collide with nor be mistaken for tenant data.
+var preflightTenant = uuid.MustParse("00000000-0000-0000-0000-00000000f11e")
+
+// Extras are the optional non-database dependencies. A nil store means the
+// deployment does not use it, and its check is Skipped. The names are for the
+// report only.
+type Extras struct {
+	Objects        objstore.Store
+	ObjectsName    string
+	PatchStore     objstore.Store
+	PatchStoreName string
+}
+
+// RunWith is Run plus the object-store, patch-repository and patch-signing-key
+// checks.
+func RunWith(ctx context.Context, db *store.DB, sealer pki.Sealer, ex Extras) Report {
 	var r Report
 	r.add(schemaCheck(ctx, db))
 	// Before the two checks that need the key, because if the key manager is
@@ -110,6 +140,9 @@ func Run(ctx context.Context, db *store.DB, sealer pki.Sealer) Report {
 	r.add(keyManagerCheck(ctx, sealer))
 	r.add(deploymentKeyCheck(ctx, db, sealer))
 	r.add(sealedValuesCheck(ctx, db, sealer))
+	r.add(objectStoreCheck(ctx, ex.Objects, ex.ObjectsName, sealer))
+	r.add(patchRepoCheck(ctx, ex.PatchStore, ex.PatchStoreName))
+	r.add(patchSigningKeyCheck(ctx, db, sealer))
 	r.add(auditChainCheck(ctx, db))
 	return r
 }

@@ -30,8 +30,8 @@ buyer does not need it to own.
 ### Deploy the agent through a customer's existing MDM
 Packaging work, not a new subsystem. A Jamf policy, an Intune Win32/LOB app, an SCCM
 package, so a bank's existing device team pushes this agent the way they push everything
-else. `cmd/dlp-agent`'s single unattended `install` command already anticipates this shape
-(see the code comment at `cmd/dlp-agent/main.go` naming Jamf directly as an example
+else. `cmd/dssone-agent`'s single unattended `install` command already anticipates this shape
+(see the code comment at `cmd/dssone-agent/main.go` naming Jamf directly as an example
 deployment mechanism) — what's missing is the actual packaging artifact for each tool
 beyond the raw MSI.
 

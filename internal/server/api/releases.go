@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/server/releases"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/releases"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // The console's "What changed" panel.

@@ -89,6 +89,24 @@ var sealedColumns = []struct {
 		reseal: `update tenant_signing_keys set private_key = $2 where id = $1`,
 	},
 	{
+		kind: "patch bundle signing key",
+		// Deployment-wide, not tenant-scoped: patch_signing_key has no
+		// tenant_id (migration 0068), so it reports a nil tenant and is only
+		// listed when the caller wants the whole deployment ($1 is null). A
+		// per-tenant sweep never touches it, which is correct -- it belongs to
+		// the deployment, like deployment_key. The `private` column is the
+		// KEK-sealed ed25519 signing key (pki.SigningKey); missing it here
+		// would leave it behind on a KEK rotation (the file's warning).
+		list: `
+			select '00000000-0000-0000-0000-000000000000'::uuid,
+			       'patch signer created ' || to_char(created_at, 'YYYY-MM-DD') ||
+			       case when retired_at is null then '' else ' (retired)' end,
+			       private, retired_at is not null, id
+			from patch_signing_key
+			where $1::uuid is null`,
+		reseal: `update patch_signing_key set private = $2 where id = $1`,
+	},
+	{
 		kind: "exact-match dataset salt",
 		list: `
 			select tenant_id, name, salt_sealed, false, id from edm_datasets

@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/enrollment"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // requireDevice rejects any request without a verified client certificate that
@@ -79,6 +79,8 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		Certificate:      result.CertificateDER,
 		CAChain:          result.CACertDER,
 		SigningPublicKey: result.SigningPublicKey,
+		PatchSigningKeys: result.PatchSigningKeys,
+		PatchKeySeq:      result.PatchKeySeq,
 		ServerTime:       result.ServerTime,
 		BundleVersion:    result.BundleVersion,
 	})

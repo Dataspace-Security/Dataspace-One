@@ -17,13 +17,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/notify"
-	"github.com/dataspace-security/dlp/internal/server/risk"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
-	"github.com/dataspace-security/dlp/internal/server/webhooks"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/lake"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/risk"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 
@@ -62,6 +63,19 @@ const (
 	// the point of having one.
 	IngestRateLimitWindow    = time.Minute
 	IngestRateLimitMaxEvents = 250_000
+
+	// IngestRateLimitSoftEvents is the soft backpressure threshold: a tenant
+	// whose running window total crosses this, but stays at or under
+	// IngestRateLimitMaxEvents, still has its batch accepted and stored in
+	// full, but the acknowledgement carries a slow-down hint so the agent
+	// paces its spool before the hard cap refuses anything. Set here to 80% of
+	// the hard cap -- a margin wide enough that a tenant gets asked to ease off
+	// well before it is cut off, and the same proportion whatever the hard cap
+	// is overridden to, since the soft default is derived from it rather than
+	// pinned to a separate number. Note the soft threshold is always active: a
+	// deployment at 80-100% of the hard cap now gets a slow-down hint it did
+	// not get before this threshold existed.
+	IngestRateLimitSoftEvents = IngestRateLimitMaxEvents * 4 / 5
 )
 
 var (
@@ -108,10 +122,38 @@ type Service struct {
 	// SetIngestRateLimit.
 	ingestRateLimitWindow    time.Duration
 	ingestRateLimitMaxEvents int
+	// ingestRateLimitSoftEvents overrides the soft backpressure threshold;
+	// zero means derive it from the hard cap in effect. See SetIngestQuota.
+	ingestRateLimitSoftEvents int
 
 	// webhooks announces incidents this path opens; nil (the default) means
 	// nobody has subscribed to anything. See SetWebhooks.
 	webhooks *webhooks.Service
+
+	// lake is the optional log-lake sink; nil (the default) makes every lake
+	// code path below a no-op, so ingest is unchanged. lakeTiered selects
+	// tiered mode over mirror. See SetLake.
+	lake       *lake.Sink
+	lakeTiered bool
+}
+
+// SetLake wires the optional log lake. Set once at startup, before the first
+// batch, like SetWebhooks; a nil sink leaves ingest exactly as it was.
+//
+// mode is lake.ModeMirror or lake.ModeTiered (anything else is treated as
+// mirror; cmd/dssone-server refuses unknown values before getting here).
+//
+//	mirror  every valid event is also appended to the lake, best effort: a
+//	        full buffer or an object-store outage costs lake records, never
+//	        ingest, and Postgres is untouched.
+//	tiered  events that do not open an incident (allow/log verdicts) are
+//	        written ONLY to the lake and the batch is not acknowledged until
+//	        they are durable, so an outage makes the agent retry rather than
+//	        lose them. Incident-worthy events still go to Postgres, and are
+//	        mirrored to the lake best effort.
+func (s *Service) SetLake(sink *lake.Sink, mode string) {
+	s.lake = sink
+	s.lakeTiered = sink != nil && mode == lake.ModeTiered
 }
 
 // SetWebhooks wires outbound notices for incidents opened by ingest. Set
@@ -121,7 +163,7 @@ func (s *Service) SetWebhooks(w *webhooks.Service) { s.webhooks = w }
 // New builds the ingest service.
 //
 // The registry is a required argument rather than an optional setter, and that
-// is the whole point: `dlp_events_total` existed as a declared metric name for
+// is the whole point: `dssone_events_total` existed as a declared metric name for
 // as long as this package has existed and nothing ever incremented it. A
 // `WithMetrics` that main.go could forget to call would reproduce exactly that,
 // and reproduce it silently. A parameter cannot be forgotten.
@@ -143,7 +185,7 @@ func New(db *store.DB, now Clock, reg *metrics.Registry) *Service {
 	//
 	// This registry creates a series on first use, which is the right default
 	// and is wrong for exactly this metric. The alert an operator wants is
-	// `rate(dlp_events_total{outcome="accepted"}[15m]) == 0`, and in PromQL a
+	// `rate(dssone_events_total{outcome="accepted"}[15m]) == 0`, and in PromQL a
 	// comparison against a series that does not exist matches nothing -- so the
 	// case it most needs to catch, a deployment where the fleet has never
 	// reported at all, would be the one case it stayed silent for. Found by
@@ -215,20 +257,86 @@ func (s *Service) ingestRateLimitMaxEventsFor() int {
 	return IngestRateLimitMaxEvents
 }
 
-// checkIngestRateLimit records this batch's size against the tenant's
-// rolling budget and reports whether it may proceed.
+// SetIngestQuota sets the per-tenant ingest quota: the hard cap over which a
+// batch is refused, and the soft threshold over which a batch is still
+// accepted but the tenant is asked to slow down. It is the config entry point
+// cmd/dssone-server wires its -ingest-max-events-per-minute flag into.
+//
+// A separate setter from SetIngestRateLimit rather than a wider signature on
+// it, so the throttle tests that already call SetIngestRateLimit(window, max)
+// keep compiling unchanged. maxEvents <= 0 leaves the hard cap at its current
+// value; softEvents <= 0 derives the soft threshold from the hard cap in
+// effect, the same proportion IngestRateLimitSoftEvents sets by default. A
+// soft threshold at or above the hard cap would mean "never backpressure,
+// only reject", which is a legitimate choice and is left to stand rather than
+// clamped.
+func (s *Service) SetIngestQuota(maxEvents, softEvents int) {
+	if maxEvents > 0 {
+		s.ingestRateLimitMaxEvents = maxEvents
+	}
+	if softEvents > 0 {
+		s.ingestRateLimitSoftEvents = softEvents
+	}
+}
+
+// ingestRateLimitSoftEventsFor is the soft backpressure threshold in effect:
+// an explicit override if one was set, otherwise 80% of the hard cap in
+// effect -- so overriding only the hard cap (the common case, one flag) moves
+// the soft threshold with it rather than leaving it pinned to the package
+// default below a lowered cap.
+func (s *Service) ingestRateLimitSoftEventsFor() int {
+	if s.ingestRateLimitSoftEvents > 0 {
+		return s.ingestRateLimitSoftEvents
+	}
+	// Floor the derived value at 1: with a hard cap of 1, 80% computes to 0 in
+	// integer math, and every batch -- even one the cap still admits -- would
+	// be flagged for backpressuring. A soft threshold at the cap means "never
+	// backpressure, only reject", which is the right answer for such a cap.
+	soft := s.ingestRateLimitMaxEventsFor() * 4 / 5
+	if soft < 1 {
+		soft = 1
+	}
+	return soft
+}
+
+// ingestDecision is checkIngestRateLimit's three-way verdict on a batch.
+type ingestDecision int
+
+const (
+	// ingestAccept: under the soft threshold, taken with no signal.
+	ingestAccept ingestDecision = iota
+	// ingestBackpressure: over the soft threshold but at or under the hard
+	// cap -- taken and stored in full, with a slow-down hint returned.
+	ingestBackpressure
+	// ingestReject: over the hard cap -- refused, unacknowledged, still
+	// spooled, exactly as before any soft threshold existed.
+	ingestReject
+)
+
+// checkIngestRateLimit records this batch's size against the tenant's rolling
+// budget -- the one per-tenant window counter RecordIngestVolume keeps, not a
+// second one -- and classifies the resulting running total into accept,
+// backpressure, or reject. The same window total drives both thresholds, so a
+// batch can never be counted once for the hard cap and again for the soft one.
 //
 // Fails open on a store error, the same reasoning checkLoginRateLimit
 // documents for the console session endpoint: a rate limiter that fails
 // closed on a database hiccup turns a transient outage into ingest loss for
 // every tenant on this replica, which is a worse outcome than a few
 // unthrottled batches during that same outage.
-func (s *Service) checkIngestRateLimit(ctx context.Context, tenantID uuid.UUID, events int) bool {
+func (s *Service) checkIngestRateLimit(ctx context.Context, tenantID uuid.UUID, events int) ingestDecision {
 	total, err := s.db.RecordIngestVolume(ctx, tenantID, s.ingestRateLimitWindowFor(), s.now(), events)
 	if err != nil {
-		return true
+		return ingestAccept
 	}
-	return total <= s.ingestRateLimitMaxEventsFor()
+	switch {
+	case total > s.ingestRateLimitMaxEventsFor():
+		return ingestReject
+	case total > s.ingestRateLimitSoftEventsFor():
+		return ingestBackpressure
+	default:
+		return ingestAccept
+	}
 }
 
 // Ingest stores a batch and returns per-event outcomes.
@@ -251,11 +359,22 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	// mistake, and telling it to drop events it will be allowed to send a
 	// minute later would be a real, permanent loss caused by a temporary
 	// condition.
-	if !s.checkIngestRateLimit(ctx, device.TenantID, len(batch.Events)) {
+	switch s.checkIngestRateLimit(ctx, device.TenantID, len(batch.Events)) {
+	case ingestReject:
 		s.reg.Counter(metrics.IngestThrottled,
 			"Batches refused because the tenant that sent them was over its per-tenant ingest rate limit.",
 			nil, 1)
 		return ack, fmt.Errorf("%w: tenant %s", ErrIngestRateLimited, device.TenantID)
+	case ingestBackpressure:
+		// Accepted and stored in full -- the loop below runs exactly as it
+		// would under ingestAccept -- but the tenant has crossed the soft
+		// threshold, so the acknowledgement carries a slow-down signal the
+		// HTTP layer turns into a Retry-After hint on the 200. Counted once
+		// per backpressured batch, the same granularity IngestThrottled is.
+		s.reg.Counter(metrics.IngestBackpressure,
+			"Batches accepted in full while the tenant was asked to slow down, over the soft ingest threshold but under the hard cap.",
+			nil, 1)
+		ack.Backpressure = true
 	}
 
 	now := s.now()
@@ -285,6 +404,9 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		privileged = NewPrivilegedUsers(identifiers)
 	}
 
+	// Tiered mode only: events destined for the lake and nowhere else.
+	var lakeOnly []lake.Record
+
 	for _, raw := range batch.Events {
 		id := strings.TrimSpace(raw.EventID)
 		if id == "" || len(id) > MaxEventIDLen {
@@ -312,11 +434,37 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
+		// The log lake. After validation, so only events that would have been
+		// stored are ever offered, and built from the validated form, which
+		// has no path to the evidence bytes (lake.Record has no such field).
+		var lakeRec lake.Record
+		if s.lake != nil {
+			lakeRec = lake.FromIncoming(device.TenantID, incoming, now)
+			if s.lakeTiered && !incoming.CreateIncident {
+				// Telemetry that opens no incident lives only in the lake in
+				// tiered mode. Acknowledged here, written durably after the
+				// loop; if that write fails Ingest returns an error and the
+				// acknowledgement is never sent.
+				lakeOnly = append(lakeOnly, lakeRec)
+				ack.Accepted = append(ack.Accepted, id)
+				s.countEvent("accepted")
+				continue
+			}
+		}
+
 		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
 			return ack, fmt.Errorf("ingest: store event %s: %w", id, err)
+		}
+
+		// Mirror the stored event into the lake, after the database accepted
+		// it and not when it was a duplicate, so a retried batch does not
+		// write the same event twice. Best effort: Append counts its own
+		// drops and its error carries nothing ingest could act on.
+		if s.lake != nil && !res.Duplicate {
+			_ = s.lake.Append(device.TenantID, lakeRec)
 		}
 
 		// Once per incident, not once per event, for both the notification
@@ -354,6 +502,15 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 				"reopened":    res.Reopened,
 				"link":        s.webhooks.Link("/incidents"),
 			})
+		}
+	}
+
+	// One group-committed write for everything the lake alone is holding. A
+	// failure is ours, like a failed IngestEvent: the batch is not
+	// acknowledged and the agent retries it (Postgres dedupes the rest).
+	if len(lakeOnly) > 0 {
+		if err := s.lake.AppendDurable(ctx, device.TenantID, lakeOnly); err != nil {
+			return ack, fmt.Errorf("ingest: write %d events to the log lake: %w", len(lakeOnly), err)
 		}
 	}
 

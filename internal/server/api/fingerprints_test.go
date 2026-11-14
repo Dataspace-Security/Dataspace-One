@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	fingerprintsvc "github.com/dataspace-security/dlp/internal/server/fingerprint"
+	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 )
 
 // mergerMemo is a synthetic reference document, long enough to produce a

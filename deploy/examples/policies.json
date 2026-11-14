@@ -1,0 +1,108 @@
+[
+  {
+    "name": "DLP-POL-01-Email-OneDrive-DetectOnly",
+    "enabled": true,
+    "severity": "low",
+    "order": 100,
+    "match": {
+      "all": [
+        { "channel": ["email", "browser_upload"] },
+        {
+          "destination": {
+            "domains": [
+              "outlook.office.com",
+              "outlook.office365.com",
+              "*.protection.outlook.com",
+              "mail.google.com"
+            ]
+          }
+        }
+      ]
+    },
+    "action": {
+      "verdict": "log",
+      "create_incident": true,
+      "notify_user": false,
+      "capture_evidence": "redacted"
+    }
+  },
+  {
+    "name": "DLP-POL-02-Block-Web-ShadowIT",
+    "enabled": true,
+    "severity": "high",
+    "order": 20,
+    "match": {
+      "all": [
+        { "channel": ["browser_upload"] },
+        {
+          "destination": {
+            "domains": [
+              "*.whatsapp.com",
+              "web.whatsapp.com",
+              "*.wetransfer.com",
+              "*.vshare.com",
+              "transfer.sh",
+              "*.mega.nz",
+              "*.dropbox.com"
+            ]
+          }
+        }
+      ]
+    },
+    "action": {
+      "verdict": "block",
+      "create_incident": true,
+      "notify_user": true,
+      "message": "Security Alert: Uploading blueprints or company files to unauthorized services is blocked.",
+      "capture_evidence": "redacted"
+    }
+  },
+  {
+    "name": "DLP-POL-03-Block-USB-Writes",
+    "enabled": true,
+    "severity": "critical",
+    "order": 10,
+    "match": {
+      "all": [
+        { "channel": ["usb"] },
+        { "destination": { "kinds": ["removable"] } },
+        { "operation": ["file_copy", "create", "modify"] }
+      ]
+    },
+    "action": {
+      "verdict": "block",
+      "create_incident": true,
+      "notify_user": true,
+      "message": "Security Alert: Copying project files to external USB storage is prohibited.",
+      "capture_evidence": "none"
+    }
+  },
+  {
+    "name": "DLP-POL-04-Block-Phone-Bluetooth",
+    "enabled": true,
+    "severity": "high",
+    "order": 15,
+    "match": {
+      "any": [
+        {
+          "application": {
+            "processes": [
+              "fsquirt.exe",
+              "PhoneExperienceHost.exe",
+              "YourPhone.exe",
+              "WhatsApp.exe",
+              "Telegram.exe"
+            ]
+          }
+        }
+      ]
+    },
+    "action": {
+      "verdict": "block",
+      "create_incident": true,
+      "notify_user": true,
+      "message": "Transferring blueprints or documents to mobile phones or Bluetooth is blocked.",
+      "capture_evidence": "redacted"
+    }
+  }
+]

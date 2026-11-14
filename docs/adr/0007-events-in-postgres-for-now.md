@@ -1,6 +1,6 @@
 # ADR-0007: Events land in PostgreSQL until volume justifies OpenSearch
 
-**Status:** accepted · **Date:** 2026-09-10
+**Status:** accepted; partly superseded by [ADR-0014](0014-storage-tiering-and-log-lake.md) · **Date:** 2026-09-10
 
 ## Context
 
@@ -49,6 +49,15 @@ Whichever comes first:
 
 At that point events move to OpenSearch with the retention rules already in
 [DATA_MODEL.md](../DATA_MODEL.md) §3, and incidents stay in PostgreSQL where they belong.
+
+## Update (ADR-0014)
+
+`events` is now partitioned by month, an object store (local directory by default, S3
+optional) exists, and an optional log-lake tier is built, all described in
+[ADR-0014](0014-storage-tiering-and-log-lake.md) (UNVERIFIED: not yet built or run in CI).
+The 500 events/second and 10-million-event triggers above now route to the lake first
+rather than straight to OpenSearch. OpenSearch is still deferred and is not built; it would
+sit behind the `lake.Source` seam.
 
 ## Alternative rejected
 

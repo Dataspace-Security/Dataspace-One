@@ -1,0 +1,14 @@
+{
+  "task_id": "stage4-patch-distribution",
+  "task_description": "Enterprise SaaS Stage 4: patch repository over the Stage 3 objstore interface, short-lived presigned (SaaS) or mTLS-streamed (on-prem) downloads, signed-manifest ticket + patch keys pinned at enrollment so the agent can actually install (fail-safe), persisted two-phase state machine (assigned->downloading->staged->installing->installed|failed|deferred), admin and end-user install triggers with deadline, console/API views, re-homed vendor-signature check at intake, Stage 3 review notes. Stacked on branch phase1-rename-unify; everything UNVERIFIED (no Go toolchain).",
+  "status": "completed",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003",
+    "FEAT-004",
+    "FEAT-005",
+    "FEAT-006"
+  ],
+  "blocked_reason": null
+}

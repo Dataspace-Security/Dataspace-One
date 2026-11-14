@@ -40,7 +40,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 )
 
 // Prefix identifies the pack format. Versioned for the same reason the licence

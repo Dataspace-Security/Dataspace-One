@@ -38,8 +38,8 @@ that a button on a page writes a row the next page can read back.
    script reads (which device to retire, who the owner is).
 3. **Builds.** `npm run build` in `web/console` (skip with
    `DLP_E2E_SKIP_CONSOLE_BUILD=1` when `dist/` is already current) and
-   `go build ./cmd/dlp-server` into `e2e/out/`.
-4. **Server.** Starts `dlp-server` on a free port with `-console-dir
+   `go build ./cmd/dssone-server` into `e2e/out/`.
+4. **Server.** Starts `dssone-server` on a free port with `-console-dir
    web/console/dist` and `-dev-principal acme-india:samiran@acme.in`, the
    development sign-in path that makes the console's *Access token* tab appear.
    No `DLP_CA_KEK`, no SMTP, no licence: the configuration a first local run

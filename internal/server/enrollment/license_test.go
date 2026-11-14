@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/enrollment"
-	"github.com/dataspace-security/dlp/internal/server/licensing"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/licensing"
 	"github.com/google/uuid"
 )
 

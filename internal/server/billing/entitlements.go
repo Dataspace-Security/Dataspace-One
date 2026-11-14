@@ -2,9 +2,11 @@ package billing
 
 import (
 	"context"
+	"errors"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Entitlements: what each plan pays for, as the server enforces it. The
@@ -115,16 +117,53 @@ func CappedRetentionDays(plan string, configured int) int {
 	return configured
 }
 
-// TenantAllows is Allows for a background worker that has a tenant id and a
-// store but no request: the SIEM forwarder, the ticket auto-filer. On a
-// store error it reports true, as the request path does -- a database blip
-// must not read as "this customer stopped paying".
+// TenantAllows is the feature gate for a background worker that has a tenant
+// id and a store but no request: the SIEM forwarder, the ticket auto-filer.
+//
+// It now resolves through the owning product's entitlement rather than the
+// tenant's plan: f is allowed when it is one of that product's always-on
+// defaults, or when the tenant's entitlement for that product lists it. The
+// signature is unchanged, so the two worker call sites that pass
+// (ctx, db, tenantID, feature) are untouched.
+//
+// It fails OPEN on a store error, exactly as the plan-era version did -- a
+// database blip must not read as "this customer stopped paying", and a
+// private/self-hosted edition is licensed rather than billed, so its workers
+// leave this hook unset and never reach here. A tenant with no entitlement
+// row for the product (pgx.ErrNoRows) is a real answer, not a blip: it keeps
+// only the product's defaults, so a paid feature there is correctly denied.
+//
+// Tenancy audit (FEAT-002): this reads tenant_entitlements directly and does
+// NOT consult the licence grant, so it must never run on-prem, where that
+// table is empty and a paid feature would be wrongly denied. That is enforced
+// at the call sites, not here: cmd/dssone-server/main.go wires its only two
+// callers -- the SIEM forwarder's plan check and the ticketing sweep's
+// TicketingPlanAllows -- ONLY under `cfg.tenancy != "single"`. On-prem both
+// hooks stay nil, so the SIEM forwarder and the ticket auto-filer always run
+// (the private edition is licensed, not billed), and this function is
+// unreachable. Changing that gate without threading an on-prem grant lookup
+// through here would reintroduce the empty-DB-reads-as-unpaid bug this task
+// closed. See TestTenantAllowsDeniesPaidWithoutEntitlement.
 func TenantAllows(ctx context.Context, db *store.DB, tenantID uuid.UUID, f Feature) bool {
-	a, err := db.TenantAccount(ctx, tenantID)
+	product := FeatureProduct(f)
+	for _, d := range DefaultFeatures(product) {
+		if d == f {
+			return true
+		}
+	}
+	ent, err := db.TenantEntitlement(ctx, tenantID, string(product))
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false
+		}
 		return true
 	}
-	return Allows(EffectivePlan(a.Plan, a.PendingPlan), f)
+	for _, allowed := range ent.AllowedFeatures {
+		if Feature(allowed) == f {
+			return true
+		}
+	}
+	return false
 }
 
 // TenantRetentionCap is RetentionCapDays for a tenant, for the retention

@@ -1,0 +1,278 @@
+// Package breakglass is time-boxed, reason-required, auto-expiring elevation
+// for a user who is already signed in.
+//
+// It is NOT the SSO recovery session (tenancy.Principal.BreakGlass): that is a
+// way to sign in when the identity provider is broken. This adds permission
+// for at most two hours to someone who can already sign in.
+//
+// The rules:
+//
+//   - a reason of at least MinReasonLen characters, kept on the grant and in
+//     the audit row;
+//   - at most MaxDuration, and no extension: a second window needs a second
+//     request with its own reason, and while one is live a request is refused;
+//   - an auditor can never hold one;
+//   - what a grant adds is decided in internal/server/rbac.Effective (the admin
+//     set minus rbac.manage, approval.configure and break-glass administration),
+//     so a grant cannot extend itself, change who is privileged, or reconfigure
+//     approvals;
+//   - the grant row and its audit entry commit in one transaction;
+//   - expiry is a SQL comparison on every read (ActiveGrant). The sweeper only
+//     writes the audit row for the end and alerts; stopping it cannot leave a
+//     grant alive.
+//
+// An activation is never silent: webhook, an in-app notification (and email,
+// through notify's preferences) for every owner, a Warn log line and a
+// deployment-wide counter with no tenant label.
+package breakglass
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Policy constants.
+const (
+	MaxDuration     = 2 * time.Hour
+	DefaultDuration = 30 * time.Minute
+	MinReasonLen    = 15
+	// SweepInterval is how often the expiry sweep runs.
+	SweepInterval = time.Minute
+
+	// ActivationsMetric counts activations across the deployment. No labels:
+	// per-tenant numbers do not belong on /metrics (see internal/server/metrics).
+	ActivationsMetric = "breakglass_activations_total"
+
+	sweepBatch = 200
+)
+
+// Errors a caller maps to HTTP statuses.
+var (
+	ErrReasonTooShort = errors.New("breakglass: a reason of at least 15 characters is required")
+	ErrTooLong        = errors.New("breakglass: a grant lasts at most 120 minutes")
+	ErrBadDuration    = errors.New("breakglass: minutes must be positive")
+	ErrAuditor        = errors.New("breakglass: an auditor cannot hold elevated access")
+	ErrAlreadyActive  = errors.New("breakglass: you already hold a live grant; it cannot be extended")
+	ErrNotAllowed     = errors.New("breakglass: you may only end your own grant")
+	ErrNotFound       = store.ErrBreakGlassNotFound
+	ErrNotLive        = store.ErrBreakGlassNotLive
+)
+
+// Options configure a Service. Everything is optional.
+type Options struct {
+	Webhooks *webhooks.Service
+	Notify   *notify.Service
+	Metrics  *metrics.Registry
+	Log      *slog.Logger
+	// Now is the clock; tests inject one to pass expires_at.
+	Now func() time.Time
+}
+
+// Service is the elevation workflow.
+type Service struct {
+	db       *store.DB
+	webhooks *webhooks.Service
+	notify   *notify.Service
+	reg      *metrics.Registry
+	log      *slog.Logger
+	now      func() time.Time
+}
+
+// New builds a Service.
+func New(db *store.DB, opt Options) *Service {
+	s := &Service{db: db, webhooks: opt.Webhooks, notify: opt.Notify, reg: opt.Metrics, log: opt.Log, now: opt.Now}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	return s
+}
+
+func detail(m map[string]any) json.RawMessage {
+	b, _ := json.Marshal(m)
+	return b
+}
+
+// Activate grants p elevated access for minutes (0 means DefaultDuration).
+// The caller has already checked breakglass.request.
+func (s *Service) Activate(ctx context.Context, p tenancy.Principal, reason string, minutes int, ip string) (store.BreakGlassGrant, error) {
+	if p.Role == "auditor" {
+		return store.BreakGlassGrant{}, ErrAuditor
+	}
+	reason = strings.TrimSpace(reason)
+	if len(reason) < MinReasonLen {
+		return store.BreakGlassGrant{}, ErrReasonTooShort
+	}
+	d := DefaultDuration
+	switch {
+	case minutes < 0:
+		return store.BreakGlassGrant{}, ErrBadDuration
+	case minutes > int(MaxDuration/time.Minute):
+		return store.BreakGlassGrant{}, ErrTooLong
+	case minutes > 0:
+		d = time.Duration(minutes) * time.Minute
+	}
+
+	now := s.now()
+	g := store.BreakGlassGrant{
+		TenantID: p.TenantID, ID: store.NewID(), UserID: p.UserID, UserEmail: p.Email,
+		Reason: reason, RequestedAt: now, ExpiresAt: now.Add(d), ClientIP: ip,
+	}
+	uid := p.UserID
+	err := s.db.ActivateBreakGlass(ctx, g, store.AuditEntry{
+		TenantID: p.TenantID, ActorID: &uid, ActorEmail: p.Email,
+		Action: "break_glass.activate", TargetType: "break_glass", TargetID: g.ID.String(),
+		Detail: detail(map[string]any{"reason": reason, "expires_at": g.ExpiresAt, "ip": ip}),
+	})
+	switch {
+	case errors.Is(err, store.ErrBreakGlassActive):
+		return store.BreakGlassGrant{}, ErrAlreadyActive
+	case err != nil:
+		return store.BreakGlassGrant{}, err
+	}
+
+	s.reg.Counter(ActivationsMetric, "Break-glass elevations activated.", nil, 1)
+	s.log.Warn("break-glass elevation activated",
+		"tenant", p.TenantID, "grant", g.ID, "user", p.Email, "expires_at", g.ExpiresAt, "ip", ip)
+	s.alert(ctx, p.TenantID, webhooks.EventBreakglassActivated, notify.BreakglassActivated, g,
+		"Break-glass access started",
+		fmt.Sprintf("%s took elevated access until %s UTC. The reason is in the audit log.",
+			p.Email, g.ExpiresAt.UTC().Format("15:04")),
+		map[string]any{"grant_id": g.ID.String(), "user": p.Email, "expires_at": g.ExpiresAt})
+	return g, nil
+}
+
+// ActiveGrant implements api.ElevationChecker: the id of the user's live
+// grant, decided by a SQL comparison against the clock on every call. A read
+// error is "no grant" -- elevation only ever adds permission, so failing to
+// find one fails towards less access.
+func (s *Service) ActiveGrant(ctx context.Context, tenantID, userID uuid.UUID) (uuid.UUID, bool) {
+	g, err := s.db.ActiveBreakGlass(ctx, tenantID, userID, s.now())
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			s.log.Warn("break-glass lookup failed; treating as no grant", "err", err)
+		}
+		return uuid.Nil, false
+	}
+	return g.ID, true
+}
+
+// Revoke ends a live grant now. The holder may end their own; ending someone
+// else's needs mayRevokeOthers (breakglass.revoke, checked by the caller).
+func (s *Service) Revoke(ctx context.Context, p tenancy.Principal, id uuid.UUID, why string, mayRevokeOthers bool) (store.BreakGlassGrant, error) {
+	cur, err := s.db.GetBreakGlass(ctx, p.TenantID, id)
+	if err != nil {
+		return store.BreakGlassGrant{}, err
+	}
+	if cur.UserID != p.UserID && !mayRevokeOthers {
+		return store.BreakGlassGrant{}, ErrNotAllowed
+	}
+	why = strings.TrimSpace(why)
+	uid := p.UserID
+	g, err := s.db.RevokeBreakGlass(ctx, p.TenantID, id, p.UserID, why, s.now(), store.AuditEntry{
+		TenantID: p.TenantID, ActorID: &uid, ActorEmail: p.Email,
+		Action: "break_glass.revoke", TargetType: "break_glass", TargetID: id.String(),
+		Detail: detail(map[string]any{"holder": cur.UserEmail, "holder_id": cur.UserID.String(), "why": why}),
+	})
+	if err != nil {
+		return store.BreakGlassGrant{}, err
+	}
+	s.alert(ctx, p.TenantID, webhooks.EventBreakglassEnded, notify.BreakglassEnded, g,
+		"Break-glass access ended",
+		fmt.Sprintf("%s's elevated access was revoked by %s.", g.UserEmail, p.Email),
+		map[string]any{"grant_id": g.ID.String(), "user": g.UserEmail, "how": "revoked", "ended_by": p.Email})
+	return g, nil
+}
+
+// SweepExpired audits and announces the end of every grant that ran out. It
+// never decides whether a grant is live (reads do), so it is safe on every
+// replica: the audit write is guarded by ended_audited under a row lock, and a
+// second pass finds nothing. It returns how many ends this call recorded.
+func (s *Service) SweepExpired(ctx context.Context, now time.Time) (int, error) {
+	due, err := s.db.ExpiredBreakGlassIDs(ctx, now, sweepBatch)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	var firstErr error
+	for _, d := range due {
+		g, done, err := s.db.AuditExpiredBreakGlass(ctx, d.TenantID, d.ID, now, store.AuditEntry{
+			TenantID: d.TenantID, ActorEmail: "system",
+			Action: "break_glass.expire", TargetType: "break_glass", TargetID: d.ID.String(),
+			Detail: detail(map[string]any{"swept_at": now}),
+		})
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			s.log.Error("break-glass expiry audit failed", "grant", d.ID, "err", err)
+			continue
+		}
+		if !done {
+			continue
+		}
+		n++
+		s.alert(ctx, g.TenantID, webhooks.EventBreakglassEnded, notify.BreakglassEnded, g,
+			"Break-glass access ended",
+			fmt.Sprintf("%s's elevated access expired.", g.UserEmail),
+			map[string]any{"grant_id": g.ID.String(), "user": g.UserEmail, "how": "expired"})
+	}
+	return n, firstErr
+}
+
+// Run sweeps until ctx ends, once at start and then every SweepInterval.
+// Safe on every replica.
+func (s *Service) Run(ctx context.Context, reg *metrics.Registry) {
+	pass := func() {
+		_, err := s.SweepExpired(ctx, s.now())
+		reg.WorkerPass("breakglass_expiry", err)
+		if err != nil {
+			s.log.Warn("break-glass expiry sweep failed", "err", err)
+		}
+	}
+	pass()
+	t := time.NewTicker(SweepInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			pass()
+		}
+	}
+}
+
+// alert tells the outside world and every owner. Best effort and never
+// returns an error: the audit row is the record, this is the nudge.
+func (s *Service) alert(ctx context.Context, tenantID uuid.UUID, event string, kind notify.Kind, g store.BreakGlassGrant, title, body string, data map[string]any) {
+	data["link"] = s.webhooks.Link("/settings/break-glass")
+	s.webhooks.Emit(ctx, tenantID, event, data)
+
+	owners, err := s.db.OwnerUserIDs(ctx, tenantID)
+	if err != nil {
+		s.log.Warn("break-glass: could not list owners to notify", "err", err)
+		return
+	}
+	for _, id := range owners {
+		id := id
+		s.notify.Emit(ctx, tenantID, kind, notify.Payload{
+			Title: title, Body: body, Link: "/settings/break-glass", Recipient: &id,
+		})
+	}
+}

@@ -52,7 +52,7 @@ describe("scopeNote", () => {
     expect(scopeNote("policies:write")).toBe("admins only");
     expect(scopeNote("devices:read")).toBe("");
     expect(scopeNote("scim")).toContain("Okta");
-    expect(API_KEY_SCOPES).toHaveLength(7);
+    expect(API_KEY_SCOPES).toHaveLength(8);
   });
 });
 

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 )
 
 // Kind says what a document is in the corpus to prove.
@@ -235,7 +235,7 @@ func union(a, b map[string]int) []string {
 
 /* --- Rendering ------------------------------------------------------------ */
 
-// String renders the report as a fixed-width table, for `dsctl accuracy` and for
+// String renders the report as a fixed-width table, for `dssonectl accuracy` and for
 // a failing test's output.
 func (r *Report) String() string {
 	var b strings.Builder

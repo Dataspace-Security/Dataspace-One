@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/edm"
-	"github.com/dataspace-security/dlp/internal/fingerprint"
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -46,6 +46,27 @@ type Service struct {
 	// startup and carried into every bundle unchanged. Empty means the built-in
 	// detector set, which is what every deployment ran before packs existed.
 	content string
+	// licenceGrants is the on-prem entitlement authority: per product, the set
+	// of paid features the signed licence grant unlocks. Nil in SaaS, where the
+	// authority is the live tenant_entitlements table (featuresFor reads it per
+	// tenant). Set by main.go under -tenancy single via WithLicenceGrant, the
+	// twin of the api layer's entsource.go entitlementView: on-prem the empty
+	// tenant_entitlements table must never be read as "no paid feature", so the
+	// grant is consulted instead. A product absent from the map (e.g. patcher
+	// under a dslic1-derived grant) resolves to defaults only.
+	licenceGrants map[string][]string
+}
+
+// WithLicenceGrant attaches the on-prem entitlement authority: a per-product
+// map of the paid features the signed licence grant unlocks (product key ->
+// allowed feature strings). Once set, featuresFor builds each product's
+// entitlement view from this grant instead of the tenant_entitlements table,
+// which is empty on a fresh on-prem install. Left unset in SaaS. Mirrors the
+// WithContent/WithDatasets/WithFingerprints wiring; main.go calls it only under
+// -tenancy single when a grant is available.
+func (s *Service) WithLicenceGrant(grants map[string][]string) *Service {
+	s.licenceGrants = grants
+	return s
 }
 
 // WithContent attaches the signed detector content pack carried to endpoints.
@@ -186,7 +207,15 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 		specs = append(specs, c.Spec())
 	}
 
-	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, labels, specs, key.ID, signer)
+	// The group's effective feature set rides inside the same signed payload,
+	// resolved before signing for the same reason the indexes are: a device
+	// that verifies the bundle holds its entitlements too (see features.go).
+	features, err := s.featuresFor(ctx, tenantID, groupID)
+	if err != nil {
+		return store.Bundle{}, err
+	}
+
+	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, labels, specs, features, key.ID, signer)
 	if err != nil {
 		return store.Bundle{}, err
 	}
@@ -211,7 +240,8 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // different version.
 func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
 	policies []policy.Policy, indexes []edm.Index, fingerprints []fingerprint.Index,
-	labels []detection.Label, customs []detection.PatternSpec, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
+	labels []detection.Label, customs []detection.PatternSpec, features map[string]map[string]bool,
+	keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
 
 	var built []byte
 	record, err := s.db.InsertBundleFunc(ctx, tenantID, groupID, author, keyID, len(policies),
@@ -230,6 +260,11 @@ func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID,
 				Labels:          labels,
 				Content:         s.content,
 				CustomDetectors: customs,
+				// Features is part of this single json.Marshal, so it is inside
+				// the exact bytes signer.Sign covers -- no new signature or
+				// channel. MaxBundleBytes still applies below (the feature maps
+				// are tiny).
+				Features: features,
 			}
 			if groupID != nil {
 				b.DeviceGroupID = groupID.String()

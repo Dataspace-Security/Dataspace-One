@@ -262,9 +262,17 @@ type EnrollResponse struct {
 	// SigningPublicKey is the Ed25519 key the agent pins to verify policy
 	// bundles. Delivered here, over a connection authenticated by an enrollment
 	// token, so bundle trust does not depend on the transport afterwards.
-	SigningPublicKey []byte    `json:"signing_public_key,omitempty"`
-	ServerTime       time.Time `json:"server_time"`
-	BundleVersion    int64     `json:"policy_bundle_version"`
+	SigningPublicKey []byte `json:"signing_public_key,omitempty"`
+	// PatchSigningKeys are the Ed25519 keys the agent pins to verify signed
+	// patch tickets: the deployment's active patch signing key plus recently
+	// retired ones. Separate from SigningPublicKey so patch trust and policy
+	// trust never share a key.
+	PatchSigningKeys [][]byte `json:"patch_signing_keys,omitempty"`
+	// PatchKeySeq is the key-rotation sequence the delivered PatchSigningKeys
+	// already reflect; the device asks only for later documents.
+	PatchKeySeq   int64     `json:"patch_key_seq,omitempty"`
+	ServerTime    time.Time `json:"server_time"`
+	BundleVersion int64     `json:"policy_bundle_version"`
 }
 
 // EventBatch is the upload unit: 30 s, 100 events, or 1 MB, whichever comes first.
@@ -278,6 +286,20 @@ type BatchAck struct {
 	Accepted  []string          `json:"accepted"`
 	Duplicate []string          `json:"duplicate"`
 	Rejected  map[string]string `json:"rejected,omitempty"` // event_id → reason
+
+	// Backpressure is true when the batch was accepted and stored in full but
+	// the tenant has crossed the soft ingest threshold below its hard cap, so
+	// the agent is being asked to slow its spool without dropping anything.
+	// Deliberately not serialised (`json:"-"`): it is a signal from the ingest
+	// service to the HTTP handler, which turns it into a Retry-After hint on
+	// the 200 response, and keeping it off the wire leaves the acknowledgement
+	// an agent sees byte-for-byte what it was before this field existed.
+	Backpressure bool `json:"-"`
+
+	// RetryAfter is the pause the server asked for with that Retry-After
+	// header. Client-side only, like Backpressure: set by the agent's client
+	// from the response headers, never on the wire.
+	RetryAfter time.Duration `json:"-"`
 }
 
 // --- Discovery ------------------------------------------------------------

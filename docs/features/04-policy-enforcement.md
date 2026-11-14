@@ -335,7 +335,7 @@ that would give it meaning.
 Detection ships, the sanitiser ships, and it is now wired into a policy verdict: the actual
 step between "allow" and "block" this entry originally named.
 
-`internal/cdr.Sanitize` (`dsctl sanitize -out <file> <file>`) removes the same three fixed
+`internal/cdr.Sanitize` (`dssonectl sanitize -out <file> <file>`) removes the same three fixed
 VBA project part names `macros_present` (`internal/detection/macro.go`,
 [01-detection-classification.md](01-detection-classification.md)) detects —
 `word/vbaProject.bin`, `xl/vbaProject.bin`, `ppt/vbaProject.bin` — from an OOXML zip
@@ -355,7 +355,7 @@ error, the same fail-closed discipline as a malformed zip.
 
 Live-verified against a realistic hand-built `.docm` (a real document body, a real
 `word/_rels/document.xml.rels` relationship to the macro project, a real
-`[Content_Types].xml` override), not only the unit suite: `dsctl scan` reports
+`[Content_Types].xml` override), not only the unit suite: `dssonectl scan` reports
 `macros_present` before sanitising and reports no matches after; the sanitised file is a
 valid zip whose document body is byte-identical to the original, whose relationships file
 no longer mentions the macro project while still carrying its unrelated `styles.xml`

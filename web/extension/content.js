@@ -209,6 +209,69 @@ document.addEventListener(
   true, // capture, so a page's own handler does not get there first
 );
 
+// --- Drag-and-drop ----------------------------------------------------------
+
+// The picker and the dropzone reach the same files by different doors. The
+// drop has no picker to clear and nothing to restore, so the handler holds the
+// drop -- preventDefault is cancellable only before the first await -- and
+// simply never lets it go when the verdict is block.
+
+document.addEventListener(
+  "drop",
+  async (event) => {
+    const transfer = event.dataTransfer;
+    if (!transfer || !transfer.files || transfer.files.length === 0) return;
+
+    const files = Array.from(transfer.files);
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    try {
+      for (const file of files) {
+        const { content, truncated } = await readPrefix(file);
+        const answer = await resolve(
+          await check({
+            kind: "upload",
+            targetURL: location.href,
+            fileName: file.name,
+            fileSize: file.size,
+            content,
+            truncated,
+          }),
+        );
+        if (answer.reason === "warn" && answer.message) notice(answer.message);
+        if (!answer.allow) {
+          notice(
+            answer.message ||
+              `"${file.name}" was not attached: it contains data your organisation does not permit here.`,
+          );
+          return;
+        }
+
+        // Sanitized: the agent found macros and answered with a disarmed
+        // copy. The change handler above can attach that copy in place of the
+        // user's file because it owns the input; a fired drop event has no
+        // such seam -- event.dataTransfer.files is read-only, and
+        // preventDefault would cancel the whole drop, including every file
+        // that was allowed. The disarmed copy therefore cannot be what the
+        // dropzone receives; the original goes through and the user is told.
+        if (answer.reason === "sanitized") {
+          notice(
+            answer.message ||
+              `"${file.name}" was dropped in its original form: your organisation's policy disarmed a copy of it, but a file in flight cannot be replaced.`,
+          );
+        }
+      }
+    } catch (e) {
+      // Fail open, as the change handler does: a broken inspection must not
+      // be the reason a legitimate drop suddenly does nothing.
+      console.warn("dlp: could not inspect the dropped files", e);
+    }
+  },
+  true, // capture, so a page's own handler does not get there first
+);
+
 // --- Paste ------------------------------------------------------------------
 
 document.addEventListener(

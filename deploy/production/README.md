@@ -33,7 +33,10 @@ cp .env.example .env
 
 Fill in `.env`: your Postgres host and the three passwords from step 1,
 your ZeptoMail SMTP host/from-address/username/password, and generate the
-two platform tokens (`openssl rand -base64 32`, twice). Leave `DOMAIN` and
+two platform tokens (`openssl rand -base64 32`, twice). Both are now read by
+the binary: `DLP_PLATFORM_ADMIN_TOKEN` (tenant suspend/payment ops) and
+`DLP_STATUS_ADMIN_TOKEN` (status-page incidents) each back their respective
+flag, so what you set here actually takes effect. Leave `DOMAIN` and
 `DLP_BASE_URL` as the defaults for now if you don't have a domain pointed
 here yet — see the comments in `.env.example` and in `Caddyfile` for
 exactly what changes when you do.
@@ -55,7 +58,7 @@ somewhere that is not beside your database backups.
 ```
 
 Builds the server binary deterministically, builds the console, and
-produces a local `dataspace-dlp:local` image. Re-run this whenever you pull
+produces a local `dssone:local` image. Re-run this whenever you pull
 a new commit.
 
 ## 4. Run migrations and start
@@ -72,11 +75,12 @@ The console is on `https://<DOMAIN>/` (port 443, via Caddy). Metrics are on
 ## 5. Verify
 
 ```sh
-docker compose exec server /dlp-server -verify
+docker compose exec server /dssone-server -verify
 ```
 
-Must report `schema`, `deployment`, `sealed` and `audit` all clean before
-you consider this live.
+Must end with `preflight: this database is usable by this process` before you
+consider this live. No line may say `FAILED`; the object store and patch
+repository lines are `skipped` unless you configured them.
 
 ## 6. What's deliberately not on yet
 
@@ -91,6 +95,42 @@ and redirect URIs from `DLP_BASE_URL`; until that's a real, publicly
 resolvable domain matching `DOMAIN`, treat this as a working build to test
 against, not something to send a customer a link to.
 
+**The Patcher.** The patch control plane is the platform's second product,
+and it rides this same `dssone:local` image and the same `dssone-agent` —
+there is no separate `pmserver`, `pmagent` or `pmctl` (patch packaging is
+`dssonectl patch keygen|build|inspect|send`). It is off here by default;
+turn it on with the commented `patch-repo` volume and
+`DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo` block in
+`docker-compose.yml`. Patch content is sealed with the `DLP_CA_KEK` you
+already hold (`secrets/ca_kek`), so there is no extra secret to manage.
+
+**The ingest tier.** `docker-compose.yml` ships an `ingest` service behind
+`profiles: [ingest]`, off in a plain `docker compose up` — the combined
+server above runs console, agent intake, ingest and workers in one process
+until you outgrow that. When you do, start replicas with
+`docker compose --profile ingest up -d --scale ingest=N`; each replica takes
+the next free metrics port from `127.0.0.1:9101-9199`, so a second one
+collides with nothing. Three more things to wire up, because a replica
+serves only the agent listener and the event pipeline, not the console:
+
+- The replicas' agent mTLS port (8443 in the container, `expose`d, not
+  published) needs the same load balancer as the combined server's — in
+  front of Caddy, or a second frontend pointing at the replicas — and the
+  fleet's `-agent-url`/`DLP_AGENT_URL` must name that origin, not a single
+  replica. The console keeps being served by the combined server; the
+  replicas are stateless event intake.
+- They present `agent_cert`/`agent_key`, declared as `file:` secrets under
+  `./secrets/` (`agent_cert.pem`, `agent_key.pem`). Create those files the
+  same way §6 describes for the combined server's enrollment, before
+  starting the profile; a plain `up` without `--profile ingest` does not
+  read them, so their absence does not break a non-ingest stack — only the
+  profile-gated service does.
+- Sweeps that used to run on any replica now run only where the console
+  runs: with ingest replicas but no `combined`/`api` process you get no
+  retention, no SIEM export and no escalation. Keep at least one
+  console-serving process (the combined server or `server` with
+  `-role=combined`).
+
 ## Updating later
 
 ```sh
@@ -102,3 +142,10 @@ docker compose up -d
 A schema change ships as a new file under
 `internal/server/store/migrations/`; `docker compose up -d` always runs
 `migrate` again first, and an already-applied migration is a no-op.
+
+## Backups, point-in-time restore and high availability
+
+[POSTGRES_HA.md](POSTGRES_HA.md) covers WAL archiving and point-in-time restore, multi-AZ
+failover (managed and Patroni), PgBouncer, and object store durability. Prove a restore
+works with the [restore drill](../../docs/runbooks/restore-drill.md) rather than assuming
+it. The key in `secrets/ca_kek` must be restorable separately from any database backup.

@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endpoint DLP for Aadhaar, PAN and Card Data | Dataspace DLP</title>
+<meta name="description" content="Find and control Aadhaar, PAN, card and customer data on every laptop: files, USB, clipboard, print, browser uploads and AI prompts.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/dlp/">
+<meta name="theme-color" content="#060A14">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dataspace One">
+<meta property="og:locale" content="en_IN">
+<meta property="og:title" content="Endpoint DLP for Aadhaar, PAN and Card Data | Dataspace DLP">
+<meta property="og:description" content="Find and control Aadhaar, PAN, card and customer data on every laptop: files, USB, clipboard, print, browser uploads and AI prompts.">
+<meta property="og:url" content="https://one.dataspacesecurity.com/dlp/">
+<meta property="og:image" content="https://one.dataspacesecurity.com/assets/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/geist-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/pages.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://one.dataspacesecurity.com/#org","name":"Dataspace Security Pvt. Ltd.","url":"https://dataspacesecurity.com","logo":"https://one.dataspacesecurity.com/assets/img/logo-black.png","email":"info@dataspacesecurity.com","telephone":"+91-9147009931","address":{"@type":"PostalAddress","streetAddress":"PS Srijan Corporate Park, Salt Lake Sector-V","addressLocality":"Kolkata","addressRegion":"West Bengal","addressCountry":"IN"}},{"@type":"WebPage","@id":"https://one.dataspacesecurity.com/dlp/#page","url":"https://one.dataspacesecurity.com/dlp/","name":"Endpoint DLP for Aadhaar, PAN and Card Data | Dataspace DLP","description":"Find and control Aadhaar, PAN, card and customer data on every laptop: files, USB, clipboard, print, browser uploads and AI prompts.","inLanguage":"en-IN","isPartOf":{"@id":"https://one.dataspacesecurity.com/#site"},"publisher":{"@id":"https://one.dataspacesecurity.com/#org"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://one.dataspacesecurity.com/"},{"@type":"ListItem","position":2,"name":"DLP","item":"https://one.dataspacesecurity.com/dlp/"}]},{"@type":"SoftwareApplication","name":"Dataspace DLP","applicationCategory":"SecurityApplication","operatingSystem":"Windows, Linux","description":"Find and control Aadhaar, PAN, card and customer data on every laptop: files, USB, clipboard, print, browser uploads and AI prompts.","publisher":{"@id":"https://one.dataspacesecurity.com/#org"},"offers":[{"@type":"Offer","name":"Starter","price":"60","priceCurrency":"INR","description":"Per device per month, billed monthly. Up to 50 devices."},{"@type":"Offer","name":"Team","price":"110","priceCurrency":"INR","description":"Per device per month, billed monthly. Unlimited devices."}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do file contents leave our network?","acceptedAnswer":{"@type":"Answer","text":"No. Detection, classification and the policy decision happen on the endpoint against a locally cached policy. The control plane hands out policy and collects what happened. Stored evidence is masked."}},{"@type":"Question","name":"What happens when a laptop is offline?","acceptedAnswer":{"@type":"Answer","text":"The agent keeps applying the policy it already holds and queues events in an encrypted spool until it can report."}},{"@type":"Question","name":"Can we start without blocking anyone?","acceptedAnswer":{"@type":"Answer","text":"Yes. Monitor mode is the default. You see what each policy would have stopped before you turn enforcement on, ring by ring."}},{"@type":"Question","name":"Which identifiers does it recognise?","acceptedAnswer":{"@type":"Answer","text":"Aadhaar, PAN, GSTIN, IFSC, UPI handles and payment cards with checksum validation, plus AWS keys, JWTs and private keys, your own records through exact data matching, and custom detectors."}},{"@type":"Question","name":"How do we prove compliance to an auditor?","acceptedAnswer":{"@type":"Answer","text":"Export the control-by-control evidence as PDF or CSV. A daily archive shows how compliant you were on a past date, and the hash-chained audit log can be verified independently."}}]}]}</script>
+</head>
+<body>
+<div class="pg ink" data-theme="dark"><script>(function(){try{var t=localStorage.getItem("ds-theme");if(!t&&window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches)t="light";if(t==="light"||t==="dark")document.currentScript.parentNode.setAttribute("data-theme",t)}catch(e){}})();</script>
+<a class="skip" href="#top">Skip to content</a><div class="prog"></div>
+<header class="hdr"><div class="wrap in">
+<a class="brand" href="/" aria-label="Dataspace One home"><img class="only-dark" src="/assets/img/logo-white.png" alt="Dataspace Security" width="2440" height="713"><img class="only-light" src="/assets/img/logo-black.png" alt="Dataspace Security" width="2440" height="713"><b>One</b></a>
+<nav aria-label="Primary"><a href="/dlp/" class="act">DLP</a><a href="/patch-management/">Patch Management</a><a href="/platform/">Platform</a><a href="/pricing/">Pricing</a><a href="/security/">Security</a><a href="/about/">About</a><a href="/contact/">Contact</a></nav>
+<div class="cta"><button type="button" class="mbtn" data-menu aria-expanded="false" aria-label="Menu"><svg class="m" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M4 5h16"></path> <path d="M4 12h16"></path> <path d="M4 19h16"></path></svg><svg class="x" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M18 6 6 18"></path> <path d="m6 6 12 12"></path></svg></button><button type="button" class="tg" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="4"></circle> <path d="M12 2v2"></path> <path d="M12 20v2"></path> <path d="m4.93 4.93 1.41 1.41"></path> <path d="m17.66 17.66 1.41 1.41"></path> <path d="M2 12h2"></path> <path d="M20 12h2"></path> <path d="m6.34 17.66-1.41 1.41"></path> <path d="m19.07 4.93-1.41 1.41"></path></svg><svg class="i-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></svg></button><a class="btn gh" href="https://app.one.dataspacesecurity.com/login">Log in</a><a class="btn navy" href="https://app.one.dataspacesecurity.com/signup">Start free trial</a></div>
+</div></header>
+<main id="top">
+
+
+<section class="dark hero">
+<div class="grid"></div><div class="aur"><i></i><i></i><i></i></div>
+<div class="pl"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<div class="wrap two" style="padding-top: clamp(56px,7vw,96px); padding-bottom: clamp(56px,7vw,96px)">
+<div>
+<p class="eyebrow">Dataspace DLP · Part of Dataspace One</p>
+<h1>Know where sensitive data goes. <i class="serif grad">Decide what happens next.</i></h1>
+<p class="s">Endpoint data-loss prevention built for Indian regulated business. It finds Aadhaar, PAN, card and customer records on the laptop itself, watches every way they can leave, including AI assistants, and gives you an incident trail you can hand to an auditor.</p>
+<div style="margin-top: 32px; display: flex; flex-wrap: wrap; gap: 14px">
+<a class="btn cyan" href="https://app.one.dataspacesecurity.com/signup">Start free trial</a>
+<a class="btn ow" href="/contact/">Book a demo</a>
+</div>
+<ul class="ticks">
+<li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 20v2"></path> <path d="M12 2v2"></path> <path d="M17 20v2"></path> <path d="M17 2v2"></path> <path d="M2 12h2"></path> <path d="M2 17h2"></path> <path d="M2 7h2"></path> <path d="M20 12h2"></path> <path d="M20 17h2"></path> <path d="M20 7h2"></path> <path d="M7 20v2"></path> <path d="M7 2v2"></path> <rect x="4" y="4" width="16" height="16" rx="2"></rect> <rect x="8" y="8" width="8" height="8" rx="1"></rect></svg>Detection and the policy decision run on the endpoint</li>
+<li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect> <rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect> <line x1="6" x2="6.01" y1="6" y2="6"></line> <line x1="6" x2="6.01" y1="18" y2="18"></line></svg>Hosted, customer-hosted or fully air-gapped</li>
+<li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path> <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>Hash-chained, tamper-evident audit trail</li>
+</ul>
+</div>
+<div class="exh">
+<div class="bar"><i></i><i></i><i></i><span>Incident INC-2291 · why this score</span></div>
+<div class="bd">
+<div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap">
+<span class="mono" style="font-size: 46px; font-weight: 600; letter-spacing: -0.03em; line-height: 1">82</span>
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px"><span class="b high">High risk</span><span style="font-size: 13.5px; color: var(--soft)">Aadhaar or PAN uploaded to the web</span></div>
+</div>
+<div>
+<div class="why"><span>Content labelled Restricted</span><b>+30</b></div>
+<div class="why"><span>Destination is personal webmail</span><b>+20</b></div>
+<div class="why"><span>Outside working hours</span><b>+12</b></div>
+<div class="why"><span>Privileged user</span><b>+10</b></div>
+<div class="why"><span>Verdict would block</span><b>+10</b></div>
+</div>
+<div class="ev">aadhaar 4xxx xxxx 9182 ×12 &nbsp;·&nbsp; pan ABxxx1234x ×4</div>
+<span style="font-size: 12.5px; color: var(--faint)">Every point traces to a named reason. Matches are masked before they are stored.</span>
+</div>
+</div>
+</div>
+</section><section class="il-band" aria-label="Channels watched and data types detected">
+<div class="wrap"><div class="il-bl"><span>Seven channels watched</span><span>Eleven kinds of data recognised</span></div></div>
+<div class="il-mq a"><div class="il-tr"><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path> <path d="M14 2v5a1 1 0 0 0 1 1h5"></path> <path d="M10 9H8"></path> <path d="M16 13H8"></path> <path d="M16 17H8"></path></svg>Files</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="10" cy="7" r="1"></circle> <circle cx="4" cy="20" r="1"></circle> <path d="M4.7 19.3 19 5"></path> <path d="m21 3-3 1 2 2Z"></path> <path d="M9.26 7.68 5 12l2 5"></path> <path d="m10 14 5 2 3.5-3.5"></path> <path d="m18 12 1-1 1 1-1 1Z"></path></svg>USB drives</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect> <path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path> <path d="M16 4h2a2 2 0 0 1 2 2v4"></path> <path d="M21 14H11"></path> <path d="m15 10-4 4 4 4"></path></svg>Clipboard</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path> <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"></path> <rect x="6" y="14" width="12" height="8" rx="1"></rect></svg>Print</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10"></circle> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path> <path d="M2 12h20"></path></svg>Browser uploads</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path> <path d="M20 2v4"></path> <path d="M22 4h-4"></path> <circle cx="4" cy="20" r="2"></circle></svg>AI prompts</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M10 16h.01"></path> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path> <path d="M21.946 12.013H2.054"></path> <path d="M6 16h.01"></path></svg>Disk at rest</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path> <path d="M14 2v5a1 1 0 0 0 1 1h5"></path> <path d="M10 9H8"></path> <path d="M16 13H8"></path> <path d="M16 17H8"></path></svg>Files</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="10" cy="7" r="1"></circle> <circle cx="4" cy="20" r="1"></circle> <path d="M4.7 19.3 19 5"></path> <path d="m21 3-3 1 2 2Z"></path> <path d="M9.26 7.68 5 12l2 5"></path> <path d="m10 14 5 2 3.5-3.5"></path> <path d="m18 12 1-1 1 1-1 1Z"></path></svg>USB drives</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect> <path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path> <path d="M16 4h2a2 2 0 0 1 2 2v4"></path> <path d="M21 14H11"></path> <path d="m15 10-4 4 4 4"></path></svg>Clipboard</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path> <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"></path> <rect x="6" y="14" width="12" height="8" rx="1"></rect></svg>Print</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10"></circle> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path> <path d="M2 12h20"></path></svg>Browser uploads</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path> <path d="M20 2v4"></path> <path d="M22 4h-4"></path> <circle cx="4" cy="20" r="2"></circle></svg>AI prompts</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M10 16h.01"></path> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path> <path d="M21.946 12.013H2.054"></path> <path d="M6 16h.01"></path></svg>Disk at rest</span><span class="il-dup" aria-hidden="true"><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path> <path d="M14 2v5a1 1 0 0 0 1 1h5"></path> <path d="M10 9H8"></path> <path d="M16 13H8"></path> <path d="M16 17H8"></path></svg>Files</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="10" cy="7" r="1"></circle> <circle cx="4" cy="20" r="1"></circle> <path d="M4.7 19.3 19 5"></path> <path d="m21 3-3 1 2 2Z"></path> <path d="M9.26 7.68 5 12l2 5"></path> <path d="m10 14 5 2 3.5-3.5"></path> <path d="m18 12 1-1 1 1-1 1Z"></path></svg>USB drives</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect> <path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path> <path d="M16 4h2a2 2 0 0 1 2 2v4"></path> <path d="M21 14H11"></path> <path d="m15 10-4 4 4 4"></path></svg>Clipboard</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path> <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"></path> <rect x="6" y="14" width="12" height="8" rx="1"></rect></svg>Print</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10"></circle> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path> <path d="M2 12h20"></path></svg>Browser uploads</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path> <path d="M20 2v4"></path> <path d="M22 4h-4"></path> <circle cx="4" cy="20" r="2"></circle></svg>AI prompts</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M10 16h.01"></path> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path> <path d="M21.946 12.013H2.054"></path> <path d="M6 16h.01"></path></svg>Disk at rest</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path> <path d="M14 2v5a1 1 0 0 0 1 1h5"></path> <path d="M10 9H8"></path> <path d="M16 13H8"></path> <path d="M16 17H8"></path></svg>Files</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="10" cy="7" r="1"></circle> <circle cx="4" cy="20" r="1"></circle> <path d="M4.7 19.3 19 5"></path> <path d="m21 3-3 1 2 2Z"></path> <path d="M9.26 7.68 5 12l2 5"></path> <path d="m10 14 5 2 3.5-3.5"></path> <path d="m18 12 1-1 1 1-1 1Z"></path></svg>USB drives</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect> <path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path> <path d="M16 4h2a2 2 0 0 1 2 2v4"></path> <path d="M21 14H11"></path> <path d="m15 10-4 4 4 4"></path></svg>Clipboard</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path> <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"></path> <rect x="6" y="14" width="12" height="8" rx="1"></rect></svg>Print</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10"></circle> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path> <path d="M2 12h20"></path></svg>Browser uploads</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path> <path d="M20 2v4"></path> <path d="M22 4h-4"></path> <circle cx="4" cy="20" r="2"></circle></svg>AI prompts</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M10 16h.01"></path> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path> <path d="M21.946 12.013H2.054"></path> <path d="M6 16h.01"></path></svg>Disk at rest</span></span></div></div><div class="il-mq b"><div class="il-tr"><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path> <path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path> <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path> <path d="M2 12a10 10 0 0 1 18-6"></path> <path d="M2 16h.01"></path> <path d="M21.8 16c.2-2 .131-5.354 0-6"></path> <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"></path> <path d="M8.65 22c.21-.66.45-1.32.57-2"></path> <path d="M9 6.8a6 6 0 0 1 9 5.2v2"></path></svg>Aadhaar</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M13 19a4 4 0 00-8 0"></path> <path d="M16 10h2"></path> <path d="M16 14h2"></path> <circle cx="9" cy="12" r="3"></circle> <rect x="2" y="5" width="20" height="14" rx="2"></rect></svg>PAN</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 17V7"></path> <path d="M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8"></path> <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"></path></svg>GSTIN</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M10 18v-7"></path> <path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z"></path> <path d="M14 18v-7"></path> <path d="M18 18v-7"></path> <path d="M3 22h18"></path> <path d="M6 18v-7"></path></svg>IFSC</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>UPI</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="20" height="14" x="2" y="5" rx="2"></rect> <line x1="2" x2="22" y1="10" y2="10"></line> <path d="M6 14h2"></path></svg>Payment cards</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle></svg>AWS keys</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"></path> <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"></path></svg>JWT</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="16" r="1"></circle> <rect x="3" y="10" width="18" height="12" rx="2"></rect> <path d="M7 10V7a5 5 0 0 1 10 0v3"></path></svg>Private keys</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M3 9h18"></path> <path d="M9 3v18"></path> <rect x="3" y="3" width="18" height="18" rx="2"></rect></svg>Exact data match</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path> <path d="M17 3h2a2 2 0 0 1 2 2v2"></path> <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path> <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path> <circle cx="12" cy="12" r="3"></circle> <path d="m16 16-1.9-1.9"></path></svg>File fingerprints</span><span class="il-dup" aria-hidden="true"><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path> <path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path> <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path> <path d="M2 12a10 10 0 0 1 18-6"></path> <path d="M2 16h.01"></path> <path d="M21.8 16c.2-2 .131-5.354 0-6"></path> <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"></path> <path d="M8.65 22c.21-.66.45-1.32.57-2"></path> <path d="M9 6.8a6 6 0 0 1 9 5.2v2"></path></svg>Aadhaar</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M13 19a4 4 0 00-8 0"></path> <path d="M16 10h2"></path> <path d="M16 14h2"></path> <circle cx="9" cy="12" r="3"></circle> <rect x="2" y="5" width="20" height="14" rx="2"></rect></svg>PAN</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 17V7"></path> <path d="M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8"></path> <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"></path></svg>GSTIN</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M10 18v-7"></path> <path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z"></path> <path d="M14 18v-7"></path> <path d="M18 18v-7"></path> <path d="M3 22h18"></path> <path d="M6 18v-7"></path></svg>IFSC</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>UPI</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="20" height="14" x="2" y="5" rx="2"></rect> <line x1="2" x2="22" y1="10" y2="10"></line> <path d="M6 14h2"></path></svg>Payment cards</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle></svg>AWS keys</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"></path> <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"></path></svg>JWT</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="16" r="1"></circle> <rect x="3" y="10" width="18" height="12" rx="2"></rect> <path d="M7 10V7a5 5 0 0 1 10 0v3"></path></svg>Private keys</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M3 9h18"></path> <path d="M9 3v18"></path> <rect x="3" y="3" width="18" height="18" rx="2"></rect></svg>Exact data match</span><span class="il-chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path> <path d="M17 3h2a2 2 0 0 1 2 2v2"></path> <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path> <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path> <circle cx="12" cy="12" r="3"></circle> <path d="m16 16-1.9-1.9"></path></svg>File fingerprints</span></span></div></div>
+</section><section class="dark" style="padding-bottom: clamp(40px,5vw,72px)"><div class="wrap"><div class="stage" style="margin-top: 0"><div class="shot"><div class="fr"><div class="bar"><i></i><i></i><i></i><span>one.dataspacesecurity.com / incidents</span></div><img class="only-dark" src="/assets/img/console-incidents.webp" alt="Incidents and triage screen" width="1440" height="900" loading="lazy" decoding="async"><img class="only-light" src="/assets/img/console-incidents-light.webp" alt="Incidents and triage screen" width="1440" height="900" loading="lazy" decoding="async"></div></div></div></div></section>
+
+<section class="sect" style="padding-top: 0; padding-bottom: 0"><div class="wrap">
+<div class="stats" style="margin-top: 40px">
+<div class="stat"><b>98.2%</b><span>Detector precision on the labelled test set, checked on every build</span></div>
+<div class="stat"><b>100%</b><span>Recall on the same test set</span></div>
+<div class="stat"><b>8</b><span>Compliance frameworks evidenced by live probes</span></div>
+<div class="stat"><b>2</b><span>Deployment models from one image: hosted and private</span></div>
+</div>
+</div></section>
+
+<section class="sect"><div class="wrap">
+<p class="eyebrow">Data channels</p>
+<h2 class="h2">Every way data leaves a laptop, in one view.</h2>
+<p class="lede">One agent watches the channels people actually use. Each event carries the label of the content, the channel and the destination, so you see paths, not isolated alerts.</p>
+<div class="hg c3">
+<div class="cell ">
+<span class="ix">01 / Files</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path> <path d="M14 2v5a1 1 0 0 0 1 1h5"></path> <path d="M10 9H8"></path> <path d="M16 13H8"></path> <path d="M16 17H8"></path></svg>
+<h3>File activity</h3>
+<p>Create, modify, rename and delete on the directories you choose to watch.</p>
+</div>
+<div class="cell k-cyan">
+<span class="ix">02 / Removable media</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="10" cy="7" r="1"></circle> <circle cx="4" cy="20" r="1"></circle> <path d="M4.7 19.3 19 5"></path> <path d="m21 3-3 1 2 2Z"></path> <path d="M9.26 7.68 5 12l2 5"></path> <path d="m10 14 5 2 3.5-3.5"></path> <path d="m18 12 1-1 1 1-1 1Z"></path></svg>
+<h3>USB and removable media</h3>
+<p>Drives are identified by hardware serial, not volume label. Allow reading while you stop writing.</p>
+</div>
+<div class="cell k-em">
+<span class="ix">03 / Clipboard and print</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path> <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"></path> <rect x="6" y="14" width="12" height="8" rx="1"></rect></svg>
+<h3>Clipboard and print jobs</h3>
+<p>Copies and print jobs are classified with the same detectors as files.</p>
+</div>
+<div class="cell k-gold">
+<span class="ix">04 / Web</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10"></circle> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path> <path d="M2 12h20"></path></svg>
+<h3>Browser uploads and pastes</h3>
+<p>A browser extension inspects uploads and pasted text before they are submitted.</p>
+</div>
+<div class="cell ">
+<span class="ix">05 / AI</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path> <path d="M20 2v4"></path> <path d="M22 4h-4"></path> <circle cx="4" cy="20" r="2"></circle></svg>
+<h3>AI assistant prompts</h3>
+<p>Typed and pasted prompts to ChatGPT, Claude and other assistants are checked at the moment of submission.</p>
+</div>
+<div class="cell k-cyan">
+<span class="ix">06 / At rest</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M10 16h.01"></path> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path> <path d="M21.946 12.013H2.054"></path> <path d="M6 16h.01"></path></svg>
+<h3>Data at rest</h3>
+<p>A scheduled disk scan that resumes where it stopped and backs off while someone is using the machine.</p>
+</div>
+</div>
+</div></section>
+
+<section class="sect mistbg"><div class="wrap two">
+<div>
+<p class="eyebrow">Detection and classification</p>
+<h2 class="h2">Detectors that validate, not just match.</h2>
+<p class="lede">Indian identifiers are checked against their real checksum rules, scored for confidence from the words around them, and masked before anything is stored.</p>
+<ul class="dl" style="margin-top: 20px">
+<li>Aadhaar, PAN, GSTIN, IFSC, UPI handles and payment cards, with Verhoeff and Luhn validation</li>
+<li>AWS access keys, JWTs and private keys</li>
+<li>Exact data matching on your own customer records, salted and never stored raw</li>
+<li>File fingerprints and your own custom detectors</li>
+<li>Macro-carrying Office files recognised, and disarmed on upload</li>
+<li>Signed content packs add new detectors without a product release</li>
+</ul>
+</div>
+<div class="exh lt">
+<div class="bar"><i></i><i></i><i></i><span>Detection · statement.pdf</span></div>
+<div class="bd">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap"><b style="font-size: 15px">Label decided: Restricted</b><span class="b crit">Restricted</span></div>
+<div>
+<div class="why"><span>Aadhaar · Verhoeff valid · keyword nearby</span><b>0.97</b></div>
+<div class="why"><span>PAN · format and entity check</span><b>0.91</b></div>
+<div class="why"><span>Payment card · Luhn valid</span><b>0.88</b></div>
+<div class="why"><span>Exact match · customers.csv, 3 fields</span><b>1.00</b></div>
+<div class="why"><span style="color: var(--faint)">Sample number near the word "test"</span><b style="color: var(--faint)">0.12 ignored</b></div>
+</div>
+<div class="ev">card 4xxx xxxx xxxx 1881 &nbsp;·&nbsp; aadhaar 4xxx xxxx 9182</div>
+</div>
+</div>
+</div></section>
+
+<section class="dark"><div class="grid"></div><div class="aur"><i></i><i></i><i></i></div><div class="pl flip"><i class="b"></i><i class="c"></i></div>
+<div class="wrap two sect">
+<div class="exh">
+<div class="bar"><i></i><i></i><i></i><span>AI prompt · chatgpt.com · redact and allow</span></div>
+<div class="bd">
+<span class="b out" style="align-self: flex-start">What the user typed</span>
+<div class="ev" style="white-space: normal">Draft a reminder to the customer with account 5021 4478 9912 0034 and PAN ABCPK1234L about the pending KYC.</div>
+<span class="b navy" style="align-self: flex-start">What reached the assistant</span>
+<div class="ev" style="white-space: normal">Draft a reminder to the customer with account [ACCOUNT] and PAN [PAN] about the pending KYC.</div>
+<span style="font-size: 12.5px; color: var(--faint)">The question goes through. The identifiers do not. The event is recorded with the policy that matched.</span>
+</div>
+</div>
+<div>
+<p class="eyebrow">AI-native DLP</p>
+<h2 class="h2">Govern what your people send to AI.</h2>
+<p class="lede">AI assistants are now a main route for sensitive data to leave a company. Dataspace DLP treats a prompt as a data channel with its own rules.</p>
+<ul class="dl" style="margin-top: 20px">
+<li>Prompts and pastes intercepted in the browser, before they reach the vendor</li>
+<li>Redact and allow: mask the sensitive part, let the rest of the prompt through</li>
+<li>Hold a prompt for a human approver, with a recorded decision and reason</li>
+<li>The list of AI sites updates on every browser start, so your internal AI tool is covered too</li>
+</ul>
+</div>
+</div></section>
+
+<section class="sect"><div class="wrap">
+<p class="eyebrow">Policy and verdicts</p>
+<h2 class="h2">More choices than allow or block.</h2>
+<p class="lede">A policy matches a channel, a data type, a destination and an operation, then applies a verdict. Start in monitor mode, read what each rule would have stopped, and tighten from there.</p>
+<div class="vl">
+<div class="vd"><div class="lv"><i style="width: 8%"></i></div><code>allow</code><p>Let it through.</p></div>
+<div class="vd"><div class="lv"><i style="width: 20%"></i></div><code>log</code><p>Record it, say nothing.</p></div>
+<div class="vd"><div class="lv"><i style="width: 34%"></i></div><code>warn</code><p>Tell the user, do not stop them.</p></div>
+<div class="vd"><div class="lv"><i style="width: 50%"></i></div><code>justify</code><p>Ask for a business reason and record it.</p></div>
+<div class="vd"><div class="lv"><i style="width: 66%"></i></div><code>approve</code><p>Hold for a human approver in the console.</p></div>
+<div class="vd"><div class="lv"><i style="width: 84%"></i></div><code>quarantine</code><p>Set the file aside.</p></div>
+<div class="vd"><div class="lv"><i style="width: 100%"></i></div><code>block</code><p>Stop the operation.</p></div>
+</div>
+<div class="hg c4">
+<div class="cell ">
+<span class="ix">Signed bundles</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect> <path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+<h3>Signed, versioned policy</h3>
+<p>Every device verifies the signature and refuses anything older than what it holds.</p>
+</div>
+<div class="cell k-cyan">
+<span class="ix">Simulate</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path> <path d="M3 3v5h5"></path> <path d="M12 7v5l4 2"></path></svg>
+<h3>Simulate before you publish</h3>
+<p>Replay a candidate rule against events you already collected.</p>
+</div>
+<div class="cell k-em">
+<span class="ix">Rollout</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path> <path d="m21.854 2.147-10.94 10.939"></path></svg>
+<h3>Staged rollout rings</h3>
+<p>Deliver a bundle ring by ring, with a kill switch for enforcement.</p>
+</div>
+<div class="cell k-gold">
+<span class="ix">Approvals</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="m14 13-8.381 8.38a1 1 0 0 1-3.001-3l8.384-8.381"></path> <path d="m16 16 6-6"></path> <path d="m21.5 10.5-8-8"></path> <path d="m8 8 6-6"></path> <path d="m8.5 7.5 8 8"></path></svg>
+<h3>Two-person change approval</h3>
+<p>Sensitive changes need a second person. Every decision is audited.</p>
+</div>
+</div>
+</div></section>
+
+<section class="sect mistbg" id="console"><div class="wrap">
+<p class="eyebrow">How it works</p>
+<h2 class="h2">From first agent to audit evidence.</h2>
+<div class="steps">
+<div class="step"><span class="n">01</span><h3>Enrol</h3><p>Mint a token and install the agent. The device appears when it first reports in.</p></div>
+<div class="step"><span class="n">02</span><h3>Discover</h3><p>Scan what already sits on disk and watch what moves.</p></div>
+<div class="step"><span class="n">03</span><h3>Classify</h3><p>Validated detectors and your own records decide the label.</p></div>
+<div class="step"><span class="n">04</span><h3>Decide</h3><p>The signed policy on the endpoint returns a verdict, online or offline.</p></div>
+<div class="step"><span class="n">05</span><h3>Triage</h3><p>Bursts become one incident with a risk score, an owner and an SLA clock.</p></div>
+<div class="step"><span class="n">06</span><h3>Evidence</h3><p>Controls are probed against live data and exported as PDF or CSV.</p></div>
+</div>
+</div></section>
+
+<section class="sect"><div class="wrap two" style="align-items: start">
+<div>
+<p class="eyebrow">Incidents and risk</p>
+<h2 class="h2">An incident queue an analyst can finish.</h2>
+<p class="lede">Events are grouped by user, channel and policy, so one burst is one incident. Each has an owner, an SLA clock and a score with its reasons shown.</p>
+<ul class="dl" style="margin-top: 20px">
+<li>SLA timers by severity, with escalation when nobody has acted</li>
+<li>Working-hours and privileged-user risk weighting, set per tenant</li>
+<li>Data-flow view by label, channel and destination</li>
+<li>One-click ticket or SIEM forward, never the matched evidence</li>
+<li>Draft breach notification assembled from the incident record</li>
+</ul>
+</div>
+<div class="exh lt">
+<div class="bar"><i></i><i></i><i></i><span>Compliance · evidenced controls</span></div>
+<div class="bd">
+<b style="font-size: 15px">Controls evidenced against live data</b>
+<div class="prow"><span>DPDP Act 2023</span><span class="trk"><span style="width: 86%"></span></span><span class="val">12 / 14</span></div>
+<div class="prow"><span>RBI</span><span class="trk"><span style="width: 80%"></span></span><span class="val">8 / 10</span></div>
+<div class="prow"><span>ISO 27001</span><span class="trk"><span style="width: 79%"></span></span><span class="val">19 / 24</span></div>
+<div class="prow"><span>PCI-DSS</span><span class="trk"><span style="width: 75%"></span></span><span class="val">9 / 12</span></div>
+<div class="prow"><span>GDPR</span><span class="trk"><span style="width: 82%"></span></span><span class="val">9 / 11</span></div>
+<span style="font-size: 12.5px; color: var(--faint)">Illustrative console data. Each status is a query against the running deployment, not a box someone ticked. HIPAA, CCPA and LGPD are mapped too.</span>
+</div>
+</div>
+</div></section>
+
+<section class="sect mistbg"><div class="wrap">
+<p class="eyebrow">Built for the people who answer for it</p>
+<h2 class="h2">One console, three jobs.</h2>
+<div class="hg c3">
+<div class="cell ">
+<span class="ix">Admin</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path> <path d="M16 3.128a4 4 0 0 1 0 7.744"></path> <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path> <circle cx="9" cy="7" r="4"></circle></svg>
+<h3>Set it up and keep it honest</h3>
+<p>Single sign-on per tenant, device groups, retention windows, policies and staged rollout.</p>
+</div>
+<div class="cell k-cyan">
+<span class="ix">Analyst</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path> <path d="m9 12 2 2 4-4"></path></svg>
+<h3>Work the queue</h3>
+<p>Triage, assign, query a live device and decide pending approvals, with evidence reveal audited.</p>
+</div>
+<div class="cell k-em">
+<span class="ix">Auditor</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect> <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path> <path d="M12 11h4"></path> <path d="M12 16h4"></path> <path d="M8 11h.01"></path> <path d="M8 16h.01"></path></svg>
+<h3>Read what happened</h3>
+<p>Read-only across incidents, policy history and the audit log, with a one-click chain check.</p>
+</div>
+</div>
+</div></section>
+
+<section class="sect"><div class="wrap">
+<p class="eyebrow">Platform and deployment</p>
+<h2 class="h2">Runs where your data is allowed to be.</h2>
+<div class="hg c4">
+<div class="cell ">
+<span class="ix">Hosted</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10"></circle> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path> <path d="M2 12h20"></path></svg>
+<h3>Multi-tenant SaaS</h3>
+<p>Tenant isolation is enforced by row-level security in the database.</p>
+</div>
+<div class="cell k-cyan">
+<span class="ix">Private</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect> <rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect> <line x1="6" x2="6.01" y1="6" y2="6"></line> <line x1="6" x2="6.01" y1="18" y2="18"></line></svg>
+<h3>Customer-hosted</h3>
+<p>The same containers inside your own network, with your own keys.</p>
+</div>
+<div class="cell k-em">
+<span class="ix">Air-gapped</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect> <path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+<h3>No internet needed</h3>
+<p>Pinned image digests and an install path with no network dependency.</p>
+</div>
+<div class="cell k-gold">
+<span class="ix">Integrations</span>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"></path> <path d="M19.075 4.933a10 10 0 0 1 0 14.134"></path> <path d="M4.925 19.067a10 10 0 0 1 0-14.134"></path> <path d="M7.753 16.239a6 6 0 0 1 0-8.478"></path> <circle cx="12" cy="12" r="2"></circle></svg>
+<h3>SIEM, ticketing, SSO</h3>
+<p>CEF, syslog and signed webhooks. Google, Microsoft Entra ID and Okta sign-in. SCIM groups.</p>
+</div>
+</div>
+</div></section>
+
+<section class="sect mistbg"><div class="wrap">
+<p class="eyebrow">Questions</p>
+<h2 class="h2">What buyers ask first.</h2>
+<div class="faq">
+<details open><summary>Do file contents leave our network?</summary><p>No. Detection, classification and the policy decision happen on the endpoint against a locally cached policy. The control plane hands out policy and collects what happened. Stored evidence is masked.</p></details>
+<details><summary>What happens when a laptop is offline?</summary><p>The agent keeps applying the policy it already holds and queues events in an encrypted spool until it can report.</p></details>
+<details><summary>Can we start without blocking anyone?</summary><p>Yes. Monitor mode is the default. You see what each policy would have stopped before you turn enforcement on, ring by ring.</p></details>
+<details><summary>Which identifiers does it recognise?</summary><p>Aadhaar, PAN, GSTIN, IFSC, UPI handles and payment cards with checksum validation, plus AWS keys, JWTs and private keys, your own records through exact data matching, and custom detectors.</p></details>
+<details><summary>How do we prove compliance to an auditor?</summary><p>Export the control-by-control evidence as PDF or CSV. A daily archive shows how compliant you were on a past date, and the hash-chained audit log can be verified independently.</p></details>
+</div>
+</div></section>
+
+<section class="il-sec"><div class="wrap">
+<p class="eyebrow">How it works</p><h2 class="h2">Four steps from install to evidence.</h2>
+<ol class="il-how"><li class="il-step"><div class="il-art"><svg class="il" viewBox="0 0 240 150" role="img" aria-label="A laptop with the Dataspace agent installed and reporting" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="eg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22C3DC"></stop><stop offset="1" stop-color="#7C8CFF"></stop></linearGradient><linearGradient id="ef" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22C3DC" stop-opacity=".28"></stop><stop offset="1" stop-color="#7C8CFF" stop-opacity=".04"></stop></linearGradient><linearGradient id="em" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22C3DC"></stop><stop offset=".55" stop-color="#7C8CFF"></stop><stop offset="1" stop-color="#3DD9B3"></stop></linearGradient></defs>
+<rect x="62" y="26" width="116" height="78" rx="9" fill="url(#ef)" stroke="url(#eg)" stroke-width="1.6"></rect>
+<path d="M44 114 H196 L188 126 H52 Z" class="il-s2" stroke-width="1.6"></path>
+<circle class="il-ring r1" cx="120" cy="65" r="14" stroke="url(#eg)" stroke-width="1.4"></circle>
+<circle class="il-ring r2" cx="120" cy="65" r="14" stroke="url(#eg)" stroke-width="1.4"></circle>
+<path class="il-drop" d="M111 49 h8 a16 16 0 0 1 0 32 h-8 Z" fill="url(#eg)"></path>
+<path d="M22 44 h22 M22 56 h14 M196 44 h22 M204 56 h14" class="il-s3" stroke-width="1.6"></path>
+<circle class="il-blink" cx="170" cy="36" r="2.6" fill="#3DD9B3"></circle></svg></div><span class="il-n">01</span><h3>Enrol the endpoint</h3><p>Install one signed agent with a one-time token. It reports in and picks up its policy bundle.</p></li><li class="il-step"><div class="il-art"><svg class="il" viewBox="0 0 240 150" role="img" aria-label="Data moving through the gate: two items allowed, one stopped" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22C3DC"></stop><stop offset="1" stop-color="#7C8CFF"></stop></linearGradient><linearGradient id="tf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22C3DC" stop-opacity=".28"></stop><stop offset="1" stop-color="#7C8CFF" stop-opacity=".04"></stop></linearGradient><linearGradient id="tm" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22C3DC"></stop><stop offset=".55" stop-color="#7C8CFF"></stop><stop offset="1" stop-color="#3DD9B3"></stop></linearGradient></defs>
+<path d="M18 50 H150 M18 75 H150 M18 100 H150" class="il-s3" stroke-width="1.4" stroke-dasharray="2 6"></path>
+<path d="M196 50 H226 M196 100 H226" stroke="#3DD9B3" stroke-width="1.6" stroke-dasharray="2 6" opacity=".8"></path>
+<path d="M150 30 h16 a45 45 0 0 1 0 90 h-16 Z" fill="url(#tf)" stroke="url(#tg)" stroke-width="1.8"></path>
+<path class="il-scan" d="M158 40 V110" stroke="url(#tg)" stroke-width="2"></path>
+<rect class="il-tok a" x="18" y="43" width="26" height="14" rx="4" fill="#3DD9B3"></rect>
+<rect class="il-tok b" x="18" y="68" width="26" height="14" rx="4" fill="#FF6B81"></rect>
+<rect class="il-tok c" x="18" y="93" width="26" height="14" rx="4" fill="#22C3DC"></rect>
+<g class="il-x"><circle cx="128" cy="75" r="9" fill="#FF6B81" fill-opacity=".18" stroke="#FF6B81" stroke-width="1.4"></circle><path d="M124.500 71.500 l7 7 M131.500 71.500 l-7 7" stroke="#FF6B81" stroke-width="1.6"></path></g></svg></div><span class="il-n">02</span><h3>Decide at the gate</h3><p>Detection and the verdict happen on the laptop: allow, warn, ask for a reason, hold or stop.</p></li><li class="il-step"><div class="il-art"><svg class="il" viewBox="0 0 240 150" role="img" aria-label="Two people approving one deployment" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="ag" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22C3DC"></stop><stop offset="1" stop-color="#7C8CFF"></stop></linearGradient><linearGradient id="af" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22C3DC" stop-opacity=".28"></stop><stop offset="1" stop-color="#7C8CFF" stop-opacity=".04"></stop></linearGradient><linearGradient id="am" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22C3DC"></stop><stop offset=".55" stop-color="#7C8CFF"></stop><stop offset="1" stop-color="#3DD9B3"></stop></linearGradient></defs>
+<circle cx="64" cy="52" r="21" fill="url(#af)" stroke="url(#ag)" stroke-width="1.6"></circle><circle cx="64" cy="46" r="6.500" class="il-s1" stroke-width="1.6"></circle><path d="M53 64 a11 9 0 0 1 22 0" class="il-s1" stroke-width="1.6"></path><circle cx="176" cy="52" r="21" fill="url(#af)" stroke="url(#ag)" stroke-width="1.6"></circle><circle cx="176" cy="46" r="6.500" class="il-s1" stroke-width="1.6"></circle><path d="M165 64 a11 9 0 0 1 22 0" class="il-s1" stroke-width="1.6"></path>
+<path class="il-draw d1" d="M64 73 V104 Q64 116 78 116 H98" stroke="url(#ag)" stroke-width="1.6" pathLength="100"></path>
+<path class="il-draw d2" d="M176 73 V104 Q176 116 162 116 H142" stroke="url(#ag)" stroke-width="1.6" pathLength="100"></path>
+<rect class="il-pkg" x="98" y="98" width="44" height="36" rx="8" fill="url(#af)" stroke="url(#ag)" stroke-width="1.6"></rect>
+<path d="M98 110 H142 M120 98 V110" class="il-s2" stroke-width="1.4"></path>
+<g class="il-pop p1"><circle cx="80" cy="68" r="8.500" fill="#3DD9B3"></circle><path d="M76 68 l3 3 l5 -6" stroke="#04141A" stroke-width="1.8"></path></g><g class="il-pop p2"><circle cx="192" cy="68" r="8.500" fill="#3DD9B3"></circle><path d="M188 68 l3 3 l5 -6" stroke="#04141A" stroke-width="1.8"></path></g></svg></div><span class="il-n">03</span><h3>Approve with two people</h3><p>Policy changes and patch deployments need a second person. Nobody approves their own.</p></li><li class="il-step"><div class="il-art"><svg class="il" viewBox="0 0 240 150" role="img" aria-label="Records linked into a hash chain" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="cg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22C3DC"></stop><stop offset="1" stop-color="#7C8CFF"></stop></linearGradient><linearGradient id="cf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22C3DC" stop-opacity=".28"></stop><stop offset="1" stop-color="#7C8CFF" stop-opacity=".04"></stop></linearGradient><linearGradient id="cm" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22C3DC"></stop><stop offset=".55" stop-color="#7C8CFF"></stop><stop offset="1" stop-color="#3DD9B3"></stop></linearGradient></defs><rect class="il-blk b0" x="20" y="52" width="38" height="38" rx="9" fill="url(#cf)" stroke="url(#cg)" stroke-width="1.6"></rect><path d="M29 66 h20 M29 74 h12" class="il-s3" stroke-width="1.5"></path><rect class="il-blk b1" x="74" y="52" width="38" height="38" rx="9" fill="url(#cf)" stroke="url(#cg)" stroke-width="1.6"></rect><path d="M83 66 h20 M83 74 h12" class="il-s3" stroke-width="1.5"></path><rect class="il-blk b2" x="128" y="52" width="38" height="38" rx="9" fill="url(#cf)" stroke="url(#cg)" stroke-width="1.6"></rect><path d="M137 66 h20 M137 74 h12" class="il-s3" stroke-width="1.5"></path><rect class="il-blk b3" x="182" y="52" width="38" height="38" rx="9" fill="url(#cf)" stroke="url(#cg)" stroke-width="1.6"></rect><path d="M191 66 h20 M191 74 h12" class="il-s3" stroke-width="1.5"></path><path class="il-draw l0" d="M58 71 H74" stroke="url(#cm)" stroke-width="2.2" pathLength="100"></path><path class="il-draw l1" d="M112 71 H128" stroke="url(#cm)" stroke-width="2.2" pathLength="100"></path><path class="il-draw l2" d="M166 71 H182" stroke="url(#cm)" stroke-width="2.2" pathLength="100"></path><text x="39" y="108" text-anchor="middle" class="il-tx">a3f1</text><text x="93" y="108" text-anchor="middle" class="il-tx">9c2e</text><text x="147" y="108" text-anchor="middle" class="il-tx">71bd</text><text x="201" y="108" text-anchor="middle" class="il-tx">e04a</text>
+<g class="il-pop p2"><circle cx="213" cy="50" r="9" fill="#3DD9B3"></circle><path d="M209 50 l3 3 l5 -6" stroke="#04141A" stroke-width="1.8"></path></g>
+<path d="M20 126 H220" class="il-s3" stroke-width="1.2" stroke-dasharray="2 6"></path></svg></div><span class="il-n">04</span><h3>Prove it afterwards</h3><p>Every verdict and install lands in a hash-chained log you can verify and hand to an auditor.</p></li></ol>
+</div></section><section id="demo" style="padding-top: clamp(40px,5vw,80px)"><div class="ctab"><div class="rays"></div><div class="in">
+<p class="eyebrow">A product of Dataspace Security</p>
+<h2 class="h2">See your own data paths in <i class="serif grad">monitor mode.</i></h2>
+<p class="lede">Enrol a handful of laptops, publish the three starter policies for an Indian deployment, and read what they find.</p>
+<div style="margin-top: 36px; display: flex; flex-wrap: wrap; gap: 14px; justify-content: center">
+<a class="btn cyan" href="https://app.one.dataspacesecurity.com/signup">Start free trial</a>
+<a class="btn ow" href="/contact/">Book a demo</a>
+</div>
+</div></div></section>
+</main>
+<footer class="ftr">
+<div class="wrap cols">
+<div><img class="only-dark" src="/assets/img/logo-white.png" alt="Dataspace Security" width="2440" height="713"><img class="only-light" src="/assets/img/logo-black.png" alt="Dataspace Security" width="2440" height="713"><p style="margin: 16px 0 0; font-size: 14px; max-width: 32ch">Dataspace One. Endpoint data-loss prevention and patch management on one agent and one console.</p></div>
+<div><p class="fh">Products</p><a href="/dlp/">Dataspace DLP</a><a href="/patch-management/">Patch Management</a><a href="/platform/">Platform</a><a href="/pricing/">Pricing</a></div>
+<div><p class="fh">Trust</p><a href="/security/">Security</a><a href="/security/">Responsible disclosure</a><a href="/platform/">Deployment models</a></div>
+<div><p class="fh">Company</p><a href="/about/">About Dataspace Security</a><a href="/contact/">Contact</a><a href="https://app.one.dataspacesecurity.com/signup">Start free trial</a></div>
+<div><p class="fh">Legal</p><a href="https://dataspacesecurity.com/privacy">Privacy Policy</a><a href="https://dataspacesecurity.com/terms">Terms of Service</a><a href="https://dataspacesecurity.com/cookies">Cookie Policy</a></div>
+</div>
+<div class="wrap legal"><span>© 2026 Dataspace Security Pvt. Ltd. All rights reserved.</span><span>A product of Dataspace Security</span></div>
+<div class="big" aria-hidden="true">Dataspace One</div>
+</footer>
+</div>
+<script src="/assets/site.js" defer></script>
+</body>
+</html>

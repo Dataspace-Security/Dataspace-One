@@ -527,7 +527,7 @@ function SSOCard({
 /**
  * Service accounts: a scoped, rotatable identity for a script or integration
  * to authenticate as -- what closed the gap that
- * cmd/dlp-server/main.go's buildVerifier left, where a production deployment
+ * cmd/dssone-server/main.go's buildVerifier left, where a production deployment
  * with no dev token configured had nothing a bearer credential could ever
  * verify against.
  *

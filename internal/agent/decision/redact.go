@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 )
 
 // redactPlaceholder replaces a match no detector produced a mask for. Content

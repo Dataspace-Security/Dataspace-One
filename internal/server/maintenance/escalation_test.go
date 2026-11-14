@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/siem"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/siem"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 )
 
@@ -116,10 +116,10 @@ func TestEscalationSweepMarksOverdueIncidentsAndRecordsTheWorkerMetric(t *testin
 	}
 
 	out := reg.Render()
-	if !strings.Contains(out, `dlp_worker_runs_total{worker="escalation"} 1`) {
+	if !strings.Contains(out, `dssone_worker_runs_total{worker="escalation"} 1`) {
 		t.Errorf("escalation sweep did not record a worker run:\n%s", out)
 	}
-	if strings.Contains(out, `dlp_worker_errors_total{worker="escalation"}`) {
+	if strings.Contains(out, `dssone_worker_errors_total{worker="escalation"}`) {
 		t.Errorf("escalation sweep recorded an error on a clean run:\n%s", out)
 	}
 }

@@ -7,12 +7,12 @@
 # Reads BOOTSTRAP_*_PASSWORD rather than the DLP_*_PASSWORD names an operator
 # actually sets in .env, deliberately: those three feed straight into the
 # server and migrate containers' own DLP_DATABASE_URL /
-# DLP_MIGRATE_DATABASE_URL, which cmd/dlp-server reads directly, and
+# DLP_MIGRATE_DATABASE_URL, which cmd/dssone-server reads directly, and
 # TestEveryEnvironmentVariableInAManifestIsRead (deploy/deploy_test.go)
 # checks every DLP_ variable a manifest sets against that binary's own
 # source. Handing this postgres-only, bootstrap-only value to the server
 # under that same prefix would either fail that check or, worse, pass it by
-# accident and imply cmd/dlp-server has some use for it, which it does not.
+# accident and imply cmd/dssone-server has some use for it, which it does not.
 # airgap/compose.yml maps the DLP_ name to the BOOTSTRAP_ one at the point
 # these values enter the postgres service's own environment.
 #

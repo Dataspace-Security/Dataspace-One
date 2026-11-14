@@ -3,8 +3,8 @@ package bundle
 import (
 	"context"
 
-	"github.com/dataspace-security/dlp/internal/edm"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/google/uuid"
 )
 

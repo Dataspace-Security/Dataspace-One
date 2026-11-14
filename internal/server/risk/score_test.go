@@ -3,7 +3,7 @@ package risk_test
 import (
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/risk"
+	"github.com/dataspace-security/dssone/internal/server/risk"
 )
 
 // The scoring model is a product decision as much as a technical one, so these

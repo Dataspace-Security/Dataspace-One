@@ -40,7 +40,7 @@
 package fingerprint
 
 import (
-	"github.com/dataspace-security/dlp/internal/edm"
+	"github.com/dataspace-security/dssone/internal/edm"
 )
 
 // Words is how many consecutive normalised words make up one shingle.
