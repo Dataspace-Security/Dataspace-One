@@ -6385,3 +6385,49 @@ th {
     min-height: 44px;
   }
 }
+
+/* Stat tile icon: a small tinted badge in the corner. It follows the tile's
+   attention state so the row still scans by colour and border together. */
+.tile-icon {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-ring);
+  color: var(--accent-text);
+}
+.tile[data-icon="true"] .tile-label {
+  padding-right: 38px;
+}
+.tile:has(> .tile-note.attention) .tile-icon {
+  background: var(--critical-soft);
+  border-color: var(--critical-border);
+  color: var(--critical-text);
+}
+
+/* The status page names itself with a real heading; keep it the size the
+   bar was designed around. */
+h1.status-brand {
+  margin: 0;
+  line-height: inherit;
+}
+
+/* Larger hit areas without moving anything: the 15px version button, and
+   text-styled buttons inside table rows. */
+.sidebar-version {
+  min-width: 28px;
+  justify-content: center;
+}
+.linklike {
+  position: relative;
+}
+.linklike::after {
+  content: "";
+  position: absolute;
+  inset: -6px -4px;
+}

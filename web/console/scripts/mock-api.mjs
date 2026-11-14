@@ -65,6 +65,7 @@ const summary = {
   devices_quarantined: 1,
   devices_seen_today: 131,
   incidents_open: 12,
+  incidents_opened: 5,
   incidents_investigating: 3,
   incidents_resolved_week: 9,
   incidents_overdue: 2,
