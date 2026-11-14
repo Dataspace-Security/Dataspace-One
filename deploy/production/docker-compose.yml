@@ -234,6 +234,9 @@ services:
       # - "8443:8443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The marketing site, served by Caddy itself (see Caddyfile). Static
+      # files, read-only, no build step.
+      - ../../web/site:/site:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
