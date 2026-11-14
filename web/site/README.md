@@ -39,9 +39,10 @@ Paths are root-relative (`/assets/...`), so serve this folder as the site root.
        ./set-domains.sh https://your-site-domain https://your-console-domain
 
 2. **Contact form.** It opens the visitor's mail app addressed to
-   info@dataspacesecurity.com. Swap the form `action` in `contact/index.html` for a form
-   endpoint when one exists.
-3. **Footer legal links** (Privacy, Terms) point nowhere yet.
+   info@dataspacesecurity.com, with the address also shown under the button. Swap the
+   form `action` in `contact/index.html` for a form endpoint when one exists.
+3. **Footer legal links** go to the privacy, terms and cookie pages on
+   dataspacesecurity.com.
 4. **Patch add-on prices** read "On request".
 5. The home page shows "Blocked" as a verdict; the product is monitor-only today.
 
