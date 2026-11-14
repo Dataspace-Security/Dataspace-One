@@ -683,7 +683,7 @@ function SignupHero({ step, embedded }: { step: Step; embedded: boolean }) {
         <span className="brand-mark" aria-hidden="true">
           <ShieldCheck size={20} strokeWidth={2.25} />
         </span>
-        Dataspace DLP
+        DSS ONE
         {embedded ? null : (
           <span className="signup-hero-theme">
             <ThemeToggle />
