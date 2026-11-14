@@ -353,11 +353,11 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := fmt.Sprintf(
-		"Your Dataspace DLP sign-up code is %s.\n\n"+
+		"Your DSS ONE sign-up code is %s.\n\n"+
 			"Enter it to finish creating the %s workspace. It expires in %d minutes. "+
 			"If you did not start a sign-up, you can ignore this email.",
 		code, orgName, int(store.SignupLifetime.Minutes()))
-	if err := s.mailer.Send(r.Context(), email, "Your Dataspace DLP sign-up code", body); err != nil {
+	if err := s.mailer.Send(r.Context(), email, "Your DSS ONE sign-up code", body); err != nil {
 		// Unlike a sign-in code, there is nothing to hide here: the person
 		// is waiting on this email and should know it did not go out.
 		s.log.Warn("could not send a sign-up code", "err", err, "signup", signup.ID)

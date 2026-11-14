@@ -111,6 +111,10 @@ type config struct {
 	rotatePatchKeyRevokeOld bool
 	devPrincipal            string
 	consoleDir              string
+	// consolePath mounts the console under a path (e.g. /app) and siteDir
+	// serves a static website at the root of the same origin.
+	consolePath string
+	siteDir     string
 	// metricsAddr is the Prometheus listener. Empty disables it: it carries no
 	// authentication, so exposing it is a deliberate act.
 	metricsAddr string
@@ -262,6 +266,10 @@ func main() {
 		"with -rotate-patch-key, also tell devices to stop trusting the old key; only for decommissioning "+
 			"a key whose private half is not believed compromised")
 	flag.StringVar(&cfg.consoleDir, "console-dir", "", "serve the built console from this directory")
+	flag.StringVar(&cfg.consolePath, "console-path", "",
+		"serve the console under this path, e.g. /app (the console must be built with CONSOLE_BASE=/app/); empty serves it at the root")
+	flag.StringVar(&cfg.siteDir, "site-dir", "",
+		"serve a static website from this directory at the root (needs -console-path)")
 	flag.StringVar(&cfg.metricsAddr, "metrics-addr", "",
 		"Prometheus listen address, e.g. 127.0.0.1:9090 (empty disables it; there is no auth on this port)")
 	flag.StringVar(&cfg.healthCheck, "health-check", "",
@@ -389,6 +397,16 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	if cfg.rotatePatchKey {
 		return runRotatePatchKey(ctx, cfg)
+	}
+	if err := validateConsolePath(cfg); err != nil {
+		return err
+	}
+	// consoleURL is where the console lives: links in mail, notifications,
+	// invitations and webhooks point here. The OIDC redirect URI and the SIEM
+	// host keep using the bare origin, because the API stays at the root.
+	consoleURL := cfg.baseURL
+	if cfg.baseURL != "" && cfg.consolePath != "" {
+		consoleURL = strings.TrimRight(cfg.baseURL, "/") + cfg.consolePath
 	}
 	if cfg.rotatePatchKeyReason != "" || cfg.rotatePatchKeyRevokeOld {
 		return errors.New("-rotate-patch-key-reason and -rotate-patch-key-revoke-old only apply with -rotate-patch-key")
@@ -599,7 +617,7 @@ func run(cfg config, log *slog.Logger) error {
 	// workers split the queue rather than each sending it. The address policy is
 	// the SIEM forwarder's, for the same reason: a tenant's URL is input to our
 	// own network.
-	webhooksSvc := webhooks.New(db, sealer, siem.ReachFor(cfg.tenancy), cfg.baseURL, time.Now)
+	webhooksSvc := webhooks.New(db, sealer, siem.ReachFor(cfg.tenancy), consoleURL, time.Now)
 	go webhooksSvc.Run(ctx, log)
 
 	// Notifications: each person's feed, their email on their own schedule,
@@ -609,7 +627,7 @@ func run(cfg config, log *slog.Logger) error {
 	// tick below drains queued digests and emits the weekly summary; safe
 	// on every replica for the reasons its own comment gives.
 	notifySvc := notify.New(db, notify.Options{
-		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: cfg.baseURL, Log: log,
+		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: consoleURL, Log: log,
 	})
 
 	// Break-glass elevation: shared by the console API (which asks it whether a
@@ -638,7 +656,7 @@ func run(cfg config, log *slog.Logger) error {
 				return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
 			}
 		}
-		go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, cfg.baseURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
+		go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, consoleURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
 		go maintenance.RunFleetGauges(ctx, db, log, reg)
 		// Account clocks: dunning steps, read-only marks, day-30 suspension.
 		// Independent of SMTP -- the sweep records state, it does not email --
@@ -944,7 +962,7 @@ func run(cfg config, log *slog.Logger) error {
 			AgentURL:        cfg.agentURL,
 			DevTokenEnabled: cfg.devPrincipal != "",
 			SingleTenant:    cfg.tenancy == "single",
-			ConsoleURL:      cfg.baseURL,
+			ConsoleURL:      consoleURL,
 			SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
 			Metrics:         reg,
 			Log:             log,
@@ -1013,9 +1031,18 @@ func run(cfg config, log *slog.Logger) error {
 				return fmt.Errorf("serve console from %s: %w", cfg.consoleDir, err)
 			}
 			// The API owns its prefixes (/api/, /scim/, the probes); everything
-			// else is the console's, because its router needs deep links to resolve.
-			handler = api.WithConsole(consoleAPI, console)
-			log.Info("serving console", "dir", cfg.consoleDir)
+			// else is the console's, because its router needs deep links to
+			// resolve -- or, with -console-path, everything under that path, and
+			// the root is the website (-site-dir) or a redirect to the console.
+			var site http.Handler
+			if cfg.siteDir != "" {
+				if site, err = api.SiteHandler(cfg.siteDir); err != nil {
+					return fmt.Errorf("serve website from %s: %w", cfg.siteDir, err)
+				}
+				log.Info("serving website", "dir", cfg.siteDir)
+			}
+			handler = api.WithConsoleAt(consoleAPI, console, site, cfg.consolePath)
+			log.Info("serving console", "dir", cfg.consoleDir, "path", cfg.consolePath)
 		}
 	}
 
@@ -1526,6 +1553,27 @@ func buildVerifier(ctx context.Context, db *store.DB, devPrincipal string, log *
 
 // runMigrations connects as the migration role, which is not the role the server
 // runs as: the request path has no DDL rights.
+// validateConsolePath checks -console-path and -site-dir together: a path is
+// "/" plus segments, never the API's own prefixes, and a website needs the
+// console moved off the root to make room for it.
+func validateConsolePath(cfg config) error {
+	p := cfg.consolePath
+	if p != "" {
+		if !strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") || strings.Contains(p, "//") {
+			return fmt.Errorf("-console-path %q must start with / and not end with one (e.g. /app)", p)
+		}
+		for _, reserved := range []string{"/api", "/scim", "/healthz", "/readyz", "/public"} {
+			if p == reserved || strings.HasPrefix(p, reserved+"/") {
+				return fmt.Errorf("-console-path %q collides with the API path %s", p, reserved)
+			}
+		}
+	}
+	if cfg.siteDir != "" && p == "" {
+		return errors.New("-site-dir needs -console-path: the website takes the root, so the console must move under a path")
+	}
+	return nil
+}
+
 func runMigrations(ctx context.Context, log *slog.Logger) error {
 	url := os.Getenv("DLP_MIGRATE_DATABASE_URL")
 	if url == "" {

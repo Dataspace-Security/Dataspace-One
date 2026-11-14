@@ -294,7 +294,7 @@ func slaBreachEmail(inc store.EscalatedIncident, baseURL string) (subject, body 
 	if baseURL != "" {
 		body += fmt.Sprintf("\nReview it: %s/incidents\n", baseURL)
 	}
-	body += "\nThis is an automated notice from Dataspace DLP's SLA escalation sweep."
+	body += "\nThis is an automated notice from DSS ONE's SLA escalation sweep."
 	return subject, body
 }
 
@@ -326,7 +326,7 @@ func riskBreachEmail(full store.Incident, baseURL string) (subject, body string)
 	if baseURL != "" {
 		body += fmt.Sprintf("\nReview it: %s/incidents\n", baseURL)
 	}
-	body += "\nThis is an automated notice from Dataspace DLP's risk-threshold sweep."
+	body += "\nThis is an automated notice from DSS ONE's risk-threshold sweep."
 	return subject, body
 }
 

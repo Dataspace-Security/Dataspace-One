@@ -1,7 +1,14 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+// CONSOLE_BASE mounts the console under a path, for a deployment that serves
+// a website at the root of the same origin (dssone-server -console-path=/app
+// with a build made with CONSOLE_BASE=/app/). Unset, the console owns "/"
+// exactly as before.
+const base = process.env.CONSOLE_BASE || "/";
+
 export default defineConfig({
+  base,
   plugins: [react()],
   build: {
     // The Go server serves this directory; see api.ConsoleHandler.

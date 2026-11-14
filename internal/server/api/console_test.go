@@ -175,3 +175,130 @@ func TestTheAPIOwnsItsPrefixesBesideTheConsole(t *testing.T) {
 		}
 	}
 }
+
+// siteDir builds a minimal static website: a home page, one inner page, an
+// asset, a 404 page and a directory with no index page.
+func siteDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"index.html":         "<!doctype html><h1>site home</h1>",
+		"pricing/index.html": "<!doctype html><h1>site pricing</h1>",
+		"assets/site.js":     "/* site */",
+		"404.html":           "<!doctype html><h1>site not found</h1>",
+		"assets/img/a.png":   "png",
+	}
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func mountedAtApp(t *testing.T, withSite bool) http.Handler {
+	t.Helper()
+	console, err := api.ConsoleHandler(consoleDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var site http.Handler
+	if withSite {
+		if site, err = api.SiteHandler(siteDir(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apiHit := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	return api.WithConsoleAt(apiHit, console, site, "/app")
+}
+
+func get(h http.Handler, path string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}
+
+func TestConsoleUnderAPathBesideAWebsite(t *testing.T) {
+	h := mountedAtApp(t, true)
+
+	// The API keeps its root prefixes.
+	for _, path := range []string{"/api/v1/session", "/scim/v2/Users", "/healthz", "/readyz", "/public/status"} {
+		if rec := get(h, path); rec.Code != http.StatusTeapot {
+			t.Errorf("%s = %d, want the API", path, rec.Code)
+		}
+	}
+	// The console owns /app/..., deep links included, and its assets.
+	for _, path := range []string{"/app/", "/app/incidents/42", "/app/signup"} {
+		rec := get(h, path)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "id=root") {
+			t.Errorf("%s = %d, want the console shell", path, rec.Code)
+		}
+	}
+	if rec := get(h, "/app/assets/index-abc123.js"); rec.Code != http.StatusOK || rec.Body.String() != "console.log(1)" {
+		t.Errorf("console asset = %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := get(h, "/app"); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/app/" {
+		t.Errorf("/app = %d to %q, want a redirect to /app/", rec.Code, rec.Header().Get("Location"))
+	}
+	// The website owns the root.
+	for path, want := range map[string]string{"/": "site home", "/pricing/": "site pricing", "/assets/site.js": "/* site */"} {
+		if rec := get(h, path); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s = %d %q, want %q", path, rec.Code, rec.Body.String(), want)
+		}
+	}
+}
+
+func TestWebsiteNotFoundAndNoListings(t *testing.T) {
+	h := mountedAtApp(t, true)
+	// An unknown path, a directory with no index page, and a traversal attempt
+	// all get the site's 404 page with a 404, never a listing or a file
+	// outside the root.
+	for _, path := range []string{"/nope", "/assets/", "/assets/img/"} {
+		rec := get(h, path)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "site not found") {
+			t.Errorf("%s = %d %q, want the 404 page", path, rec.Code, rec.Body.String())
+		}
+	}
+	// Straight to the handler: the mux would clean the path first.
+	dir := siteDir(t)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "outside.txt"), []byte("do not serve"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	site, err := api.SiteHandler(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trav := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.URL.Path = "/../outside.txt"
+	site.ServeHTTP(trav, req)
+	if strings.Contains(trav.Body.String(), "do not serve") {
+		t.Fatalf("traversal served a file outside the site root")
+	}
+	rec := get(h, "/")
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Errorf("website CSP = %q, want frame-ancestors 'none'", csp)
+	}
+}
+
+func TestConsoleUnderAPathWithoutAWebsiteRedirectsTheRoot(t *testing.T) {
+	h := mountedAtApp(t, false)
+	if rec := get(h, "/"); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/app/" {
+		t.Errorf("/ = %d to %q, want a redirect to the console", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestWithConsoleAtAnEmptyPathIsWithConsole(t *testing.T) {
+	console, err := api.ConsoleHandler(consoleDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := api.WithConsoleAt(http.NotFoundHandler(), console, nil, "")
+	if rec := get(h, "/incidents/1"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "id=root") {
+		t.Errorf("/incidents/1 = %d, want the console at the root", rec.Code)
+	}
+}

@@ -1,11 +1,13 @@
 # The control plane image for the Temps-hosted multi-tenant service.
 #
 # Same packaging idea as deploy/Dockerfile: it packages release binaries built
-# outside this file (CGO off, -trimpath) on scratch. Two differences, both
-# because Temps runs a container from an image and nothing else:
+# outside this file (CGO off, -trimpath) on scratch. The differences come
+# from Temps running a container from an image and nothing else:
 #
 #   - The console is baked in at /console. Temps has no bind mounts, so the
 #     compose file's read-only mount of web/console/dist is not available.
+#   - The marketing website (web/site) is baked in at /site and served at the
+#     root, with the console under -console-path (/app).
 #   - Both architectures are in one context (dssone-server-linux-amd64 and
 #     -arm64), picked by TARGETARCH, so one multi-arch tag serves the amd64
 #     nodes and the arm64 one.
@@ -26,6 +28,7 @@ ENV ZONEINFO=/usr/share/zoneinfo.tar.gz
 
 COPY dssone-server-linux-${TARGETARCH} /dssone-server
 COPY console /console
+COPY site /site
 
 USER 65532:65532
 
