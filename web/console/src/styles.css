@@ -31,7 +31,7 @@
   --text-primary: #0b1424;
   --text-label: #24324a;
   --text-secondary: #3b4a63;
-  --text-muted: #5c6b85;
+  --text-muted: #536179;
   --gridline: rgba(11, 20, 36, 0.07);
   --baseline: rgba(11, 20, 36, 0.16);
   --border: rgba(11, 20, 36, 0.1);
@@ -40,27 +40,27 @@
   --hover: rgba(11, 20, 36, 0.045);
   --avatar: #dce6f3;
 
-  --accent: #0a8196;
+  --accent: #0a7e93;
   --accent-ink: #ffffff;
-  --accent-text: #087a8d;
+  --accent-text: #076f80;
   --accent-soft: rgba(15, 169, 194, 0.12);
   --accent-ring: rgba(15, 169, 194, 0.28);
-  --success-text: #0b7a5c;
+  --success-text: #08654c;
 
   /* Status: fixed per theme, never themed by accent. Always shipped with a label. */
   --status-good: #12a37c;
-  --good-text: #0b7a5c;
+  --good-text: #08654c;
   --good-soft: rgba(18, 163, 124, 0.12);
   --good-border: rgba(18, 163, 124, 0.5);
   --status-warning: #c98a0c;
-  --warning-text: #8a5a00;
+  --warning-text: #7a4f00;
   --warning-soft: rgba(201, 138, 12, 0.13);
   --warning-border: rgba(201, 138, 12, 0.5);
   --status-serious: #ea580c;
   --serious-text: #9a3412;
   --serious-soft: rgba(234, 88, 12, 0.12);
   --status-critical: #e0425a;
-  --critical-text: #c0283f;
+  --critical-text: #b01f36;
   --critical-soft: rgba(224, 66, 90, 0.11);
   --critical-border: rgba(224, 66, 90, 0.5);
   --neutral-text: #3b4a63;
@@ -94,7 +94,7 @@
   --secondary: #4b5be6;
   --grad: linear-gradient(135deg, #22c3dc 0%, #7c8cff 100%);
   --grad-3: linear-gradient(100deg, #22c3dc, #7c8cff 55%, #3dd9b3);
-  --button-fill: linear-gradient(180deg, #0fa3bb, #0a8196);
+  --button-fill: linear-gradient(180deg, #0a7e93, #076b7c);
   --top-light: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --glow-1: rgba(15, 169, 194, 0.1);
   --glow-2: rgba(75, 91, 230, 0.08);
@@ -112,7 +112,7 @@
     --text-primary: #f2f6fc;
     --text-label: #d3dcea;
     --text-secondary: #b4c2d8;
-    --text-muted: #8a9ab6;
+    --text-muted: #a6b4cb;
     --gridline: rgba(148, 170, 210, 0.09);
     --baseline: rgba(148, 170, 210, 0.2);
     --border: rgba(148, 170, 210, 0.14);
@@ -148,7 +148,7 @@
 
     /* Dark ordinal steps chosen for the dark surface, not flipped. */
     --band-low: #14505e;
-    --band-medium: #1a7d91;
+    --band-medium: #19788b;
     --band-high: #22c3dc;
     --band-critical: #a6ecf7;
 
@@ -172,7 +172,7 @@
   --text-primary: #f2f6fc;
   --text-label: #d3dcea;
   --text-secondary: #b4c2d8;
-  --text-muted: #8a9ab6;
+  --text-muted: #a6b4cb;
   --gridline: rgba(148, 170, 210, 0.09);
   --baseline: rgba(148, 170, 210, 0.2);
   --border: rgba(148, 170, 210, 0.14);
@@ -207,7 +207,7 @@
   --neutral-soft: rgba(148, 170, 210, 0.1);
 
   --band-low: #14505e;
-  --band-medium: #1a7d91;
+  --band-medium: #19788b;
   --band-high: #22c3dc;
   --band-critical: #a6ecf7;
 
@@ -6349,5 +6349,39 @@ th {
   }
   .tile:hover {
     transform: none;
+  }
+}
+
+/* Review fixes: click targets that were under 28px, and a table that pushed
+   the Members page sideways on a phone. */
+.nav-group {
+  min-height: 28px;
+}
+.sidebar-version,
+.sidebar-footer-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+}
+.skip-link {
+  padding: 10px 14px;
+}
+/* The sidebar is a fixed-height flex column that scrolls; without this its
+   links shrink below their height instead when every group is open. */
+.sidebar > *,
+.nav-group-items > * {
+  flex: none;
+}
+/* A visually hidden column heading is absolutely positioned. Unless the
+   scrolling wrapper is its containing block it escapes the wrapper's clip and
+   widens the whole page on a phone (Members did, by 340px). */
+.table-wrap {
+  position: relative;
+}
+@media (max-width: 599.98px) {
+  .topbar .button,
+  .topbar a.button {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
