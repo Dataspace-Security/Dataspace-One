@@ -25,9 +25,27 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
-// bootstrapPassword matches deploy/bootstrap.sql. Test-only; production sets
-// real credentials when the DBA runs that script.
-const bootstrapPassword = "change-me-in-production"
+// RolePassword is the single source of truth for the bootstrap role password
+// shared by dlp_app, dlp_system and dlp_migrate. It matches the default
+// deploy/bootstrap.sql falls back to (see that file's header): a test-only
+// literal, because production sets real credentials when the DBA runs that
+// script. This package and the e2e seed both read it from here rather than
+// spelling the literal a second time; the seed's drift-guard test
+// (e2e/cmd/seed) pins e2e/run.sh's DLP_E2E_ROLE_PASSWORD default to the same
+// value so the two can't silently diverge.
+const RolePassword = "change-me-in-production"
+
+// RoleURL returns base with its credentials swapped for role:RolePassword, so
+// the bootstrap role password is spelled in exactly one place (RolePassword).
+// Every role-connection builder in this package goes through here.
+func RoleURL(base, role string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil {
+		return "", fmt.Errorf("parse database url: %w", err)
+	}
+	u.User = url.UserPassword(role, RolePassword)
+	return u.String(), nil
+}
 
 // Env is a prepared database: bootstrapped, migrated, and open.
 type Env struct {
@@ -101,13 +119,13 @@ func start() (*Env, error) {
 
 	e := &Env{AdminURL: adminURL}
 	var err error
-	if e.AppURL, err = urlAs(adminURL, "dlp_app"); err != nil {
+	if e.AppURL, err = RoleURL(adminURL, "dlp_app"); err != nil {
 		return nil, err
 	}
-	if e.SystemURL, err = urlAs(adminURL, "dlp_system"); err != nil {
+	if e.SystemURL, err = RoleURL(adminURL, "dlp_system"); err != nil {
 		return nil, err
 	}
-	migrateURL, err := urlAs(adminURL, "dlp_migrate")
+	migrateURL, err := RoleURL(adminURL, "dlp_migrate")
 	if err != nil {
 		return nil, err
 	}
@@ -230,15 +248,6 @@ func (e *Env) NewTenant(t testing.TB, name string) store.Tenant {
 		t.Fatalf("create tenant %s: %v", name, err)
 	}
 	return tenant
-}
-
-func urlAs(base, role string) (string, error) {
-	u, err := url.Parse(base)
-	if err != nil {
-		return "", fmt.Errorf("parse database url: %w", err)
-	}
-	u.User = url.UserPassword(role, bootstrapPassword)
-	return u.String(), nil
 }
 
 // repoRoot walks up to the directory holding go.mod, so this package works from
@@ -386,7 +395,7 @@ func withDatabase(base, name, role string) (string, error) {
 	}
 	u.Path = "/" + name
 	if role != "" {
-		u.User = url.UserPassword(role, bootstrapPassword)
+		u.User = url.UserPassword(role, RolePassword)
 	}
 	return u.String(), nil
 }
