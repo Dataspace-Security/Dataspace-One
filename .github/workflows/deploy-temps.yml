@@ -1,0 +1,148 @@
+# Build the control plane image (amd64 + arm64) and deploy it to Temps.
+#
+# The image is the same release binary as scripts/build-release.sh makes (CGO
+# off, -trimpath, version and commit stamped), plus the built console, on
+# scratch: see deploy/temps/Dockerfile. It is pushed to GHCR, then the deploy
+# key runs deploy/temps/deploy.sh on the Temps control plane, which pulls both
+# platforms, runs migrations against the postgres-main primary and hands the
+# image to Temps. Database passwords stay on the control plane.
+#
+# Repository settings this needs:
+#   secrets.TEMPS_DEPLOY_SSH_KEY   private half of the forced-command deploy key
+#   secrets.TEMPS_HOST             control plane address (user deploy)
+#   vars.ENABLE_TEMPS_DEPLOY       "true" to deploy; otherwise only build+push
+#   vars.DSSONE_BASE_URL           public origin, default https://dssone.dataspacesecurity.com
+#   vars.DSSONE_SMTP_HOST          default smtp.zeptomail.in
+#   vars.DSSONE_SMTP_FROM          From address on a verified ZeptoMail domain
+name: Deploy to Temps
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-temps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/dataspace-security/dataspace-dlp/dssone
+
+jobs:
+  image:
+    name: Build and push image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+
+      - name: Build server binaries
+        env:
+          CGO_ENABLED: "0"
+          GOFLAGS: -mod=readonly
+        run: |
+          set -euo pipefail
+          version="0.0.0-${GITHUB_SHA::7}"
+          ldflags="-s -w -buildid= -X main.version=${version} -X main.commit=${GITHUB_SHA}"
+          mkdir -p stage
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$ldflags" \
+              -o "stage/dssone-server-linux-$arch" ./cmd/dssone-server
+          done
+
+      - name: Build console
+        run: |
+          set -euo pipefail
+          cd web/console
+          npm ci --no-audit --no-fund
+          npm run build
+          cp -r dist ../../stage/console
+
+      - name: Stage image context
+        env:
+          BASE_URL: ${{ vars.DSSONE_BASE_URL || 'https://dssone.dataspacesecurity.com' }}
+          SMTP_HOST: ${{ vars.DSSONE_SMTP_HOST || 'smtp.zeptomail.in' }}
+          SMTP_FROM: ${{ vars.DSSONE_SMTP_FROM || 'noreply@dataspacesecurity.com' }}
+        run: |
+          set -euo pipefail
+          cp /etc/ssl/certs/ca-certificates.crt stage/
+          cp "$(go env GOROOT)/lib/time/zoneinfo.zip" stage/zoneinfo.tar.gz
+          cp deploy/temps/Dockerfile stage/Dockerfile
+          # Temps cannot pass flags, so this deployment's flags become the CMD.
+          # Secrets are not flags: they reach the container as environment
+          # variables set in Temps (DLP_DATABASE_URL, DLP_CA_KEK, ...).
+          jq -cn --arg base "$BASE_URL" --arg host "$SMTP_HOST" --arg from "$SMTP_FROM" '[
+            "-role=combined", "-tenancy=multi", "-addr=0.0.0.0:8080",
+            "-console-dir=/console", "-base-url=\($base)", "-signup=true",
+            "-smtp-host=\($host)", "-smtp-port=587", "-smtp-from=\($from)"
+          ]' | sed 's/^/CMD /' >> stage/Dockerfile
+          tail -1 stage/Dockerfile
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image reference
+        id: ref
+        # Unique per run: rebuilding the same commit (e.g. after changing a
+        # repo variable baked into CMD) must not reuse an image Temps cached.
+        run: echo "ref=${IMAGE}:main-${GITHUB_SHA::12}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: stage
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.ref.outputs.ref }}
+            ${{ env.IMAGE }}:main
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+  deploy:
+    name: Deploy to Temps
+    needs: image
+    if: vars.ENABLE_TEMPS_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Run deploy/temps/deploy.sh on the control plane
+        env:
+          SSH_KEY: ${{ secrets.TEMPS_DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.TEMPS_HOST }}
+          IMAGE_REF: ${{ needs.image.outputs.ref }}
+          # Lets the control plane pull this private image; expires with the job.
+          PULL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s' "$PULL_TOKEN" | ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 \
+            "deploy@${HOST}" "$IMAGE_REF"
