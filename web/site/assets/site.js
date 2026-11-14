@@ -15,6 +15,13 @@
       try { localStorage.setItem("ds-theme", t); } catch (e) {}
     });
   });
+  document.querySelectorAll("[data-menu]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var hd = b.closest("header");
+      var open = hd.classList.toggle("open");
+      b.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  });
   var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var items = document.querySelectorAll("[data-rv],[data-in]");
   var counts = document.querySelectorAll("[data-count]");
