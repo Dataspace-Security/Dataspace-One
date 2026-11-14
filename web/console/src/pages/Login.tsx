@@ -113,7 +113,7 @@ export function Login({
           <span className="brand-mark" aria-hidden="true">
             <ShieldCheck size={22} strokeWidth={2.25} />
           </span>
-          Dataspace DLP
+          DSS ONE
         </div>
 
         <div className="card login-card">
@@ -198,7 +198,7 @@ export function Login({
           link that matters. */}
         {methods.signup ? (
           <p className="login-signup">
-            New to Dataspace DLP?{" "}
+            New to DSS ONE?{" "}
             <Link to="/signup" className="button button-small">
               Create a workspace
             </Link>
@@ -217,12 +217,12 @@ export function Login({
  */
 function LoginHero() {
   return (
-    <section className="login-hero" aria-label="About Dataspace DLP">
+    <section className="login-hero" aria-label="About DSS ONE">
       <div className="login-hero-brand">
         <span className="brand-mark" aria-hidden="true">
           <ShieldCheck size={20} strokeWidth={2.25} />
         </span>
-        Dataspace DLP
+        DSS ONE
       </div>
       <div className="login-hero-body">
         <h2>Every byte that leaves an endpoint, seen and scored.</h2>

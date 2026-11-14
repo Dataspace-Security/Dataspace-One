@@ -38,7 +38,7 @@ export function Status() {
         <span className="brand-mark" aria-hidden="true">
           <ShieldCheck size={16} strokeWidth={2.25} />
         </span>
-        <h1 className="status-brand">Dataspace DLP status</h1>
+        <h1 className="status-brand">DSS ONE status</h1>
         <span className="mono muted status-bar-note">public, no sign-in</span>
         <span className="status-bar-grow" />
         {/* Honest about what is behind the button: there is no mailing list

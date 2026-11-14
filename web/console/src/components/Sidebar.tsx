@@ -100,7 +100,7 @@ export function Sidebar({
           <ShieldCheck size={20} strokeWidth={2.25} />
         </span>
         <span className="brand-text">
-          Dataspace DLP
+          DSS ONE
           <span>{tenantName ?? session.email}</span>
         </span>
       </div>
@@ -295,10 +295,7 @@ function Rail({
 }) {
   return (
     <nav className="sidebar rail-nav" aria-label="Sections">
-      <div
-        className="brand"
-        title={`Dataspace DLP · ${tenantName ?? session.email}`}
-      >
+      <div className="brand" title={`DSS ONE · ${tenantName ?? session.email}`}>
         <span className="brand-mark" aria-hidden="true">
           <ShieldCheck size={20} strokeWidth={2.25} />
         </span>
@@ -402,7 +399,7 @@ function PhoneTabs({
                 <ShieldCheck size={18} strokeWidth={2.25} />
               </span>
               <span className="brand-text">
-                Dataspace DLP
+                DSS ONE
                 <span>{tenantName ?? session.email}</span>
               </span>
               <button

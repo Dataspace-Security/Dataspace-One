@@ -110,7 +110,7 @@ export function Onboarding({
         <div className="onboarding-brand">
           <span className="onboarding-logo" aria-hidden="true" />
           <div>
-            <span className="onboarding-brand-title">Set up Dataspace DLP</span>
+            <span className="onboarding-brand-title">Set up DSS ONE</span>
             <span className="muted">
               {tenantSlug ? `${tenantSlug} · ` : ""}about 10 minutes
             </span>
