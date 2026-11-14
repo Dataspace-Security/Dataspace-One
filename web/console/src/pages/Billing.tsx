@@ -135,7 +135,13 @@ export function Billing({
     );
 
   if (state.loading && !state.data) return <Loading />;
-  if (state.error && !state.data) return <Notice>{state.error}</Notice>;
+  if (state.error && !state.data)
+    return (
+      <>
+        <PageHead title="Billing & plan" />
+        <Notice>{state.error}</Notice>
+      </>
+    );
   if (!state.data) return null;
 
   const { billing: b, invoices, retention, ledger } = state.data;

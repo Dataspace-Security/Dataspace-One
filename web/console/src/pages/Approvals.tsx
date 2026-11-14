@@ -234,6 +234,7 @@ function ApprovalRow({
             <input
               className="input"
               type="text"
+              aria-label="Note for this decision (optional)"
               placeholder="Note (optional)"
               value={note}
               onChange={(e) => onNoteChange(e.target.value)}

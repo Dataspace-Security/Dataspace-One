@@ -256,6 +256,7 @@ export function Inventory({
           <div className="filters">
             <input
               className="input"
+              aria-label="Label name"
               placeholder="Name (e.g. SECRET)"
               value={newLabelName}
               onChange={(e) => setNewLabelName(e.target.value)}
@@ -264,6 +265,7 @@ export function Inventory({
             <input
               className="input"
               type="number"
+              aria-label="Label rank"
               placeholder="Rank"
               value={newLabelRank}
               onChange={(e) => setNewLabelRank(e.target.value)}

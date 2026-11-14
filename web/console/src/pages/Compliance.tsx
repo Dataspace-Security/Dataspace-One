@@ -75,7 +75,13 @@ export function Compliance({
   };
 
   if (status.loading && !status.data) return <Loading />;
-  if (status.error) return <Notice>{status.error}</Notice>;
+  if (status.error)
+    return (
+      <>
+        <PageHead title="Compliance" />
+        <Notice>{status.error}</Notice>
+      </>
+    );
 
   const frameworks = status.data?.frameworks ?? [];
   const totals = status.data?.totals;

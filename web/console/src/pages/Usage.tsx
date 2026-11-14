@@ -75,7 +75,13 @@ export function Usage({
   const usage = useAsync(() => api.usage(days), [days], { onUnauthenticated });
 
   if (usage.loading && !usage.data) return <Loading />;
-  if (usage.error) return <Notice>{usage.error}</Notice>;
+  if (usage.error)
+    return (
+      <>
+        <PageHead title="Usage & quotas" />
+        <Notice>{usage.error}</Notice>
+      </>
+    );
   if (!usage.data) return null;
 
   const u = usage.data;
