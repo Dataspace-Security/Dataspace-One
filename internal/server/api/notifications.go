@@ -295,7 +295,7 @@ func (s *Server) handleTestNotificationEmail(w http.ResponseWriter, r *http.Requ
 		writeError(w, r, http.StatusServiceUnavailable, "email is not configured on this deployment")
 		return
 	}
-	subject := "[Dataspace DLP] Test notification"
+	subject := "[DSS ONE] Test notification"
 	body := fmt.Sprintf(
 		"This is a test you asked for from the Notifications page, signed in as %s.\n\n"+
 			"A real notice names who, which device, which channel and the risk band, "+
@@ -612,7 +612,7 @@ func (s *Server) handleTestNotificationRoute(w http.ResponseWriter, r *http.Requ
 		kind = notify.Kind(route.Events[0])
 	}
 	err := s.notify.DeliverRoute(r.Context(), route, kind, notify.Payload{
-		Title: "Test notification from Dataspace DLP",
+		Title: "Test notification from DSS ONE",
 		Body:  fmt.Sprintf("Sent by %s to check this route reaches you. Nothing has happened.", p.Email),
 		Link:  "/notifications",
 	})
