@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
+import {
+  Ban,
+  CloudOff,
+  Laptop,
+  RefreshCw,
+  ShieldAlert,
+  TimerOff,
+} from "lucide-react";
 import { api, type SummaryRange } from "../lib/api";
 import {
   relativeTime,
@@ -165,6 +172,7 @@ export function Dashboard({
       <div className="tile-row">
         <StatTile
           label="Open incidents"
+          icon={<ShieldAlert size={16} strokeWidth={2} />}
           value={s.incidents_open}
           note={
             `${s.incidents_opened} opened ${rangeLabel(s.range)}` +
@@ -175,6 +183,7 @@ export function Dashboard({
         />
         <StatTile
           label={blockTileLabel(s.range, monitorOnly)}
+          icon={<Ban size={16} strokeWidth={2} />}
           value={s.events_block_day}
           note={
             `of ${s.events_day.toLocaleString()} ${pluralize(s.events_day, "event")}` +
@@ -183,12 +192,14 @@ export function Dashboard({
         />
         <StatTile
           label="Overdue"
+          icon={<TimerOff size={16} strokeWidth={2} />}
           value={s.incidents_overdue}
           note={s.incidents_overdue > 0 ? "past SLA, still open" : "none"}
           attention={s.incidents_overdue > 0}
         />
         <StatTile
           label="Devices reporting"
+          icon={<Laptop size={16} strokeWidth={2} />}
           value={`${s.devices_seen_today}/${s.devices}`}
           note={
             staleFleet ? "some have not checked in" : "all checked in today"
@@ -197,6 +208,7 @@ export function Dashboard({
         />
         <StatTile
           label="Quarantined"
+          icon={<CloudOff size={16} strokeWidth={2} />}
           value={s.devices_quarantined}
           note={s.devices_quarantined > 0 ? "no contact for 60 days" : "none"}
           attention={s.devices_quarantined > 0}
