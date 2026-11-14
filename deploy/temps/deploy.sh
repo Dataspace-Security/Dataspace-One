@@ -23,7 +23,7 @@ set -euo pipefail
 
 IMAGE_RE='^ghcr\.io/dataspace-security/dataspace-dlp/dssone:[A-Za-z0-9._-]{1,128}$'
 SECRETS="${DSSONE_SECRETS:-$HOME/dssone/secrets.env}"
-TEMPS_PROJECT="${DSSONE_TEMPS_PROJECT:-dssone}"
+TEMPS_PROJECT="${DSSONE_TEMPS_PROJECT:-dataspace-one}"
 TEMPS_ENVIRONMENT="${DSSONE_TEMPS_ENVIRONMENT:-production}"
 # postgres-main members: mesh address, Postgres port. The role agent on each
 # answers "up" only on the primary.
