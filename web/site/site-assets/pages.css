@@ -1,10 +1,10 @@
-@font-face{font-family:"Geist";font-style:normal;font-weight:400;font-display:swap;src:url("/assets/fonts/geist-400.woff2") format("woff2")}
-@font-face{font-family:"Geist";font-style:normal;font-weight:500;font-display:swap;src:url("/assets/fonts/geist-500.woff2") format("woff2")}
-@font-face{font-family:"Geist";font-style:normal;font-weight:600;font-display:swap;src:url("/assets/fonts/geist-600.woff2") format("woff2")}
-@font-face{font-family:"Geist";font-style:normal;font-weight:700;font-display:swap;src:url("/assets/fonts/geist-700.woff2") format("woff2")}
-@font-face{font-family:"Geist Mono";font-style:normal;font-weight:400;font-display:swap;src:url("/assets/fonts/geist-mono-400.woff2") format("woff2")}
-@font-face{font-family:"Geist Mono";font-style:normal;font-weight:500;font-display:swap;src:url("/assets/fonts/geist-mono-500.woff2") format("woff2")}
-@font-face{font-family:"Geist Mono";font-style:normal;font-weight:600;font-display:swap;src:url("/assets/fonts/geist-mono-600.woff2") format("woff2")}
+@font-face{font-family:"Geist";font-style:normal;font-weight:400;font-display:swap;src:url("/site-assets/fonts/geist-400.woff2") format("woff2")}
+@font-face{font-family:"Geist";font-style:normal;font-weight:500;font-display:swap;src:url("/site-assets/fonts/geist-500.woff2") format("woff2")}
+@font-face{font-family:"Geist";font-style:normal;font-weight:600;font-display:swap;src:url("/site-assets/fonts/geist-600.woff2") format("woff2")}
+@font-face{font-family:"Geist";font-style:normal;font-weight:700;font-display:swap;src:url("/site-assets/fonts/geist-700.woff2") format("woff2")}
+@font-face{font-family:"Geist Mono";font-style:normal;font-weight:400;font-display:swap;src:url("/site-assets/fonts/geist-mono-400.woff2") format("woff2")}
+@font-face{font-family:"Geist Mono";font-style:normal;font-weight:500;font-display:swap;src:url("/site-assets/fonts/geist-mono-500.woff2") format("woff2")}
+@font-face{font-family:"Geist Mono";font-style:normal;font-weight:600;font-display:swap;src:url("/site-assets/fonts/geist-mono-600.woff2") format("woff2")}
 /* Dataspace One website — "Nightfall": dark, cinematic, product-led.
    Geist (UI + headlines), Instrument Serif italic (accent words), Geist Mono (labels, numbers).
    Violet from the Dataspace product family, cyan from the Dataspace Security brand.
