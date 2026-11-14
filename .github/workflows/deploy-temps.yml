@@ -108,7 +108,9 @@ jobs:
 
       - name: Image reference
         id: ref
-        run: echo "ref=${IMAGE}:main-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+        # Unique per run: rebuilding the same commit (e.g. after changing a
+        # repo variable baked into CMD) must not reuse an image Temps cached.
+        run: echo "ref=${IMAGE}:main-${GITHUB_SHA::12}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/build-push-action@v6
         with:
