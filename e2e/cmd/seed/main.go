@@ -189,7 +189,11 @@ func run() error {
 // the store: there is no "delete a tenant" in the product (by design -- see
 // the retention sweeper for how data actually leaves), and a fixture that
 // accumulates across runs is a fixture whose counts drift. schema_migrations
-// is kept so the migrate step above stays a no-op.
+// is kept so the migrate step above stays a no-op, and the migration-seeded
+// deployment-static tables in migrationSeededStatic are kept for the same
+// reason: they are properties of the deployment, not of this one tenant's
+// fixture, so wiping them would leave the catalogue a later run prices
+// against.
 func resetIfSeeded(ctx context.Context, adminURL string) error {
 	conn, err := pgx.Connect(ctx, adminURL)
 	if err != nil {
@@ -219,17 +223,40 @@ func resetIfSeeded(ctx context.Context, adminURL string) error {
 			rows.Close()
 			return err
 		}
+		// Keep the migration-seeded static tables; truncate the fixture.
+		if migrationSeededStatic[name] {
+			continue
+		}
 		tables = append(tables, pgx.Identifier{name}.Sanitize())
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if len(tables) == 0 {
+		return fmt.Errorf("no fixture tables to empty; refusing a TRUNCATE of nothing")
+	}
 	if _, err := conn.Exec(ctx, `truncate table `+strings.Join(tables, ", ")+` cascade`); err != nil {
 		return fmt.Errorf("empty the earlier seed: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "seed: emptied %d tables from an earlier run\n", len(tables))
 	return nil
+}
+
+// migrationSeededStatic names the deployment-static tables that a migration --
+// not the seed app -- writes rows into, and that must therefore survive
+// resetIfSeeded's TRUNCATE: they describe the deployment, not the tenant
+// fixture, so a re-seed against a persistent database must not drop them.
+//
+// The set is hand-maintained. A new migration that seeds static rows must add
+// its table here, or the e2e re-seed silently wipes it. (Every other table in
+// the schema is tenant-scoped fixture or app data: the seed writes it through
+// the store, and wiping it is exactly the point of the reset. 0072's
+// tenant_entitlements is migration-INSERTed but derived from *existing*
+// tenants, of which there are none at migrate time, so it is not static and is
+// deliberately NOT in this list.)
+var migrationSeededStatic = map[string]bool{
+	"feature_prices": true, // 0069_feature_catalogue.sql
 }
 
 func seedUsers(ctx context.Context, db *store.DB, tenantID uuid.UUID) ([]store.User, error) {
