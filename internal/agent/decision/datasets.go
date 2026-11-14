@@ -1,8 +1,8 @@
 package decision
 
 import (
-	"github.com/dataspace-security/dlp/internal/edm"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // matchDatasets runs the bundle's exact-match indexes over the content.
@@ -18,6 +18,15 @@ import (
 // asked for and the evaluator applies each policy's own threshold to the count.
 func (l *Loop) matchDatasets(bundle *policy.Bundle, content string) map[string]policy.DatasetHit {
 	if bundle == nil || len(bundle.Datasets) == 0 || content == "" {
+		return nil
+	}
+	// EDM is a paid add-on. When the bundle source can report feature
+	// effectiveness and says edm is off for this tenant, skip index matching
+	// entirely -- a tenant without EDM does not run it. This gate withholds
+	// only the exact-match add-on; the surrounding decision loop (detectors,
+	// labels, verdict) has already run and is never turned off here, so the
+	// core DLP path stays fail-open (ADR-0004).
+	if !l.featureOn("dlp", "edm") {
 		return nil
 	}
 

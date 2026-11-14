@@ -1,7 +1,7 @@
 package detection
 
 import (
-	"github.com/dataspace-security/dlp/internal/extract"
+	"github.com/dataspace-security/dssone/internal/extract"
 
 	"archive/zip"
 	"strings"
@@ -65,7 +65,7 @@ func MacroPartNames() map[string]bool {
 
 // Find treats text as raw file bytes, not readable prose -- consistent with
 // how the agent's decision loop already reads a file today (no extraction
-// step exists yet for any format; see cmd/dsctl's own comment on that) and
+// step exists yet for any format; see cmd/dssonectl's own comment on that) and
 // with how a Go string is just a byte sequence regardless of what Scan's own
 // documentation calls it.
 //

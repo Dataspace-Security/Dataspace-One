@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // Budget is how long the agent may take to answer one request.
@@ -78,6 +78,19 @@ type Options struct {
 	// so a deployment that never configures it still watches the well-known
 	// assistants rather than none.
 	AssistantHosts []string
+	// AIAssistantEnabled gates the AI-assistant-specific channels (the
+	// ai_prompt paid add-on): prompts into and responses from an assistant.
+	// It is consulted live so a bundle that turns the feature on or off takes
+	// effect on the next request rather than at restart. Nil means always on
+	// (a test or embedding that does not wire gating keeps today's behaviour);
+	// the agent wires it to policycache.FeatureOn("dlp","ai_prompt"), which
+	// fails closed with no verified bundle.
+	//
+	// This gate withholds ONLY the assistant channels. The base web-channel
+	// enforcement -- uploads and pastes into ordinary pages (KindUpload,
+	// KindPaste) -- is never gated by it, so the core DLP path stays fail-open
+	// (ADR-0004) while only the paid add-on is withheld.
+	AIAssistantEnabled func() bool
 }
 
 // Server answers the browser host.
@@ -582,8 +595,18 @@ func (s *Server) observe(req Request) (collector.Observation, bool) {
 	case KindPaste:
 		op = collector.OpPasteOut
 	case KindPrompt:
+		if !s.aiAssistantOn() {
+			// ai_prompt is a paid add-on and it is off for this tenant: the
+			// assistant channel is not watched, so this is not an observation.
+			// Handle() then allows it like any non-observation -- the base web
+			// channel (uploads, pastes) is unaffected.
+			return collector.Observation{}, false
+		}
 		channel, op = collector.ChannelAIPrompt, collector.OpPrompt
 	case KindResponse:
+		if !s.aiAssistantOn() {
+			return collector.Observation{}, false
+		}
 		channel, op = collector.ChannelAIResponse, collector.OpResponse
 	default:
 		return collector.Observation{}, false
@@ -672,6 +695,15 @@ func processOf(browser string) string {
 	default:
 		return "browser"
 	}
+}
+
+// aiAssistantOn reports whether the AI-assistant add-on is effective. Nil gate
+// means on (unwired test/embedding keeps today's behaviour).
+func (s *Server) aiAssistantOn() bool {
+	if s.opt.AIAssistantEnabled == nil {
+		return true
+	}
+	return s.opt.AIAssistantEnabled()
 }
 
 func (s *Server) assistantHosts() []string {

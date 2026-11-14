@@ -43,8 +43,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // canaryPrefix is the known plaintext. The random suffix means two deployments

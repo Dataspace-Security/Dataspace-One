@@ -3,7 +3,7 @@
 -- the development-only shared token in internal/server/auth/dev.go.
 --
 -- Before this, the only bearer credential a production deployment could issue
--- was none: buildVerifier in cmd/dlp-server/main.go returns auth.Disabled{}
+-- was none: buildVerifier in cmd/dssone-server/main.go returns auth.Disabled{}
 -- unless -dev-principal is set, so every integration a bank wanted to build
 -- against this console had nothing to authenticate with that was not also a
 -- human's own session.

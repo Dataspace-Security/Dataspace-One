@@ -2,15 +2,17 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/billing"
-	"github.com/dataspace-security/dlp/internal/server/oidc"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/oidc"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // oidcStateCookie holds the in-flight sign-in. Distinct from the session
@@ -323,6 +325,27 @@ type oidcConfigRequest struct {
 	DefaultRole    string   `json:"default_role"`
 }
 
+// validateOIDCConfigSettings checks the auto-provisioning default role a
+// settings save would persist, for the caller about to save it. Empty means
+// "no default" and is always fine. A non-empty value must name a built-in
+// role -- the vocabulary the 0007 migration's CHECK constraint on
+// users.role accepts for auto-created accounts -- and "owner" additionally
+// requires the caller to be an owner: an admin's auto-provisioning setting
+// must never be able to hand out the owner role, because provisioning turns
+// every IdP login on an allowed domain into that role by itself.
+func validateOIDCConfigSettings(callerRole string, req oidcConfigRequest) error {
+	if req.DefaultRole == "" {
+		return nil
+	}
+	if !rbac.IsBuiltIn(req.DefaultRole) {
+		return fmt.Errorf("default_role %q is not a built-in role", req.DefaultRole)
+	}
+	if req.DefaultRole == "owner" && callerRole != "owner" {
+		return fmt.Errorf("only the workspace owner can set the provisioned default role to owner")
+	}
+	return nil
+}
+
 type oidcConfigResponse struct {
 	Issuer         string   `json:"issuer"`
 	Provider       string   `json:"provider,omitempty"`
@@ -401,6 +424,18 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.ClientID) == "" || req.ClientSecret == "" {
 		writeError(w, r, http.StatusBadRequest, "client_id and client_secret are required")
+		return
+	}
+
+	// The settings page is admin-reachable, so the stored values must be
+	// checked here: DefaultRole is stamped onto every account ResolveUser
+	// auto-creates when provisioning is on. An admin that could name "owner"
+	// would mint owner accounts straight from the IdP login -- an escalation
+	// past the owner-lock rule, with no admin involved afterwards. Unknown
+	// role names are rejected so the value stays inside the migration's
+	// CHECK constraint, and owner is only one an owner may set.
+	if err := validateOIDCConfigSettings(p.Role, req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
 

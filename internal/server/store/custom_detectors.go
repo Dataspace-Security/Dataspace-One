@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )

@@ -26,13 +26,29 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+// bearer is how a console page reaches an endpoint that only a service
+// account may reach: the SCIM provisioning resource, whose handlers refuse
+// a human session outright (see scimPrincipal). The token is passed per call
+// -- never stored -- so a page can show the list and stay out of the way
+// when no key is available.
+//
+// A bearer call must NOT send the ambient session cookie: the server's
+// middleware reads the cookie before the Authorization header, and a valid
+// session would shadow the key and re-instate the human principal that the
+// handler refuses. credentials: "omit" keeps the call on the service
+// account branch.
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  bearer?: string,
+): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    credentials: "same-origin",
+    credentials: bearer ? "omit" : "same-origin",
     headers: {
       Accept: "application/json",
       ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
       ...init.headers,
     },
   });
@@ -52,8 +68,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
+    // The SCIM resource answers its errors in "detail" (RFC 7643), not
+    // "error" -- a refusal the person must read, such as the 403 that says
+    // which role the key cannot hand out, would otherwise be hidden behind
+    // "403 Forbidden".
     const message =
-      (body as { error?: string } | undefined)?.error ??
+      (body as { error?: string; detail?: string } | undefined)?.error ??
+      (body as { detail?: string } | undefined)?.detail ??
       `${response.status} ${response.statusText}`;
     throw new ApiError(response.status, message);
   }
@@ -242,7 +263,7 @@ export interface EventRow {
    *  it, someone else with the authority to decide signed off. */
   approved?: boolean;
   /** `label` came from an operator's own sidecar label
-   *  (`dsctl label set`), not from a detector match or a dataset hit --
+   *  (`dssonectl label set`), not from a detector match or a dataset hit --
    *  the fact that answers "why is this Restricted" when the evidence
    *  panel below shows nothing that would explain it on its own. */
   user_applied?: boolean;
@@ -421,6 +442,171 @@ export interface CreatedServiceAccountToken {
   expires_at: string;
 }
 
+/* --- SCIM Groups (RFC 7643 §4.2) + this product's extension --------------
+ * The extension (`urn:dssone:params:scim:schemas:extension:2.0:Group`) is
+ * how an identity provider maps a group to a role. It rides in the same body
+ * as the standard fields, under the extension's schema id. */
+
+export const SCIM_GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group";
+export const SCIM_GROUP_EXT =
+  "urn:dssone:params:scim:schemas:extension:2.0:Group";
+
+/** `role` may be one of these; owner is granted in the console only. */
+export type ScimRole = "admin" | "analyst" | "auditor";
+
+export interface ScimGroupExt {
+  /** The group's built-in role; "" clears the mapping. owner is refused. */
+  role?: ScimRole | "" | null;
+  /** A custom role from /api/v1/rbac/roles; "" clears it. */
+  rbacRole?: string | null;
+}
+
+export interface ScimGroup {
+  id: string;
+  displayName: string;
+  externalId?: string | null;
+  /** Member user ids; the $ref the server adds is only for the IdP. */
+  members?: { value: string }[];
+  [SCIM_GROUP_EXT]?: ScimGroupExt;
+  meta?: { resourceType: string; created: string; location: string };
+}
+
+export interface ScimGroupList {
+  /** RFC 7643's list response key; the server writes "Resources", not the
+   * JSON-style lowercase, and the page reads it back. */
+  Resources?: ScimGroup[];
+  totalResults?: number;
+}
+
+/** What the console sends for create or a whole-group replace; the method
+ *  below turns it into the RFC 7643 body, including the extension under its
+ *  schema id. A `role`/`rbacRole` of "" clears the mapping (the server maps
+ *  "" to nil); leaving the field out keeps the server's value. */
+export interface ScimGroupInput {
+  displayName: string;
+  externalId?: string;
+  /** User ids from /api/v1/users; the server answers 400 when one is not a
+   *  current member of this workspace. */
+  memberIds?: string[];
+  role?: ScimRole | "" | null;
+  rbacRole?: string | null;
+}
+
+/** The RFC 7643 body of one group, extension included. */
+function scimGroupBody(input: ScimGroupInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    schemas: [SCIM_GROUP_SCHEMA, SCIM_GROUP_EXT],
+    displayName: input.displayName,
+  };
+  if (input.externalId !== undefined) body.externalId = input.externalId;
+  if (input.memberIds !== undefined)
+    body.members = input.memberIds.map((value) => ({ value }));
+  const ext: ScimGroupExt = {};
+  if (input.role !== undefined) ext.role = input.role;
+  if (input.rbacRole !== undefined) ext.rbacRole = input.rbacRole;
+  if (ext.role !== undefined || ext.rbacRole !== undefined)
+    body[SCIM_GROUP_EXT] = ext;
+  return body;
+}
+
+/** One entry of a PATCH's Operations list. `path` empty means the value is
+ *  an attribute object. */
+export interface ScimPatchOp {
+  op: "add" | "remove" | "replace";
+  path?: string;
+  value?: unknown;
+}
+
+/* --- RBAC: tenant-defined roles (internal/server/rbac) ------------------- */
+
+export interface RbacPermission {
+  name: string;
+  description: string;
+  /** The catalogue's display grouping: "patch", "identity", … */
+  group: string;
+}
+
+export interface RbacPermissions {
+  permissions: RbacPermission[];
+  /** built_in: what each of the four built-in roles holds, verbatim from
+   * the server, so the page never has to mirror a matrix in Go. */
+  built_in: Record<string, string[]>;
+}
+
+export interface RbacRole {
+  name: string;
+  description: string;
+  permissions: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RbacRoleInput {
+  name?: string;
+  description: string;
+  permissions: string[];
+}
+
+/** GET/PUT /api/v1/rbac/users/{id}/roles: one member's whole picture. */
+export interface RbacUserRoles {
+  user_id: string;
+  built_in: string;
+  /** Custom roles assigned directly to this member. */
+  roles: string[];
+  /** Custom roles that reach this member through a SCIM group. */
+  group_roles: string[];
+  /** Built-in role + custom roles (+ an active elevation, when present). */
+  effective: string[];
+}
+
+/* --- Two-person change approval (Stage 5 FEAT-004) ------------------------ */
+
+export type ChangeAction =
+  "enforcement.disable" | "retention.change" | "billing.change";
+
+export type ChangeApprovalMode = "direct" | "two_person";
+
+export type ChangeApprovalStatus =
+  | "pending"
+  | "approved"
+  | "denied"
+  | "expired"
+  | "cancelled"
+  | "approved_apply_failed";
+
+export interface ChangeApproval {
+  id: string;
+  action: ChangeAction;
+  /** The parameters of the change, exactly as the request sent them. */
+  params: unknown;
+  reason: string;
+  requested_by: string;
+  requested_by_email: string;
+  requested_at: string;
+  expires_at: string;
+  status: ChangeApprovalStatus;
+  decided_by_email?: string;
+  decided_at?: string;
+  decision_note?: string;
+}
+
+/* --- Break-glass elevation grants (Stage 5 FEAT-004) ---------------------- */
+
+export interface BreakGlassGrant {
+  id: string;
+  user_id: string;
+  user_email: string;
+  reason: string;
+  requested_at: string;
+  expires_at: string;
+  /** Set once the grant ended (expiry sweep or revocation). */
+  revoked_at?: string;
+  revoked_by?: string;
+  /** "expired" when the sweep ended it, "" while live. */
+  end_reason?: string;
+  client_ip?: string;
+}
+
 export interface BundleSummary {
   id: string;
   version: number;
@@ -530,7 +716,7 @@ export interface FindingRow {
   truncated: boolean;
   first_seen: string;
   last_seen: string;
-  /** label came from an operator's own sidecar label (`dsctl label set`),
+  /** label came from an operator's own sidecar label (`dssonectl label set`),
    *  not from a detector match or a dataset hit. */
   user_applied?: boolean;
 }
@@ -839,6 +1025,21 @@ export interface UsageReport {
   };
   quotas: UsageQuota[];
   ingest: { throttle_drops_events: boolean; retry_after_seconds: number };
+  /**
+   * Metered paid-feature charges for the current period, priced by the live
+   * price source with the platform kill switch applied: a killed feature
+   * yields no line. In paise. See internal/server/api/usage.go.
+   */
+  metering: {
+    lines: {
+      product: string;
+      feature: string;
+      distinct_endpoints: number;
+      unit_paise: number;
+      amount_paise: number;
+    }[];
+    total_paise: number;
+  };
 }
 
 /* --- Endpoints ------------------------------------------------------------ */
@@ -967,6 +1168,16 @@ export interface AccountState {
   features?: Record<PlanFeature, boolean>;
   /** Most days of events the plan keeps, 0 for no cap. */
   retention_cap_days?: number;
+  /**
+   * The per-product effective feature set the tenant holds (GET
+   * /api/v1/account only): the product key ("dlp" | "patcher") to each
+   * feature's on/off state, with the platform kill switch applied. A product
+   * key present here is one the tenant purchased; its features are the ones
+   * it is entitled to. The console's source of truth for product/feature
+   * gating -- see lib/nav.ts. The plan-based `features` above is kept beside
+   * it for backward compatibility.
+   */
+  products?: Record<string, Record<string, boolean>>;
 }
 
 /** A feature some plans include and others do not (billing.AllFeatures). */
@@ -983,6 +1194,148 @@ export interface SessionInfo {
 export interface AuthMethods {
   /** Set while a break-glass owner has opened email codes to everyone. */
   otp_fallback_until?: string;
+}
+
+/* --- Patch distribution: mirrors internal/server/patch (json tags) -------- */
+
+export interface PatchVendorSignature {
+  /** valid | invalid | unsigned | unverified. Set by intake, never by the bundle. */
+  status: string;
+  signer: string;
+  checked_at: string;
+}
+
+export interface PatchApproval {
+  by: string;
+  reason: string;
+  at: string;
+}
+
+export interface PatchPackage {
+  id: string;
+  package_id: string;
+  bundle_id: string;
+  title: string;
+  vendor: string;
+  kind: string;
+  version: string;
+  kb: string;
+  severity: string;
+  release_date: string;
+  file_name: string;
+  size: number;
+  sha256: string;
+  vendor_signature: PatchVendorSignature;
+  /** quarantined | approved | rejected | revoked | purged */
+  state: string;
+  state_reason: string;
+  state_by: string;
+  state_at: string;
+  created_at: string;
+  approvals: PatchApproval[];
+  approvals_required: number;
+  rollback_unsupported: string;
+}
+
+export interface PatchRing {
+  name: string;
+  groups: string[];
+}
+
+/** The body of POST /api/v1/patch/deployments (patchsvc.NewDeployment). */
+export interface PatchNewDeployment {
+  package_id: string;
+  name: string;
+  rings: PatchRing[];
+  max_failure_pct: number;
+  max_retries: number;
+  /** HH:MM UTC; both or neither. */
+  window_start: string;
+  window_end: string;
+  emergency: boolean;
+  justification: string;
+  /** RFC 3339, "" = none. */
+  deadline: string;
+  max_concurrent: number;
+  /** never | in_window | at_deadline */
+  reboot_policy: string;
+  ignore_windows: boolean;
+  /** install | rollback */
+  operation: string;
+  auto_advance: boolean;
+  keep_apps_open: boolean;
+  admin_only: boolean;
+  bandwidth_kbps: number;
+  defer_step_minutes: number;
+}
+
+export interface PatchDeployment extends PatchNewDeployment {
+  id: string;
+  deployment_id: string;
+  state: string;
+  current_ring: number;
+  state_reason: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  /** Target count per state, including the two-phase states. */
+  counts: Record<string, number>;
+  approvals: PatchApproval[];
+  approvals_required: number;
+  rejected_by: string;
+  rejected_at: string;
+  activated_at: string;
+  scope_endpoints: number;
+  scope_excluded: number;
+  policy_rev: number;
+}
+
+export interface PatchTarget {
+  deployment_id: string;
+  deployment_state: string;
+  package_id: string;
+  endpoint_id: string;
+  hostname: string;
+  ring: number;
+  /** pending | assigned | downloading | staged | installing | installed |
+   *  failed | deferred | pending_reboot, plus legacy values. */
+  state: string;
+  attempts: number;
+  detail: string;
+  exit_code: number;
+  updated_at: string;
+  assigned_at: string;
+  staged_at: string;
+  deferred_until: string;
+  defer_count: number;
+  /** user | deadline | admin | window | "" */
+  trigger: string;
+  trigger_by: string;
+  bytes_done: number;
+  bytes_total: number;
+  deadline: string;
+  overdue: boolean;
+}
+
+export interface PatchInstallScope {
+  all?: boolean;
+  ring?: number;
+  endpoint_ids?: string[];
+  ignore_window?: boolean;
+}
+
+export interface PatchInstallResult {
+  trigger_id: string;
+  requested: number;
+  ignore_window: boolean;
+  endpoints: string[];
+}
+
+export interface PatchNeeded {
+  needed: unknown[];
+  /** false while the server has no needed-patches report; the list is then empty. */
+  implemented: boolean;
+  note: string;
 }
 
 export const api = {
@@ -1161,6 +1514,32 @@ export const api = {
   },
 
   /**
+   * The signed-in user's own console actions, from the tenant's audit log.
+   *
+   * The fleet-wide audit log (auditLog) is an auditor function -- it records
+   * who viewed match evidence and who was refused it, so an analyst cannot
+   * read colleagues' rows. But a user's own rows are their own history, and
+   * this is what lets every role -- an analyst included -- see what they did
+   * in this console without /audit access. The server pins the actor to the
+   * caller's email, same construction as myEvents: no actor parameter.
+   *
+   * Paged on seq, the chain position, for the same reason auditLog is.
+   */
+  myAudit: (params: Omit<AuditQuery, "actor"> = {}) => {
+    const query = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== "") query.set(k, String(v));
+    }
+    const suffix = query.toString() ? `?${query}` : "";
+    return request<{ entries: AuditEntry[] | null; next_before?: number }>(
+      `/api/v1/me/audit${suffix}`,
+    ).then((r) => ({
+      entries: r.entries ?? [],
+      nextBefore: r.next_before,
+    }));
+  },
+
+  /**
    * The removable-media estate: which USB vendors are in this tenant's fleet.
    *
    * The event list can already be filtered to a vendor, which answers "show me
@@ -1330,6 +1709,53 @@ export const api = {
       body: JSON.stringify({ reason }),
     }),
 
+  patchPackages: (state?: string) =>
+    request<{ packages: PatchPackage[] }>(
+      `/api/v1/patch/packages${state ? `?state=${encodeURIComponent(state)}` : ""}`,
+    ),
+
+  patchPackageAction: (
+    id: string,
+    action: "approve" | "reject" | "revoke",
+    reason: string,
+  ) =>
+    request<PatchPackage>(
+      `/api/v1/patch/packages/${encodeURIComponent(id)}/${action}`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  patchDeployments: () =>
+    request<{ deployments: PatchDeployment[] }>("/api/v1/patch/deployments"),
+
+  createPatchDeployment: (body: PatchNewDeployment) =>
+    request<PatchDeployment>("/api/v1/patch/deployments", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  patchDeployment: (id: string) =>
+    request<{ deployment: PatchDeployment; targets: PatchTarget[] }>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}`,
+    ),
+
+  patchDeploymentAction: (
+    id: string,
+    action: "pause" | "resume" | "cancel" | "advance" | "approve" | "reject",
+    reason: string,
+  ) =>
+    request<PatchDeployment>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}/${action}`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  installStagedPatch: (id: string, scope: PatchInstallScope, reason: string) =>
+    request<PatchInstallResult>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}/install`,
+      { method: "POST", body: JSON.stringify({ scope, reason }) },
+    ),
+
+  patchNeeded: () => request<PatchNeeded>("/api/v1/patch/needed"),
+
   enforcement: () => request<EnforcementState>("/api/v1/enforcement"),
 
   setEnforcement: (disabled: boolean, reason: string) =>
@@ -1401,7 +1827,7 @@ export const api = {
 
   /**
    * Remote label-floor write: the console-dispatched side of
-   * `dsctl label set`/`clear`, for a file an earlier scan already reported
+   * `dssonectl label set`/`clear`, for a file an earlier scan already reported
    * for this device. An empty `label` clears any existing floor instead of
    * setting one. Admin-only, unlike queryDevice — this changes what the
    * device's own decision loop and discovery scanner do with the file
@@ -1977,6 +2403,11 @@ export const api = {
       "/api/v1/billing/invoices",
     ).then((r) => r.invoices ?? []),
 
+  // GET /api/v1/billing/summary -- the ledger as a page: who collects, the
+  // dunning state, this period's metered lines, and the newest invoices
+  // with their line items. Owners, admins and auditors.
+  billingSummary: () => request<BillingLedgerPage>("/api/v1/billing/summary"),
+
   // GET /api/v1/status -- public, no sign-in, no tenant data.
   status: () => request<PlatformStatus>("/api/v1/status"),
 
@@ -2130,6 +2561,163 @@ export const api = {
     request<NotificationRoute>(
       `/api/v1/notification-routes/${encodeURIComponent(id)}/resume`,
       { method: "POST" },
+    ),
+
+  /* --- SCIM groups -----------------------------------------------------
+   * The identity provider's view of "who belongs to which role group".
+   * Reached with a bearer token rather than the session cookie, because
+   * the server refuses a human session here (scimPrincipal: provisioning
+   * is a key's job). `detail` is the SCIM error field, not `error`. */
+
+  scimGroups: (bearer: string) =>
+    request<ScimGroupList>("/scim/v2/Groups", {}, bearer).then(
+      (r) => r.Resources ?? [],
+    ),
+
+  scimGroup: (id: string, bearer: string) =>
+    request<ScimGroup>(`/scim/v2/Groups/${encodeURIComponent(id)}`, {}, bearer),
+
+  scimCreateGroup: (body: ScimGroupInput, bearer: string) =>
+    request<ScimGroup>(
+      "/scim/v2/Groups",
+      {
+        method: "POST",
+        body: JSON.stringify(scimGroupBody(body)),
+        headers: { "Content-Type": "application/scim+json" },
+      },
+      bearer,
+    ),
+
+  /** add/remove/replace in one body, the forms Okta and Entra send. */
+  scimPatchGroup: (id: string, ops: ScimPatchOp[], bearer: string) =>
+    request<ScimGroup>(
+      `/scim/v2/Groups/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ Operations: ops }),
+        headers: { "Content-Type": "application/scim+json" },
+      },
+      bearer,
+    ),
+
+  scimDeleteGroup: (id: string, bearer: string) =>
+    request<void>(
+      `/scim/v2/Groups/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+      bearer,
+    ),
+
+  /* --- RBAC: tenant-defined roles and their assignments. Reads admit
+   * an owner or admin, or rbac.manage; every mutation needs rbac.manage,
+   * and a caller may only grant what it holds itself -- the 403 detail
+   * below names the exact permission it cannot pass on. */
+
+  rbacPermissions: () => request<RbacPermissions>("/api/v1/rbac/permissions"),
+
+  rbacRoles: () =>
+    request<{ roles: RbacRole[] | null }>("/api/v1/rbac/roles").then(
+      (r) => r.roles ?? [],
+    ),
+
+  rbacCreateRole: (body: RbacRoleInput) =>
+    request<RbacRole>("/api/v1/rbac/roles", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  rbacUpdateRole: (name: string, body: RbacRoleInput) =>
+    request<RbacRole>(`/api/v1/rbac/roles/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  rbacDeleteRole: (name: string) =>
+    request<{ deleted: string }>(
+      `/api/v1/rbac/roles/${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    ),
+
+  rbacUserRoles: (userId: string) =>
+    request<RbacUserRoles>(
+      `/api/v1/rbac/users/${encodeURIComponent(userId)}/roles`,
+    ),
+
+  /** Replace a member's custom roles. Keeping one already held is never
+   * re-checked; a new grant the caller does not fully hold is a 403
+   * naming the permission. */
+  rbacSetUserRoles: (userId: string, roles: string[]) =>
+    request<RbacUserRoles>(
+      `/api/v1/rbac/users/${encodeURIComponent(userId)}/roles`,
+      { method: "PUT", body: JSON.stringify({ roles }) },
+    ),
+
+  /* --- Two-person change approval ------------------------------------
+   * A tenant can require a second, different person to confirm three
+   * sensitive actions. The list admits deciders, approval administrators
+   * and auditors; deciding needs approval.decide, and never the
+   * requester. */
+
+  changeApprovals: (status?: ChangeApprovalStatus) => {
+    const query = status ? `?status=${encodeURIComponent(status)}` : "";
+    return request<{ approvals: ChangeApproval[] | null }>(
+      `/api/v1/change-approvals${query}`,
+    ).then((r) => r.approvals ?? []);
+  },
+
+  changeApprove: (id: string, note?: string) =>
+    request<ChangeApproval>(
+      `/api/v1/change-approvals/${encodeURIComponent(id)}/approve`,
+      { method: "POST", body: JSON.stringify({ note }) },
+    ),
+
+  changeDeny: (id: string, note?: string) =>
+    request<ChangeApproval>(
+      `/api/v1/change-approvals/${encodeURIComponent(id)}/deny`,
+      { method: "POST", body: JSON.stringify({ note }) },
+    ),
+
+  /** The requester only; the server refuses anyone else. */
+  changeCancel: (id: string) =>
+    request<ChangeApproval>(
+      `/api/v1/change-approvals/${encodeURIComponent(id)}/cancel`,
+      { method: "POST" },
+    ),
+
+  changeSettings: () =>
+    request<{
+      settings: Record<string, ChangeApprovalMode>;
+      warnings: Record<string, string>;
+    }>("/api/v1/change-approvals/settings"),
+
+  /** approval.configure; the server re-answers with the full mode map. */
+  changeSetSetting: (action: ChangeAction, mode: ChangeApprovalMode) =>
+    request<{ settings: Record<string, ChangeApprovalMode> }>(
+      "/api/v1/change-approvals/settings",
+      {
+        method: "PUT",
+        body: JSON.stringify({ action, mode }),
+      },
+    ),
+
+  /* --- Break-glass elevation: time-boxed, reason-required. -- */
+
+  breakGlass: () =>
+    request<{ grants: BreakGlassGrant[] | null }>("/api/v1/break-glass").then(
+      (r) => r.grants ?? [],
+    ),
+
+  breakGlassRequest: (reason: string, minutes: number) =>
+    request<BreakGlassGrant>("/api/v1/break-glass", {
+      method: "POST",
+      body: JSON.stringify({ reason, minutes }),
+    }),
+
+  /** The holder, or breakglass.revoke. A 409 means the grant already
+   * ended; a 403 that this person may only end their own grant. */
+  breakGlassRevoke: (id: string, why?: string) =>
+    request<BreakGlassGrant>(
+      `/api/v1/break-glass/${encodeURIComponent(id)}/revoke`,
+      { method: "POST", body: JSON.stringify(why ? { why } : {}) },
     ),
 
   // GET /api/v1/account
@@ -2369,6 +2957,10 @@ export interface RetentionWindows {
   event_days: number;
   evidence_days: number;
   incident_days: number;
+  /** Cold log-lake window. Always sent by the server, but the retention form
+   *  does not show it yet: the lake is off by default and the response does not
+   *  say whether it is on, so a row for it would mislead on most deployments. */
+  lake_days?: number;
 }
 
 export interface RetentionSettings extends RetentionWindows {
@@ -2390,6 +2982,7 @@ export interface RetentionResponse {
     min_event_days: number;
     min_evidence_days: number;
     min_incident_days: number;
+    min_lake_days?: number;
     max_days: number;
   };
   /** Classes the sweep does not touch, with the reason. Sent by the server so
@@ -2846,9 +3439,79 @@ export interface BillingInvoice {
   amount_paise: number;
   currency: string;
   status: "paid" | "open" | "refunded" | "trial";
+  /**
+   * The provider's own identifier for the collection: empty on a manual
+   * invoice (nothing was collected, so nothing has a number), the dry-run's
+   * sequence on a simulated one, and the charge id a real gateway hands back.
+   */
+  reference: string;
   /** Always null today: nothing generates the document yet. */
   pdf_url: string | null;
   created_at: string;
+}
+
+/** One metered paid-feature charge for the current period, from the usage
+ *  report's metering block: priced live, kill switch applied. In paise. */
+export interface UsageMeteringLine {
+  product: string;
+  feature: string;
+  distinct_endpoints: number;
+  unit_paise: number;
+  amount_paise: number;
+}
+
+/** One line of an invoice: a metered add-on the tenant actually ran, with
+ *  what it cost. The "why that number" detail beside an invoice total. */
+export interface BillingInvoiceLine {
+  product: string;
+  feature: string;
+  endpoints: number;
+  unit_paise: number;
+  amount_paise: number;
+}
+
+/**
+ * The workspace's ledger as a page, from GET /api/v1/billing/summary: who
+ * collects, the dunning state the machine answers with beside the record the
+ * last provider event wrote, this period's metered lines, and the newest
+ * invoices with their line items. Readable by owners, admins and auditors,
+ * for the reason the ledger is: what a workspace owes is a governance fact.
+ */
+export interface BillingLedgerPage {
+  /** The provider's name as the console shows it ("manual", "dry-run", ...). */
+  provider: string;
+  /** The dunning machine's live answer, with the record a webhook last wrote. */
+  dunning: {
+    /** The machine's answer at now, from the failed-charge clock. */
+    state: "current" | "past_due" | "grace" | "service_stopped";
+    /** The state the last provider event recorded; may lag `state`. */
+    recorded_state: string;
+    /** When the failed-charge clock started; null when nothing has failed. */
+    payment_failed_at: string | null;
+    /** When the recorded state was computed. */
+    recorded_at: string | null;
+    /** Present only while the clock runs: when service stops. */
+    service_stops_at?: string;
+  };
+  /** This period's metered paid-feature lines, priced live, kill switch applied. */
+  metering: {
+    lines: UsageMeteringLine[];
+    total_paise: number;
+  };
+  /** The five newest invoices with their line items. */
+  invoices: {
+    id: string;
+    number: string;
+    period_start: string;
+    period_end: string;
+    seats: number;
+    amount_paise: number;
+    currency: string;
+    status: string;
+    reference: string;
+    created_at: string;
+    lines: BillingInvoiceLine[];
+  }[];
 }
 
 export interface BillingDetails {

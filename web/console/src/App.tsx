@@ -52,6 +52,14 @@ import { Onboarding } from "./pages/Onboarding";
 import { Signup } from "./pages/Signup";
 import { Workspaces } from "./pages/Workspaces";
 import { Developers } from "./pages/Developers";
+import { Roles } from "./pages/Roles";
+import { ScimGroups } from "./pages/ScimGroups";
+import { ChangeApprovals } from "./pages/ChangeApprovals";
+import { BreakGlass } from "./pages/BreakGlass";
+import { PatchesNeeded } from "./pages/patch/Needed";
+import { PatchesCatalog } from "./pages/patch/Catalog";
+import { PatchesApprove } from "./pages/patch/Approve";
+import { PatchesDeploy } from "./pages/patch/Deploy";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
@@ -241,6 +249,7 @@ function Shell({
         session={session}
         tenantName={tenantName}
         onboarding={onboarding}
+        products={account.state?.products}
         onSignOut={signOut}
       />
 
@@ -453,6 +462,41 @@ function Shell({
                     />
                   }
                 />
+                {/* Identity administration: the pages stay reachable by
+                their paths for every role, as the rest do; the sidebar
+                offers them only to the roles that the server's own
+                guards admit (an owner or admin for Roles and SCIM
+                groups, a decider for the approval queue, and the
+                analyst/auditor pair for break-glass) -- the same split
+                the Organisation group draws for its own pages. */}
+                <Route
+                  path="/roles"
+                  element={
+                    <Roles session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/scim-groups"
+                  element={<ScimGroups onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/change-approvals"
+                  element={
+                    <ChangeApprovals
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/break-glass"
+                  element={
+                    <BreakGlass
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/welcome"
                   element={
@@ -497,6 +541,47 @@ function Shell({
                     <Signup
                       embedded
                       onSignedIn={() => window.location.assign("/")}
+                    />
+                  }
+                />
+                {/* The Patcher pillar. The routes exist for every tenant --
+                a route table is not a permission -- but the sidebar only
+                offers them when the tenant holds Patcher (lib/nav.ts's
+                "patches" group gate), the same way other product views are
+                reached by path but listed only when entitled. */}
+                <Route
+                  path="/patches/needed"
+                  element={
+                    <PatchesNeeded
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/patches/catalog"
+                  element={
+                    <PatchesCatalog
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/patches/approve"
+                  element={
+                    <PatchesApprove
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/patches/deploy"
+                  element={
+                    <PatchesDeploy
+                      session={session}
+                      onUnauthenticated={onSignedOut}
                     />
                   }
                 />

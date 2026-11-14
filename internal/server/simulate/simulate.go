@@ -16,8 +16,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 

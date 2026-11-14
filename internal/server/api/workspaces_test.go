@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // Workspaces are resolved by email across tenants, and every number on a

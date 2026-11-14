@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/config"
 )
 
 // Remembering where the agent enrolled.
@@ -109,5 +109,28 @@ func TestTheConfigIsNotWorldReadable(t *testing.T) {
 	}
 	if mode := info.Mode().Perm(); mode&0o077 != 0 {
 		t.Errorf("mode = %o, want owner-only", mode)
+	}
+}
+
+// The patch-key rotation sequence is part of the identity: a restart must not
+// forget how far the pinned keys have been rotated.
+func TestIdentityRoundTripsPatchKeySeq(t *testing.T) {
+	dir := t.TempDir()
+	id := config.Identity{
+		DeviceID:         "dev-1",
+		CertificatePEM:   []byte("cert"),
+		KeyPEM:           []byte("key"),
+		PatchSigningKeys: [][]byte{make([]byte, 32)},
+		PatchKeySeq:      3,
+	}
+	if err := config.SaveIdentity(dir, id); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.LoadIdentity(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PatchKeySeq != 3 || len(got.PatchSigningKeys) != 1 {
+		t.Errorf("round trip lost the rotation state: seq=%d keys=%d", got.PatchKeySeq, len(got.PatchSigningKeys))
 	}
 }

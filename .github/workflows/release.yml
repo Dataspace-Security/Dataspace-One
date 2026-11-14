@@ -108,9 +108,10 @@ jobs:
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
-            dist/dlp-agent-*
-            dist/dlp-server-*
-            dist/dsctl-*
+            dist/dssone-agent-*
+            dist/dssone-browser-host-*
+            dist/dssone-server-*
+            dist/dssonectl-*
             dist/console-*.tar.gz
             dist/sbom.json
             dist/console-sbom.json
@@ -132,7 +133,7 @@ jobs:
           these files — rebuild them and compare.
 
           ```
-          git clone https://github.com/dataspace-security/dlp && cd dlp
+          git clone https://github.com/dataspace-security/dssone && cd dssone
           git checkout COMMIT_SHA
           scripts/build-release.sh VERSION_TAG
           cd dist && sha256sum -c SHA256SUMS
@@ -141,7 +142,7 @@ jobs:
           Or check the signed provenance, which needs no rebuild:
 
           ```
-          gh attestation verify dlp-agent-windows-amd64.exe --repo REPO_SLUG
+          gh attestation verify dssone-agent-windows-amd64.exe --repo REPO_SLUG
           ```
 
           `SHA256SUMS` covers the binaries only, so that check works with just a

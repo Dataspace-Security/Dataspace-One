@@ -20,7 +20,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // Defaults from docs/AGENT_PROTOCOL.md §4.

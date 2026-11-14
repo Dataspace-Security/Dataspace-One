@@ -1,0 +1,15 @@
+{
+  "task_id": "stage5-enterprise",
+  "task_description": "Stage 5 enterprise table-stakes for Dataspace One, stacked on branch phase1-rename-unify: (1) real Linux fanotify blocking in user mode with 5 s fail-open and per-policy fail-closed, honest ShimAttached; clearly-marked Windows/macOS shim scaffolding + protocol + macOS user-mode listener; (2) SCIM users+groups hardening, fine-grained deny-by-default RBAC, generic two-person change approvals, time-boxed break-glass; (3) resilience: PITR/multi-AZ docs, preflight object-store/patch-repo checks, restore runbook, public status page; (4) real-hardware validation plan + never-executed smoke scripts; (5) Stage 4 findings: patch signing-key rotation, tighter presigned grants. Nothing can be compiled or run on this host: every artefact is UNVERIFIED.",
+  "status": "completed",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003",
+    "FEAT-004",
+    "FEAT-005",
+    "FEAT-006",
+    "FEAT-007"
+  ],
+  "blocked_reason": null
+}

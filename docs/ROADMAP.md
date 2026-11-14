@@ -3,6 +3,23 @@
 Sequenced by risk and by what makes the product sellable, not by the architecture diagram's
 reading order. Each milestone ends in something demonstrable.
 
+## Platform merge (Dataspace One)
+
+The offline patcher has been merged into Dataspace One as a second product across Phases
+1-7: rename and absorb, primitives, patch domain on Postgres + RLS, commercial core,
+superadmin plane, agent and console wiring, and packaging / deploy / docs. The separate
+patcher server, agent and CLI are deleted; the platform has four binaries (`dssone-server`,
+`dssone-agent`, `dssonectl`, `dssone-browser-host`). Decisions:
+[ADR-0010](adr/0010-patch-domain-on-postgres-rls.md),
+[ADR-0011](adr/0011-one-agent-two-capabilities.md),
+[ADR-0012](adr/0012-per-endpoint-feature-entitlement.md),
+[ADR-0013](adr/0013-dssone-naming.md).
+
+**The whole merge is UNVERIFIED on real infrastructure, pending CI** (`go build ./...`,
+`go vet ./...`, `go test ./deploy`, `CI=1 go test -race -count=1 ./...`, manifest parsing
+and the MSI build). The Phase-6 acquisition-zone Authenticode re-homing remains DEFERRED
+(see M0).
+
 ## M0 — Foundations (start now, runs in parallel with everything)
 
 Two items here have **external lead times measured in months**. They are the first thing to
@@ -18,6 +35,10 @@ start and they are not engineering work:
       SLSA attestation. **Signing is the exception**: Authenticode needs the EV certificate
       above, so the Windows agent ships unsigned until that arrives. See
       [ADR-0009](adr/0009-build-integrity.md), which also names what is still missing.
+      **Still DEFERRED:** the Phase-6 acquisition-zone Authenticode re-homing (signing the
+      merged platform's Windows binaries under the new identity) has not been done; it
+      depends on the same EV certificate. See ADR-0009 and
+      `.agents/tasks/phase6-agent-console-wiring/report.md`.
 - [x] The cross-tenant isolation test suite (before the first API handler) —
       `internal/server/store/isolation_test.go`, `make test-isolation`.
       `TestEveryTenantScopedTableForcesRLS` reads the catalogue rather than a list, so a new
@@ -166,7 +187,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
       - Tested end to end: role gating on both endpoints, tenant scoping, the audit
         entry, and that a group made through this endpoint is one an enrollment token and
         a bundle publish actually accept and report back.
-- [x] **Control-plane metrics** -- `internal/server/metrics`, `dlp-server -metrics-addr`.
+- [x] **Control-plane metrics** -- `internal/server/metrics`, `dssone-server -metrics-addr`.
       The exit criterion for this milestone is a hundred endpoints running for four weeks
       at a design partner, and the only observability the control plane had was `/healthz`
       and a database ping. You cannot operate what you cannot see.
@@ -183,7 +204,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         metrics endpoint becomes the thing that falls over.
       - Worker heartbeats for retention, quarantine and the compliance snapshot, because
         this codebase has already shipped two background jobs that never ran and nothing
-        noticed. `time() - dlp_worker_last_run_timestamp_seconds > 86400` is the alert.
+        noticed. `time() - dssone_worker_last_run_timestamp_seconds > 86400` is the alert.
       - Its own listener, never the console's or the agent's: there is no authentication on
         `/metrics`, so exposing it is a deliberate act and it is off by default.
       - **Not covered:** the static console file handler, and per-route metrics for a
@@ -250,7 +271,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         `x509.Verify` checks validity itself -- and load-bearing only on the unpinned path
         an older agent takes. The test now covers both, and says which one is doing the work.
 - [x] **Standalone agent deployment: one command per endpoint** -- `internal/agent/service`,
-      `cmd/dlp-agent` install/uninstall, `deploy/msi`, `scripts/build-release.sh`.
+      `cmd/dssone-agent` install/uninstall, `deploy/msi`, `scripts/build-release.sh`.
       - **The agent forgot where it enrolled.** The control plane address was a flag on
         `enroll` and was then discarded, so `run` demanded it again -- meaning any service
         definition had to carry a second copy of the URL, and the symptom of the two
@@ -287,7 +308,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         default Intel template while installing a 64-bit binary into ProgramFiles64Folder,
         which Windows redirects to Program Files (x86).
       - **The console hands over a command that runs.** The Enrollment page showed the
-        token and, directly beneath it, `dlp-agent enroll -server <url> -token <token>`
+        token and, directly beneath it, `dssone-agent enroll -server <url> -token <token>`
         with both in angle brackets -- on the screen whose own heading says the value will
         not be shown again. An administrator copied a secret, copied a command, and pasted
         one into the other by hand. It now prints the MSI, Windows and Unix commands with
@@ -303,7 +324,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         real machine is whether [SERVER] and [TOKEN] substitute into a deferred custom
         action's ExeCommand.
 - [x] **The agent that stopped verifying, and the comment that said it could not** --
-      `0027_insecure_transport.sql`, `cmd/dlp-agent`, `console/src/pages/Devices.tsx`.
+      `0027_insecure_transport.sql`, `cmd/dssone-agent`, `console/src/pages/Devices.tsx`.
       - `config.InsecureSkipVerify` carried, from the day it was written: *"Development
         only; the agent refuses to start with it set outside a dev build."* Nothing
         implemented it. The phrase "dev build" appeared nowhere else in the repository.
@@ -487,15 +508,15 @@ where it's going" sells, and it sells without the risk of blocking anything.
         the operator of a multi-tenant service actually watches from -- there was nothing
         to alert on, so a site that lost egress this morning stayed invisible until its
         endpoints began overwriting their own telemetry.
-      - Five gauges, no labels at all: `dlp_endpoint_spool_events` and `_max`,
-        `dlp_fleet_devices`, `dlp_siem_backlog_seconds`, `dlp_siem_destinations`.
+      - Five gauges, no labels at all: `dssone_endpoint_spool_events` and `_max`,
+        `dssone_fleet_devices`, `dssone_siem_backlog_seconds`, `dssone_siem_destinations`.
       - **Two of them exist only to stop the other three from lying**, which is the part
         worth recording. A zero backlog means "every feed is current" or "nothing is
         configured to forward anywhere", and those are opposite situations;
-        `dlp_siem_destinations` is the only thing that separates them. `dlp_fleet_devices`
+        `dssone_siem_destinations` is the only thing that separates them. `dssone_fleet_devices`
         does the same for the spool: zero queued across zero endpoints reads exactly like
         zero queued across a healthy fleet. It is published here rather than taken from
-        `dlp_license_seats_used` because the multi-tenant service runs **unlicensed by
+        `dssone_license_seats_used` because the multi-tenant service runs **unlicensed by
         design** -- so the deployment where these numbers matter most is precisely the one
         where that gauge is absent.
       - `_max` alongside the sum because a sum cannot separate one laptop that spent a
@@ -512,7 +533,7 @@ where it's going" sells, and it sells without the risk of blocking anything.
         moment the control plane stopped being able to see one. A monitoring system that
         says "fine" when it is broken is worse than none. The two queries record
         separately as `fleet_spool` and `fleet_siem`, so one failing does not blank the
-        other's series, and `dlp_worker_errors_total` is what carries the failure.
+        other's series, and `dssone_worker_errors_total` is what carries the failure.
       - Published once before the first tick, because a restart would otherwise leave
         every series absent for a minute and an absent series reads as healthy to most
         alerting rules -- the mistake this package's metrics have been bitten by before.
@@ -527,8 +548,8 @@ where it's going" sells, and it sells without the risk of blocking anything.
         the per-tenant one. Re-run against the right line, it failed as it should.
       - **Ran it and looked at the scrape**, which is where the numbers were confirmed
         rather than assumed: 824 events queued across 8 endpoints with a deepest of 412,
-        matching the database directly, and `dlp_siem_destinations 0` alongside
-        `dlp_siem_backlog_seconds 0` -- the case the destination count exists for, showing
+        matching the database directly, and `dssone_siem_destinations 0` alongside
+        `dssone_siem_backlog_seconds 0` -- the case the destination count exists for, showing
         up on the first run.
       - The README's metric table and alerting examples are updated, including the note
         that the thresholds there are examples rather than defaults: where the line sits
@@ -702,7 +723,16 @@ measurement exist (M0); what is left is the deployment.
 Now, and only now, the kernel work. Blocking one channel well beats blocking six badly.
 
 - [ ] Windows minifilter driver for file I/O — blocked on the EV certificate in M0, since
-      unsigned drivers do not load
+      unsigned drivers do not load. Stage 5 added scaffolding only (`deploy/shims/windows`,
+      [ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md)); still blocked on WDK, EV certificate and
+      Microsoft attestation signing
+- [~] **Linux user-mode enforcement (fanotify)** -- `internal/agent/verdict/fanotify_*.go`,
+      [ENFORCEMENT_LINUX.md](ENFORCEMENT_LINUX.md). Stage 5, **UNVERIFIED** (never compiled
+      or run). Gates opens of existing files on removable and network mounts; write-to-USB
+      is not covered. Lab plan in [validation/LINUX_ENFORCEMENT_LAB.md](validation/LINUX_ENFORCEMENT_LAB.md),
+      **not executed**
+- [ ] **Real-hardware validation** -- plan and never-executed smoke scripts in
+      [validation/README.md](validation/README.md); nothing has run on a real machine
 - [x] **User-mode verdict channel with hard timeout and fail-open** —
       `internal/agent/verdict`. The service side of ADR-0004 §1: a fixed binary frame over a
       named pipe, a 2-second budget inside the shim's 5, and an allow on every path that is
@@ -864,16 +894,16 @@ Now, and only now, the kernel work. Blocking one channel well beats blocking six
         been built toward.
 - [x] **The control plane could not tell you the fleet had gone quiet** —
       `internal/server/metrics`, `server/ingest`, `server/enrollment`.
-      `dlp_events_total` and `dlp_enrollments_total` were declared in the metrics package
+      `dssone_events_total` and `dssone_enrollments_total` were declared in the metrics package
       from the day it was written and incremented by nothing. Not in the README's table,
       not in a test, not in a scrape.
       - The M1 exit criterion is a hundred endpoints running for four weeks at a design
         partner. The way anybody knows that is going well is the ingest rate, and the only
-        evidence the control plane had was `dlp_http_requests_total` -- which stays
+        evidence the control plane had was `dssone_http_requests_total` -- which stays
         perfectly healthy while every event in every batch is being discarded.
       - **A rejected event is a permanently lost event.** The acknowledgement tells the
         agent to drop it from its spool and nothing ever sends it again. So
-        `dlp_events_rejected_total{reason}` is the series that catches a fleet and a
+        `dssone_events_rejected_total{reason}` is the series that catches a fleet and a
         control plane that have stopped agreeing about the protocol -- a mismatch that
         destroys data quietly and continuously and, until now, produced no signal at all.
       - **The reason label is a closed set of codes, never the rejection message.** Two of
@@ -899,8 +929,8 @@ Now, and only now, the kernel work. Blocking one channel well beats blocking six
         in its heartbeat and the console shows it per device, but nothing aggregates it
         deployment-wide. *Partly closed by the entry below -- and the claim that the
         console showed spool depth per device was wrong: it was stored and displayed
-        nowhere. Closed in full by `dlp_endpoint_spool_events` and
-        `dlp_siem_backlog_seconds`; see the fleet-gauge entry at the end of M0.*
+        nowhere. Closed in full by `dssone_endpoint_spool_events` and
+        `dssone_siem_backlog_seconds`; see the fleet-gauge entry at the end of M0.*
 - [x] **The endpoint counted what it threw away and told nobody** — `agent/spool`,
       `0026_events_dropped.sql`, `agentapi/handlers.go`, `console/src/pages/Devices.tsx`.
       - The agent's spool has a byte cap. Past it, `makeRoom` discards the
@@ -922,8 +952,8 @@ Now, and only now, the kernel work. Blocking one channel well beats blocking six
         a device that lost a hundred events and then restarted read as having lost none.
         Negative deltas are clamped -- an endpoint is a program on somebody's laptop and
         must not be able to subtract its way back to a clean sheet.
-      - `dlp_endpoint_events_dropped_total` is the fleet-wide series. Distinct from
-        `dlp_events_rejected_total` on purpose: one is the control plane refusing what
+      - `dssone_endpoint_events_dropped_total` is the fleet-wide series. Distinct from
+        `dssone_events_rejected_total` on purpose: one is the control plane refusing what
         arrived, the other is data that never left the endpoint. A fleet that cannot reach
         us is exactly a fleet whose console nobody is watching.
       - The Devices page gains a **Delivery** column. Three states, and the distinction
@@ -1048,7 +1078,7 @@ under 1 false positive per endpoint per week.
       policy references. The uploaded CSV is streamed into a Bloom filter and discarded;
       nothing holds the dataset, on the server or the endpoint.
 - [x] **Browser upload control** (extension-based; see ADR-0005 for why not TLS
-      interception) -- `internal/agent/browser`, `cmd/dlp-browser-host`, `web/extension`.
+      interception) -- `internal/agent/browser`, `cmd/dssone-browser-host`, `web/extension`.
       After USB this is the channel data actually leaves by, and it was the last
       uncovered one that needs no kernel driver and no Apple entitlement. Files chosen
       in a picker and text pasted into a page are held, inspected by the same decision
@@ -1236,7 +1266,7 @@ market. Could be pulled forward if a deal demands it.
 - [ ] Air-gap install as a Helm chart. Not built: there is no cluster here to run one
       against, and an unrun chart is the half-support that becomes an escalation in week two.
 - [x] **Offline licensing** -- `internal/license`, `internal/server/licensing`,
-      `0022_deployment_identity.sql`, `dsctl license`. The codebase already reasoned about
+      `0022_deployment_identity.sql`, `dssonectl license`. The codebase already reasoned about
       a "licence seat" in five places -- the enrollment upsert, the store's token
       redemption, the agent's machine id derivation, the `devices` column comment in
       `0001_core.sql` -- and nothing anywhere counted one. The
@@ -1276,7 +1306,7 @@ market. Could be pulled forward if a deal demands it.
         before the context was cancelled, so every background worker logged "closed
         pool" on a clean exit.
 - [x] **Offline detector and content updates** -- `internal/detection/content`,
-      `detection.Extend`, `dsctl content`, `dlp-server -content`. An air-gapped bank
+      `detection.Extend`, `dssonectl content`, `dssone-server -content`. An air-gapped bank
       installs a version and keeps it for a year, while the things it is meant to detect
       keep moving: a payments provider launches and its UPI handles are simply not
       recognised, a remittance advice starts saying "beneficiary" where the term list says
@@ -1306,7 +1336,7 @@ market. Could be pulled forward if a deal demands it.
       - A pack that does not verify leaves the endpoint on its built-in detectors, loudly.
         The built-in set is complete; packs add to it. Refusing to evaluate would turn a
         badly copied file into an unprotected laptop.
-      - `dsctl accuracy -content pack.dscon` measures a pack against the labelled corpus
+      - `dssonectl accuracy -content pack.dscon` measures a pack against the labelled corpus
         before it ships. A pack that raises recall on one identifier and costs four points
         of precision on another is invisible without that, and is a hundred false positives
         a day in a bank.
@@ -1368,7 +1398,7 @@ market. Could be pulled forward if a deal demands it.
       - Measured what an upgrade costs: `0018` revalidates a foreign key on `events` under
         `ACCESS EXCLUSIVE`, about 200 ms per 2 million rows. Previously an assumption in a
         comment.
-- [x] **Restore verification** -- `internal/server/preflight`, `dlp-server -verify`. Generic
+- [x] **Restore verification** -- `internal/server/preflight`, `dssone-server -verify`. Generic
       PostgreSQL tooling can tell an operator the rows came back; it cannot tell them the
       rows are *openable*, which is the half that fails silently. Checks the schema is
       current, the deployment key matches, **every sealed value in the database actually
@@ -1432,7 +1462,7 @@ market. Could be pulled forward if a deal demands it.
         removing the lock, and separately the predicate, reliably fails the corresponding
         test before being reverted.
 - [x] **Deployment key rotation** -- `internal/server/deploykey/rekey.go`,
-      `dlp-server -rekey`. One key protects every secret at rest and the product had no way
+      `dssone-server -rekey`. One key protects every secret at rest and the product had no way
       to change it. A bank's key policy says annual rotation; PCI DSS and the RBI framework
       both require a defined cryptoperiod. The only path on offer was
       `-accept-kek-change`, which rotates nothing -- it abandons everything sealed under the

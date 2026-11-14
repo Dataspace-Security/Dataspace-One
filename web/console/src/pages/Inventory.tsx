@@ -98,7 +98,7 @@ export function Inventory({
 
   /**
    * Remote label-floor write for one file: the console-dispatched side of
-   * `dsctl label set`/`clear`. A device that is offline is not an error —
+   * `dssonectl label set`/`clear`. A device that is offline is not an error —
    * the command stays queued and is answered whenever it next checks in, the
    * same "pending" shape Devices.tsx's own live query already reports.
    */
@@ -256,6 +256,7 @@ export function Inventory({
           <div className="filters">
             <input
               className="input"
+              aria-label="Label name"
               placeholder="Name (e.g. SECRET)"
               value={newLabelName}
               onChange={(e) => setNewLabelName(e.target.value)}
@@ -264,6 +265,7 @@ export function Inventory({
             <input
               className="input"
               type="number"
+              aria-label="Label rank"
               placeholder="Rank"
               value={newLabelRank}
               onChange={(e) => setNewLabelRank(e.target.value)}
@@ -334,7 +336,7 @@ export function Inventory({
                       {f.user_applied ? (
                         <div
                           className="tile-note"
-                          title="This label came from an operator's own sidecar label (dsctl label set), not from a detector match or a dataset hit."
+                          title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
                         >
                           {label.toLowerCase()} via label floor
                         </div>

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/api"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )

@@ -1,0 +1,7 @@
+{
+  "task_id": "stage3-storage",
+  "task_description": "Stage 3: object-storage abstraction (fs default, S3/MinIO), monthly partitioning of events with a replica-safe maintenance worker, partition-drop retention honouring per-tenant/plan caps, optional log-lake tier (off by default) with tenant-scoped query/export API, Stage 2 carry-overs (ingest scale-out ports, rollout wake signal, agent Retry-After), deploy and docs. No Go toolchain on host: everything UNVERIFIED.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004", "FEAT-005", "FEAT-006"],
+  "blocked_reason": null
+}

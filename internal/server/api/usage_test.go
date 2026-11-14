@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 

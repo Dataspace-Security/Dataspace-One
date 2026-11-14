@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
 )
 
 // DefaultFIMInterval. Long enough that a thousand-file fleet costs one hash

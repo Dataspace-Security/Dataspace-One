@@ -15,25 +15,31 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/bundle"
-	"github.com/dataspace-security/dlp/internal/server/commands"
-	"github.com/dataspace-security/dlp/internal/server/compliance"
-	"github.com/dataspace-security/dlp/internal/server/dataset"
-	"github.com/dataspace-security/dlp/internal/server/enrollment"
-	fingerprintsvc "github.com/dataspace-security/dlp/internal/server/fingerprint"
-	"github.com/dataspace-security/dlp/internal/server/licensing"
-	"github.com/dataspace-security/dlp/internal/server/mailer"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/notify"
-	"github.com/dataspace-security/dlp/internal/server/oidc"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/rollout"
-	"github.com/dataspace-security/dlp/internal/server/siem"
-	"github.com/dataspace-security/dlp/internal/server/simulate"
-	"github.com/dataspace-security/dlp/internal/server/status"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
-	"github.com/dataspace-security/dlp/internal/server/webhooks"
+	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/breakglass"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/changeapproval"
+	"github.com/dataspace-security/dssone/internal/server/commands"
+	"github.com/dataspace-security/dssone/internal/server/compliance"
+	"github.com/dataspace-security/dssone/internal/server/dataset"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
+	"github.com/dataspace-security/dssone/internal/server/lake"
+	"github.com/dataspace-security/dssone/internal/server/licensing"
+	"github.com/dataspace-security/dssone/internal/server/mailer"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/oidc"
+	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/rollout"
+	"github.com/dataspace-security/dssone/internal/server/siem"
+	"github.com/dataspace-security/dssone/internal/server/simulate"
+	"github.com/dataspace-security/dssone/internal/server/status"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 
@@ -112,6 +118,22 @@ type Server struct {
 	// platformAdminToken guards the platform operations on an account
 	// (suspend, unsuspend, record a failed charge); empty disables them.
 	platformAdminToken string
+	// licenceGoverned is the on-prem deployment: the signed dslic2 licence is
+	// the authority on entitlement and prices, so the superadmin plane's
+	// catalogue and entitlement WRITES are refused (409) and reads come from
+	// the licence grant rather than the DB catalogue. False in SaaS, where the
+	// live feature_prices catalogue and tenant_entitlements are the authority.
+	licenceGoverned bool
+	// licenceGrant is the DLP grant read from the licence when licenceGoverned;
+	// the price-source selector reads features, seats and prices from it. The
+	// zero value is fine when licenceGoverned is false (it is never read then).
+	licenceGrant license.Grant
+	// paymentProvider is the seam a payment processor attaches to. Never nil:
+	// New builds the manual provider when Options.PaymentProvider is empty,
+	// which is the honest default -- an invoice is recorded as owed and
+	// nothing is collected -- and the webhook ingress and the sweep read it
+	// through, so the path a gateway takes is already the one that runs.
+	paymentProvider billing.Provider
 	// accountCache holds each tenant's billing row for accountStateCacheTTL;
 	// accountCacheTTL overrides that for tests. See account.go.
 	accountCacheMu  sync.Mutex
@@ -131,6 +153,22 @@ type Server struct {
 	// webhooks may be nil (no sealer to sign with); its methods are nil-safe
 	// and Emit is then a no-op, so emission points call it unconditionally.
 	webhooks *webhooks.Service
+	// patch is the Postgres-backed patch control plane. Nil when no patch
+	// repository directory is configured (or no sealer): the patch HTTP
+	// surface, which lands in a later phase, then reports itself unconfigured
+	// rather than panicking -- the same nil-safety every other optional
+	// service here follows.
+	patch *patchsvc.Service
+	// elevation answers whether a caller holds an active time-boxed
+	// elevation grant (authz.go). Nil until the elevation feature supplies
+	// one through SetElevation; require treats nil as "no grant".
+	elevation ElevationChecker
+	// changes is the two-person change-approval workflow and breakglass the
+	// time-boxed elevation one. Never nil: New builds them, and the default
+	// approval mode is direct, so the former changes nothing until a tenant
+	// opts in.
+	changes    *changeapproval.Service
+	breakglass *breakglass.Service
 	// status probes the platform for the public status page. Never nil: New
 	// builds one from the other options when none is given.
 	status *status.Service
@@ -144,6 +182,10 @@ type Server struct {
 	// working out where a request came from; empty believes none. See
 	// clientip.go.
 	trustedProxies []netip.Prefix
+	// lake is the log-lake query seam; lakeEnabled is whether the lake routes
+	// exist at all (they answer 404 otherwise). See WithLake and lake.go.
+	lake        lake.Source
+	lakeEnabled bool
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -183,10 +225,19 @@ type Options struct {
 	// on an account -- suspend, unsuspend, record a failed charge. Empty on
 	// a deployment that has none, where those endpoints answer 503.
 	PlatformAdminToken string
-	Fingerprints       *fingerprintsvc.Service
-	Sealer             pki.Sealer
-	Compliance         *compliance.Service
-	Snapshotter        *compliance.Snapshotter
+	// LicenceGoverned marks the on-prem deployment whose entitlement and prices
+	// are fixed by the signed dslic2 licence rather than a live catalogue. Set
+	// by main.go when a licence is configured (-tenancy single). On such a
+	// deployment the superadmin plane refuses catalogue/entitlement writes and
+	// reads prices from LicenceGrant. Left false in the multi-tenant service.
+	LicenceGoverned bool
+	// LicenceGrant is the DLP grant the price-source selector reads on-prem.
+	// Only read when LicenceGoverned is true.
+	LicenceGrant license.Grant
+	Fingerprints *fingerprintsvc.Service
+	Sealer       pki.Sealer
+	Compliance   *compliance.Service
+	Snapshotter  *compliance.Snapshotter
 	// Licensing is nil on a deployment that is not licensed.
 	Licensing *licensing.Service
 	// Content describes the detector content pack this deployment distributes.
@@ -228,6 +279,21 @@ type Options struct {
 	StatusAdminToken string
 	// Webhooks delivers outbound notices; nil disables them.
 	Webhooks *webhooks.Service
+	// Patch is the Postgres-backed patch control plane. Nil when no patch
+	// repository directory is configured; the patch role is then structurally
+	// absent and the api role answers 503 on the /api/v1/patch routes.
+	Patch *patchsvc.Service
+	// BreakGlass is the elevation service. main builds it so the same
+	// instance also runs the expiry sweep; nil builds one here (tests).
+	BreakGlass *breakglass.Service
+	// PaymentProvider is the seam a payment processor attaches to (
+	// internal/server/billing/provider.go): the ledger, the sweep and the
+	// webhook ingress all run through it, so main wires the kind the
+	// deployment chose (manual or dry-run) and every read of "who collects"
+	// answers the same name. Nil runs the manual provider -- the honest
+	// default, an invoice recorded as owed and nothing collected -- so a
+	// deployment that never configured a gateway still runs the real path.
+	PaymentProvider billing.Provider
 	// TrustedProxies (-trusted-proxies) are the address ranges of the load
 	// balancers and reverse proxies in front of this process. A request
 	// whose direct peer is in one of them has its client address read from
@@ -262,6 +328,7 @@ func New(db *store.DB, opt Options) *Server {
 		consoleBase:     opt.ConsoleURL,
 		selfServeSignup: opt.SelfServeSignup,
 		webhooks:        opt.Webhooks,
+		patch:           opt.Patch,
 		trustedProxies:  opt.TrustedProxies,
 		log:             log, mux: http.NewServeMux(),
 	}
@@ -279,12 +346,37 @@ func New(db *store.DB, opt Options) *Server {
 			Mailer: opt.Mailer, Sealer: opt.Sealer, Reach: opt.SIEMReach, Log: log,
 		})
 	}
+	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
+	s.registerChangeExecutors()
+	s.breakglass = opt.BreakGlass
+	if s.breakglass == nil {
+		s.breakglass = breakglass.New(db, breakglass.Options{
+			Webhooks: opt.Webhooks, Notify: s.notify, Metrics: opt.Metrics, Log: log,
+		})
+	}
+	s.elevation = s.breakglass
 	s.platformAdminToken = opt.PlatformAdminToken
+	s.licenceGoverned = opt.LicenceGoverned
+	s.licenceGrant = opt.LicenceGrant
+	s.paymentProvider = opt.PaymentProvider
+	if s.paymentProvider == nil {
+		s.paymentProvider = billing.Manual{}
+	}
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
 	// with a request id rather than killing the connection.
 	s.handle = requestID(recoverer(s.log, s.resolveClientIP(metrics.Middleware(opt.Metrics, "console", s.mux))))
+	return s
+}
+
+// WithLake wires the log-lake query seam. Call it once after New and before
+// serving, like the other optional services; without it (or with enabled
+// false) the lake routes answer 404 and the API surface is as it was.
+// Handlers read the fields per request, so no route needs re-registering.
+func (s *Server) WithLake(src lake.Source, enabled bool) *Server {
+	s.lake = src
+	s.lakeEnabled = enabled && src != nil
 	return s
 }
 
@@ -385,7 +477,7 @@ func (s *Server) routes() {
 	// admin-only -- see investigatorOr403.
 	s.mux.Handle("POST /api/v1/devices/{id}/query", s.authenticated(s.handleQueryDevice))
 
-	// Remote label-floor write: the console-dispatched side of dsctl label
+	// Remote label-floor write: the console-dispatched side of dssonectl label
 	// set/clear. Admin-only, unlike the read-only query above -- see
 	// handleSetLabelFloor.
 	s.mux.Handle("POST /api/v1/devices/{id}/label", s.authenticated(s.handleSetLabelFloor))
@@ -413,6 +505,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/events", s.authenticated(s.handleListEvents))
 	s.mux.Handle("GET /api/v1/analytics/data-flow", s.authenticated(s.handleDataFlow))
 	s.mux.Handle("GET /api/v1/me/events", s.authenticated(s.handleMyEvents))
+	// Self-scoped audit log: any role may read its own rows, unlike /audit
+	// above which stays auditor-gated -- see handleMyAudit's own comment.
+	s.mux.Handle("GET /api/v1/me/audit", s.authenticated(s.handleMyAudit))
 
 	s.mux.Handle("POST /api/v1/policies", s.authenticated(s.handleCreatePolicy))
 	s.mux.Handle("GET /api/v1/policies/{id}", s.authenticated(s.handleGetPolicy))
@@ -432,6 +527,26 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
 	s.mux.Handle("GET /api/v1/enforcement", s.authenticated(s.handleGetEnforcement))
 	s.mux.Handle("PUT /api/v1/enforcement", s.authenticated(s.handleSetEnforcement))
+
+	// Patch management (internal/server/patch). Reads are open to any
+	// authenticated caller; every mutation is owner/admin. Each answers 503
+	// "patch control plane not configured" while s.patch is nil.
+	s.mux.Handle("GET /api/v1/patch/packages", s.authenticated(s.handleListPatchPackages))
+	s.mux.Handle("POST /api/v1/patch/packages/{id}/{action}", s.authenticated(s.handlePatchPackageAction))
+	s.mux.Handle("GET /api/v1/patch/deployments", s.authenticated(s.handleListPatchDeployments))
+	s.mux.Handle("POST /api/v1/patch/deployments", s.authenticated(s.handleCreatePatchDeployment))
+	s.mux.Handle("GET /api/v1/patch/deployments/{id}", s.authenticated(s.handleGetPatchDeployment))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/{action}", s.authenticated(s.handlePatchDeploymentAction))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/approve", s.authenticated(s.handleApprovePatchDeployment))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/reject", s.authenticated(s.handleRejectPatchDeployment))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/install", s.authenticated(s.handleInstallPatchDeployment))
+	s.mux.Handle("GET /api/v1/patch/needed", s.authenticated(s.handleListPatchNeeded))
+	// Bundle intake (owner/admin; an admin API key with patch:intake) and the
+	// tenant's trusted bundle-signing keys it verifies against.
+	s.mux.Handle("POST /api/v1/patch/bundles", s.authenticated(s.handleUploadPatchBundle))
+	s.mux.Handle("GET /api/v1/patch/keys", s.authenticated(s.handleListPatchKeys))
+	s.mux.Handle("POST /api/v1/patch/keys", s.authenticated(s.handleRegisterPatchKey))
+	s.mux.Handle("POST /api/v1/patch/keys/{key_id}/retire", s.authenticated(s.handleRetirePatchKey))
 
 	// Whether the fleet *can* block, as distinct from whether it is *willing* to.
 	// The kill switch above answers the second; only this one answers the first,
@@ -487,6 +602,36 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /scim/v2/Users/{id}", s.authenticated(s.handleSCIMReplaceUser))
 	s.mux.Handle("PATCH /scim/v2/Users/{id}", s.authenticated(s.handleSCIMPatchUser))
 	s.mux.Handle("DELETE /scim/v2/Users/{id}", s.authenticated(s.handleSCIMDeleteUser))
+	// SCIM Groups; see scim_groups.go.
+	s.mux.Handle("GET /scim/v2/Groups", s.authenticated(s.handleSCIMListGroups))
+	s.mux.Handle("POST /scim/v2/Groups", s.authenticated(s.handleSCIMCreateGroup))
+	s.mux.Handle("GET /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMGetGroup))
+	s.mux.Handle("PUT /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMReplaceGroup))
+	s.mux.Handle("PATCH /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMPatchGroup))
+	s.mux.Handle("DELETE /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMDeleteGroup))
+
+	// Fine-grained RBAC: the permission catalogue, tenant-defined roles and
+	// their assignments; see rbac.go.
+	s.mux.Handle("GET /api/v1/rbac/permissions", s.authenticated(s.handleListPermissions))
+	s.mux.Handle("GET /api/v1/rbac/roles", s.authenticated(s.handleListRBACRoles))
+	s.mux.Handle("POST /api/v1/rbac/roles", s.authenticated(s.handleCreateRBACRole))
+	s.mux.Handle("PUT /api/v1/rbac/roles/{name}", s.authenticated(s.handleUpdateRBACRole))
+	s.mux.Handle("DELETE /api/v1/rbac/roles/{name}", s.authenticated(s.handleDeleteRBACRole))
+	s.mux.Handle("GET /api/v1/rbac/users/{id}/roles", s.authenticated(s.handleGetUserRBACRoles))
+	s.mux.Handle("PUT /api/v1/rbac/users/{id}/roles", s.authenticated(s.handleSetUserRBACRoles))
+	// Two-person change approval (changeapprovals.go) and break-glass
+	// elevation (breakglass.go). The fixed "settings" segment is kept apart
+	// from /{id}/... by the mux.
+	s.mux.Handle("GET /api/v1/change-approvals", s.authenticated(s.handleListChangeApprovals))
+	s.mux.Handle("GET /api/v1/change-approvals/settings", s.authenticated(s.handleGetChangeSettings))
+	s.mux.Handle("PUT /api/v1/change-approvals/settings", s.authenticated(s.handlePutChangeSettings))
+	s.mux.Handle("POST /api/v1/change-approvals/{id}/approve", s.authenticated(s.handleApproveChange))
+	s.mux.Handle("POST /api/v1/change-approvals/{id}/deny", s.authenticated(s.handleDenyChange))
+	s.mux.Handle("POST /api/v1/change-approvals/{id}/cancel", s.authenticated(s.handleCancelChange))
+	s.mux.Handle("POST /api/v1/break-glass", s.authenticated(s.handleActivateBreakGlass))
+	s.mux.Handle("GET /api/v1/break-glass", s.authenticated(s.handleListBreakGlass))
+	s.mux.Handle("POST /api/v1/break-glass/{id}/revoke", s.authenticated(s.handleRevokeBreakGlass))
+
 	// An organisation's own detectors; see custom_detectors.go.
 	s.mux.Handle("GET /api/v1/detectors/custom", s.authenticated(s.handleListCustomDetectors))
 	s.mux.Handle("PUT /api/v1/detectors/custom", s.authenticated(s.handlePutCustomDetector))
@@ -524,6 +669,32 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/auth/recovery", s.handleRecovery)
 	s.mux.Handle("POST /api/v1/auth/oidc/fallback", s.authenticated(s.handleOIDCFallback))
 
+	// The superadmin plane (platform.go). Like the /api/v1/account/* platform
+	// operations above, these are NOT s.authenticated: they carry no tenant
+	// session and are registered with HandleFunc so each handler calls
+	// s.platformAuthorized(w, r) first, checking the shared -platform-admin-token
+	// (X-Platform-Token) behind the same per-source throttle. They are platform
+	// acts -- a superadmin controlling feature access, pricing, tenant lifecycle
+	// and a global kill switch across every tenant -- never a tenant console
+	// role, and every success is recorded on the deployment-wide platform_audit
+	// chain (0073), distinct from any tenant's own audit log.
+	s.mux.HandleFunc("GET /api/v1/platform/features", s.handlePlatformListFeatures)
+	s.mux.HandleFunc("PUT /api/v1/platform/features/{product}/{feature}", s.handlePlatformPutFeature)
+	s.mux.HandleFunc("DELETE /api/v1/platform/features/{product}/{feature}", s.handlePlatformDeleteFeature)
+	s.mux.HandleFunc("POST /api/v1/platform/entitlements/grant", s.handlePlatformGrantEntitlement)
+	s.mux.HandleFunc("POST /api/v1/platform/entitlements/revoke", s.handlePlatformRevokeEntitlement)
+	s.mux.HandleFunc("PUT /api/v1/platform/entitlements/seats", s.handlePlatformSetSeats)
+	s.mux.HandleFunc("POST /api/v1/platform/tenants", s.handlePlatformCreateTenant)
+	// Data-residency pin (0088): where a tenant's objects may live.
+	s.mux.HandleFunc("GET /api/v1/platform/residency", s.handlePlatformListResidency)
+	s.mux.HandleFunc("PUT /api/v1/platform/residency", s.handlePlatformSetResidency)
+	// Platform spend read (the 0087 ledger, for the operator).
+	s.mux.HandleFunc("GET /api/v1/platform/cost", s.handlePlatformCost)
+	s.mux.HandleFunc("GET /api/v1/platform/kill-switch", s.handlePlatformListKillSwitches)
+	s.mux.HandleFunc("POST /api/v1/platform/kill-switch", s.handlePlatformSetKillSwitch)
+	s.mux.HandleFunc("DELETE /api/v1/platform/kill-switch", s.handlePlatformClearKillSwitch)
+	s.mux.HandleFunc("GET /api/v1/platform/audit", s.handlePlatformListAudit)
+
 	// Notifications. The /me/ routes are every role's own settings and
 	// feed; workspace routing reaches channels other people read, so it is
 	// admin-only inside the handlers.
@@ -558,6 +729,9 @@ func (s *Server) routes() {
 	// tenant data; the incident writes are guarded by the platform-level
 	// -status-admin-token rather than a console role -- see status.go.
 	s.mux.HandleFunc("GET /api/v1/status", s.handleStatus)
+	// The same data as server-rendered HTML. Under /public/, not /status,
+	// because the console SPA may own /status; see status_page.go.
+	s.mux.HandleFunc("GET /public/status", s.handleStatusPage)
 	s.mux.HandleFunc("POST /api/v1/status/incidents", s.handleCreateStatusIncident)
 	s.mux.HandleFunc("POST /api/v1/status/incidents/{id}/updates", s.handleAddStatusUpdate)
 
@@ -570,6 +744,13 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/billing/details", s.authenticated(s.handlePutBillingDetails))
 	s.mux.Handle("GET /api/v1/billing/invoices", s.authenticated(s.handleListInvoices))
 	s.mux.Handle("GET /api/v1/billing/invoices.csv", s.authenticated(s.handleInvoicesCSV))
+	// The provider side of the ledger: the callback a payment processor
+	// posts to and the summary the dashboards read. The webhook is
+	// unauthenticated by design -- the gateway's signature is its
+	// credential, for the reason billingwebhook.go gives -- and the summary
+	// reads like the ledger itself, so an auditor may read it.
+	s.mux.HandleFunc("POST /api/v1/billing/webhook", s.handleBillingWebhook)
+	s.mux.Handle("GET /api/v1/billing/summary", s.authenticated(s.handleGetBillingSummary))
 	// Usage and quotas. Readable by every role, auditors included: how much
 	// of the installation is in use is a fact about it, not about any one
 	// tenant's data (see handleGetUsage).
@@ -585,6 +766,12 @@ func (s *Server) routes() {
 	// Changing it destroys evidence, so the write is admin-only and audited.
 	s.mux.Handle("GET /api/v1/retention", s.authenticated(s.handleGetRetention))
 	s.mux.Handle("PUT /api/v1/retention", s.authenticated(s.handleSetRetention))
+
+	// The optional log lake (-lake-enabled). Always registered so a disabled
+	// lake answers a clear 404 from the handler rather than the mux's generic
+	// one; the role rule (owner, admin, auditor) is in lake.go.
+	s.mux.Handle("GET /api/v1/lake/events", s.authenticated(s.handleLakeEvents))
+	s.mux.Handle("GET /api/v1/lake/export", s.authenticated(s.handleLakeExport))
 
 	// What the risk scorer's off-hours factor is evaluated against. Readable
 	// by every role for the same reason retention is: it explains a number

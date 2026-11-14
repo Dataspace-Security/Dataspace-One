@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -36,6 +36,31 @@ var tenantScopedTables = []string{
 	"notification_preferences", "notification_quiet_hours", "notifications", "notification_routes",
 	"webhook_endpoints", "webhook_deliveries",
 	"invoices", "billing_details", "plan_changes",
+	// Commercial core (0070-0071). feature_prices (0069) is the deployment-wide
+	// price catalogue: it has no tenant_id and no RLS, so it is deliberately
+	// absent here, like deployment_key and patch_signing_key.
+	"tenant_entitlements", "feature_assignments",
+	// Commercial operations (0087). invoice_lines is the per-endpoint metering
+	// behind an invoice, tenant-scoped with forced RLS exactly like invoices;
+	// the dunning_state columns ride on tenants, which is already here.
+	"invoice_lines",
+	// Superadmin plane (0073-0074). platform_audit (0073) and
+	// feature_kill_switches (0074) are deployment-wide: they have no tenant_id
+	// and no RLS, so they are deliberately absent here, like deployment_key,
+	// patch_signing_key and feature_prices. The len(seen) == len(...) assertion
+	// below stays green only because neither appears in the pg_class scan.
+	// Patch domain (0064-0067). patch_signing_key (0068) is deployment-wide,
+	// has no tenant_id and no RLS, so it is deliberately absent here. So is
+	// patch_key_rotations (0085): deployment-wide and append-only, like it.
+	"patch_bundles", "patch_source_sequences", "patch_packages",
+	"patch_package_approvals", "patch_deployment_approvals",
+	"patch_endpoints", "patch_deployments", "patch_targets", "patch_deployment_scope",
+	// Trusted bundle-signing keys for the intake upload API (0080).
+	"patch_trusted_keys",
+	// SCIM Groups (0081) and fine-grained RBAC roles (0082).
+	"scim_groups", "scim_group_members", "rbac_roles", "rbac_role_assignments",
+	// Two-person change approvals (0083) and time-boxed break-glass elevation (0084).
+	"change_approval_settings", "change_approvals", "break_glass_grants",
 }
 
 func pgCode(err error) string {
@@ -58,11 +83,12 @@ func TestEveryTenantScopedTableForcesRLS(t *testing.T) {
 
 	rows, err := conn.Query(ctx, `
 		select c.relname, c.relrowsecurity, c.relforcerowsecurity,
-		       (select count(*) from pg_policy p where p.polrelid = c.oid)
+		       (select count(*) from pg_policy p where p.polrelid = c.oid),
+		       c.relispartition, c.relkind::text
 		from pg_class c
 		join pg_namespace n on n.oid = c.relnamespace
 		where n.nspname = 'public'
-		  and c.relkind = 'r'
+		  and c.relkind in ('r', 'p')
 		  and (c.relname = 'tenants'
 		       or exists (select 1 from pg_attribute a
 		                  where a.attrelid = c.oid and a.attname = 'tenant_id'
@@ -73,16 +99,30 @@ func TestEveryTenantScopedTableForcesRLS(t *testing.T) {
 	defer rows.Close()
 
 	seen := map[string]bool{}
+	// Partitions of events (0076) are tables with a tenant_id too, and each must
+	// be forced with a policy, but they come and go with the calendar, so they
+	// are checked and counted apart from the fixed list.
+	partitions := 0
+	eventsKind := ""
 	for rows.Next() {
 		var (
 			name            string
 			enabled, forced bool
 			policies        int
+			isPartition     bool
+			kind            string
 		)
-		if err := rows.Scan(&name, &enabled, &forced, &policies); err != nil {
+		if err := rows.Scan(&name, &enabled, &forced, &policies, &isPartition, &kind); err != nil {
 			t.Fatalf("scan: %v", err)
 		}
-		seen[name] = true
+		if isPartition {
+			partitions++
+		} else {
+			seen[name] = true
+		}
+		if name == "events" {
+			eventsKind = kind
+		}
 
 		if !enabled {
 			t.Errorf("table %q has a tenant_id but row-level security is disabled", name)
@@ -106,6 +146,14 @@ func TestEveryTenantScopedTableForcesRLS(t *testing.T) {
 	if len(seen) != len(tenantScopedTables) {
 		t.Errorf("found %d tenant-scoped tables, expected %d — a new table may need adding to tenantScopedTables",
 			len(seen), len(tenantScopedTables))
+	}
+
+	if eventsKind != "p" {
+		t.Errorf("events has relkind %q, want \"p\" (partitioned)", eventsKind)
+	}
+	// events_legacy plus the three months after its boundary.
+	if partitions < 3 {
+		t.Errorf("found %d events partitions, want at least 3", partitions)
 	}
 }
 

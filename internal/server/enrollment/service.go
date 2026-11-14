@@ -15,11 +15,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/licensing"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/licensing"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -63,6 +63,9 @@ type Service struct {
 	// signingKeys may be nil; enrollment then omits the pinned bundle key.
 	signingKeys SigningKeyProvider
 
+	// patchKeys may be nil; enrollment then omits the pinned patch keys.
+	patchKeys PatchKeyProvider
+
 	// seats may be nil, which enrolls without limit. See SeatChecker.
 	seats SeatChecker
 
@@ -70,7 +73,7 @@ type Service struct {
 }
 
 // New builds the enrollment service. The registry is required for the reason
-// given on ingest.New: `dlp_enrollments_total` was a declared metric name that
+// given on ingest.New: `dssone_enrollments_total` was a declared metric name that
 // nothing incremented, and an optional setter is how that happens again.
 func New(db *store.DB, sealer pki.Sealer, now Clock, reg *metrics.Registry) *Service {
 	if now == nil {
@@ -100,6 +103,16 @@ type SigningKeyProvider interface {
 }
 
 func (s *Service) SetSigningKeyProvider(p SigningKeyProvider) { s.signingKeys = p }
+
+// PatchKeyProvider supplies the deployment's patch signing public keys an agent
+// pins at enrollment to verify signed patch tickets. Separate from
+// SigningKeyProvider so patch trust and policy trust never share a key. Nil
+// means enrollment delivers none (no patch plane).
+type PatchKeyProvider interface {
+	PatchPublicKeys(ctx context.Context) ([][]byte, error)
+}
+
+func (s *Service) SetPatchKeyProvider(p PatchKeyProvider) { s.patchKeys = p }
 
 // SeatChecker decides whether a machine may take a licence seat. Narrow, and
 // held as an interface, so this package knows nothing about licence documents:
@@ -133,9 +146,15 @@ type Result struct {
 	// SigningPublicKey is the bundle-verification key the agent pins. Empty
 	// when no signing key provider is configured.
 	SigningPublicKey []byte
-	NotAfter         time.Time
-	BundleVersion    int64
-	ServerTime       time.Time
+	// PatchSigningKeys are the patch-ticket verification keys the agent pins.
+	// Empty when no patch key provider is configured. Enrollment only; renewal
+	// never re-delivers them.
+	PatchSigningKeys [][]byte
+	// PatchKeySeq is the patch-key rotation sequence PatchSigningKeys reflect.
+	PatchKeySeq   int64
+	NotAfter      time.Time
+	BundleVersion int64
+	ServerTime    time.Time
 }
 
 // Enroll redeems a token and issues the device its first certificate.
@@ -268,12 +287,20 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 		"token_id":   redemption.TokenID.String(),
 	})
 
+	// The rotation sequence is read BEFORE the keys. A rotation that lands in
+	// between then yields keys that are newer than the sequence, so the device
+	// re-applies one document harmlessly; the reverse order could hand out old
+	// keys with a new sequence and the device would skip the document that adds
+	// the current key.
+	patchKeySeq := s.patchKeySeq(ctx)
 	return &Result{
 		DeviceID:         device.ID,
 		TenantID:         redemption.TenantID,
 		CertificateDER:   issued.DER,
 		CACertDER:        ca.Certificate,
 		SigningPublicKey: s.signingPublicKey(ctx, redemption.TenantID),
+		PatchSigningKeys: s.patchSigningKeys(ctx),
+		PatchKeySeq:      patchKeySeq,
 		NotAfter:         issued.NotAfter,
 		BundleVersion:    device.BundleVersion,
 		ServerTime:       now,
@@ -292,6 +319,35 @@ func (s *Service) signingPublicKey(ctx context.Context, tenantID uuid.UUID) []by
 		return nil
 	}
 	return key
+}
+
+// patchSigningKeys is best-effort for the same reason signingPublicKey is: a
+// failure here must not fail an enrollment that has consumed a token. The cost
+// is that this device cannot verify, and so will refuse, patch installs until it
+// re-enrolls (fail-safe).
+func (s *Service) patchSigningKeys(ctx context.Context) [][]byte {
+	if s.patchKeys == nil {
+		return nil
+	}
+	keys, err := s.patchKeys.PatchPublicKeys(ctx)
+	if err != nil {
+		return nil
+	}
+	return keys
+}
+
+// PatchKeySeqProvider is optionally implemented by the PatchKeyProvider: the
+// sequence of the latest patch-key rotation the delivered keys already reflect.
+// It is asserted at call time so existing providers and mocks keep compiling.
+type PatchKeySeqProvider interface {
+	CurrentKeySeq(ctx context.Context) int64
+}
+
+func (s *Service) patchKeySeq(ctx context.Context) int64 {
+	if p, ok := s.patchKeys.(PatchKeySeqProvider); ok {
+		return p.CurrentKeySeq(ctx)
+	}
+	return 0
 }
 
 // Renew issues a fresh certificate to an already-authenticated device.

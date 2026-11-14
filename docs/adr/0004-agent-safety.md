@@ -62,12 +62,23 @@ crash-looping forever. A crash-looping security agent is worse than a stopped on
 - The kill switch is itself a security-sensitive control: it must be signed, tenant-scoped,
   audited, and it must never be reachable by a local user.
 
+## Patching is the opposite posture: fail-safe
+
+The fail-open rule above is for the DLP core, where failing closed would block a user's work.
+Patch installation is the reverse: withholding a patch is safe, installing an unverified one is
+not. `internal/agent/patch` therefore runs as a separate set of goroutines with its own recover,
+and installs nothing unless the signed ticket verifies (pinned key, device, expiry, approval,
+entitlement) and the staged file re-hashes clean. A patch error or panic never reaches the DLP
+loops. The two-phase flow (stage and download in the background, install on an admin trigger,
+the user's choice or the deadline) is described in `docs/AGENT_PROTOCOL.md`, "The agent's
+two-phase engine".
+
 ## Implementation status
 
 | Control | State |
 |---|---|
-| 1. Thin shim, thick user mode | **User-mode half done.** `internal/agent/verdict` is the service side of the split: the wire contract, the decision path, and the counters. It parses a fixed binary frame and answers allow/deny, and the driver is told about nothing else. The kernel minifilter itself is not written, and cannot be until the EV certificate lands (M0) — unsigned drivers do not load. |
-| 2. Fail open by default | **Done on our side.** Every path out of `verdict.Server.decide` that is not a clean policy decision permits: budget expiry, panic, evaluation error, overload past 64 in flight, unparseable frame, unknown protocol version. The service holds itself to a 2 s budget inside the shim's 5 s so the fail-open is *ours* — recorded, counted, and visible in the console — rather than the driver's and invisible. Per-policy fail-closed is not built; it needs a field in the policy model and a console warning. |
+| 1. Thin shim, thick user mode | **User-mode half done.** `internal/agent/verdict` is the service side of the split: the wire contract, the decision path, and the counters. It parses a fixed binary frame and answers allow/deny, and the driver is told about nothing else. The kernel minifilter itself is not written, and cannot be until the EV certificate lands (M0) — unsigned drivers do not load. **Linux user-mode enforcement built (UNVERIFIED: no Go toolchain on the build host, never compiled or run):** a fanotify `FAN_OPEN_PERM` enforcer (`internal/agent/verdict/fanotify_*.go`) shares this package's Decider, budget and counters; see [../ENFORCEMENT_LINUX.md](../ENFORCEMENT_LINUX.md). |
+| 2. Fail open by default | **Done on our side.** Every path out of `verdict.Server.decide` that is not a clean policy decision permits: budget expiry, panic, evaluation error, overload past 64 in flight, unparseable frame, unknown protocol version. The service holds itself to a 2 s budget inside the shim's 5 s so the fail-open is *ours* — recorded, counted, and visible in the console — rather than the driver's and invisible. Per-policy fail-closed is **built in the agent and the policy model (UNVERIFIED)**: `policy.Action.FailClosed`, honoured only when the 2 s budget expires for an applicable fail-closed blocking policy while enforcement is applied; every other failure still permits. The API refuses it on a non-blocking verdict. **The console warning when it is enabled is deferred** (no console UI built yet). |
 | 3. Staged updates | **Done for policy bundles.** `internal/server/rollout` + `policy_rollouts`. Every publish starts at the internal ring; promotion is gated on crash rate, verdict-timeout rate, RSS, and CPU against a 30-minute soak. Block-rate anomaly is not yet a gate. Detector and binary updates are not staged because they are not yet distributed at all. |
 | 4. Kill switch | **Done in the half that can exist now.** Per-tenant, admin-only, reason required, audited; delivered on the heartbeat and honoured by the decision loop, which keeps inspecting and reporting while suppressed. The two parts still outstanding both need the shim: honouring the switch independently of an unhealthy user-mode service, and signing the directive. Until then the switch is authenticated by mTLS rather than signed, which is weaker: it trusts the control plane's TLS identity, not a key the agent pinned. |
 | 5. Watchdog and self-heal | Partly. `recoverLoop` keeps one failing goroutine from taking the process down and counts crashes into the heartbeat, which is what feeds control 3. The service-level restart cap belongs with the Windows service work. |
@@ -87,6 +98,14 @@ visible to a customer today:
   existed nothing produced either of them — the gate was comparing a constant zero against a
   threshold and passing every time. A health signal nothing emits is worse than no gate,
   because it reads as evidence.
+
+**Stage 5 final status (UNVERIFIED).** Control 1: Linux user-mode enforcement built;
+Windows minifilter/WFP and macOS Endpoint Security remain scaffolding only
+([../ENFORCEMENT_SHIMS.md](../ENFORCEMENT_SHIMS.md), [0016](0016-enforcement-shim-scope.md)),
+so Windows and macOS are detect-only. Control 2: per-policy fail-closed built, console
+warning deferred. Controls 3-5: unchanged by Stage 5. Nothing in Stage 5 was compiled or
+run; the lab plan that would exercise these controls on real machines is
+[../validation/README.md](../validation/README.md) and has **not been executed**.
 
 **None of the enforcement path has run on Windows.** The verdict channel's semantics are
 tested — budget, fail-open, overload, framing, and the kill switch end to end through a real

@@ -5,9 +5,9 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/agent/discovery"
-	"github.com/dataspace-security/dlp/internal/fingerprint"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/agent/discovery"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // referenceMemo is internal/agent/decision's own fixture, reused here so the

@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -18,13 +19,10 @@ import (
 // of the role: someone reviewing whether cases were handled properly must not be
 // able to handle them.
 func (s *Server) triageOr403(w http.ResponseWriter, r *http.Request) (tenancy.Principal, uuid.UUID, bool) {
-	p, err := tenancy.FromContext(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return tenancy.Principal{}, uuid.Nil, false
-	}
-	if p.Role == "auditor" {
-		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+	// incident.triage is held by owner, admin and analyst and not by the
+	// auditor, which is what the old role check said (see internal/server/rbac).
+	p, ok := s.require(w, r, rbac.IncidentTriage)
+	if !ok {
 		return tenancy.Principal{}, uuid.Nil, false
 	}
 
@@ -265,8 +263,11 @@ func (s *Server) handleEventEvidence(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(evidence)
 }
 
-// canTriageRole is the roles triageOr403 lets work an incident, for the
-// other side of an assignment: who it may be handed to.
+// canTriageRole is the built-in roles triageOr403 lets work an incident, for
+// the other side of an assignment: who it may be handed to. It checks the
+// assignee's built-in role set, the same one incident.triage admits in the
+// rbac matrix (owner, admin, analyst -- not the auditor), so the two sides of
+// an assignment can never drift apart.
 func canTriageRole(role string) bool {
-	return role == "owner" || role == "admin" || role == "analyst"
+	return rbac.BuiltIn(role).Has(rbac.IncidentTriage)
 }

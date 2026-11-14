@@ -13,6 +13,7 @@ import {
   groupsFor,
   isGroupOpen,
   matches,
+  showsGroup,
   visibleItems,
   type NavContext,
   type NavGroup,
@@ -49,6 +50,7 @@ export function Sidebar({
   session,
   tenantName,
   onboarding,
+  products,
   onSignOut,
 }: {
   session: SessionInfo;
@@ -56,18 +58,25 @@ export function Sidebar({
   /** The first-run checklist, from the Shell's one call; decides whether
    *  "Get started" is listed (lib/nav.ts's showsItem). */
   onboarding?: OnboardingState;
+  /** The tenant's per-product entitlement set (account.products), for the
+   *  product/feature nav gate -- hides products not purchased and features
+   *  not entitled, and the Patcher pillar when the tenant lacks it. */
+  products?: Record<string, Record<string, boolean>>;
   /** Sign out lives in the phone's More sheet; the top bar has it elsewhere. */
   onSignOut: () => void;
 }) {
   const location = useLocation();
   const layout = useLayout();
-  const ctx: NavContext = { onboarding };
+  const ctx: NavContext = { onboarding, products };
   // Filtered once here, so the three layouts below never disagree about
-  // which pages exist.
-  const groups = groupsFor(session.role).map((g) => ({
-    ...g,
-    items: visibleItems(g, ctx),
-  }));
+  // which pages exist. The group gate (showsGroup) drops a whole pillar the
+  // tenant has not purchased; visibleItems then drops individual gated pages.
+  const groups = groupsFor(session.role)
+    .filter((g) => showsGroup(g, ctx))
+    .map((g) => ({
+      ...g,
+      items: visibleItems(g, ctx),
+    }));
 
   if (layout === "phone") {
     return (
@@ -406,7 +415,7 @@ function PhoneTabs({
               </button>
             </div>
 
-            {moreSheetGroups(session.role).map((group) => (
+            {moreSheetGroups(session.role, nav).map((group) => (
               <section key={group.id} className="sheet-group">
                 <h2 className="eyebrow">{group.label}</h2>
                 {visibleItems(group, nav).map((item) => (

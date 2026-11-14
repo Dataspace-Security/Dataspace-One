@@ -29,7 +29,7 @@ import (
 	"math/rand/v2"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 )
 
 // Seed fixes the generated corpus.

@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/edm"
-	"github.com/dataspace-security/dlp/internal/fingerprint"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // referenceMemo is long enough to produce a real number of shingles --

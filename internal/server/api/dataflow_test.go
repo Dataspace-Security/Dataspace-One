@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 
@@ -97,8 +98,11 @@ func TestDataFlowSinceNarrowsTheWindow(t *testing.T) {
 	f.dataFlowEvent(t, f.tenantA, "CONFIDENTIAL", "print", "printer", "log", false, 15,
 		time.Now().Add(-time.Hour))
 
+	// QueryEscape: in a non-UTC host timezone the RFC3339 value carries a
+	// `+` offset, and an unescaped `+` in a query string decodes to a space
+	// (URL form-encoding), so the handler would see "… 05:30" and reject it.
 	since := time.Now().Add(-24 * time.Hour).Format(time.RFC3339Nano)
-	edges := dataFlowEdges(t, f.dataFlow(t, "token-a", "since="+since))
+	edges := dataFlowEdges(t, f.dataFlow(t, "token-a", "since="+url.QueryEscape(since)))
 	if len(edges) != 1 || edges[0]["events"].(float64) != 1 {
 		t.Fatalf("got %v, want exactly one edge with events=1", edges)
 	}

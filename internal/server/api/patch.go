@@ -1,0 +1,492 @@
+package api
+
+import (
+	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
+)
+
+// Console REST surface of the patch control plane (internal/server/patch).
+//
+// Reads are open to any authenticated caller in the tenant, like the other
+// list endpoints. Every mutation is behind a patch.* permission (s.require;
+// owner and admin hold them all, a custom role can add one), and the tenant
+// always comes from the Principal, never from the path or body. The patch
+// service audits each mutation on the tenant's hash chain in the same
+// transaction as the state change, so these handlers add no second audit row.
+// When the patch plane is not configured (no object store or sealer) every
+// route answers 503, the same nil-safety the other optional services follow.
+
+const patchNotConfigured = "patch control plane not configured"
+
+// patchConfigured answers 503 and returns false when there is no patch plane.
+func (s *Server) patchConfigured(w http.ResponseWriter, r *http.Request) bool {
+	if s.patch == nil {
+		writeError(w, r, http.StatusServiceUnavailable, patchNotConfigured)
+		return false
+	}
+	return true
+}
+
+// readerTenant is the guard for patch reads: any authenticated caller, tenant
+// taken from the Principal only.
+func (s *Server) readerTenant(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return uuid.Nil, false
+	}
+	return tenantID, true
+}
+
+// patchFail maps the patch service's sentinels onto HTTP statuses.
+func (s *Server) patchFail(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, patchsvc.ErrNotFound):
+		writeError(w, r, http.StatusNotFound, err.Error())
+	case errors.Is(err, patchsvc.ErrConflict):
+		writeError(w, r, http.StatusConflict, err.Error())
+	case errors.Is(err, patchsvc.ErrInvalid):
+		writeError(w, r, http.StatusBadRequest, err.Error())
+	case errors.Is(err, patchsvc.ErrForbidden):
+		writeError(w, r, http.StatusForbidden, err.Error())
+	case errors.Is(err, patchsvc.ErrObjectsNotConfigured):
+		writeError(w, r, http.StatusServiceUnavailable, "patch content store not configured")
+	default:
+		s.fail(w, r, err)
+	}
+}
+
+// decodeOptionalJSON decodes a body that may be absent: an empty body leaves
+// into untouched.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, into any) error {
+	if r.Body == nil || r.ContentLength == 0 {
+		return nil
+	}
+	if err := decodeJSON(w, r, into); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
+}
+
+type patchReasonRequest struct {
+	Reason string `json:"reason"`
+}
+
+// patchActor is how the patch domain names a console user in its audit rows.
+func patchActor(email string) string { return "user:" + email }
+
+// handleListPatchPackages lists the catalog, optionally filtered by ?state=.
+func (s *Server) handleListPatchPackages(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.readerTenant(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	pkgs, err := s.patch.ListPackages(r.Context(), tenantID, r.URL.Query().Get("state"))
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"packages": pkgs})
+}
+
+// handlePatchPackageAction approves, rejects or revokes a package. Approval
+// publishes the content into the tenant's repository before the state changes.
+func (s *Server) handlePatchPackageAction(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchApprove)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	action := r.PathValue("action")
+	switch action {
+	case "approve", "reject", "revoke":
+	default:
+		writeError(w, r, http.StatusBadRequest, "action must be approve, reject or revoke")
+		return
+	}
+	var req patchReasonRequest
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	var publish func(patchsvc.Package) error
+	if action == "approve" {
+		publish = s.patch.PublishFunc(p.TenantID)
+	}
+	pkg, err := s.patch.SetPackageState(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"), action, req.Reason, publish)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, pkg)
+}
+
+// handleListPatchDeployments lists deployments, newest first.
+func (s *Server) handleListPatchDeployments(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.readerTenant(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	ds, err := s.patch.ListDeployments(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"deployments": ds})
+}
+
+// handleCreatePatchDeployment records a deployment waiting for approval.
+func (s *Server) handleCreatePatchDeployment(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var n patchsvc.NewDeployment
+	if err := decodeJSON(w, r, &n); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	d, err := s.patch.CreateDeployment(r.Context(), p.TenantID, patchActor(p.Email), n)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, d)
+}
+
+// handleGetPatchDeployment returns a deployment with its targets: the
+// two-phase state, deadline and overdue flag of each endpoint.
+func (s *Server) handleGetPatchDeployment(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.readerTenant(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	d, ts, err := s.patch.GetDeployment(r.Context(), tenantID, r.PathValue("id"))
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"deployment": d, "targets": ts})
+}
+
+// handlePatchDeploymentAction pauses, resumes, cancels or advances.
+func (s *Server) handlePatchDeploymentAction(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	action := r.PathValue("action")
+	switch action {
+	case "pause", "resume", "cancel", "advance":
+	default:
+		writeError(w, r, http.StatusBadRequest, "action must be pause, resume, cancel or advance")
+		return
+	}
+	var req patchReasonRequest
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	d, err := s.patch.DeploymentAction(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"), action, req.Reason)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, d)
+}
+
+// handleApprovePatchDeployment records the caller's approval (two-person rule).
+func (s *Server) handleApprovePatchDeployment(w http.ResponseWriter, r *http.Request) {
+	s.decidePatchDeployment(w, r, false)
+}
+
+// handleRejectPatchDeployment ends a deployment waiting for approval.
+func (s *Server) handleRejectPatchDeployment(w http.ResponseWriter, r *http.Request) {
+	s.decidePatchDeployment(w, r, true)
+}
+
+func (s *Server) decidePatchDeployment(w http.ResponseWriter, r *http.Request, reject bool) {
+	p, ok := s.require(w, r, rbac.PatchApprove)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var req patchReasonRequest
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	var (
+		d   patchsvc.Deployment
+		err error
+	)
+	if reject {
+		d, err = s.patch.RejectDeployment(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"), req.Reason)
+	} else {
+		d, err = s.patch.ApproveDeployment(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"), req.Reason)
+	}
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, d)
+}
+
+type patchInstallRequest struct {
+	Scope patchsvc.TriggerScope `json:"scope"`
+	// IgnoreWindow is a shorthand for scope.ignore_window. It only takes effect
+	// when the deployment itself allows ignoring maintenance windows.
+	IgnoreWindow bool   `json:"ignore_window"`
+	Reason       string `json:"reason"`
+}
+
+// handleInstallPatchDeployment is the admin install trigger: it asks every
+// selected endpoint that has already staged the package to install now.
+// Owner/admin only, a reason is required, and the service touches only staged
+// or deferred targets.
+func (s *Server) handleInstallPatchDeployment(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchInstallNow)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var req patchInstallRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	scope := req.Scope
+	scope.IgnoreWindow = scope.IgnoreWindow || req.IgnoreWindow
+	res, err := s.patch.TriggerInstall(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"), scope, req.Reason)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, res)
+}
+
+// patchUploadDeadline bounds reading one uploaded bundle and answering: the
+// console server's 30s read / 60s write timeouts are far too short for a
+// multi-GiB bundle, so this route extends them for its own connection.
+const patchUploadDeadline = time.Hour
+
+// handleUploadPatchBundle is the live intake path: owner/admin (including an
+// admin API key with the patch:intake scope, which is how a connected
+// acquisition host pushes bundles to the hosted service, and what
+// `dssonectl patch send -via api` uses on premises) posts one signed .pmb,
+// either as the raw body (application/octet-stream; optional ?filename=) or
+// as the "bundle" file of a multipart/form-data body. The body is capped at
+// -patch-max-bundle-bytes and streamed to a scratch file under the patch
+// quarantine directory; the service verifies it (signature against the
+// tenant's trusted keys, payload hashes, vendor signatures) and records it,
+// auditing on the tenant chain. 201 with the validated bundle, 422 with the
+// rejected bundle and its failing checks.
+func (s *Server) handleUploadPatchBundle(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchIntake)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	limit := s.patch.MaxBundleBytes()
+	if r.ContentLength > limit {
+		writeError(w, r, http.StatusRequestEntityTooLarge, "bundle exceeds the upload limit")
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(patchUploadDeadline))
+	_ = rc.SetWriteDeadline(time.Now().Add(patchUploadDeadline))
+	body := http.MaxBytesReader(w, r.Body, limit)
+
+	var src io.Reader
+	filename := r.URL.Query().Get("filename")
+	mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	switch {
+	case err == nil && mt == "application/octet-stream":
+		src = body
+	case err == nil && mt == "multipart/form-data" && params["boundary"] != "":
+		mr := multipart.NewReader(body, params["boundary"])
+		for {
+			part, perr := mr.NextPart()
+			if perr != nil {
+				writeError(w, r, http.StatusBadRequest, "multipart body has no \"bundle\" file part")
+				return
+			}
+			if part.FormName() == "bundle" {
+				src = part
+				if fn := part.FileName(); fn != "" {
+					filename = fn
+				}
+				break
+			}
+			part.Close()
+		}
+	default:
+		writeError(w, r, http.StatusUnsupportedMediaType, "send the bundle as application/octet-stream or multipart/form-data")
+		return
+	}
+	filename = filepath.Base(strings.ReplaceAll(filename, `\`, "/"))
+	if filename == "." || filename == "/" || filename == "" {
+		filename = "upload.pmb"
+	}
+	if len(filename) > 200 {
+		filename = filename[:200]
+	}
+
+	dir := filepath.Join(s.patch.QuarantineDir(), "uploads")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	tmp, err := os.CreateTemp(dir, "upload-*.pmb")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer os.Remove(tmp.Name())
+	_, err = io.Copy(tmp, src)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, r, http.StatusRequestEntityTooLarge, "bundle exceeds the upload limit")
+			return
+		}
+		writeError(w, r, http.StatusBadRequest, "reading the bundle failed")
+		return
+	}
+
+	b, err := s.patch.IntakeFile(r.Context(), p.TenantID, tmp.Name(), patchsvc.IntakeOptions{
+		Filename: filename, Actor: patchActor(p.Email), Adapter: "api",
+	})
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	status := http.StatusCreated
+	if b.State != "validated" {
+		status = http.StatusUnprocessableEntity
+	}
+	writeJSON(w, r, status, b)
+}
+
+type patchKeyRequest struct {
+	PublicKey string   `json:"public_key"`
+	Sources   []string `json:"sources"`
+}
+
+// handleListPatchKeys lists the tenant's trusted bundle-signing keys.
+func (s *Server) handleListPatchKeys(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.readerTenant(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	keys, err := s.patch.ListTrustedKeys(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"keys": keys})
+}
+
+// handleRegisterPatchKey trusts a bundle-signing public key (owner/admin).
+func (s *Server) handleRegisterPatchKey(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchKeyManage)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var req patchKeyRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	k, err := s.patch.RegisterTrustedKey(r.Context(), p.TenantID, patchActor(p.Email), req.PublicKey, req.Sources)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, k)
+}
+
+// handleRetirePatchKey stops a key from signing new bundles (owner/admin).
+func (s *Server) handleRetirePatchKey(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchKeyManage)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var req patchReasonRequest
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	k, err := s.patch.RetireTrustedKey(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("key_id"), req.Reason)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, k)
+}
+
+// handleListPatchNeeded would list the patches each endpoint still needs.
+//
+// TODO: the needs query (inventory against the approved catalog, via
+// presentOn in internal/server/patch/verify.go) is not exposed by the patch
+// service yet. Rather than invent data, the list is empty and says so.
+func (s *Server) handleListPatchNeeded(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.readerTenant(w, r); !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"needed":      []any{},
+		"implemented": false,
+		"note":        "the needed-patches report is not available yet",
+	})
+}

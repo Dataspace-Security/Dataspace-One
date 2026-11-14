@@ -41,7 +41,7 @@ reproducibility is the one that answers the harder question.
   which makes the output depend on git metadata rather than only on source. A source
   tarball then cannot reproduce a clone's binary, and a tarball is what an air-gapped
   customer or a regulator is handed. The commit is stamped explicitly through `-ldflags`
-  instead, so it is still in the binary and still printed by `dsctl version`.
+  instead, so it is still in the binary and still printed by `dssonectl version`.
 - `toolchain` pinned in `go.mod` — two Go versions do not produce the same bytes, so "check
   the hash against ours" is meaningless without naming the compiler.
 

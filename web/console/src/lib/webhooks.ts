@@ -18,6 +18,10 @@ export const WEBHOOK_EVENTS = [
   "device.offline",
   "rollout.halted",
   "enforcement.disabled",
+  "change_approval.requested",
+  "change_approval.decided",
+  "breakglass.activated",
+  "breakglass.ended",
 ] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -39,6 +43,14 @@ export function eventDescription(event: string): string {
       return "A staged rollout was halted, by hand or by the health check";
     case "enforcement.disabled":
       return "The enforcement kill switch was thrown";
+    case "change_approval.requested":
+      return "Someone asked for a high-risk change that needs a second person";
+    case "change_approval.decided":
+      return "A change request was approved, denied or expired";
+    case "breakglass.activated":
+      return "Someone took time-boxed elevated access";
+    case "breakglass.ended":
+      return "A break-glass elevation was revoked or expired";
     case "test":
       return "A test delivery from the console";
     default:

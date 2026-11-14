@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/detection/corpus"
-	"github.com/dataspace-security/dlp/internal/edm"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection/corpus"
+	"github.com/dataspace-security/dssone/internal/edm"
 )
 
 // TestExactMatchingBeatsPatternsOnTheResidual measures the claim the roadmap

@@ -15,6 +15,9 @@ import (
 // of seconds of detection latency is free.
 const pollInterval = 2 * time.Second
 
+// pollOverlap is how far each poll window reaches back into the previous one.
+const pollOverlap = 5 * time.Second
+
 type target struct {
 	tenantID uuid.UUID
 	groupID  uuid.UUID // uuid.Nil for the tenant-wide bundle
@@ -87,9 +90,10 @@ func (n *Notifier) Wait(ctx context.Context, tenantID uuid.UUID, groupID *uuid.U
 //   - A wake-up that check rejects is not the end of the wait. A promotion that
 //     has not yet reached this device's ring wakes it, and so does a publish,
 //     which always starts at the internal ring.
-//   - check also runs every recheck interval. A promotion made on another
-//     replica reaches this one only through the database, which the notifier
-//     does not poll, so this bounds how long such a change can go unseen.
+//   - check also runs every recheck interval, as a backstop. A promotion made
+//     on another replica normally arrives through the poller (Service.Run),
+//     which watches policy_rollouts.updated_at and calls NotifyTenant; the
+//     recheck bounds how long a change can go unseen if that wake is missed.
 func (n *Notifier) WaitUntil(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID,
 	timeout, recheck time.Duration, check func() bool) bool {
 
@@ -209,10 +213,29 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 			log.Warn("bundle poll failed", "err", err)
 			continue
 		}
+		// A ring promotion, completion or halt on any replica bumps
+		// policy_rollouts.updated_at (migration 0078). Poll it in the same tick
+		// so a promotion made elsewhere wakes this replica's long polls now.
+		changed, err := s.db.RolloutChangesSince(ctx, since)
+		if err != nil {
+			log.Warn("rollout poll failed", "err", err)
+			continue
+		}
 
 		for _, h := range heads {
 			s.notifier.Notify(h.TenantID, h.DeviceGroupID, h.Version)
 		}
-		since = checkedAt
+		for _, tenantID := range changed {
+			// Version 0: WaitUntil re-runs its ring-aware check on any wake and
+			// ignores the number. Wait would ignore a version-0 wake (it only
+			// returns for a version newer than the caller's), which is fine --
+			// Wait is not used for ring-gated policy polls.
+			s.notifier.NotifyTenant(tenantID, 0)
+		}
+		// Overlap the next window: compiled_at and updated_at are the
+		// transaction's start time, so a long transaction can commit after this
+		// tick has already moved past its timestamp. Re-reporting a row is a
+		// harmless extra check; missing one is a lost wake.
+		since = checkedAt.Add(-pollOverlap)
 	}
 }

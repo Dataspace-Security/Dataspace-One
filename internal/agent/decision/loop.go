@@ -21,12 +21,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/cdr"
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/extract"
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/cdr"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/extract"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/google/uuid"
 )
 
@@ -73,6 +73,29 @@ type BundleSource interface {
 	Bundle() *policy.Bundle
 }
 
+// FeatureGate reports whether a paid add-on capability is effective for this
+// device. policycache.Cache implements it; its FeatureOn fails closed (false)
+// when there is no verified bundle, and because the cache only stores verified
+// bundles a true already means effective-and-verified.
+type FeatureGate interface {
+	FeatureOn(product, feature string) bool
+}
+
+// featureOn gates a paid add-on inside the decision loop. When the bundle
+// source can report feature effectiveness (the real policycache), it is
+// authoritative. When it cannot -- a bare BundleSource wired in a test or an
+// embedding that predates feature gating -- the add-on defaults ON, so gating
+// never silently removes behaviour a caller did not opt into; a tenant that
+// should not have the add-on gets a bundle carrying the feature false, which
+// the real cache reports here. This keeps the gate an add-on switch, never a
+// kill switch for the core path.
+func (l *Loop) featureOn(product, feature string) bool {
+	if g, ok := l.bundles.(FeatureGate); ok {
+		return g.FeatureOn(product, feature)
+	}
+	return true
+}
+
 // Loop evaluates observations.
 type Loop struct {
 	opt      Options
@@ -102,7 +125,7 @@ func New(bundles BundleSource, opt Options) *Loop {
 		cache:   newVerdictCache(cacheEntries),
 		// The agent's own directories. Inspecting the spool would classify our
 		// own copies of detector results as sensitive data and feed itself.
-		skipDirs: []string{"dlp-agent", "Dataspace"},
+		skipDirs: []string{"dssone-agent", "Dataspace"},
 	}
 }
 
@@ -290,6 +313,24 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 func (l *Loop) shouldSkip(obs collector.Observation) bool {
 	if obs.Object.Path == "" {
 		return len(obs.Inline) == 0
+	}
+	// OpWrite is a gated open whose intent is putting data onto a removable
+	// destination: the file is empty at open time, so the cheap filters below
+	// -- which all answer a content question -- cannot answer the question a
+	// write rule asks. A policy that blocks writes by operation and
+	// destination is the point of intercepting the open, and skipping the
+	// observation here would leave that rule dormant on the platform that
+	// gates it: a fail-open gap this path must not have. The only filter a
+	// write must respect is the agent's own state, which is checked below and
+	// kept for writes.
+	if obs.Operation == collector.OpWrite {
+		path := filepath.ToSlash(obs.Object.Path)
+		for _, dir := range l.skipDirs {
+			if strings.Contains(path, "/"+dir+"/") {
+				return true
+			}
+		}
+		return false
 	}
 	if obs.Operation == collector.OpDelete {
 		return true
@@ -584,6 +625,21 @@ func firstNonEmpty(values ...string) string {
 // is the same separation monitor mode relies on, which is why the kill switch
 // needed no new path through the decision loop.
 func (l *Loop) SetSuppressed(suppressed bool) { l.suppressed.Store(suppressed) }
+
+// FailClosedFor reports whether a decision that ran out of its budget on obs
+// should be answered with a deny instead of the usual allow.
+//
+// True only while enforcement is applied (enforce mode, kill switch not
+// thrown) and the current bundle holds an enabled fail-closed blocking policy
+// that could apply to the observation's channel. Monitor mode, a suppressed
+// agent and a device with no bundle all return false, so the default stays
+// fail-open (ADR-0004).
+func (l *Loop) FailClosedFor(obs collector.Observation) bool {
+	if !l.opt.Enforce || l.suppressed.Load() {
+		return false
+	}
+	return policy.FailClosedPossible(l.bundles.Bundle(), obs.Channel)
+}
 
 // datasetHits renders exact-match results for the wire.
 //

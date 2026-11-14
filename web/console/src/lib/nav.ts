@@ -10,21 +10,25 @@ import {
   FileCog,
   FingerprintPattern,
   Gauge,
+  Gavel,
   GitBranch,
   History,
   Laptop,
   LayoutDashboard,
   ListChecks,
+  Network,
   Package,
   Radio,
   Rocket,
   Settings as SettingsIcon,
   ShieldAlert,
+  Siren,
   Table2,
   Ticket,
   UserCircle,
   UserPlus,
   Users,
+  UsersRound,
   type LucideIcon,
   ScanText,
 } from "lucide-react";
@@ -43,12 +47,29 @@ import type { OnboardingState } from "./api";
  * Kept out of the component so the rules (who sees what, which group a path
  * belongs to) are plain functions the tests can call without rendering.
  */
+/**
+ * A product/feature entitlement gate on a nav item or group.
+ *
+ * `product` is the key the server's account response carries ("dlp" |
+ * "patcher"): the item shows only when the tenant holds that product. With
+ * `feature`, the item shows only when that product's feature is also on in
+ * the tenant's per-product effective set -- the same semantics the plan
+ * already used to hide a feature the tenant is not entitled to, now driven
+ * off the server's product/feature map rather than the plan alone.
+ */
+export interface Requires {
+  product: string;
+  feature?: string;
+}
+
 export interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
   /** Match the path exactly rather than as a prefix. Only "/" needs it. */
   end?: boolean;
+  /** Hide this item unless the tenant holds the product (and feature). */
+  requires?: Requires;
 }
 
 export interface NavGroup {
@@ -58,6 +79,8 @@ export interface NavGroup {
   defaultOpen: boolean;
   /** Roles that see the group. Omitted means everyone. */
   roles?: readonly string[];
+  /** Hide the whole group unless the tenant holds the product (and feature). */
+  requires?: Requires;
   items: readonly NavItem[];
 }
 
@@ -98,6 +121,7 @@ export const GROUPS: readonly NavGroup[] = [
     items: [
       { to: "/compliance", label: "Compliance", icon: ClipboardList },
       { to: "/audit", label: "Audit log", icon: History },
+      { to: "/change-approvals", label: "Change approvals", icon: Gavel },
     ],
   },
   {
@@ -105,8 +129,22 @@ export const GROUPS: readonly NavGroup[] = [
     label: "Integrations",
     defaultOpen: false,
     items: [
-      { to: "/siem", label: "SIEM", icon: Radio },
-      { to: "/ticketing", label: "Ticketing", icon: Ticket },
+      // DLP paid features: hidden unless the tenant is entitled, the way the
+      // plan already hides them. Driven off the server's per-product
+      // effective set (account.products.dlp), which is seeded from the plan
+      // so a plan-based tenant sees exactly what its plan includes.
+      {
+        to: "/siem",
+        label: "SIEM",
+        icon: Radio,
+        requires: { product: "dlp", feature: "siem" },
+      },
+      {
+        to: "/ticketing",
+        label: "Ticketing",
+        icon: Ticket,
+        requires: { product: "dlp", feature: "ticketing" },
+      },
     ],
   },
   {
@@ -116,6 +154,12 @@ export const GROUPS: readonly NavGroup[] = [
     roles: ["owner", "admin"],
     items: [
       { to: "/members", label: "Members", icon: Users },
+      // Fine-grained RBAC: tenant-defined roles and their assignments. The
+      // group's owner/admin gate matches the reads; a custom role holding
+      // rbac.manage can still reach /roles by its path, the way the routes
+      // admit more than the sidebar lists.
+      { to: "/roles", label: "Roles", icon: UsersRound },
+      { to: "/scim-groups", label: "SCIM groups", icon: Network },
       { to: "/billing", label: "Billing & plan", icon: CreditCard },
       { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
       { to: "/developers", label: "Developers", icon: Code2 },
@@ -133,6 +177,26 @@ export const GROUPS: readonly NavGroup[] = [
       { to: "/datasets", label: "Datasets", icon: Table2 },
       { to: "/data-flow", label: "Data flow", icon: GitBranch },
       { to: "/my-activity", label: "My activity", icon: UserCircle },
+      // Listed for every role: without breakglass.view a caller reads their
+      // own grants, and the auditor's read-only view is the reason the page
+      // exists for that role at all. The server keeps the split.
+      { to: "/break-glass", label: "Break-glass", icon: Siren },
+    ],
+  },
+  {
+    // The Patcher pillar. Gated on the whole product: the group, and so all
+    // four of its pages, appears only when the tenant holds "patcher" in its
+    // per-product entitlement set (the server's account.products map). A
+    // DLP-only tenant never sees it.
+    id: "patches",
+    label: "Patches",
+    defaultOpen: false,
+    requires: { product: "patcher" },
+    items: [
+      { to: "/patches/needed", label: "Needed", icon: ListChecks },
+      { to: "/patches/catalog", label: "Catalog", icon: Package },
+      { to: "/patches/approve", label: "Approve", icon: ClipboardCheck },
+      { to: "/patches/deploy", label: "Deploy", icon: Rocket },
     ],
   },
 ];
@@ -146,6 +210,41 @@ export function groupsFor(role: string): NavGroup[] {
 export interface NavContext {
   /** The first-run checklist, once the Shell has asked for it. */
   onboarding?: Pick<OnboardingState, "complete" | "dismissed">;
+  /**
+   * The tenant's per-product effective feature set, from the server's
+   * account response (account.products). The product/feature gate reads it:
+   * undefined means the Shell has not yet loaded the account, in which case a
+   * gated item stays hidden until the server has said the tenant holds it --
+   * a tenant that does not hold Patcher never sees the pillar flash in.
+   */
+  products?: Record<string, Record<string, boolean>>;
+}
+
+/**
+ * Whether the tenant satisfies a `requires` gate. The product must be present
+ * in the account's product map (a product it purchased); when a feature is
+ * named too, that feature must be on in the product's effective set. Absent
+ * product data (the account has not loaded, or the tenant holds nothing)
+ * fails the gate, so a gated item is hidden rather than shown and then pulled.
+ */
+export function holdsRequirement(
+  req: Requires | undefined,
+  ctx: NavContext,
+): boolean {
+  if (!req) return true;
+  const product = ctx.products?.[req.product];
+  if (!product) return false;
+  if (req.feature === undefined) return true;
+  return product[req.feature] === true;
+}
+
+/**
+ * Whether a group shows at all: its `requires` gate must hold. Role filtering
+ * stays in groupsFor; this is the orthogonal product/feature gate, applied by
+ * the sidebar after the role filter.
+ */
+export function showsGroup(group: NavGroup, ctx: NavContext): boolean {
+  return holdsRequirement(group.requires, ctx);
 }
 
 /**
@@ -156,6 +255,10 @@ export interface NavContext {
  * appear and vanish on every load. The page stays reachable by its path.
  */
 export function showsItem(item: NavItem, ctx: NavContext): boolean {
+  // A product/feature gate hides the item for a tenant that has not purchased
+  // the product or is not entitled to the feature -- the way the plan already
+  // hides a feature it does not include.
+  if (!holdsRequirement(item.requires, ctx)) return false;
   if (item.to !== "/welcome") return true;
   const o = ctx.onboarding;
   return !!o && !o.complete && !o.dismissed;

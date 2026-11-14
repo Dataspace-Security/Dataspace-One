@@ -6,13 +6,13 @@
 # is run against it separately (see README.md §1) rather than as an
 # init-script on a container this file owns.
 #
-# TLS is terminated by Caddy, not by dlp-server (it never terminates TLS
-# itself -- see cmd/dlp-server/main.go's own comment on -addr). With
+# TLS is terminated by Caddy, not by dssone-server (it never terminates TLS
+# itself -- see cmd/dssone-server/main.go's own comment on -addr). With
 # ${DOMAIN} set to a real hostname that resolves to this host, Caddy gets a
 # real Let's Encrypt certificate automatically. Left unset or pointed at an
 # IP/localhost, Caddy issues a locally-trusted self-signed one instead, so
 # the stack still comes up for testing -- see Caddyfile's own comment.
-name: dataspace-dlp
+name: dssone
 
 services:
   # Schema migrations, as a service that runs once and exits before the
@@ -23,7 +23,7 @@ services:
   # something an operator watches, not something folded silently into
   # start-up.
   migrate:
-    image: dataspace-dlp:${TAG:-local}
+    image: dssone:${TAG:-local}
     command: ["-migrate"]
     environment:
       DLP_MIGRATE_DATABASE_URL: postgres://dlp_migrate:${DLP_MIGRATE_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
@@ -37,10 +37,15 @@ services:
     restart: "no"
 
   server:
-    image: dataspace-dlp:${TAG:-local}
+    image: dssone:${TAG:-local}
     restart: unless-stopped
     command:
-      - "-role=api"
+      # Everything in one process: console, agent intake, event ingest and the
+      # background workers. `combined` is the single-box default now that the
+      # ingest tier can run on its own (see the optional `ingest` service at the
+      # end of this file, off unless you pass --profile ingest). `api` is
+      # console-only.
+      - "-role=combined"
       - "-tenancy=multi"
       - "-addr=0.0.0.0:8080"
       - "-console-dir=/console"
@@ -71,14 +76,45 @@ services:
       DLP_PLATFORM_ADMIN_TOKEN: ${DLP_PLATFORM_ADMIN_TOKEN:?set it in .env}
       DLP_STATUS_ADMIN_TOKEN: ${DLP_STATUS_ADMIN_TOKEN:?set it in .env}
       TZ: UTC
+      # The Patcher (patch control plane) rides this same dssone-server image
+      # and the same dssone-agent -- there is no pmserver/pmagent/pmctl. It is
+      # OFF here by default. To turn it on, mirror the air-gap wiring: give the
+      # server a patch-repo directory and point DLP_PATCH_REPO_DIR at it. Patch
+      # content is sealed with the DLP_CA_KEK above (DLP_CA_KEK_FILE), which is
+      # already set, so no second secret is needed. Kept commented because this
+      # manifest points at your own Postgres and the opt-in is a deliberate
+      # operator decision:
+      # DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo
+      # The local object store (evidence, reports, exports): a directory on the
+      # `objects` volume, no extra service. A literal path, so .env needs no new
+      # entry. Postgres behaviour is unchanged by it (UNVERIFIED: not run).
+      DLP_OBJECTSTORE_DIR: /var/lib/dssone/objects
+      # Optional and off by default: an S3-compatible object store and the log
+      # lake. Leaving these unset keeps Postgres-only event storage. To enable,
+      # uncomment, and declare the two secrets below as Docker secrets (files),
+      # never inline. For a local MinIO see deploy/examples/compose.minio.yml.
+      # DLP_OBJECTSTORE_BACKEND: s3
+      # DLP_OBJECTSTORE_S3_ENDPOINT: https://s3.example.com
+      # DLP_OBJECTSTORE_S3_REGION: us-east-1
+      # DLP_OBJECTSTORE_S3_BUCKET: dssone
+      # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # DLP_LAKE_ENABLED: "true"
+      # DLP_LAKE_MODE: mirror   # mirror (default) | tiered, see ADR-0014
     secrets:
       - ca_kek
+      # - objectstore_access_key_id
+      # - objectstore_secret_access_key
     volumes:
+      - objects:/var/lib/dssone/objects
       # The console's static build, mounted read-only rather than baked into
       # the image: a console-only release should not mean rebuilding and
       # re-verifying the server binary. Run build.sh after `make console`
       # updates web/console/dist and this picks it up on the next restart.
       - ../../web/console/dist:/console:ro
+      # Patcher opt-in (see DLP_PATCH_REPO_DIR above). Uncomment to give the
+      # patch control plane a content-addressed repo on a named volume:
+      # - patch-repo:/var/lib/dssone/patch-repo
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -94,7 +130,93 @@ services:
       # /readyz, not /healthz: alive is not the same as able to reach its
       # database, and a container that is alive but cannot serve is the one
       # compose should be restarting.
-      test: ["CMD", "/dlp-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # The ingest tier, as an optional service that scales on its own.
+  #
+  # Off by default: `profiles: [ingest]` keeps it out of a plain
+  # `docker compose up`, so the combined server above is unchanged and still
+  # serves console, agent intake, ingest and workers in one process. Turn it on
+  # and add replicas only when one process's ingest can no longer keep up:
+  # `docker compose --profile ingest up -d --scale ingest=N`. It then runs the
+  # agent mTLS listener and the event pipeline (`-role=ingest`) and nothing
+  # else; put a load balancer in front of the fleet and point `-agent-url` at
+  # it. The console keeps being served by the combined server.
+  #
+  # Same image, same database env and same DLP_CA_KEK_FILE as the server. It is
+  # NOT given DLP_MIGRATE_DATABASE_URL -- migrations are the migrate service's
+  # job (it waits for that to finish) and a long-running replica must not hold
+  # the schema-owning role. The agent listener needs a certificate the fleet
+  # trusts; supply agent_cert/agent_key the same way README.md §5 describes for
+  # the server, and this tier presents them on 8443.
+  ingest:
+    image: dssone:${TAG:-local}
+    profiles: [ingest]
+    restart: unless-stopped
+    command:
+      - "-role=ingest"
+      - "-tenancy=multi"
+      # Primary listener: an ingest-only process serves only the health probe
+      # (/healthz, /readyz) here so the container healthcheck has something to
+      # call. Kept off the agent port so the two listeners do not collide.
+      - "-addr=0.0.0.0:8080"
+      - "-agent-addr=0.0.0.0:8443"
+      - "-agent-cert=/run/secrets/agent_cert"
+      - "-agent-key=/run/secrets/agent_key"
+      - "-region=${DLP_REGION:-}"
+      - "-metrics-addr=0.0.0.0:9100"
+      # The ingest pipeline emits alert emails and webhooks, so it needs the
+      # same public origin and SMTP relay as the server.
+      - "-base-url=${DLP_BASE_URL:?set it in .env}"
+      - "-smtp-host=${DLP_SMTP_HOST:?set it in .env}"
+      - "-smtp-port=${DLP_SMTP_PORT:-587}"
+      - "-smtp-from=${DLP_SMTP_FROM:?set it in .env}"
+    environment:
+      DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
+      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
+      # The key encryption key, read from the mounted file like the server --
+      # the agent listener unseals each tenant CA to verify client certificates.
+      DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      DLP_SMTP_USERNAME: ${DLP_SMTP_USERNAME:?set it in .env}
+      DLP_SMTP_PASSWORD: ${DLP_SMTP_PASSWORD:?set it in .env}
+      # Optional log lake, off by default. The lake sink runs on this tier, so
+      # enabling it on the server means enabling it here with the same S3
+      # settings (the local `objects` volume is the combined server's only).
+      # DLP_OBJECTSTORE_BACKEND: s3
+      # DLP_OBJECTSTORE_S3_ENDPOINT: https://s3.example.com
+      # DLP_OBJECTSTORE_S3_REGION: us-east-1
+      # DLP_OBJECTSTORE_S3_BUCKET: dssone
+      # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # DLP_LAKE_ENABLED: "true"
+      # DLP_LAKE_MODE: mirror
+      TZ: UTC
+    secrets:
+      - ca_kek
+      - agent_cert
+      - agent_key
+      # - objectstore_access_key_id
+      # - objectstore_secret_access_key
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    expose:
+      - "8443"
+    ports:
+      # Metrics, loopback only -- no authentication on this port. A range, so
+      # `--scale ingest=N` gives each replica the next free host port from 9101
+      # (clear of the server's 9100) instead of failing on a fixed one.
+      - "127.0.0.1:9101-9199:9100"
+    healthcheck:
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -120,7 +242,26 @@ services:
 secrets:
   ca_kek:
     file: ./secrets/ca_kek
+  # Used only by the optional `ingest` service (--profile ingest). The agent
+  # mTLS listener's server certificate and key, from a CA the fleet trusts --
+  # the same pair README.md §5 describes for turning on enrollment on the
+  # server. Create ./secrets/agent_cert.pem and ./secrets/agent_key.pem before
+  # starting that profile.
+  agent_cert:
+    file: ./secrets/agent_cert.pem
+  agent_key:
+    file: ./secrets/agent_key.pem
+  # Only for an S3 object store / the lake. Uncomment together with the
+  # commented env and `secrets:` entries on the server and ingest services.
+  # objectstore_access_key_id:
+  #   file: ./secrets/objectstore_access_key_id
+  # objectstore_secret_access_key:
+  #   file: ./secrets/objectstore_secret_access_key
 
 volumes:
   caddy_data:
   caddy_config:
+  # The local object store root (DLP_OBJECTSTORE_DIR).
+  objects:
+  # Uncomment alongside the server's patch-repo mount to enable the Patcher:
+  # patch-repo:

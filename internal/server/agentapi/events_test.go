@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 
@@ -165,6 +165,49 @@ func TestIngestRateLimitReturns429WithRetryAfter(t *testing.T) {
 	}
 	if got := second.Header.Get("Retry-After"); got != "37" {
 		t.Errorf("Retry-After = %q, want 37 (the configured window in seconds)", got)
+	}
+}
+
+// TestIngestBackpressureReturns200WithRetryAfter is the 429 test's sibling for
+// the soft threshold: a batch that crosses it but stays under the hard cap is
+// stored in full and answered 200, with a Retry-After hint so the agent paces
+// its spool without dropping anything. The distinction from the 429 path is
+// the point -- there the batch is refused and stays spooled; here it is kept
+// and acknowledged, and only the next poll is slowed.
+func TestIngestBackpressureReturns200WithRetryAfter(t *testing.T) {
+	f := newFixture(t)
+	// Window 41s, hard cap 10 -> soft threshold derives at 8. One event per
+	// batch keeps the arithmetic obvious.
+	f.events.SetIngestRateLimit(41*time.Second, 10)
+	f.events.SetIngestQuota(10, 0)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+
+	// Eight batches of one -> running total 8, at the soft threshold, still
+	// no backpressure (the signal is for crossing it, i.e. total > soft).
+	for i := 0; i < 8; i++ {
+		resp, ack := f.sendEvents(t, cert, usbEvent(uuid.NewString()))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("batch %d: status = %d, want 200", i+1, resp.StatusCode)
+		}
+		if len(ack.Accepted) != 1 {
+			t.Fatalf("batch %d accepted = %v, want 1", i+1, ack.Accepted)
+		}
+		if got := resp.Header.Get("Retry-After"); got != "" {
+			t.Fatalf("batch %d (total %d, at or under soft) carried Retry-After %q, want none", i+1, i+1, got)
+		}
+	}
+
+	// Ninth batch -> running total 9, over the soft threshold (8) and under
+	// the hard cap (10): accepted 200, but with the slow-down hint.
+	resp, ack := f.sendEvents(t, cert, usbEvent(uuid.NewString()))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("backpressure batch: status = %d, want 200", resp.StatusCode)
+	}
+	if len(ack.Accepted) != 1 {
+		t.Fatalf("backpressure batch accepted = %v, want 1 -- it must be stored in full", ack.Accepted)
+	}
+	if got := resp.Header.Get("Retry-After"); got != "41" {
+		t.Errorf("Retry-After = %q, want 41 (the configured window in seconds)", got)
 	}
 }
 

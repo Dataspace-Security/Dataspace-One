@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection"
 )
 
 // Extending the detector set with data.

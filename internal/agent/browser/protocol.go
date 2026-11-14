@@ -9,7 +9,7 @@
 //
 // # Three processes, and why
 //
-//	[extension] --native messaging--> [dlp-browser-host] --local socket--> [dlp-agent]
+//	[extension] --native messaging--> [dssone-browser-host] --local socket--> [dssone-agent]
 //
 // The host in the middle looks like a pointless relay and is not. The browser
 // spawns it, so it runs as the logged-in user; the agent runs as a service. The

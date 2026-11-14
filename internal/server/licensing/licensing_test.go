@@ -5,13 +5,14 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/license"
-	"github.com/dataspace-security/dlp/internal/server/licensing"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/server/licensing"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 )
 
@@ -398,6 +399,39 @@ func TestAnUnlicensedDeploymentEnforcesNothing(t *testing.T) {
 		t.Fatal("nil service reported itself licensed")
 	}
 	svc.Run(context.Background(), nil, nil) // returns immediately, does not panic
+}
+
+// GrantFor is the on-prem entitlement authority, covering the patcher product
+// as well as DLP. For "dlp" it hands back the historical five paid features;
+// for a product the loaded dslic1 licence does not grant it reports absent; and
+// a nil (unlicensed) service reports absent for every product so the caller
+// falls back to the catalogue.
+func TestGrantFor(t *testing.T) {
+	h := newHarness(t)
+	svc := h.load(t, h.seats(10))
+
+	g, ok := svc.GrantFor(license.ProductDLP)
+	if !ok {
+		t.Fatal("dlp grant reported absent on a licensed deployment")
+	}
+	if g.Product != license.ProductDLP {
+		t.Fatalf("grant product %q, want %q", g.Product, license.ProductDLP)
+	}
+	if strings.Join(g.PaidFeatures, ",") != "ai_prompt,edm,siem,ticketing,sso" {
+		t.Fatalf("dlp grant features %v, want the five historical paid features", g.PaidFeatures)
+	}
+
+	if _, ok := svc.GrantFor(license.ProductPatcher); ok {
+		t.Fatal("a dslic1 licence reported a patcher grant it does not carry")
+	}
+
+	var nilSvc *licensing.Service
+	if _, ok := nilSvc.GrantFor(license.ProductDLP); ok {
+		t.Fatal("nil service reported a dlp grant")
+	}
+	if _, ok := nilSvc.GrantFor(license.ProductPatcher); ok {
+		t.Fatal("nil service reported a patcher grant")
+	}
 }
 
 func TestStateReportsSeatsAndGrace(t *testing.T) {

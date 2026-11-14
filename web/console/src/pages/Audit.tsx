@@ -115,7 +115,13 @@ export function Audit({
   const filtered = Object.values(filters).some(Boolean) || windowHours > 0;
 
   if (log.loading && !log.data) return <Loading />;
-  if (log.error) return <Notice>{log.error}</Notice>;
+  if (log.error)
+    return (
+      <>
+        <PageHead title="Audit log" />
+        <Notice>{log.error}</Notice>
+      </>
+    );
 
   return (
     <>

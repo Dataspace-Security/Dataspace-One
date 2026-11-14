@@ -1,12 +1,54 @@
-# Dataspace DLP
+# Dataspace One
 
-Endpoint data-loss-prevention and data-security platform. One endpoint agent, one
-control plane, two deployment models (multi-tenant SaaS and customer-hosted private).
+One platform, two products: endpoint data-loss-prevention (DLP) and the Patcher. One
+endpoint agent, one control plane, one CLI, two deployment models (multi-tenant SaaS and
+customer-hosted private).
 
 **Status:** pre-alpha, monitor only. The control plane, the agent, and the console work end
 to end — enrol a device, publish signed policy, and watch scored incidents arrive. Nothing
 is blocked yet: enforcement needs the kernel filter in M2, and the agent's Windows-native
 collectors have not yet run on Windows.
+
+**UNVERIFIED:** the merge of the Patcher into this platform (Phases 1-7) has not been
+built or tested on real infrastructure. The deploy manifests, the MSI and the patch paths
+described below were written without a Go toolchain, Docker or msitools available and are
+awaiting CI. Treat every merged-platform claim as unproven until CI and a real-endpoint
+pilot say otherwise.
+
+## One platform, two products
+
+Dataspace One is sold a-la-carte, per endpoint: a tenant is entitled to features of the DLP
+product and of the Patcher product, and each endpoint is assigned the features it should
+run. The effective feature set for a device is resolved on the server and carried in the
+signed policy bundle, so the agent cannot grant itself a feature. See
+[ADR-0012](docs/adr/0012-per-endpoint-feature-entitlement.md).
+
+- **Superadmin / platform plane.** `/api/v1/platform/*`, behind `platformAuthorized`,
+  manages the product and feature catalogue and per-tenant entitlements. It is audited
+  (`platform_audit`) and has per-feature kill switches (`feature_kill_switches`).
+- **Topology.** Exactly one server, one agent and one CLI. The Patcher is not a separate
+  deployment: its control plane is folded into `dssone-server`, its OS install engine into
+  `dssone-agent`, and its operator verbs into `dssonectl patch keygen|build|inspect|send`.
+  There are no separate patcher binaries.
+- **Patch is off by default.** The patch control plane starts only when `-patch-repo-dir`
+  (`DLP_PATCH_REPO_DIR`) is set and a key sealer is configured; a DLP-only deployment is
+  unchanged.
+- **Fail directions differ.** DLP fails open; patch fails safe. See
+  [ADR-0011](docs/adr/0011-one-agent-two-capabilities.md).
+- **Naming.** The `DLP_*` environment variables and the `dlp_*` database roles are kept
+  as they are on purpose. See [ADR-0013](docs/adr/0013-dssone-naming.md).
+- **Deferred:** the Phase-6 acquisition-zone Authenticode re-homing is not done; the
+  Windows agent is unsigned (see Releases below and
+  [ADR-0009](docs/adr/0009-build-integrity.md)).
+
+Decision records for the merge:
+
+| ADR | Decision |
+| --- | --- |
+| [0010](docs/adr/0010-patch-domain-on-postgres-rls.md) | Patch domain on PostgreSQL + forced RLS, folded into `dssone-server` |
+| [0011](docs/adr/0011-one-agent-two-capabilities.md) | One agent, two capabilities: DLP fails open, patch fails safe |
+| [0012](docs/adr/0012-per-endpoint-feature-entitlement.md) | Per-endpoint feature entitlement (a-la-carte commercial model) |
+| [0013](docs/adr/0013-dssone-naming.md) | dssone naming: one platform, two products, one server/agent/CLI |
 
 ## Start here
 
@@ -30,10 +72,13 @@ collectors have not yet run on Windows.
 
 ```text
 cmd/
-  dlp-server/        Control plane: serves the API role                        partial
-  dlp-agent/         Endpoint agent: enroll, run, status                       working
-  dsctl/             Operator/developer CLI                                    working
-  dlp-browser-host/  Relay: browser extension -> agent, spawned by the browser  working
+  dssone-server/        Control plane: serves the API role (DLP + Patcher)     partial
+  dssone-agent/         Endpoint agent: enroll, run, status (DLP + Patcher)    working
+  dssonectl/            Operator/developer CLI, incl. `patch` verbs            working
+  dssone-browser-host/  Relay: browser extension -> agent, spawned by browser  working
+internal/patch/          Patch domain model (Patcher product)                   UNVERIFIED
+internal/server/patch/   Patch control plane, folded into dssone-server         UNVERIFIED
+internal/agent/patch/    OS patch install engine, folded into dssone-agent      UNVERIFIED
 internal/agent/
   collector/         Observation types and the Collector interface
   collectors/        Per-platform watchers (Windows native + portable)
@@ -117,7 +162,7 @@ make extension-test
 Try the detection engine against a file:
 
 ```bash
-go run ./cmd/dsctl scan path/to/file.txt
+go run ./cmd/dssonectl scan path/to/file.txt
 ```
 
 Measure detection accuracy against the labelled corpus. This is a release gate, not a
@@ -157,7 +202,7 @@ what is still missing.
 Migrations are forward-only and applied by the binary itself:
 
 ```bash
-DLP_MIGRATE_DATABASE_URL=... dlp-server -migrate
+DLP_MIGRATE_DATABASE_URL=... dssone-server -migrate
 ```
 
 Safe to run from more than one replica and safe to re-run: each migration is recorded in
@@ -176,7 +221,7 @@ backfill in `0009_triage.sql` had never done anything, in any deployment.
 ### After a restore
 
 ```bash
-DLP_CA_KEK=... DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... dlp-server -verify
+DLP_CA_KEK=... DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... dssone-server -verify
 ```
 
 Checks and exits, non-zero on any failure, before anything reconnects:
@@ -258,7 +303,7 @@ has a `-health-check` flag: the container healthcheck has nothing else to call.
 
 **`go test ./deploy` is the gate that matters here.** There is no container runtime in CI
 and certainly not a customer's, so the manifests are checked against the binary textually:
-every flag they pass must be one `cmd/dlp-server` declares, every `DLP_*` variable they set
+every flag they pass must be one `cmd/dssone-server` declares, every `DLP_*` variable they set
 must be one it reads, every image must carry a digest, the metrics port must stay on
 loopback, and the server must never be handed the schema-owning role. A compose file that
 sets `DLP_DB_URL` when the binary reads `DLP_DATABASE_URL` parses, starts, and silently
@@ -360,6 +405,48 @@ The one thing that is *not* safe to run twice is `-rekey`, which is why it requi
 control plane to be stopped: a replica left running holds the old key in memory and keeps
 sealing new rows with it.
 
+## Object storage and the log lake
+
+**UNVERIFIED:** this tier was written without a Go toolchain or Docker and has not been
+compiled or run. Design and trade-offs: `docs/adr/0014-storage-tiering-and-log-lake.md`.
+
+`events` is partitioned by month. Evidence, reports and exports have an object store, a
+local directory by default and an S3-compatible service when configured. An optional **log
+lake** keeps a compressed (gzip NDJSON) copy of events there. Nothing below changes a
+deployment that does not set it.
+
+| Flag | Environment | Meaning |
+| --- | --- | --- |
+| `-objectstore-backend` | `DLP_OBJECTSTORE_BACKEND` | `fs` or `s3`; empty opens nothing |
+| `-objectstore-dir` | `DLP_OBJECTSTORE_DIR` | Root of the fs store (default `/var/lib/dssone/objects`) |
+| `-objectstore-s3-endpoint`, `-region`, `-bucket`, `-prefix`, `-path-style` | `DLP_OBJECTSTORE_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_PREFIX`, `_PATH_STYLE` | S3 target; an endpoint implies path-style |
+| (none, by design) | `DLP_OBJECTSTORE_S3_ACCESS_KEY_ID`, `DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY` | Credentials; each also accepts a `_FILE` variant, and setting both is refused |
+| `-lake-enabled` | `DLP_LAKE_ENABLED` | Turn the lake on; needs an object store; default off |
+| `-lake-mode` | `DLP_LAKE_MODE` | `mirror` (default: Postgres unchanged, lake is a best-effort copy) or `tiered` (allow/log events go only to the lake and are not acknowledged until written) |
+| `-lake-node-id` | `DLP_LAKE_NODE_ID` | Node name in lake object keys (default the hostname) |
+
+In `tiered` mode, counts derived from the Postgres `events` table omit allow/log events.
+The lake sink runs on the ingest tier, so give a separate `ingest` service the same settings
+and a shared S3 store.
+
+Lake API (owner, admin or auditor; the tenant always comes from the session):
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/lake/events` | Query a tenant's lake events by time range, with a continuation cursor |
+| `GET /api/v1/lake/export` | Stream the matching events as an export (audited as `lake.exported`) |
+
+Metrics: `dssone_lake_objects_written_total`, `dssone_lake_bytes_written_total`,
+`dssone_lake_records_dropped_total`, `dssone_lake_flush_errors_total`, `dssone_lake_buffered_bytes`,
+`dssone_retention_lake_objects_deleted_total`, `dssone_retention_partitions_dropped_total`.
+
+Retention: besides `event_days`, each tenant has `lake_days` (default 365, 30 to 3650,
+capped by plan). The sweep drops a monthly `events` partition when no row in it is still
+inside its own tenant's window, auditing one `retention.partition_dropped` entry per tenant
+that had rows, and deletes lake objects by UTC day (`retention.lake_swept`). The current
+month is never dropped. `deploy/examples/compose.minio.yml` is an opt-in MinIO for trying
+the S3 backend; it is not part of any default manifest.
+
 ## Running the control plane locally
 
 ```bash
@@ -374,11 +461,11 @@ psql "postgres://postgres:postgres@127.0.0.1:5433/dlp" -f deploy/bootstrap.sql
 ```
 
 ```bash
-DLP_MIGRATE_DATABASE_URL="postgres://dlp_migrate:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dlp-server -migrate
+DLP_MIGRATE_DATABASE_URL="postgres://dlp_migrate:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dssone-server -migrate
 ```
 
 ```bash
-DLP_DATABASE_URL="postgres://dlp_app:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" DLP_SYSTEM_DATABASE_URL="postgres://dlp_system:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dlp-server -addr :8080
+DLP_DATABASE_URL="postgres://dlp_app:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" DLP_SYSTEM_DATABASE_URL="postgres://dlp_system:change-me-in-production@127.0.0.1:5433/dlp?sslmode=disable" go run ./cmd/dssone-server -addr :8080
 ```
 
 Started this way the server has no identity provider, so it serves `/healthz` and `/readyz`
@@ -461,7 +548,7 @@ stays off: there is nowhere safe to keep a signing key, and sealing under a defa
 be worse than not offering the feature.
 
 ```bash
-DLP_CA_KEK="$(openssl rand -base64 32)" DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... go run ./cmd/dlp-server -addr :8080 -agent-addr :8443 -agent-cert agent.pem -agent-key agent-key.pem
+DLP_CA_KEK="$(openssl rand -base64 32)" DLP_DATABASE_URL=... DLP_SYSTEM_DATABASE_URL=... go run ./cmd/dssone-server -addr :8080 -agent-addr :8443 -agent-cert agent.pem -agent-key agent-key.pem
 ```
 
 **Generate the key once and keep it.** It seals every secret the platform holds at rest —
@@ -490,9 +577,9 @@ A key policy that says "rotate annually" is satisfied by this, and it loses noth
 ```bash
 # 1. Stop the control plane. A running replica still holds the old key.
 # 2. Re-seal everything.
-DLP_CA_KEK="$OLD" DLP_CA_KEK_NEXT="$NEW" dlp-server -rekey
+DLP_CA_KEK="$OLD" DLP_CA_KEK_NEXT="$NEW" dssone-server -rekey
 # 3. Start with DLP_CA_KEK="$NEW", then confirm:
-DLP_CA_KEK="$NEW" dlp-server -verify
+DLP_CA_KEK="$NEW" dssone-server -verify
 ```
 
 Every sealed value is opened with the old key, re-sealed with the new one, and written back
@@ -553,7 +640,7 @@ a question nobody answered.
 Moving an existing deployment on or off managed keys is the same `-rekey` as any rotation:
 
 ```bash
-DLP_CA_KEK="$OLD" DLP_KMS_NEXT_ADDR=... DLP_KMS_NEXT_KEY=... dlp-server -rekey
+DLP_CA_KEK="$OLD" DLP_KMS_NEXT_ADDR=... DLP_KMS_NEXT_KEY=... dssone-server -rekey
 ```
 
 Values sealed against a key manager carry a `DSKW` prefix, so a deployment pointed at the
@@ -617,7 +704,7 @@ behaves identically wherever it runs.
 ## Observability
 
 ```bash
-dlp-server -metrics-addr 127.0.0.1:9100    # then scrape http://127.0.0.1:9100/metrics
+dssone-server -metrics-addr 127.0.0.1:9100    # then scrape http://127.0.0.1:9100/metrics
 ```
 
 Prometheus text format, hand-rolled — `internal/server/metrics`. Off unless you pass the
@@ -629,21 +716,21 @@ What it exports:
 
 | Metric | Answers |
 | --- | --- |
-| `dlp_http_requests_total{listener,method,route,status}` | Is it serving, and is it erroring |
-| `dlp_http_request_duration_seconds{listener,route}` | How slow, as a histogram |
-| `dlp_events_total{outcome}` | Is the fleet still reporting — accepted, duplicate or rejected |
-| `dlp_events_rejected_total{reason}` | What the control plane is throwing away, and why |
-| `dlp_endpoint_events_dropped_total` | What the *endpoints* have already thrown away — data that is gone |
-| `dlp_endpoint_spool_events`, `_max` | What they are still holding — the warning that comes before the line above, summed and worst-single |
-| `dlp_fleet_devices` | Endpoints the control plane is in contact with — the denominator for the two above |
-| `dlp_siem_backlog_seconds`, `dlp_siem_destinations` | Is forwarding keeping up, and is anything configured to forward at all |
-| `dlp_enrollments_total{outcome}` | Are devices getting in — enrolled, rejected, or failing on our side |
-| `dlp_worker_runs_total`, `_errors_total`, `dlp_worker_last_run_timestamp_seconds{worker}` | Are the background jobs still running |
-| `dlp_db_pool_connections{state}`, `dlp_db_pool_acquire_waits_total` | Pool exhaustion, before it becomes "everything is slow" |
-| `dlp_kms_requests_total{operation,outcome}`, `dlp_kms_request_duration_seconds` | Is the customer's key manager answering, and how fast |
-| `dlp_content_pack_version` | Which detection content this deployment distributes |
-| `dlp_license_seats_used`, `_seats_max`, `_expiry_timestamp_seconds`, `_valid` | Is the fleet about to hit its cap, or the term its end |
-| `dlp_build_info{version,commit}` | Which build is actually running |
+| `dssone_http_requests_total{listener,method,route,status}` | Is it serving, and is it erroring |
+| `dssone_http_request_duration_seconds{listener,route}` | How slow, as a histogram |
+| `dssone_events_total{outcome}` | Is the fleet still reporting — accepted, duplicate or rejected |
+| `dssone_events_rejected_total{reason}` | What the control plane is throwing away, and why |
+| `dssone_endpoint_events_dropped_total` | What the *endpoints* have already thrown away — data that is gone |
+| `dssone_endpoint_spool_events`, `_max` | What they are still holding — the warning that comes before the line above, summed and worst-single |
+| `dssone_fleet_devices` | Endpoints the control plane is in contact with — the denominator for the two above |
+| `dssone_siem_backlog_seconds`, `dssone_siem_destinations` | Is forwarding keeping up, and is anything configured to forward at all |
+| `dssone_enrollments_total{outcome}` | Are devices getting in — enrolled, rejected, or failing on our side |
+| `dssone_worker_runs_total`, `_errors_total`, `dssone_worker_last_run_timestamp_seconds{worker}` | Are the background jobs still running |
+| `dssone_db_pool_connections{state}`, `dssone_db_pool_acquire_waits_total` | Pool exhaustion, before it becomes "everything is slow" |
+| `dssone_kms_requests_total{operation,outcome}`, `dssone_kms_request_duration_seconds` | Is the customer's key manager answering, and how fast |
+| `dssone_content_pack_version` | Which detection content this deployment distributes |
+| `dssone_license_seats_used`, `_seats_max`, `_expiry_timestamp_seconds`, `_valid` | Is the fleet about to hit its cap, or the term its end |
+| `dssone_build_info{version,commit}` | Which build is actually running |
 
 **No tenant appears in any label, ever.** The registry refuses a label named `tenant`,
 `device_id`, `email` and their relatives, and refuses any value shaped like a UUID — and it
@@ -659,11 +746,11 @@ The worker heartbeat is the metric worth alerting on. This codebase has already 
 background jobs that never ran at all and were noticed by nothing:
 
 ```
-time() - dlp_worker_last_run_timestamp_seconds > 86400
+time() - dssone_worker_last_run_timestamp_seconds > 86400
 ```
 
 The fleet counters exist for the same reason and were themselves an instance of it:
-`dlp_events_total` and `dlp_enrollments_total` were declared when this package was written
+`dssone_events_total` and `dssone_enrollments_total` were declared when this package was written
 and incremented by nothing, so the only evidence that a bank's endpoints were still
 reporting was the HTTP request count — which stays healthy while every event in every batch
 is being discarded. An absent series and a series sitting at zero look identical to a human
@@ -671,9 +758,9 @@ skimming `/metrics`. There is now a test that fails if a metric name is declared
 emitted by nothing.
 
 ```
-rate(dlp_events_total{outcome="accepted"}[15m]) == 0      # the fleet has gone quiet
-rate(dlp_events_rejected_total[15m]) > 0                  # the control plane is refusing events
-rate(dlp_endpoint_events_dropped_total[15m]) > 0          # the endpoints are discarding them
+rate(dssone_events_total{outcome="accepted"}[15m]) == 0      # the fleet has gone quiet
+rate(dssone_events_rejected_total[15m]) > 0                  # the control plane is refusing events
+rate(dssone_endpoint_events_dropped_total[15m]) > 0          # the endpoints are discarding them
 ```
 
 The last two are both data loss and they fail in opposite directions, which is why they are
@@ -700,14 +787,14 @@ Dropped events are a loss; queued events are a loss about to happen, and they ar
 worth paging on, because they are the only ones you can still do something about:
 
 ```
-dlp_endpoint_spool_events_max > 5000                     # one endpoint is backing up badly
-dlp_siem_backlog_seconds > 900                           # a feed is falling behind the events
-dlp_siem_destinations == 0                               # nothing is being forwarded anywhere
+dssone_endpoint_spool_events_max > 5000                     # one endpoint is backing up badly
+dssone_siem_backlog_seconds > 900                           # a feed is falling behind the events
+dssone_siem_destinations == 0                               # nothing is being forwarded anywhere
 ```
 
 The third is not a redundant check. A deployment with no destinations configured and a
 deployment whose feeds are all current both report a backlog of zero seconds, and the
-difference between them is whether anyone's SOC is receiving anything. `dlp_fleet_devices`
+difference between them is whether anyone's SOC is receiving anything. `dssone_fleet_devices`
 does the same job for the spool gauges: zero queued events across zero endpoints and zero
 queued across a healthy fleet are the same reading without it.
 
@@ -716,11 +803,11 @@ measurement; where the line sits depends on the fleet, and hard-coding one here 
 statement about how much of a bank's record it is acceptable to lose.
 
 These are refreshed by a background sweep once a minute, so they carry
-`dlp_worker_runs_total{worker="fleet_spool"}` and `{worker="fleet_siem"}` like any other
+`dssone_worker_runs_total{worker="fleet_spool"}` and `{worker="fleet_siem"}` like any other
 job. When the query behind them fails **no gauge is written** — not a zero. Publishing zero
 because the database did not answer would report an idle, healthy fleet at the moment the
 control plane stopped being able to see one, and a monitoring system that says "fine" when
-it is broken is worse than none. The failure shows up on `dlp_worker_errors_total` instead,
+it is broken is worse than none. The failure shows up on `dssone_worker_errors_total` instead,
 which is the series to alert on for it.
 
 ## Licensing
@@ -735,11 +822,11 @@ at all, so there is no licence server: the vendor signs a file, the customer cop
 and the binary verifies it against an Ed25519 public key stamped in at link time.
 
 ```bash
-dsctl license keygen -out vendor.key                 # vendor, once
-dsctl license issue -key vendor.key \
+dssonectl license keygen -out vendor.key             # vendor, once
+dssonectl license issue -key vendor.key \
   -customer "Alpha Bank Ltd" -devices 500 -days 365 \
   -deployment <id> -out alpha.lic                    # vendor, per agreement
-dsctl license show alpha.lic                         # either side
+dssonectl license show alpha.lic                     # either side
 ```
 
 The `-deployment` id is printed by the server on every start (`"msg":"deployment"`) and
@@ -793,11 +880,11 @@ when restrictions do arrive, a binary too old to enforce one refuses the licence
 instead of ignoring it.
 
 `GET /api/v1/license` reports the state to any authenticated role, auditors included, and
-`dlp_license_seats_used` / `_seats_max` / `_expiry_timestamp_seconds` / `_valid` are on the
+`dssone_license_seats_used` / `_seats_max` / `_expiry_timestamp_seconds` / `_valid` are on the
 metrics listener. Alert on seats before the rollout that runs into the cap:
 
 ```
-dlp_license_seats_used / dlp_license_seats_max > 0.9
+dssone_license_seats_used / dssone_license_seats_max > 0.9
 ```
 
 ## Detector content updates
@@ -808,10 +895,10 @@ detection moves anyway — a new payments provider, a new term on a remittance a
 token format. A **content pack** delivers those as a signed file rather than a release.
 
 ```bash
-dsctl content sign -key vendor.key -in pack.json -out pack.dscon   # vendor
-dsctl content show pack.dscon                                      # what it changes
-dsctl accuracy -content pack.dscon                                 # what it costs
-dlp-server -content pack.dscon                                     # customer
+dssonectl content sign -key vendor.key -in pack.json -out pack.dscon   # vendor
+dssonectl content show pack.dscon                                      # what it changes
+dssonectl accuracy -content pack.dscon                                 # what it costs
+dssone-server -content pack.dscon                                      # customer
 ```
 
 A pack is JSON: `tables` (lookup entries such as UPI handles), `terms` (context terms added
@@ -853,7 +940,7 @@ it. On the *server*, by contrast, a pack that is present and unreadable is fatal
 an operator who has just copied a file in should find out immediately, not from a detection
 rate that quietly never improved.
 
-**Measure before shipping.** `dsctl accuracy -content` scores the pack against the labelled
+**Measure before shipping.** `dssonectl accuracy -content` scores the pack against the labelled
 corpus. A pack that gains recall on one identifier and costs precision on another is
 invisible otherwise, and is a hundred false positives a day in somebody's SOC.
 

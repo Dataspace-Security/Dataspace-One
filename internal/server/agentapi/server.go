@@ -14,14 +14,14 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/bundle"
-	"github.com/dataspace-security/dlp/internal/server/commands"
-	"github.com/dataspace-security/dlp/internal/server/enrollment"
-	"github.com/dataspace-security/dlp/internal/server/ingest"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/notify"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/webhooks"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/commands"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 )
 
@@ -68,12 +68,14 @@ type Server struct {
 	bundles  *bundle.Service
 	ingest   *ingest.Service
 	commands *commands.Service
-	db       *store.DB
-	log      *slog.Logger
-	issuers  *issuerCache
-	mux      *http.ServeMux
-	handle   http.Handler
-	reg      *metrics.Registry
+	// patch may be nil; see SetPatch.
+	patch   PatchDistributor
+	db      *store.DB
+	log     *slog.Logger
+	issuers *issuerCache
+	mux     *http.ServeMux
+	handle  http.Handler
+	reg     *metrics.Registry
 	// notifier announces a new approval request; nil-safe, see SetNotifier.
 	notifier *notify.Service
 
@@ -171,6 +173,9 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + softwarePath, Handler: s.handleSoftware},
 		{Pattern: "GET " + commandsPath, Handler: s.handleCommands},
 		{Pattern: "POST " + commandResultPath, Handler: s.handleCommandResult},
+		{Pattern: "POST " + patchDownloadPath, Handler: s.handlePatchDownload},
+		{Pattern: "GET " + patchContentPath, Handler: s.handlePatchContent},
+		{Pattern: "POST " + patchSyncPath, Handler: s.handlePatchSync},
 		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
 	}
@@ -244,7 +249,9 @@ func limitBody(next http.Handler) http.Handler {
 		limit := int64(maxBodyBytes)
 		// Both batch uploads carry many long Windows paths, so both need the
 		// larger cap. The 64 KB default is sized for a heartbeat.
-		if r.URL.Path == eventsPath || r.URL.Path == findingsPath {
+		// A patch sync carries the software inventory, which is the same size
+		// class.
+		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath {
 			limit = maxEventBatchBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)

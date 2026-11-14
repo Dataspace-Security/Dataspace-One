@@ -299,7 +299,7 @@ export function Enrollment({
  *
  * It is shown once and stored only as a hash, so this is also the only moment a
  * ready-to-run install command can be assembled. The page used to print
- * `dlp-agent enroll -server <url> -token <token>` directly beneath the secret it
+ * `dssone-agent enroll -server <url> -token <token>` directly beneath the secret it
  * was about to forget, leaving the administrator to paste one into the other by
  * hand — on the screen whose own heading says the value will not come back.
  *

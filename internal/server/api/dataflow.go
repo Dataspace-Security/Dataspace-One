@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // Where sensitive data actually goes, not just what happened to any one

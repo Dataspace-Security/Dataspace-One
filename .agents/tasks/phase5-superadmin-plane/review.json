@@ -1,0 +1,47 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "label": "Kill switch and price source not on the metering or enforcement path",
+      "confidence": "confirmed",
+      "severity": "non-blocking",
+      "file": "internal/server/api/platform.go, internal/server/api/account.go",
+      "detail": "killSetFor and priceSource are consumed only by handleGetAccount. The metering sweep (billing.MeteringLines) and per-endpoint enforcement take neither a KillSet nor s.priceSource, and MeteringLine/MeteringLines have no non-test caller in-tree. A kill switch forces a feature off in the account view but does not yet stop metering or enforcement. Intended and deferred to the Phase 6 metering sweep; no action for Phase 5, but the Phase 6 sweep must thread both seams or the kill switch and on-prem pricing stay cosmetic on the billing path."
+    },
+    {
+      "label": "priceSource not yet consumed by a request path",
+      "confidence": "possible",
+      "severity": "non-blocking",
+      "file": "internal/server/api/pricesource.go",
+      "detail": "s.priceSource is defined but called by no metering path this phase. Go does not flag an unused unexported method and the repo has no golangci-lint config, so go build/go vet should not fail; confirm on a host with the toolchain. Intentional seam for the deferred metering sweep."
+    },
+    {
+      "label": "EffectiveFeatures has no live production caller",
+      "confidence": "confirmed",
+      "severity": "non-blocking",
+      "file": "internal/server/billing/resolution.go",
+      "detail": "All in-tree callers of EffectiveFeatures are tests. The new KillSet signature is safe in-tree, but the resolver-level kill override (killing a default, killing a whole product) is exercised only by TestEffectiveFeaturesKillSwitchOverrides, not by a running request. Confirm off-host that go build ./... finds no other caller. Tied to the metering-path gap above."
+    }
+  ],
+  "resolvedFromPriorPass": [
+    {
+      "label": "Stale EffectiveFeatures caller breaks the build",
+      "status": "fixed",
+      "detail": "TestEffectiveFeaturesDefaultsAlwaysOnNeverMetered now calls EffectiveFeatures(ent, nil, KillSet{}, dev, grp). A repo-wide grep confirms one production definition and all test call sites pass a KillSet; no other caller exists."
+    },
+    {
+      "label": "On-prem catalogue reads hit the DB, not the grant",
+      "status": "fixed",
+      "detail": "handlePlatformListFeatures branches on licenceGoverned and serves licenceCatalogue(s.licenceGrant) with source 'licence' on-prem; TestPlatformCatalogueOnPremReadsFromLicence proves the granted paid features appear and writes still return 409."
+    }
+  ],
+  "mandatedChecks": {
+    "routesBehindPlatformAuthorized": "pass - all 11 /api/v1/platform/* routes registered with HandleFunc (not authenticated), each calls platformAuthorized first; TestPlatformPlaneNeedsTheToken proves a tenant admin bearer gets 401",
+    "crossTenantActsOnPlatformAudit": "pass - platform_audit (0073) is a deployment-wide global hash chain; the affected tenant is the nullable target_tenant column, never the chain key; test asserts a grant writes platform_audit and zero rows to the tenant chain",
+    "deploymentWideTablesNotTenantScoped": "pass - platform_audit (0073) and feature_kill_switches (0074) have no tenant_id/RLS and are absent from tenantScopedTables; TestEveryTenantScopedTableForcesRLS satisfied by construction",
+    "onPremReadsFromLicence": "pass - pricesource.go selects license.Grant.Prices on-prem and feature_prices on SaaS; handlePlatformListFeatures now also serves the on-prem catalogue from the grant (prior-pass finding fixed)",
+    "noWeakeningOfPlatformAuthorized": "pass - platformAuthorized unchanged by the diff: 503 unconfigured, per-source throttle, subtle.ConstantTimeCompare against X-Platform-Token",
+    "commitBranchNoMerge": "pass - two commits both subject-prefixed 'Phase 5:' (86dd2d3 plus fix pass bb42329); branch phase1-rename-unify; git branch --contains HEAD lists only that branch, no merge to main. Note: two commits, not the single commit the brief anticipated."
+  },
+  "reviewDoc": "c:\\Users\\aadesh.bhujbal\\Downloads\\Project\\dss\\Dataspace-DLP\\.agents\\tasks\\phase5-superadmin-plane\\review.md"
+}

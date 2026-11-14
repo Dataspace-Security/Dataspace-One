@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 )
 
@@ -168,7 +168,7 @@ type setLabelResponse struct {
 
 // handleSetLabelFloor dispatches a label-floor write (or clear, when Label
 // is empty) to a device and waits for its answer, up to queryWaitTimeout --
-// the console-dispatched side of dsctl label set/clear
+// the console-dispatched side of dssonectl label set/clear
 // (docs/features/01-detection-classification.md, "User-applied
 // classification").
 //

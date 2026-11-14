@@ -121,7 +121,11 @@ type IngestResult struct {
 // The whole sequence is one transaction, and the order is what makes retries
 // safe:
 //
-//  1. Insert the event, ON CONFLICT DO NOTHING on (tenant_id, event_id). If the
+//  1. Insert the event, ON CONFLICT DO NOTHING on (tenant_id, event_id,
+//     occurred_at). events is range-partitioned on occurred_at (0076), and a
+//     unique index on a partitioned table must contain the partition key, so
+//     occurred_at is part of the dedupe key. That is safe because the agent
+//     resends a spooled event unchanged, timestamp included. If the
 //     agent has sent this event before, nothing else happens -- crucially, the
 //     incident's event count is not incremented again. Agents retry
 //     aggressively by design, and a count that inflates on every retry would
@@ -159,7 +163,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34)
-			on conflict (tenant_id, event_id) do nothing
+			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
 			nullable(ev.ActorUser), nullable(ev.ActorProcess), nullable(ev.ObjectPath),
@@ -204,8 +208,8 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 
 		if _, err := tx.Exec(ctx,
 			`update events set incident_id = $2, risk_score = $3, risk_factors = $4
-			 where id = $1`,
-			res.EventUUID, incidentID, res.RiskScore, factors); err != nil {
+			 where id = $1 and occurred_at = $5`,
+			res.EventUUID, incidentID, res.RiskScore, factors, ev.OccurredAt); err != nil {
 			return fmt.Errorf("attach event to incident: %w", err)
 		}
 

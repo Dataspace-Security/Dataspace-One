@@ -2,7 +2,9 @@
 
 ## 1. Scope
 
-Dataspace DLP protects data at the endpoint. In scope for the product as designed:
+Dataspace One is one platform with two products: endpoint DLP, which protects data at the
+endpoint, and the Patcher (see [ADR-0013](adr/0013-dssone-naming.md)). In scope for the DLP
+product as designed:
 
 - Discovering and classifying sensitive data at rest on managed endpoints and file shares
 - Observing and (later) controlling data movement over USB, file copy, clipboard, print,
@@ -24,23 +26,26 @@ Dataspace DLP protects data at the endpoint. In scope for the product as designe
   the agent through a customer's existing MDM, and read device compliance posture from it
   as a risk-scoring input, never duplicate what it already does well.
 - Ad-hoc fleet visibility and query (the osquery/Fleet shape): searchable live inventory,
-  file-integrity monitoring, YARA/IoC malware scanning, vulnerability and patch management,
-  asset discovery for unmanaged devices. The collector framework in `internal/agent/
+  file-integrity monitoring, YARA/IoC malware scanning, CVE-feed vulnerability visibility,
+  asset discovery for unmanaged devices. (Patch *deployment* is no longer in this list: the
+  Patcher is a second product on the same platform, see
+  [features/08](features/08-vulnerability-patch-management.md); it is UNVERIFIED on real
+  infrastructure.) The collector framework in `internal/agent/
   collectors` is the right foundation for this — one interface, per-OS implementations —
   but today it only feeds the decision loop, and nothing here answers an ad-hoc query
   against a device. Not started.
 
 ## 2. Deployment models
 
-One codebase, one agent, two topologies. The only thing that varies is where the control
-plane runs and who operates it.
+One codebase, one agent, two products (endpoint DLP and the Patcher), two topologies. The
+only thing that varies is where the control plane runs and who operates it.
 
 ```text
         SaaS EDITION                          PRIVATE EDITION
         (Dataspace-operated)                  (customer data centre)
 
   ┌───────────────────────────┐          ┌───────────────────────────┐
-  │  Dataspace DLP Cloud      │          │  Dataspace DLP Platform   │
+  │  Dataspace One Cloud      │          │  Dataspace One Platform   │
   │  multi-tenant control     │          │  single-tenant control    │
   │  plane                    │          │  plane, same images       │
   └─────────────┬─────────────┘          └─────────────┬─────────────┘
@@ -50,9 +55,16 @@ plane runs and who operates it.
   Agent       Agent       Agent          Agent       Agent       Agent
 ```
 
-The private edition is the *same containers* running with `TENANCY_MODE=single`. It is not
-a fork. Any feature that cannot work single-tenant (cross-tenant threat intel, shared
-fingerprint corpora) must degrade gracefully rather than being compiled out.
+The private edition is the *same containers* running with `-tenancy single` (a
+`dssone-server` flag). It is not a fork. Any feature that cannot work single-tenant
+(cross-tenant threat intel, shared fingerprint corpora) must degrade gracefully rather than
+being compiled out.
+
+The private edition ships BOTH products from the one image and the one agent: DLP, and the
+Patcher when it is enabled (see `deploy/airgap`). There is one server (`dssone-server`),
+one agent (`dssone-agent`) and one CLI (`dssonectl`). Naming rationale:
+[ADR-0013](adr/0013-dssone-naming.md). **UNVERIFIED:** the merged private-edition manifests
+have not been run on real infrastructure; they are awaiting CI.
 
 **Consequence for the code:** no service may assume it can reach the public internet, and
 no service may assume more than one tenant exists. Both are enforced in tests.
@@ -80,29 +92,76 @@ no service may assume more than one tenant exists. Both are enforced in tests.
    └──────────┴──────────┴─────┬─────┴───────────┴──────────┴──────────┘
                                │
                     ┌──────────▼──────────┐
-                    │   Ingest Pipeline   │   ← separate deployment, separate scaling
+                    │ Ingest (own role;   │
+                    │ combined by default)│
                     │  auth, validate,    │
                     │  dedupe, enrich,    │
-                    │  score, fan out     │
+                    │  score              │
                     └──────────┬──────────┘
                                │
-        ┌──────────────────────┼──────────────────────┐
-        ▼                      ▼                      ▼
-   PostgreSQL             OpenSearch            Object Storage
-   tenants, users,        events, incident      evidence bundles,
-   devices, policies,     search, timelines,    quarantined files,
-   incidents, audit       analytics             report PDFs
+                               ▼
+                          PostgreSQL                 Object store (fs default,
+                    tenants, users, devices,         S3 optional)
+                    policies, events (monthly        evidence, exports, reports,
+                    partitions), incidents,          quarantine; optional log lake
+                    audit, patch_*                   (off by default)
 ```
 
-Two independently scaled deployments: **API** (bursty, human-driven, latency-sensitive)
-and **ingest** (steady, machine-driven, throughput-sensitive). A console outage must never
-stop event ingestion, and an ingest backlog must never make the console unusable.
+**What is shipped is PostgreSQL plus an object store; the lake is optional.** Events live
+in PostgreSQL, partitioned by month ([ADR-0007](adr/0007-events-in-postgres-for-now.md),
+partly superseded by [ADR-0014](adr/0014-storage-tiering-and-log-lake.md)). The object store
+(`internal/objstore`) is a local directory by default and an S3-compatible service when
+configured; evidence, quarantine and report classes have a key layout and a tenant wrapper
+there. The log lake (gzip NDJSON in the object store, `mirror` or `tiered` mode) is off
+unless `DLP_LAKE_ENABLED=true`. There is no message bus, and OpenSearch is still **not
+built**: it would sit behind the `lake.Source` seam once the ADR-0014 triggers are hit. The
+endpoint upload path for quarantined files is still deferred
+([ADR-0004](adr/0004-agent-safety.md)). **UNVERIFIED:** none of the storage tier has been
+compiled or run; it awaits CI. Do not read the design target in
+[DATA_MODEL.md](DATA_MODEL.md) as a description of what runs.
+
+The design intent is two independently scaled deployments, **API** (bursty, human-driven,
+latency-sensitive) and **ingest** (steady, machine-driven, throughput-sensitive), so that a
+console outage never stops event ingestion. `-role` now selects which surfaces a process
+runs: `combined` (the single-box default) does everything in one process; `api` serves the
+console only; `ingest` runs the agent mTLS listener and the event pipeline on their own and
+can be scaled independently. The air-gap and production manifests ship the ingest tier as an
+optional, profiles-gated service that is off by default, so the single-box deployment is
+unchanged until an operator opts in. Object storage, `events` partitioning and the optional
+log lake are built (Stage 3, UNVERIFIED); a search engine over the lake remains deferred.
+
+The Patcher's control plane is folded into the same API role rather than being another
+service: it stores its `patch_*` tables in the same PostgreSQL under forced row-level
+security ([ADR-0010](adr/0010-patch-domain-on-postgres-rls.md)). It is constructed only when
+an object store is configured (`DLP_OBJECTSTORE_*`) or the on-premises fallback
+`DLP_PATCH_REPO_DIR` (`-patch-repo-dir`) is set, and a sealer (`DLP_CA_KEK` or `DLP_KMS_*`)
+is configured; otherwise it is disabled and a DLP-only deployment is unchanged.
+Approved package content lives on the object store under `tenants/<tenant>/patch/`; devices
+download it through a presigned URL or, on the `fs` store, a stream over the agent mTLS port
+(`DLP_PATCH_DOWNLOAD_MODE` = `auto|presigned|stream`, `DLP_PATCH_PRESIGN_TTL` = `1m`..`1h`,
+default `10m`). The download grant is authorized and audited per device.
+Signed bundles enter through `POST /api/v1/patch/bundles` (owner/admin, or an admin API key
+with `patch:intake`; capped by `DLP_PATCH_MAX_BUNDLE_BYTES`, default 2 GiB): the Ed25519
+signature is checked against the tenant's registered keys (`/api/v1/patch/keys`), payload
+hashes and vendor signatures are re-verified (Authenticode for EXE; MSIX structural only,
+recorded `unverified`; other formats `unverified`), and payloads are quarantined under the
+tenant's `quarantine/patch/` object keys, which no download path serves, until approval copies
+them to `patch/`. Scratch extraction uses `DLP_PATCH_QUARANTINE_DIR`; extra code-signing roots
+come from `DLP_PATCH_VENDOR_ROOTS_FILE`; `DLP_PATCH_REQUIRE_VENDOR_SIGNATURE=true` refuses
+invalid/unsigned payloads.
+Delivery is two-phase ([ADR-0015](adr/0015-patch-distribution-and-two-phase-install.md)): a
+dispatcher assigns pending targets over the command channel with a signed ticket, the agent
+downloads and stages the package (`staged`), and installs on an administrator trigger
+(`POST /api/v1/patch/deployments/{id}/install`), an end-user Install/Defer answer (Windows
+prompt only) or the deadline. State is persisted on `patch_targets`, and the agent reports
+through `POST /api/agent/v1/patch/sync`.
+**UNVERIFIED** on real infrastructure.
 
 ## 4. Agent architecture
 
 ```text
 ┌──────────────────────────────────────────────────────────────────┐
-│                        dlp-agent (user mode)                     │
+│                      dssone-agent (user mode)                    │
 │                                                                  │
 │  ┌────────────────────────────────────────────────────────────┐  │
 │  │ COLLECTORS (per-OS, behind one Go interface)               │  │
@@ -162,6 +221,14 @@ Fail-open is a deliberate commercial choice, configurable per policy for custome
 demand fail-closed. Default is open. A DLP product that stops work when it gets confused
 gets uninstalled.
 
+Status (UNVERIFIED: written without a Go toolchain, never compiled or run): Linux
+user-mode enforcement is built on fanotify permission events, with a hard watchdog that
+always allows at 4.5 s, inside the 5 s budget above; see
+[ENFORCEMENT_LINUX.md](ENFORCEMENT_LINUX.md). Per-policy fail-closed
+(`policy.Action.FailClosed`) is built in the agent and the policy model and denies only when
+the 2 s decision budget expires for an applicable policy; the console warning for enabling
+it is deferred.
+
 ## 5. Data flow, and what leaves the endpoint
 
 ```text
@@ -188,7 +255,7 @@ not a hidden flag — regulators ask about it.
 | Agent ↔ control plane | Impersonation, replay | mTLS with per-device certs issued at enrollment; short-lived, auto-rotated |
 | Policy bundle | Tampering to disable protection | Ed25519-signed bundles, verified by pinned key in the agent; monotonic version counter to block rollback |
 | Local user ↔ agent | Privileged user disables protection | Tamper protection: service/driver ACLs, uninstall password, self-heal watchdog, alert on stop. A local admin can *always* win eventually; the goal is that they cannot do it silently. |
-| Tenant ↔ tenant | Data leakage across tenants | Row-level security in Postgres, tenant-scoped indices in OpenSearch, tenant ID derived from auth context only — **never** from a request parameter |
+| Tenant ↔ tenant | Data leakage across tenants | Row-level security in Postgres (tenant-scoped indices if OpenSearch is ever adopted; not built today), tenant ID derived from auth context only — **never** from a request parameter |
 | Console user ↔ data | Over-broad access to sensitive evidence | RBAC with a separate "may view match evidence" permission, distinct from incident triage |
 
 ## 7. Scaling targets (v1)
@@ -213,9 +280,9 @@ ripped out for being slow far more often than for missing features.
 | Control plane | **Go** | Same language as agent ⇒ one detection engine, one policy evaluator, one set of wire types, one hiring pool. |
 | Console | **React + TypeScript** (Vite) | Unremarkable and correct. |
 | Relational store | **PostgreSQL** | Row-level security gives real tenant isolation at the database, not in application code. |
-| Event store | **OpenSearch** | Apache-2.0 licence matters for the private edition; customers already run it (many run Wazuh, which is OpenSearch-backed). |
-| Object store | S3-compatible (MinIO in private edition) | |
-| Queue | NATS JetStream | Runs as a single binary in the private edition; doesn't drag Kafka's operational weight into a customer data centre. |
+| Event store | **OpenSearch** *(deferred, not built; events are in PostgreSQL per ADR-0007)* | Apache-2.0 licence matters for the private edition; customers already run it (many run Wazuh, which is OpenSearch-backed). |
+| Object store | Local directory by default, S3-compatible optional *(built, UNVERIFIED; ADR-0014; MinIO only as an opt-in example)* | |
+| Queue | NATS JetStream *(deferred, not built)* | Runs as a single binary in the private edition; doesn't drag Kafka's operational weight into a customer data centre. |
 
 See [adr/0001-language-and-stack.md](adr/0001-language-and-stack.md) for the arguments we
 rejected, including Python.

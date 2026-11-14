@@ -1,0 +1,254 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Change-approval storage (0083). The decision logic lives in
+// internal/server/changeapproval; this file is rows and nothing else. The
+// *Tx functions run inside a tenant transaction the caller holds, so a status
+// change and its audit row commit together.
+
+// The actions a tenant can put behind two-person approval. The same list is the
+// check constraint in 0083.
+const (
+	ChangeActionEnforcementDisable = "enforcement.disable"
+	ChangeActionRetention          = "retention.change"
+	ChangeActionBilling            = "billing.change"
+)
+
+// Approval modes.
+const (
+	ChangeModeDirect    = "direct"
+	ChangeModeTwoPerson = "two_person"
+)
+
+// Change-approval statuses.
+const (
+	ChangeStatusPending           = "pending"
+	ChangeStatusApproved          = "approved"
+	ChangeStatusDenied            = "denied"
+	ChangeStatusExpired           = "expired"
+	ChangeStatusCancelled         = "cancelled"
+	ChangeStatusApprovedApplyFail = "approved_apply_failed"
+)
+
+// ChangeAction reports whether a string is an action 0083 accepts.
+func ChangeAction(a string) bool {
+	switch a {
+	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling:
+		return true
+	}
+	return false
+}
+
+// ErrChangeApprovalNotFound is returned when no such request exists in the tenant.
+var ErrChangeApprovalNotFound = errors.New("store: change approval not found")
+
+// ChangeApproval is one request.
+type ChangeApproval struct {
+	TenantID         uuid.UUID       `json:"-"`
+	ID               uuid.UUID       `json:"id"`
+	Action           string          `json:"action"`
+	Params           json.RawMessage `json:"params"`
+	Reason           string          `json:"reason"`
+	RequestedBy      uuid.UUID       `json:"requested_by"`
+	RequestedByEmail string          `json:"requested_by_email"`
+	RequestedAt      time.Time       `json:"requested_at"`
+	ExpiresAt        time.Time       `json:"expires_at"`
+	Status           string          `json:"status"`
+	DecidedBy        *uuid.UUID      `json:"decided_by,omitempty"`
+	DecidedByEmail   string          `json:"decided_by_email,omitempty"`
+	DecidedAt        *time.Time      `json:"decided_at,omitempty"`
+	DecisionNote     string          `json:"decision_note,omitempty"`
+}
+
+const changeApprovalCols = `a.tenant_id, a.id, a.action, a.params::text, a.reason, a.requested_by,
+	coalesce(ru.email, ''), a.requested_at, a.expires_at, a.status, a.decided_by,
+	coalesce(du.email, ''), a.decided_at, coalesce(a.decision_note, '')`
+
+const changeApprovalFrom = `from change_approvals a
+	left join users ru on ru.tenant_id = a.tenant_id and ru.id = a.requested_by
+	left join users du on du.tenant_id = a.tenant_id and du.id = a.decided_by`
+
+func scanChangeApproval(row pgx.Row) (ChangeApproval, error) {
+	var (
+		a      ChangeApproval
+		params string
+	)
+	if err := row.Scan(&a.TenantID, &a.ID, &a.Action, &params, &a.Reason, &a.RequestedBy,
+		&a.RequestedByEmail, &a.RequestedAt, &a.ExpiresAt, &a.Status, &a.DecidedBy,
+		&a.DecidedByEmail, &a.DecidedAt, &a.DecisionNote); err != nil {
+		return ChangeApproval{}, err
+	}
+	a.Params = json.RawMessage(params)
+	return a, nil
+}
+
+// ChangeApprovalModeTx reads the mode for one action; no row means direct.
+func ChangeApprovalModeTx(ctx context.Context, tx pgx.Tx, action string) (string, error) {
+	var mode string
+	err := tx.QueryRow(ctx, `select mode from change_approval_settings where action = $1`, action).Scan(&mode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ChangeModeDirect, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return mode, nil
+}
+
+// ChangeApprovalMode reads the mode for one action of a tenant.
+func (db *DB) ChangeApprovalMode(ctx context.Context, tenantID uuid.UUID, action string) (string, error) {
+	mode := ChangeModeDirect
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		mode, err = ChangeApprovalModeTx(ctx, tx, action)
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("store: change approval mode: %w", err)
+	}
+	return mode, nil
+}
+
+// ChangeApprovalSettings returns the mode of every action, direct where unset.
+func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
+	out := map[string]string{
+		ChangeActionEnforcementDisable: ChangeModeDirect,
+		ChangeActionRetention:          ChangeModeDirect,
+		ChangeActionBilling:            ChangeModeDirect,
+	}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select action, mode from change_approval_settings`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var action, mode string
+			if err := rows.Scan(&action, &mode); err != nil {
+				return err
+			}
+			out[action] = mode
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: change approval settings: %w", err)
+	}
+	return out, nil
+}
+
+// SetChangeApprovalMode upserts one action's mode and writes the audit row in
+// the same transaction.
+func (db *DB) SetChangeApprovalMode(ctx context.Context, tenantID uuid.UUID, action, mode string, updatedBy uuid.UUID, audit AuditEntry) error {
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			insert into change_approval_settings (tenant_id, action, mode, updated_by, updated_at)
+			values ($1, $2, $3, $4, now())
+			on conflict (tenant_id, action) do update
+			set mode = excluded.mode, updated_by = excluded.updated_by, updated_at = now()`,
+			tenantID, action, mode, updatedBy); err != nil {
+			return err
+		}
+		audit.TenantID = tenantID
+		_, err := db.AppendAuditTx(ctx, tx, audit)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: set change approval mode: %w", err)
+	}
+	return nil
+}
+
+// InsertChangeApprovalTx stores a pending request.
+func InsertChangeApprovalTx(ctx context.Context, tx pgx.Tx, a ChangeApproval) error {
+	_, err := tx.Exec(ctx, `
+		insert into change_approvals
+			(tenant_id, id, action, params, reason, requested_by, requested_at, expires_at, status)
+		values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, 'pending')`,
+		a.TenantID, a.ID, a.Action, string(a.Params), a.Reason, a.RequestedBy, a.RequestedAt, a.ExpiresAt)
+	return err
+}
+
+// LockChangeApprovalTx reads one request FOR UPDATE, so two deciders serialise.
+func LockChangeApprovalTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (ChangeApproval, error) {
+	// FOR UPDATE OF a: the joined users rows are not ours to lock.
+	a, err := scanChangeApproval(tx.QueryRow(ctx,
+		`select `+changeApprovalCols+` `+changeApprovalFrom+` where a.id = $1 for update of a`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ChangeApproval{}, ErrChangeApprovalNotFound
+	}
+	return a, err
+}
+
+// UpdateChangeApprovalTx records a decision (or an expiry or cancellation).
+func UpdateChangeApprovalTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, status string, decidedBy *uuid.UUID, note string, at time.Time) error {
+	_, err := tx.Exec(ctx, `
+		update change_approvals
+		set status = $2, decided_by = $3, decided_at = $4, decision_note = nullif($5, '')
+		where id = $1`, id, status, decidedBy, at, note)
+	return err
+}
+
+// SetChangeApprovalStatus changes only the status, for the post-commit
+// outcome of an action that could not run inside the deciding transaction.
+func (db *DB) SetChangeApprovalStatus(ctx context.Context, tenantID, id uuid.UUID, status string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `update change_approvals set status = $2 where id = $1`, id, status)
+		return err
+	})
+}
+
+// GetChangeApproval reads one request.
+func (db *DB) GetChangeApproval(ctx context.Context, tenantID, id uuid.UUID) (ChangeApproval, error) {
+	var a ChangeApproval
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		a, err = scanChangeApproval(tx.QueryRow(ctx,
+			`select `+changeApprovalCols+` `+changeApprovalFrom+` where a.id = $1`, id))
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ChangeApproval{}, ErrChangeApprovalNotFound
+	}
+	return a, err
+}
+
+// ListChangeApprovals lists requests newest first, optionally of one status.
+func (db *DB) ListChangeApprovals(ctx context.Context, tenantID uuid.UUID, status string, limit int) ([]ChangeApproval, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	out := []ChangeApproval{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx,
+			`select `+changeApprovalCols+` `+changeApprovalFrom+`
+			 where ($1::text = '' or a.status = $1)
+			 order by a.requested_at desc limit $2`, status, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			a, err := scanChangeApproval(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list change approvals: %w", err)
+	}
+	return out, nil
+}

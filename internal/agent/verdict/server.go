@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/policy"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/policy"
 )
 
 // Timing.
@@ -72,6 +72,10 @@ type Stats struct {
 	Overloaded int64
 	Panics     int64
 	Malformed  int64
+	// FailClosedDenied counts denies issued because the budget expired under an
+	// applicable fail-closed policy. Appended last so positional readers of
+	// Stats keep working.
+	FailClosedDenied int64
 }
 
 // Server answers verdict requests from the kernel shim.
@@ -90,6 +94,9 @@ type Server struct {
 	panics     atomic.Int64
 	malformed  atomic.Int64
 
+	failClosed       func(Request) bool
+	failClosedDenied atomic.Int64
+
 	// active is how many shim connections are open right now.
 	//
 	// Live count rather than "has one ever connected", because the question the
@@ -106,6 +113,11 @@ type Options struct {
 	// deployment should not.
 	Budget time.Duration
 	Now    func() time.Time
+	// FailClosed, when set, is consulted ONLY when the decision budget expires.
+	// Returning true turns that expiry into a deny (ReasonFailClosed); nil, or
+	// false, keeps the fail-open default. It is never consulted for a decider
+	// error, a panic, overload, a malformed frame or a suppressed verdict.
+	FailClosed func(Request) bool
 }
 
 func New(opt Options) *Server {
@@ -124,6 +136,8 @@ func New(opt Options) *Server {
 		now:     opt.Now,
 		budget:  opt.Budget,
 		sem:     make(chan struct{}, MaxInFlight),
+
+		failClosed: opt.FailClosed,
 	}
 }
 
@@ -135,6 +149,8 @@ func (s *Server) Stats() Stats {
 		Overloaded: s.overloaded.Load(),
 		Panics:     s.panics.Load(),
 		Malformed:  s.malformed.Load(),
+
+		FailClosedDenied: s.failClosedDenied.Load(),
 	}
 }
 
@@ -268,7 +284,7 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 				done <- outcome{err: errors.New("verdict: decision panicked")}
 			}
 		}()
-		result, err := s.decider.Evaluate(observationOf(req))
+		result, err := s.decider.Evaluate(ObservationOf(req))
 		done <- outcome{result: result, err: err}
 	}()
 
@@ -278,6 +294,17 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 		// finish and write to a buffered channel nobody reads, so a slow
 		// inspection costs one goroutine rather than a leak.
 		s.timeouts.Add(1)
+
+		// The one place a fail-closed policy may turn the budget expiry into a
+		// deny (ADR-0004 control 2). Only a real deadline counts, not a parent
+		// cancellation on shutdown, and a hook that panics answers allow.
+		if ctx.Err() == context.DeadlineExceeded && s.shouldFailClosed(req) {
+			s.failClosedDenied.Add(1)
+			s.log.Warn("verdict budget exceeded; denying (fail-closed policy)",
+				"path", req.Path, "budget", s.budget)
+			return Response{ID: req.ID, Decision: DecisionDeny, Reason: ReasonFailClosed}
+		}
+
 		s.log.Warn("verdict budget exceeded; permitting",
 			"path", req.Path, "budget", s.budget)
 		return Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonTimeout}
@@ -306,12 +333,52 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 // Quarantine permits the copy and acts on the file afterwards.
 func blocks(v policy.Verdict) bool { return v.Blocks() }
 
-// observationOf maps a shim request onto the type the decision loop already
+// shouldFailClosed consults the optional fail-closed hook. Any panic in it is
+// contained and answers false, so the hook can never make the deny path less
+// safe than the allow it replaces.
+func (s *Server) shouldFailClosed(req Request) (deny bool) {
+	if s.failClosed == nil {
+		return false
+	}
+	defer func() {
+		if v := recover(); v != nil {
+			s.panics.Add(1)
+			s.log.Error("fail-closed hook panicked; permitting", "panic", v)
+			deny = false
+		}
+	}()
+	return s.failClosed(req)
+}
+
+// Decide evaluates one request within the budget, exactly as the socket path
+// does. Exported for in-process shims (the Linux fanotify enforcer) that
+// reuse the Decider, the budget and the counters without a wire protocol. It
+// does not apply the MaxInFlight bound; the caller owns that.
+func (s *Server) Decide(ctx context.Context, req Request) Response {
+	s.requests.Add(1)
+	resp := s.decide(ctx, req)
+	if resp.Decision == DecisionDeny {
+		s.denied.Add(1)
+	}
+	return resp
+}
+
+// RegisterShim marks a non-socket shim as attached and returns an idempotent
+// release. This is how an in-process shim such as the fanotify enforcer makes
+// ShimAttached truthful: call it only once the shim is live, and release it
+// when the shim stops.
+func (s *Server) RegisterShim() (release func()) {
+	s.active.Add(1)
+	var once sync.Once
+	return func() { once.Do(func() { s.active.Add(-1) }) }
+}
+
+// ObservationOf maps a shim request onto the type the decision loop already
 // speaks, so enforcement and monitoring run the identical evaluator. Two code
 // paths that could disagree about what a policy means is the defect this
 // avoids -- and it is what makes monitor-mode results predictive of what
 // enforcement will do, which is the whole premise of ADR-0002.
-func observationOf(req Request) collector.Observation {
+func ObservationOf(req Request) collector.Observation {
 	return collector.Observation{
 		Channel:    req.Channel,
 		Operation:  req.Operation,

@@ -9,9 +9,10 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/client"
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/client"
+	"github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // commandLoop long-polls for operator commands and answers each one.
@@ -74,6 +75,14 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 		result = a.answerQuery(cmd.Payload)
 	case protocol.CommandKindLabel:
 		result = a.answerLabel(cmd.Payload)
+	case protocol.CommandKindUpdate:
+		result = a.answerUpdate(ctx, cmd.Payload)
+	case protocol.CommandKindInstallStaged:
+		result = a.answerInstallStaged(ctx, cmd.Payload)
+	case protocol.CommandKindUninstall:
+		result = a.answerUninstall(ctx, cmd.Payload)
+	case protocol.CommandKindPatchStatus:
+		result = a.answerPatchStatus(ctx)
 	default:
 		result.Error = "unsupported command kind: " + cmd.Kind
 	}
@@ -121,7 +130,7 @@ func (a *Agent) answerDeviceInfo() protocol.CommandResult {
 }
 
 // answerLabel writes or clears a label floor on this device's own
-// filesystem -- the same write dsctl label set/clear performs from a
+// filesystem -- the same write dssonectl label set/clear performs from a
 // terminal here, dispatched from the console instead. Trusts Path the way
 // it trusts any operator-issued command: the control plane that can push a
 // policy bundle this agent blocks or redacts on can already do far more
@@ -163,6 +172,158 @@ func (a *Agent) answerLabel(payload json.RawMessage) protocol.CommandResult {
 	body, err := json.Marshal(res)
 	if err != nil {
 		return protocol.CommandResult{Error: "could not encode label result"}
+	}
+	return protocol.CommandResult{Result: body}
+}
+
+// --- Patch install (folded OS install engine) -------------------------------
+//
+// These three handlers drive the absorbed offline-patcher install engine
+// (internal/agent/patch) over the same long-poll command channel the query and
+// label commands use. They are a DISTINCT code path from the DLP decision loop
+// and FAIL-SAFE: an install runs only after the signed manifest, payload hash,
+// approval and entitlement all check out; on any failure they install nothing
+// and return a CommandResult error. This is deliberately the opposite posture
+// to the fail-open DLP core -- withholding a patch is safe, withholding DLP
+// protection is not (ADR-0004).
+
+// answerUpdate accepts the assignment named by an UpdatePayload. Update means
+// "deliver this signed assignment": the engine verifies the ticket and stages
+// it (state assigned) and returns at once; the download runs in the background
+// and the install happens later, on an admin trigger, the user's choice or the
+// deadline. Nothing is installed here. The staged_rollout / multi_os /
+// auto_approve patcher add-ons gate WHETHER such a command is issued and how it
+// is approved server-side; the agent's job is the fail-safe verification, so it
+// never stages on doubt.
+func (a *Agent) answerUpdate(ctx context.Context, payload json.RawMessage) protocol.CommandResult {
+	var p protocol.UpdatePayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return protocol.CommandResult{Error: "malformed update payload"}
+	}
+	if p.PackageID == "" {
+		return protocol.CommandResult{Error: "package_id is required"}
+	}
+	if a.patch == nil {
+		return protocol.CommandResult{Error: "patch engine unavailable"}
+	}
+
+	if p.Ticket == nil {
+		// Fail-safe: an assignment with no signed ticket is never acted on.
+		return protocol.CommandResult{Error: "unsigned assignment refused"}
+	}
+
+	rep, err := a.patch.Stage(ctx, patchtypes.Assignment{PackageID: p.PackageID, KB: p.KB}, *p.Ticket)
+	if err != nil {
+		// Fail-safe: nothing was staged or installed. Report the engine's reason.
+		return protocol.CommandResult{Error: err.Error()}
+	}
+	return patchReportResult(rep)
+}
+
+// answerInstallStaged is the administrator trigger: install a package this
+// device has already downloaded, verified and staged. The command carries no
+// authority of its own. The manager loads the ticket it staged for the named
+// deployment and package, verifies it again (signature, device, expiry,
+// approval, entitlement), re-hashes the staged file and only then installs; a
+// forged, stale or premature command installs nothing.
+func (a *Agent) answerInstallStaged(ctx context.Context, payload json.RawMessage) protocol.CommandResult {
+	var p protocol.InstallStagedPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return protocol.CommandResult{Error: "malformed install_staged payload"}
+	}
+	if p.DeploymentID == "" || p.PackageID == "" {
+		return protocol.CommandResult{Error: "deployment_id and package_id are required"}
+	}
+	if a.patch == nil {
+		return protocol.CommandResult{Error: "patch engine unavailable"}
+	}
+
+	rep, err := a.patch.InstallStaged(ctx, p.DeploymentID, p.PackageID, p.TriggerID, p.IgnoreWindow)
+	if err != nil {
+		return protocol.CommandResult{Error: err.Error()}
+	}
+	res := patchReportResult(rep)
+	if rep.State == protocol.PatchStateFailed {
+		res.Error = rep.Detail
+	}
+	return res
+}
+
+// answerUninstall removes the package named by an UninstallPayload via the
+// engine's UninstallOne, with the same fail-safe refusal when the removal
+// cannot be verified against a signed package.
+func (a *Agent) answerUninstall(ctx context.Context, payload json.RawMessage) protocol.CommandResult {
+	var p protocol.UninstallPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return protocol.CommandResult{Error: "malformed uninstall payload"}
+	}
+	if p.PackageID == "" {
+		return protocol.CommandResult{Error: "package_id is required"}
+	}
+	if a.patch == nil {
+		return protocol.CommandResult{Error: "patch engine unavailable"}
+	}
+
+	if p.Ticket == nil {
+		return protocol.CommandResult{Error: "unsigned assignment refused"}
+	}
+
+	rep, err := a.patch.UninstallOne(ctx, patchtypes.Assignment{PackageID: p.PackageID, KB: p.KB}, *p.Ticket)
+	if err != nil {
+		return protocol.CommandResult{Error: err.Error()}
+	}
+	return patchReportResult(rep)
+}
+
+// answerPatchStatus reports the per-package install state from local inventory.
+// Unlike update/uninstall this needs no trust material -- it reads what the OS
+// already has installed -- so it returns real data.
+func (a *Agent) answerPatchStatus(ctx context.Context) protocol.CommandResult {
+	if a.patch == nil {
+		return protocol.CommandResult{Error: "patch engine unavailable"}
+	}
+	inv, _, err := a.patch.Status(ctx)
+	if err != nil {
+		return protocol.CommandResult{Error: err.Error()}
+	}
+
+	out := protocol.PatchStatusResult{Packages: make([]protocol.PackageState, 0, len(inv))}
+	for _, it := range inv {
+		out.Packages = append(out.Packages, protocol.PackageState{
+			PackageID: it.ID,
+			KB:        kbOf(it),
+			State:     "installed", // present in local inventory
+			Detail:    it.Name,
+		})
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		return protocol.CommandResult{Error: "could not encode patch status"}
+	}
+	return protocol.CommandResult{Result: body}
+}
+
+// kbOf returns the KB identifier for an inventory item when it is a Windows
+// update ("kb" kind), empty otherwise.
+func kbOf(it patchtypes.InventoryItem) string {
+	if it.Kind == "kb" {
+		return it.ID
+	}
+	return ""
+}
+
+// patchReportResult maps the engine's per-package Report onto a one-package
+// PatchStatusResult for the command reply.
+func patchReportResult(rep patchtypes.Report) protocol.CommandResult {
+	out := protocol.PatchStatusResult{Packages: []protocol.PackageState{{
+		PackageID: rep.PackageID,
+		State:     rep.State,
+		ExitCode:  rep.ExitCode,
+		Detail:    rep.Detail,
+	}}}
+	body, err := json.Marshal(out)
+	if err != nil {
+		return protocol.CommandResult{Error: "could not encode patch result"}
 	}
 	return protocol.CommandResult{Result: body}
 }

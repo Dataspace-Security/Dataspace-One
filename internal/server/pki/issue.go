@@ -131,7 +131,7 @@ func (ca *CA) IssueDeviceCert(csr *x509.CertificateRequest, id DeviceIdentity, n
 		// Built here, not copied from the request.
 		Subject: pkix.Name{
 			CommonName:         id.DeviceID.String(),
-			OrganizationalUnit: []string{"dataspace-dlp-agent"},
+			OrganizationalUnit: []string{"dataspace-dssone-agent"},
 		},
 		URIs:      []*url.URL{id.URI()},
 		NotBefore: now.Add(-5 * time.Minute),

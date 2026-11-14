@@ -5,9 +5,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/dataspace-security/dlp/internal/server/retention"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/retention"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // retentionRequest is the settings body. Pointers so that omitting a field
@@ -17,6 +18,12 @@ type retentionRequest struct {
 	EventDays    *int `json:"event_days"`
 	EvidenceDays *int `json:"evidence_days"`
 	IncidentDays *int `json:"incident_days"`
+	// LakeDays is the log-lake window. Omitted by clients that predate it,
+	// which leaves the stored (or default) value untouched.
+	LakeDays *int `json:"lake_days"`
+	// Reason is read only when the workspace requires a second person to
+	// approve retention changes (change_approval_settings); ignored otherwise.
+	Reason string `json:"reason"`
 }
 
 // handleGetRetention returns the tenant's windows, or the defaults.
@@ -48,6 +55,7 @@ func (s *Server) handleGetRetention(w http.ResponseWriter, r *http.Request) {
 			"min_event_days":    retention.MinEventDays,
 			"min_evidence_days": retention.MinEvidenceDays,
 			"min_incident_days": retention.MinIncidentDays,
+			"min_lake_days":     retention.MinLakeDays,
 			"max_days":          retention.MaxDays,
 		},
 		// What the sweep does not touch, stated to whoever reads this page
@@ -77,7 +85,7 @@ func (s *Server) handleGetRetention(w http.ResponseWriter, r *http.Request) {
 // investigation that finds the events gone deserves a record of who decided
 // that and when.
 func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.RetentionChange)
 	if !ok {
 		return
 	}
@@ -109,6 +117,9 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 	if req.IncidentDays != nil {
 		current.IncidentDays = *req.IncidentDays
 	}
+	if req.LakeDays != nil {
+		current.LakeDays = *req.LakeDays
+	}
 
 	// Shortening the event window below the evidence window is not a
 	// contradiction unless the caller asked for both. Evidence is a column on
@@ -130,6 +141,15 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Two-person mode parks the validated change for a second person; the
+	// default (direct) falls through unchanged.
+	if s.gateChange(w, r, p, store.ChangeActionRetention, retentionParams{
+		EventDays: current.EventDays, EvidenceDays: current.EvidenceDays,
+		IncidentDays: current.IncidentDays, LakeDays: current.LakeDays,
+	}, req.Reason) {
+		return
+	}
+
 	saved, err := s.db.PutRetentionSettings(r.Context(), current)
 	if err != nil {
 		s.fail(w, r, err)
@@ -142,6 +162,7 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		"event_days":    map[string]int{"from": before.EventDays, "to": saved.EventDays},
 		"evidence_days": map[string]int{"from": before.EvidenceDays, "to": saved.EvidenceDays},
 		"incident_days": map[string]int{"from": before.IncidentDays, "to": saved.IncidentDays},
+		"lake_days":     map[string]int{"from": before.LakeDays, "to": saved.LakeDays},
 		"was_default":   before.Default,
 		// A window we shortened rather than the administrator is exactly the
 		// thing they should be able to find later, when they wonder why evidence

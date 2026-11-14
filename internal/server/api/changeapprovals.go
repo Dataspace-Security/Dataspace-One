@@ -1,0 +1,437 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/changeapproval"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/retention"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/webhooks"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Two-person change approval. See internal/server/changeapproval for the rules.
+//
+//	GET  /api/v1/change-approvals?status=     list (approval.decide, approval.configure or export.read)
+//	POST /api/v1/change-approvals/{id}/approve  approval.decide, never the requester
+//	POST /api/v1/change-approvals/{id}/deny     approval.decide
+//	POST /api/v1/change-approvals/{id}/cancel   the requester only
+//	GET  /api/v1/change-approvals/settings    the mode of every action
+//	PUT  /api/v1/change-approvals/settings    approval.configure  {"action","mode"}
+//
+// The covered actions answer 202 {approval_id, status:"pending"} instead of
+// applying when their mode is two_person. The default mode is direct, in which
+// case the handlers behave exactly as they did before.
+
+// retentionParams is what an approved retention change applies.
+type retentionParams struct {
+	EventDays    int `json:"event_days"`
+	EvidenceDays int `json:"evidence_days"`
+	IncidentDays int `json:"incident_days"`
+	LakeDays     int `json:"lake_days"`
+}
+
+func (p retentionParams) settings() store.RetentionSettings {
+	return store.RetentionSettings{
+		EventDays: p.EventDays, EvidenceDays: p.EvidenceDays,
+		IncidentDays: p.IncidentDays, LakeDays: p.LakeDays,
+	}
+}
+
+// enforcementParams is what an approved enforcement disable applies.
+type enforcementParams struct {
+	Reason string `json:"reason"`
+}
+
+// planParams is what an approved plan change applies.
+type planParams struct {
+	Plan  string `json:"plan"`
+	Cycle string `json:"cycle"`
+}
+
+// txAudit writes an audit row inside a transaction the caller holds, stamping
+// an active elevation grant the way auditOn does.
+func (s *Server) txAudit(ctx context.Context, tx pgx.Tx, p tenancy.Principal, action, targetType, target string, detail map[string]any) error {
+	if p.ElevationGrantID != uuid.Nil {
+		detail["elevation_grant"] = p.ElevationGrantID.String()
+	}
+	body, _ := json.Marshal(detail)
+	uid := p.UserID
+	_, err := s.db.AppendAuditTx(ctx, tx, store.AuditEntry{
+		TenantID: p.TenantID, ActorID: &uid, ActorEmail: p.Email,
+		Action: action, TargetType: targetType, TargetID: target, Detail: body,
+	})
+	return err
+}
+
+// registerChangeExecutors installs what each covered action does once a
+// second person approves it.
+func (s *Server) registerChangeExecutors() {
+	s.changes.Register(store.ChangeActionRetention, changeapproval.Executor{
+		Validate: func(raw json.RawMessage) error {
+			var rp retentionParams
+			if err := json.Unmarshal(raw, &rp); err != nil {
+				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
+			}
+			if err := retention.Validate(rp.settings()); err != nil {
+				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
+			}
+			return nil
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx, approver tenancy.Principal, a store.ChangeApproval) error {
+			var rp retentionParams
+			if err := json.Unmarshal(a.Params, &rp); err != nil {
+				return err
+			}
+			set := rp.settings()
+			set.TenantID = a.TenantID
+			set.UpdatedBy = &a.RequestedBy
+			if _, err := store.PutRetentionSettingsTx(ctx, tx, set); err != nil {
+				return err
+			}
+			return s.txAudit(ctx, tx, approver, "retention.configure", "tenant", a.TenantID.String(), map[string]any{
+				"event_days": rp.EventDays, "evidence_days": rp.EvidenceDays,
+				"incident_days": rp.IncidentDays, "lake_days": rp.LakeDays,
+				"change_approval": a.ID.String(), "requested_by": a.RequestedByEmail,
+			})
+		},
+	})
+
+	s.changes.Register(store.ChangeActionEnforcementDisable, changeapproval.Executor{
+		Validate: func(raw json.RawMessage) error {
+			var ep enforcementParams
+			if err := json.Unmarshal(raw, &ep); err != nil || strings.TrimSpace(ep.Reason) == "" {
+				return fmt.Errorf("%w: a reason is required", changeapproval.ErrInvalidParams)
+			}
+			return nil
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx, approver tenancy.Principal, a store.ChangeApproval) error {
+			var ep enforcementParams
+			if err := json.Unmarshal(a.Params, &ep); err != nil {
+				return err
+			}
+			if err := store.SetEnforcementTx(ctx, tx, a.TenantID, true, ep.Reason, time.Now()); err != nil {
+				return err
+			}
+			return s.txAudit(ctx, tx, approver, "enforcement.disable", "tenant", a.TenantID.String(), map[string]any{
+				"reason": ep.Reason, "change_approval": a.ID.String(), "requested_by": a.RequestedByEmail,
+			})
+		},
+		// Announced only now, for a change that really happened.
+		AfterCommit: func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error {
+			var ep enforcementParams
+			_ = json.Unmarshal(a.Params, &ep)
+			s.notify.Emit(ctx, a.TenantID, notify.EnforcementDisabled, notify.Payload{
+				Title: "Enforcement turned off",
+				Body: a.RequestedByEmail + " asked and " + approver.Email +
+					" approved turning the tenant-wide kill switch off: " + ep.Reason +
+					". Agents stop blocking on their next heartbeat.",
+				Link: "/rollout",
+			})
+			s.webhooks.Emit(ctx, a.TenantID, webhooks.EventEnforcementDisabled, map[string]any{
+				"reason": ep.Reason, "disabled_by": a.RequestedByEmail, "approved_by": approver.Email,
+				"link": s.webhooks.Link("/rollout"),
+			})
+			s.log.Warn("enforcement switch changed",
+				"tenant", a.TenantID, "disabled", true, "by", a.RequestedByEmail,
+				"approved_by", approver.Email, "reason", ep.Reason)
+			return nil
+		},
+	})
+
+	s.changes.Register(store.ChangeActionBilling, changeapproval.Executor{
+		Validate: func(raw json.RawMessage) error {
+			var pp planParams
+			if err := json.Unmarshal(raw, &pp); err != nil {
+				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
+			}
+			if _, ok := billing.Find(pp.Plan); !ok {
+				return fmt.Errorf("%w: unknown plan", changeapproval.ErrInvalidParams)
+			}
+			if !billing.ValidCycle(pp.Cycle) {
+				return fmt.Errorf("%w: cycle must be monthly or yearly", changeapproval.ErrInvalidParams)
+			}
+			return nil
+		},
+		// Billing talks to the payment provider and cannot run inside the
+		// deciding transaction, so it runs right after the commit; a failure is
+		// recorded as approved_apply_failed. The whole plan-change logic runs
+		// again against the state as it is now, so a change that is no longer
+		// valid is refused rather than forced.
+		AfterCommit: func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error {
+			var pp planParams
+			if err := json.Unmarshal(a.Params, &pp); err != nil {
+				return err
+			}
+			rec := &captureWriter{header: http.Header{}, code: http.StatusOK}
+			req := (&http.Request{
+				Method: http.MethodPost, URL: &url.URL{Path: "/api/v1/billing/plan"}, Header: http.Header{},
+			}).WithContext(ctx)
+			s.planChange(rec, req, approver, changePlanRequest{Plan: pp.Plan, Cycle: pp.Cycle}, true)
+			if rec.code >= 400 {
+				return errors.New(rec.message())
+			}
+			return nil
+		},
+	})
+}
+
+// captureWriter is a ResponseWriter that keeps the status and error text, so
+// handler logic written against one can be run outside a request.
+type captureWriter struct {
+	header http.Header
+	code   int
+	body   []byte
+}
+
+func (c *captureWriter) Header() http.Header  { return c.header }
+func (c *captureWriter) WriteHeader(code int) { c.code = code }
+func (c *captureWriter) Write(b []byte) (int, error) {
+	if len(c.body) < 4<<10 {
+		c.body = append(c.body, b...)
+	}
+	return len(b), nil
+}
+
+// message extracts the "error" field writeError produced.
+func (c *captureWriter) message() string {
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(c.body, &e) == nil && e.Error != "" {
+		return e.Error
+	}
+	return fmt.Sprintf("status %d", c.code)
+}
+
+// gateChange is the hook the covered handlers call after they have validated
+// their input and checked the caller's own permission. It returns true when it
+// has answered the request:
+//
+//   - mode two_person: a pending request is stored and the caller gets 202;
+//   - a failure to read the mode or store the request: the error response.
+//
+// It returns false in the default direct mode, and the handler carries on
+// unchanged.
+func (s *Server) gateChange(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string, params any, reason string) bool {
+	mode, err := s.changes.Mode(r.Context(), p.TenantID, action)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if mode != store.ChangeModeTwoPerson {
+		return false
+	}
+	a, err := s.changes.Request(r.Context(), p, action, params, reason)
+	if err != nil {
+		s.changeError(w, r, err)
+		return true
+	}
+	writeJSON(w, r, http.StatusAccepted, map[string]any{
+		"approval_id": a.ID, "status": a.Status, "action": a.Action, "expires_at": a.ExpiresAt,
+		"message": "This change needs a second person to approve it.",
+	})
+	return true
+}
+
+// changeError maps the workflow's errors onto statuses.
+func (s *Server) changeError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, store.ErrChangeApprovalNotFound):
+		writeError(w, r, http.StatusNotFound, "change request not found")
+	case errors.Is(err, changeapproval.ErrReasonTooShort):
+		writeError(w, r, http.StatusBadRequest, "a reason of at least 10 characters is required for a change that needs approval")
+	case errors.Is(err, changeapproval.ErrUnknownAction), errors.Is(err, changeapproval.ErrInvalidParams):
+		writeError(w, r, http.StatusBadRequest, err.Error())
+	case errors.Is(err, changeapproval.ErrSelfApproval):
+		writeError(w, r, http.StatusForbidden, "you cannot decide your own request")
+	case errors.Is(err, changeapproval.ErrNotRequester):
+		writeError(w, r, http.StatusForbidden, "only the requester can cancel a request")
+	case errors.Is(err, changeapproval.ErrNotPending):
+		writeError(w, r, http.StatusConflict, "this request has already been decided")
+	case errors.Is(err, changeapproval.ErrExpired):
+		writeError(w, r, http.StatusConflict, "this request expired; ask again")
+	case errors.Is(err, changeapproval.ErrApplyFailed):
+		writeError(w, r, http.StatusBadGateway, "approved, but the change could not be applied: "+err.Error())
+	default:
+		s.fail(w, r, err)
+	}
+}
+
+// changeReader admits who may read requests and settings: deciders, approval
+// administrators and auditors.
+func (s *Server) changeReader(w http.ResponseWriter, r *http.Request) (tenancy.Principal, bool) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return tenancy.Principal{}, false
+	}
+	set, grant, err := s.effectivePermissions(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return tenancy.Principal{}, false
+	}
+	if !set.Has(rbac.ApprovalDecide) && !set.Has(rbac.ApprovalConfigure) && !set.Has(rbac.ExportRead) {
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return tenancy.Principal{}, false
+	}
+	p.ElevationGrantID = grant
+	return p, true
+}
+
+func (s *Server) handleListChangeApprovals(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.changeReader(w, r)
+	if !ok {
+		return
+	}
+	status := r.URL.Query().Get("status")
+	switch status {
+	case "", store.ChangeStatusPending, store.ChangeStatusApproved, store.ChangeStatusDenied,
+		store.ChangeStatusExpired, store.ChangeStatusCancelled, store.ChangeStatusApprovedApplyFail:
+	default:
+		writeError(w, r, http.StatusBadRequest, "unknown status")
+		return
+	}
+	rows, err := s.db.ListChangeApprovals(r.Context(), p.TenantID, status, 100)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": rows})
+}
+
+type changeDecisionBody struct {
+	Note string `json:"note"`
+}
+
+func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bool) {
+	p, ok := s.require(w, r, rbac.ApprovalDecide)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request id")
+		return
+	}
+	var body changeDecisionBody
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &body); err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed body")
+			return
+		}
+	}
+	a, err := s.changes.Decide(r.Context(), p, id, approve, body.Note)
+	if err != nil {
+		s.changeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, a)
+}
+
+func (s *Server) handleApproveChange(w http.ResponseWriter, r *http.Request) {
+	s.decideChange(w, r, true)
+}
+
+func (s *Server) handleDenyChange(w http.ResponseWriter, r *http.Request) {
+	s.decideChange(w, r, false)
+}
+
+func (s *Server) handleCancelChange(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request id")
+		return
+	}
+	a, err := s.changes.Cancel(r.Context(), p, id)
+	if err != nil {
+		s.changeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, a)
+}
+
+func (s *Server) handleGetChangeSettings(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.changeReader(w, r)
+	if !ok {
+		return
+	}
+	modes, err := s.db.ChangeApprovalSettings(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"settings": modes,
+		"warnings": map[string]string{
+			store.ChangeActionEnforcementDisable: "Two-person approval on this action delays the panic button: " +
+				"turning enforcement off waits for a second person. Turning it back on is never gated.",
+		},
+	})
+}
+
+type changeSettingBody struct {
+	Action string `json:"action"`
+	Mode   string `json:"mode"`
+}
+
+func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.ApprovalConfigure)
+	if !ok {
+		return
+	}
+	var body changeSettingBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	if !store.ChangeAction(body.Action) {
+		writeError(w, r, http.StatusBadRequest, "unknown action")
+		return
+	}
+	if body.Mode != store.ChangeModeDirect && body.Mode != store.ChangeModeTwoPerson {
+		writeError(w, r, http.StatusBadRequest, "mode must be direct or two_person")
+		return
+	}
+	prev, err := s.db.ChangeApprovalMode(r.Context(), p.TenantID, body.Action)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	detail := map[string]any{"action": body.Action, "from": prev, "to": body.Mode}
+	if p.ElevationGrantID != uuid.Nil {
+		detail["elevation_grant"] = p.ElevationGrantID.String()
+	}
+	raw, _ := json.Marshal(detail)
+	uid := p.UserID
+	if err := s.db.SetChangeApprovalMode(r.Context(), p.TenantID, body.Action, body.Mode, p.UserID, store.AuditEntry{
+		ActorID: &uid, ActorEmail: p.Email, Action: "change_approval.configure",
+		TargetType: "change_approval_settings", TargetID: body.Action, Detail: raw,
+	}); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	modes, err := s.db.ChangeApprovalSettings(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"settings": modes})
+}

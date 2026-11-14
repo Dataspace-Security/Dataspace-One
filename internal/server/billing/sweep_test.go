@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/billing"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 )
 
 // The sweep is Transition (proven without a database in transition_test.go)
@@ -49,7 +49,7 @@ func TestSweepRollsRenewsSwitchesAndCancels(t *testing.T) {
 	set(cancel, func(s *store.BillingState) { s.CancelAtPeriodEnd = true })
 	set(early, func(s *store.BillingState) { later := periodEnd.AddDate(0, 0, 7); s.PeriodEndsAt = &later })
 
-	moved, err := billing.SweepOnce(ctx, env.DB, log, billing.Manual{}, now)
+	moved, err := billing.SweepOnce(ctx, env.DB, log, billing.Manual{}, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestSweepRollsRenewsSwitchesAndCancels(t *testing.T) {
 	}
 
 	// A second pass finds nothing: the sweep is idempotent between periods.
-	if again, _ := billing.SweepOnce(ctx, env.DB, log, billing.Manual{}, now); again != 0 {
+	if again, _ := billing.SweepOnce(ctx, env.DB, log, billing.Manual{}, nil, now); again != 0 {
 		t.Errorf("second pass moved %d tenants", again)
 	}
 }

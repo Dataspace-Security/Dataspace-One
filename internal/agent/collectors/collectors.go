@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dataspace-security/dlp/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
 )
 
 // FileCollector watches directories for file activity.

@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/edm"
-	dlpfingerprint "github.com/dataspace-security/dlp/internal/fingerprint"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/edm"
+	dlpfingerprint "github.com/dataspace-security/dssone/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 

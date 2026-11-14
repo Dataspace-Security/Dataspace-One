@@ -7,6 +7,7 @@ import {
   type UsageQuota,
   type UsageReport,
 } from "../lib/api";
+import { formatINR } from "../lib/billing";
 import { useAsync } from "../lib/useAsync";
 import {
   barGap,
@@ -31,7 +32,9 @@ import { Loading, Notice, PageHead, Segmented } from "../components/ui";
  * count, the chart is the Events table bucketed by day, the quota peaks are
  * the same rows' high-water marks, and every limit is the server's own
  * constant -- so a row whose limit reads "no cap" is a row this server
- * genuinely does not bound, not a plan tier the page is hiding.
+ * genuinely does not bound, not a plan tier the page is hiding. The metered
+ * block is the same read the Billing page's ledger shows, so a tile here
+ * and an invoice there never disagree.
  */
 
 // Segmented keys on strings; the range is a number everywhere else.
@@ -72,7 +75,13 @@ export function Usage({
   const usage = useAsync(() => api.usage(days), [days], { onUnauthenticated });
 
   if (usage.loading && !usage.data) return <Loading />;
-  if (usage.error) return <Notice>{usage.error}</Notice>;
+  if (usage.error)
+    return (
+      <>
+        <PageHead title="Usage & quotas" />
+        <Notice>{usage.error}</Notice>
+      </>
+    );
   if (!usage.data) return null;
 
   const u = usage.data;
@@ -81,7 +90,7 @@ export function Usage({
     <>
       <PageHead
         title="Usage & quotas"
-        subtitle="What this workspace consumes against what the server allows. Nothing here is billed by the event; seats are the only meter. Quotas exist to keep one tenant from slowing another."
+        subtitle="What this workspace consumes against what the server allows. Nothing here is billed by the event: seats are the flat meter and paid add-ons meter their live endpoints. Quotas exist to keep one tenant from slowing another."
         actions={
           <div className="usage-actions">
             <Segmented
@@ -121,6 +130,7 @@ export function Usage({
         <div className="usage-aside">
           <ByChannel u={u} />
           <Quotas u={u} />
+          <Metered u={u} />
         </div>
       </div>
     </>
@@ -378,6 +388,71 @@ function Quotas({ u }: { u: UsageReport }) {
         {u.ingest.throttle_drops_events
           ? "Hitting the ingest limit drops the batch that crossed it."
           : "Hitting a quota never drops an event on the server: a throttled batch is refused with a retry time and stays spooled on the endpoint until it is accepted. An endpoint whose spool overflows discards its oldest telemetry, never a block or quarantine record, and the Devices page shows that machine as lost."}
+      </p>
+    </section>
+  );
+}
+
+/* --- Metered paid features ------------------------------------------------ */
+
+/**
+ * The metered side of usage: one line per paid feature this period, priced
+ * live by the deployment's price source with the platform kill switch
+ * applied, and summed. The same read the Billing page's ledger shows, so a
+ * tile here and the invoice it lands on never disagree.
+ *
+ * A feature the kill switch holds produces no line at all; a metered
+ * feature with no live endpoint yet shows its zero, not a hidden row.
+ */
+function Metered({ u }: { u: UsageReport }) {
+  const lines = u.metering.lines;
+  return (
+    <section className="card usage-metered">
+      <div className="usage-chart-head">
+        <h2 className="card-title">Metered this period</h2>
+        <span className="muted">
+          total {formatINR(u.metering.total_paise, { decimals: true })}
+        </span>
+      </div>
+      {lines.length === 0 ? (
+        <p className="tile-note" style={{ margin: 0 }}>
+          No metered features on this workspace: nothing is entitled to a paid
+          add-on, or every add-on the kill switch holds. Seats stay the only
+          flat meter; a line lands here the moment a paid add-on is entitled,
+          with its endpoint count at zero until one runs it.
+        </p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Feature</th>
+              <th>Endpoints</th>
+              <th>Per endpoint / mo</th>
+              <th>Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) => (
+              <tr key={`${l.product}-${l.feature}`}>
+                <td>
+                  <span className="mono">
+                    {l.product} · {l.feature}
+                  </span>
+                </td>
+                <td className="mono num">{l.distinct_endpoints}</td>
+                <td className="mono">{formatINR(l.unit_paise)} / mo</td>
+                <td className="mono">
+                  {formatINR(l.amount_paise, { decimals: true })}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="tile-note" style={{ margin: 0 }}>
+        Endpoints count distinct machines with the feature on, priced per
+        endpoint per month; a killed feature is withheld before it is metered
+        and never lands here at a zero price.
       </p>
     </section>
   );

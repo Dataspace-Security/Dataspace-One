@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/ingest"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 )
 
@@ -1099,7 +1099,7 @@ func (h *harness) only(t *testing.T) store.Event {
 
 // --- Observability --------------------------------------------------------
 //
-// `dlp_events_total` was a declared metric name from the day the metrics package
+// `dssone_events_total` was a declared metric name from the day the metrics package
 // was written and nothing ever incremented it. The control plane's only signal
 // that a bank's endpoints were still reporting was the HTTP request count --
 // which stays perfectly healthy while every event in every batch is thrown away.
@@ -1108,7 +1108,7 @@ func TestAcceptedEventsAreCounted(t *testing.T) {
 	h := newHarness(t)
 	h.ingest(t, h.event(newEventID()), h.event(newEventID()))
 
-	if got := h.metric(t, `dlp_events_total{outcome="accepted"}`); got != 2 {
+	if got := h.metric(t, `dssone_events_total{outcome="accepted"}`); got != 2 {
 		t.Fatalf("accepted counter = %v, want 2", got)
 	}
 }
@@ -1129,10 +1129,10 @@ func TestDuplicatesAreCountedSeparatelyFromAcceptances(t *testing.T) {
 		h.ingest(t, h.event(id))
 		h.ingest(t, h.event(id))
 
-		if got := h.metric(t, `dlp_events_total{outcome="accepted"}`); got != 1 {
+		if got := h.metric(t, `dssone_events_total{outcome="accepted"}`); got != 1 {
 			t.Errorf("accepted counter = %v, want 1", got)
 		}
-		if got := h.metric(t, `dlp_events_total{outcome="duplicate"}`); got != 1 {
+		if got := h.metric(t, `dssone_events_total{outcome="duplicate"}`); got != 1 {
 			t.Errorf("duplicate counter = %v, want 1", got)
 		}
 	})
@@ -1142,10 +1142,10 @@ func TestDuplicatesAreCountedSeparatelyFromAcceptances(t *testing.T) {
 		id := newEventID()
 		h.ingest(t, h.event(id), h.event(id))
 
-		if got := h.metric(t, `dlp_events_total{outcome="accepted"}`); got != 1 {
+		if got := h.metric(t, `dssone_events_total{outcome="accepted"}`); got != 1 {
 			t.Errorf("accepted counter = %v, want 1", got)
 		}
-		if got := h.metric(t, `dlp_events_total{outcome="duplicate"}`); got != 1 {
+		if got := h.metric(t, `dssone_events_total{outcome="duplicate"}`); got != 1 {
 			t.Errorf("duplicate counter = %v, want 1 — the in-batch duplicate was "+
 				"reported in the acknowledgement and counted nowhere", got)
 		}
@@ -1162,15 +1162,15 @@ func TestRejectedEventsAreCountedWithTheirReason(t *testing.T) {
 	bad.Channel = "carrier-pigeon"
 	h.ingest(t, bad, h.event(newEventID()))
 
-	if got := h.metric(t, `dlp_events_total{outcome="rejected"}`); got != 1 {
+	if got := h.metric(t, `dssone_events_total{outcome="rejected"}`); got != 1 {
 		t.Errorf("rejected counter = %v, want 1", got)
 	}
-	if got := h.metric(t, `dlp_events_rejected_total{reason="unknown_channel"}`); got != 1 {
+	if got := h.metric(t, `dssone_events_rejected_total{reason="unknown_channel"}`); got != 1 {
 		t.Errorf("unknown_channel counter = %v, want 1", got)
 	}
 	// And the good one in the same batch still counts as accepted, because
 	// partial success is the normal case.
-	if got := h.metric(t, `dlp_events_total{outcome="accepted"}`); got != 1 {
+	if got := h.metric(t, `dssone_events_total{outcome="accepted"}`); got != 1 {
 		t.Errorf("accepted counter = %v, want 1", got)
 	}
 }
@@ -1194,13 +1194,13 @@ func TestOneMisbehavingAgentCannotInventTimeSeries(t *testing.T) {
 	h.ingest(t, events...)
 
 	scrape := h.reg.Render()
-	if n := strings.Count(scrape, "dlp_events_rejected_total{"); n != 1 {
+	if n := strings.Count(scrape, "dssone_events_rejected_total{"); n != 1 {
 		t.Fatalf("20 distinct bad channels produced %d series, want 1:\n%s", n, scrape)
 	}
 	if strings.Contains(scrape, "made-up-channel") {
 		t.Fatalf("agent-supplied text reached a metric label:\n%s", scrape)
 	}
-	if got := h.metric(t, `dlp_events_rejected_total{reason="unknown_channel"}`); got != 20 {
+	if got := h.metric(t, `dssone_events_rejected_total{reason="unknown_channel"}`); got != 20 {
 		t.Errorf("unknown_channel counter = %v, want 20", got)
 	}
 }
@@ -1232,11 +1232,11 @@ func TestEveryRejectionCarriesAKnownReason(t *testing.T) {
 	}
 	h.ingest(t, events...)
 
-	if got := h.metric(t, `dlp_events_rejected_total{reason="unknown"}`); got != 0 {
+	if got := h.metric(t, `dssone_events_rejected_total{reason="unknown"}`); got != 0 {
 		t.Errorf("%v rejections fell through to the unknown reason; a rejection path "+
 			"was added without a code in rejection.go", got)
 	}
-	if got := h.metric(t, `dlp_events_total{outcome="rejected"}`); got != float64(len(mutations)) {
+	if got := h.metric(t, `dssone_events_total{outcome="rejected"}`); got != float64(len(mutations)) {
 		t.Errorf("rejected counter = %v, want %d", got, len(mutations))
 	}
 }
@@ -1279,7 +1279,7 @@ func (h *harness) metric(t *testing.T, series string) float64 {
 //
 // This registry publishes a series on first use, which is right for almost
 // everything here and wrong for this one: the alert an operator wants is
-// `rate(dlp_events_total{outcome="accepted"}[15m]) == 0`, and in PromQL a
+// `rate(dssone_events_total{outcome="accepted"}[15m]) == 0`, and in PromQL a
 // comparison against an absent series matches nothing. Without this, the single
 // case that alert exists for -- a deployment where the fleet has never reported
 // at all -- is the one case it stays silent for.
@@ -1288,7 +1288,7 @@ func TestTheEventCountersArePublishedBeforeAnyEventArrives(t *testing.T) {
 
 	scrape := h.reg.Render()
 	for _, outcome := range []string{"accepted", "duplicate", "rejected"} {
-		series := `dlp_events_total{outcome="` + outcome + `"}`
+		series := `dssone_events_total{outcome="` + outcome + `"}`
 		if !strings.Contains(scrape, series) {
 			t.Errorf("%s is absent from a fresh scrape; an alert comparing it to zero "+
 				"would never fire on a control plane no agent has ever reached:\n%s",

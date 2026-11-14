@@ -74,6 +74,22 @@ jobs:
           check-latest: false
       - run: make vet-windows
 
+  # The absorbed patch domain keeps its SQLite-era behaviour behind the
+  # dssone_patch_legacy build tag; the default build and go test never compile
+  # it. Without this job a commit that breaks the gated tree would pass every
+  # other gate green.
+  build-legacy:
+    name: Legacy build tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - run: make build-legacy
+
   # Detection accuracy against the labelled corpus. The numbers are asserted by
   # the test suite above; this job prints the table into the build log so a
   # change in precision is visible in the diff rather than only in a failure.
@@ -152,3 +168,41 @@ jobs:
           go-version-file: go.mod
           check-latest: false
       - run: scripts/verify-reproducible.sh
+
+  # The restore runbook (docs/runbooks/restore-drill.md) as a job: migrate a
+  # scratch database, dump it, restore it into a second one, and require
+  # `dssone-server -verify` to pass on both. A runbook nobody executes is a
+  # runbook that has quietly gone stale. The PostgreSQL service is only the
+  # server the drill creates its own databases on; the postgres user is the
+  # superuser the drill needs for CREATE DATABASE and the role bootstrap.
+  restore-drill:
+    name: Restore drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: drill-only-superuser-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: drill-only-superuser-password
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Build the server
+        run: go build -o dssone-server ./cmd/dssone-server
+      - name: Restore drill
+        run: bash scripts/restore-drill.sh

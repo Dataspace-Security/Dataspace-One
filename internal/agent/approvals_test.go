@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/browser"
-	"github.com/dataspace-security/dlp/internal/agent/config"
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/agent/browser"
+	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 
@@ -63,9 +63,16 @@ func (h *harness) publishApprovePolicy(t *testing.T) {
 // device's retry of the identical prompt is let through and recorded, all
 // without the kernel shim's timeout or the browser channel's own Budget ever
 // being touched.
+//
+// The approve verdict lives on ai_prompt, the paid DLP add-on: the agent
+// only watches the channel when the verified bundle makes the feature
+// effective, so this test needs the entitled, group-assigned bundle that
+// enableAIPrompt cuts -- the standard group-less harness's tenant-wide bundle
+// can never carry it.
 func TestAnApprovedPromptSailsThroughOnRetry(t *testing.T) {
-	h := newHarness(t)
+	h := newHarnessInGroup(t)
 	h.publishApprovePolicy(t)
+	h.enableAIPrompt(t)
 
 	cfg := h.agentConfig()
 	cfg.Mode = config.ModeEnforce

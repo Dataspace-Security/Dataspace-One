@@ -19,16 +19,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/agentapi"
-	"github.com/dataspace-security/dlp/internal/server/bundle"
-	"github.com/dataspace-security/dlp/internal/server/commands"
-	"github.com/dataspace-security/dlp/internal/server/enrollment"
-	"github.com/dataspace-security/dlp/internal/server/ingest"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/agentapi"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/commands"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 )
 
@@ -100,7 +100,7 @@ func selfSignedServerCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "dlp-agent-listener"},
+		Subject:               pkix.Name{CommonName: "dssone-agent-listener"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
@@ -255,7 +255,7 @@ func TestEnrollRejectsABadToken(t *testing.T) {
 	_, csr := newCSR(t)
 
 	resp, _ := f.post(t, f.client(), "/api/agent/v1/enroll", protocol.EnrollRequest{
-		EnrollmentToken: "dsdlp_ent_WRONG", MachineID: "M", Hostname: "h", OS: "windows", CSR: csr,
+		EnrollmentToken: "dsdssone_ent_WRONG", MachineID: "M", Hostname: "h", OS: "windows", CSR: csr,
 	})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("status = %d, want 403", resp.StatusCode)
@@ -695,7 +695,7 @@ func TestDiscardedEventsAreCountedFleetWide(t *testing.T) {
 	}
 
 	scrape := f.reg.Render()
-	if !strings.Contains(scrape, "dlp_endpoint_events_dropped_total 9") {
+	if !strings.Contains(scrape, "dssone_endpoint_events_dropped_total 9") {
 		t.Fatalf("the fleet counter did not move:\n%s", scrape)
 	}
 	// No tenant or device in the labels, per the rule in the metrics package.
@@ -881,7 +881,7 @@ func TestListenerVerifiesAgainstTheIssuingTenantCA(t *testing.T) {
 	// No certificate: the handshake completes and enrollment answers. A bad
 	// token is the cheapest proof that the handler, not the listener, decided.
 	resp, body = f.post(t, f.client(), "/api/agent/v1/enroll", protocol.EnrollRequest{
-		EnrollmentToken: "dlp_not-a-token", MachineID: "MACHINE-C", CSR: csrDER,
+		EnrollmentToken: "dssone_not-a-token", MachineID: "MACHINE-C", CSR: csrDER,
 	})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("enroll without a certificate = %d, body %s: want the handler's 403, "+

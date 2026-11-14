@@ -23,18 +23,19 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent/browser"
-	"github.com/dataspace-security/dlp/internal/agent/client"
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/agent/collectors"
-	"github.com/dataspace-security/dlp/internal/agent/config"
-	"github.com/dataspace-security/dlp/internal/agent/decision"
-	"github.com/dataspace-security/dlp/internal/agent/discovery"
-	"github.com/dataspace-security/dlp/internal/agent/policycache"
-	"github.com/dataspace-security/dlp/internal/agent/software"
-	"github.com/dataspace-security/dlp/internal/agent/spool"
-	"github.com/dataspace-security/dlp/internal/agent/verdict"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/agent/browser"
+	"github.com/dataspace-security/dssone/internal/agent/client"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/collectors"
+	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/decision"
+	"github.com/dataspace-security/dssone/internal/agent/discovery"
+	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
+	"github.com/dataspace-security/dssone/internal/agent/policycache"
+	"github.com/dataspace-security/dssone/internal/agent/software"
+	"github.com/dataspace-security/dssone/internal/agent/spool"
+	"github.com/dataspace-security/dssone/internal/agent/verdict"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // observationBuffer is how many observations may queue ahead of the decision
@@ -73,6 +74,20 @@ type Agent struct {
 	// decision loop answers: not "did sensitive data move" but "what is on
 	// this device".
 	software *software.Reporter
+	// patch installs OS updates/applications. It is the absorbed offline
+	// patcher engine, folded in so there is one agent binary that does both
+	// DLP and patch install. It is a DISTINCT path from the DLP decision loop
+	// above: command-driven (update/uninstall/patch_status over the long-poll
+	// channel) and FAIL-SAFE (it installs nothing without a verified, approved,
+	// entitled patch), the opposite posture to the fail-open DLP core.
+	patch *patchengine.CommandEngine
+	// patchMgr runs the two-phase patch flow (stage, download, then install on
+	// a trigger or at the deadline) in its own goroutines. Nil on a device that
+	// has no pinned patch key and nothing staged: an unpatched fleet runs
+	// nothing. patchHook replaces its Run (tests only: it proves a panic in the
+	// patch path leaves the DLP loops running).
+	patchMgr  *patchengine.Manager
+	patchHook func(ctx context.Context)
 
 	// client is replaced on certificate renewal, so it is guarded.
 	clientMu sync.RWMutex
@@ -107,6 +122,11 @@ type Options struct {
 	// every licence that gates nothing is worse than no field. See
 	// internal/license.
 	Collectors []collector.Collector
+
+	// PatchRun replaces the patch manager's Run. A test seam only: it lets a
+	// test prove that a failing or panicking patch path leaves the DLP loops
+	// running. Production leaves it nil.
+	PatchRun func(ctx context.Context)
 }
 
 func New(opt Options) (*Agent, error) {
@@ -154,7 +174,7 @@ func New(opt Options) (*Agent, error) {
 
 	user := collectors.CurrentUser()
 	actor := func() collector.Actor {
-		return collector.Actor{User: user, Process: "dlp-agent"}
+		return collector.Actor{User: user, Process: "dssone-agent"}
 	}
 
 	enabled := opt.Collectors
@@ -186,11 +206,26 @@ func New(opt Options) (*Agent, error) {
 		}),
 		client:     api,
 		collectors: enabled,
+		patchHook:  opt.PatchRun,
 	}
-	a.shim = verdict.New(verdict.Options{Decider: shimDecider{a}, Log: opt.Log})
+	a.shim = verdict.New(verdict.Options{
+		Decider: shimDecider{a}, Log: opt.Log,
+		// Per-policy fail-closed (ADR-0004 control 2): consulted only when the
+		// decision budget expires, and only true in enforce mode with an
+		// applicable fail-closed blocking policy. Never a default.
+		FailClosed: func(r verdict.Request) bool {
+			return a.loop.FailClosedFor(verdict.ObservationOf(r))
+		},
+	})
 	a.browser = browser.New(browser.Options{
 		Decider: browserDecider{a}, Log: opt.Log,
 		AssistantHosts: opt.Config.AssistantHosts,
+		// ai_prompt is a paid DLP add-on. The assistant channels are watched
+		// only when the verified bundle makes the feature effective; the base
+		// web-channel enforcement (uploads, pastes) is never gated here, so the
+		// core DLP path stays fail-open (ADR-0004). Consulted live so a bundle
+		// change takes effect on the next request.
+		AIAssistantEnabled: func() bool { return a.cache.FeatureOn("dlp", "ai_prompt") },
 	})
 	a.scanner = discovery.New(discovery.Options{
 		Roots:     opt.Config.ScanPaths,
@@ -208,6 +243,50 @@ func New(opt Options) (*Agent, error) {
 		Log:       opt.Log,
 		Interval:  opt.Config.SoftwareInventoryInterval,
 	})
+
+	// Fold in the OS patch install engine. It is command-driven (no loop of
+	// its own; see Run) and fail-safe. The platform is the per-OS integration;
+	// its logs live under the agent data dir alongside everything else. A
+	// platform that cannot be built on this OS leaves a.patch able to refuse
+	// cleanly rather than nil-panic, so the agent still runs DLP.
+	plat, perr := patchengine.NativePlatform(opt.Config.DataDir + string(os.PathSeparator) + "patch-logs")
+	if perr != nil {
+		opt.Log.Warn("patch install engine unavailable on this platform; patch commands will fail safe", "err", perr)
+	}
+	// Tickets are verified under the patch signing keys pinned at enrollment,
+	// never the policy key. A device enrolled before patch distribution has
+	// none and refuses every install until it re-enrolls.
+	trust, pinned := patchTrust(opt.Identity, cache)
+	if pinned == 0 {
+		opt.Log.Warn("no patch signing key is pinned on this device; patch installs will be refused until it re-enrolls")
+	}
+	a.patch = patchengine.NewCommandEngine(plat, opt.Log, trust)
+
+	// The two-phase manager exists only where patching can happen: a device
+	// with a pinned patch key, or one that still holds staged work from before.
+	// Its failure to build is logged and leaves DLP untouched.
+	if pinned > 0 || patchengine.HasStagedState(opt.Config.DataDir) {
+		mgr, merr := patchengine.NewManager(patchengine.ManagerOptions{
+			DataDir:      opt.Config.DataDir,
+			Trust:        trust,
+			Platform:     plat,
+			API:          patchAPI{a},
+			Keys:         newPatchKeyStore(a, trust.Ring),
+			Prompter:     patchengine.NewPrompter(),
+			Log:          opt.Log,
+			AgentVersion: opt.Version,
+			// A presigned URL must be https unless the control plane itself
+			// is plain http (the lab/insecure-transport setup).
+			AllowHTTP: api.BaseIsHTTP(),
+			Fatal:     func(err error) bool { return errors.Is(err, client.ErrUnauthorized) },
+		})
+		if merr != nil {
+			opt.Log.Warn("patch manager unavailable; staged patches will not be processed", "err", merr)
+		} else {
+			a.patchMgr = mgr
+			a.patch.SetManager(mgr)
+		}
+	}
 	return a, nil
 }
 
@@ -254,8 +333,28 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("policy", func() { a.policyLoop(ctx) })
 	start("commands", func() { a.commandLoop(ctx) })
 	start("shim", func() { a.shimLoop(ctx) })
-	if !a.cfg.ScanDisabled {
+	// The patch manager is the FAIL-SAFE path and shares nothing with the DLP
+	// loops above except this recover wrapper: if it panics or errors, the
+	// collectors, decision loop, spool and upload keep running (ADR-0004).
+	if a.patchMgr != nil || a.patchHook != nil {
+		start("patch", func() {
+			if a.patchHook != nil {
+				a.patchHook(ctx)
+				return
+			}
+			a.patchMgr.Run(ctx)
+		})
+	}
+	// Discovery (data-at-rest scanning) is a paid DLP add-on. It runs only
+	// when the operator has not disabled it AND the verified bundle makes the
+	// feature effective for this device. FeatureOn fails closed with no
+	// verified bundle. This gate withholds only the add-on scanner; the
+	// collectors and decision loop (the core DLP path) start unconditionally
+	// above, so gating never turns core protection off (ADR-0004 fail-open).
+	if !a.cfg.ScanDisabled && a.cache.FeatureOn("dlp", "discovery") {
 		start("discovery", func() { a.scanner.Run(ctx) })
+	} else if !a.cfg.ScanDisabled {
+		a.log.Info("discovery scanner not started: feature not effective for this device")
 	}
 	if !a.cfg.SoftwareInventoryDisabled {
 		start("software", func() { a.software.Run(ctx) })
@@ -384,13 +483,13 @@ func (a *Agent) uploadLoop(ctx context.Context) {
 		}
 
 		for {
-			sent, err := a.uploadBatch(ctx)
+			sent, ack, err := a.uploadBatch(ctx)
 			if err != nil {
 				if errors.Is(err, client.ErrUnauthorized) {
 					a.log.Error("control plane rejected our certificate; re-enrollment required")
 					return
 				}
-				wait := backoff.next()
+				wait := uploadPause(err, ack, backoff)
 				a.log.Debug("upload failed, backing off", "err", err, "retry_in", wait)
 				select {
 				case <-ctx.Done():
@@ -399,22 +498,72 @@ func (a *Agent) uploadLoop(ctx context.Context) {
 				}
 				break
 			}
-			backoff.reset()
 			if sent == 0 {
+				backoff.reset()
 				break // spool is empty
+			}
+			// The batch was taken. If the server asked us to slow down, honour
+			// that before the next batch rather than draining in a tight loop;
+			// nothing was dropped, the rest stays in the spool.
+			if wait := uploadPause(nil, ack, backoff); wait > 0 {
+				a.log.Debug("control plane asked for backpressure, pacing uploads", "retry_in", wait)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+				}
 			}
 		}
 	}
 }
 
-// uploadBatch sends one batch and acknowledges what the server took.
-func (a *Agent) uploadBatch(ctx context.Context) (int, error) {
+// Caps on how long one upload pause may last. A 429 hint is honoured up to the
+// client's own clamp; a soft-backpressure hint on a 200 is advice about pacing,
+// so it gets a tighter ceiling.
+const (
+	maxRateLimitPause    = 15 * time.Minute
+	maxBackpressurePause = 5 * time.Minute
+)
+
+// uploadPause decides how long the upload loop waits after one attempt. It is
+// pure so the policy can be tested without a network:
+//
+//   - A rate-limited error waits at least what the server asked (and at least
+//     a second), jittered upward only so the fleet spreads out without anyone
+//     retrying early. It does not grow the exponential backoff: the server is
+//     healthy, it is just asking for room.
+//   - Any other error is a failure and uses the exponential backoff.
+//   - A success that carried backpressure waits the jittered hint (capped) and
+//     resets the backoff, because the server did answer.
+//   - A plain success waits for nothing.
+func uploadPause(err error, ack protocol.BatchAck, b *backoff) time.Duration {
+	if err != nil {
+		var limited *client.RateLimitedError
+		if errors.As(err, &limited) {
+			d := max(limited.RetryAfter, time.Second)
+			// Jitter is symmetric; keep only the upward half so the pause is
+			// never shorter than the server's hint.
+			return min(max(jitter(d), d), maxRateLimitPause)
+		}
+		return b.next()
+	}
+	b.reset()
+	if ack.Backpressure {
+		return min(jitter(ack.RetryAfter), maxBackpressurePause)
+	}
+	return 0
+}
+
+// uploadBatch sends one batch and acknowledges what the server took. It also
+// returns the server's acknowledgement so the caller can pace itself on the
+// backpressure hint it carries.
+func (a *Agent) uploadBatch(ctx context.Context) (int, protocol.BatchAck, error) {
 	entries, err := a.spool.Peek(a.cfg.UploadBatchSize)
 	if err != nil {
-		return 0, err
+		return 0, protocol.BatchAck{}, err
 	}
 	if len(entries) == 0 {
-		return 0, nil
+		return 0, protocol.BatchAck{}, nil
 	}
 
 	batch := protocol.EventBatch{Events: make([]protocol.Event, 0, len(entries))}
@@ -427,7 +576,7 @@ func (a *Agent) uploadBatch(ctx context.Context) (int, error) {
 
 	ack, err := a.api().Upload(ctx, batch)
 	if err != nil {
-		return 0, err
+		return 0, ack, err
 	}
 
 	// Remove everything the server has a final answer about. Rejected events
@@ -452,9 +601,9 @@ func (a *Agent) uploadBatch(ctx context.Context) (int, error) {
 	}
 
 	if err := a.spool.Ack(done); err != nil {
-		return 0, err
+		return 0, ack, err
 	}
-	return len(done), nil
+	return len(done), ack, nil
 }
 
 func (a *Agent) heartbeatLoop(ctx context.Context) {
@@ -659,13 +808,18 @@ func (a *Agent) renew(ctx context.Context) error {
 	// Now it is safe to replace what is on disk. If the process dies between
 	// this and the swap below, the agent restarts holding the new certificate,
 	// which works -- the server recorded it.
+	//
+	// The write happens under the client lock, and the patch keys are taken
+	// from the CURRENT identity there: a key rotation applied while the renewal
+	// request was in flight must not be overwritten by the older keys.
+	a.clientMu.Lock()
+	defer a.clientMu.Unlock()
+	renewed.PatchSigningKeys = a.id.PatchSigningKeys
+	renewed.PatchKeySeq = a.id.PatchKeySeq
 	if err := config.SaveIdentity(a.cfg.DataDir, renewed); err != nil {
 		return err
 	}
-
-	a.clientMu.Lock()
 	a.id, a.client = renewed, api
-	a.clientMu.Unlock()
 
 	a.log.Info("certificate renewed")
 	return nil

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dataspace-security/dlp/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/google/uuid"
 )
 
@@ -69,8 +69,8 @@ func TestCreateAPIKeyReturnsThePlaintextOnceAndAudits(t *testing.T) {
 	if row["role"] != "analyst" {
 		t.Errorf("role = %v, want analyst for read-only scopes", row["role"])
 	}
-	if vocab, _ := listed["scopes"].([]any); len(vocab) != 7 {
-		t.Errorf("scope vocabulary = %v, want seven entries (six API, plus scim)", listed["scopes"])
+	if vocab, _ := listed["scopes"].([]any); len(vocab) != 8 {
+		t.Errorf("scope vocabulary = %v, want eight entries (six API, scim, patch:intake)", listed["scopes"])
 	}
 
 	if n := f.countAudit(t, "api_key.create"); n != 1 {

@@ -6,12 +6,13 @@
 *.so
 *.dylib
 
-# `go build ./cmd/dlp-server` with no -o drops the binary here. Eighteen
+# `go build ./cmd/dssone-server` with no -o drops the binary here. Eighteen
 # megabytes, and git keeps it forever once it is in a commit.
-/dlp-server
-/dlp-agent
-/dsctl
-/dlp-browser-host
+/dssone-server
+/dssone-agent
+/dssonectl
+/dssone-browser-host
+/seed # e2e seeder built by e2e/run.sh (`go build -o e2e/out/seed`) if run with a stale OUT dir
 
 # Test artifacts
 *.test

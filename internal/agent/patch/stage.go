@@ -1,0 +1,432 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/protocol"
+)
+
+// The staging store holds everything the two-phase patch flow keeps on disk:
+//
+//	<DataDir>/patch/staged/<deploymentID>__<sha256>/
+//	    payload.bin       the verified installer (absent until the download ends)
+//	    payload.bin.part  a download in progress (resumed with Range)
+//	    ticket.json       the SignedPatchTicket exactly as the server sent it
+//	    state.json        StageState, written atomically (tmp + fsync + rename)
+//
+// The root is created with SecureStateDir (SYSTEM and Administrators only on
+// Windows, 0700 elsewhere), so a standard user can neither plant a payload nor
+// edit a state file.
+//
+// DECISION: staged payloads are hash-checked, NOT encrypted. The installer is
+// vendor-signed public software that the OS would write to disk to run anyway,
+// and encrypting it would add a key to manage without protecting anything the
+// directory ACL does not. What protects the install is Stage.Verify: the payload
+// is re-hashed and its size compared with the VERIFIED ticket every time, right
+// before the installer runs, so a payload swapped or corrupted after staging is
+// caught and installs nothing.
+
+// Target states as the agent tracks (and reports) them. They are the server's
+// state names, so a report needs no translation.
+const (
+	TargetAssigned      = protocol.PatchStateAssigned
+	TargetDownloading   = protocol.PatchStateDownloading
+	TargetStaged        = protocol.PatchStateStaged
+	TargetInstalling    = protocol.PatchStateInstalling
+	TargetInstalled     = protocol.PatchStateInstalled
+	TargetFailed        = protocol.PatchStateFailed
+	TargetDeferred      = protocol.PatchStateDeferred
+	TargetPendingReboot = protocol.PatchStatePendingReboot
+)
+
+const (
+	payloadFile = "payload.bin"
+	partSuffix  = ".part"
+	ticketFile  = "ticket.json"
+	stateFile   = "state.json"
+
+	// DefaultStageCap bounds the bytes of staged payloads on one device.
+	DefaultStageCap int64 = 10 << 30
+
+	failedRetention    = 7 * 24 * time.Hour
+	installedRetention = 24 * time.Hour
+	partRetention      = 24 * time.Hour
+)
+
+// ErrStagedMismatch means the staged payload no longer matches the size or
+// SHA-256 of the verified ticket. It wraps ErrUnverifiedPatch: nothing is
+// installed from such a file.
+var ErrStagedMismatch = fmt.Errorf("%w: staged payload does not match the signed hash/size", ErrUnverifiedPatch)
+
+var (
+	stageDeploymentRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	stageSHARe        = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// StageState is the persisted progress of one assignment (state.json).
+type StageState struct {
+	// State is one of the Target* constants.
+	State string `json:"state"`
+	// Reported is the last state the server accepted for this target. A new
+	// assignment starts at "assigned": the server sets that itself.
+	Reported string `json:"reported"`
+	// Attempts counts failed download attempts (and the install try).
+	Attempts int `json:"attempts"`
+	// RetryAfter holds the next attempt back (download backoff, preflight).
+	RetryAfter    time.Time `json:"retry_after"`
+	DeferredUntil time.Time `json:"deferred_until"`
+	DeferCount    int       `json:"defer_count"`
+	// PromptedAt is when the end user was last asked; the next prompt is due at
+	// the later of the next defer step and PromptedAt plus one step.
+	PromptedAt time.Time `json:"prompted_at"`
+	BytesDone  int64     `json:"bytes_done"`
+	BytesTotal int64     `json:"bytes_total"`
+	LastError  string    `json:"last_error,omitempty"`
+	Detail     string    `json:"detail,omitempty"`
+	ExitCode   int       `json:"exit_code,omitempty"`
+	// Trigger is what started the last install (admin, user, deadline).
+	Trigger string `json:"trigger,omitempty"`
+	// AdminRequested remembers an admin install request that arrived outside
+	// the maintenance window, so the install happens when the window opens.
+	AdminRequested    bool   `json:"admin_requested,omitempty"`
+	AdminIgnoreWindow bool   `json:"admin_ignore_window,omitempty"`
+	TriggerID         string `json:"trigger_id,omitempty"`
+	RebootPending     bool   `json:"reboot_pending,omitempty"`
+
+	CreatedAt time.Time `json:"created_at"`
+	StagedAt  time.Time `json:"staged_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// terminal reports whether the target needs no more local work.
+func (s StageState) terminal() bool {
+	return s.State == TargetInstalled || s.State == TargetFailed || s.State == TargetPendingReboot
+}
+
+// Staged is one assignment's directory.
+type Staged struct {
+	Dir    string
+	Signed protocol.SignedPatchTicket
+	State  StageState
+}
+
+// Name is the directory's base name, the stable identity of the item.
+func (s *Staged) Name() string { return filepath.Base(s.Dir) }
+
+// PayloadPath is where the verified installer lives once downloaded.
+func (s *Staged) PayloadPath() string { return filepath.Join(s.Dir, payloadFile) }
+
+// PartPath is the in-progress download.
+func (s *Staged) PartPath() string { return s.PayloadPath() + partSuffix }
+
+// Save persists the state atomically (tmp + fsync + rename). The caller sets
+// the fields; Save stamps UpdatedAt.
+func (s *Staged) Save(now time.Time) error {
+	s.State.UpdatedAt = now
+	b, err := json.MarshalIndent(s.State, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(s.Dir, stateFile), b, 0o600)
+}
+
+// ReplaceTicket swaps in a re-issued ticket. The caller has verified it.
+func (s *Staged) ReplaceTicket(sig protocol.SignedPatchTicket) error {
+	b, err := json.Marshal(sig)
+	if err != nil {
+		return err
+	}
+	if err := writeFileAtomic(filepath.Join(s.Dir, ticketFile), b, 0o600); err != nil {
+		return err
+	}
+	s.Signed = sig
+	return nil
+}
+
+// Verify re-hashes payload.bin and compares size and SHA-256 with the VERIFIED
+// ticket. It runs before every install; the numbers come from the signed
+// ticket, never from state.json or the server's grant.
+func (s *Staged) Verify(tk protocol.PatchTicket) error {
+	fi, err := os.Stat(s.PayloadPath())
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrStagedMismatch, err)
+	}
+	if !fi.Mode().IsRegular() || fi.Size() != tk.Size {
+		return fmt.Errorf("%w: size %d, ticket says %d", ErrStagedMismatch, fi.Size(), tk.Size)
+	}
+	n, h, err := manifest.HashFile(s.PayloadPath())
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrStagedMismatch, err)
+	}
+	if n != tk.Size || !strings.EqualFold(h, tk.SHA256) {
+		return fmt.Errorf("%w: sha256 differs", ErrStagedMismatch)
+	}
+	return nil
+}
+
+// RemovePayload deletes the installer and any partial download, keeping the
+// ticket and state (they are the record of what happened).
+func (s *Staged) RemovePayload() {
+	_ = os.Remove(s.PayloadPath())
+	_ = os.Remove(s.PartPath())
+}
+
+// Remove deletes the whole directory.
+func (s *Staged) Remove() error { return os.RemoveAll(s.Dir) }
+
+// peekTicket decodes a ticket WITHOUT verifying it. It is for bookkeeping only
+// (naming a directory, deciding whether to clean it up); no install decision
+// may ever use its result. Anything that acts on a ticket calls
+// Trust.VerifyTicket.
+func peekTicket(sig protocol.SignedPatchTicket) (protocol.PatchTicket, bool) {
+	var tk protocol.PatchTicket
+	if len(sig.Ticket) == 0 || json.Unmarshal(sig.Ticket, &tk) != nil {
+		return tk, false
+	}
+	return tk, true
+}
+
+// StageStore is the on-disk collection of staged assignments.
+type StageStore struct {
+	Root string
+	// CapBytes bounds the staged payload bytes (default DefaultStageCap).
+	CapBytes int64
+}
+
+// OpenStageStore creates <dataDir>/patch/staged with restricted permissions.
+func OpenStageStore(dataDir string) (*StageStore, error) {
+	patchDir := filepath.Join(dataDir, "patch")
+	if err := SecureStateDir(patchDir); err != nil {
+		return nil, err
+	}
+	root := filepath.Join(patchDir, "staged")
+	if err := SecureStateDir(root); err != nil {
+		return nil, err
+	}
+	return &StageStore{Root: root, CapBytes: DefaultStageCap}, nil
+}
+
+// HasStagedState reports whether any staged assignment exists on disk, without
+// creating anything. The agent uses it to decide whether the patch manager must
+// run on a device that has no pinned patch key.
+func HasStagedState(dataDir string) bool {
+	entries, err := os.ReadDir(filepath.Join(dataDir, "patch", "staged"))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+// dirName builds the directory name from signed fields and refuses anything
+// that could escape the root.
+func stageDirName(tk protocol.PatchTicket) (string, error) {
+	if !stageDeploymentRe.MatchString(tk.DeploymentID) || tk.DeploymentID == "." || tk.DeploymentID == ".." {
+		return "", fmt.Errorf("deployment id %q is not usable as a directory name", tk.DeploymentID)
+	}
+	if !stageSHARe.MatchString(strings.ToLower(tk.SHA256)) {
+		return "", fmt.Errorf("ticket sha256 %q is not a lowercase hex digest", tk.SHA256)
+	}
+	return tk.DeploymentID + "__" + strings.ToLower(tk.SHA256), nil
+}
+
+// Put records a VERIFIED ticket as a new assignment (state "assigned") or, when
+// the assignment already exists, refreshes its ticket. A target that already
+// ended (failed, installed) and is assigned again by the server starts over.
+func (s *StageStore) Put(sig protocol.SignedPatchTicket, tk protocol.PatchTicket, now time.Time) (*Staged, error) {
+	name, err := stageDirName(tk)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(s.Root, name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	if cur, err := loadStaged(dir); err == nil && !cur.State.terminal() {
+		if err := cur.ReplaceTicket(sig); err != nil {
+			return nil, err
+		}
+		return cur, nil
+	}
+	st := &Staged{Dir: dir}
+	st.RemovePayload()
+	if err := st.ReplaceTicket(sig); err != nil {
+		return nil, err
+	}
+	st.State = StageState{State: TargetAssigned, Reported: TargetAssigned, BytesTotal: tk.Size, CreatedAt: now}
+	if err := st.Save(now); err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+func loadStaged(dir string) (*Staged, error) {
+	var sig protocol.SignedPatchTicket
+	b, err := os.ReadFile(filepath.Join(dir, ticketFile))
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &sig); err != nil {
+		return nil, fmt.Errorf("%s: %w", ticketFile, err)
+	}
+	var state StageState
+	b, err = os.ReadFile(filepath.Join(dir, stateFile))
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &state); err != nil {
+		return nil, fmt.Errorf("%s: %w", stateFile, err)
+	}
+	return &Staged{Dir: dir, Signed: sig, State: state}, nil
+}
+
+// Load reads one item by directory name.
+func (s *StageStore) Load(name string) (*Staged, error) {
+	if name != filepath.Base(name) || name == "." || name == ".." {
+		return nil, fmt.Errorf("bad staged name %q", name)
+	}
+	return loadStaged(filepath.Join(s.Root, name))
+}
+
+// List returns every readable staged item, oldest first. An unreadable
+// directory is skipped (and reported through the second return) rather than
+// hiding the others.
+func (s *StageStore) List() ([]*Staged, []error) {
+	entries, err := os.ReadDir(s.Root)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, []error{err}
+	}
+	var out []*Staged
+	var errs []error
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		st, err := loadStaged(filepath.Join(s.Root, e.Name()))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", e.Name(), err))
+			continue
+		}
+		out = append(out, st)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].State.CreatedAt.Before(out[j].State.CreatedAt) })
+	return out, errs
+}
+
+// Find returns the item for a deployment and package.
+func (s *StageStore) Find(deploymentID, packageID string) (*Staged, bool) {
+	items, _ := s.List()
+	for _, it := range items {
+		if tk, ok := peekTicket(it.Signed); ok && tk.DeploymentID == deploymentID && tk.PackageID == packageID {
+			return it, true
+		}
+	}
+	return nil, false
+}
+
+// Cleanup removes what is no longer needed and returns how many directories
+// and partial downloads it deleted:
+//
+//   - every item of a deployment in cancel (the server's Cancel list, which
+//     also covers a superseded or revoked package)
+//   - items whose ticket validity ended
+//   - failed leftovers older than 7 days, installed ones older than a day
+//   - .part files older than 24 hours
+//   - then, if staged payloads exceed CapBytes, the oldest items first
+//
+// An item that is installing is never touched: its outcome is still unknown and
+// the boot recovery owns it.
+func (s *StageStore) Cleanup(cancel []string, now time.Time) (int, error) {
+	cancelled := map[string]bool{}
+	for _, d := range cancel {
+		cancelled[d] = true
+	}
+	items, _ := s.List()
+	removed := 0
+	var keep []*Staged
+	for _, it := range items {
+		if it.State.State == TargetInstalling {
+			keep = append(keep, it)
+			continue
+		}
+		tk, ok := peekTicket(it.Signed)
+		drop := false
+		switch {
+		case !ok:
+			drop = true
+		case cancelled[tk.DeploymentID]:
+			drop = true
+		case !tk.NotAfter.IsZero() && now.After(tk.NotAfter):
+			drop = true
+		case it.State.State == TargetFailed && now.Sub(it.State.UpdatedAt) > failedRetention:
+			drop = true
+		case (it.State.State == TargetInstalled || it.State.State == TargetPendingReboot) && now.Sub(it.State.UpdatedAt) > installedRetention:
+			drop = true
+		}
+		if drop {
+			if err := it.Remove(); err == nil {
+				removed++
+			}
+			continue
+		}
+		if fi, err := os.Stat(it.PartPath()); err == nil && now.Sub(fi.ModTime()) > partRetention {
+			if os.Remove(it.PartPath()) == nil {
+				removed++
+			}
+		}
+		keep = append(keep, it)
+	}
+
+	// Disk cap: oldest first.
+	capBytes := s.CapBytes
+	if capBytes <= 0 {
+		capBytes = DefaultStageCap
+	}
+	var total int64
+	sizes := make(map[string]int64, len(keep))
+	for _, it := range keep {
+		n := dirPayloadBytes(it)
+		sizes[it.Dir] = n
+		total += n
+	}
+	for _, it := range keep { // keep is oldest first
+		if total <= capBytes {
+			break
+		}
+		if it.State.State == TargetInstalling {
+			continue
+		}
+		if err := it.Remove(); err == nil {
+			total -= sizes[it.Dir]
+			removed++
+		}
+	}
+	return removed, nil
+}
+
+// dirPayloadBytes is the size of the payload and partial download of an item.
+func dirPayloadBytes(it *Staged) int64 {
+	var n int64
+	for _, p := range []string{it.PayloadPath(), it.PartPath()} {
+		if fi, err := os.Stat(p); err == nil {
+			n += fi.Size()
+		}
+	}
+	return n
+}

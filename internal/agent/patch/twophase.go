@@ -1,0 +1,1038 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/protocol"
+)
+
+// The two-phase patch manager.
+//
+// Phase 1 (background, no user involvement): the server assigns a package by
+// sending an `update` command carrying a signed ticket. The manager verifies
+// the ticket, stages the assignment on disk, downloads the payload with resume
+// and a bandwidth cap, and checks it against the hash in the TICKET.
+//
+// Phase 2 (a decision): a staged package is installed when (a) an administrator
+// triggers it, (b) the end user answers the local prompt with "install now", or
+// (c) the deadline passes and the maintenance window is open. decide() holds
+// those rules; nothing else installs.
+//
+// This is the FAIL-SAFE path. It is a separate goroutine set from the DLP
+// loops: an error here is logged and retried, a panic here is recovered here,
+// and neither can stop a collector, the decision loop, the spool or the event
+// upload. DLP stays fail-open (ADR-0004); this path installs nothing on doubt.
+
+// ErrInstallNotAllowed: policy does not allow this trigger to install now.
+var ErrInstallNotAllowed = errors.New("patch manager: install not allowed now")
+
+// ErrNothingStaged: no staged assignment matches the request.
+var ErrNothingStaged = fmt.Errorf("%w: no such staged assignment", ErrNotStaged)
+
+const (
+	// maxDownloadFailures is how many failed download rounds end an assignment
+	// as failed (the server may re-assign it).
+	maxDownloadFailures = 5
+	// idleSyncEvery is how often a device with nothing staged still checks in
+	// (fresh inventory, cancellations).
+	idleSyncEvery = inventoryTTL
+	// stagedSyncEvery is how often a device holding parked work checks in.
+	stagedSyncEvery = 5 * time.Minute
+	// preflightRetry is how long a failed disk/battery check holds a target.
+	preflightRetry = 15 * time.Minute
+	// defaultManagerInterval is the manager's loop period.
+	defaultManagerInterval = 30 * time.Second
+)
+
+// PatchAPI is the control-plane surface the manager needs; internal/agent/client
+// implements it.
+type PatchAPI interface {
+	DownloadSource
+	PatchSync(ctx context.Context, req protocol.PatchSyncRequest) (protocol.PatchSyncResponse, error)
+}
+
+// ManagerOptions assemble a Manager.
+type ManagerOptions struct {
+	DataDir  string
+	Trust    Trust
+	Platform Platform
+	API      PatchAPI
+	// Prompter asks the end user; nil disables prompting (admin trigger and
+	// deadline still work).
+	Prompter     Prompter
+	Log          *slog.Logger
+	Now          func() time.Time
+	Interval     time.Duration
+	AgentVersion string
+	// AllowHTTP permits a plain-http presigned URL (the agent's insecure
+	// transport lab flag).
+	AllowHTTP bool
+	StageCap  int64
+	// Fatal reports an API error after which the manager must stop for good
+	// (the control plane rejected the device certificate).
+	Fatal func(error) bool
+	// Downloader and Preflight replace the defaults (tests).
+	Downloader *Downloader
+	Preflight  func(ctx context.Context, size int64) string
+	// Keys applies patch signing key rotations delivered on the sync channel.
+	// Nil disables rotation (no document is applied).
+	Keys KeyStore
+}
+
+// Manager runs the two-phase flow.
+type Manager struct {
+	opt   ManagerOptions
+	store *StageStore
+	dl    *Downloader
+	log   *slog.Logger
+
+	wake       chan struct{}
+	dlWake     chan struct{}
+	syncWake   chan struct{}
+	syncForced atomic.Bool
+	cancel     context.CancelFunc
+
+	// mu serialises read-modify-write of an item's files and guards prompting.
+	mu        sync.Mutex
+	prompting map[string]bool
+	// installMu allows one installer at a time.
+	installMu sync.Mutex
+
+	// owned by the main loop goroutine
+	lastSync  time.Time
+	lastClean time.Time
+	invAt     time.Time
+}
+
+// NewManager opens the staging store and builds the manager.
+func NewManager(opt ManagerOptions) (*Manager, error) {
+	if opt.Log == nil {
+		opt.Log = slog.Default()
+	}
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	if opt.Interval <= 0 {
+		opt.Interval = defaultManagerInterval
+	}
+	store, err := OpenStageStore(opt.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("patch manager: %w", err)
+	}
+	if opt.StageCap > 0 {
+		store.CapBytes = opt.StageCap
+	}
+	dl := opt.Downloader
+	if dl == nil {
+		dl = &Downloader{Source: opt.API, AllowHTTP: opt.AllowHTTP, Log: opt.Log}
+	}
+	return &Manager{
+		opt: opt, store: store, dl: dl, log: opt.Log,
+		wake: make(chan struct{}, 1), dlWake: make(chan struct{}, 1), syncWake: make(chan struct{}, 1),
+		prompting: map[string]bool{},
+	}, nil
+}
+
+func (m *Manager) now() time.Time { return m.opt.Now() }
+
+// Wake asks the loops to run now (a command arrived, or a state changed that
+// the server should hear about).
+func (m *Manager) Wake() {
+	m.syncForced.Store(true)
+	for _, c := range []chan struct{}{m.wake, m.dlWake, m.syncWake} {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Run blocks until ctx ends or the control plane rejects the certificate. A
+// panic in one pass is recovered and logged; the loop continues.
+func (m *Manager) Run(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	m.cancel = cancel
+	defer cancel()
+
+	m.recoverInterrupted()
+
+	// Three goroutines so a long installer or a slow download never keeps the
+	// server from hearing about state changes: downloads, syncing, and the
+	// install decisions (which may block for the length of an installer).
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		m.downloadLoop(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		m.syncLoop(ctx)
+	}()
+	defer wg.Wait()
+
+	t := time.NewTicker(m.opt.Interval)
+	defer t.Stop()
+	for {
+		m.safe("decision pass", func() { m.evaluatePass(ctx) })
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-m.wake:
+		}
+	}
+}
+
+func (m *Manager) syncLoop(ctx context.Context) {
+	t := time.NewTicker(m.opt.Interval)
+	defer t.Stop()
+	for {
+		m.safe("sync pass", func() { m.syncPass(ctx) })
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-m.syncWake:
+		}
+	}
+}
+
+// safe runs one pass and turns a panic into a log line: the loop goes on.
+func (m *Manager) safe(what string, fn func()) {
+	defer func() {
+		if v := recover(); v != nil {
+			m.log.Error("patch manager "+what+" panicked; continuing", "panic", v)
+		}
+	}()
+	fn()
+}
+
+// cycle is one decision pass followed by one sync pass (what Run does on its
+// separate goroutines); tests drive it directly.
+func (m *Manager) cycle(ctx context.Context) {
+	m.evaluatePass(ctx)
+	m.syncPass(ctx)
+}
+
+func (m *Manager) safeCycle(ctx context.Context) { m.safe("pass", func() { m.cycle(ctx) }) }
+
+func (m *Manager) fatal(err error) bool {
+	if err != nil && m.opt.Fatal != nil && m.opt.Fatal(err) {
+		m.log.Error("control plane rejected our certificate; patch manager stopping")
+		if m.cancel != nil {
+			m.cancel()
+		}
+		return true
+	}
+	return false
+}
+
+// evaluatePass looks at every staged or deferred item and starts what policy
+// calls for, nudges the downloader, and cleans up now and then.
+func (m *Manager) evaluatePass(ctx context.Context) {
+	items, errs := m.store.List()
+	for _, e := range errs {
+		m.log.Debug("unreadable staged item", "err", e)
+	}
+	for _, it := range items {
+		if ctx.Err() != nil {
+			return
+		}
+		switch it.State.State {
+		case TargetStaged, TargetDeferred:
+			m.evaluate(ctx, it)
+		case TargetAssigned, TargetDownloading:
+			select {
+			case m.dlWake <- struct{}{}:
+			default:
+			}
+		}
+	}
+	if now := m.now(); now.Sub(m.lastClean) >= time.Hour {
+		m.lastClean = now
+		if n, err := m.store.Cleanup(nil, now); err != nil {
+			m.log.Debug("staging cleanup failed", "err", err)
+		} else if n > 0 {
+			m.log.Info("staging cleanup removed items", "count", n)
+		}
+	}
+}
+
+// syncPass decides whether the server needs to hear from this device now.
+// urgent: the server has not heard the latest state (or a download is reporting
+// progress). holding: work is parked on this device (staged, deferred...) and
+// the server may cancel or re-issue it.
+func (m *Manager) syncPass(ctx context.Context) {
+	items, _ := m.store.List()
+	urgent, holding := false, false
+	for _, it := range items {
+		if it.State.Reported != it.State.State || it.State.State == TargetDownloading {
+			urgent = true
+		}
+		if !it.State.terminal() {
+			holding = true
+		}
+	}
+	m.maybeSync(ctx, urgent, holding)
+}
+
+// recoverInterrupted runs once at start. A target left in "installing" means the
+// agent (or the machine) stopped mid-install. The outcome is unknown, so it is
+// reported failed/unknown; it is NEVER installed again blindly (fail-safe).
+func (m *Manager) recoverInterrupted() {
+	items, _ := m.store.List()
+	for _, it := range items {
+		if it.State.State != TargetInstalling {
+			continue
+		}
+		_, err := m.mutate(it.Name(), func(s *StageState) {
+			s.State = TargetFailed
+			s.AdminRequested = false
+			s.LastError = "the agent stopped while this install was running; the outcome is unknown and it was not retried automatically"
+			s.Detail = s.LastError
+			s.ExitCode = -1
+		})
+		if err != nil {
+			m.log.Warn("could not record an interrupted install", "item", it.Name(), "err", err)
+			continue
+		}
+		m.log.Warn("install was interrupted by a restart; reporting it failed/unknown", "item", it.Name())
+	}
+}
+
+// mutate applies fn to the item's state under the lock and saves it.
+func (m *Manager) mutate(name string, fn func(*StageState)) (*Staged, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	it, err := m.store.Load(name)
+	if err != nil {
+		return nil, err
+	}
+	fn(&it.State)
+	if err := it.Save(m.now()); err != nil {
+		return it, err
+	}
+	return it, nil
+}
+
+// noteVerifyFailure records why a staged item cannot be acted on. It changes no
+// state: an expired or not-yet-entitled ticket may be refreshed by the server.
+func (m *Manager) noteVerifyFailure(it *Staged, err error) {
+	msg := err.Error()
+	if it.State.LastError == msg {
+		return
+	}
+	m.log.Warn("staged ticket does not verify; nothing will be installed from it", "item", it.Name(), "err", err)
+	_, _ = m.mutate(it.Name(), func(s *StageState) { s.LastError = msg })
+}
+
+// --- accepting an assignment -------------------------------------------------
+
+// Accept verifies a ticket and stages the assignment (state "assigned"). It
+// returns immediately; the download runs in the background.
+func (m *Manager) Accept(sig protocol.SignedPatchTicket) (patchtypes.Report, error) {
+	tk, _, err := m.opt.Trust.VerifyTicket(sig)
+	if err != nil {
+		return failedReport(tk, err), err
+	}
+	m.mu.Lock()
+	it, perr := m.store.Put(sig, tk, m.now())
+	m.mu.Unlock()
+	if perr != nil {
+		return failedReport(tk, perr), perr
+	}
+	m.Wake()
+	return patchtypes.Report{
+		DeploymentID: tk.DeploymentID, PackageID: tk.PackageID,
+		State: it.State.State, Detail: "accepted; the download runs in the background",
+	}, nil
+}
+
+func failedReport(tk protocol.PatchTicket, err error) patchtypes.Report {
+	return patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: "failed", ExitCode: -1, Detail: err.Error()}
+}
+
+// --- download loop -----------------------------------------------------------
+
+func (m *Manager) downloadLoop(ctx context.Context) {
+	t := time.NewTicker(m.opt.Interval)
+	defer t.Stop()
+	for {
+		m.safeDownloadPass(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-m.dlWake:
+		}
+	}
+}
+
+func (m *Manager) safeDownloadPass(ctx context.Context) {
+	defer func() {
+		if v := recover(); v != nil {
+			m.log.Error("patch download pass panicked; continuing", "panic", v)
+		}
+	}()
+	items, _ := m.store.List()
+	for _, it := range items {
+		if ctx.Err() != nil {
+			return
+		}
+		if s := it.State.State; s == TargetAssigned || s == TargetDownloading {
+			m.fetchOne(ctx, it)
+		}
+	}
+}
+
+func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
+	now := m.now()
+	if now.Before(it.State.RetryAfter) {
+		return
+	}
+	name := it.Name()
+	tk, pkg, err := m.opt.Trust.VerifyTicket(it.Signed)
+	if err != nil {
+		m.noteVerifyFailure(it, err)
+		return
+	}
+
+	if tk.Operation == protocol.PatchOpRollback {
+		// A rollback has no payload: it is "staged" as soon as it is verified.
+		_, _ = m.mutate(name, func(s *StageState) {
+			s.State, s.StagedAt, s.BytesTotal, s.LastError = TargetStaged, now, 0, ""
+		})
+		m.Wake()
+		return
+	}
+
+	// Disk and battery gate the download too (a download that fills the system
+	// volume is worse than a late one).
+	if why := m.preflight(ctx, tk.Size, pkg.Applicability.OS); why != "" {
+		m.log.Info("download held back", "item", name, "why", why)
+		_, _ = m.mutate(name, func(s *StageState) { s.RetryAfter, s.LastError = now.Add(preflightRetry), why })
+		return
+	}
+
+	_, _ = m.mutate(name, func(s *StageState) { s.State, s.BytesTotal = TargetDownloading, tk.Size })
+
+	var lastSave time.Time
+	progress := func(done int64) {
+		if t := time.Now(); t.Sub(lastSave) >= 5*time.Second {
+			lastSave = t
+			_, _ = m.mutate(name, func(s *StageState) { s.BytesDone = done })
+		}
+	}
+	err = m.dl.Fetch(ctx, it, tk, progress)
+	switch {
+	case err == nil:
+		m.log.Info("patch staged", "item", name)
+		_, _ = m.mutate(name, func(s *StageState) {
+			s.State, s.StagedAt, s.BytesDone, s.Attempts = TargetStaged, m.now(), tk.Size, 0
+			s.LastError, s.RetryAfter = "", time.Time{}
+		})
+		m.Wake()
+	case ctx.Err() != nil:
+		return // shutting down; the partial file is resumed next time
+	case m.fatal(err):
+		return
+	default:
+		m.log.Warn("patch download failed", "item", name, "err", err)
+		_, _ = m.mutate(name, func(s *StageState) {
+			s.Attempts++
+			s.LastError = err.Error()
+			wait := 30 * time.Second << min(s.Attempts, 5)
+			s.RetryAfter = m.now().Add(retryJitter(min(wait, 15*time.Minute)))
+			if s.Attempts >= maxDownloadFailures {
+				s.State = TargetFailed
+				s.Detail = "download failed: " + err.Error()
+				s.ExitCode = -1
+			}
+		})
+		if it2, lerr := m.store.Load(name); lerr == nil && it2.State.State == TargetFailed {
+			it2.RemovePayload()
+		}
+		m.Wake()
+	}
+}
+
+// --- install decision loop ---------------------------------------------------
+
+// evaluate looks at one staged or deferred item and starts what policy calls
+// for: a remembered admin request, the deadline install, or the user prompt.
+func (m *Manager) evaluate(ctx context.Context, it *Staged) {
+	st := it.State
+	now := m.now()
+	if now.Before(st.RetryAfter) {
+		return
+	}
+	tk, pkg, err := m.opt.Trust.VerifyTicket(it.Signed)
+	if err != nil {
+		m.noteVerifyFailure(it, err)
+		return
+	}
+	p := tk.Policy
+
+	switch {
+	case st.AdminRequested:
+		trig := Trigger{Kind: TriggerAdmin, IgnoreWindow: st.AdminIgnoreWindow}
+		if decide(p, now, trig).Action == ActInstall {
+			m.runInstall(ctx, it.Name(), trig, st.TriggerID)
+		}
+	case pastDeadline(p, now):
+		trig := Trigger{Kind: TriggerDeadline}
+		if decide(p, now, trig).Action == ActInstall {
+			m.runInstall(ctx, it.Name(), trig, "")
+		}
+	case m.opt.Prompter != nil && promptDue(p, st, now):
+		m.startPrompt(ctx, it.Name(), tk, pkg)
+	}
+}
+
+func (m *Manager) runInstall(ctx context.Context, name string, trig Trigger, triggerID string) {
+	rep, err := m.installNow(ctx, name, trig, triggerID)
+	if err != nil {
+		m.log.Warn("install not performed", "item", name, "trigger", trig.Kind, "state", rep.State, "err", err)
+		return
+	}
+	m.log.Info("install finished", "item", name, "trigger", trig.Kind, "state", rep.State, "detail", rep.Detail)
+}
+
+// InstallStaged is the administrator trigger (the install_staged command). It
+// installs a staged or deferred assignment regardless of admin_only or earlier
+// deferrals, but still only after the signed ticket verifies and the staged
+// file re-hashes clean. Outside the maintenance window the request is
+// remembered and runs when the window opens, unless the admin asked to ignore
+// the window and the deployment allows it.
+func (m *Manager) InstallStaged(ctx context.Context, deploymentID, packageID, triggerID string, ignoreWindow bool) (patchtypes.Report, error) {
+	it, ok := m.store.Find(deploymentID, packageID)
+	if !ok {
+		return patchtypes.Report{DeploymentID: deploymentID, PackageID: packageID, State: "failed", ExitCode: -1,
+			Detail: ErrNothingStaged.Error()}, ErrNothingStaged
+	}
+	tk, _, err := m.opt.Trust.VerifyTicket(it.Signed)
+	if err != nil {
+		return failedReport(tk, err), err
+	}
+	if s := it.State.State; s != TargetStaged && s != TargetDeferred {
+		e := fmt.Errorf("%w: the target is %s, not staged", ErrNotStaged, s)
+		return patchtypes.Report{DeploymentID: deploymentID, PackageID: packageID, State: s, Detail: e.Error()}, e
+	}
+	trig := Trigger{Kind: TriggerAdmin, IgnoreWindow: ignoreWindow}
+	d := decide(tk.Policy, m.now(), trig)
+	if d.Action != ActInstall {
+		_, merr := m.mutate(it.Name(), func(s *StageState) {
+			s.AdminRequested, s.AdminIgnoreWindow, s.TriggerID = true, ignoreWindow, triggerID
+		})
+		if merr != nil {
+			return failedReport(tk, merr), merr
+		}
+		m.Wake()
+		return patchtypes.Report{DeploymentID: deploymentID, PackageID: packageID, State: it.State.State, Detail: d.Reason}, nil
+	}
+	return m.installNow(ctx, it.Name(), trig, triggerID)
+}
+
+// installNow is the only code that reaches Platform.Install / Uninstall. In
+// order: reload the item, VerifyTicket (signature, device, expiry, approval,
+// entitlement), the trigger's decision, the fresh hash+size check of the staged
+// file, preflight (a failure defers), `installing` persisted BEFORE the
+// installer runs, then the installer. Any failure before the installer
+// installs nothing.
+func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, triggerID string) (patchtypes.Report, error) {
+	m.installMu.Lock()
+	defer m.installMu.Unlock()
+
+	it, err := m.store.Load(name)
+	if err != nil {
+		return patchtypes.Report{State: "failed", ExitCode: -1, Detail: err.Error()}, err
+	}
+	tk, pkg, err := m.opt.Trust.VerifyTicket(it.Signed)
+	if err != nil {
+		m.noteVerifyFailure(it, err)
+		return failedReport(tk, err), err
+	}
+	rep := patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: it.State.State}
+
+	if s := it.State.State; s != TargetStaged && s != TargetDeferred {
+		e := fmt.Errorf("%w: the target is %s, not staged", ErrNotStaged, s)
+		rep.Detail = e.Error()
+		return rep, e
+	}
+	now := m.now()
+	if d := decide(tk.Policy, now, trig); d.Action != ActInstall {
+		e := fmt.Errorf("%w: %s", ErrInstallNotAllowed, d.Reason)
+		rep.Detail = e.Error()
+		return rep, e
+	}
+
+	if tk.Operation == protocol.PatchOpInstall {
+		if verr := it.Verify(tk); verr != nil {
+			// Corrupted or swapped after staging: install nothing, drop the
+			// file, and fail the target so the server can re-assign it.
+			it.RemovePayload()
+			_, _ = m.mutate(name, func(s *StageState) {
+				s.State, s.LastError, s.Detail, s.ExitCode = TargetFailed, verr.Error(), verr.Error(), -1
+				s.AdminRequested = false
+			})
+			m.Wake()
+			return failedReport(tk, verr), verr
+		}
+	}
+
+	var size int64
+	if tk.Operation == protocol.PatchOpInstall {
+		size = tk.Size
+	}
+	if why := m.preflight(ctx, size, pkg.Applicability.OS); why != "" {
+		// Not enough disk or battery: wait, do not fail.
+		_, _ = m.mutate(name, func(s *StageState) { s.RetryAfter, s.LastError = now.Add(preflightRetry), why })
+		rep.State, rep.Detail = TargetDeferred, why
+		return rep, nil
+	}
+
+	// Persist `installing` BEFORE running the installer. If this write fails
+	// nothing is installed: we could not recover from a crash otherwise.
+	if _, err := m.mutate(name, func(s *StageState) {
+		s.State, s.Trigger, s.TriggerID = TargetInstalling, string(trig.Kind), triggerID
+		s.Attempts++
+		s.LastError, s.Detail, s.ExitCode = "", "", 0
+	}); err != nil {
+		e := fmt.Errorf("could not persist the installing state, install not started: %w", err)
+		return failedReport(tk, e), e
+	}
+
+	res := m.runPlatform(ctx, tk, pkg, it.PayloadPath())
+
+	final := TargetFailed
+	detail := res.Detail
+	switch res.State {
+	case "installed":
+		final = TargetInstalled
+	case "pending_reboot":
+		final = TargetPendingReboot
+	case "not_applicable":
+		detail = "not applicable: " + res.Detail
+	}
+	// The ticket's package carries no health-check list (manifest.Package has
+	// none), so there is no post-install health step to run here.
+	it2, merr := m.mutate(name, func(s *StageState) {
+		s.State, s.Detail, s.ExitCode, s.AdminRequested = final, detail, res.ExitCode, false
+		s.RebootPending = final == TargetPendingReboot
+		if final == TargetFailed {
+			s.LastError = detail
+		}
+	})
+	if merr != nil {
+		m.log.Error("could not persist the install result", "item", name, "err", merr)
+	}
+	if it2 != nil && final != TargetFailed {
+		it2.RemovePayload()
+	}
+	if final == TargetPendingReboot {
+		m.maybeReboot(ctx, tk)
+	}
+	m.Wake()
+	return patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: final, ExitCode: res.ExitCode, Detail: detail}, nil
+}
+
+// runPlatform calls the OS installer (or uninstaller for a rollback) and maps a
+// panic to a failed Result. The installer is never cancelled by a shutdown: a
+// half-applied update is worse than a late stop.
+func (m *Manager) runPlatform(ctx context.Context, tk protocol.PatchTicket, pkg manifest.Package, payload string) (res Result) {
+	defer func() {
+		if v := recover(); v != nil {
+			res = Result{State: "failed", ExitCode: -1, Detail: fmt.Sprintf("installer panicked: %v", v)}
+		}
+	}()
+	plat := m.opt.Platform
+	if plat == nil {
+		return Result{State: "failed", ExitCode: -1, Detail: "no platform integration on this device"}
+	}
+	ictx := withCloseApps(context.WithoutCancel(ctx), false)
+	if tk.Operation == protocol.PatchOpRollback {
+		u, ok := plat.(uninstaller)
+		if !ok {
+			return Result{State: "failed", ExitCode: -1, Detail: "rollback is not supported on platform " + plat.Name()}
+		}
+		return u.Uninstall(ictx, pkg)
+	}
+	return plat.Install(ictx, pkg, payload)
+}
+
+// maybeReboot restarts only if the signed reboot policy allows it right now.
+func (m *Manager) maybeReboot(ctx context.Context, tk protocol.PatchTicket) {
+	if !rebootAllowed(tk.Policy, m.now()) {
+		m.log.Info("restart required; withheld by the reboot policy", "policy", tk.Policy.RebootPolicy)
+		return
+	}
+	if m.opt.Platform == nil {
+		return
+	}
+	if err := m.opt.Platform.Reboot(ctx, "Restart required to finish installing an approved update."); err != nil {
+		m.log.Error("restart failed", "err", err)
+		return
+	}
+	m.log.Info("restart scheduled to finish the update")
+}
+
+// --- preflight ---------------------------------------------------------------
+
+func (m *Manager) preflight(ctx context.Context, size int64, osName string) string {
+	if m.opt.Preflight != nil {
+		return m.opt.Preflight(ctx, size)
+	}
+	var cond hostConditions = nativeConditions{}
+	if c, ok := m.opt.Platform.(hostConditions); ok {
+		cond = c
+	}
+	pol := defaultPreinstall(osName)
+	return preflightCheck(ctx, cond, m.log, []string{systemVolume(), m.store.Root}, size, pol)
+}
+
+// preflightCheck is the disk and battery gate shared by download and install.
+// "" means go ahead; otherwise the reason to wait. An unreadable disk or power
+// state never blocks (the OS does not tell us).
+func preflightCheck(ctx context.Context, cond hostConditions, log *slog.Logger, paths []string, size int64, pol patchtypes.PreinstallPolicy) string {
+	need := 2 * size
+	if min := int64(pol.MinFreeDiskMB) << 20; min > need {
+		need = min
+	}
+	seen := map[string]bool{}
+	for _, path := range paths {
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		_ = os.MkdirAll(path, 0o700)
+		free, err := cond.FreeDisk(path)
+		if err != nil {
+			log.Warn("free disk space unknown; not blocking", "path", path, "err", err)
+			continue
+		}
+		if free < need {
+			return fmt.Sprintf("not enough free disk space on %s: %s free, need %s; will retry", path, fmtSize(free), fmtSize(need))
+		}
+	}
+	if pol.MinBatteryPct > 0 {
+		p, err := cond.Power(ctx)
+		if err != nil {
+			log.Warn("power status unknown; not blocking", "err", err)
+		} else if p.HasBattery && !p.OnAC && p.Percent >= 0 && p.Percent < pol.MinBatteryPct {
+			return fmt.Sprintf("on battery at %d%% (need AC power or at least %d%%); will retry", p.Percent, pol.MinBatteryPct)
+		}
+	}
+	return ""
+}
+
+// --- the end-user prompt -------------------------------------------------------
+
+func (m *Manager) startPrompt(ctx context.Context, name string, tk protocol.PatchTicket, pkg manifest.Package) {
+	m.mu.Lock()
+	if m.prompting[name] {
+		m.mu.Unlock()
+		return
+	}
+	m.prompting[name] = true
+	m.mu.Unlock()
+
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				m.log.Error("patch prompt panicked; continuing", "panic", v)
+			}
+			m.mu.Lock()
+			delete(m.prompting, name)
+			m.mu.Unlock()
+		}()
+		m.promptAndAct(ctx, name, tk, pkg)
+	}()
+}
+
+// promptAndAct asks once and applies the answer through decide(). NoAnswer
+// changes nothing: it is not consent, and it does not move the deferral clock.
+func (m *Manager) promptAndAct(ctx context.Context, name string, tk protocol.PatchTicket, pkg manifest.Package) {
+	now := m.now()
+	// Marked before asking: a crash during the dialog must not re-prompt in a
+	// tight loop.
+	_, _ = m.mutate(name, func(s *StageState) { s.PromptedAt = now })
+
+	pr := buildPrompt(tk, pkg, now)
+	choice, err := m.opt.Prompter.Ask(ctx, pr)
+	if err != nil {
+		if !errors.Is(err, ErrPromptUnsupported) {
+			m.log.Debug("prompt failed; treated as no answer", "item", name, "err", err)
+		}
+		choice = NoAnswer
+	}
+	if !pr.CanDefer {
+		choice = NoAnswer // an informational notice carries no decision
+	}
+
+	switch choice {
+	case InstallNow:
+		m.runInstall(ctx, name, Trigger{Kind: TriggerUser}, "")
+	case Defer:
+		d := decide(tk.Policy, m.now(), Trigger{Kind: TriggerDefer})
+		if d.Action != ActDefer {
+			m.log.Info("deferral refused by policy", "item", name, "why", d.Reason)
+			return
+		}
+		_, derr := m.mutate(name, func(s *StageState) {
+			s.State, s.DeferredUntil, s.PromptedAt = TargetDeferred, d.DeferUntil, m.now()
+			s.DeferCount++
+		})
+		if derr != nil {
+			m.log.Warn("could not record the deferral", "item", name, "err", derr)
+			return
+		}
+		m.Wake()
+	}
+}
+
+func buildPrompt(tk protocol.PatchTicket, pkg manifest.Package, now time.Time) Prompt {
+	title := strings.TrimSpace(pkg.Title)
+	if title == "" {
+		title = tk.PackageID
+	}
+	pr := Prompt{Title: "Software update ready"}
+	canDefer := tk.Policy.DeadlineAt != nil && !pastDeadline(tk.Policy, now)
+	pr.CanDefer = canDefer
+	if tk.Policy.DeadlineAt != nil {
+		pr.DeadlineAt = *tk.Policy.DeadlineAt
+	}
+	switch {
+	case canDefer:
+		pr.Message = fmt.Sprintf("%s is ready to install on this computer.\n\nInstall now, or later? It will be installed automatically after %s.\n\nYes = install now, No = remind me later.",
+			title, pr.DeadlineAt.Local().Format("Mon 2 Jan 15:04"))
+	default:
+		pr.Message = fmt.Sprintf("%s is ready and will be installed automatically at the scheduled time.", title)
+	}
+	return pr
+}
+
+// --- sync ----------------------------------------------------------------------
+
+// graph of the states a device may report in order (the server rejects a skip).
+var reportEdges = map[string][]string{
+	TargetAssigned:      {TargetDownloading, TargetFailed},
+	TargetDownloading:   {TargetStaged, TargetFailed},
+	TargetStaged:        {TargetInstalling, TargetDeferred, TargetFailed},
+	TargetDeferred:      {TargetStaged},
+	TargetInstalling:    {TargetInstalled, TargetFailed, TargetPendingReboot},
+	TargetPendingReboot: {TargetInstalled, TargetFailed},
+}
+
+// nextHop returns the next state to report on the way from `reported` (what the
+// server last accepted) to `state` (what the device is in). The server's state
+// machine forbids skipping, so a device that went staged -> installing ->
+// installed while offline reports installing first, then installed.
+func nextHop(reported, state string) (string, bool) {
+	if reported == state || state == TargetAssigned {
+		return "", false
+	}
+	type step struct{ at, first string }
+	seen := map[string]bool{reported: true}
+	queue := []step{}
+	for _, n := range reportEdges[reported] {
+		queue = append(queue, step{n, n})
+		seen[n] = true
+	}
+	for len(queue) > 0 {
+		s := queue[0]
+		queue = queue[1:]
+		if s.at == state {
+			return s.first, true
+		}
+		for _, n := range reportEdges[s.at] {
+			if !seen[n] {
+				seen[n] = true
+				queue = append(queue, step{n, s.first})
+			}
+		}
+	}
+	return state, true // unknown path: say what we are and let the server judge
+}
+
+type sentReport struct {
+	name, deployment, hop string
+}
+
+// maybeSync syncs when the server has news to hear (urgent), a state change
+// forced it, or the interval has passed: stagedSyncEvery while work is parked on
+// the device (so cancellations and re-issued tickets arrive), idleSyncEvery
+// otherwise (fresh inventory). The loop itself runs every 30s, but an idle or
+// merely waiting device does not call the server that often. It returns true
+// when the manager must stop.
+func (m *Manager) maybeSync(ctx context.Context, urgent, holding bool) bool {
+	now := m.now()
+	forced := m.syncForced.Swap(false)
+	every := idleSyncEvery
+	if holding {
+		every = stagedSyncEvery
+	}
+	if !forced && !urgent && now.Sub(m.lastSync) < every {
+		return false
+	}
+	if m.opt.API == nil {
+		return false
+	}
+	return m.sync(ctx, now)
+}
+
+func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
+	req := protocol.PatchSyncRequest{AgentVersion: m.opt.AgentVersion}
+	if m.opt.Keys != nil {
+		req.KeyRotationSeq = m.opt.Keys.Seq()
+	}
+	if plat := m.opt.Platform; plat != nil && (m.invAt.IsZero() || now.Sub(m.invAt) >= inventoryTTL) {
+		if f, err := plat.Facts(); err == nil {
+			req.Hostname, req.OS, req.OSVersion, req.Build, req.Arch = f.Hostname, f.OS, f.OSVersion, f.Build, f.Arch
+		}
+		if inv, reboot, err := plat.Inventory(); err == nil {
+			req.RebootPending = reboot
+			req.Inventory = make([]protocol.PatchInventoryItem, 0, len(inv))
+			for _, it := range inv {
+				req.Inventory = append(req.Inventory, protocol.PatchInventoryItem{
+					Kind: it.Kind, ID: it.ID, Name: it.Name, Version: it.Version, Source: it.Source,
+					Scope: it.Scope, Hidden: it.Hidden, View: it.View, Provisioned: it.Provisioned,
+				})
+			}
+		} else {
+			m.log.Debug("inventory unavailable for the patch sync", "err", err)
+		}
+		m.invAt = now // retry after the TTL either way
+	}
+
+	var sent []sentReport
+	items, _ := m.store.List()
+	for _, it := range items {
+		tk, ok := peekTicket(it.Signed) // ids only; nothing acts on this
+		if !ok {
+			continue
+		}
+		st := it.State
+		hop, has := nextHop(st.Reported, st.State)
+		if !has && st.State != TargetDownloading {
+			continue
+		}
+		if !has {
+			hop = TargetDownloading // progress heartbeat
+		}
+		r := protocol.PatchTargetReport{
+			DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: hop,
+			Detail: st.Detail, ExitCode: st.ExitCode, Trigger: st.Trigger,
+			BytesDone: st.BytesDone, BytesTotal: st.BytesTotal, TicketID: tk.TicketID,
+		}
+		if r.Detail == "" {
+			r.Detail = st.LastError
+		}
+		if hop == TargetDeferred {
+			r.DeferredUntil = st.DeferredUntil.UTC().Format(time.RFC3339)
+			r.DeferCount = st.DeferCount
+		}
+		req.Targets = append(req.Targets, r)
+		sent = append(sent, sentReport{name: it.Name(), deployment: tk.DeploymentID, hop: hop})
+	}
+
+	resp, err := m.opt.API.PatchSync(ctx, req)
+	if err != nil {
+		if m.fatal(err) {
+			return true
+		}
+		// The loop's own cadence retries; there is no tight retry here.
+		m.log.Debug("patch sync failed", "err", err)
+		return false
+	}
+	m.lastSync = now
+
+	// Reports the server took: remember them, and keep going if more hops remain.
+	more := false
+	for _, s := range sent {
+		if reason, rejected := resp.Reject[s.deployment]; rejected {
+			m.log.Warn("patch report rejected by the server", "deployment", s.deployment, "state", s.hop, "reason", reason)
+			if strings.Contains(reason, "no such assignment") {
+				m.purge(s.name)
+			}
+			continue
+		}
+		it, merr := m.mutate(s.name, func(st *StageState) { st.Reported = s.hop })
+		if merr == nil && it != nil {
+			if _, again := nextHop(it.State.Reported, it.State.State); again {
+				more = true
+			}
+		}
+	}
+	for dep, reason := range resp.Reject {
+		if strings.HasPrefix(dep, "ticket:") {
+			m.log.Warn("server could not refresh a ticket", "key", dep, "reason", reason)
+		}
+	}
+	m.applyCancel(resp.Cancel)
+	// Rotations first: a re-issued ticket may be signed by a key this very
+	// response introduces.
+	m.applyKeyRotations(resp.KeyRotations)
+	m.applyTickets(resp.Tickets)
+	if more {
+		m.Wake()
+	}
+	return false
+}
+
+// purge removes an item unless it is mid-install.
+func (m *Manager) purge(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	it, err := m.store.Load(name)
+	if err != nil || it.State.State == TargetInstalling {
+		return
+	}
+	_ = it.Remove()
+}
+
+func (m *Manager) applyCancel(deployments []string) {
+	if len(deployments) == 0 {
+		return
+	}
+	want := map[string]bool{}
+	for _, d := range deployments {
+		want[d] = true
+	}
+	items, _ := m.store.List()
+	for _, it := range items {
+		if tk, ok := peekTicket(it.Signed); ok && want[tk.DeploymentID] {
+			m.log.Info("deployment cancelled by the server; purging the staged item", "item", it.Name())
+			m.purge(it.Name())
+		}
+	}
+}
+
+// applyTickets replaces the ticket of an item with a re-issued one, but only
+// after it verifies like any other ticket.
+func (m *Manager) applyTickets(tickets []protocol.SignedPatchTicket) {
+	for _, sig := range tickets {
+		tk, _, err := m.opt.Trust.VerifyTicket(sig)
+		if err != nil {
+			m.log.Warn("re-issued ticket does not verify; keeping the current one", "err", err)
+			continue
+		}
+		m.mu.Lock()
+		if it, ok := m.store.Find(tk.DeploymentID, tk.PackageID); ok {
+			if err := it.ReplaceTicket(sig); err != nil {
+				m.log.Warn("could not store the re-issued ticket", "item", it.Name(), "err", err)
+			}
+		}
+		m.mu.Unlock()
+	}
+}

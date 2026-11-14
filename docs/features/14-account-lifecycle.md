@@ -96,6 +96,41 @@ reading the log needs to see "suspended by Dataspace on 1 Oct".
 **Nothing else sets `payment_failed_at` today.** No payment processor is wired in; the
 payment-failed endpoint is how a failed charge is recorded until one is.
 
+### The superadmin plane
+The four account operations above are one corner of a larger superadmin surface, all under
+`/api/v1/platform/...` and all behind the same `-platform-admin-token` (`X-Platform-Token`,
+constant-time, same per-source throttle). None is a tenant console role: a superadmin act is a
+platform act, reached by the shared token, and every success is recorded on a deployment-wide
+`platform_audit` chain (migration 0073) that is distinct from any tenant's own audit log --
+separation of duty. The plane controls feature access, pricing, tenant lifecycle and a global
+kill switch, for both products (`dlp`, `patcher`).
+
+| Endpoint | Body / path | Effect |
+| --- | --- | --- |
+| `GET /api/v1/platform/features` | - | read the deployment-wide price catalogue (`feature_prices`, 0069) |
+| `PUT /api/v1/platform/features/{product}/{feature}` | `{price_paise, is_default}` | define/update a feature's price and default-vs-paid flag |
+| `DELETE /api/v1/platform/features/{product}/{feature}` | - | remove a feature from the catalogue |
+| `POST /api/v1/platform/entitlements/grant` | `{tenant, product, feature}` | grant a tenant a paid feature (writes `tenant_entitlements`) |
+| `POST /api/v1/platform/entitlements/revoke` | `{tenant, product, feature}` | revoke a paid feature |
+| `PUT /api/v1/platform/entitlements/seats` | `{tenant, product, seats}` | set the per-product endpoint seat ceiling |
+| `POST /api/v1/platform/tenants` | `{slug, name, edition}` | provision a tenant |
+| `GET /api/v1/platform/kill-switch` | - | list active kill switches |
+| `POST /api/v1/platform/kill-switch` | `{product, feature, reason}` | force-disable a feature (`feature:'*'` kills the whole product) |
+| `DELETE /api/v1/platform/kill-switch` | `{product, feature}` | lift a kill switch |
+| `GET /api/v1/platform/audit` | `?action=` | read the platform audit chain, newest first |
+
+**Kill switch.** A killed feature or product is off everywhere, overriding every tenant's
+entitlement and assignment -- it mirrors the enforcement kill switch (ADR-0004) but at
+feature/product granularity. A tenant sees it reflected in `GET /api/v1/account`: a killed DLP
+feature reads as off in the features map.
+
+**SaaS vs on-prem.** In the multi-tenant service the authority is live: the catalogue a
+superadmin edits and the entitlements a superadmin grants. On a licensed single-tenant
+(on-prem) deployment the authority is the signed `dslic2` licence, not a live table, so the
+catalogue and entitlement **writes** are refused with 409 "governed by licence"; reads reflect
+the licence-derived values, and the kill switch (an operational override, not a commercial
+fact) still works.
+
 ### The maintenance sweep
 `internal/server/maintenance/account.go`, every 5 minutes on every replica, three idempotent
 UPDATEs (`store.AdvanceAccountStates`): record the dunning step the clock implies, set

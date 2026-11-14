@@ -1,0 +1,232 @@
+// Package rbac is the permission model behind the console API's guards.
+//
+// It is deny-by-default. A permission is a dotted lowercase string from the
+// catalogue below; a Set holds the permissions a caller has; Set.Has is false
+// for anything it was not explicitly given, for a permission the catalogue
+// does not know, and for a nil Set.
+//
+// Access is built from three additive layers, and none of them can remove
+// what another grants:
+//
+//  1. the built-in role (owner, admin, analyst, auditor), whose sets below
+//     reproduce what the legacy guards (IsAdmin, adminOr403, requireAdmin,
+//     investigatorOr403, triageOr403, lakeRoles, ownerOr403) allowed;
+//  2. tenant-defined named roles assigned to the user, which ADD permissions;
+//  3. a time-boxed elevation grant (see Effective), which adds the admin set
+//     minus the governance permissions.
+//
+// A custom role can therefore never silently lift an existing guard.
+// Separation of duties (for example a patch approver who cannot deploy) is
+// done by giving an analyst a custom role that holds only the one permission.
+package rbac
+
+import (
+	"slices"
+	"sort"
+	"strings"
+)
+
+// Permission is one dotted, lowercase capability.
+type Permission string
+
+const (
+	PatchApprove      Permission = "patch.approve"
+	PatchDeploy       Permission = "patch.deploy"
+	PatchInstallNow   Permission = "patch.install_now"
+	PatchIntake       Permission = "patch.intake"
+	PatchKeyManage    Permission = "patch.key.manage"
+	PolicyPublish     Permission = "policy.publish"
+	IncidentTriage    Permission = "incident.triage"
+	ExportRead        Permission = "export.read"
+	EnforcementKillSw Permission = "enforcement.kill_switch"
+	RetentionChange   Permission = "retention.change"
+	BillingChange     Permission = "billing.change"
+	SCIMManage        Permission = "scim.manage"
+	RBACManage        Permission = "rbac.manage"
+	RolloutManage     Permission = "rollout.manage"
+	ApprovalDecide    Permission = "approval.decide"
+	ApprovalConfigure Permission = "approval.configure"
+	BreakglassRequest Permission = "breakglass.request"
+	BreakglassView    Permission = "breakglass.view"
+	BreakglassRevoke  Permission = "breakglass.revoke"
+)
+
+const (
+	builtinOwner     = "owner"
+	builtinAdmin     = "admin"
+	builtinAnalyst   = "analyst"
+	builtinAuditor   = "auditor"
+	breakglassPrefix = "breakglass."
+)
+
+// Info describes one catalogue entry for the console.
+type Info struct {
+	Name        Permission `json:"name"`
+	Description string     `json:"description"`
+	Group       string     `json:"group"`
+}
+
+var catalogue = []Info{
+	{PatchApprove, "Approve, reject or revoke patch packages and patch deployments", "patch"},
+	{PatchDeploy, "Create patch deployments and pause, resume, cancel or advance them", "patch"},
+	{PatchInstallNow, "Trigger an immediate install of a staged patch deployment", "patch"},
+	{PatchIntake, "Upload signed patch bundles for intake", "patch"},
+	{PatchKeyManage, "Register and retire trusted bundle-signing keys", "patch"},
+	{PolicyPublish, "Create, change, enable, disable, delete and publish policies", "policy"},
+	{IncidentTriage, "Assign, resolve and annotate incidents", "incident"},
+	{ExportRead, "Read and export the log lake", "export"},
+	{EnforcementKillSw, "Turn enforcement off and on for the fleet (kill switch)", "enforcement"},
+	{RetentionChange, "Change data retention", "retention"},
+	{BillingChange, "Change the plan, cancel or keep the subscription", "billing"},
+	{SCIMManage, "Provision users and groups through SCIM", "identity"},
+	{RBACManage, "Create custom roles and assign them to users", "identity"},
+	{RolloutManage, "Promote, halt or pin agent rollouts", "rollout"},
+	{ApprovalDecide, "Decide pending approval requests", "approval"},
+	{ApprovalConfigure, "Configure which actions need approval", "approval"},
+	{BreakglassRequest, "Request time-boxed elevated access", "breakglass"},
+	{BreakglassView, "View elevation grants", "breakglass"},
+	{BreakglassRevoke, "Revoke another person's elevation grant", "breakglass"},
+}
+
+// Catalogue returns every permission the product knows, in a stable order.
+func Catalogue() []Info {
+	return slices.Clone(catalogue)
+}
+
+// Known reports whether a string names a catalogue permission.
+func Known(p Permission) bool {
+	for _, i := range catalogue {
+		if i.Name == p {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateAll returns the first string that is not a catalogue permission.
+func ValidateAll(perms []string) (string, bool) {
+	for _, s := range perms {
+		if !Known(Permission(s)) {
+			return s, false
+		}
+	}
+	return "", true
+}
+
+// Set is a collection of permissions. The zero value holds nothing.
+type Set map[Permission]struct{}
+
+// Has is deny-by-default: false for a nil Set, for a permission not in the
+// set, and for a permission the catalogue does not know.
+func (s Set) Has(p Permission) bool {
+	if s == nil || !Known(p) {
+		return false
+	}
+	_, ok := s[p]
+	return ok
+}
+
+// Slice returns the set's permissions as sorted strings.
+func (s Set) Slice() []string {
+	out := make([]string, 0, len(s))
+	for p := range s {
+		out = append(out, string(p))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func setOf(ps ...Permission) Set {
+	s := make(Set, len(ps))
+	for _, p := range ps {
+		s[p] = struct{}{}
+	}
+	return s
+}
+
+// IsBuiltIn reports whether a name is one of the four built-in roles.
+func IsBuiltIn(role string) bool {
+	switch role {
+	case builtinOwner, builtinAdmin, builtinAnalyst, builtinAuditor:
+		return true
+	}
+	return false
+}
+
+// BuiltIn returns the permissions of a built-in role: the legacy guards,
+// restated. An unknown role gets the empty set.
+//
+// Legacy equivalence, which rbac_test.go documents as a matrix:
+//
+//   - owner: everything an admin may do, plus the owner-only acts
+//     (rbac.manage, breakglass.revoke, billing.change: ownerOr403 in
+//     billing.go). Not breakglass.request: an owner has no use for elevation.
+//   - admin: whatever IsAdmin / adminOr403 / requireAdmin let through, and
+//     incident.triage and approval.decide as investigatorOr403 / triageOr403
+//     admit every non-auditor. Not the owner-only acts.
+//   - analyst: exactly the triage / investigator set, plus the ability to ask
+//     for elevation.
+//   - auditor: read-only governance: export.read (lakeRoles) and viewing
+//     elevation grants. Never triage, never a mutation.
+func BuiltIn(role string) Set {
+	switch role {
+	case builtinOwner:
+		s := adminSet()
+		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange} {
+			s[p] = struct{}{}
+		}
+		return s
+	case builtinAdmin:
+		return adminSet()
+	case builtinAnalyst:
+		return setOf(IncidentTriage, ApprovalDecide, BreakglassRequest)
+	case builtinAuditor:
+		return setOf(ExportRead, BreakglassView)
+	}
+	return Set{}
+}
+
+func adminSet() Set {
+	return setOf(
+		PatchApprove, PatchDeploy, PatchInstallNow, PatchIntake, PatchKeyManage,
+		PolicyPublish, IncidentTriage, ExportRead, EnforcementKillSw, RetentionChange,
+		SCIMManage, RolloutManage, ApprovalDecide, ApprovalConfigure, BreakglassView,
+	)
+}
+
+// Effective is the full permission set of a caller: the built-in role, plus
+// the permissions of any custom roles assigned (strings the catalogue does not
+// know are dropped, so they resolve to deny), plus, when elevated, the admin
+// set minus rbac.manage, approval.configure and every breakglass.*
+// permission, so an elevation can never be used to widen or extend itself.
+//
+// A role that is not built in yields an empty set whatever else is passed.
+func Effective(role string, custom []string, elevated bool) Set {
+	if !IsBuiltIn(role) {
+		return Set{}
+	}
+	s := BuiltIn(role)
+	for _, c := range custom {
+		if p := Permission(c); Known(p) {
+			s[p] = struct{}{}
+		}
+	}
+	if elevated {
+		for p := range BuiltIn(builtinAdmin) {
+			if p == ApprovalConfigure || p == RBACManage || strings.HasPrefix(string(p), breakglassPrefix) {
+				continue
+			}
+			s[p] = struct{}{}
+		}
+		// An elevation must not widen or extend itself, so it also cannot grant
+		// the governance acts -- no matter whether the caller's base role
+		// already held them. An elevated admin keeps its ordinary powers but
+		// loses approval.configure and rbac.manage for the duration of the
+		// grant. (breakglass.* acts are left as the base role held them: the
+		// admin set added above already excludes them, and a role that
+		// legitimately holds breakglass.request keeps it.)
+		delete(s, ApprovalConfigure)
+		delete(s, RBACManage)
+	}
+	return s
+}

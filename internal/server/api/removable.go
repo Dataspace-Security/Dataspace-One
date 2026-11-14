@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // The removable-media estate: which USB vendors are in this tenant's fleet.

@@ -27,7 +27,7 @@ cd "$root"
 
 version="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)}"
 out="${OUT:-dist/airgap}"
-image="${IMAGE:-ghcr.io/dataspace-security/dlp-server}"
+image="${IMAGE:-ghcr.io/dataspace-security/dssone-server}"
 postgres_image="${POSTGRES_IMAGE:-postgres:16.4-alpine}"
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -47,7 +47,7 @@ echo "==> building the release binary"
 # compiling here rather than inside a container keeps the one deterministic
 # build path this repository has.
 GOOS=linux GOARCH=amd64 scripts/build-release.sh >/dev/null
-binary="dist/dlp-server-linux-amd64"
+binary="dist/dssone-server-linux-amd64"
 if [ ! -f "$binary" ]; then
     echo "airgap-bundle: expected $binary from build-release.sh" >&2
     exit 1
@@ -56,7 +56,7 @@ fi
 echo "==> assembling the image context"
 ctx="$stage/ctx"
 mkdir -p "$ctx"
-cp "$binary" "$ctx/dlp-server"
+cp "$binary" "$ctx/dssone-server"
 cp deploy/Dockerfile "$ctx/Dockerfile"
 
 # Certificates and zone data, copied from the build host rather than installed
@@ -86,7 +86,7 @@ mkdir -p "$out"
 docker save "${image}:${version}" "$postgres_image" | gzip -9 > "$stage/images.tar.gz"
 
 echo "==> assembling the bundle"
-bundle="$stage/dataspace-dlp-${version}"
+bundle="$stage/dssone-${version}"
 mkdir -p "$bundle/secrets"
 cp "$stage/images.tar.gz" "$bundle/"
 cp deploy/airgap/compose.yml "$bundle/compose.yml"
@@ -128,12 +128,12 @@ echo "==> writing checksums"
 ( cd "$bundle" && find . -type f ! -name SHA256SUMS -print0 | sort -z |
     xargs -0 shasum -a 256 > SHA256SUMS )
 
-tar -C "$stage" -czf "${out}/dataspace-dlp-${version}-airgap.tar.gz" "dataspace-dlp-${version}"
-shasum -a 256 "${out}/dataspace-dlp-${version}-airgap.tar.gz" \
-    > "${out}/dataspace-dlp-${version}-airgap.tar.gz.sha256"
+tar -C "$stage" -czf "${out}/dssone-${version}-airgap.tar.gz" "dssone-${version}"
+shasum -a 256 "${out}/dssone-${version}-airgap.tar.gz" \
+    > "${out}/dssone-${version}-airgap.tar.gz.sha256"
 
 echo
-echo "bundle:  ${out}/dataspace-dlp-${version}-airgap.tar.gz"
+echo "bundle:  ${out}/dssone-${version}-airgap.tar.gz"
 echo "image:   ${image}:${version}"
 echo "digest:  ${digest}"
 echo

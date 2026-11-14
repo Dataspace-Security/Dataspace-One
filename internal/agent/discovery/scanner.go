@@ -43,12 +43,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/edm"
-	"github.com/dataspace-security/dlp/internal/extract"
-	"github.com/dataspace-security/dlp/internal/fingerprint"
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/extract"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // Budgets.
@@ -89,7 +89,7 @@ var skipDirs = map[string]bool{
 	"$recycle.bin": true, "system volume information": true,
 	"windows": true, "winsxs": true, "program files": true,
 	"program files (x86)": true, "programdata": true,
-	"appdata": true, "library": true, "dlp-agent": true, "dataspace": true,
+	"appdata": true, "library": true, "dssone-agent": true, "dataspace": true,
 	"__pycache__": true, "vendor": true, ".cache": true,
 }
 

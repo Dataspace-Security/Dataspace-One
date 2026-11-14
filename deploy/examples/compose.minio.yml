@@ -1,0 +1,129 @@
+# An OPTIONAL compose override that adds a local MinIO as the S3-compatible
+# object store (and, if you want it, the log lake) for the production stack.
+#
+#   docker compose \
+#     -f deploy/production/docker-compose.yml \
+#     -f deploy/examples/compose.minio.yml \
+#     --profile objectstore up -d
+#
+# # Why this file exists, and why MinIO is allowed here and nowhere else
+#
+# The default manifests (deploy/airgap/compose.yml, deploy/production/
+# docker-compose.yml) bundle no object-store service: the object store is a
+# directory on the `objects` volume (DLP_OBJECTSTORE_DIR), and an operator who
+# wants S3 points the server at the S3-compatible service they already run
+# (ADR-0014). deploy/deploy_test.go forbids a minio image in every default
+# manifest, and requires every minio service in THIS file to sit behind the
+# `objectstore` profile, so a plain `docker compose up` can never start one.
+#
+# MinIO is acceptable here because the code now speaks S3 (internal/objstore,
+# stdlib SigV4, no SDK) and this gives a developer or a small SaaS install a
+# working S3 endpoint to try the lake against. It is not part of the air-gap
+# bundle: a bank would patch, scan and sign off a bundled MinIO as one more
+# service, which is exactly what the air-gap manifest avoids.
+#
+# # Setup
+#
+# Create two files next to the base manifest's other secrets, with the S3 access
+# key id and secret key you want. They double as the MinIO root credentials, so
+# this is for evaluation and small installs, not a multi-user MinIO:
+#
+#   deploy/production/secrets/objectstore_access_key_id
+#   deploy/production/secrets/objectstore_secret_access_key
+#
+# The `minio-init` service creates the bucket (named `dssone`) once and exits.
+#
+# UNVERIFIED: this file has not been rendered with `docker compose config` or
+# started; the image tags and the `mc ready` healthcheck were written without a
+# container runtime and need a first run to confirm.
+
+services:
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    profiles: [objectstore]
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      # MinIO reads these *_FILE variants itself, so no secret is inline.
+      MINIO_ROOT_USER_FILE: objectstore_access_key_id
+      MINIO_ROOT_PASSWORD_FILE: objectstore_secret_access_key
+    secrets:
+      - objectstore_access_key_id
+      - objectstore_secret_access_key
+    volumes:
+      - minio-data:/data
+    ports:
+      # Loopback only. The S3 API and the MinIO console carry real credentials;
+      # the server reaches them over the compose network, not these ports.
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # Creates the bucket once, then exits. Behind the same profile as minio.
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    profiles: [objectstore]
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    secrets:
+      - objectstore_access_key_id
+      - objectstore_secret_access_key
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        mc alias set local http://minio:9000
+        "$$(cat /run/secrets/objectstore_access_key_id)"
+        "$$(cat /run/secrets/objectstore_secret_access_key)" &&
+        mc mb --ignore-existing local/dssone
+
+  # Wire the server and the ingest tier to it. Environment maps and secrets
+  # lists merge with the base file's. The log lake is NOT enabled here: set
+  # DLP_LAKE_ENABLED=true on both services yourself once the object store works.
+  server:
+    environment:
+      DLP_OBJECTSTORE_BACKEND: s3
+      DLP_OBJECTSTORE_S3_ENDPOINT: http://minio:9000
+      DLP_OBJECTSTORE_S3_REGION: us-east-1
+      DLP_OBJECTSTORE_S3_BUCKET: dssone
+      DLP_OBJECTSTORE_S3_PATH_STYLE: "true"
+      DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+    secrets:
+      - objectstore_access_key_id
+      - objectstore_secret_access_key
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+
+  ingest:
+    environment:
+      DLP_OBJECTSTORE_BACKEND: s3
+      DLP_OBJECTSTORE_S3_ENDPOINT: http://minio:9000
+      DLP_OBJECTSTORE_S3_REGION: us-east-1
+      DLP_OBJECTSTORE_S3_BUCKET: dssone
+      DLP_OBJECTSTORE_S3_PATH_STYLE: "true"
+      DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+    secrets:
+      - objectstore_access_key_id
+      - objectstore_secret_access_key
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+
+secrets:
+  objectstore_access_key_id:
+    file: ./secrets/objectstore_access_key_id
+  objectstore_secret_access_key:
+    file: ./secrets/objectstore_secret_access_key
+
+volumes:
+  minio-data:

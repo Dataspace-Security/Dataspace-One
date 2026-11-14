@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/kms"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/kms"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
 )
 
 // A stand-in for Vault's Transit engine. Small enough to read: what matters is
@@ -560,8 +560,8 @@ func TestMetricsRecordTheOutcome(t *testing.T) {
 
 	out := reg.Render()
 	for _, want := range []string{
-		`dlp_kms_requests_total{operation="encrypt",outcome="ok"} 1`,
-		`dlp_kms_requests_total{operation="encrypt",outcome="denied"} 1`,
+		`dssone_kms_requests_total{operation="encrypt",outcome="ok"} 1`,
+		`dssone_kms_requests_total{operation="encrypt",outcome="denied"} 1`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("metrics missing %q in:\n%s", want, out)

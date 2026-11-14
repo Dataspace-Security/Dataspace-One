@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/fingerprint"
+	"github.com/dataspace-security/dssone/internal/fingerprint"
 )
 
 // Input is everything the evaluator may consider. It is assembled on the

@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // Component names. Stable strings: they are the keys status_samples is
@@ -247,12 +247,14 @@ func (s *Service) probeSinks(ctx context.Context) Component {
 	case h.Enabled == 0:
 		c.Note = "outbound delivery · no destinations configured"
 	case h.Failing == 0:
-		c.Note = fmt.Sprintf("outbound delivery · %d destinations delivering", h.Enabled)
+		c.Note = "outbound delivery · all destinations delivering"
 	case h.Failing == h.Enabled:
-		c.Status, c.Note = store.StatusOutage, fmt.Sprintf("every one of %d destinations is failing", h.Enabled)
+		c.Status, c.Note = store.StatusOutage, "outbound delivery · every destination failing"
 	default:
-		c.Status, c.Note = store.StatusDegraded, fmt.Sprintf("%d of %d destinations failing", h.Failing, h.Enabled)
+		c.Status, c.Note = store.StatusDegraded, "outbound delivery · some destinations failing"
 	}
+	// Count-free on purpose: the probe reads every tenant's destinations, and
+	// this note is public. How many exist is deployment-wide scale, not news.
 	return c
 }
 
@@ -279,11 +281,11 @@ func (s *Service) probeSignIn(ctx context.Context) Component {
 	}
 	switch {
 	case unreachable == 0:
-		c.Note = fmt.Sprintf("identity · %d identity providers reachable", len(issuers))
+		c.Note = "identity · all identity providers reachable"
 	case unreachable == len(issuers):
 		c.Status, c.Note = store.StatusOutage, "no identity provider is reachable; email codes still work"
 	default:
-		c.Status, c.Note = store.StatusDegraded, fmt.Sprintf("%d of %d identity providers unreachable", unreachable, len(issuers))
+		c.Status, c.Note = store.StatusDegraded, "identity · some identity providers unreachable"
 	}
 	return c
 }

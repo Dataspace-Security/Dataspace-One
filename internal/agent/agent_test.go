@@ -22,27 +22,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/agent"
-	"github.com/dataspace-security/dlp/internal/agent/browser"
-	"github.com/dataspace-security/dlp/internal/agent/client"
-	"github.com/dataspace-security/dlp/internal/agent/collector"
-	"github.com/dataspace-security/dlp/internal/agent/collectors"
-	"github.com/dataspace-security/dlp/internal/agent/config"
-	"github.com/dataspace-security/dlp/internal/agent/verdict"
-	"github.com/dataspace-security/dlp/internal/detection"
-	"github.com/dataspace-security/dlp/internal/detection/content"
-	"github.com/dataspace-security/dlp/internal/license"
-	"github.com/dataspace-security/dlp/internal/policy"
-	"github.com/dataspace-security/dlp/internal/protocol"
-	"github.com/dataspace-security/dlp/internal/server/agentapi"
-	"github.com/dataspace-security/dlp/internal/server/bundle"
-	"github.com/dataspace-security/dlp/internal/server/commands"
-	"github.com/dataspace-security/dlp/internal/server/enrollment"
-	"github.com/dataspace-security/dlp/internal/server/ingest"
-	"github.com/dataspace-security/dlp/internal/server/metrics"
-	"github.com/dataspace-security/dlp/internal/server/pki"
-	"github.com/dataspace-security/dlp/internal/server/store"
-	"github.com/dataspace-security/dlp/internal/server/storetest"
+	"github.com/dataspace-security/dssone/internal/agent"
+	"github.com/dataspace-security/dssone/internal/agent/browser"
+	"github.com/dataspace-security/dssone/internal/agent/client"
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/collectors"
+	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/verdict"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/detection/content"
+	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/agentapi"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/commands"
+	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 )
 
@@ -52,17 +52,39 @@ import (
 // they were built against the same understanding of the protocol.
 
 type harness struct {
-	env      *storetest.Env
-	server   *agentapi.Server
-	httpsrv  *httptest.Server
-	bundles  *bundle.Service
-	tenant   store.Tenant
+	env     *storetest.Env
+	server  *agentapi.Server
+	httpsrv *httptest.Server
+	bundles *bundle.Service
+	tenant  store.Tenant
+	// group is set only for newHarnessInGroup: the device is enrolled into it,
+	// which is the only shape in which a paid add-on such as ai_prompt can be
+	// switched on -- see startHarness and enableAIPrompt.
+	group    *store.DeviceGroup
 	identity config.Identity
 	watchDir string
 	dataDir  string
 }
 
+// newHarness builds the standard group-less harness: the device enrolls into a
+// token with no device group, so it only ever receives the tenant-wide bundle,
+// whose paid features (ai_prompt among them) stay off. Most tests are this one.
 func newHarness(t *testing.T) *harness {
+	t.Helper()
+	return startHarness(t, false)
+}
+
+// newHarnessInGroup is newHarness with the device enrolled into a device group.
+// Effective feature sets are resolved per group into the signed bundle, and a
+// paid DLP add-on like ai_prompt only ever switches on in a group's bundle: a
+// group-less tenant-wide bundle carries only the product's free defaults. The
+// ai_prompt channel's end-to-end tests need this one.
+func newHarnessInGroup(t *testing.T) *harness {
+	t.Helper()
+	return startHarness(t, true)
+}
+
+func startHarness(t *testing.T, grouped bool) *harness {
 	t.Helper()
 	env := storetest.Start(t)
 	ctx := t.Context()
@@ -84,21 +106,54 @@ func newHarness(t *testing.T) *harness {
 
 	server := agentapi.New(enroll, bundles, events, cmds, env.DB, slog.New(slog.DiscardHandler), metrics.New())
 
+	// The command tests queue rows straight through the store, bypassing the
+	// API layer that would normally wake a held /commands poll in-process.
+	// Production bridges that gap with a DB poller, go commandsSvc.Run
+	// (cmd/dssone-server/main.go); without an equivalent here a command created
+	// while the agent's poll is held is only seen when that 30s hold expires,
+	// which races the tests' 20s wait and read as a flake. Run the same poller
+	// so a store-created command wakes the agent within its 2s tick.
+	pctx, pcancel := context.WithCancel(context.Background())
+	cmdsDone := make(chan struct{})
+	go func() {
+		defer close(cmdsDone)
+		cmds.Run(pctx, slog.New(slog.DiscardHandler))
+	}()
+	t.Cleanup(func() {
+		pcancel()
+		<-cmdsDone
+	})
+
 	srv := httptest.NewUnstartedServer(server)
 	srv.TLS = server.TLSConfig(listenerCert(t))
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 
+	tenant := env.NewTenant(t, "alpha-bank")
+
+	var group *store.DeviceGroup
+	if grouped {
+		g, err := env.DB.CreateDeviceGroup(ctx, tenant.ID, "group")
+		if err != nil {
+			t.Fatalf("create device group: %v", err)
+		}
+		group = &g
+	}
+
 	h := &harness{
 		env: env, server: server, httpsrv: srv, bundles: bundles,
-		tenant:   env.NewTenant(t, "alpha-bank"),
+		tenant: tenant, group: group,
 		watchDir: t.TempDir(),
 		dataDir:  t.TempDir(),
 	}
 
-	token, _, err := enroll.CreateToken(ctx, store.EnrollmentToken{
+	token := store.EnrollmentToken{
 		TenantID: h.tenant.ID, MaxUses: 1, ExpiresAt: time.Now().Add(time.Hour),
-	}, "tests@example.invalid")
+	}
+	if h.group != nil {
+		token.DeviceGroupID = &h.group.ID
+	}
+	tokenStr, _, err := enroll.CreateToken(ctx, token, "tests@example.invalid")
 	if err != nil {
 		t.Fatalf("create enrollment token: %v", err)
 	}
@@ -113,7 +168,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, err := client.Enroll(ctx, srv.URL, token, client.MachineInfo{
+	identity, err := client.Enroll(ctx, srv.URL, tokenStr, client.MachineInfo{
 		MachineID: machineID, Hostname: "test-laptop", OS: "windows",
 		OSVersion: "10.0.22631", AgentVersion: "test",
 	}, true)
@@ -128,6 +183,35 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
+// enableAIPrompt switches on the ai_prompt paid add-on for the harness's group
+// and cuts a group bundle carrying it. Requires a grouped harness: a group-less
+// tenant can never enable a paid add-on, so this is a no-op assertion error
+// there rather than a silent tenant-wide publish that would resolve off.
+func (h *harness) enableAIPrompt(t *testing.T) {
+	t.Helper()
+	if h.group == nil {
+		t.Fatal("enableAIPrompt needs a grouped harness (newHarnessInGroup)")
+	}
+	ctx := t.Context()
+
+	if err := h.env.DB.SetTenantEntitlement(ctx, h.tenant.ID, store.Entitlement{
+		TenantID: h.tenant.ID, Product: "dlp", AllowedFeatures: []string{"ai_prompt"},
+	}); err != nil {
+		t.Fatalf("entitle tenant to ai_prompt: %v", err)
+	}
+	if err := h.env.DB.SetFeatureAssignment(ctx, h.tenant.ID, store.FeatureAssignment{
+		TenantID: h.tenant.ID, Scope: "group", TargetID: h.group.ID.String(),
+		Product: "dlp", Feature: "ai_prompt", Enabled: true,
+	}); err != nil {
+		t.Fatalf("switch on group ai_prompt assignment: %v", err)
+	}
+	// A group bundle, not the tenant-wide one: it is the only bundle whose
+	// compiled feature set can carry a paid add-on on.
+	if _, err := h.bundles.Publish(ctx, h.tenant.ID, &h.group.ID, nil); err != nil {
+		t.Fatalf("publish group bundle with ai_prompt: %v", err)
+	}
+}
+
 func listenerCert(t *testing.T) tls.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -136,7 +220,7 @@ func listenerCert(t *testing.T) tls.Certificate {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "dlp-agent-listener"},
+		Subject:               pkix.Name{CommonName: "dssone-agent-listener"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
@@ -227,8 +311,14 @@ func (h *harness) agentConfig() config.Config {
 // straw rather than as what it is.
 func (h *harness) start(t *testing.T, cfg config.Config) *agent.Agent {
 	t.Helper()
+	return h.startWith(t, cfg, nil)
+}
 
-	a, err := agent.New(agent.Options{
+// startWith is start with a hook to adjust the agent's Options (test seams).
+func (h *harness) startWith(t *testing.T, cfg config.Config, adjust func(*agent.Options)) *agent.Agent {
+	t.Helper()
+
+	opts := agent.Options{
 		Config:   cfg,
 		Identity: h.identity,
 		Version:  "test",
@@ -241,7 +331,11 @@ func (h *harness) start(t *testing.T, cfg config.Config) *agent.Agent {
 					return collector.Actor{User: "samiran@bank.example", Process: "explorer.exe"}
 				}),
 		},
-	})
+	}
+	if adjust != nil {
+		adjust(&opts)
+	}
+	a, err := agent.New(opts)
 	if err != nil {
 		t.Fatalf("new agent: %v", err)
 	}
@@ -565,6 +659,45 @@ func TestHeartbeatMarksTheDeviceSeen(t *testing.T) {
 	if devices[0].Mode != "monitor" {
 		t.Errorf("mode = %q, want monitor", devices[0].Mode)
 	}
+}
+
+// TestAPanickingPatchManagerDoesNotStopDLP: the patch path is fail-safe and the
+// DLP path is fail-open (ADR-0004), and they are separate goroutines. A panic
+// in the patch manager must be recovered by its own wrapper, counted, and leave
+// the heartbeat, upload, commands and decision loops running.
+func TestAPanickingPatchManagerDoesNotStopDLP(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+
+	ran := make(chan struct{})
+	a := h.startWith(t, h.agentConfig(), func(o *agent.Options) {
+		o.PatchRun = func(ctx context.Context) {
+			close(ran)
+			panic("simulated patch manager failure")
+		}
+	})
+
+	select {
+	case <-ran:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the patch manager hook never ran")
+	}
+
+	// The DLP loops are alive: the heartbeat still lands, and a sensitive file
+	// still becomes an incident.
+	waitFor(t, "a heartbeat after the patch manager panicked", 15*time.Second, func() bool {
+		devices, err := h.env.DB.ListDevices(context.Background(), h.tenant.ID)
+		return err == nil && len(devices) > 0 && devices[0].LastSeenAt != nil
+	})
+	time.Sleep(1500 * time.Millisecond) // let the collector prime and the policy land
+	body := "name,aadhaar\nA Sharma," + synthAadhaar(t) + "\n"
+	if err := os.WriteFile(filepath.Join(h.watchDir, "customers.csv"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "an event after the patch manager panicked", 20*time.Second, func() bool {
+		return len(h.events(t)) > 0
+	})
+	_ = a
 }
 
 // --- Enforcement: the verdict channel -------------------------------------
@@ -929,9 +1062,15 @@ func TestTheExtensionIsReportedInDeviceHealth(t *testing.T) {
 // a prompt now travels the whole way: extension frame, agent decision, spool,
 // ingest -- which has its own channel allowlist -- and into the events table
 // under its own channel rather than folded into browser_upload.
+//
+// ai_prompt is a paid DLP add-on: the agent only watches it when the verified
+// bundle makes the feature effective, so the prompt needs a tenant entitled to
+// it and the switch turned on -- the standard group-less harness's tenant-wide
+// bundle can never carry that.
 func TestAnAIPromptIsBlockedAndReported(t *testing.T) {
-	h := newHarness(t)
+	h := newHarnessInGroup(t)
 	h.publishPolicy(t)
+	h.enableAIPrompt(t)
 
 	cfg := h.agentConfig()
 	cfg.Mode = config.ModeEnforce

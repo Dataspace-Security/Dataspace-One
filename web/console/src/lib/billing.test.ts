@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { BillingPlan } from "./api";
+import type { BillingLedgerPage, BillingPlan } from "./api";
 import {
   classifyChange,
   currentPlanTitle,
   ctaLabel,
+  dunningDetail,
+  dunningTone,
   formatINR,
   groupIndian,
   invoiceBillingAllowed,
@@ -12,6 +14,7 @@ import {
   periodMonths,
   perSeatPaise,
   planChangeConfirm,
+  providerCopy,
   renewalLine,
   retentionTile,
   seatsLeft,
@@ -384,5 +387,64 @@ describe("currentPlanTitle", () => {
     expect(currentPlanTitle("trial", "team", PLANS)).toBe("Team trial");
     expect(currentPlanTitle("trial", null, PLANS)).toBe("Trial");
     expect(currentPlanTitle("starter", null, PLANS)).toBe("Starter");
+  });
+});
+
+describe("providerCopy", () => {
+  it("names the manual provider, the one that collects nothing", () => {
+    const c = providerCopy("manual");
+    expect(c.name).toBe("Manual");
+    expect(c.note).toMatch(/No payment provider is connected/i);
+  });
+  it("names the dry-run as the simulated gateway", () => {
+    const c = providerCopy("dry-run");
+    expect(c.name).toBe("Dry-run");
+    expect(c.note).toMatch(/simulated gateway/i);
+  });
+  it("shows a named gateway by its own name", () => {
+    expect(providerCopy("stripe").name).toBe("stripe");
+  });
+});
+
+describe("dunningTone", () => {
+  it("is quiet in good standing and red when service has stopped", () => {
+    expect(dunningTone("current")).toBe("good");
+    expect(dunningTone("past_due")).toBe("warning");
+    expect(dunningTone("grace")).toBe("warning");
+    expect(dunningTone("service_stopped")).toBe("critical");
+  });
+});
+
+describe("dunningDetail", () => {
+  const base: BillingLedgerPage["dunning"] = {
+    state: "current",
+    recorded_state: "current",
+    payment_failed_at: null,
+    recorded_at: null,
+  };
+  it("says current standing when nothing has failed", () => {
+    expect(dunningDetail(base)).toBe("the charge is in or nothing has failed");
+  });
+  it("states when the clock started and when service stops", () => {
+    const d: BillingLedgerPage["dunning"] = {
+      state: "past_due",
+      recorded_state: "past_due",
+      payment_failed_at: "2026-10-01T00:00:00Z",
+      recorded_at: "2026-10-01T00:00:00Z",
+      service_stops_at: "2026-10-31T00:00:00Z",
+    };
+    expect(dunningDetail(d)).toBe(
+      "since 1 Oct 2026 · service stops 31 Oct 2026 unless the charge recovers",
+    );
+  });
+  it("mentions a lagging recorded state beside the live one", () => {
+    const d: BillingLedgerPage["dunning"] = {
+      state: "service_stopped",
+      recorded_state: "past_due",
+      payment_failed_at: "2026-09-01T00:00:00Z",
+      recorded_at: "2026-09-01T00:00:00Z",
+      service_stops_at: "2026-10-01T00:00:00Z",
+    };
+    expect(dunningDetail(d)).toMatch(/recorded Past due on 1 Sep 2026/);
   });
 });

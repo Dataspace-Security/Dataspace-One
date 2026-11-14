@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dataspace-security/dlp/internal/server/tenancy"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // Throttling POST /api/v1/session.

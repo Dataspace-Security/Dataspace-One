@@ -18,11 +18,14 @@
 #
 # # What is deliberately not here
 #
-# MinIO, OpenSearch and NATS. The roadmap line for this work named all three,
-# and none of them is referenced by a single line of this codebase: events live
-# in PostgreSQL (ADR-0007), there is no object store, and there is no message
-# bus. Bundling them would be shipping a bank three more services to patch, scan
-# and get sign-off for, in aid of components that do not exist.
+# MinIO, OpenSearch and NATS. The roadmap line for this work named all three.
+# The code now has a local-directory object store and an optional S3 client
+# (ADR-0014), so the object store needs no bundled service: it is a directory on
+# the `objects` volume, or the S3-compatible service the bank already runs.
+# OpenSearch and NATS are still referenced by nothing, and bundling services
+# would be shipping a bank more things to patch, scan and get sign-off for.
+# MinIO appears only in the opt-in deploy/examples/compose.minio.yml, which is
+# not part of this bundle.
 #
 # A Helm chart. See docs/ROADMAP.md -- it is not built, and the reason is that
 # there is no cluster here to run it against.
@@ -47,7 +50,7 @@ services:
       POSTGRES_INITDB_ARGS: "--data-checksums"
       # The three application role passwords, read by bootstrap.sh and handed
       # to bootstrap.sql -- not DLP_APP_PASSWORD etc. directly. Those names are
-      # what cmd/dlp-server itself reads for DLP_DATABASE_URL and
+      # what cmd/dssone-server itself reads for DLP_DATABASE_URL and
       # DLP_MIGRATE_DATABASE_URL on the server and migrate services below;
       # bootstrap.sh's own header explains why this postgres-only,
       # bootstrap-only value does not get the same prefix.
@@ -88,7 +91,7 @@ services:
   # foreign key on `events` under ACCESS EXCLUSIVE, and finding that out from a
   # server that appears to hang is worse than finding it out from a job.
   migrate:
-    image: ghcr.io/dataspace-security/dlp-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: ghcr.io/dataspace-security/dssone-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
     pull_policy: never
     command: ["-migrate"]
     environment:
@@ -99,11 +102,16 @@ services:
     restart: "no"
 
   server:
-    image: ghcr.io/dataspace-security/dlp-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: ghcr.io/dataspace-security/dssone-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
     pull_policy: never
     restart: unless-stopped
     command:
-      - "-role=api"
+      # Everything in one process: console, the agent mTLS listener, event
+      # ingest and every background worker. This is the single-box private
+      # edition, so `combined` is the role it needs -- `api` is console-only
+      # now that the ingest tier can run on its own (see the optional `ingest`
+      # service below, off by default).
+      - "-role=combined"
       # The private edition. This is what makes the licence mandatory rather
       # than optional, which is the point of the edition.
       - "-tenancy=single"
@@ -125,12 +133,39 @@ services:
       # DLP_KMS_* variables instead and leaves this unset; the two together are
       # a hard error, deliberately.
       DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      # Turns on the patch control plane for the private edition. This rides the
+      # same dssone-server image and the same DLP_CA_KEK_FILE sealer already set
+      # above, so one air-gap install delivers both products. It is a literal
+      # mount path, not a ${DLP_...} substitution, so .env.example stays as-is.
+      # Set it to empty to ship a DLP-only deployment with the patch role off.
+      DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo
+      # The local object store (evidence, reports, exports). A literal mount
+      # path for the same reason as DLP_PATCH_REPO_DIR: .env.example stays
+      # as-is. It is a plain directory on the `objects` volume; no extra
+      # service is involved and nothing leaves the box. Postgres behaviour is
+      # unchanged by it (UNVERIFIED: not built or run on the authoring host).
+      DLP_OBJECTSTORE_DIR: /var/lib/dssone/objects
+      # Optional, all off by default. Leaving these unset keeps today's
+      # Postgres-only event storage. To keep the object store on an
+      # S3-compatible service the bank already runs, and/or turn on the log
+      # lake, uncomment (secrets as files, never inline, as everywhere here):
+      # DLP_OBJECTSTORE_BACKEND: s3
+      # DLP_OBJECTSTORE_S3_ENDPOINT: https://s3.bank.internal:9000
+      # DLP_OBJECTSTORE_S3_REGION: us-east-1
+      # DLP_OBJECTSTORE_S3_BUCKET: dssone
+      # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # DLP_LAKE_ENABLED: "true"
+      # DLP_LAKE_MODE: mirror   # mirror (default) | tiered, see ADR-0014
       TZ: UTC
     secrets:
       - ca_kek
       - license
       - agent_cert
       - agent_key
+    volumes:
+      - patch-repo:/var/lib/dssone/patch-repo
+      - objects:/var/lib/dssone/objects
     depends_on:
       postgres:
         condition: service_healthy
@@ -147,7 +182,103 @@ services:
       # /readyz, not /healthz: the first says the process is alive and the second
       # says it can reach its database, and a container that is alive but cannot
       # serve is one compose should be restarting.
-      test: ["CMD", "/dlp-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # The ingest tier, as an optional service that scales on its own.
+  #
+  # Off by default: `profiles: [ingest]` means a plain `docker compose up` does
+  # not start it, so the single-box install above is unchanged -- the combined
+  # server still serves console, agent intake, ingest and workers in one
+  # process. Turn this on, and add replicas, only when one box's ingest can no
+  # longer keep up with the fleet: `docker compose --profile ingest up -d`.
+  # It then runs the agent mTLS listener and the event pipeline (`-role=ingest`)
+  # and nothing else; the combined server keeps serving the console.
+  #
+  # Same digest-pinned image, same `pull_policy: never`, same secrets and same
+  # database env as the server -- it is the same binary in a different role. It
+  # is NOT given the schema-owning migrate role: migrations are the migrate
+  # service's job (it depends on that having completed), and a long-running
+  # replica must not hold DDL rights. Its own agent listener binds 8443 inside
+  # the container; put a load balancer in front of the fleet and point agents
+  # at it. The metrics port is published to the host's loopback only, like the
+  # server's, on 9101 so the two do not collide when both run.
+  ingest:
+    image: ghcr.io/dataspace-security/dssone-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    pull_policy: never
+    profiles: [ingest]
+    restart: unless-stopped
+    command:
+      - "-role=ingest"
+      - "-tenancy=single"
+      # The primary listener. An ingest-only process serves no console; it
+      # answers only the health probe (/healthz, /readyz) here, so the
+      # container healthcheck below has something to call. Kept off the agent
+      # port so the two listeners do not collide inside one process.
+      - "-addr=0.0.0.0:8080"
+      - "-agent-addr=0.0.0.0:8443"
+      - "-agent-cert=/run/secrets/agent_cert"
+      - "-agent-key=/run/secrets/agent_key"
+      - "-license=/run/secrets/license"
+      # Bound to the container's own interface and published only to the host's
+      # loopback below. There is no authentication on this port.
+      - "-metrics-addr=0.0.0.0:9100"
+      # The ingest pipeline emits notifications and webhooks whose links are
+      # built from the public origin, so it needs the same -base-url.
+      - "-base-url=${DLP_BASE_URL:?set it in .env}"
+    environment:
+      DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
+      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@postgres:5432/dlp?sslmode=disable
+      # The key encryption key, read from the mounted file rather than passed
+      # inline -- the agent listener unseals each tenant CA to verify client
+      # certificates, exactly as the combined server does.
+      DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      # Optional log lake, off by default. The lake sink runs on the ingest
+      # tier, so when it is enabled on the server it must be enabled here with
+      # the same settings, and the object store must be shared (an S3 backend;
+      # the local `objects` volume belongs to the combined server only).
+      # Leaving all of these unset keeps Postgres-only behaviour.
+      # DLP_OBJECTSTORE_BACKEND: s3
+      # DLP_OBJECTSTORE_S3_ENDPOINT: https://s3.bank.internal:9000
+      # DLP_OBJECTSTORE_S3_REGION: us-east-1
+      # DLP_OBJECTSTORE_S3_BUCKET: dssone
+      # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
+      # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # DLP_LAKE_ENABLED: "true"
+      # DLP_LAKE_MODE: mirror
+      TZ: UTC
+    secrets:
+      - ca_kek
+      - license
+      - agent_cert
+      - agent_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      # The agent listener for this tier, published on a host port RANGE rather
+      # than a single port. A fixed mapping would let exactly one replica start:
+      # `docker compose --profile ingest up -d --scale ingest=N` would fail on
+      # the second with "port is already allocated". With a range, each replica
+      # takes the next free host port starting at 8444 (clear of the combined
+      # server's 8443). Agents still reach the fleet through the operator's load
+      # balancer (-agent-url on the console), not through these host ports.
+      - "8444-8499:8443"
+      # Metrics, loopback only, also a range for the same reason: each replica
+      # takes the next free port from 9101 (clear of the server's 9100). Scrape
+      # them from the host or a sidecar. There is no authentication here.
+      - "127.0.0.1:9101-9199:9100"
+    healthcheck:
+      # /readyz is served on the primary (-addr) listener for an ingest-only
+      # process (cmd/dssone-server/health.go), not on the agent port.
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -167,3 +298,6 @@ secrets:
 
 volumes:
   pgdata:
+  patch-repo:
+  # The local object store root (DLP_OBJECTSTORE_DIR). Back it up with pgdata.
+  objects:
