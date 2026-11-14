@@ -149,3 +149,12 @@ A schema change ships as a new file under
 failover (managed and Patroni), PgBouncer, and object store durability. Prove a restore
 works with the [restore drill](../../docs/runbooks/restore-drill.md) rather than assuming
 it. The key in `secrets/ca_kek` must be restorable separately from any database backup.
+
+## The website on the same address
+
+Caddy also serves the marketing site from `web/site` (mounted read-only at `/site`). A
+visitor with no session sees the website at `/`; a signed-in one sees the console there.
+The site's own pages (`/dlp/`, `/pricing/` and the rest) always come from `web/site`, and
+"Log in" goes to `/login`, which the console answers. Run
+`web/site/set-domains.sh https://<your DOMAIN>` once so its canonical URLs and sitemap
+match. To run without the website, remove the two site blocks from `Caddyfile`.
