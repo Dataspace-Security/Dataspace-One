@@ -18,25 +18,35 @@ requests: fonts, icons and illustrations are in this folder.
 | `/contact/` | `contact/index.html` |
 | not found | `404.html` |
 
-`assets/home.css` styles the home page, `assets/pages.css` the inner pages. Both carry the
-"Ink & Signal" tokens the console uses (`web/console/src/styles.css`). `assets/site.js`
+`site-assets/home.css` styles the home page, `site-assets/pages.css` the inner pages. Both carry the
+"Ink & Signal" tokens the console uses (`web/console/src/styles.css`). `site-assets/site.js`
 handles the light/dark switch (saved per browser), scroll reveals and number counters; the
 site reads fully without it.
+
+## How it is served
+
+The site and the console share one address. `deploy/production/Caddyfile` serves this
+folder for the marketing pages and for `/` when the visitor is not signed in; everything
+else, and `/` for a signed-in visitor, goes to the console. "Log in" and "Start free
+trial" link to the console's own `/login` and `/signup`.
+
+Site files live under `/site-assets/` so they never collide with the console's
+`/assets/`. A new console route must not reuse a site path (`/dlp`, `/patch-management`,
+`/platform`, `/pricing`, `/security`, `/about`, `/contact`).
 
 ## Preview
 
     cd web/site && python3 -m http.server 4321
 
-Paths are root-relative (`/assets/...`), so serve this folder as the site root.
+Paths are root-relative (`/site-assets/...`), so serve this folder as the site root.
+"Log in" and "Start free trial" only work behind the real deployment.
 
 ## Before going live
 
-1. **Domains.** Canonical URLs, the sitemap and the share tags use
-   `https://one.dataspacesecurity.com`; "Start free trial" and "Log in" go to
-   `https://app.one.dataspacesecurity.com/signup` and `/login`. Both are assumptions.
-   Set the real ones with:
+1. **Domain.** Canonical URLs, the sitemap and the share tags use
+   `https://one.dataspacesecurity.com`, which is an assumption. Set the real one with:
 
-       ./set-domains.sh https://your-site-domain https://your-console-domain
+       ./set-domains.sh https://your-domain
 
 2. **Contact form.** It opens the visitor's mail app addressed to
    info@dataspacesecurity.com, with the address also shown under the button. Swap the

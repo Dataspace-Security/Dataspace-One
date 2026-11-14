@@ -14,6 +14,31 @@
 # warn until you set a real domain and restart. Self-serve sign-up and
 # single sign-on both need DLP_BASE_URL on the server to match this value
 # exactly (see docker-compose.yml), so change both together.
+#
+# One address, two things on it. The marketing site (web/site, mounted at
+# /site) answers its own pages, and "/" for a visitor with no session cookie;
+# the console answers everything else, and "/" for someone signed in. The
+# console is not moved or rewritten: its routes, cookies and redirects are
+# exactly what they are without the site. Site files live under /site-assets/
+# so they cannot shadow the console's /assets/. A console route added later
+# must not reuse one of the site paths below.
 {$DOMAIN:localhost} {
-	reverse_proxy server:8080
+	@site_pages path /dlp /dlp/* /patch-management /patch-management/* /platform /platform/* /pricing /pricing/* /security /security/* /about /about/* /contact /contact/* /site-assets/* /robots.txt /sitemap.xml /llms.txt
+	handle @site_pages {
+		root * /site
+		file_server
+	}
+
+	@home_signed_out {
+		path /
+		not header_regexp Cookie (^|;\s*)dlp_session=
+	}
+	handle @home_signed_out {
+		root * /site
+		file_server
+	}
+
+	handle {
+		reverse_proxy server:8080
+	}
 }
