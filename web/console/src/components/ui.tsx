@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Building2, KeyRound, Monitor, Moon, Sun } from "lucide-react";
 import type { EventRow, RiskBand } from "../lib/api";
 import {
@@ -541,5 +541,74 @@ export function ConfirmReason({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * A right-anchored slide-over sheet: a modal panel over a dimmed backdrop.
+ *
+ * Used by the record detail pages (an incident, a device) instead of a
+ * second column beside the list: the list stays full width and scannable,
+ * and the detail is a focused, closeable overlay. The three things that make
+ * it usable from the keyboard, matching the app's other dialogs: the focus
+ * moves into it when it opens, Escape closes it, and the backdrop is a click
+ * target that closes it too. Scroll behind it is locked while it is open.
+ */
+export function Sheet({
+  label,
+  panelClassName,
+  children,
+  onClose,
+}: {
+  /** The accessible name of the panel. */
+  label: string;
+  /** An extra class for the panel carrying its own head/body/foot layout. */
+  panelClassName?: string;
+  children: ReactNode;
+  /** Closes the sheet: the close control, the backdrop, or Escape. */
+  onClose: () => void;
+}) {
+  const panelRef = useRef<HTMLElement>(null);
+  // The close handler is a fresh closure on every parent render (it closes
+  // the caller's selection state). Reading it through a ref keeps the effect
+  // below mount-only: without this, a reload of the incident's notes would
+  // re-run it, stealing focus from whatever control the analyst is in.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    panelRef.current?.focus();
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") closeRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    // Lock the page scroll while the sheet covers it; restore on close.
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  const cls = ["dialog-sheet", panelClassName].filter(Boolean).join(" ");
+  return (
+    <>
+      <div
+        className="dialog-backdrop"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        ref={panelRef}
+        className={cls}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+      >
+        {children}
+      </aside>
+    </>
   );
 }

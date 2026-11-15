@@ -1932,25 +1932,15 @@ input[type="checkbox"] {
 
 /* --- Incident triage panel ------------------------------------------------
  *
- * The list and the selected incident side by side. The panel is sticky so
- * the actions stay put while the list scrolls; on a narrow window it drops
- * below the list instead.
+ * The selected record is a slide-over sheet over a dimmed backdrop rather than
+ * a column beside the list: the list stays full width and scannable, the
+ * sheet carries the detail and the fixed foot keeps the actions where they
+ * were. .dialog-* is the geometry (ui.tsx's Sheet); .triage-aside-* is the
+ * head/body/foot layout the incident and device drawers share. The device
+ * drawer still sits in its own grid column, so .triage-aside keeps the sticky
+ * treatment it needs there; the sheet is what the compound rule below makes
+ * float.
  */
-.triage-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.triage-layout[data-open="true"] {
-  grid-template-columns: minmax(0, 1fr) 420px;
-}
-@media (max-width: 1100px) {
-  .triage-layout[data-open="true"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 tr.clickable {
   cursor: pointer;
 }
@@ -1959,6 +1949,44 @@ tbody tr[aria-selected="true"]:hover {
   background: var(--accent-soft);
 }
 
+/* The dimmed page behind the sheet. A click target that closes it, not a
+   scroll cue: it carries no scroll of its own, so the backdrop-filter blur
+   the other dialogs use would cost more than it hides here. */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--page) 55%, transparent);
+}
+.dialog-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  margin: auto;
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+/* Where the sheet also carries .triage-aside (the incident panel), the
+   column treatment must not shrink it: centered, no sticky offsets. */
+.dialog-sheet.triage-aside {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  margin: auto;
+  max-height: calc(100vh - 32px);
+  border: 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* The column variant, still used by the device drawer. */
 .triage-aside {
   position: sticky;
   top: 16px;
@@ -2138,12 +2166,6 @@ tbody tr[aria-selected="true"]:hover {
   color: var(--text-primary);
 }
 
-/* With the panel open the list narrows; the channel is in the panel, so its
-   column goes rather than the whole table scrolling sideways. */
-.triage-layout[data-open="true"] th:nth-child(4),
-.triage-layout[data-open="true"] td:nth-child(4) {
-  display: none;
-}
 .timeline-body {
   align-items: flex-start;
 }
@@ -5933,8 +5955,7 @@ table[data-compact="true"] .col-opt {
   .grid-2,
   .split-layout,
   .split-layout-wide-aside,
-  .rail-layout,
-  .triage-layout[data-open="true"] {
+  .rail-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
@@ -6065,16 +6086,8 @@ table[data-compact="true"] .col-opt {
     color: var(--critical-text);
   }
 
-  /* Incidents: the selected incident is a sheet over the list, with the
-     close button where the board's "Back to list" is. */
-  .triage-aside {
-    position: fixed;
-    inset: 0;
-    z-index: 35;
-    max-height: none;
-    border: 0;
-    border-radius: 0;
-  }
+  /* Incidents: the dialog is centered on every width; on a narrow screen the
+     padding and the action buttons grow to fill the width. */
   .triage-aside-head {
     padding: 12px 16px;
   }
@@ -6089,9 +6102,6 @@ table[data-compact="true"] .col-opt {
   }
   .triage-score {
     font-size: 36px;
-  }
-  .triage-layout[data-open="true"] td:nth-child(4) {
-    display: block;
   }
 
   /* Devices: the inline confirmation stacks its reason over its buttons. */

@@ -21,6 +21,7 @@ import {
   PageHead,
   RiskBadge,
   Segmented,
+  Sheet,
   StatusBadge,
 } from "../components/ui";
 import { usePlanIncludes } from "../components/PlanNotice";
@@ -188,7 +189,7 @@ export function Incidents({
       ) : incidents.error ? (
         <Notice>{incidents.error}</Notice>
       ) : (
-        <div className="triage-layout" data-open={selected ? "true" : "false"}>
+        <>
           <div className="table-wrap">
             {rows.length === 0 ? (
               <EmptyState>
@@ -224,6 +225,9 @@ export function Incidents({
             )}
           </div>
 
+          {/* The selected incident is a slide-over sheet over the list, not a
+              second column: the table stays full width and scannable behind a
+              dimmed backdrop, and the actions live at a fixed foot. */}
           {selected ? (
             <IncidentPanel
               key={selected.id}
@@ -235,7 +239,7 @@ export function Incidents({
               onClose={() => setSelectedId(undefined)}
             />
           ) : null}
-        </div>
+        </>
       )}
     </>
   );
@@ -331,12 +335,14 @@ function IncidentRow({
 }
 
 /**
- * Everything about one incident, beside the list rather than inside it.
+ * Everything about one incident, as a slide-over sheet over the list.
  *
  * An expanded table row pushed every incident below it down the page and
- * disappeared the moment the list refreshed under a status change. A panel
- * keeps the list scannable, keeps the actions at a fixed place, and lets an
- * analyst step through rows without the page jumping.
+ * disappeared the moment the list refreshed under a status change. A sheet
+ * keeps the list full-width and scannable behind a dimmed backdrop, keeps the
+ * actions at a fixed foot, and lets an analyst step through rows without the
+ * page jumping. It is a real dialog: the focus moves into it, Escape closes
+ * it, and a click on the backdrop closes it too.
  */
 function IncidentPanel({
   incident,
@@ -379,7 +385,11 @@ function IncidentPanel({
   const band = bandOf(incident.risk_score);
 
   return (
-    <aside className="triage-aside" aria-label="Selected incident">
+    <Sheet
+      label="Selected incident"
+      panelClassName="triage-aside"
+      onClose={onClose}
+    >
       <div className="triage-aside-head">
         <div className="triage-aside-topline">
           <span className="mono">
@@ -530,7 +540,7 @@ function IncidentPanel({
           </div>
         ) : null}
       </div>
-    </aside>
+    </Sheet>
   );
 }
 
