@@ -7,9 +7,8 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 // client so the page renders from both without a network, and each section
 // can be asserted on its own.
 vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>(
-    "../lib/api",
-  );
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
     api: {
@@ -80,9 +79,7 @@ describe("MyActivity", () => {
       expect(screen.getByText("What the DLP engine recorded")).toBeTruthy(),
     );
     // The row's operation text comes from the events fetcher only.
-    await waitFor(() =>
-      expect(screen.getByText(/file_copy/)).toBeTruthy(),
-    );
+    await waitFor(() => expect(screen.getByText(/file_copy/)).toBeTruthy());
     expect(api.myEvents).toHaveBeenCalledTimes(1);
   });
 
@@ -101,8 +98,14 @@ describe("MyActivity", () => {
   });
 
   it("shows an empty state for both sections when the fetchers return nothing", async () => {
-    vi.mocked(api.myEvents).mockResolvedValue({ events: [], nextBefore: undefined });
-    vi.mocked(api.myAudit).mockResolvedValue({ entries: [], nextBefore: undefined });
+    vi.mocked(api.myEvents).mockResolvedValue({
+      events: [],
+      nextBefore: undefined,
+    });
+    vi.mocked(api.myAudit).mockResolvedValue({
+      entries: [],
+      nextBefore: undefined,
+    });
 
     render(<MyActivity session={session} onUnauthenticated={() => {}} />);
 
@@ -112,7 +115,9 @@ describe("MyActivity", () => {
       ).toBeTruthy(),
     );
     expect(
-      await screen.findByText(/No console actions recorded for your account yet/),
+      await screen.findByText(
+        /No console actions recorded for your account yet/,
+      ),
     ).toBeTruthy();
   });
 });

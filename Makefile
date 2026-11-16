@@ -68,7 +68,7 @@ race:
 # rules and the dashboard reference only metrics the server declares, the
 # dashboard is valid JSON and the rules valid YAML.
 monitoring-check:
-	deploy/monitoring/verify-monitoring.sh
+	bash deploy/monitoring/verify-monitoring.sh
 
 # Known, reachable vulnerabilities in the module graph. Call-graph based, so a
 # vulnerable function nothing in this binary ever calls does not fail the

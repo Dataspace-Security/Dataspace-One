@@ -860,8 +860,8 @@ export function PolicyEditor({
               />
               {state.verdict === "approve" && !approveAllowed ? (
                 <p className="tile-note attention">
-                  Approve only holds an operation on the Browser upload and
-                  AI prompt channels. Scope the channels to those.
+                  Approve only holds an operation on the Browser upload and AI
+                  prompt channels. Scope the channels to those.
                 </p>
               ) : null}
               {state.verdict === "encrypt" ? (
