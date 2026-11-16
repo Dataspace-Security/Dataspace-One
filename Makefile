@@ -1,4 +1,4 @@
-.PHONY: e2e airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom
+.PHONY: e2e airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom race monitoring-check
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -55,6 +55,20 @@ fmt:
 lint: vet-windows
 	gofmt -l . && go vet ./...
 	cd web/console && npm run typecheck
+
+# Race detector on the store, ingest, and metrics packages -- the three with
+# the most concurrent database paths and the hand-rolled Prometheus surface
+# that serves /metrics.
+race:
+	CI=1 go test -race -count=1 ./internal/server/store/
+	CI=1 go test -race -count=1 ./internal/server/ingest/
+	CI=1 go test -race -count=1 ./internal/server/metrics/
+
+# Validate that the monitoring artifacts are internally consistent: the alert
+# rules and the dashboard reference only metrics the server declares, the
+# dashboard is valid JSON and the rules valid YAML.
+monitoring-check:
+	deploy/monitoring/verify-monitoring.sh
 
 # Known, reachable vulnerabilities in the module graph. Call-graph based, so a
 # vulnerable function nothing in this binary ever calls does not fail the

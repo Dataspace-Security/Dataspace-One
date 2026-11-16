@@ -1,0 +1,155 @@
+groups:
+  - name: dssone.critical
+    interval: 30s
+    rules:
+      - alert: DLPFleetGoneQuiet
+        expr: rate(dssone_events_total{outcome="accepted"}[15m]) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            No events accepted for 5 minutes.
+            Endpoints may have stopped reporting or the control plane is rejecting everything.
+          runbook: https://docs.dataspace.security/runbooks/fleet-gone-quiet
+
+      - alert: DLPControlPlaneRejectingEvents
+        expr: rate(dssone_events_rejected_total[15m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            Control plane is rejecting events ({{ $value | humanize }}/s).
+            A rejected event is permanently lost; the agent drops it from its spool.
+          runbook: https://docs.dataspace.security/runbooks/events-rejected
+
+      - alert: DLPEndpointsDroppingEvents
+        expr: rate(dssone_endpoint_events_dropped_total[15m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            Endpoints are discarding events ({{ $value | humanize }}/s).
+            The spool filled while the endpoint could not reach the control plane.
+          runbook: https://docs.dataspace.security/runbooks/endpoints-dropping
+
+      - alert: DLPEndpointSpoolBackingUp
+        expr: dssone_endpoint_spool_events_max > 5000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            One endpoint is backing up badly ({{ $value }} queued events).
+            This is the warning before the line above; investigate before it becomes data loss.
+          runbook: https://docs.dataspace.security/runbooks/spool-backup
+
+      - alert: DLPBackgroundWorkerStalled
+        expr: time() - dssone_worker_last_run_timestamp_seconds{worker=~".+"} > 86400
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            Worker "{{ $labels.worker }}" has not run for over 24 hours.
+            This codebase has already shipped background jobs that never ran and were noticed by nothing.
+          runbook: https://docs.dataspace.security/runbooks/worker-stalled
+
+      - alert: DLPSIEMBacklogGrowing
+        expr: dssone_siem_backlog_seconds > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            SIEM feed is {{ $value | humanizeDuration }} behind.
+            A customer's SOC may not be receiving events in real time.
+          runbook: https://docs.dataspace.security/runbooks/siem-backlog
+
+      - alert: DLPSIEMNoDestinations
+        expr: dssone_siem_destinations == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            No SIEM destinations are configured.
+            Events are being collected but not forwarded to any SOC.
+          runbook: https://docs.dataspace.security/runbooks/siem-no-destinations
+
+      # The pool exports acquired, idle, total and max connections and a running
+      # count of acquires that had to wait. There is no "acquire_wait" state, so a
+      # rule on one could never fire: saturation is the share of the pool in use,
+      # and waiting is the rate of that counter.
+      - alert: DLPDatabasePoolExhausted
+        expr: >-
+          dssone_db_pool_connections{state="acquired"}
+            / dssone_db_pool_connections{state="max"} > 0.9
+          or increase(dssone_db_pool_acquire_waits_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            Database connection pool is saturated: over 90% in use, or callers
+            are waiting for a connection. The control plane is about to slow down.
+          runbook: https://docs.dataspace.security/runbooks/db-pool-exhaustion
+
+      - alert: DLPKMSDegraded
+        expr: rate(dssone_kms_requests_total{outcome="error"}[5m]) / rate(dssone_kms_requests_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            KMS error rate is above 10% ({{ $value | humanizePercentage }}).
+            Enrollment and bundle publish will fail once unwrapped data keys are exhausted.
+          runbook: https://docs.dataspace.security/runbooks/kms-degraded
+
+      - alert: DLPLicenseNearExpiry
+        # dssone_license_expiry_timestamp_seconds is the unix timestamp; alert
+        # when it is less than 30 days away. Calculated rather than recorded so
+        # there is no extra gauge to keep in sync.
+        expr: |-
+          (
+            dssone_license_expiry_timestamp_seconds - time()
+          ) < 2592000
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            License expires within 30 days.
+            After 30 days past expiry, new machines cannot enroll.
+          runbook: https://docs.dataspace.security/runbooks/license-near-expiry
+
+      - alert: DLPVaultKeyMismatchAtStartup
+        # The deployment key check at startup refuses to start the process on a
+        # mismatch, so this alert fires on the healthz endpoint returning errors
+        # — a backstop in case the startup refusal is missed in logs.
+        expr: sum(rate(dssone_http_requests_total{route="/healthz",status=~"5.."}[5m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            Health check returning 5xx. The process may have started with a wrong
+            deployment key or failed its startup checks.
+          runbook: https://docs.dataspace.security/runbooks/key-mismatch
+
+  - name: dssone.info
+    interval: 5m
+    rules:
+      - alert: DLPBuildInfoStale
+        # Fires if the build_info metric is missing — the process may be running
+        # an old binary that predates the metric.
+        expr: absent(dssone_build_info)
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: >-
+            No dssone_build_info metric for 15 minutes.
+            The running process may not be emitting this metric (old binary or metrics disabled).

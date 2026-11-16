@@ -53,11 +53,37 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # The alert rules and the dashboard are only worth shipping if the metrics
+      # they name exist; a rule on a series nothing emits never fires.
+      - name: Monitoring artifacts
+        run: make monitoring-check
+
       # testcontainers starts a real PostgreSQL. ubuntu-latest has a Docker
       # daemon at the default socket, so the Makefile's context lookup resolves
       # without any extra setup.
       - name: Test
         run: make test-ci
+
+  # Race detector on the packages where it matters most: the store layer
+  # (concurrency proofs) and the ingest layer (concurrent event handling).
+  # Full-package race is slow; these two cover every concurrent database
+  # path without duplicating the ordinary test job.
+  race:
+    name: Race detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Race — store
+        run: CI=1 go test -race -count=1 ./internal/server/store/
+      - name: Race — ingest
+        run: CI=1 go test -race -count=1 ./internal/server/ingest/
+      - name: Race — metrics
+        run: CI=1 go test -race -count=1 ./internal/server/metrics/
 
   # The agent ships to Windows and nobody on this team runs Windows daily. A
   # compile error in code that only builds under GOOS=windows is otherwise found
@@ -73,6 +99,28 @@ jobs:
           go-version-file: go.mod
           check-latest: false
       - run: make vet-windows
+
+  # The Windows-native collectors (ReadDirectoryChangesW, USN journal, USB
+  # device-stack walk, clipboard polling, GetForegroundWindow) compile and vet
+  # but have never been executed on real hardware. This job runs them on a
+  # Windows runner so a registry read, a clipboard sequence-number poll, or a
+  # process-name lookup is observed working before it ships to an endpoint.
+  windows-native:
+    name: Windows native execution
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Vet Windows native collectors
+        run: go vet -unsafeptr=false ./internal/agent/collectors/
+      - name: Run Windows collector tests
+        run: go test -race -count=1 ./internal/agent/collectors/ -tags windows
+      - name: Run verdict package tests
+        run: go test -race -count=1 ./internal/agent/verdict/
 
   # The absorbed patch domain keeps its SQLite-era behaviour behind the
   # dssone_patch_legacy build tag; the default build and go test never compile

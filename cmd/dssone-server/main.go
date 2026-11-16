@@ -38,6 +38,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/detection/content"
 	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/server/accuracy"
 	"github.com/dataspace-security/dssone/internal/server/agentapi"
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/auth"
@@ -1411,10 +1412,33 @@ func loadLicense(ctx context.Context, db *store.DB, cfg config,
 // A pack that is present and unreadable is fatal, for the same reason a licence
 // is: an operator who has just copied a content file in should find out now,
 // not from a detection rate that quietly never improved.
+// publishAccuracy scores the detector set against the labelled corpus and
+// publishes the result as gauges, so a precision or recall regression is
+// visible in the Prometheus scrape and not only in a customer report. The corpus
+// is small and scored once at startup, so this costs milliseconds.
+func publishAccuracy(reg *metrics.Registry, set *detection.Registry, log *slog.Logger) {
+	r := accuracy.Measure(reg, set)
+	if r == nil {
+		return
+	}
+	log.Info("detection accuracy",
+		"precision", r.Overall().Precision(),
+		"recall", r.Overall().Recall(),
+		"f1", r.Overall().F1(),
+		"documents", r.Documents,
+		"positives", r.PositiveDocs,
+		"negatives", r.NegativeDocs)
+}
+
 func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token string, info api.ContentInfo, err error) {
 	path := cmp.Or(cfg.contentPath, os.Getenv("DLP_CONTENT_FILE"))
 	if path == "" {
 		def := detection.Default()
+		// The built-in set is the one most deployments run, and the one the
+		// accuracy gauges and the alert rules on them are about: publishing them
+		// only when a content pack is configured left the default deployment
+		// with a dashboard and no series.
+		publishAccuracy(reg, def, log)
 		return "", api.ContentInfo{Detectors: def.IDs(), ConfidenceCeilings: def.ConfidenceCeilings()}, nil
 	}
 	raw, err := os.ReadFile(path)
@@ -1442,6 +1466,7 @@ func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token str
 		"detectors", len(set.IDs()), "notes", pack.Notes, "key_source", source)
 	reg.Gauge(metrics.ContentVersion,
 		"Detector content pack version in use; 0 is the built-in set.", nil, float64(pack.Version))
+	publishAccuracy(reg, set, log)
 	return strings.TrimSpace(string(raw)),
 		api.ContentInfo{Version: pack.Version, Released: pack.Released, Notes: pack.Notes,
 			Detectors: set.IDs(), ConfidenceCeilings: set.ConfidenceCeilings()}, nil
@@ -1711,7 +1736,7 @@ func pollPoolStats(ctx context.Context, db *store.DB, reg *metrics.Registry) {
 		// Not a gauge of a moment: this is the count of callers that had to wait
 		// for a connection since start. A rising rate is the early warning that
 		// the pool is too small, well before anything times out.
-		reg.Gauge("dssone_db_pool_acquire_waits_total",
+		reg.Gauge(metrics.DBPoolWaits,
 			"Acquires that had to wait for a free connection, since start.",
 			nil, float64(s.EmptyAcquireCount()))
 	}

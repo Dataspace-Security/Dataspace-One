@@ -13,6 +13,10 @@ const (
 	HTTPDuration = "dssone_http_request_duration_seconds"
 	BuildInfo    = "dssone_build_info"
 	DBPool       = "dssone_db_pool_connections"
+	// DBPoolWaits counts the acquires that had to wait for a free connection
+	// since the process started: a rising rate is the early warning that the
+	// request-path pool is too small.
+	DBPoolWaits  = "dssone_db_pool_acquire_waits_total"
 	WorkerRuns   = "dssone_worker_runs_total"
 	WorkerErrors = "dssone_worker_errors_total"
 	// EventPartitionsCreated counts monthly events partitions the maintenance
@@ -139,6 +143,16 @@ const (
 	// ContentVersion is the detector content pack in use. 0 means the built-in
 	// set. Worth a series because detection quietly not improving is invisible.
 	ContentVersion = "dssone_content_pack_version"
+
+	// Detection accuracy against the labelled corpus, measured at startup.
+	// These make a precision or recall regression visible in a scrape rather
+	// than only in a customer report.
+	DetectionPrecision = "dssone_detection_precision"
+	DetectionRecall    = "dssone_detection_recall"
+	DetectionF1        = "dssone_detection_f1"
+	CorpusDocuments    = "dssone_corpus_documents"
+	CorpusPositives    = "dssone_corpus_positives"
+	CorpusNegatives    = "dssone_corpus_negatives"
 
 	// The customer's key manager. Worth its own series because when it is down,
 	// every symptom elsewhere -- enrollments failing, bundles not publishing --
