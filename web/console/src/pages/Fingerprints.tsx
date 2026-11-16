@@ -2,7 +2,13 @@ import { useState } from "react";
 import { api, type FingerprintSummary, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+  ConfirmButton,
+} from "../components/ui";
 
 /**
  * Document fingerprints.
@@ -114,7 +120,7 @@ export function Fingerprints({
                 name="name"
                 className="input"
                 placeholder="merger-memo"
-                pattern="[a-z0-9][a-z0-9_-]{1,62}"
+                pattern="[a-z0-9][a-z0-9_\-]{1,62}"
                 title="Lowercase letters, digits, hyphen or underscore"
                 required
               />
@@ -185,12 +191,11 @@ export function Fingerprints({
                     </td>
                     {isAdmin ? (
                       <td>
-                        <button
+                        <ConfirmButton
                           className="button button-small button-danger"
-                          onClick={() => remove(f.name)}
-                        >
-                          Delete
-                        </button>
+                          label="Delete"
+                          onConfirm={() => remove(f.name)}
+                        />
                       </td>
                     ) : null}
                   </tr>

@@ -113,6 +113,13 @@ func (s *Server) handleSetWorkingHours(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "days is a 7-bit mask, bit 0 Monday through bit 6 Sunday")
 		return
 	}
+	// A week with no working day is not "off": it makes every hour of every
+	// day off-hours, so every event from then on is scored as out-of-hours
+	// activity.
+	if current.Days == 0 {
+		writeError(w, r, http.StatusBadRequest, "choose at least one working day")
+		return
+	}
 	if _, err := time.LoadLocation(current.Timezone); err != nil {
 		writeError(w, r, http.StatusBadRequest, "unknown timezone")
 		return

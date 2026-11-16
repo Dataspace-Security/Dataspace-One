@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -155,12 +156,19 @@ func (s *Server) handleAddIncidentNote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "a note cannot be empty")
 		return
 	}
-	if len(body) > 8000 {
+	// Characters, as the input counts them -- not bytes, which charged three
+	// for every Devanagari letter and refused a 3,000-character note as
+	// "over 8000".
+	if utf8.RuneCountInString(body) > 8000 {
 		writeError(w, r, http.StatusBadRequest, "a note is limited to 8000 characters")
 		return
 	}
 
 	note, err := s.db.AddIncidentNote(r.Context(), p.TenantID, incidentID, p.UserID, p.Email, body)
+	if errors.Is(err, store.ErrIncidentNotFound) {
+		writeError(w, r, http.StatusNotFound, "no such incident")
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -200,7 +200,7 @@ export function Members({
     <>
       <PageHead
         title="Members"
-        subtitle="Who can open this workspace and what each of them may change. Roles are coarse on purpose: four of them, no custom permissions."
+        subtitle="Who can open this workspace and what each of them may change. Four built-in roles cover most teams; custom roles under Organization › Roles add permissions to them."
         actions={
           isAdmin ? (
             <button

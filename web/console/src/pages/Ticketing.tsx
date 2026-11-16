@@ -13,6 +13,7 @@ import {
   Notice,
   PageHead,
   Switch,
+  ConfirmButton,
 } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
 
@@ -148,7 +149,7 @@ export function Ticketing({
                   name="name"
                   className="input"
                   placeholder="jira"
-                  pattern="[a-z0-9][a-z0-9_-]{1,62}"
+                  pattern="[a-z0-9][a-z0-9_\-]{1,62}"
                   title="Lowercase letters, digits, hyphen or underscore"
                   required
                 />
@@ -278,12 +279,11 @@ export function Ticketing({
                     </td>
                     {isAdmin ? (
                       <td style={{ whiteSpace: "nowrap" }}>
-                        <button
+                        <ConfirmButton
                           className="button button-danger"
-                          onClick={() => remove(d.name)}
-                        >
-                          Delete
-                        </button>
+                          label="Delete"
+                          onConfirm={() => remove(d.name)}
+                        />
                       </td>
                     ) : null}
                   </tr>

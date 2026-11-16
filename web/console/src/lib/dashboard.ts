@@ -269,7 +269,9 @@ export function needsYou(input: {
         late.length > 0
           ? late.join(", ")
           : "open past their SLA, still unresolved",
-      href: "/incidents",
+      // The overdue ones, whatever their status: the Incidents page opens
+      // on "new", where an overdue incident under investigation is not.
+      href: "/incidents?overdue=1",
       action: "Triage",
     });
   }

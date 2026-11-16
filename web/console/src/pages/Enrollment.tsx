@@ -23,6 +23,9 @@ export function Enrollment({
   const [created, setCreated] = useState<CreatedToken | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  // The token whose Revoke has been clicked once. Revoking cannot be undone
+  // and was a single click; the second one, on the same button, confirms.
+  const [confirmRevoke, setConfirmRevoke] = useState<string | undefined>();
   const [newGroupName, setNewGroupName] = useState("");
   const [groupID, setGroupID] = useState("");
   const [creatingGroup, setCreatingGroup] = useState(false);
@@ -63,7 +66,7 @@ export function Enrollment({
     setError(undefined);
     try {
       const token = await api.createEnrollmentToken({
-        label: String(form.get("label") ?? ""),
+        label: String(form.get("label") ?? "").trim(),
         max_uses: Number(form.get("max_uses") ?? 0),
         expires_in_days: Number(form.get("expires_in_days") ?? 7),
         device_group_id: groupID || undefined,
@@ -126,6 +129,11 @@ export function Enrollment({
                 className="input"
                 placeholder="Finance laptops"
                 required
+                // Not only "required": a label of spaces passes that and is
+                // stored as a name nobody can see.
+                pattern=".*\S.*"
+                title="A name for this token, up to 80 characters"
+                maxLength={80}
               />
             </div>
             <div className="field" style={{ margin: 0 }}>
@@ -136,6 +144,11 @@ export function Enrollment({
                 className="input"
                 type="number"
                 min={0}
+                max={1000000}
+                // Required: an emptied field reads as 0 to the server, and 0
+                // means no limit -- an unlimited token nobody asked for.
+                required
+                title="How many endpoints may enrol with this token; 0 for no limit"
                 defaultValue={50}
               />
             </div>
@@ -148,6 +161,7 @@ export function Enrollment({
                 type="number"
                 min={1}
                 max={90}
+                required
                 defaultValue={7}
               />
             </div>
@@ -246,8 +260,13 @@ export function Enrollment({
               <tbody>
                 {rows.map((token) => (
                   <tr key={token.id}>
-                    <td>
-                      {token.label || <span className="muted">unlabelled</span>}
+                    {/* Wraps: tokens made before labels were capped can
+                        carry one long enough to push every column after it
+                        out of the card. */}
+                    <td style={{ overflowWrap: "anywhere", maxWidth: 320 }}>
+                      {token.label.trim() || (
+                        <span className="muted">unlabelled</span>
+                      )}
                     </td>
                     <td className="muted">
                       {groupName(token.device_group_id) ?? "tenant-wide"}
@@ -275,10 +294,29 @@ export function Enrollment({
                       <td>
                         {token.revoked_at ? null : (
                           <button
-                            className="button button-small"
-                            onClick={() => revoke(token.id)}
+                            className={
+                              confirmRevoke === token.id
+                                ? "button button-small button-danger"
+                                : "button button-small"
+                            }
+                            onClick={() => {
+                              if (confirmRevoke === token.id) {
+                                setConfirmRevoke(undefined);
+                                void revoke(token.id);
+                              } else {
+                                setConfirmRevoke(token.id);
+                              }
+                            }}
+                            onBlur={() => setConfirmRevoke(undefined)}
+                            title={
+                              confirmRevoke === token.id
+                                ? "Click again to revoke it for good"
+                                : "Revoke this token; it cannot be un-revoked"
+                            }
                           >
-                            Revoke
+                            {confirmRevoke === token.id
+                              ? "Confirm revoke"
+                              : "Revoke"}
                           </button>
                         )}
                       </td>

@@ -204,11 +204,18 @@ export const STEP_LABELS = [
 
 export type Step = 1 | 2 | 3 | 4;
 
-/** Step 1 may continue once there is a name and a work email. */
+/** Step 1 may continue once there is a name and a work email -- and never
+ *  on a deployment that has said it does not offer sign-up (`offered` false).
+ *  Without that, the wizard took a name, an email, a workspace name and a
+ *  region before reaching the one button that was disabled all along.
+ *  `offered` undefined is "not answered yet" and does not block: the server
+ *  refuses a sign-up it does not offer whatever this says. */
 export function accountStepBlocked(input: {
   name: string;
   email: string;
+  offered?: boolean;
 }): boolean {
+  if (input.offered === false) return true;
   return !(input.name.trim() && isWorkEmail(input.email));
 }
 

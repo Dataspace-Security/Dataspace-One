@@ -2,7 +2,11 @@ import { Fragment, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Copy, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
-import { deviceActions, type DeviceActionId } from "../lib/deviceActions";
+import {
+  deviceActions,
+  liveQuarantined,
+  type DeviceActionId,
+} from "../lib/deviceActions";
 import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -34,7 +38,11 @@ export function Devices({
     refreshMs: 30_000,
     onUnauthenticated,
   });
+  // Polled with the device list. It was read once on arrival, so Refresh, the
+  // 30-second poll and a retire or reinstate all updated the rows and left the
+  // quarantine badges and the header count as they were until a full reload.
   const quarantined = useAsync(() => api.quarantinedDevices(), [], {
+    refreshMs: 30_000,
     onUnauthenticated,
   });
   // What this deployment distributes, so the table can say "behind" rather than
@@ -142,6 +150,7 @@ export function Devices({
       );
       setPending(undefined);
       devices.reload();
+      quarantined.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not retire it");
     } finally {
@@ -174,9 +183,10 @@ export function Devices({
       deviceID,
       hostname,
       body:
-        "The agent loses its current credential immediately and re-enrols with " +
-        "the same machine id, keeping this device's history. The machine is " +
-        "not retired and can enroll again without being reinstated.",
+        "The agent loses its current credential immediately and stays offline " +
+        "until it is enrolled again with a new enrollment token; it keeps its " +
+        "machine id, so this device's history carries over. The machine is not " +
+        "retired and can enroll again without being reinstated.",
     });
   };
 
@@ -193,10 +203,11 @@ export function Devices({
       setNote(
         `${hostname}: ${result.certificates_revoked} certificate` +
           `${result.certificates_revoked === 1 ? "" : "s"} revoked. ` +
-          "It re-enrols on its next attempt; until then it cannot report.",
+          "It cannot report until it is enrolled again with a new enrollment token.",
       );
       setPending(undefined);
       devices.reload();
+      quarantined.reload();
     } catch (err) {
       setError(
         err instanceof Error
@@ -252,6 +263,7 @@ export function Devices({
       // know the agent will not simply reconnect.
       setNote(`${hostname} reinstated. ${result.note}`);
       devices.reload();
+      quarantined.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not reinstate it");
     } finally {
@@ -283,6 +295,9 @@ export function Devices({
     : undefined;
   const quarantinedIds = new Set((quarantined.data ?? []).map((d) => d.ID));
   const retiredCount = all.filter((d) => d.RetiredAt).length;
+  // The count the header and the banner state: quarantined and still in the
+  // fleet, which is what the dashboard's tile counts too.
+  const quarantinedCount = liveQuarantined(all, quarantinedIds);
   // Retired machines are excluded: one that was insecure when it was taken out
   // of service would otherwise hold this alarm open for ever with no action
   // available to close it.
@@ -326,6 +341,14 @@ export function Devices({
       if (pilot) await api.pinDeviceRing(deviceID, RING_INTERNAL);
       else await api.unpinDeviceRing(deviceID);
       devices.reload();
+      quarantined.reload();
+      // A pin / unpin gets its own confirmation: the notice from whatever was
+      // done last stays up otherwise and reads as this action's result.
+      setNote(
+        pilot
+          ? "Added to the pilot ring: it receives new bundles first."
+          : "Back on its derived ring.",
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not change the ring",
@@ -370,9 +393,15 @@ export function Devices({
         // Retired machines are counted separately, not folded into "enrolled".
         // A fleet size that includes laptops nobody has any more is the number
         // that makes coverage look worse every year for no reason.
-        subtitle={`${active} enrolled${quarantinedIds.size > 0 ? ` · ${quarantinedIds.size} quarantined` : ""}${retiredCount > 0 ? ` · ${retiredCount} retired` : ""}`}
+        subtitle={`${active} enrolled${quarantinedCount > 0 ? ` · ${quarantinedCount} quarantined` : ""}${retiredCount > 0 ? ` · ${retiredCount} retired` : ""}`}
         actions={
-          <button className="button button-small" onClick={devices.reload}>
+          <button
+            className="button button-small"
+            onClick={() => {
+              devices.reload();
+              quarantined.reload();
+            }}
+          >
             Refresh
           </button>
         }
@@ -381,10 +410,10 @@ export function Devices({
       {error ? <Notice>{error}</Notice> : null}
       {note ? <Notice tone="success">{note}</Notice> : null}
 
-      {quarantinedIds.size > 0 ? (
+      {quarantinedCount > 0 ? (
         <Notice tone="warning">
-          {quarantinedIds.size} device
-          {quarantinedIds.size === 1 ? " has" : "s have"} not checked in for 60
+          {quarantinedCount} device
+          {quarantinedCount === 1 ? " has" : "s have"} not checked in for 60
           days. They keep enforcing the policy they last received — quarantine
           is an alert, not an enforcement action.
         </Notice>

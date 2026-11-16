@@ -39,10 +39,16 @@ export function Approvals({
   // dashboard left open on a wall. A device waiting on a decision retries on
   // its own schedule, so the console does not need to be much faster than
   // that to feel live.
-  const approvals = useAsync(() => api.approvals(), [], {
-    refreshMs: 10_000,
-    onUnauthenticated,
-  });
+  // An auditor decides nothing and the server refuses them the pending queue,
+  // so it is not asked for: asking made the page open on a raw "insufficient
+  // permissions" and re-ask every ten seconds, each one a refusal written to
+  // the audit log.
+  const canDecide = session.role !== "auditor";
+  const approvals = useAsync(
+    () => (canDecide ? api.approvals() : Promise.resolve([])),
+    [canDecide],
+    { refreshMs: canDecide ? 10_000 : undefined, onUnauthenticated },
+  );
 
   // An auditor reads everything and decides nothing, the same boundary
   // every other triage action in this console draws -- but GET
@@ -50,7 +56,6 @@ export function Approvals({
   // distinction handleListIncidentNotes already draws for an incident's
   // own notes ("an auditor's whole job is reading these"), so it is open
   // to every authenticated role, unlike the pending queue above.
-  const canDecide = session.role !== "auditor";
   const decided = useAsync(() => api.decidedApprovals(), [], {
     onUnauthenticated,
   });
@@ -91,7 +96,11 @@ export function Approvals({
       ) : (
         <div className="table-wrap">
           {rows.length === 0 ? (
-            <EmptyState>Nothing is waiting on a decision.</EmptyState>
+            <EmptyState>
+              {canDecide
+                ? "Nothing is waiting on a decision."
+                : "The queue of requests waiting on a decision is for the people who decide them. The decided history is below."}
+            </EmptyState>
           ) : (
             <table className="table-cards">
               <thead>

@@ -195,6 +195,36 @@ func TestWhoAmIReportsTheSignedInUser(t *testing.T) {
 	}
 }
 
+// GET /api/v1/session once answered "expires_at":"0001-01-01T00:00:00Z" for
+// every caller: the handler built its response from the principal, which did
+// not carry the session's expiry. A cookie session reports its real expiry;
+// a bearer caller, which has no session, reports none.
+func TestWhoAmIReportsWhenTheSessionEnds(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	rec := f.withCookie(t, http.MethodGet, "/api/v1/session", cookie, "same-origin")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	raw, _ := decode(t, rec.Body)["expires_at"].(string)
+	at, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		t.Fatalf("expires_at = %q, want a timestamp: %v", raw, err)
+	}
+	if !at.After(time.Now()) {
+		t.Errorf("expires_at = %v, want a time in the future", at)
+	}
+
+	bearer := f.do(t, http.MethodGet, "/api/v1/session", "token-a")
+	if bearer.Code != http.StatusOK {
+		t.Fatalf("bearer status = %d, want 200", bearer.Code)
+	}
+	if got, present := decode(t, bearer.Body)["expires_at"]; present {
+		t.Errorf("bearer caller got expires_at = %v, want the field absent", got)
+	}
+}
+
 func TestSignOutRevokesTheSession(t *testing.T) {
 	f := newFixture(t)
 	cookie := f.signIn(t, "token-a")

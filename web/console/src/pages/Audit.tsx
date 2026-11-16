@@ -129,7 +129,16 @@ export function Audit({
         title="Audit log"
         subtitle="Every administrative action, hash-chained in the order it happened. Append-only: the application role cannot update or delete a row."
         actions={
-          <button className="button button-small" onClick={log.reload}>
+          <button
+            className="button button-small"
+            onClick={() => {
+              // Both, not just the list: the chain statement names how many
+              // entries it verified, and one left behind the list reads as
+              // "20 verified" beside 23 rows.
+              log.reload();
+              chain.reload();
+            }}
+          >
             Refresh
           </button>
         }
@@ -257,7 +266,9 @@ export function Audit({
                       "—"
                     )}
                   </td>
-                  <td className="muted">{describeDetail(e.detail)}</td>
+                  <td className="muted cell-text">
+                    {describeDetail(e.detail)}
+                  </td>
                 </tr>
               ))}
             </tbody>

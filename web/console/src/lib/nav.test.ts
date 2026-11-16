@@ -7,6 +7,7 @@ import {
   holdsRequirement,
   isGroupOpen,
   matches,
+  pageTitle,
   showsGroup,
   showsItem,
   visibleItems,
@@ -209,5 +210,27 @@ describe("isGroupOpen", () => {
     );
     // ...but leaves the other groups alone.
     expect(isGroupOpen(byId("fleet"), { fleet: true }, "/audit")).toBe(false);
+  });
+});
+
+// Regression: document.title was "DSS ONE" on every route.
+describe("pageTitle", () => {
+  it("is the product name on the dashboard", () => {
+    expect(pageTitle("/")).toBe("DSS ONE");
+  });
+  it("names a listed page by its sidebar label", () => {
+    expect(pageTitle("/incidents")).toBe("Incidents · DSS ONE");
+    expect(pageTitle("/inventory")).toBe("Data at rest · DSS ONE");
+    expect(pageTitle("/patches/deploy")).toBe("Deploy · DSS ONE");
+  });
+  it("covers a detail path under a listed page", () => {
+    expect(pageTitle("/devices/abc")).toBe("Devices · DSS ONE");
+  });
+  it("covers the pages the sidebar does not list", () => {
+    expect(pageTitle("/notifications")).toBe("Notifications · DSS ONE");
+    expect(pageTitle("/status")).toBe("Status · DSS ONE");
+  });
+  it("falls back to the product name for a path it does not know", () => {
+    expect(pageTitle("/nowhere")).toBe("DSS ONE");
   });
 });

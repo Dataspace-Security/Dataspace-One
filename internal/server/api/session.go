@@ -27,12 +27,15 @@ type createSessionRequest struct {
 }
 
 type sessionResponse struct {
-	UserID          string    `json:"user_id"`
-	TenantID        string    `json:"tenant_id"`
-	Email           string    `json:"email"`
-	Role            string    `json:"role"`
-	MayViewEvidence bool      `json:"may_view_evidence"`
-	ExpiresAt       time.Time `json:"expires_at"`
+	UserID          string `json:"user_id"`
+	TenantID        string `json:"tenant_id"`
+	Email           string `json:"email"`
+	Role            string `json:"role"`
+	MayViewEvidence bool   `json:"may_view_evidence"`
+	// ExpiresAt is when the session ends. Omitted for a caller with no
+	// session (a bearer credential): a zero time serialises as year 1, which
+	// reads as "expired two thousand years ago" rather than "not applicable".
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
 	// AccountState is attached on GET /api/v1/session only, from what the
 	// middleware already loaded, so a reloaded console learns the account's
 	// standing in the same round trip it learns who it is.
@@ -112,7 +115,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	resp := sessionResponse{
 		UserID: p.UserID.String(), TenantID: p.TenantID.String(),
 		Email: p.Email, Role: p.Role, MayViewEvidence: p.MayViewEvidence,
-		BreakGlass: p.BreakGlass,
+		BreakGlass: p.BreakGlass, ExpiresAt: p.SessionExpiresAt,
 	}
 	if state, ok := tenancy.AccountStateFromContext(r.Context()); ok {
 		resp.AccountState = &state

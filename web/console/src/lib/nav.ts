@@ -302,3 +302,33 @@ export function isGroupOpen(
   const chosen = folded[group.id];
   return chosen === undefined ? group.defaultOpen : !chosen;
 }
+
+/** Pages that are reached by path or from a corner of the shell, not listed
+ *  in the sidebar, and what to call them. */
+const UNLISTED_TITLES: Readonly<Record<string, string>> = {
+  "/notifications": "Notifications",
+  "/workspaces": "Workspaces",
+  "/signup": "Create a workspace",
+  "/status": "Status",
+};
+
+/**
+ * The browser tab's title for `path`: "Incidents · DSS ONE".
+ *
+ * Every page had the same title, so a window holding several tabs, a history
+ * list and a screen reader announcing a route change could not tell them
+ * apart. The page name is the sidebar's own label for it; the dashboard is
+ * just the product name.
+ */
+export function pageTitle(path: string): string {
+  const brand = "DSS ONE";
+  if (path === "/" || path === "") return brand;
+  const items = [...PINNED, ...GROUPS.flatMap((g) => g.items)];
+  const hit = items.find((it) => it.to !== "/" && matches(it, path));
+  const name =
+    hit?.label ??
+    Object.entries(UNLISTED_TITLES).find(
+      ([to]) => path === to || path.startsWith(to + "/"),
+    )?.[1];
+  return name ? `${name} · ${brand}` : brand;
+}

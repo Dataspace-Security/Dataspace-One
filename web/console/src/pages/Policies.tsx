@@ -2,7 +2,13 @@ import { Fragment, useState } from "react";
 import { api, policyApi, type Policy, type SessionInfo } from "../lib/api";
 import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+  ConfirmButton,
+} from "../components/ui";
 import {
   PolicyEditor,
   emptyEditorState,
@@ -211,7 +217,7 @@ export function Policies({
                   <Fragment key={policy.ID}>
                     <tr>
                       <td className="num">{policy.EvalOrder}</td>
-                      <td>{policy.Name}</td>
+                      <td className="cell-text">{policy.Name}</td>
                       <td className="muted">{policy.Severity}</td>
                       <td>
                         {policy.Enabled ? (
@@ -261,12 +267,11 @@ export function Policies({
                             >
                               Edit
                             </button>
-                            <button
+                            <ConfirmButton
                               className="button button-small"
-                              onClick={() => remove(policy)}
-                            >
-                              Delete
-                            </button>
+                              label="Delete"
+                              onConfirm={() => remove(policy)}
+                            />
                           </div>
                         </td>
                       ) : null}

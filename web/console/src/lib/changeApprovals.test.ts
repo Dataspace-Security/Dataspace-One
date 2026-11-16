@@ -3,7 +3,9 @@ import type { ChangeApproval } from "./api";
 import {
   DECIDED_STATUSES,
   actionLabel,
+  gatedReasonProblem,
   isDecidable,
+  isPendingChange,
   mayDecide,
   paramsLine,
   statusLabel,
@@ -106,5 +108,29 @@ describe("mayDecide", () => {
 
   it("refuses anyone once the row is decided", () => {
     expect(mayDecide(approval({ status: "approved" }), "u-2", NOW)).toBe(false);
+  });
+});
+
+// Regression: with "retention.change" set to need a second person, the
+// Retention card had no reason field and treated every answer as "Saved" --
+// the server refused each save for want of a reason, so a gated retention
+// change could not be proposed from the console at all.
+describe("a change that needs a second person", () => {
+  it("tells a queued request from a saved change", () => {
+    expect(isPendingChange({ approval_id: "a-1", status: "pending" })).toBe(
+      true,
+    );
+    expect(isPendingChange({ retention: {}, clamped: false })).toBe(false);
+    expect(isPendingChange(undefined)).toBe(false);
+    expect(isPendingChange(null)).toBe(false);
+  });
+
+  it("asks for a reason the server will accept", () => {
+    expect(gatedReasonProblem("")).toMatch(/Say why/);
+    expect(gatedReasonProblem("   ")).toMatch(/Say why/);
+    expect(gatedReasonProblem("too short")).toMatch(/at least 10/);
+    expect(gatedReasonProblem("  nine chr ")).toMatch(/at least 10/);
+    expect(gatedReasonProblem("ten chars!")).toBeUndefined();
+    expect(gatedReasonProblem("Regulator asked for 400 days")).toBeUndefined();
   });
 });

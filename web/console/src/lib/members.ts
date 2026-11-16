@@ -402,21 +402,40 @@ export function memberActions(
   actor: Actor,
   row: MemberRow,
 ): MemberActionItem[] {
+  // The owner's rows are the owner's to act on: the server refuses an admin
+  // every one of these, so the menu says so instead of offering an item that
+  // can only answer "only an owner can...".
+  const ownersOnly =
+    row.role === "owner" && actor.role !== "owner"
+      ? "Only an owner can do this to an owner."
+      : undefined;
   if (row.kind === "invited") {
     return [
-      { id: "resend", label: "Resend invite" },
+      {
+        id: "resend",
+        label: "Resend invite",
+        disabled: !!ownersOnly,
+        title: ownersOnly,
+      },
       {
         id: "revoke",
         label: "Revoke invitation",
         danger: true,
         dividerBefore: true,
+        disabled: !!ownersOnly,
+        title: ownersOnly,
       },
     ];
   }
   const suspendable = canSuspend(actor, row);
   const removable = canRemove(actor, row);
   return [
-    { id: "sessions", label: "End all sessions" },
+    {
+      id: "sessions",
+      label: "End all sessions",
+      disabled: !!ownersOnly,
+      title: ownersOnly,
+    },
     row.disabled
       ? {
           id: "reinstate",

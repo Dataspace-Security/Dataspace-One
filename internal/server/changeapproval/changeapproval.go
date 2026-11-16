@@ -196,7 +196,7 @@ func (s *Service) Request(ctx context.Context, p tenancy.Principal, action strin
 
 	s.webhooks.Emit(ctx, p.TenantID, webhooks.EventChangeApprovalRequested, map[string]any{
 		"approval_id": a.ID.String(), "action": action, "requested_by": p.Email,
-		"expires_at": a.ExpiresAt, "link": s.webhooks.Link("/settings/approvals"),
+		"expires_at": a.ExpiresAt, "link": s.webhooks.Link("/change-approvals"),
 	})
 	return a, nil
 }
@@ -300,7 +300,7 @@ func (s *Service) Decide(ctx context.Context, approver tenancy.Principal, id uui
 	s.webhooks.Emit(ctx, approver.TenantID, webhooks.EventChangeApprovalDecided, map[string]any{
 		"approval_id": out.ID.String(), "action": out.Action, "status": out.Status,
 		"requested_by": out.RequestedByEmail, "decided_by": approver.Email,
-		"link": s.webhooks.Link("/settings/approvals"),
+		"link": s.webhooks.Link("/change-approvals"),
 	})
 	if applyErr != nil {
 		return out, fmt.Errorf("%w: %v", ErrApplyFailed, applyErr)

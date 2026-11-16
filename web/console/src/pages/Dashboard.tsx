@@ -53,7 +53,11 @@ export function Dashboard({
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
-  const incidents = useAsync(() => api.incidents("new"), [], {
+  // Every status, not just "new": an incident somebody picked up and then
+  // left is still open and can still be past its SLA, and the "Overdue" row
+  // below has to be able to name it. The table of newest open incidents
+  // takes the new ones out of the same answer.
+  const incidents = useAsync(() => api.incidents(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
@@ -107,7 +111,9 @@ export function Dashboard({
   const s = summary.data;
   const monitorOnly =
     enforcement.data !== undefined && enforcement.data.in_enforce === 0;
-  const top = (incidents.data ?? []).slice(0, 8);
+  const top = (incidents.data ?? [])
+    .filter((i) => i.status === "new")
+    .slice(0, 8);
   const staleFleet = s.devices > 0 && s.devices_seen_today < s.devices;
   const needs = needsYou({
     summary: s,
@@ -171,7 +177,7 @@ export function Dashboard({
 
       <div className="tile-row">
         <StatTile
-          label="Open incidents"
+          label="New incidents"
           icon={<ShieldAlert size={16} strokeWidth={2} />}
           value={s.incidents_open}
           note={

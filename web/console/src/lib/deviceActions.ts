@@ -110,3 +110,19 @@ export function nextMenuIndex(
       return undefined;
   }
 }
+
+/**
+ * How many quarantined devices are still part of the fleet.
+ *
+ * A retired machine keeps its quarantine mark -- that is what it was when it
+ * left -- but it is not a machine anyone can go and check on, and the
+ * dashboard's "Quarantined" tile (the server's summary) already leaves it
+ * out. Counting it here made the Devices page say 2 where the dashboard said
+ * 1, with a "have not checked in" banner no action could clear.
+ */
+export function liveQuarantined(
+  devices: readonly { ID: string; RetiredAt?: string | null }[],
+  quarantinedIds: ReadonlySet<string>,
+): number {
+  return devices.filter((d) => !d.RetiredAt && quarantinedIds.has(d.ID)).length;
+}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -72,6 +73,10 @@ func (s *Server) handleCreateDeviceGroup(w http.ResponseWriter, r *http.Request)
 	}
 
 	group, err := s.db.CreateDeviceGroup(r.Context(), p.TenantID, name)
+	if errors.Is(err, store.ErrDeviceGroupExists) {
+		writeError(w, r, http.StatusConflict, "a device group with that name already exists")
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

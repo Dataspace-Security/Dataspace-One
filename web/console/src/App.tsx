@@ -44,6 +44,7 @@ import { Usage } from "./pages/Usage";
 import { Siem } from "./pages/Siem";
 import { Ticketing } from "./pages/Ticketing";
 import { Audit } from "./pages/Audit";
+import { pageTitle } from "./lib/nav";
 import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
@@ -129,6 +130,12 @@ function Shell({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+
+  // The tab's title follows the page, so tabs, history and a screen reader's
+  // route announcement can tell one page from another.
+  useEffect(() => {
+    document.title = pageTitle(location.pathname);
+  }, [location.pathname]);
 
   // The first-run checklist's standing, asked once for the roles that can
   // act on it and kept for two readers. The sidebar drops "Get started" when

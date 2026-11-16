@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ErrServiceAccountTokenInvalid means a service-account token does not exist,
@@ -41,6 +42,12 @@ func (db *DB) CreateServiceAccount(ctx context.Context, tenantID uuid.UUID, emai
 			u.ID, u.TenantID, u.Email, u.DisplayName, u.Role)
 		return err
 	})
+	// The address is unique per tenant. Naming one that is taken is the
+	// caller's mistake, not a fault: it came back as a 500.
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return User{}, ErrUserExists
+	}
 	if err != nil {
 		return User{}, fmt.Errorf("store: create service account: %w", err)
 	}

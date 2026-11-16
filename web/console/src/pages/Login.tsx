@@ -3,9 +3,10 @@ import { Link } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
 import { KeyRound, LifeBuoy, Mail, ShieldCheck } from "lucide-react";
 import { api, type AuthMethods, type SessionInfo } from "../lib/api";
+import { activeLoginTab, type LoginTab } from "../lib/login";
 import { Notice, ProviderIcon } from "../components/ui";
 
-type Tab = "sso" | "otp" | "token" | "recovery";
+type Tab = LoginTab;
 
 const PROVIDER_LABEL: Record<string, string> = {
   google: "Google",
@@ -101,9 +102,10 @@ export function Login({
       ? [{ id: "token" as const, label: "Access token", icon: KeyRound }]
       : []),
   ];
-  const activeTab = tabs.some((t) => t.id === tab)
-    ? tab
-    : (tabs[0]?.id ?? "sso");
+  const activeTab = activeLoginTab(
+    tab,
+    tabs.map((t) => t.id),
+  );
 
   return (
     <div className="login">
@@ -382,9 +384,14 @@ function OTPTab({
     }
   };
 
+  // The two steps are keyed so that each is its own <form> element. Unkeyed,
+  // React reused one form for both, and "Use a different address" (a plain
+  // button) turned into "Email me a code" (a submit button) while its own
+  // click was still being handled -- so the browser submitted the form and
+  // mailed another code instead of going back.
   if (sent) {
     return (
-      <form onSubmit={verify}>
+      <form key="code" onSubmit={verify}>
         {note ? (
           <p className="tile-note" style={{ marginBottom: 12 }}>
             {note}
@@ -428,7 +435,7 @@ function OTPTab({
   }
 
   return (
-    <form onSubmit={requestCode}>
+    <form key="address" onSubmit={requestCode}>
       {!knownTenant ? (
         <div className="field">
           <label htmlFor="otp-organisation">Organisation</label>

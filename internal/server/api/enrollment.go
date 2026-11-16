@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -19,6 +21,16 @@ import (
 // asked for "never expires" will ask again in a year when it leaks; a hard
 // ceiling means the worst case is bounded without anyone having to remember.
 const maxTokenLifetime = 90 * 24 * time.Hour
+
+// maxTokenUses caps a token's seat count. Zero still means "no cap"; this is
+// the ceiling on a cap that is stated. The column is a 32-bit integer, so a
+// number past it used to reach the database and come back as a 500, and no
+// rollout enrols a million endpoints on one token.
+const maxTokenUses = 1_000_000
+
+// maxTokenLabel caps the label, in characters. It is a name for a row in a
+// list, and an unbounded one pushes every other column off the page.
+const maxTokenLabel = 80
 
 type createTokenRequest struct {
 	Label         string     `json:"label"`
@@ -70,6 +82,16 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 	}
 	if req.MaxUses < 0 {
 		writeError(w, r, http.StatusBadRequest, "max_uses cannot be negative")
+		return
+	}
+	if req.MaxUses > maxTokenUses {
+		writeError(w, r, http.StatusBadRequest, "max_uses exceeds the 1,000,000 maximum; use 0 for no limit")
+		return
+	}
+	// Trimmed, so a label of spaces is no label rather than an invisible one.
+	req.Label = strings.TrimSpace(req.Label)
+	if utf8.RuneCountInString(req.Label) > maxTokenLabel {
+		writeError(w, r, http.StatusBadRequest, "the label is limited to 80 characters")
 		return
 	}
 

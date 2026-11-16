@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceActions, nextMenuIndex } from "./deviceActions";
+import { deviceActions, liveQuarantined, nextMenuIndex } from "./deviceActions";
 
 const active = { RetiredAt: null, RolloutRing: 3 };
 const pilot = { RetiredAt: null, RolloutRing: 0 };
@@ -82,5 +82,29 @@ describe("nextMenuIndex", () => {
   it("ignores other keys and an empty menu", () => {
     expect(nextMenuIndex("Enter", 1, 3)).toBeUndefined();
     expect(nextMenuIndex("ArrowDown", 0, 0)).toBeUndefined();
+  });
+});
+
+describe("liveQuarantined", () => {
+  const fleet = [
+    { ID: "a", RetiredAt: null },
+    { ID: "b", RetiredAt: null },
+    { ID: "c", RetiredAt: "2026-11-11T10:00:00Z" },
+  ];
+
+  // Regression: the Devices page said "2 quarantined" and warned that 2
+  // devices had not checked in, while the dashboard said 1 -- the second was
+  // a machine retired while quarantined.
+  it("leaves out a machine that was retired while quarantined", () => {
+    expect(liveQuarantined(fleet, new Set(["b", "c"]))).toBe(1);
+  });
+
+  it("counts every quarantined machine still in the fleet", () => {
+    expect(liveQuarantined(fleet, new Set(["a", "b"]))).toBe(2);
+    expect(liveQuarantined(fleet, new Set())).toBe(0);
+  });
+
+  it("ignores a quarantined id that is not in the list", () => {
+    expect(liveQuarantined(fleet, new Set(["zzz"]))).toBe(0);
   });
 });

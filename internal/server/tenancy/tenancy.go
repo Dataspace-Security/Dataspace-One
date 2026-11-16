@@ -11,6 +11,7 @@ package tenancy
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -28,6 +29,10 @@ type Principal struct {
 	// cookie, and is zero for a bearer credential. Sign-out needs it to revoke
 	// the right session rather than every session the user has.
 	SessionID uuid.UUID
+	// SessionExpiresAt is when the console session named by SessionID ends,
+	// and zero for a bearer credential. GET /api/v1/session reports it, so a
+	// reloaded console is told the same expiry the sign-in response gave.
+	SessionExpiresAt time.Time
 	// ServiceAccountTokenID is set when the caller authenticated with a
 	// service-account API token, and is zero otherwise. Revoking one token
 	// among several a service account holds needs it, the same reason

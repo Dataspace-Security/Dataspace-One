@@ -242,7 +242,8 @@ export function Signup({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!accountStepBlocked({ name, email })) setPhase("workspace");
+                if (!accountStepBlocked({ name, email, offered }))
+                  setPhase("workspace");
               }}
             >
               <StepHead
@@ -288,7 +289,7 @@ export function Signup({
               <button
                 className="button button-primary signup-primary"
                 type="submit"
-                disabled={accountStepBlocked({ name, email })}
+                disabled={accountStepBlocked({ name, email, offered })}
               >
                 Continue
               </button>

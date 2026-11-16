@@ -1,6 +1,9 @@
 package api_test
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -173,5 +176,83 @@ func TestTheAPIOwnsItsPrefixesBesideTheConsole(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "id=root") {
 			t.Errorf("%s = %d, want the console shell", path, rec.Code)
 		}
+	}
+}
+
+// A missing file answered 200 with the shell: a stale script name "loaded"
+// HTML, /favicon.ico was a web page, /robots.txt was not a robots file.
+func TestAMissingFileIs404NotTheShell(t *testing.T) {
+	for _, path := range []string{"/assets/gone-abc123.js", "/favicon.ico", "/robots.txt"} {
+		rec := serveConsole(t, path)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", path, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "id=root") {
+			t.Errorf("%s: answered with the shell", path)
+		}
+	}
+}
+
+func serveConsoleWith(t *testing.T, dir, path, acceptEncoding string) *httptest.ResponseRecorder {
+	t.Helper()
+	handler, err := api.ConsoleHandler(dir)
+	if err != nil {
+		t.Fatalf("console handler: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if acceptEncoding != "" {
+		req.Header.Set("Accept-Encoding", acceptEncoding)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// The 790 KB bundle went out uncompressed. Compressed when the client asks,
+// identical when decoded, plain when it does not -- and never for a file too
+// small to be worth it.
+func TestTextAssetsAreServedCompressed(t *testing.T) {
+	dir := consoleDir(t)
+	big := strings.Repeat("function f(){return 1}\n", 400)
+	if err := os.WriteFile(filepath.Join(dir, "assets", "big-abc.js"), []byte(big), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := serveConsoleWith(t, dir, "/assets/big-abc.js", "gzip, br")
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", rec.Header().Get("Content-Encoding"))
+	}
+	if !strings.Contains(rec.Header().Get("Vary"), "Accept-Encoding") {
+		t.Error("a response that depends on Accept-Encoding must say Vary: Accept-Encoding")
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Errorf("Content-Type = %q, want JavaScript", ct)
+	}
+	if !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+		t.Error("the compressed asset lost its immutable cache header")
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("not valid gzip: %v", err)
+	}
+	got, _ := io.ReadAll(zr)
+	if string(got) != big {
+		t.Error("decoded body differs from the file")
+	}
+	if rec.Body.Len() >= len(big)/4 {
+		t.Errorf("compressed %d bytes to %d: barely compressed", len(big), rec.Body.Len())
+	}
+
+	plain := serveConsoleWith(t, dir, "/assets/big-abc.js", "")
+	if plain.Header().Get("Content-Encoding") != "" || plain.Body.String() != big {
+		t.Error("a client that did not ask for gzip must get the file as it is")
+	}
+	refused := serveConsoleWith(t, dir, "/assets/big-abc.js", "gzip;q=0")
+	if refused.Header().Get("Content-Encoding") != "" {
+		t.Error("gzip;q=0 means no gzip")
+	}
+	small := serveConsoleWith(t, dir, "/assets/index-abc123.js", "gzip")
+	if small.Header().Get("Content-Encoding") != "" {
+		t.Error("a 14-byte file is not worth compressing")
 	}
 }
