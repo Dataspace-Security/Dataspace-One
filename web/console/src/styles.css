@@ -945,7 +945,11 @@ textarea.input {
      strength. At full strength "customers.csv" and "exact match" in the
      Events filters read as values somebody had typed, and the filter looked
      applied when it was empty. 88% keeps it above the 4.5:1 AA floor. */
-  color: color-mix(in srgb, var(--text-muted) var(--placeholder-mix, 72%), transparent);
+  color: color-mix(
+    in srgb,
+    var(--text-muted) var(--placeholder-mix, 72%),
+    transparent
+  );
   font-style: italic;
 }
 .input:focus,
