@@ -79,7 +79,25 @@ func (db *DB) ListIncidentNotes(ctx context.Context, tenantID, incidentID uuid.U
 			}
 			out = append(out, n)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(out) > 0 {
+			return nil
+		}
+		// No notes: say whether that is because there are none or because there
+		// is no such incident (or it is another tenant's, which RLS hides).
+		// Answering 200 with an empty list for both made this the one incident
+		// route that did not tell the two apart.
+		var exists bool
+		if err := tx.QueryRow(ctx,
+			`select exists (select 1 from incidents where id = $1)`, incidentID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrIncidentNotFound
+		}
+		return nil
 	})
 	return out, err
 }

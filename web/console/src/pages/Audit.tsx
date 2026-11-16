@@ -244,7 +244,11 @@ export function Audit({
                   <td className="num muted" title={`row hash ${e.row_hash}`}>
                     {e.seq}
                   </td>
-                  <td className="muted" title={absoluteTime(e.occurred_at)}>
+                  <td
+                    className="muted"
+                    style={{ whiteSpace: "nowrap" }}
+                    title={absoluteTime(e.occurred_at)}
+                  >
                     {relativeTime(e.occurred_at)}
                   </td>
                   {/* An entry with no actor is the scheduled retention sweep.

@@ -612,3 +612,54 @@ func TestAnIncidentGoesOnlyToSomeoneWhoCanWorkIt(t *testing.T) {
 		t.Fatalf("assign to an active analyst = %d %s, want 200", rec.Code, rec.Body)
 	}
 }
+
+// The incident dialog named the device by a UUID fragment, because the
+// incident carried only the id. The hostname is what a person knows.
+func TestIncidentListCarriesTheDeviceHostname(t *testing.T) {
+	f := newFixture(t)
+	incidentID, _ := seedIncident(t, f, f.tenantA, nil)
+
+	rec := f.do(t, http.MethodGet, "/api/v1/incidents", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	var body struct {
+		Incidents []struct {
+			ID       string `json:"id"`
+			Hostname string `json:"hostname"`
+		} `json:"incidents"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	for _, inc := range body.Incidents {
+		if inc.ID == incidentID.String() {
+			if inc.Hostname == "" {
+				t.Error("the incident does not carry its device's hostname")
+			}
+			return
+		}
+	}
+	t.Fatalf("seeded incident %s not in the response", incidentID)
+}
+
+// Listing the notes of an incident that does not exist, or that belongs to
+// another tenant, is a 404 like every other incident route -- not a 200 with an
+// empty list that cannot be told from "no notes yet".
+func TestListingNotesOfAnUnknownIncidentIs404(t *testing.T) {
+	f := newFixture(t)
+	mine, _ := seedIncident(t, f, f.tenantA, nil)
+	theirs, _ := seedIncident(t, f, f.tenantB, nil)
+
+	if rec := f.do(t, http.MethodGet, "/api/v1/incidents/"+mine.String()+"/notes", "token-a"); rec.Code != http.StatusOK {
+		t.Errorf("an incident with no notes = %d, want 200", rec.Code)
+	}
+	for name, id := range map[string]string{
+		"nonexistent":      uuid.NewString(),
+		"another tenant's": theirs.String(),
+	} {
+		if rec := f.do(t, http.MethodGet, "/api/v1/incidents/"+id+"/notes", "token-a"); rec.Code != http.StatusNotFound {
+			t.Errorf("notes of a %s incident = %d, want 404", name, rec.Code)
+		}
+	}
+}

@@ -181,9 +181,11 @@ func canon(t *testing.T, v any) string {
 	return string(out)
 }
 
+// "file" is not in this list any more: the agent's file watcher reports it and
+// the decision loop passes the observation's channel straight through, so a rule
+// scoped to it fires (see TestAPolicyMayBeScopedToTheFileChannel).
 func TestAChannelNoAgentReportsIsRefused(t *testing.T) {
 	for name, match := range map[string]map[string]any{
-		"ingest's own file spelling":      {"channel": []string{"file"}},
 		"ingest's own removable spelling": {"channel": []string{"removable"}},
 		"a typo":                          {"channel": []string{"USB"}},
 		"nested under all": {"all": []any{

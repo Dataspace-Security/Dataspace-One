@@ -198,6 +198,10 @@ func (s *Server) handleListIncidentNotes(w http.ResponseWriter, r *http.Request)
 	}
 
 	notes, err := s.db.ListIncidentNotes(r.Context(), tenantID, incidentID)
+	if errors.Is(err, store.ErrIncidentNotFound) {
+		writeError(w, r, http.StatusNotFound, "no such incident")
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

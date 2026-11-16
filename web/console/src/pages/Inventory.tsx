@@ -2,7 +2,13 @@ import { useState } from "react";
 import { api, type FindingRow, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  ConfirmButton,
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+} from "../components/ui";
 
 const LABELS = ["RESTRICTED", "CONFIDENTIAL"];
 
@@ -240,13 +246,14 @@ export function Inventory({
                     <td>{l.name}</td>
                     <td className="num">{l.rank}</td>
                     <td>
-                      <button
+                      <ConfirmButton
                         className="button button-small"
+                        danger
+                        label="Remove"
+                        armedLabel="Confirm remove"
                         disabled={labelFormBusy}
-                        onClick={() => void removeLabel(l.name)}
-                      >
-                        Remove
-                      </button>
+                        onConfirm={() => void removeLabel(l.name)}
+                      />
                     </td>
                   </tr>
                 ))}

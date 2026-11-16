@@ -61,6 +61,12 @@ const (
 	// no destination -- nothing left the machine -- so a policy matching this
 	// channel is asking about file integrity, not data movement.
 	FIM Channel = "fim"
+	// File is a write the agent's file watcher saw in a watched tree, inspected
+	// for content. It reports no destination beyond "internal": the question a
+	// policy on it asks is "is there sensitive data at rest where it should
+	// not be", not "where is it going". Distinct from FIM, which is a change to
+	// one tripwired system file with no content.
+	File Channel = "file"
 )
 
 // EvidenceMode controls how much of a match leaves the endpoint. Tenant-gated,

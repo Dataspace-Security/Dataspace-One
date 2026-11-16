@@ -39,6 +39,8 @@ export interface MemberRow {
   expired: boolean;
   /** The signed-in person's own row. */
   isYou: boolean;
+  /** May read the masked evidence behind an event (members only). */
+  mayViewEvidence: boolean;
 }
 
 export function toRows(
@@ -59,6 +61,7 @@ export function toRows(
       disabled: m.disabled,
       expired: false,
       isYou: m.id === selfID,
+      mayViewEvidence: m.may_view_evidence,
     }));
   for (const inv of invitations) {
     rows.push({
@@ -70,6 +73,7 @@ export function toRows(
       disabled: false,
       expired: inv.expired,
       isYou: false,
+      mayViewEvidence: false,
     });
   }
   return rows;
@@ -304,6 +308,36 @@ export function canRemove(actor: Actor, target: MemberRow): Refusal {
   return OK;
 }
 
+/**
+ * Whether `actor` may grant or withdraw `target`'s right to read evidence.
+ * Mirrors handleSetEvidenceAccess: administrators only, never on yourself,
+ * and only an owner changes an owner's.
+ */
+export function canChangeEvidenceAccess(
+  actor: Actor,
+  target: MemberRow,
+): Refusal {
+  if (!isAdmin(actor.role)) {
+    return {
+      ok: false,
+      reason: "Only an administrator can change evidence access.",
+    };
+  }
+  if (target.kind === "invited") {
+    return { ok: false, reason: "They have not joined yet." };
+  }
+  if (target.isYou) {
+    return { ok: false, reason: "You cannot change your own evidence access." };
+  }
+  if (target.role === "owner" && actor.role !== "owner") {
+    return {
+      ok: false,
+      reason: "Only an owner can change an owner's evidence access.",
+    };
+  }
+  return OK;
+}
+
 export function canInviteAs(actorRole: string, role: string): Refusal {
   if (!isAdmin(actorRole)) {
     return { ok: false, reason: "Only an administrator can invite people." };
@@ -379,7 +413,13 @@ export const ROLE_MATRIX: readonly MatrixRow[] = [
 /* --- The row menu ------------------------------------------------------------ */
 
 export type MemberActionId =
-  "resend" | "revoke" | "sessions" | "reinstate" | "suspend" | "remove";
+  | "resend"
+  | "revoke"
+  | "sessions"
+  | "evidence"
+  | "reinstate"
+  | "suspend"
+  | "remove";
 
 export interface MemberActionItem {
   id: MemberActionId;
@@ -429,12 +469,21 @@ export function memberActions(
   }
   const suspendable = canSuspend(actor, row);
   const removable = canRemove(actor, row);
+  const evidence = canChangeEvidenceAccess(actor, row);
   return [
     {
       id: "sessions",
       label: "End all sessions",
       disabled: !!ownersOnly,
       title: ownersOnly,
+    },
+    {
+      id: "evidence",
+      label: row.mayViewEvidence
+        ? "Remove evidence access…"
+        : "Allow evidence access…",
+      disabled: !evidence.ok,
+      title: evidence.reason,
     },
     row.disabled
       ? {

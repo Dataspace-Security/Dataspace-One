@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
 import {
   absoluteTime,
+  channelLabel,
   relativeTime,
   shortPath,
   shortText,
@@ -176,7 +177,7 @@ export function Approvals({
                     </td>
                     <td data-label="Outcome">{request.status}</td>
                     <td data-label="Channel" className="muted">
-                      {request.channel}
+                      {channelLabel(request.channel)}
                     </td>
                     <td data-label="User">
                       <span className="path">
@@ -229,7 +230,7 @@ function ApprovalRow({
         {relativeTime(request.requested_at)}
       </td>
       <td data-label="Channel" className="muted">
-        {request.channel}
+        {channelLabel(request.channel)}
       </td>
       <td data-label="User">
         <span className="path">{shortPath(request.actor_user ?? "—", 28)}</span>

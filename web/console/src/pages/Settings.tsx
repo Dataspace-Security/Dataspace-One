@@ -11,7 +11,7 @@ import {
   type Tenant,
 } from "../lib/api";
 import { Link } from "react-router-dom";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { absoluteTime, describeUserAgent, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
   ConfirmButton,
@@ -223,11 +223,7 @@ function SessionsCard({
             {rows.map((entry: SessionListEntry) => (
               <tr key={entry.id}>
                 <td title={entry.user_agent}>
-                  {entry.user_agent
-                    ? entry.user_agent.length > 60
-                      ? entry.user_agent.slice(0, 60) + "…"
-                      : entry.user_agent
-                    : "—"}
+                  {entry.user_agent ? describeUserAgent(entry.user_agent) : "—"}
                   {entry.current ? (
                     <div className="tile-note" style={{ margin: 0 }}>
                       this session

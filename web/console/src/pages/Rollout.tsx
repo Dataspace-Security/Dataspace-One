@@ -171,6 +171,7 @@ function KillSwitch({
       {isAdmin ? (
         <form
           className="inline-form"
+          style={{ flexDirection: "column", alignItems: "stretch" }}
           onSubmit={(event) => {
             event.preventDefault();
             if (reason.trim()) onChange(true, reason.trim());
@@ -192,6 +193,7 @@ function KillSwitch({
           </div>
           <button
             className="button button-danger"
+            style={{ alignSelf: "flex-start" }}
             type="submit"
             disabled={busy || !reason.trim()}
           >

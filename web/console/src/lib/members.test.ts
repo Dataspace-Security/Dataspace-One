@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Invitation, Member } from "./api";
 import {
   assignableRoles,
+  canChangeEvidenceAccess,
   canChangeRole,
   canEditRole,
   canInviteAs,
@@ -242,13 +243,14 @@ describe("memberActions", () => {
 
   it("offers a member sessions, suspend and remove", () => {
     const items = memberActions(owner, row("arjun.m@acme.in"));
-    expect(ids(items)).toEqual(["sessions", "suspend", "remove"]);
+    expect(ids(items)).toEqual(["sessions", "evidence", "suspend", "remove"]);
     expect(items.every((i) => !i.disabled)).toBe(true);
   });
 
   it("swaps suspend for reinstate on a suspended member", () => {
     expect(ids(memberActions(owner, row("neha.s@acme.in")))).toEqual([
       "sessions",
+      "evidence",
       "reinstate",
       "remove",
     ]);
@@ -287,6 +289,7 @@ describe("memberActions", () => {
       disabled: false,
       expired: false,
       isYou: false,
+      mayViewEvidence: false,
     };
     const onInvite = memberActions(admin, ownerInvite);
     expect(ids(onInvite)).toEqual(["resend", "revoke"]);
@@ -302,5 +305,47 @@ describe("memberActions", () => {
       memberActions(owner, otherOwner).find((i) => i.id === "sessions")!
         .disabled,
     ).toBe(false);
+  });
+});
+
+describe("evidence access", () => {
+  const owner = { id: "me", role: "owner" };
+  const admin = { id: "u-priya.n@acme.in", role: "admin" };
+  const analyst = { id: "x", role: "analyst" };
+  const target = (over: Partial<MemberRow> = {}): MemberRow => ({
+    kind: "member",
+    id: "u-1",
+    email: "arjun.m@acme.in",
+    role: "analyst",
+    auth: "email_code",
+    disabled: false,
+    expired: false,
+    isYou: false,
+    mayViewEvidence: false,
+    ...over,
+  });
+
+  it("is an administrator's to change, never on yourself", () => {
+    expect(canChangeEvidenceAccess(admin, target()).ok).toBe(true);
+    expect(canChangeEvidenceAccess(analyst, target()).ok).toBe(false);
+    expect(canChangeEvidenceAccess(admin, target({ isYou: true })).ok).toBe(
+      false,
+    );
+  });
+  it("leaves an owner's grant to an owner", () => {
+    expect(canChangeEvidenceAccess(admin, target({ role: "owner" })).ok).toBe(
+      false,
+    );
+    expect(canChangeEvidenceAccess(owner, target({ role: "owner" })).ok).toBe(
+      true,
+    );
+  });
+  it("offers to allow, or to remove, by the current state", () => {
+    const label = (granted: boolean) =>
+      memberActions(owner, target({ mayViewEvidence: granted })).find(
+        (i) => i.id === "evidence",
+      )!.label;
+    expect(label(false)).toBe("Allow evidence access…");
+    expect(label(true)).toBe("Remove evidence access…");
   });
 });

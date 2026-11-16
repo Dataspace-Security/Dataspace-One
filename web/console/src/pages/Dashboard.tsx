@@ -10,9 +10,10 @@ import {
 } from "lucide-react";
 import { api, type SummaryRange } from "../lib/api";
 import {
-  relativeTime,
   absoluteTime,
+  channelLabel,
   pluralize,
+  relativeTime,
   shortPath,
 } from "../lib/format";
 import {
@@ -30,8 +31,8 @@ import {
 import { useAsync } from "../lib/useAsync";
 import {
   EmptyState,
+  LoadError,
   Loading,
-  Notice,
   PageHead,
   RiskBadge,
   RiskDistribution,
@@ -105,7 +106,13 @@ export function Dashboard({
   };
 
   if (summary.loading && !summary.data) return <Loading />;
-  if (summary.error) return <Notice>{summary.error}</Notice>;
+  if (summary.error && !summary.data)
+    return (
+      <>
+        <PageHead title="Overview" />
+        <LoadError message={summary.error} onRetry={refresh} />
+      </>
+    );
   if (!summary.data) return null;
 
   const s = summary.data;
@@ -127,6 +134,9 @@ export function Dashboard({
 
   return (
     <>
+      {summary.error ? (
+        <LoadError message={summary.error} onRetry={refresh} stale />
+      ) : null}
       <PageHead
         title="Overview"
         subtitle={`${s.devices} ${pluralize(s.devices, "device")} enrolled · policy bundle v${s.bundle_version}`}
@@ -300,7 +310,7 @@ export function Dashboard({
                     </span>
                   </td>
                   <td data-label="Channel" className="muted">
-                    {incident.channel ?? "—"}
+                    {channelLabel(incident.channel)}
                   </td>
                   <td data-label="Events" className="num">
                     {incident.event_count}

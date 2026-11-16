@@ -269,6 +269,7 @@ export function Policies({
                             </button>
                             <ConfirmButton
                               className="button button-small"
+                              danger
                               label="Delete"
                               onConfirm={() => remove(policy)}
                             />

@@ -507,13 +507,16 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 }
 
 type Incident struct {
-	ID            uuid.UUID  `json:"id"`
-	Status        string     `json:"status"`
-	Resolution    *string    `json:"resolution,omitempty"`
-	Severity      string     `json:"severity"`
-	RiskScore     int        `json:"risk_score"`
-	Channel       string     `json:"channel,omitempty"`
-	DeviceID      *uuid.UUID `json:"device_id,omitempty"`
+	ID         uuid.UUID  `json:"id"`
+	Status     string     `json:"status"`
+	Resolution *string    `json:"resolution,omitempty"`
+	Severity   string     `json:"severity"`
+	RiskScore  int        `json:"risk_score"`
+	Channel    string     `json:"channel,omitempty"`
+	DeviceID   *uuid.UUID `json:"device_id,omitempty"`
+	// Hostname is the device's name, so a person reading an incident sees the
+	// machine they know rather than a UUID. Empty when the device row is gone.
+	Hostname      string     `json:"hostname,omitempty"`
 	UserRef       string     `json:"user_ref,omitempty"`
 	PolicyID      *uuid.UUID `json:"policy_id,omitempty"`
 	PolicyVersion *int       `json:"policy_version,omitempty"`
@@ -573,7 +576,7 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select i.id, i.status, i.resolution, i.severity, i.risk_score, coalesce(i.channel, ''),
-			       i.device_id, coalesce(i.user_ref, ''), i.policy_id, i.policy_version,
+			       i.device_id, coalesce(d.hostname, ''), coalesce(i.user_ref, ''), i.policy_id, i.policy_version,
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
@@ -581,6 +584,7 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
+			left join devices d on d.id = i.device_id
 			where ($1 = '' or i.status = $1)
 			order by i.risk_score desc, i.last_seen desc
 			limit $2`, status, limit)
@@ -592,7 +596,7 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 		for rows.Next() {
 			var i Incident
 			if err := rows.Scan(&i.ID, &i.Status, &i.Resolution, &i.Severity, &i.RiskScore,
-				&i.Channel, &i.DeviceID, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
+				&i.Channel, &i.DeviceID, &i.Hostname, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
 				&i.FirstSeen, &i.LastSeen, &i.EventCount,
 				&i.AssignedTo, &i.AssignedEmail,
 				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
@@ -615,7 +619,7 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select i.id, i.status, i.resolution, i.severity, i.risk_score, coalesce(i.channel, ''),
-			       i.device_id, coalesce(i.user_ref, ''), i.policy_id, i.policy_version,
+			       i.device_id, coalesce(d.hostname, ''), coalesce(i.user_ref, ''), i.policy_id, i.policy_version,
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
@@ -623,9 +627,10 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
+			left join devices d on d.id = i.device_id
 			where i.id = $1`, incidentID,
 		).Scan(&i.ID, &i.Status, &i.Resolution, &i.Severity, &i.RiskScore,
-			&i.Channel, &i.DeviceID, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
+			&i.Channel, &i.DeviceID, &i.Hostname, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
 			&i.FirstSeen, &i.LastSeen, &i.EventCount,
 			&i.AssignedTo, &i.AssignedEmail,
 			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,

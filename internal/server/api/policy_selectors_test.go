@@ -134,3 +134,23 @@ func TestTheSelectorsTheEndpointCanAnswerAreStillAccepted(t *testing.T) {
 		})
 	}
 }
+
+// The agent's file watcher reports the "file" channel, and a rule scoped to it
+// is how a tenant finds sensitive data written to disk. It used to be refused
+// as a channel no observation carries, which was true of "removable" but not
+// of "file".
+func TestAPolicyMayBeScopedToTheFileChannel(t *testing.T) {
+	f := newFixture(t)
+	rec := f.postJSON(t, "/api/v1/policies", "token-a",
+		policyWith(map[string]any{"channel": []string{"file"}}))
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("a policy scoped to the file channel = %d: %s", rec.Code, rec.Body)
+	}
+
+	// "removable" is still a spelling no observation carries.
+	rec = f.postJSON(t, "/api/v1/policies", "token-a",
+		policyWith(map[string]any{"channel": []string{"removable"}}))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("a policy scoped to removable = %d, want 400", rec.Code)
+	}
+}

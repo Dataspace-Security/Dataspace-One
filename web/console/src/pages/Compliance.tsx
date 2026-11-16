@@ -15,7 +15,7 @@ import {
   type PrivilegedUsers as PrivilegedUsersSettings,
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
-import { relativeTime } from "../lib/format";
+import { humanize, relativeTime, sentence } from "../lib/format";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -1182,9 +1182,9 @@ function Remediation({
                   </span>
                 </td>
                 <td>
-                  {g.summary}
+                  {sentence(g.summary)}
                   <div className="tile-note" style={{ margin: 0 }}>
-                    check: {g.probe_id}
+                    Check: {humanize(g.probe_id).toLowerCase()}
                   </div>
                 </td>
                 <td>

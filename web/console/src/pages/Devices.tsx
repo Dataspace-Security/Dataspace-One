@@ -14,6 +14,7 @@ import {
   Chip,
   ConfirmReason,
   EmptyState,
+  LoadError,
   Loading,
   Notice,
   PageHead,
@@ -288,7 +289,13 @@ export function Devices({
   };
 
   if (devices.loading && !devices.data) return <Loading />;
-  if (devices.error) return <Notice>{devices.error}</Notice>;
+  if (devices.error && !devices.data)
+    return (
+      <>
+        <PageHead title="Devices" />
+        <LoadError message={devices.error} onRetry={devices.reload} />
+      </>
+    );
 
   const all = devices.data ?? [];
   const selected = selectedId
@@ -389,6 +396,9 @@ export function Devices({
 
   return (
     <>
+      {devices.error ? (
+        <LoadError message={devices.error} onRetry={devices.reload} stale />
+      ) : null}
       <PageHead
         title="Devices"
         // Retired machines are counted separately, not folded into "enrolled".

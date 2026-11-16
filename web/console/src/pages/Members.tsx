@@ -89,7 +89,7 @@ export function Members({
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
   const [pending, setPending] = useState<
-    { kind: "remove" | "suspend"; row: MemberRow } | undefined
+    { kind: "remove" | "suspend" | "evidence"; row: MemberRow } | undefined
   >();
   const [busy, setBusy] = useState<string | undefined>();
 
@@ -171,6 +171,15 @@ export function Members({
       return `Suspended ${row.email}; ${r.sessions_ended ?? 0} session${r.sessions_ended === 1 ? "" : "s"} ended. Written to the audit log.`;
     });
 
+  const changeEvidence = (row: MemberRow, reason: string) =>
+    run(row, "success", async () => {
+      const allow = !row.mayViewEvidence;
+      await api.setEvidenceAccess(row.id, allow, reason);
+      return allow
+        ? `${row.email} can now read evidence. Written to the audit log with your reason.`
+        : `${row.email} can no longer read evidence. Written to the audit log.`;
+    });
+
   const remove = (row: MemberRow, reason: string) =>
     run(row, "warning", async () => {
       await api.removeUser(row.id, reason);
@@ -187,6 +196,8 @@ export function Members({
         return revokeInvite(row);
       case "sessions":
         return endSessions(row);
+      case "evidence":
+        return setPending({ kind: "evidence", row });
       case "reinstate":
         return reinstate(row);
       case "suspend":
@@ -375,20 +386,38 @@ export function Members({
               title={
                 pending.kind === "remove"
                   ? `Remove ${pending.row.email}?`
-                  : `Suspend ${pending.row.email}?`
+                  : pending.kind === "evidence"
+                    ? pending.row.mayViewEvidence
+                      ? `Remove ${pending.row.email}'s evidence access?`
+                      : `Let ${pending.row.email} read evidence?`
+                    : `Suspend ${pending.row.email}?`
               }
               body={
                 pending.kind === "remove"
                   ? "Their sessions end now. Their audit rows stay. They can only come back by being invited again."
-                  : "Their sessions end now and they cannot sign in until reinstated. Role and grants are kept."
+                  : pending.kind === "evidence"
+                    ? pending.row.mayViewEvidence
+                      ? "They stop being able to open the masked fragments behind an event. Their other access is unchanged."
+                      : "Evidence is the masked fragments of the data that triggered an event. It is separate from their role, every read is audited, and you can withdraw it later."
+                    : "Their sessions end now and they cannot sign in until reinstated. Role and grants are kept."
               }
-              confirmLabel={pending.kind === "remove" ? "Remove" : "Suspend"}
+              confirmLabel={
+                pending.kind === "remove"
+                  ? "Remove"
+                  : pending.kind === "evidence"
+                    ? pending.row.mayViewEvidence
+                      ? "Remove access"
+                      : "Allow access"
+                    : "Suspend"
+              }
               busy={busy === pending.row.id}
               onCancel={() => setPending(undefined)}
               onConfirm={(reason) =>
                 pending.kind === "remove"
                   ? remove(pending.row, reason)
-                  : suspend(pending.row, reason)
+                  : pending.kind === "evidence"
+                    ? changeEvidence(pending.row, reason)
+                    : suspend(pending.row, reason)
               }
             />
           ) : null}

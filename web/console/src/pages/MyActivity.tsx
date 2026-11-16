@@ -139,7 +139,12 @@ export function MyActivity({
 
       {/* The events table: DLP telemetry about this user's own devices. */}
       <div className="table-wrap">
-        <h3 style={{ marginTop: 0 }}>What the DLP engine recorded</h3>
+        <h3
+          className="card-title"
+          style={{ margin: 0, padding: "16px 16px 8px" }}
+        >
+          What the DLP engine recorded
+        </h3>
         {activity.data && rows.length === 0 ? (
           <EmptyState>
             Nothing recorded for your own account yet. This page only ever shows
@@ -158,7 +163,11 @@ export function MyActivity({
             <tbody>
               {rows.map((event) => (
                 <tr key={event.id}>
-                  <td className="muted" title={absoluteTime(event.occurred_at)}>
+                  <td
+                    className="muted"
+                    style={{ whiteSpace: "nowrap" }}
+                    title={absoluteTime(event.occurred_at)}
+                  >
                     {relativeTime(event.occurred_at)}
                   </td>
                   <td>
@@ -200,7 +209,12 @@ export function MyActivity({
       {auditMoreError ? <Notice>{auditMoreError}</Notice> : null}
 
       <div className="table-wrap" style={{ marginTop: 24 }}>
-        <h3 style={{ marginTop: 0 }}>Your console actions</h3>
+        <h3
+          className="card-title"
+          style={{ margin: 0, padding: "16px 16px 8px" }}
+        >
+          Your console actions
+        </h3>
         {audit.data && auditRows.length === 0 ? (
           <EmptyState>
             No console actions recorded for your account yet. This section shows
@@ -219,7 +233,11 @@ export function MyActivity({
             <tbody>
               {auditRows.map((entry) => (
                 <tr key={entry.seq}>
-                  <td className="muted" title={absoluteTime(entry.occurred_at)}>
+                  <td
+                    className="muted"
+                    style={{ whiteSpace: "nowrap" }}
+                    title={absoluteTime(entry.occurred_at)}
+                  >
                     {relativeTime(entry.occurred_at)}
                   </td>
                   <td>{entry.action}</td>

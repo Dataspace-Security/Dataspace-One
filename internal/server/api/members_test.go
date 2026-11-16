@@ -405,3 +405,65 @@ func TestRemovedMemberCanBeInvitedBack(t *testing.T) {
 		t.Errorf("returning member = %v, want the invited role and no leftover grants", back)
 	}
 }
+
+// Nothing in the console or the API could change users.may_view_evidence, so
+// only the workspace's first owner ever held it. The grant is now a deliberate,
+// audited act of an administrator, with the same rules as the others here.
+func TestEvidenceAccessIsAGrantedAndAuditedAct(t *testing.T) {
+	f, owner := newMembersFixture(t)
+	admin := f.userByEmail(t, "admin@alpha.example", false)["id"].(string)
+	analyst := f.userByEmail(t, "analyst@alpha.example", false)["id"].(string)
+	saID, _ := f.createServiceAccount(t, "bot@alpha.example", "analyst")
+
+	put := func(token, id string, allowed bool, reason string) int {
+		body := map[string]any{"allowed": allowed, "reason": reason}
+		return f.sendJSON(t, http.MethodPut, "/api/v1/users/"+id+"/evidence-access", token, body).Code
+	}
+
+	for _, c := range []struct {
+		name  string
+		token string
+		id    string
+		allow bool
+		why   string
+		want  int
+	}{
+		{"an analyst grants", "token-a-analyst", analyst, true, "because", http.StatusForbidden},
+		{"an auditor grants", "token-a-auditor", analyst, true, "because", http.StatusForbidden},
+		{"no reason", "token-a", analyst, true, "  ", http.StatusBadRequest},
+		{"your own", "token-a", admin, true, "because", http.StatusBadRequest},
+		{"an admin changes an owner's", "token-a", owner.ID.String(), false, "because", http.StatusForbidden},
+		{"a service account", "token-a", saID, true, "because", http.StatusNotFound},
+		{"an admin grants an analyst", "token-a", analyst, true, "needs to confirm masked values in the payroll incident", http.StatusOK},
+	} {
+		if got := put(c.token, c.id, c.allow, c.why); got != c.want {
+			t.Errorf("%s: status %d, want %d", c.name, got, c.want)
+		}
+	}
+
+	if got := f.userByEmail(t, "analyst@alpha.example", false)["may_view_evidence"]; got != true {
+		t.Errorf("may_view_evidence after the grant = %v, want true", got)
+	}
+	detail := f.lastAuditDetail(t, "user.evidence_access")
+	if detail["allowed"] != true || detail["email"] != "analyst@alpha.example" ||
+		detail["reason"] != "needs to confirm masked values in the payroll incident" {
+		t.Errorf("audit detail = %v", detail)
+	}
+
+	// Withdrawing it works the same way, and a repeat changes nothing.
+	if got := put("token-a", analyst, false, "task finished"); got != http.StatusOK {
+		t.Fatalf("withdrawal = %d", got)
+	}
+	if got := f.userByEmail(t, "analyst@alpha.example", false)["may_view_evidence"]; got != false {
+		t.Errorf("may_view_evidence after withdrawal = %v, want false", got)
+	}
+	if n := f.countAudit(t, "user.evidence_access"); n != 2 {
+		t.Errorf("audit rows = %d, want 2 (grant and withdrawal)", n)
+	}
+	if got := put("token-a", analyst, false, "again"); got != http.StatusOK {
+		t.Fatalf("repeat withdrawal = %d", got)
+	}
+	if n := f.countAudit(t, "user.evidence_access"); n != 2 {
+		t.Errorf("a no-op change was audited (%d rows)", n)
+	}
+}
