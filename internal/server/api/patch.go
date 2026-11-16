@@ -492,21 +492,30 @@ func (s *Server) handleRetirePatchKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, k)
 }
 
-// handleListPatchNeeded would list the patches each endpoint still needs.
-//
-// TODO: the needs query (inventory against the approved catalog, via
-// presentOn in internal/server/patch/verify.go) is not exposed by the patch
-// service yet. Rather than invent data, the list is empty and says so.
+// handleListPatchNeeded returns a per-endpoint, per-approved-package gap
+// report: every approved package that does not yet appear on each endpoint's
+// inventory, grouped by endpoint and ordered by severity.
 func (s *Server) handleListPatchNeeded(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.readerTenant(w, r); !ok {
-		return
-	}
 	if !s.patchConfigured(w, r) {
 		return
 	}
+	tenantID, ok := s.readerTenant(w, r)
+	if !ok {
+		return
+	}
+	rep, err := s.patch.NeededReport(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"needed":      []any{},
-		"implemented": false,
-		"note":        "the needed-patches report is not available yet",
+		"needed":            rep.Endpoints,
+		"approved_packages": rep.ApprovedPkgs,
+		"total_endpoints":   rep.TotalEndpoints,
+		"total_needed":      rep.TotalNeeded,
+		"total_approved":    rep.TotalApproved,
+		// Endpoints that have never reported an inventory: a gap on them is
+		// unconfirmed, not confirmed.
+		"inventory_unreported": rep.InventoryUnreported,
 	})
 }

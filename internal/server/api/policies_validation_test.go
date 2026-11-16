@@ -31,7 +31,7 @@ func policyDocument(match policy.Condition, verdict policy.Verdict) policyReques
 func TestAMultiSetFieldConditionIsRefused(t *testing.T) {
 	cases := map[string]policy.Condition{
 		"top level all and channel": {
-			All: []policy.Condition{{Channel: []policy.Channel{policy.USB}}},
+			All:     []policy.Condition{{Channel: []policy.Channel{policy.USB}}},
 			Channel: []policy.Channel{policy.USB},
 		},
 		"top level not and data": {
@@ -83,10 +83,10 @@ func TestAnEmptySelectorIsRefused(t *testing.T) {
 		match policy.Condition
 		says  string
 	}{
-		"top level empty subject":  {match: policy.Condition{Subject: &policy.Subject{}}, says: "subject"},
-		"top level empty device":   {match: policy.Condition{Device: &policy.DeviceSel{}}, says: "device"},
-		"top level empty data":     {match: policy.Condition{Data: &policy.DataCondition{}}, says: "data"},
-		"top level empty not":      {match: policy.Condition{Not: &policy.Condition{}}, says: "everything"},
+		"top level empty subject": {match: policy.Condition{Subject: &policy.Subject{}}, says: "subject"},
+		"top level empty device":  {match: policy.Condition{Device: &policy.DeviceSel{}}, says: "device"},
+		"top level empty data":    {match: policy.Condition{Data: &policy.DataCondition{}}, says: "data"},
+		"top level empty not":     {match: policy.Condition{Not: &policy.Condition{}}, says: "everything"},
 		"nested empty destination": {match: policy.Condition{All: []policy.Condition{
 			{Channel: []policy.Channel{policy.USB}},
 			{Destination: &policy.DestinationSel{}},
@@ -124,10 +124,10 @@ func TestAnEmptySelectorIsRefused(t *testing.T) {
 // nothing else, so a typo like "copy" for "file_copy" silently never fires.
 func TestAnUnknownOperationIsRefused(t *testing.T) {
 	cases := map[string]policy.Condition{
-		"top level typo":       {Operation: []string{"copy"}},
-		"nested under all":     {All: []policy.Condition{{Operation: []string{"moved"}}}},
-		"nested under not":     {Not: &policy.Condition{Operation: []string{"copy_out"}}},
-		"one valid one typo":   {Operation: []string{"read", "delete"}}, // controls
+		"top level typo":     {Operation: []string{"copy"}},
+		"nested under all":   {All: []policy.Condition{{Operation: []string{"moved"}}}},
+		"nested under not":   {Not: &policy.Condition{Operation: []string{"copy_out"}}},
+		"one valid one typo": {Operation: []string{"read", "delete"}}, // controls
 	}
 	for name, match := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -657,3 +657,71 @@ func TestFailAssignmentRecordsTheDevicesRefusal(t *testing.T) {
 		t.Fatalf("a repeated answer was audited again (%d rows)", n)
 	}
 }
+
+func (f *dlFixture) addEndpoint(t *testing.T, host, os, inventoryAt, inventory, retiredAt string) {
+	t.Helper()
+	id := uuid.New()
+	f.exec(t, `insert into patch_endpoints (id, tenant_id, endpoint_id, hostname, os, os_version, build, arch,
+			groups, site, last_seen, agent_version, enrolled_at, secret_hash, inventory_at, inventory, retired_at)
+		values ($1,$2,$3,$4,$5,'Windows 11 (26100.1)',26100,'x64','[]','','now','1.0','now',$6,$7,$8,$9)`,
+		store.NewID(), f.tenant, id.String(), host, os, "s-"+id.String(), inventoryAt, inventory, retiredAt)
+}
+
+// The Needed-patches report: which approved packages each live endpoint is
+// missing. The counts it gives are about live endpoints, a retired one is out
+// of scope, an endpoint that never reported an inventory is "cannot confirm"
+// rather than "confirmed missing", and an empty report is a list, not null.
+func TestNeededReportCountsLiveEndpointsAndHedgesWhereThereIsNoInventory(t *testing.T) {
+	f := newDLFixture(t, newFS(t), "")
+	ctx := context.Background()
+
+	// The fixture's own "host" endpoint has never reported an inventory.
+	f.addEndpoint(t, "patched", "windows", "2026-01-01T00:00:00Z", `[{"kind":"kb","id":"KB1","name":"KB1","version":""}]`, "")
+	f.addEndpoint(t, "missing", "windows", "2026-01-01T00:00:00Z", `[]`, "")
+	f.addEndpoint(t, "retired", "windows", "2026-01-01T00:00:00Z", `[]`, "2026-02-01T00:00:00Z")
+	f.addEndpoint(t, "linux-box", "linux", "2026-01-01T00:00:00Z", `[]`, "")
+
+	rep, err := f.s.NeededReport(ctx, f.tenant)
+	if err != nil {
+		t.Fatalf("NeededReport: %v", err)
+	}
+	// host, patched, missing, linux-box are live; retired is not counted.
+	if rep.TotalEndpoints != 4 {
+		t.Errorf("total endpoints = %d, want 4 live ones (the retired one is out of scope)", rep.TotalEndpoints)
+	}
+	got := map[string]NeededEndpoint{}
+	for _, e := range rep.Endpoints {
+		got[e.Hostname] = e
+	}
+	if _, ok := got["patched"]; ok {
+		t.Error("an endpoint that already shows the KB is reported as needing it")
+	}
+	if _, ok := got["retired"]; ok {
+		t.Error("a retired endpoint is in the report")
+	}
+	if _, ok := got["linux-box"]; ok {
+		t.Error("an endpoint the package does not apply to is in the report")
+	}
+	missing, ok := got["missing"]
+	if !ok || len(missing.Packages) != 1 || missing.Packages[0].Reason != "not installed" {
+		t.Fatalf("the endpoint with an inventory and no KB: %+v", missing)
+	}
+	host, ok := got["host"]
+	if !ok || len(host.Packages) != 1 ||
+		!strings.Contains(host.Packages[0].Reason, "no inventory reported") {
+		t.Fatalf("an endpoint with no inventory must say it cannot be confirmed: %+v", host)
+	}
+	if rep.TotalNeeded != 2 || rep.InventoryUnreported != 1 || rep.TotalApproved != 1 {
+		t.Errorf("needed=%d unreported=%d approved=%d, want 2 / 1 / 1", rep.TotalNeeded, rep.InventoryUnreported, rep.TotalApproved)
+	}
+
+	// Nothing approved, nothing needed, and the list is empty, not null.
+	f.exec(t, `update patch_packages set state = 'revoked'`)
+	rep, err = f.s.NeededReport(ctx, f.tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Endpoints == nil || len(rep.Endpoints) != 0 || rep.TotalNeeded != 0 || rep.TotalApproved != 0 {
+		t.Errorf("an empty catalogue gave %+v", rep)
+	}
+}

@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
@@ -288,15 +289,37 @@ func TestPatchCreateDeploymentEnforcesDeliveryPolicy(t *testing.T) {
 	}
 }
 
-func TestPatchNeededIsAnHonestEmptyList(t *testing.T) {
+// The report is real now: the fixture's endpoint has not reported an inventory,
+// so the one approved package shows as a gap that cannot be confirmed, and it
+// belongs to tenant A alone.
+func TestPatchNeededReportsTheGapsOfTheCallersOwnTenant(t *testing.T) {
 	f := newPatchFixture(t)
+	grantPatcher(t, f.fixture, f.tenantB.ID)
+
 	rec := f.do(t, http.MethodGet, "/api/v1/patch/needed", "token-a-analyst")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("needed = %d", rec.Code)
 	}
 	got := decode(t, rec.Body)
-	if list, _ := got["needed"].([]any); len(list) != 0 || got["implemented"] != false {
-		t.Fatalf("needed = %v, want an empty list flagged as not implemented", got)
+	list, _ := got["needed"].([]any)
+	if len(list) != 1 || got["total_endpoints"] != float64(1) || got["total_needed"] != float64(1) ||
+		got["total_approved"] != float64(1) || got["inventory_unreported"] != float64(1) {
+		t.Fatalf("needed = %v, want the fixture's one endpoint missing its one approved package", got)
+	}
+	pkgs, _ := list[0].(map[string]any)["packages"].([]any)
+	reason, _ := pkgs[0].(map[string]any)["reason"].(string)
+	if !strings.Contains(reason, "no inventory reported") {
+		t.Errorf("reason = %q, want it to say the gap cannot be confirmed", reason)
+	}
+
+	// Tenant B has no patch data: an empty list, not null and not tenant A's.
+	rec = f.do(t, http.MethodGet, "/api/v1/patch/needed", "token-b")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tenant B needed = %d", rec.Code)
+	}
+	b := decode(t, rec.Body)
+	if list, ok := b["needed"].([]any); !ok || len(list) != 0 || b["total_endpoints"] != float64(0) {
+		t.Errorf("tenant B sees %v, want an empty report of its own", b)
 	}
 }
 

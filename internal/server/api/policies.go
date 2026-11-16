@@ -543,8 +543,8 @@ func conditionNoEmptyLeaves(c policy.Condition) error {
 		// into the child, so "not: {subject: {}}" says the fleet-wide thing
 		// rather than the narrower "subject is empty".
 		if conditionIsEmpty(*c.Not) {
-			return fmt.Errorf("match: negating an empty condition matches everything on the "+
-				"fleet -- an empty condition matches no operation, so every one passes this "+
+			return fmt.Errorf("match: negating an empty condition matches everything on the " +
+				"fleet -- an empty condition matches no operation, so every one passes this " +
 				"rule. Write down what you mean to exclude, or drop the not")
 		}
 		if err := conditionNoEmptyLeaves(*c.Not); err != nil {
@@ -552,23 +552,23 @@ func conditionNoEmptyLeaves(c policy.Condition) error {
 		}
 	}
 	if c.Subject != nil && conditionSubjectEmpty(c.Subject) {
-		return fmt.Errorf("match: subject names no user, group or department, so it matches "+
+		return fmt.Errorf("match: subject names no user, group or department, so it matches " +
 			"nothing; name the users in subject.users")
 	}
 	if c.Device != nil && conditionDeviceEmpty(c.Device) {
-		return fmt.Errorf("match: device names no id or os, so it matches nothing; scope by "+
+		return fmt.Errorf("match: device names no id or os, so it matches nothing; scope by " +
 			"device.ids or device.os")
 	}
 	if c.Destination != nil && conditionDestinationEmpty(c.Destination) {
-		return fmt.Errorf("match: destination names no kind, domain or serial, so it matches "+
+		return fmt.Errorf("match: destination names no kind, domain or serial, so it matches " +
 			"nothing; name at least one of destination.kinds, .domains or .serials")
 	}
 	if c.Application != nil && conditionApplicationEmpty(c.Application) {
-		return fmt.Errorf("match: application names no process, so it matches nothing; name the "+
+		return fmt.Errorf("match: application names no process, so it matches nothing; name the " +
 			"executables in application.processes")
 	}
 	if c.Data != nil && conditionDataEmpty(c.Data) {
-		return fmt.Errorf("match: data names no detector, label, dataset or fingerprint, so it "+
+		return fmt.Errorf("match: data names no detector, label, dataset or fingerprint, so it " +
 			"matches nothing; name a detector or a dataset or a fingerprint")
 	}
 	return nil

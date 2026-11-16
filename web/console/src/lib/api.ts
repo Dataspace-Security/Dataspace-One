@@ -1346,11 +1346,46 @@ export interface PatchInstallResult {
   endpoints: string[];
 }
 
+export interface PatchNeededPackage {
+  package_id: string;
+  title: string;
+  vendor: string;
+  version: string;
+  kb: string;
+  severity: string;
+  kind: string;
+  /** Why the endpoint needs it; says so when the gap cannot be confirmed. */
+  reason?: string;
+  superseded_by?: string;
+}
+
+export interface PatchNeededEndpoint {
+  endpoint_id: string;
+  hostname: string;
+  os: string;
+  os_version: string;
+  build: number;
+  arch: string;
+  groups: string[];
+  site: string;
+  agent_version: string;
+  /** When it last reported its software inventory; empty if it never has. */
+  inventory_at: string;
+  packages: PatchNeededPackage[];
+}
+
 export interface PatchNeeded {
-  needed: unknown[];
-  /** false while the server has no needed-patches report; the list is then empty. */
-  implemented: boolean;
-  note: string;
+  /** Live endpoints missing at least one approved patch, sorted by hostname. */
+  needed: PatchNeededEndpoint[];
+  /** Every approved package, most severe first. */
+  approved_packages: PatchNeededPackage[];
+  /** Live endpoints; a retired one is out of patch scope. */
+  total_endpoints: number;
+  /** How many of them are missing at least one approved patch. */
+  total_needed: number;
+  total_approved: number;
+  /** Live endpoints that have never reported an inventory. */
+  inventory_unreported: number;
 }
 
 export const api = {
