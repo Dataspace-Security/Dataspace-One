@@ -88,6 +88,12 @@ jobs:
           CONSOLE_PATH: ${{ vars.DSSONE_CONSOLE_PATH || '/app' }}
           SMTP_HOST: ${{ vars.DSSONE_SMTP_HOST || 'smtp.zeptomail.in' }}
           SMTP_FROM: ${{ vars.DSSONE_SMTP_FROM || 'noreply@dataspacesecurity.com' }}
+          # The CIDRs of the proxies in front of the server (Temps, and the CDN
+          # if its addresses reach the origin). Unset, every request appears to
+          # come from the proxy, so the per-source throttles on sign-in, sign-up
+          # and code requests are one shared bucket for the whole internet: five
+          # sign-ups per five minutes in total, and anyone can use them up.
+          TRUSTED_PROXIES: ${{ vars.DSSONE_TRUSTED_PROXIES || '' }}
         run: |
           set -euo pipefail
           cp /etc/ssl/certs/ca-certificates.crt stage/
@@ -108,12 +114,12 @@ jobs:
           # Temps cannot pass flags, so this deployment's flags become the CMD.
           # Secrets are not flags: they reach the container as environment
           # variables set in Temps (DLP_DATABASE_URL, DLP_CA_KEK, ...).
-          jq -cn --arg base "$BASE_URL" --arg host "$SMTP_HOST" --arg from "$SMTP_FROM" --arg cpath "$CONSOLE_PATH" '[
+          jq -cn --arg base "$BASE_URL" --arg host "$SMTP_HOST" --arg from "$SMTP_FROM" --arg cpath "$CONSOLE_PATH" --arg proxies "$TRUSTED_PROXIES" '[
             "-role=combined", "-tenancy=multi", "-addr=0.0.0.0:8080",
             "-console-dir=/console", "-console-path=\($cpath)", "-site-dir=/site",
             "-base-url=\($base)", "-signup=true",
             "-smtp-host=\($host)", "-smtp-port=587", "-smtp-from=\($from)"
-          ]' | sed 's/^/CMD /' >> stage/Dockerfile
+          ] + (if $proxies == "" then [] else ["-trusted-proxies=\($proxies)"] end)' | sed 's/^/CMD /' >> stage/Dockerfile
           tail -1 stage/Dockerfile
 
       - uses: docker/setup-buildx-action@v3
