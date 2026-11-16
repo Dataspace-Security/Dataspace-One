@@ -104,6 +104,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    --placeholder-mix: 58%;
 
     --page: #060a14;
     --rail: #0a1020;
@@ -164,6 +165,7 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --placeholder-mix: 58%;
 
   --page: #060a14;
   --rail: #0a1020;
@@ -777,6 +779,15 @@ h3 {
   overflow-x: auto;
 }
 
+/* Wherever a table does scroll sideways, the cell that carries the row's
+   buttons stays in view. */
+.table-wrap td.row-actions,
+.table-wrap td:last-child:has(> button, > .button, > form button) {
+  position: sticky;
+  right: 0;
+  background: var(--surface-1);
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -807,8 +818,11 @@ tbody tr:hover {
 /* A retired device is still listed — hiding it makes "cut off" and "never
    enrolled" look the same — but it is not part of the fleet any more, so it
    recedes rather than competing with the machines that are. */
-tbody tr[data-retired="true"] {
-  opacity: 0.55;
+tbody tr[data-retired="true"] > td {
+  color: var(--text-muted);
+}
+tbody tr[data-retired="true"] .badge {
+  opacity: 0.8;
 }
 .num {
   font-variant-numeric: tabular-nums;
@@ -931,7 +945,8 @@ textarea.input {
      strength. At full strength "customers.csv" and "exact match" in the
      Events filters read as values somebody had typed, and the filter looked
      applied when it was empty. 88% keeps it above the 4.5:1 AA floor. */
-  color: color-mix(in srgb, var(--text-muted) 88%, transparent);
+  color: color-mix(in srgb, var(--text-muted) var(--placeholder-mix, 72%), transparent);
+  font-style: italic;
 }
 .input:focus,
 .select:focus {
@@ -2309,6 +2324,16 @@ tbody tr[aria-selected="true"]:hover {
     position: static;
   }
 }
+/* A table beside a 400-460px column gets what is left, and at laptop widths
+   that is not enough for its last column: Members' Status and row menu, the
+   Compliance history, Settings' session list sat behind a sideways scroll.
+   Stack from 1400px instead of 1100px. */
+@media (max-width: 1400px) {
+  .split-layout,
+  .split-layout-wide-aside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 /* The filter rail gives way earlier than the split layouts do. Beside a
    260px rail the Events table has under 1100px even on a 1920px screen, and
@@ -2635,7 +2660,7 @@ tr[aria-selected="true"] td {
   gap: 16px;
   min-width: 0;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1400px) {
   .dev-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3767,6 +3792,10 @@ tr[aria-selected="true"] td {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+.usage-actions .seg {
+  flex-wrap: nowrap;
 }
 
 .usage-meter {
@@ -3888,7 +3917,6 @@ tr[aria-selected="true"] td {
   font-size: 12px;
   color: var(--text-muted);
   text-align: right;
-  padding-bottom: 18px;
   font-variant-numeric: tabular-nums;
 }
 .usage-bars {
@@ -4008,6 +4036,9 @@ tr[aria-selected="true"] td {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.usage-metered {
+  overflow-x: auto;
 }
 .usage-metered table {
   font-size: 12.5px;

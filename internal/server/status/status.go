@@ -248,10 +248,16 @@ func (s *Service) probeSinks(ctx context.Context) Component {
 		c.Note = "outbound delivery · no destinations configured"
 	case h.Failing == 0:
 		c.Note = "outbound delivery · all destinations delivering"
-	case h.Failing == h.Enabled:
-		c.Status, c.Note = store.StatusOutage, "outbound delivery · every destination failing"
+	case h.FailingTenants < 2:
+		// Destinations are customers' own endpoints. One tenant pointing at a
+		// collector that is down, or at a host that does not resolve, is not a
+		// platform fault, and with few destinations on a deployment it used to
+		// turn the public page -- and every user's banner -- to "outage".
+		c.Note = "outbound delivery · destination failures are reported to the tenants that own them"
 	default:
-		c.Status, c.Note = store.StatusDegraded, "outbound delivery · some destinations failing"
+		// Several tenants failing together points at the platform's own egress.
+		// Never "outage" from endpoints the platform does not control.
+		c.Status, c.Note = store.StatusDegraded, "outbound delivery · destinations failing for several tenants"
 	}
 	// Count-free on purpose: the probe reads every tenant's destinations, and
 	// this note is public. How many exist is deployment-wide scale, not news.

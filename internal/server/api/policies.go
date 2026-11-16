@@ -411,11 +411,13 @@ func conditionDestinationEmpty(d *policy.DestinationSel) bool {
 		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0)
 }
 
-// conditionApplicationEmpty: signed alone looks set but means nothing -- the
-// endpoint reports no signature, so conditionIsFeedable already refuses it,
-// and an all-zero application{} has no process to name anyway.
+// conditionApplicationEmpty: an all-zero application{} has no process to name.
+// A lone "signed" counts as the author having said something, so it is not
+// reported here as "names no process": conditionIsFeedable runs next and
+// refuses it with the real reason (nothing on the endpoint can tell a signed
+// process from an unsigned one), which is the message the author can act on.
 func conditionApplicationEmpty(a *policy.ApplicationSel) bool {
-	return a == nil || (len(a.Processes) == 0 && len(a.Publishers) == 0)
+	return a == nil || (len(a.Processes) == 0 && len(a.Publishers) == 0 && a.Signed == nil)
 }
 
 // conditionSingleFieldPerNode refuses a node that says more than one thing.

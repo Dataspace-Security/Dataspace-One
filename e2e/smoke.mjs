@@ -597,7 +597,9 @@ async function main() {
     let account = accounts.find((a) => a.email === email);
     if (!account || account.disabled) throw new Error("backend did not list the new account as active");
 
+    // Disabling is a two-step button: the first click arms it, the second does it.
     await row.getByRole("button", { name: "Disable" }).click();
+    await row.getByRole("button", { name: "Confirm disable" }).click();
     await page.locator("tbody tr", { hasText: email }).first().getByText("disabled").waitFor();
     accounts = await apiGet("/api/v1/service-accounts", "service_accounts");
     account = accounts.find((a) => a.email === email);

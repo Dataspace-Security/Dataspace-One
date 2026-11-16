@@ -201,6 +201,7 @@ export function ChangeApprovals({
                     <td>{ACTION_LABEL[a.action] ?? a.action}</td>
                     <td className="muted" title={paramsLine(a)}>
                       {shortText(paramsLine(a), 60)}
+                      <Why reason={a.reason} />
                     </td>
                     <td className="muted">{a.requested_by_email || "—"}</td>
                     <td className="muted">{a.decided_by_email || "—"}</td>
@@ -261,6 +262,7 @@ function PendingRow({
       </td>
       <td data-label="Change" className="muted" title={paramsLine(a)}>
         {shortText(paramsLine(a), 60) || "—"}
+        <Why reason={a.reason} />
       </td>
       <td
         data-label="Requested"
@@ -445,6 +447,16 @@ function SettingsCard({
           every request from that moment.
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** The requester's stated reason, which the person deciding has to weigh. */
+function Why({ reason }: { reason: string }) {
+  if (!reason) return null;
+  return (
+    <div className="tile-note" title={reason}>
+      Why: {shortText(reason, 120)}
     </div>
   );
 }

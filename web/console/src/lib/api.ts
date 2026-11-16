@@ -7,6 +7,10 @@
  * unauthenticate every request.
  */
 
+/** What a person is told when the request never reached the server. */
+export const NETWORK_ERROR =
+  "Can't reach the server. Check your connection and try again.";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -42,16 +46,25 @@ async function request<T>(
   init: RequestInit = {},
   bearer?: string,
 ): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    credentials: bearer ? "omit" : "same-origin",
-    headers: {
-      Accept: "application/json",
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-      ...init.headers,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      credentials: bearer ? "omit" : "same-origin",
+      headers: {
+        Accept: "application/json",
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+        ...init.headers,
+      },
+    });
+  } catch (err) {
+    // A rejected fetch is the network, not the server: the browser's own text
+    // ("Failed to fetch", "Load failed", "NetworkError when attempting...")
+    // differs per browser and says nothing a person can act on.
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError(0, NETWORK_ERROR);
+  }
 
   if (response.status === 204) {
     return undefined as T;

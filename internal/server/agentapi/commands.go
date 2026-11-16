@@ -140,6 +140,15 @@ func (s *Server) handleCommandResult(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		s.commands.Results().Notify(commandID)
+		// A refused patch assignment is only ever reported here, as a failed
+		// command; tell the patch service so the target says why.
+		if result.Error != "" {
+			if f, ok := s.patch.(PatchAssignmentFailer); ok {
+				if ferr := f.FailAssignment(r.Context(), device.TenantID, device.DeviceID, commandID, result.Error); ferr != nil {
+					s.log.Error("record refused patch assignment", "err", ferr, "device_id", device.DeviceID)
+				}
+			}
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, store.ErrCommandNotFound):
 		// Not this device's command, already answered, or does not exist.

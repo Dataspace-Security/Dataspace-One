@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/billing"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -30,13 +31,32 @@ import (
 
 const patchNotConfigured = "patch control plane not configured"
 
-// patchConfigured answers 503 and returns false when there is no patch plane.
+// patchConfigured answers 503 and returns false when there is no patch plane,
+// and 403 when the tenant does not hold the Patcher product.
+//
+// The console hides Patcher from a tenant without the entitlement, but a menu
+// is not a boundary: the routes behind it have to refuse as well, or any
+// signed-in member of a DLP-only tenant can list packages, upload bundles and
+// register signing keys by calling them directly. The entitlement is read
+// through the same seam the account view uses (entitledProducts), so the
+// licence grant on-prem and tenant_entitlements in SaaS both count.
 func (s *Server) patchConfigured(w http.ResponseWriter, r *http.Request) bool {
 	if s.patch == nil {
 		writeError(w, r, http.StatusServiceUnavailable, patchNotConfigured)
 		return false
 	}
-	return true
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return false
+	}
+	for _, view := range s.entitledProducts(r.Context(), tenantID) {
+		if view.Product == billing.ProductPatcher {
+			return true
+		}
+	}
+	writeError(w, r, http.StatusForbidden, "Patcher is not part of this account")
+	return false
 }
 
 // readerTenant is the guard for patch reads: any authenticated caller, tenant

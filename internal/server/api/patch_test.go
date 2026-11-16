@@ -48,6 +48,7 @@ func newPatchFixture(t *testing.T) *patchFixture {
 	}
 
 	tenant := f.tenantA.ID
+	grantPatcher(t, f, tenant)
 	err = f.env.DB.InTenant(context.Background(), tenant, func(ctx context.Context, tx pgx.Tx) error {
 		bundle := "bundle-" + pf.pkgID
 		if _, err := tx.Exec(ctx, `
@@ -88,6 +89,17 @@ func newPatchFixture(t *testing.T) *patchFixture {
 		t.Fatalf("seed patch data: %v", err)
 	}
 	return pf
+}
+
+// grantPatcher gives a tenant the Patcher product, as the platform entitlement
+// grant does in production.
+func grantPatcher(t *testing.T, f *fixture, tenant uuid.UUID) {
+	t.Helper()
+	if err := f.env.DB.SetTenantEntitlement(context.Background(), tenant, store.Entitlement{
+		TenantID: tenant, Product: "patcher",
+	}); err != nil {
+		t.Fatalf("grant patcher: %v", err)
+	}
 }
 
 func (pf *patchFixture) installPath() string {
@@ -180,6 +192,9 @@ func TestPatchInstallTriggerOnlyReachesStagedTargets(t *testing.T) {
 
 func TestPatchDeploymentsAreInvisibleAcrossTenants(t *testing.T) {
 	f := newPatchFixture(t)
+	// Tenant B holds Patcher too, so what is under test is the tenant boundary,
+	// not the product one.
+	grantPatcher(t, f.fixture, f.tenantB.ID)
 	body := map[string]any{"scope": map[string]any{"all": true}, "reason": "r"}
 
 	if rec := f.postJSON(t, f.installPath(), "token-b", body); rec.Code != http.StatusNotFound {
@@ -296,4 +311,31 @@ func (pf *patchFixture) commandCount(t *testing.T, kind string) int {
 		t.Fatalf("count commands: %v", err)
 	}
 	return n
+}
+
+// The console hides Patcher from a tenant that does not hold it; the API has to
+// refuse too, or a DLP-only tenant's members could call it directly.
+func TestPatchRoutesRefuseATenantWithoutThePatcherProduct(t *testing.T) {
+	pf := newPatchFixture(t)
+	paths := []string{"/api/v1/patch/packages", "/api/v1/patch/deployments", "/api/v1/patch/needed",
+		"/api/v1/patch/deployments/" + pf.depID, "/api/v1/patch/keys"}
+
+	// Tenant A holds Patcher; its admin is served.
+	for _, path := range paths {
+		if rec := pf.do(t, http.MethodGet, path, "token-a"); rec.Code != http.StatusOK {
+			t.Errorf("entitled tenant GET %s = %d, want 200", path, rec.Code)
+		}
+	}
+	// Tenant B holds no Patcher entitlement: every route says so, reads and
+	// writes alike, and a write changes nothing.
+	for _, path := range paths {
+		if rec := pf.do(t, http.MethodGet, path, "token-b"); rec.Code != http.StatusForbidden {
+			t.Errorf("tenant without Patcher GET %s = %d, want 403", path, rec.Code)
+		}
+	}
+	for _, path := range []string{"/api/v1/patch/keys", "/api/v1/patch/bundles", "/api/v1/patch/deployments"} {
+		if rec := pf.postJSON(t, path, "token-b", map[string]any{}); rec.Code != http.StatusForbidden {
+			t.Errorf("tenant without Patcher POST %s = %d, want 403", path, rec.Code)
+		}
+	}
 }

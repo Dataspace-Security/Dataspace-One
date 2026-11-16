@@ -35,6 +35,7 @@ import {
 } from "../lib/billing";
 import { useAsync } from "../lib/useAsync";
 import {
+  ConfirmButton,
   ConfirmReason,
   EmptyState,
   Loading,
@@ -194,14 +195,13 @@ export function Billing({
               </span>
               <span className="billing-spacer" />
               {isAdmin ? (
-                <button
-                  type="button"
+                <ConfirmButton
                   className="button button-small"
-                  onClick={addSeats}
+                  label={`Add ${SEAT_STEP} seats`}
+                  armedLabel={`Confirm: add ${SEAT_STEP} seats`}
+                  onConfirm={addSeats}
                   disabled={busy}
-                >
-                  Add {SEAT_STEP} seats
-                </button>
+                />
               ) : null}
             </div>
           </Notice>
@@ -317,14 +317,13 @@ export function Billing({
                   </button>
                 ) : null}
                 {b.plan !== "cancelled" ? (
-                  <button
-                    type="button"
+                  <ConfirmButton
                     className="button"
-                    onClick={addSeats}
+                    label="Add seats"
+                    armedLabel={`Confirm: add ${SEAT_STEP} seats`}
+                    onConfirm={addSeats}
                     disabled={busy}
-                  >
-                    Add seats
-                  </button>
+                  />
                 ) : null}
                 <span className="billing-spacer" />
                 {isOwner && hasPeriod && !b.cancel_at_period_end ? (

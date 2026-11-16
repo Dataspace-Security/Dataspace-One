@@ -47,6 +47,8 @@ export function CustomDetectors({
   };
   const [form, setForm] = useState<CustomDetectorForm>(empty);
   const [slugTouched, setSlugTouched] = useState(false);
+  // The slug of the detector opened with Edit, which is the only one a save may overwrite.
+  const [editingSlug, setEditingSlug] = useState<string | undefined>();
   const [sample, setSample] = useState("");
   const [tried, setTried] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -79,15 +81,29 @@ export function CustomDetectors({
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    setBusy(true);
     setError(undefined);
     setResult(undefined);
+    // Create and edit share one upsert on the server, so a new detector given
+    // an id that is already in use silently replaced the old one -- and every
+    // policy naming it started matching different content. Only a detector
+    // opened with Edit may overwrite its own id.
+    if (
+      editingSlug !== form.slug &&
+      (list.data ?? []).some((d) => d.slug === form.slug)
+    ) {
+      setError(
+        `A detector with the id "${form.slug}" already exists. Open it with Edit to change it, or choose another id.`,
+      );
+      return;
+    }
+    setBusy(true);
     try {
       const saved = await api.putCustomDetector(requestFor(form));
       setResult(
         `Saved. Policies can use "${saved.id}"; it reaches the fleet with the next published bundle.`,
       );
       setForm(empty);
+      setEditingSlug(undefined);
       setSlugTouched(false);
       setSample("");
       setTried(undefined);
@@ -111,6 +127,7 @@ export function CustomDetectors({
       label: d.label,
     });
     setSlugTouched(true);
+    setEditingSlug(d.slug);
     setTried(undefined);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };

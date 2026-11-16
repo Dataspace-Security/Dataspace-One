@@ -141,7 +141,7 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
         )}
       </div>
 
-      <div className="card">
+      <div className="card" style={{ marginTop: 16 }}>
         <h2 className="card-title">Deployments awaiting approval</h2>
         {waiting.length === 0 ? (
           <EmptyState>No deployment is waiting for approval.</EmptyState>
@@ -161,7 +161,7 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
         )}
       </div>
 
-      <div className="card">
+      <div className="card" style={{ marginTop: 16 }}>
         <h2 className="card-title">Approved packages</h2>
         {approved.length === 0 ? (
           <EmptyState>No approved packages.</EmptyState>
@@ -305,7 +305,7 @@ function DeploymentRows({
               </td>
               <td data-label="Actions">
                 {isAdmin ? (
-                  <>
+                  <div style={{ display: "flex", gap: 8 }}>
                     <button
                       className="button button-small"
                       onClick={() => onAct(d, "approve", `Approve ${d.name}`)}
@@ -318,7 +318,7 @@ function DeploymentRows({
                     >
                       Reject
                     </button>
-                  </>
+                  </div>
                 ) : null}
               </td>
             </tr>

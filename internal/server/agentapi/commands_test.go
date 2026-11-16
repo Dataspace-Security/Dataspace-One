@@ -1,6 +1,7 @@
 package agentapi_test
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"io"
@@ -8,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/objstore"
 	"github.com/dataspace-security/dssone/internal/protocol"
+	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -349,5 +352,61 @@ func TestCommandsAreTenantScoped(t *testing.T) {
 	}
 	if len(batchB.Commands) != 0 {
 		t.Errorf("tenant B got %d commands, want 0 -- it received tenant A's command", len(batchB.Commands))
+	}
+}
+
+// failingPatch is a patch distributor that also hears about refused
+// assignments, as *patch.Service does.
+type failingPatch struct {
+	tenant, device, command uuid.UUID
+	reason                  string
+	calls                   int
+}
+
+func (p *failingPatch) AuthorizeDownload(context.Context, uuid.UUID, uuid.UUID, string, string) (patchsvc.DownloadGrant, error) {
+	return patchsvc.DownloadGrant{}, patchsvc.ErrNotFound
+}
+
+func (p *failingPatch) OpenContent(context.Context, uuid.UUID, uuid.UUID, string, string) (io.ReadCloser, objstore.ObjectInfo, string, error) {
+	return nil, objstore.ObjectInfo{}, "", patchsvc.ErrNotFound
+}
+
+func (p *failingPatch) FailAssignment(_ context.Context, tenantID, deviceID, commandID uuid.UUID, reason string) error {
+	p.tenant, p.device, p.command, p.reason = tenantID, deviceID, commandID, reason
+	p.calls++
+	return nil
+}
+
+// TestCommandResultErrorReachesThePatchService: a device that refuses a patch
+// ticket only says so by failing the command it arrived in, so the patch
+// service has to hear about a failed command or the target stays "assigned".
+func TestCommandResultErrorReachesThePatchService(t *testing.T) {
+	f := newFixture(t)
+	cert, enrolled := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	deviceID := uuid.MustParse(enrolled.DeviceID)
+	fake := &failingPatch{}
+	f.server.SetPatch(fake)
+
+	cmd, err := f.env.DB.CreateCommand(t.Context(), f.tenant.ID, deviceID, protocol.CommandKindUpdate, []byte(`{}`), nil)
+	if err != nil {
+		t.Fatalf("create command: %v", err)
+	}
+	resp := f.postCommandResult(t, cert, cmd.ID.String(), protocol.CommandResult{Error: "tenant is not entitled"})
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
+	}
+	if fake.calls != 1 || fake.command != cmd.ID || fake.device != deviceID || fake.tenant != f.tenant.ID ||
+		fake.reason != "tenant is not entitled" {
+		t.Fatalf("patch service heard %+v, want one call for the refused command", fake)
+	}
+
+	// A command that succeeded is not a refusal.
+	ok, err := f.env.DB.CreateCommand(t.Context(), f.tenant.ID, deviceID, protocol.CommandKindUpdate, []byte(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.postCommandResult(t, cert, ok.ID.String(), protocol.CommandResult{Result: []byte(`{"ok":true}`)})
+	if fake.calls != 1 {
+		t.Fatalf("a successful command reached the patch service (%d calls)", fake.calls)
 	}
 }
