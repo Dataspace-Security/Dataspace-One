@@ -132,6 +132,28 @@ describe("product and feature gating", () => {
     expect(showsGroup(patches, {})).toBe(false);
   });
 
+  // DSSONE-4: Integrations holds only SIEM and Ticketing, so on a plan with
+  // neither (Starter, the default for a new sign-up) the heading opened onto
+  // nothing.
+  it("hides a group none of whose items the tenant may see", () => {
+    const integrations = byId("integrations");
+    const starter: NavContext = {
+      products: { dlp: { core: true, siem: false, ticketing: false } },
+    };
+    expect(showsGroup(integrations, starter)).toBe(false);
+    expect(showsGroup(integrations, {})).toBe(false);
+  });
+
+  it("shows that group as soon as one of its items is allowed", () => {
+    const integrations = byId("integrations");
+    expect(showsGroup(integrations, dlpOnly)).toBe(true);
+    expect(
+      showsGroup(integrations, {
+        products: { dlp: { core: true, siem: false, ticketing: true } },
+      }),
+    ).toBe(true);
+  });
+
   it("shows the Patcher pillar when the tenant holds Patcher", () => {
     expect(showsGroup(patches, both)).toBe(true);
   });

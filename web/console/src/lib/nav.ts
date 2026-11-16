@@ -244,7 +244,13 @@ export function holdsRequirement(
  * the sidebar after the role filter.
  */
 export function showsGroup(group: NavGroup, ctx: NavContext): boolean {
-  return holdsRequirement(group.requires, ctx);
+  if (!holdsRequirement(group.requires, ctx)) return false;
+  // A group with nothing left in it is not a group. Integrations holds only
+  // SIEM and Ticketing, both of which a Starter plan does not include, so every
+  // workspace that signs up on the default plan got an "Integrations" heading
+  // that opened onto nothing ("Integration option not opening", DSSONE-4).
+  // `Get started` leaving a settled workspace's group empty is the same case.
+  return visibleItems(group, ctx).length > 0;
 }
 
 /**

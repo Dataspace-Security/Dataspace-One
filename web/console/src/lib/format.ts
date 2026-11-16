@@ -275,15 +275,23 @@ export interface InstallCommand {
  * caller is told why. A command built from a guessed hostname is one an operator
  * copies, runs on five hundred machines, and spends a day debugging.
  */
+/**
+ * Said when the service has no device address configured. The commands then
+ * carry a placeholder and a machine running one fails to enrol, which is what
+ * "I'm unable to enroll the devices" (DSSONE-3) looked like from the console:
+ * a warning in small print, written for someone who runs the server, under
+ * commands that cannot work.
+ */
+export const NO_AGENT_ADDRESS =
+  "Devices cannot enrol on this service yet: the address they should connect to has not been set up, so the commands in this notice contain a placeholder and will fail. Your token stays valid. Ask your administrator or Dataspace support to enable device enrolment; if you run the control plane yourself, start it with -agent-url.";
+
 export function installCommands(token: {
   token: string;
   agent_url?: string;
 }): InstallCommand[] {
   const url = token.agent_url ?? "";
   const server = url || "https://<control-plane>:8443";
-  const incomplete = url
-    ? undefined
-    : "This deployment has not set -agent-url, so the address in these commands is a placeholder.";
+  const incomplete = url ? undefined : NO_AGENT_ADDRESS;
 
   return [
     {

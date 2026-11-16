@@ -372,6 +372,16 @@ function NewToken({
         .
       </div>
 
+      {incomplete ? (
+        <div
+          className="notice notice-error"
+          role="alert"
+          style={{ marginTop: 10 }}
+        >
+          {incomplete}
+        </div>
+      ) : null}
+
       {commands.map((c) => (
         <div key={c.platform} style={{ marginTop: 8 }}>
           <div className="tile-note" style={{ margin: 0 }}>
@@ -380,13 +390,6 @@ function NewToken({
           <div className="secret command">{c.command}</div>
         </div>
       ))}
-
-      {incomplete ? (
-        <div className="tile-note attention" style={{ marginTop: 8 }}>
-          {incomplete} Start the control plane with <code>-agent-url</code> and
-          the real address appears here instead.
-        </div>
-      ) : null}
     </Notice>
   );
 }

@@ -98,8 +98,11 @@ describe("activeTab", () => {
 // Stage 4 product-gated the Patches nav group on the tenant's per-product
 // entitlement (account.products). These invariants are about role and layout,
 // not purchase state, so they run against a tenant that holds the patcher
-// product -- one that sees every group the sidebar can show.
-const patcher: NavContext = { products: { patcher: {} } };
+// product and the DLP paid features -- one that sees every group the sidebar can
+// show (a group with no visible item is not shown at all).
+const patcher: NavContext = {
+  products: { dlp: { siem: true, ticketing: true }, patcher: {} },
+};
 
 describe("moreSheetGroups", () => {
   it("lists every page the sidebar would, minus the ones with a tab", () => {
