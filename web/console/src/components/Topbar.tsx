@@ -192,7 +192,7 @@ function WorkspaceSwitcher({
     try {
       await api.switchWorkspace(w.slug);
       // A switch is a new session; the one this page runs under has ended.
-      window.location.assign("/");
+      window.location.assign(import.meta.env.BASE_URL);
     } catch (err) {
       setSwitching(null);
       setError(err instanceof Error ? err.message : "Could not switch");

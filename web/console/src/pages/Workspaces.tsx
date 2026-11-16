@@ -57,7 +57,7 @@ export function Workspaces({
       await api.switchWorkspace(w.slug);
       // The session this page was loaded under no longer exists. Start over
       // at the overview of the workspace just joined.
-      window.location.assign("/");
+      window.location.assign(import.meta.env.BASE_URL);
     } catch (err) {
       setSwitching(null);
       setError(err instanceof Error ? err.message : "Could not switch");

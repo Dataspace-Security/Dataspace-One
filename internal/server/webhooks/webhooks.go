@@ -299,7 +299,7 @@ func (s *Service) EnqueueTest(ctx context.Context, tenantID, endpointID uuid.UUI
 		return uuid.Nil, err
 	}
 	d, err := s.newDelivery(tenantID, e, EventTest, map[string]any{
-		"message": "This is a test delivery from Dataspace DLP. It carries no data.",
+		"message": "This is a test delivery from DSS ONE. It carries no data.",
 	}, s.now().UTC())
 	if err != nil {
 		return uuid.Nil, err
