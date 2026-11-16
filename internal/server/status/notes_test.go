@@ -70,4 +70,14 @@ func TestSinkNotesNeverCarryCounts(t *testing.T) {
 	if got := sink(); got.Status != store.StatusDegraded || got.Note != "outbound delivery · destinations failing for several tenants" {
 		t.Errorf("several tenants failing: %s %q", got.Status, got.Note)
 	}
+
+	// A destination paused for the plan is not a failing one: delivery is not
+	// being attempted, which says nothing about the platform's egress.
+	if _, err := admin.Exec(ctx, `update siem_destinations set last_error = $1, last_error_at = now(), last_ok_at = null`,
+		"Paused: SIEM export is on the Team plan."); err != nil {
+		t.Fatal(err)
+	}
+	if got := sink(); got.Status != store.StatusOK {
+		t.Errorf("paused-for-plan destinations across tenants: %s %q, want ok", got.Status, got.Note)
+	}
 }

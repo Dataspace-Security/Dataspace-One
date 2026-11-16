@@ -91,6 +91,24 @@ export function mayDecide(
 }
 
 /**
+ * Whether a role may approve a request for `action`. Mirrors the server's
+ * gatedPermission: approving applies the change, so the approver has to be
+ * someone who could have made it. An analyst holds approval.decide but not
+ * retention.change or the kill switch, so they may deny those and not approve.
+ * The server answers for custom roles; this keeps the built-in buttons honest.
+ */
+export function mayApproveAction(role: string, action: string): boolean {
+  switch (action) {
+    case "retention.change":
+    case "enforcement.disable":
+    case "billing.change":
+      return role === "owner" || role === "admin";
+    default:
+      return role !== "auditor";
+  }
+}
+
+/**
  * What a gated endpoint answers (202) when the tenant requires a second
  * person for the action: nothing was applied, and a request is waiting.
  */

@@ -6,6 +6,7 @@ import {
   CHANGE_ACTIONS,
   DECIDED_STATUSES,
   isDecidable,
+  mayApproveAction,
   paramsLine,
   statusLabel,
   statusTone,
@@ -254,6 +255,7 @@ function PendingRow({
 }) {
   const mine = a.requested_by === session.user_id;
   const actionable = canDecide && !mine;
+  const mayApprove = mayApproveAction(session.role, a.action);
 
   return (
     <tr>
@@ -304,6 +306,12 @@ function PendingRow({
             <button
               className="button button-small"
               data-decision="approve"
+              disabled={!mayApprove}
+              title={
+                mayApprove
+                  ? undefined
+                  : "Approving applies the change, so it needs the permission to make it. You can deny it."
+              }
               onClick={() => onDecide(a, true)}
             >
               Approve
@@ -348,6 +356,7 @@ function SettingsCard({
 }) {
   // approval.configure: owners and admins in the built-in matrix; a custom
   // role could carry it too, and the server's 403 is the answer then.
+  const isOwner = session.role === "owner";
   const canConfigure = session.role === "owner" || session.role === "admin";
   const [message, setMessage] = useState<
     { tone: "success" | "error"; text: string } | undefined
@@ -432,7 +441,12 @@ function SettingsCard({
                   void setMode(action, v ? "two_person" : "direct")
                 }
                 label="Two-person approval"
-                disabled={!canConfigure}
+                disabled={!canConfigure || (mode === "two_person" && !isOwner)}
+                title={
+                  mode === "two_person" && !isOwner
+                    ? "Only an owner can switch a two-person approval off."
+                    : undefined
+                }
                 name={`two-person-${action}`}
               />
             </div>

@@ -6,6 +6,7 @@ import {
   gatedReasonProblem,
   isDecidable,
   isPendingChange,
+  mayApproveAction,
   mayDecide,
   paramsLine,
   statusLabel,
@@ -132,5 +133,24 @@ describe("a change that needs a second person", () => {
     expect(gatedReasonProblem("  nine chr ")).toMatch(/at least 10/);
     expect(gatedReasonProblem("ten chars!")).toBeUndefined();
     expect(gatedReasonProblem("Regulator asked for 400 days")).toBeUndefined();
+  });
+});
+
+describe("mayApproveAction", () => {
+  it("keeps an analyst from approving what they could not have made", () => {
+    for (const action of [
+      "retention.change",
+      "enforcement.disable",
+      "billing.change",
+    ]) {
+      expect(mayApproveAction("analyst", action)).toBe(false);
+      expect(mayApproveAction("auditor", action)).toBe(false);
+      expect(mayApproveAction("admin", action)).toBe(true);
+      expect(mayApproveAction("owner", action)).toBe(true);
+    }
+  });
+  it("leaves an action it does not know to the deciding roles", () => {
+    expect(mayApproveAction("analyst", "something.new")).toBe(true);
+    expect(mayApproveAction("auditor", "something.new")).toBe(false);
   });
 });

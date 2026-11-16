@@ -596,3 +596,59 @@ func TestAMonitorModeRingIsNotGatedOnShims(t *testing.T) {
 		t.Fatalf("enforcing=%d on a monitor-mode ring", a.Health.Enforcing)
 	}
 }
+
+// A ring with nobody in it has nothing to soak. A tenant whose few laptops all
+// hash into one ring used to wait the full soak in every ring before theirs,
+// hours in all, for a bundle that could not reach anyone in them.
+func TestAnEmptyRingDoesNotSoak(t *testing.T) {
+	h := newHarness(t)
+	h.publish(t)
+
+	// The bundle starts in the pilot ring, which has no devices.
+	a := h.assess(t)
+	if !a.Promote || !a.Soaked {
+		t.Fatalf("an empty pilot ring was not passed at once: promote=%v soaked=%v (%s)", a.Promote, a.Soaked, a.Reason)
+	}
+
+	// A ring with a device in it still serves its time.
+	h.device(t, "only-laptop", store.RingInternal)
+	if a := h.assess(t); a.Promote {
+		t.Errorf("a ring with a device in it was promoted before its soak: %s", a.Reason)
+	}
+}
+
+// The promoter used to ask only for rollouts whose soak had elapsed, so a fresh
+// rollout was not looked at for thirty minutes even when Assess would have
+// passed its (empty) ring at once. Asked for the way Run now asks, the rollout
+// is there, and Promote moves it on.
+func TestThePromoterSeesAFreshRolloutAndPassesAnEmptyRing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.publish(t)
+
+	ready, err := h.db.RolloutsReadyToPromote(ctx, h.now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("rollouts ready: %v", err)
+	}
+	// The query is across every tenant, and the package shares a database.
+	var mine []store.Rollout
+	for _, r := range ready {
+		if r.TenantID == h.tenant.ID {
+			mine = append(mine, r)
+		}
+	}
+	if len(mine) != 1 {
+		t.Fatalf("the promoter sees %d of this tenant's rollouts, want the fresh one", len(mine))
+	}
+	a, err := h.svc.Promote(ctx, mine[0])
+	if err != nil || !a.Promote {
+		t.Fatalf("promote = %+v, %v; want the empty ring passed", a, err)
+	}
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout: %v", err)
+	}
+	if rl.Ring != store.RingCanary {
+		t.Errorf("the rollout is at ring %d, want canary (%d)", rl.Ring, store.RingCanary)
+	}
+}

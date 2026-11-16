@@ -151,10 +151,26 @@ func TenantAllows(ctx context.Context, db *store.DB, tenantID uuid.UUID, f Featu
 			return true
 		}
 	}
+	// A DLP feature is also allowed by the tenant's plan, which is what the
+	// console and the API gate on (api.planAllows). The workers used to read
+	// only tenant_entitlements, and no hosted tenant has a "dlp" row, so on a
+	// trial the page said SIEM was on, saved the destination, and the forwarder
+	// then paused it as "not on your plan" and never sent anything. One answer
+	// from both sides: the plan, or an additive grant.
+	planAllows := func() bool {
+		if product != ProductDLP {
+			return false
+		}
+		a, err := db.TenantAccount(ctx, tenantID)
+		if err != nil {
+			return true // a blip is not an unpaid customer; see below
+		}
+		return Allows(EffectivePlan(a.Plan, a.PendingPlan), f)
+	}
 	ent, err := db.TenantEntitlement(ctx, tenantID, string(product))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return false
+			return planAllows()
 		}
 		return true
 	}
@@ -163,7 +179,7 @@ func TenantAllows(ctx context.Context, db *store.DB, tenantID uuid.UUID, f Featu
 			return true
 		}
 	}
-	return false
+	return planAllows()
 }
 
 // TenantRetentionCap is RetentionCapDays for a tenant, for the retention

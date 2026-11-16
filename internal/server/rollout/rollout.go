@@ -137,6 +137,19 @@ func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, erro
 	}
 	a.Health = health
 
+	// A ring with nobody in it has nothing to soak: no device can take the bundle
+	// there, so waiting says nothing about whether it is safe. A tenant whose few
+	// laptops all hash into one ring used to wait thirty minutes in each of the
+	// rings before it, hours in all, for a bundle that could not reach anyone
+	// in them. Moving on loses nothing: a device that later lands in a ring the
+	// rollout has already passed simply receives the bundle, as it always did.
+	if health.Devices == 0 {
+		a.Soaked = true
+		a.Promote = true
+		a.Reason = "no devices in this ring, so there is nothing to soak"
+		return a, nil
+	}
+
 	if !a.Soaked {
 		remaining := Soak - now.Sub(r.RingEnteredAt)
 		a.Reason = fmt.Sprintf("soaking for another %s", remaining.Round(time.Minute))
@@ -250,7 +263,12 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 		case <-ticker.C:
 		}
 
-		ready, err := s.db.RolloutsReadyToPromote(ctx, s.now().Add(-Soak))
+		// Every rolling rollout, not only those whose soak has elapsed: Assess
+		// is what decides, and it has to see a ring that has nobody in it (which
+		// does not soak) as well as one that has served its time. Filtering on
+		// the soak here meant a fresh rollout was never looked at for thirty
+		// minutes, whatever Assess would have said.
+		ready, err := s.db.RolloutsReadyToPromote(ctx, s.now().Add(time.Minute))
 		if err != nil {
 			log.Warn("could not read rollouts", "err", err)
 			continue

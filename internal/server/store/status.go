@@ -406,7 +406,9 @@ type SinkHealth struct {
 }
 
 // OutboundSinkHealth reads every tenant's destinations at once. A failing
-// sink is one whose last error is more recent than its last success.
+// sink is one whose last error is more recent than its last success. A
+// destination paused because its workspace's plan does not include the feature
+// is not failing: nothing is wrong with the delivery, it is not being attempted.
 //
 // System-scoped: the status page reports on the deployment, and whether
 // *any* tenant's webhook is failing is the question -- not which.
@@ -420,12 +422,14 @@ func (db *DB) OutboundSinkHealth(ctx context.Context) (SinkHealth, error) {
 			from (
 				select tenant_id, enabled, last_ok_at, last_error_at,
 				       (last_error_at is not null
-				        and (last_ok_at is null or last_error_at > last_ok_at)) as failing
+				        and (last_ok_at is null or last_error_at > last_ok_at)
+				        and coalesce(last_error, '') not like 'Paused:%') as failing
 				from siem_destinations
 				union all
 				select tenant_id, enabled, last_ok_at, last_error_at,
 				       (last_error_at is not null
-				        and (last_ok_at is null or last_error_at > last_ok_at)) as failing
+				        and (last_ok_at is null or last_error_at > last_ok_at)
+				        and coalesce(last_error, '') not like 'Paused:%') as failing
 				from ticketing_destinations
 			) sinks
 			where enabled`).Scan(&h.Enabled, &h.Failing, &h.FailingTenants)
