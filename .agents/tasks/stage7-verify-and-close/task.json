@@ -1,0 +1,14 @@
+{
+  "task_id": "stage7-verify-and-close",
+  "task_description": "Stage 7 verify-and-close for Dataspace One on branch phase1-rename-unify: get the repo to a verified green state (Go build/vet/full test suite against a real Postgres, e2e pipeline end-to-end, web console + extension suites), fix the verified defects that block it, author the missing deployment artifacts, and close with a commit. Sub-stages: S1 full Go build+test gate; S2 e2e pipeline gate (bootstrap/migrate/seed/CA-KEK seal/server/readyz/smoke); S3 web gates (console tsc+vite+vitest, extension vitest incl. the new drop-handler test); S4 defect fixes (metrics guard prefix, seed placeholder signing key, run.sh KMS/_FILE guard); S5 implementation work from IMPLEMENTATION.md (drop listener, policies.json + guard test, GPO/MSI provisioning scripts, doc rewrite + secret sanitization); S6 re-verify and commit. First stage in the roadmap where a real Go toolchain and Postgres are available — the UNVERIFIED caveats of stages 1-5 are retired here.",
+  "status": "completed",
+  "feature_order": [
+    "S1-go-gate",
+    "S2-e2e-gate",
+    "S3-web-gates",
+    "S4-defect-fixes",
+    "S5-implementation",
+    "S6-reverify-commit"
+  ],
+  "blocked_reason": null
+}

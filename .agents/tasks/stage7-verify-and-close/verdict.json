@@ -1,0 +1,22 @@
+{
+  "verdict": "APPROVED",
+  "basis": [
+    "go build ./... + go vet ./... exit 0 on the final tree",
+    "W1-Go authoritative full-suite: 69 ok, 1 deterministic FAIL (metrics guard) - fixed and re-verified PASS",
+    "serial -p 1 confirmation of heavy DB-backed packages on fresh exclusive DB: 0 failures",
+    "e2e closing sweep: 75/75 PASS, 0 network flakes, all 4 new routes render data-driven (light+dark)",
+    "web/console vitest 472/472, web/extension vitest 47/47 (incl. 11 drop-handler tests)"
+  ],
+  "residual": [
+    "3 pre-existing e2e hazards logged as follow-ups (TRUNCATE-wipes feature_prices on reseed, as_role silent no-op without URL creds, dual-source role passwords)",
+    "native-host manifest .json not shipped by the MSI .wxs - GPO key inert until an operator places a manifest with real allowed_origins",
+    "deploy/gpo/ PowerShell scripts authored-only (no pwsh on host) - syntax-unchecked, AD-admin runnable",
+    "web/extension/.nvmrc wants Node 26, host max is 24 - tests pass on 24; CI must nvm install 26 or pin a range",
+    "console index chunk 777 kB > 500 kB - code-splitting candidate"
+  ],
+  "host_quirks_recorded": [
+    "snap go wrapper discards stdout redirected to a file (go version > f -> 0 bytes); use pipes/tee/-o",
+    "shared Postgres cluster + concurrent peer CI produces 10m/30m per-package test timeouts (contention, not defects)",
+    "unknown actor deleted stage7-e2e-pg at 10:42 (neither Claude session; peer's bulk docker stop was permission-denied)"
+  ]
+}
