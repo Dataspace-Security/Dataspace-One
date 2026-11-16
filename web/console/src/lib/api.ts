@@ -2996,6 +2996,10 @@ export interface RetentionSettings extends RetentionWindows {
 
 export interface RetentionResponse {
   retention: RetentionSettings;
+  /** The most days of history the plan keeps, 0 for no cap. The sweep deletes
+   *  at the shorter of this and a configured window, so a longer window takes
+   *  no effect. */
+  plan_cap_days?: number;
   limits: {
     min_event_days: number;
     min_evidence_days: number;

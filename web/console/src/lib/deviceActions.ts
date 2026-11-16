@@ -126,3 +126,52 @@ export function liveQuarantined(
 ): number {
   return devices.filter((d) => !d.RetiredAt && quarantinedIds.has(d.ID)).length;
 }
+
+/** "2 h 5 min", "47 min", "30 s": how long an agent says it has been running. */
+export function uptimeText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  if (h < 48) return rest ? `${h} h ${rest} min` : `${h} h`;
+  return `${Math.floor(h / 24)} d ${h % 24} h`;
+}
+
+/**
+ * What a live `device_info` answer says, as a sentence a person can read. The
+ * agent answers with a small JSON object; printing it raw put braces and
+ * snake_case keys in a notice. Anything unexpected is shown as the JSON it is,
+ * so an agent that learns a new field is never hidden.
+ */
+export function describeDeviceInfo(result: unknown): string {
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    return JSON.stringify(result);
+  }
+  const r = result as Record<string, unknown>;
+  const known = new Set([
+    "os",
+    "mode",
+    "hostname",
+    "agent_version",
+    "bundle_version",
+    "uptime_seconds",
+  ]);
+  const parts: string[] = [];
+  if (typeof r.os === "string") parts.push(r.os);
+  if (typeof r.mode === "string") parts.push(`${r.mode} mode`);
+  if (typeof r.agent_version === "string")
+    parts.push(`agent ${r.agent_version}`);
+  if (typeof r.bundle_version === "number")
+    parts.push(
+      r.bundle_version > 0
+        ? `policy bundle v${r.bundle_version}`
+        : "no policy bundle yet",
+    );
+  if (typeof r.uptime_seconds === "number")
+    parts.push(`up ${uptimeText(r.uptime_seconds)}`);
+  const extra = Object.entries(r).filter(([k]) => !known.has(k));
+  if (extra.length) parts.push(JSON.stringify(Object.fromEntries(extra)));
+  return parts.length ? parts.join(" · ") : JSON.stringify(result);
+}

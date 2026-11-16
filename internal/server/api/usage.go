@@ -212,7 +212,15 @@ func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	ret := usageRetention{EventDays: settings.EventDays, IsDefault: settings.Default}
+	// What is actually kept is the shorter of the configured window and the
+	// plan's cap, which is what the sweeper applies. Showing the configured
+	// 400 days on a plan that keeps 30 told the owner of a Starter workspace
+	// they had a year of history.
+	eventDays := settings.EventDays
+	if cap := billing.TenantRetentionCap(r.Context(), s.db, tenantID); cap > 0 && eventDays > cap {
+		eventDays = cap
+	}
+	ret := usageRetention{EventDays: eventDays, IsDefault: settings.Default}
 	if u.OldestEvent != nil {
 		age := int(now.Sub(*u.OldestEvent).Hours() / 24)
 		at := u.OldestEvent.UTC().Format(time.RFC3339)

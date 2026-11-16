@@ -296,3 +296,33 @@ func TestUpdatedByEmailIsResolvedInBothRetentionResponses(t *testing.T) {
 		t.Errorf("GET response updated_by_email = %q, want admin@alpha.example", got)
 	}
 }
+
+// Starter keeps 30 days and the sweeper deletes at that cap, but the shipped
+// default window is 400. A Starter workspace was shown "400 days" on the Usage
+// page and in Compliance beside a plan that keeps 30, which promised a year of
+// history that the sweep would delete after a month.
+func TestAStarterTenantIsToldWhatItsPlanActuallyKeeps(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	// A plan with no cap says so with 0.
+	body := decode(t, f.do(t, http.MethodGet, "/api/v1/retention", "token-a").Body)
+	if got := body["plan_cap_days"]; got != float64(0) {
+		t.Fatalf("an uncapped plan reports plan_cap_days %v, want 0", got)
+	}
+
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "starter", nil); err != nil {
+		t.Fatalf("set plan: %v", err)
+	}
+	body = decode(t, f.do(t, http.MethodGet, "/api/v1/retention", "token-a").Body)
+	if got := body["plan_cap_days"]; got != float64(30) {
+		t.Fatalf("a Starter tenant reports plan_cap_days %v, want 30", got)
+	}
+
+	// The usage page's "days kept" is what is kept, not what is configured.
+	usage := f.usage(t, "token-a", "days=7")
+	ret, _ := usage["retention"].(map[string]any)
+	if got := ret["event_days"]; got != float64(30) {
+		t.Errorf("Usage shows %v days of events kept on Starter, want the plan's 30", got)
+	}
+}

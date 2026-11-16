@@ -218,7 +218,12 @@ export function Signup({
       setBusy(false);
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
-    if (!embedded) navigate("/", { replace: true });
+    // A new workspace starts on its first-run guide, as the last step promised
+    // ("The first-run guide walks you through it"). Landing on "/" left it to
+    // the console's once-per-session offer, which never fired for a brand-new
+    // sign-up (the signed-in shell mounts before the route changes), so the
+    // new owner met an empty Overview with no pointer to the guide.
+    if (!embedded) navigate("/welcome", { replace: true });
     onSignedIn(session);
   };
 
