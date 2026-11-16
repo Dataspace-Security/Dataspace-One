@@ -1,0 +1,166 @@
+{
+  "dashboard": {
+    "title": "Dataspace One — Control Plane",
+    "tags": ["dssone", "dlp"],
+    "timezone": "browser",
+    "schemaVersion": 38,
+    "refresh": "30s",
+    "panels": [
+      {
+        "title": "Event Ingest Rate",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "sum(rate(dssone_events_total{outcome=\"accepted\"}[5m]))",
+            "legendFormat": "accepted"
+          },
+          {
+            "expr": "sum(rate(dssone_events_rejected_total[5m]))",
+            "legendFormat": "rejected"
+          },
+          {
+            "expr": "sum(rate(dssone_endpoint_events_dropped_total[5m]))",
+            "legendFormat": "endpoint drops"
+          }
+        ],
+        "alert": {
+          "name": "Fleet Gone Quiet",
+          "conditions": [
+            {
+              "evaluator": {"type": "lt", "params": [0.01]},
+              "query": {"params": ["A", "5m", "now"]},
+              "reducer": {"type": "avg"}
+            }
+          ]
+        }
+      },
+      {
+        "title": "Fleet Health",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "dssone_fleet_devices",
+            "legendFormat": "devices"
+          }
+        ],
+        "fieldConfig": {"defaults": {"unit": "short", "color": {"mode": "value"}}}
+      },
+      {
+        "title": "Endpoint Spool Queue (max)",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "dssone_endpoint_spool_events_max",
+            "legendFormat": "max queued"
+          }
+        ],
+        "alert": {
+          "name": "Spool Backing Up",
+          "conditions": [
+            {
+              "evaluator": {"type": "gt", "params": [5000]},
+              "query": {"params": ["A", "5m", "now"]},
+              "reducer": {"type": "last"}
+            }
+          ]
+        }
+      },
+      {
+        "title": "Worker Heartbeats",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "dssone_worker_last_run_timestamp_seconds",
+            "legendFormat": "{{worker}}"
+          }
+        ],
+        "alert": {
+          "name": "Worker Stalled",
+          "conditions": [
+            {
+              "evaluator": {"type": "lt", "params": [""]},
+              "query": {"params": ["A", "5m", "now"]},
+              "reducer": {"type": "last"}
+            }
+          ]
+        }
+      },
+      {
+        "title": "License Status",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "dssone_license_valid",
+            "legendFormat": "valid"
+          },
+          {
+            "expr": "dssone_license_seats_used / dssone_license_seats_max * 100",
+            "legendFormat": "% used"
+          },
+          {
+            "expr": "dssone_license_expiry_timestamp_seconds",
+            "legendFormat": "expiry"
+          }
+        ]
+      },
+      {
+        "title": "HTTP Request Duration (p95)",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, sum(rate(dssone_http_request_duration_seconds_bucket[5m])) by (le, route))",
+            "legendFormat": "{{route}}"
+          }
+        ]
+      },
+      {
+        "title": "SIEM Feed Health",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "dssone_siem_destinations",
+            "legendFormat": "destinations"
+          },
+          {
+            "expr": "dssone_siem_backlog_seconds",
+            "legendFormat": "backlog (s)"
+          }
+        ]
+      },
+      {
+        "title": "KMS Request Latency",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, sum(rate(dssone_kms_request_duration_seconds_bucket[5m])) by (le, operation))",
+            "legendFormat": "{{operation}}"
+          }
+        ]
+      },
+      {
+        "title": "Content Pack Version",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "dssone_content_pack_version",
+            "legendFormat": "pack version"
+          }
+        ]
+      },
+      {
+        "title": "Database Pool",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "dssone_db_pool_connections",
+            "legendFormat": "{{state}}"
+          },
+          {
+            "expr": "increase(dssone_db_pool_acquire_waits_total[5m])",
+            "legendFormat": "acquire waits"
+          }
+        ]
+      }
+    ]
+  }
+}
