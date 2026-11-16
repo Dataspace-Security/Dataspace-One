@@ -84,7 +84,7 @@ func TestCreateInvitationsEmailsEachInviteeAndAudits(t *testing.T) {
 	if sent.To != "arjun.m@alpha.example" {
 		t.Errorf("last mail to %q, want arjun.m@alpha.example", sent.To)
 	}
-	if !strings.Contains(sent.Subject, "You're invited to "+f.tenantA.Name+" on Dataspace DLP") {
+	if !strings.Contains(sent.Subject, "You're invited to "+f.tenantA.Name+" on DSS ONE") {
 		t.Errorf("subject = %q, want the tenant name in it", sent.Subject)
 	}
 	for _, want := range []string{"admin@alpha.example", "an analyst", "7 days", "email", "http://example.com/"} {

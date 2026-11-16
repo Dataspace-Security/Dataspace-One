@@ -31,7 +31,7 @@ func DraftBreachNotification(w io.Writer, tenant store.Tenant, incident store.In
 	e := &errWriter{w: w}
 
 	e.printf("DRAFT DATA BREACH NOTIFICATION -- NOT A FINAL SUBMISSION\n")
-	e.printf("Generated %s by Dataspace DLP.\n", generatedAt.UTC().Format(time.RFC1123))
+	e.printf("Generated %s by DSS ONE.\n", generatedAt.UTC().Format(time.RFC1123))
 	e.printf("This is a starting point, not legal advice. Review and complete every\n")
 	e.printf("[TO COMPLETE] field with legal or compliance counsel before this is sent to\n")
 	e.printf("a regulator or an affected Data Principal. This product records what its own\n")

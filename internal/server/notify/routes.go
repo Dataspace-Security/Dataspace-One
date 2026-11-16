@@ -224,7 +224,7 @@ func (s *Service) deliverPagerDuty(ctx context.Context, r store.NotificationRout
 		},
 	}
 	if link := s.absolute(p.Link); strings.HasPrefix(link, "http") {
-		body["links"] = []map[string]string{{"href": link, "text": "Open in Dataspace DLP"}}
+		body["links"] = []map[string]string{{"href": link, "text": "Open in DSS ONE"}}
 	}
 	return s.post(ctx, PagerDutyEventsURL, body, nil)
 }

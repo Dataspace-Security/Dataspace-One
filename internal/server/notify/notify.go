@@ -403,7 +403,7 @@ func (s *Service) absolute(link string) string {
 // singleEmail is one notification as an email: the title is the subject,
 // the body is the body, and the link comes last.
 func (s *Service) singleEmail(n store.Notification) (subject, body string) {
-	subject = "[Dataspace DLP] " + n.Title
+	subject = "[DSS ONE] " + n.Title
 	body = n.Body
 	if link := s.absolute(n.Link); link != "" {
 		body += "\n\nOpen it: " + link
@@ -422,7 +422,7 @@ func (s *Service) digestEmail(rows []store.PendingNotificationEmail, timing stri
 	case TimingInstant:
 		what = "While you were away"
 	}
-	subject = fmt.Sprintf("[Dataspace DLP] %s: %d notifications", what, len(rows))
+	subject = fmt.Sprintf("[DSS ONE] %s: %d notifications", what, len(rows))
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d notifications since your last digest.\n\n", len(rows))
 	for _, r := range rows {
@@ -438,7 +438,7 @@ func (s *Service) digestEmail(rows []store.PendingNotificationEmail, timing stri
 	return subject, b.String()
 }
 
-const emailFooter = "This is an automated notice from Dataspace DLP. " +
+const emailFooter = "This is an automated notice from DSS ONE. " +
 	"It names who, which device and which channel, and never a file name, " +
 	"a matched value or evidence -- those stay behind sign-in. " +
 	"Change what reaches you under Notifications in the console."

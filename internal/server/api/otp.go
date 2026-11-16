@@ -109,10 +109,10 @@ func (s *Server) sendOTPIfEligible(ctx context.Context, slug, email string) {
 	}
 
 	body := fmt.Sprintf(
-		"Your Dataspace DLP sign-in code is %s.\n\n"+
+		"Your DSS ONE sign-in code is %s.\n\n"+
 			"It expires in %d minutes. If you did not request this, you can ignore this email.",
 		code, int(store.OTPLifetime.Minutes()))
-	if err := s.mailer.Send(ctx, email, "Your Dataspace DLP sign-in code", body); err != nil {
+	if err := s.mailer.Send(ctx, email, "Your DSS ONE sign-in code", body); err != nil {
 		s.log.Warn("could not send a one-time code", "err", err, "tenant", tenantID)
 	}
 }

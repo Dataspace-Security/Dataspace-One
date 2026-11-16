@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -73,6 +74,100 @@ func WithConsole(apiHandler, console http.Handler) http.Handler {
 // session cookie for a security console and renders attacker-influenced strings
 // (file paths, document names, usernames), so the content security policy is
 // the difference between a stored-XSS bug and a stored-XSS incident.
+// WithConsoleAt is WithConsole for a console mounted under prefix (for example
+// "/app") instead of at the root, so the root of the same origin can serve a
+// website: site, when non-nil. Without a site the root redirects to the
+// console. The API keeps its prefixes at the root either way, so the console's
+// absolute /api/ calls and the OIDC redirect URI are unchanged.
+//
+// prefix must start with "/" and not end with one; an empty prefix is
+// WithConsole, which has no room for a site.
+func WithConsoleAt(apiHandler, console, site http.Handler, prefix string) http.Handler {
+	if prefix == "" {
+		return WithConsole(apiHandler, console)
+	}
+	mux := http.NewServeMux()
+	for _, p := range apiPrefixes {
+		mux.Handle(p, apiHandler)
+	}
+	mux.Handle(prefix+"/", http.StripPrefix(prefix, console))
+	mux.Handle(prefix, http.RedirectHandler(prefix+"/", http.StatusMovedPermanently))
+	if site != nil {
+		mux.Handle("/", site)
+	} else {
+		mux.Handle("/", http.RedirectHandler(prefix+"/", http.StatusFound))
+	}
+	return mux
+}
+
+// SiteHandler serves a static website from dir: "/x/" is x/index.html, a file
+// is itself, and anything else is dir/404.html with a 404. Directories are
+// never listed.
+func SiteHandler(dir string) (http.Handler, error) {
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		if err == nil {
+			err = fmt.Errorf("%s is not a directory", root)
+		}
+		return nil, err
+	}
+	fileServer := http.FileServer(http.Dir(root))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setSiteSecurityHeaders(w)
+		clean := filepath.Clean("/" + strings.TrimPrefix(r.URL.Path, "/"))
+		target := filepath.Join(root, clean)
+		info, err := os.Stat(target)
+		if err == nil && info.IsDir() {
+			// Only a directory with an index page is a page.
+			_, err = os.Stat(filepath.Join(target, "index.html"))
+		}
+		if err != nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.WriteHeader(http.StatusNotFound)
+			if page, err := os.ReadFile(filepath.Join(root, "404.html")); err == nil {
+				_, _ = w.Write(page)
+			}
+			return
+		}
+		// Pages revalidate so a deploy shows at once; the files they load
+		// (styles, scripts, fonts, images) may be kept for an hour.
+		if info, err := os.Stat(target); err == nil && !info.IsDir() && !strings.HasSuffix(clean, ".html") {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		fileServer.ServeHTTP(w, r)
+	}), nil
+}
+
+// setSiteSecurityHeaders is setSecurityHeaders for the static website. It is
+// looser in two places only: the site's pages carry one small inline script
+// (the theme switch, run before paint) and its contact form posts to mailto:.
+func setSiteSecurityHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", strings.Join([]string{
+		"default-src 'self'",
+		"script-src 'self' 'unsafe-inline'",
+		"style-src 'self' 'unsafe-inline'",
+		"img-src 'self' data:",
+		"font-src 'self'",
+		"connect-src 'self'",
+		"object-src 'none'",
+		"base-uri 'none'",
+		"form-action 'self' mailto:",
+		"frame-ancestors 'none'",
+	}, "; "))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
+}
+
 func ConsoleHandler(dir string) (http.Handler, error) {
 	root, err := filepath.Abs(dir)
 	if err != nil {

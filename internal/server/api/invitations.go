@@ -166,14 +166,14 @@ func (s *Server) sendInvitation(r *http.Request, tenant store.Tenant, inviterEma
 	}
 	link := s.consoleURL(r) + "?org=" + url.QueryEscape(tenant.Slug)
 	body := fmt.Sprintf(
-		"%s invited you to %s on Dataspace DLP as %s.\n\n"+
+		"%s invited you to %s on DSS ONE as %s.\n\n"+
 			"To accept, open %s and sign in with your email address. "+
 			"A one-time code will be sent to %s; there is no password to set.\n\n"+
 			"Organisation: %s\n\n"+
 			"This invitation expires in %d days. If you were not expecting it, you can ignore this email.",
 		inviterEmail, tenant.Name, roleArticle(inv.Role), link, inv.Email, tenant.Slug,
 		int(store.InvitationLifetime.Hours()/24))
-	subject := fmt.Sprintf("You're invited to %s on Dataspace DLP", tenant.Name)
+	subject := fmt.Sprintf("You're invited to %s on DSS ONE", tenant.Name)
 	if err := s.mailer.Send(r.Context(), inv.Email, subject, body); err != nil {
 		s.log.Warn("could not send an invitation", "err", err, "tenant", inv.TenantID)
 	}
