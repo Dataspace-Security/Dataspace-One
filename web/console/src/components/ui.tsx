@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Building2, KeyRound, Monitor, Moon, Sun } from "lucide-react";
 import type { EventRow, RiskBand } from "../lib/api";
 import {
@@ -504,6 +504,7 @@ export function ConfirmReason({
   onCancel: () => void;
 }) {
   const [reason, setReason] = useState("");
+  const reasonId = useId();
   const ready = reason.trim().length > 0 && !busy;
   return (
     <form
@@ -512,18 +513,28 @@ export function ConfirmReason({
         e.preventDefault();
         if (ready) onConfirm(reason.trim());
       }}
+      onKeyDown={(e) => {
+        // Escape dismisses the confirmation, as it does the menu and dialogs.
+        if (e.key === "Escape" && !busy) {
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
     >
       <strong>{title}</strong>
       <span>{body}</span>
+      <label className="confirm-inline-label" htmlFor={reasonId}>
+        Reason
+      </label>
       <div className="confirm-inline-row">
         <input
+          id={reasonId}
           className="input"
           autoFocus
           required
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          placeholder="Why? Required, and written to the audit log."
-          aria-label="Reason"
+          placeholder="Required, and written to the audit log."
         />
         <button
           type="submit"
@@ -624,12 +635,15 @@ export function ConfirmButton({
   label,
   armedLabel = "Confirm delete",
   className,
+  danger,
   onConfirm,
   disabled,
 }: {
   label: string;
   armedLabel?: string;
   className?: string;
+  /** Draw it red before it is armed, like the other destructive buttons. */
+  danger?: boolean;
   onConfirm: () => void;
   disabled?: boolean;
 }) {
@@ -637,7 +651,9 @@ export function ConfirmButton({
   return (
     <button
       type="button"
-      className={className}
+      className={
+        danger || armed ? `${className ?? ""} button-danger`.trim() : className
+      }
       disabled={disabled}
       title={
         armed ? "Click again to confirm. This cannot be undone." : undefined
@@ -657,5 +673,34 @@ export function ConfirmButton({
     >
       {armed ? armedLabel : label}
     </button>
+  );
+}
+
+/**
+ * A failed load. With nothing to show it stands in for the page body, under the
+ * page's own heading; with rows already on screen it sits above them and the
+ * rows stay, so one failed background poll no longer replaces a whole page
+ * with the browser's error text.
+ */
+export function LoadError({
+  message,
+  onRetry,
+  stale,
+}: {
+  message: string;
+  onRetry: () => void;
+  /** True when earlier results are still on screen below this. */
+  stale?: boolean;
+}) {
+  return (
+    <div className="notice notice-error" role="alert">
+      <span>
+        {message}
+        {stale ? " What is shown below is from the last successful load." : ""}
+      </span>{" "}
+      <button type="button" className="button button-small" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
   );
 }

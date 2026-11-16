@@ -1033,13 +1033,16 @@ func operationNames() []string {
 // condition's channel leaf is drawn from, and the one the agent reports
 // (internal/agent/decision fills policy.Input.Channel straight from the
 // observation). Distinct from ingest's validChannels, which also admits the
-// "file" and "removable" spellings older events carry; a policy naming
-// either could never fire, because no observation does.
+// "removable" spelling older events carry; a policy naming that could never
+// fire, because no observation does. "file" is here: the agent's file watcher
+// reports it, and a rule scoped to it is how a tenant finds sensitive data
+// written to disk without choosing a destination.
 var validPolicyChannels = map[policy.Channel]bool{
 	policy.USB: true, policy.Print: true, policy.Clipboard: true,
 	policy.BrowserUpload: true, policy.Email: true, policy.CloudSync: true,
 	policy.NetworkShare: true, policy.Archive: true, policy.Screenshot: true,
 	policy.AIPrompt: true, policy.AIResponse: true, policy.FIM: true,
+	policy.File: true,
 }
 
 // policyChannelNames lists validPolicyChannels for an error message.

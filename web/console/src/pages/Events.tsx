@@ -10,6 +10,7 @@ import {
 } from "../lib/api";
 import {
   absoluteTime,
+  channelLabel,
   describeMatches,
   estateSummary,
   deviceFilterLabel,
@@ -22,6 +23,7 @@ import {
   Chip,
   Destination,
   EmptyState,
+  LoadError,
   Loading,
   Notice,
   PageHead,
@@ -121,7 +123,13 @@ export function Events({
   useEffect(() => setExhausted(false), [key]);
 
   if (events.loading && !events.data) return <Loading />;
-  if (events.error) return <Notice>{events.error}</Notice>;
+  if (events.error && !events.data)
+    return (
+      <>
+        <PageHead title="Events" />
+        <LoadError message={events.error} onRetry={events.reload} />
+      </>
+    );
 
   const rows = [...(events.data?.events ?? []), ...extraPages];
   const filtered = Object.values(filters).some(Boolean) || windowHours > 0;
@@ -129,6 +137,9 @@ export function Events({
 
   return (
     <>
+      {events.error ? (
+        <LoadError message={events.error} onRetry={events.reload} stale />
+      ) : null}
       <PageHead
         title="Events"
         subtitle="Everything agents reported. File contents never leave the endpoint — only detector counts."
@@ -219,8 +230,12 @@ export function Events({
                         >
                           {relativeTime(event.occurred_at)}
                         </td>
-                        <td data-label="Channel" className="muted">
-                          {event.channel}
+                        <td
+                          data-label="Channel"
+                          className="muted"
+                          title={event.channel}
+                        >
+                          {channelLabel(event.channel)}
                         </td>
                         <td data-label="Object" data-wide>
                           <span className="path" title={event.object_path}>
@@ -544,7 +559,7 @@ function Filters({
             <option value="">Any</option>
             {EVENT_CHANNELS.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {channelLabel(c)}
               </option>
             ))}
           </select>
@@ -757,7 +772,7 @@ function PhoneFilters({
               })
             }
           >
-            {c}
+            {channelLabel(c)}
           </Chip>
         ))}
       </div>

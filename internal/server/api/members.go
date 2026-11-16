@@ -119,6 +119,67 @@ func (s *Server) handleChangeRole(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"role": req.Role, "changed": true})
 }
 
+type evidenceAccessRequest struct {
+	Allowed bool   `json:"allowed"`
+	Reason  string `json:"reason"`
+}
+
+// handleSetEvidenceAccess grants or withdraws a member's right to read
+// evidence. This is the one grant in the product that is not a role: triaging
+// an incident and reading masked fragments of the data behind it are different
+// things, and until now nothing in the console or the API could change it, so
+// only the owner who signed the workspace up ever held it.
+//
+// Administrators only, never on yourself (an admin who could grant themselves
+// evidence access would make the separation meaningless), a reason is required,
+// and every change is audited with it. Only an owner changes an owner's.
+//
+// PUT /api/v1/users/{id}/evidence-access  {"allowed": true, "reason": "..."}
+func (s *Server) handleSetEvidenceAccess(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req evidenceAccessRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		writeError(w, r, http.StatusBadRequest, "a reason is required")
+		return
+	}
+	if len(reason) > 500 {
+		writeError(w, r, http.StatusBadRequest, "the reason must be 500 characters or fewer")
+		return
+	}
+	m, ok := s.targetMember(w, r, p)
+	if !ok {
+		return
+	}
+	if m.ID == p.UserID {
+		writeError(w, r, http.StatusBadRequest, "you cannot change your own evidence access")
+		return
+	}
+	if m.Role == "owner" && p.Role != "owner" {
+		writeError(w, r, http.StatusForbidden, "only an owner can change an owner's evidence access")
+		return
+	}
+	if m.MayViewEvidence == req.Allowed {
+		writeJSON(w, r, http.StatusOK, map[string]any{"may_view_evidence": m.MayViewEvidence, "changed": false})
+		return
+	}
+	if err := s.db.SetMayViewEvidence(r.Context(), p.TenantID, m.ID, req.Allowed); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "user.evidence_access", "user", m.ID.String(), map[string]any{
+		"email": m.Email, "allowed": req.Allowed, "reason": reason,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{"may_view_evidence": req.Allowed, "changed": true})
+}
+
 type reasonRequest struct {
 	Reason string `json:"reason"`
 }

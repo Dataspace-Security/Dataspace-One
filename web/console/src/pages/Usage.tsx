@@ -24,6 +24,7 @@ import {
   scaleBars,
 } from "../lib/usage";
 import { Loading, Notice, PageHead, Segmented } from "../components/ui";
+import { humanize } from "../lib/format";
 
 /**
  * Usage & quotas: what this workspace consumes against what the server allows.
@@ -436,7 +437,7 @@ function Metered({ u }: { u: UsageReport }) {
               <tr key={`${l.product}-${l.feature}`}>
                 <td>
                   <span className="mono">
-                    {l.product} · {l.feature}
+                    {humanize(l.product)} · {humanize(l.feature)}
                   </span>
                 </td>
                 <td className="mono num">{l.distinct_endpoints}</td>

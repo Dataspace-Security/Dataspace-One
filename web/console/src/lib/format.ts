@@ -305,3 +305,86 @@ export function installCommands(token: {
     },
   ];
 }
+
+/** Channels as a person names them. The server's own ids stay in `title`. */
+const CHANNEL_NAMES: Record<string, string> = {
+  ai_prompt: "AI prompt",
+  ai_response: "AI response",
+  archive: "Archive",
+  browser_upload: "Browser upload",
+  clipboard: "Clipboard",
+  cloud_sync: "Cloud sync",
+  email: "Email",
+  file: "File write",
+  fim: "File integrity",
+  network_share: "Network share",
+  print: "Print",
+  removable: "Removable media",
+  screenshot: "Screenshot",
+  usb: "USB",
+};
+
+/**
+ * Turns a machine identifier into words: "secrets_openable" becomes "Secrets
+ * openable". The fallback for anything without a hand-written label, so a new
+ * id the server starts sending is readable rather than raw.
+ */
+export function humanize(id: string): string {
+  const words = id.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : id;
+}
+
+/** A channel id as a label: "browser_upload" is "Browser upload". */
+export function channelLabel(channel: string | null | undefined): string {
+  if (!channel) return "—";
+  return CHANNEL_NAMES[channel] ?? humanize(channel);
+}
+
+/**
+ * A server message as a sentence: first letter capitalised, a full stop at the
+ * end. Several probes send Go error-style text ("no SIEM destination is
+ * configured, so events stay in this console only"), which sat in a list beside
+ * messages written as sentences.
+ */
+export function sentence(text: string | null | undefined): string {
+  const t = (text ?? "").trim();
+  if (!t) return "";
+  const cased = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!?…]$/.test(cased) ? cased : `${cased}.`;
+}
+
+/**
+ * A browser's user-agent string as "Chrome on Linux". The raw string is 150
+ * characters of Mozilla/AppleWebKit history that told nobody which of their
+ * sessions was which; the full string stays in the cell's `title`.
+ */
+export function describeUserAgent(ua: string | null | undefined): string {
+  const s = ua ?? "";
+  if (!s) return "";
+  const browser = /Edg\//.test(s)
+    ? "Edge"
+    : /OPR\/|Opera/.test(s)
+      ? "Opera"
+      : /Firefox\//.test(s)
+        ? "Firefox"
+        : /Chrome\/|Chromium\//.test(s)
+          ? "Chrome"
+          : /Safari\//.test(s)
+            ? "Safari"
+            : undefined;
+  const os = /Windows/.test(s)
+    ? "Windows"
+    : /Android/.test(s)
+      ? "Android"
+      : /iPhone|iPad|iOS/.test(s)
+        ? "iOS"
+        : /Mac OS X|Macintosh/.test(s)
+          ? "macOS"
+          : /CrOS/.test(s)
+            ? "ChromeOS"
+            : /Linux|X11/.test(s)
+              ? "Linux"
+              : undefined;
+  if (browser && os) return `${browser} on ${os}`;
+  return browser ?? os ?? (s.length > 40 ? `${s.slice(0, 40)}…` : s);
+}

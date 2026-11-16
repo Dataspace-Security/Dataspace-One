@@ -789,6 +789,7 @@ func (s *Server) routes() {
 	// invitations that bring a new member in through the email-code sign-in.
 	// See members.go for the four rules every one of these shares.
 	s.mux.Handle("PATCH /api/v1/users/{id}", s.authenticated(s.handleChangeRole))
+	s.mux.Handle("PUT /api/v1/users/{id}/evidence-access", s.authenticated(s.handleSetEvidenceAccess))
 	s.mux.Handle("POST /api/v1/users/{id}/suspend", s.authenticated(s.handleSuspendUser))
 	s.mux.Handle("POST /api/v1/users/{id}/reinstate", s.authenticated(s.handleReinstateUser))
 	s.mux.Handle("DELETE /api/v1/users/{id}", s.authenticated(s.handleRemoveUser))

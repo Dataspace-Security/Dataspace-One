@@ -1540,6 +1540,10 @@ input[type="checkbox"] {
 
 /* Destructive actions read as destructive without relying on colour: the label
    says what happens. The tint is the secondary cue. */
+.confirm-inline-label {
+  font-size: 12px;
+  font-weight: 600;
+}
 .button-danger {
   border-color: var(--critical-border);
   color: var(--critical-text);
@@ -2074,6 +2078,7 @@ tbody tr[aria-selected="true"]:hover {
 .triage-score-meta {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
   font-size: 12.5px;
 }
@@ -2367,8 +2372,8 @@ tbody tr[aria-selected="true"]:hover {
   padding-left: 8px;
   padding-right: 8px;
 }
-.split-aside .card th:first-child,
-.split-aside .card td:first-child {
+.split-aside .card > table th:first-child,
+.split-aside .card > table td:first-child {
   padding-left: 0;
 }
 .split-aside .card th:last-child,

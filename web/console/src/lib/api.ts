@@ -171,6 +171,8 @@ export interface Incident {
   risk_score: number;
   channel?: string;
   device_id?: string;
+  /** The device's name, so the dialog shows the machine and not a UUID. */
+  hostname?: string;
   user_ref?: string;
   policy_id?: string;
   policy_version?: number;
@@ -2329,6 +2331,13 @@ export const api = {
     request<{ suspended: boolean; sessions_ended?: number }>(
       `/api/v1/users/${id}/suspend`,
       { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  // PUT /api/v1/users/{id}/evidence-access
+  setEvidenceAccess: (id: string, allowed: boolean, reason: string) =>
+    request<{ may_view_evidence: boolean; changed: boolean }>(
+      `/api/v1/users/${id}/evidence-access`,
+      { method: "PUT", body: JSON.stringify({ allowed, reason }) },
     ),
 
   // POST /api/v1/users/{id}/reinstate

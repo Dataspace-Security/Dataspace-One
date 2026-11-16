@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type DataFlowEdge } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { absoluteTime, channelLabel, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
   EmptyState,
@@ -190,7 +190,7 @@ function FlowRow({ edge, axisMax }: { edge: DataFlowEdge; axisMax: number }) {
       <div className="flow-row-label">
         <span className="flow-row-title">{edge.label}</span>
         <span className="muted">
-          {edge.channel} · {edge.destination_kind || "—"}
+          {channelLabel(edge.channel)} · {edge.destination_kind || "—"}
         </span>
       </div>
       <div className="flow-row-track">

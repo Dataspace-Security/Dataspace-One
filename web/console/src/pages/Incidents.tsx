@@ -6,6 +6,7 @@ import {
   absoluteTime,
   bandLabel,
   bandOf,
+  channelLabel,
   describeMatches,
   relativeTime,
   shortPath,
@@ -321,7 +322,7 @@ function IncidentRow({
         <span className="path">{shortPath(incident.user_ref, 28)}</span>
       </td>
       <td data-label="Channel" className="muted">
-        {incident.channel ?? "—"}
+        {channelLabel(incident.channel)}
       </td>
       <td data-label="Events" className="num">
         {incident.event_count}
@@ -404,7 +405,7 @@ function IncidentPanel({
 
   return (
     <Sheet
-      label="Selected incident"
+      label={`Incident: ${incident.user_ref || "unknown user"} on ${channelLabel(incident.channel)}`}
       panelClassName="triage-aside"
       onClose={onClose}
     >
@@ -448,13 +449,16 @@ function IncidentPanel({
           </div>
           <div>
             <dt>Device</dt>
-            <dd className="mono" title={incident.device_id}>
-              {shortPath(incident.device_id, 20) || "—"}
+            <dd
+              className={incident.hostname ? undefined : "mono"}
+              title={incident.device_id}
+            >
+              {incident.hostname || shortPath(incident.device_id, 20) || "—"}
             </dd>
           </div>
           <div>
             <dt>Channel</dt>
-            <dd>{incident.channel ?? "—"}</dd>
+            <dd>{channelLabel(incident.channel)}</dd>
           </div>
           <div>
             <dt>Last seen</dt>

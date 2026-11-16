@@ -140,6 +140,25 @@ func (db *DB) SetUserRole(ctx context.Context, tenantID, userID uuid.UUID, role 
 	})
 }
 
+// SetMayViewEvidence grants or withdraws a human member's right to read the
+// masked evidence fragments behind an event. LookupSession reads the column on
+// every request, so a withdrawal takes effect on their next one.
+// pgx.ErrNoRows when the id is not a current human member.
+func (db *DB) SetMayViewEvidence(ctx context.Context, tenantID, userID uuid.UUID, allowed bool) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update users set may_view_evidence = $2
+			where id = $1 and not is_service_account and removed_at is null`, userID, allowed)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
 // SetUserDisabled suspends (true) or reinstates (false) a human account.
 // Suspension alone does not end live sessions -- the handler revokes them
 // with RevokeUserSessions, so that a suspended person is out now rather

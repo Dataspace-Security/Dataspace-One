@@ -860,8 +860,8 @@ export function PolicyEditor({
               />
               {state.verdict === "approve" && !approveAllowed ? (
                 <p className="tile-note attention">
-                  Approve only holds an operation on the browser_upload and
-                  ai_prompt channels. Scope the channels to those.
+                  Approve only holds an operation on the Browser upload and
+                  AI prompt channels. Scope the channels to those.
                 </p>
               ) : null}
               {state.verdict === "encrypt" ? (
@@ -935,7 +935,7 @@ export function PolicyEditor({
             <p className="tile-note" style={{ marginTop: -8 }}>
               {redactAllowed
                 ? "Masks the matched spans before the prompt or paste leaves the endpoint. Composes with the verdict rather than replacing it."
-                : "Only available when the channels are scoped to ai_prompt and browser_upload: those are the only channels with the machinery to answer with different content than was sent. On every other channel it would be evaluated and do nothing, so the server refuses it."}
+                : "Only available when the channels are scoped to AI prompt and Browser upload: those are the only channels with the machinery to answer with different content than was sent. On every other channel it would be evaluated and do nothing, so the server refuses it."}
             </p>
 
             <label className="checkbox">
@@ -951,7 +951,7 @@ export function PolicyEditor({
             <p className="tile-note" style={{ marginTop: -8 }}>
               {sanitizeAllowed
                 ? "Removes embedded macros from an OOXML upload. Cannot be combined with redaction on one rule."
-                : "Only available when the channels are scoped to browser_upload: a file already on disk has nowhere synchronous to send a disarmed copy back to, so the server refuses it elsewhere."}
+                : "Only available when the channels are scoped to Browser upload: a file already on disk has nowhere synchronous to send a disarmed copy back to, so the server refuses it elsewhere."}
             </p>
 
             <label className="checkbox">
