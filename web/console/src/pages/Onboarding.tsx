@@ -389,19 +389,17 @@ function InstallStep({
 
                 <div>
                   <span className="eyebrow">Run on the endpoint</span>
+                  {incomplete ? (
+                    <div className="notice notice-error" role="alert">
+                      {incomplete}
+                    </div>
+                  ) : null}
                   {commands.map((c) => (
                     <div key={c.platform} className="onboarding-command">
                       <span className="tile-note">{c.platform}</span>
                       <div className="secret command">{c.command}</div>
                     </div>
                   ))}
-                  {incomplete ? (
-                    <p className="tile-note attention">
-                      {incomplete} Start the control plane with{" "}
-                      <code>-agent-url</code> and the real address appears here
-                      instead.
-                    </p>
-                  ) : null}
                 </div>
 
                 {!done ? (

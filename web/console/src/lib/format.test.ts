@@ -257,7 +257,8 @@ describe("installCommands", () => {
     for (const c of commands) {
       expect(c.incomplete).toBeTruthy();
       expect(c.incomplete).toContain("-agent-url");
-      expect(c.incomplete).not.toContain("below");
+      // Written for the person enrolling, not only the operator of the server.
+      expect(c.incomplete).toMatch(/cannot enrol on this service yet/);
       // The token is still real; only the address is a placeholder.
       expect(c.command).toContain("dsdlp_ent_ABC123");
       expect(c.command).toContain("<control-plane>");
