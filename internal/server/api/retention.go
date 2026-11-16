@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/retention"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -49,6 +50,12 @@ func (s *Server) handleGetRetention(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"retention": settings,
+		// The most days of history the tenant's plan keeps, 0 for no cap. The
+		// sweeper deletes at the shorter of this and the configured window, so
+		// a window longer than the plan's is a setting that takes no effect;
+		// the console says so rather than show 400 days beside a plan that
+		// keeps 30.
+		"plan_cap_days": billing.TenantRetentionCap(r.Context(), s.db, tenantID),
 		// The bounds, so the console can label the field rather than let the
 		// user discover the floor by being refused.
 		"limits": map[string]int{

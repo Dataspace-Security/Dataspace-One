@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Copy, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
 import {
+  describeDeviceInfo,
   deviceActions,
   liveQuarantined,
   type DeviceActionId,
@@ -242,7 +243,7 @@ export function Devices({
       } else if (result.status === "error") {
         setError(`${hostname}: ${result.error}`);
       } else {
-        setNote(`${hostname}: ${JSON.stringify(result.result)}`);
+        setNote(`${hostname}: ${describeDeviceInfo(result.result)}`);
       }
     } catch (err) {
       setError(

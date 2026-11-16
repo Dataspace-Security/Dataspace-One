@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { deviceActions, liveQuarantined, nextMenuIndex } from "./deviceActions";
+import {
+  describeDeviceInfo,
+  deviceActions,
+  liveQuarantined,
+  nextMenuIndex,
+  uptimeText,
+} from "./deviceActions";
 
 const active = { RetiredAt: null, RolloutRing: 3 };
 const pilot = { RetiredAt: null, RolloutRing: 0 };
@@ -106,5 +112,45 @@ describe("liveQuarantined", () => {
 
   it("ignores a quarantined id that is not in the list", () => {
     expect(liveQuarantined(fleet, new Set(["zzz"]))).toBe(0);
+  });
+});
+
+describe("describeDeviceInfo", () => {
+  it("reads the agent's device_info answer as a sentence", () => {
+    expect(
+      describeDeviceInfo({
+        os: "linux",
+        mode: "monitor",
+        hostname: "ACME-1",
+        agent_version: "0.0.0-dev",
+        bundle_version: 2,
+        uptime_seconds: 680,
+      }),
+    ).toBe(
+      "linux · monitor mode · agent 0.0.0-dev · policy bundle v2 · up 11 min",
+    );
+  });
+  it("says so when no bundle has arrived", () => {
+    expect(describeDeviceInfo({ bundle_version: 0 })).toContain(
+      "no policy bundle yet",
+    );
+  });
+  it("never hides a field it does not know", () => {
+    expect(describeDeviceInfo({ os: "linux", gpu: "none" })).toBe(
+      'linux · {"gpu":"none"}',
+    );
+  });
+  it("falls back to JSON for anything that is not an object", () => {
+    expect(describeDeviceInfo("odd")).toBe('"odd"');
+    expect(describeDeviceInfo(null)).toBe("null");
+  });
+  it("formats uptime", () => {
+    expect([30, 600, 7500, 7200, 200000].map(uptimeText)).toEqual([
+      "30 s",
+      "10 min",
+      "2 h 5 min",
+      "2 h",
+      "2 d 7 h",
+    ]);
   });
 });

@@ -426,6 +426,7 @@ function Retention({
         Deletion runs every six hours, in batches, and each pass that deletes
         anything is written to the audit log.
       </p>
+      {capNote(data) ? <Notice tone="warning">{capNote(data)}</Notice> : null}
 
       <table>
         <thead>
@@ -1434,4 +1435,26 @@ function SnapshotDetail({
       ))}
     </div>
   );
+}
+
+/**
+ * Said when an events, evidence or log-lake window is set longer than the plan
+ * keeps: the sweep deletes those at the plan's cap, so the longer number is a
+ * setting that takes no effect. Incident history is never cut by a plan, so
+ * its window is not part of the comparison.
+ */
+export function capNote(data: {
+  retention: {
+    event_days: number;
+    evidence_days: number;
+    lake_days?: number;
+  };
+  plan_cap_days?: number;
+}): string | undefined {
+  const cap = data.plan_cap_days ?? 0;
+  if (cap <= 0) return undefined;
+  const r = data.retention;
+  if (Math.max(r.event_days, r.evidence_days, r.lake_days ?? 0) <= cap)
+    return undefined;
+  return `Your plan keeps events and evidence for at most ${cap} days. Longer windows for those take no effect: anything older is deleted at ${cap} days. Incident history is kept for its own window.`;
 }
