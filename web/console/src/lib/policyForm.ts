@@ -760,6 +760,16 @@ const ACTION_KEYS = [
  * kept beside it so the pair can be read together. What the form cannot
  * show goes into `state.passthrough`, described in `passthrough.kept`.
  */
+/** Top-level keys of a stored policy that the form edits directly. */
+const ENVELOPE_KEYS = new Set([
+  "id",
+  "name",
+  "order",
+  "enabled",
+  "version",
+  "severity",
+]);
+
 export function stateFromDetail(detail: PolicyDetail): EditorState {
   const state = emptyEditorState();
   state.name = detail.Name;
@@ -816,6 +826,11 @@ export function stateFromDetail(detail: PolicyDetail): EditorState {
     if (key === "match" || key === "action") continue;
     if (!isSet(doc[key])) continue;
     state.passthrough.document[key] = doc[key];
+    // The envelope is the stored policy's own id, name, order, enabled,
+    // version and severity. The form has a control for each, so listing them
+    // as "settings this form has no control for" told the author the form
+    // could not edit what it plainly can.
+    if (ENVELOPE_KEYS.has(key)) continue;
     const v = doc[key];
     kept.push(
       Array.isArray(v)

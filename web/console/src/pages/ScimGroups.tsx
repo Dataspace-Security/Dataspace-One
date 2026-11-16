@@ -66,8 +66,9 @@ export function ScimGroups({
       token
         ? api.scimGroups(token).catch((err) => {
             if (err instanceof ApiError && err.isUnauthenticated)
-              throw new ApiError(
-                401,
+              // Not an ApiError(401): useAsync reads every 401 ApiError as an
+              // expired session and swallows it, so the bad key said nothing.
+              throw new Error(
                 "The server did not recognise that key; check it is one of this workspace's scim-scoped keys and still usable.",
               );
             throw err;
@@ -180,7 +181,7 @@ export function ScimGroups({
       </section>
 
       {creating ? (
-        <section className="card">
+        <section className="card" style={{ marginTop: 16 }}>
           <h2 className="card-title">New group</h2>
           <div className="field" style={{ margin: "10px 0" }}>
             <label htmlFor="group-name">Display name</label>
@@ -265,7 +266,7 @@ export function ScimGroups({
         </section>
       ) : null}
 
-      <section className="card">
+      <section className="card" style={{ marginTop: 16 }}>
         <div className="hooks-head">
           <h2 className="card-title">Groups</h2>
           <button

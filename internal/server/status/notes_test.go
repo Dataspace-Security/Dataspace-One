@@ -43,15 +43,31 @@ func TestSinkNotesNeverCarryCounts(t *testing.T) {
 		t.Errorf("all delivering: %s %q", got.Status, got.Note)
 	}
 
+	// One tenant's failing destination is that tenant's news, not the
+	// platform's: the public status stays ok.
 	add("bad-feed", true)
-	if got := sink(); got.Status != store.StatusDegraded || got.Note != "outbound delivery · some destinations failing" {
-		t.Errorf("some failing: %s %q", got.Status, got.Note)
+	if got := sink(); got.Status != store.StatusOK ||
+		got.Note != "outbound delivery · destination failures are reported to the tenants that own them" {
+		t.Errorf("one tenant failing: %s %q", got.Status, got.Note)
 	}
-
 	if _, err := admin.Exec(ctx, `update siem_destinations set last_error_at = now(), last_ok_at = null`); err != nil {
 		t.Fatal(err)
 	}
-	if got := sink(); got.Status != store.StatusOutage || got.Note != "outbound delivery · every destination failing" {
-		t.Errorf("all failing: %s %q", got.Status, got.Note)
+	if got := sink(); got.Status != store.StatusOK {
+		t.Errorf("every destination of one tenant failing: %s %q -- one tenant must not decide the platform's status", got.Status, got.Note)
+	}
+
+	// Several tenants failing together does point at the platform, but is a
+	// degradation, never an outage.
+	other := store.NewID()
+	if _, err := admin.Exec(ctx, `insert into tenants (id, slug, name) values ($1, 'sinks-b', 'Sinks B')`, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec(ctx, `insert into siem_destinations (id, tenant_id, name, kind, url, enabled, last_error_at)
+		values ($1, $2, 'b-feed', 'webhook', 'https://soc.example', true, now())`, store.NewID(), other); err != nil {
+		t.Fatal(err)
+	}
+	if got := sink(); got.Status != store.StatusDegraded || got.Note != "outbound delivery · destinations failing for several tenants" {
+		t.Errorf("several tenants failing: %s %q", got.Status, got.Note)
 	}
 }

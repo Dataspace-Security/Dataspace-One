@@ -840,3 +840,29 @@ describe("minimum confidence", () => {
     expect(documentProblems(rule("pan", 0.8))).toEqual([]);
   });
 });
+
+describe("the stored policy's own envelope is not reported as unsupported", () => {
+  it("lists nothing for id, name, order, enabled, version and severity, and still keeps them", () => {
+    const envelope = {
+      id: "p-1",
+      name: "Block USB",
+      order: 10,
+      enabled: true,
+      version: 3,
+      severity: "high",
+    };
+    const document = doc({ channel: ["usb"] }, envelope);
+    const state = stateFromDetail(detail(document));
+    // The form has a control for each of these, so it must not claim it has none.
+    expect(state.passthrough.kept).toEqual([]);
+    // ...and what it does not edit is still carried through unchanged.
+    expect(state.passthrough.document).toMatchObject(envelope);
+  });
+
+  it("still reports a setting the form really has no control for", () => {
+    const state = stateFromDetail(
+      detail(doc({ channel: ["usb"] }, { id: "p-1", notes: "keep me" })),
+    );
+    expect(state.passthrough.kept).toEqual(["notes"]);
+  });
+});

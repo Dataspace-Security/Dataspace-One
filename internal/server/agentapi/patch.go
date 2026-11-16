@@ -48,6 +48,13 @@ type PatchSyncer interface {
 	Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req patchsvc.SyncRequest) (patchsvc.SyncResponse, error)
 }
 
+// PatchAssignmentFailer lets a command's failure reach the patch target it was
+// dispatched for. Like PatchSyncer it is found by type assertion on whatever
+// SetPatch was given; *patch.Service implements it.
+type PatchAssignmentFailer interface {
+	FailAssignment(ctx context.Context, tenantID, deviceID, commandID uuid.UUID, reason string) error
+}
+
 // SetPatch wires patch distribution. Set once at startup; until then the patch
 // routes answer 503 rather than panicking, like commands.
 func (s *Server) SetPatch(p PatchDistributor) { s.patch = p }

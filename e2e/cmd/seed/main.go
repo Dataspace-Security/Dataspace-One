@@ -125,6 +125,15 @@ func run() error {
 	}
 	sum := Summary{Tenant: tenantSlug, TenantID: tenant.ID.String(), Owner: ownerEmail}
 
+	// The Patcher product, as the platform entitlement grant gives it. The
+	// patch API refuses a tenant without it, so the patch pages the smoke test
+	// walks need the fixture tenant to hold it.
+	if err := db.SetTenantEntitlement(ctx, tenant.ID, store.Entitlement{
+		TenantID: tenant.ID, Product: "patcher",
+	}); err != nil {
+		return fmt.Errorf("grant patcher: %w", err)
+	}
+
 	users, err := seedUsers(ctx, db, tenant.ID)
 	if err != nil {
 		return err

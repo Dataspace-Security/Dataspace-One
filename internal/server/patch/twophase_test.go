@@ -610,3 +610,50 @@ func TestSweepStaleAssignmentsRequeues(t *testing.T) {
 		t.Fatalf("fresh assignment = %s, want assigned", st)
 	}
 }
+
+// A device that refuses a ticket never stages anything, so the only trace is
+// the failed command. The target must say why instead of sitting in
+// "assigned" until the expiry sweep decides the device "did not respond".
+func TestFailAssignmentRecordsTheDevicesRefusal(t *testing.T) {
+	f := newDLFixture(t, newFS(t), "")
+	f.seedDevice(t)
+	ctx := context.Background()
+	f.exec(t, `update patch_deployments set max_retries = 0 where deployment_id = $1`, f.depID)
+
+	cmd := store.NewID()
+	f.exec(t, `insert into device_commands (id, tenant_id, device_id, kind, payload) values ($1, $2, $3, 'update', '{}')`,
+		cmd, f.tenant, f.device)
+	f.exec(t, `update patch_targets set state = 'assigned', assigned_at = $3, command_id = $4
+		where deployment_id = $1 and endpoint_id = $2`,
+		f.depID, f.device.String(), time.Now().UTC().Format(time.RFC3339Nano), cmd)
+
+	// Some other command's failure touches nothing.
+	if err := f.s.FailAssignment(ctx, f.tenant, f.device, store.NewID(), "unrelated"); err != nil {
+		t.Fatalf("unmatched command: %v", err)
+	}
+	if st, _, _ := f.target(t); st != StateAssigned {
+		t.Fatalf("an unrelated command moved the target to %s", st)
+	}
+
+	const why = "tenant is not entitled to this patch capability"
+	if err := f.s.FailAssignment(ctx, f.tenant, f.device, cmd, why); err != nil {
+		t.Fatalf("FailAssignment: %v", err)
+	}
+	if st, attempts, _ := f.target(t); st != StateFailed || attempts != 1 {
+		t.Fatalf("refused target = %s after %d attempts, want failed/1", st, attempts)
+	}
+	if n := f.count(t, `select count(*) from patch_targets where deployment_id = $1 and detail like '%'||$2||'%'`, f.depID, why); n != 1 {
+		t.Fatalf("the device's reason is not on the target")
+	}
+	if n := f.count(t, `select count(*) from audit_log where action = 'target.failed'`); n != 1 {
+		t.Fatalf("target.failed audit rows = %d, want 1", n)
+	}
+
+	// Answering twice does nothing: the target is no longer assigned.
+	if err := f.s.FailAssignment(ctx, f.tenant, f.device, cmd, why); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(t, `select count(*) from audit_log where action = 'target.failed'`); n != 1 {
+		t.Fatalf("a repeated answer was audited again (%d rows)", n)
+	}
+}

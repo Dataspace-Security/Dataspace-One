@@ -39,6 +39,9 @@ export function BreakGlass({
   onUnauthenticated: () => void;
 }) {
   const [reason, setReason] = useState("");
+  // The reason is required, but an untouched field is not yet wrong: the
+  // message waits until the person has been in the field and left it empty.
+  const [reasonTouched, setReasonTouched] = useState(false);
   const [minutes, setMinutes] = useState(DEFAULT_MINUTES);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<
@@ -152,10 +155,11 @@ export function BreakGlass({
                   rows={2}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
+                  onBlur={() => setReasonTouched(true)}
                   placeholder="What is broken, and what the elevation unlocks"
-                  aria-invalid={problem !== undefined}
+                  aria-invalid={reasonTouched && problem !== undefined}
                 />
-                {problem ? (
+                {reasonTouched && problem ? (
                   <span
                     className="tile-note attention"
                     style={{ display: "block", marginTop: 4 }}

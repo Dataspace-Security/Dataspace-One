@@ -641,3 +641,36 @@ func ticketMeta(st protocol.SignedPatchTicket) (id, notAfter string) {
 	}
 	return t.TicketID, t.NotAfter.UTC().Format(time.RFC3339)
 }
+
+// FailAssignment records a device's refusal of an assignment. A device that
+// refuses a ticket (not entitled, bad signature, expired) never stages
+// anything, so its sync has no target to report on, and the only trace of the
+// refusal is the error on the command it was dispatched in. Without this the
+// target sat in "assigned" with no reason until the dispatcher decided, a day
+// later, that the device "did not respond" and sent the same ticket again.
+//
+// It goes through applyReport, so the target follows the same retry and
+// failure-threshold rules as any other failed attempt, and the refusal is
+// audited as target.failed with the device's reason. A command that is not a
+// patch assignment, or whose target has since moved on, is not an error: it
+// simply matches nothing.
+func (s *Service) FailAssignment(ctx context.Context, tenantID, deviceID, commandID uuid.UUID, reason string) error {
+	return s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var dep, pkg string
+		err := tx.QueryRow(ctx, `
+			select deployment_id, package_id from patch_targets
+			where endpoint_id = $1 and command_id = $2 and state = 'assigned'
+			for update`, deviceID.String(), commandID).Scan(&dep, &pkg)
+		if noRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = s.applyReport(ctx, tx, tenantID, deviceID, ReportTarget{
+			DeploymentID: dep, PackageID: pkg, State: StateFailed,
+			Detail: "the device refused the assignment: " + reason,
+		})
+		return err
+	})
+}

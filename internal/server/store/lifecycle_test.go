@@ -395,3 +395,79 @@ func TestRetiredByEmailIsEmptyWithNoActor(t *testing.T) {
 		t.Errorf("RetiredByEmail = %q for a retirement with no recorded actor, want empty", byID.RetiredByEmail)
 	}
 }
+
+// A retired device must leave patch scope with it: the patch endpoint is what
+// ring targeting, dispatch and the billable-endpoint count read, and its
+// unfinished targets would otherwise hold a rollout ring open forever.
+func TestRetiringADeviceRetiresItsPatchEndpoint(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "PATCH-1")
+	other := enrollTestDevice(t, tenant, "PATCH-2")
+	conn := adminConn(t)
+
+	suffix := store.NewID().String()[:8]
+	bundle, pkg, dep := "b-"+suffix, "pkg-"+suffix, "d-"+suffix
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("seed: %v\n%s", err, q)
+		}
+	}
+	exec(`insert into patch_bundles (id, tenant_id, bundle_id, state, filename, file_sha256, file_size, received_at)
+		values ($1,$2,$3,'validated','b.pmb','00',1, now())`, store.NewID(), tenant.ID, bundle)
+	exec(`insert into patch_packages (id, tenant_id, package_id, bundle_id, title, vendor, kind, version, kb,
+			product_code, severity, release_date, applicability, file_name, size, sha256, source_url,
+			vendor_signature, quarantine_path, state, state_at, created_at, supersedes, prerequisites)
+		values ($1,$2,$3,$4,'T','V','msu','1','KB1','','important','2024-01-01',
+			'{"os":"windows","arch":"any"}','f.msu',1,'abc','','{}','/q/f','approved','now','now','[]','[]')`,
+		store.NewID(), tenant.ID, pkg, bundle)
+	exec(`insert into patch_deployments (id, tenant_id, deployment_id, package_id, name, state, justification,
+			current_ring, max_failure_pct, max_retries, window_start, window_end, created_by, created_at, updated_at, rings)
+		values ($1,$2,$3,$4,'roll','active','',0,10,3,'','','user:c','now','now','[{"name":"all","groups":["all"]}]')`,
+		store.NewID(), tenant.ID, dep, pkg)
+	for _, d := range []uuid.UUID{device.ID, other.ID} {
+		exec(`insert into patch_endpoints (id, tenant_id, endpoint_id, hostname, os, os_version, build, arch,
+				groups, site, last_seen, agent_version, enrolled_at, secret_hash)
+			values ($1,$2,$3,'host','windows','11',1,'x64','["all"]','','now','1','now',$4)`,
+			store.NewID(), tenant.ID, d.String(), "secret-"+d.String())
+		exec(`insert into patch_targets (tenant_id, deployment_id, endpoint_id, package_id, ring, state, updated_at)
+			values ($1,$2,$3,$4,0,'pending','now')`, tenant.ID, dep, d.String(), pkg)
+	}
+
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, device.ID, "laptop returned", nil); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	var retiredAt, why, state, detail string
+	if err := conn.QueryRow(ctx, `select retired_at, retired_reason from patch_endpoints
+		where tenant_id = $1 and endpoint_id = $2`, tenant.ID, device.ID.String()).Scan(&retiredAt, &why); err != nil {
+		t.Fatal(err)
+	}
+	if retiredAt == "" || why != "laptop returned" {
+		t.Errorf("patch endpoint after retire: retired_at %q reason %q; it is still in patch scope", retiredAt, why)
+	}
+	if err := conn.QueryRow(ctx, `select state, detail from patch_targets
+		where tenant_id = $1 and endpoint_id = $2`, tenant.ID, device.ID.String()).Scan(&state, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if state != "exception" || detail == "" {
+		t.Errorf("the retired device's target is %q (%q), want exception with a reason", state, detail)
+	}
+
+	// Another device in the same tenant is untouched.
+	if err := conn.QueryRow(ctx, `select retired_at, '' from patch_endpoints
+		where tenant_id = $1 and endpoint_id = $2`, tenant.ID, other.ID.String()).Scan(&retiredAt, &why); err != nil {
+		t.Fatal(err)
+	}
+	if retiredAt != "" {
+		t.Errorf("retiring one device retired its neighbour's patch endpoint (%q)", retiredAt)
+	}
+	if err := conn.QueryRow(ctx, `select state, '' from patch_targets
+		where tenant_id = $1 and endpoint_id = $2`, tenant.ID, other.ID.String()).Scan(&state, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if state != "pending" {
+		t.Errorf("the neighbour's target moved to %q", state)
+	}
+}

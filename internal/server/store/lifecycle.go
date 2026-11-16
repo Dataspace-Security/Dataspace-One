@@ -82,6 +82,30 @@ func (db *DB) RetireDevice(ctx context.Context, tenantID, deviceID uuid.UUID, re
 			return fmt.Errorf("revoke certificates: %w", err)
 		}
 		revoked = tag.RowsAffected()
+
+		// A retired device leaves patch scope too. Its patch endpoint is the
+		// row ring targeting, dispatch and the billable-endpoint count read, so
+		// leaving it live kept a machine that is no longer ours as a rollout
+		// candidate and as a Patcher charge. Its unfinished targets become
+		// exceptions, which the rollout engine counts as skipped, so a ring is
+		// not held open by a machine that will never answer. A device that was
+		// never a patch endpoint matches nothing.
+		const stamp = `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`
+		if _, err := tx.Exec(ctx, `
+			update patch_targets
+			set state = 'exception', detail = 'device retired: ' || $2,
+			    command_id = null, assigned_at = '', updated_at = `+stamp+`
+			where endpoint_id = $1 and state in ('pending', 'assigned')`,
+			deviceID.String(), reason); err != nil {
+			return fmt.Errorf("retire device: patch targets: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			update patch_endpoints
+			set retired_at = `+stamp+`, retired_reason = $2
+			where endpoint_id = $1 and retired_at = ''`,
+			deviceID.String(), reason); err != nil {
+			return fmt.Errorf("retire device: patch endpoint: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

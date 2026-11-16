@@ -398,6 +398,11 @@ func (db *DB) ProbeWritePath(ctx context.Context) error {
 // and ticketing -- and how many of them most recently failed.
 type SinkHealth struct {
 	Enabled, Failing int
+	// FailingTenants is how many distinct tenants own a failing destination.
+	// A destination is the customer's own endpoint, so one tenant's collector
+	// being down is that tenant's news; the same failure across several
+	// tenants at once is what suggests the platform's own egress is at fault.
+	FailingTenants int
 }
 
 // OutboundSinkHealth reads every tenant's destinations at once. A failing
@@ -410,14 +415,20 @@ func (db *DB) OutboundSinkHealth(ctx context.Context) (SinkHealth, error) {
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select count(*),
-			       count(*) filter (where last_error_at is not null
-			                          and (last_ok_at is null or last_error_at > last_ok_at))
+			       count(*) filter (where failing),
+			       count(distinct tenant_id) filter (where failing)
 			from (
-				select enabled, last_ok_at, last_error_at from siem_destinations
+				select tenant_id, enabled, last_ok_at, last_error_at,
+				       (last_error_at is not null
+				        and (last_ok_at is null or last_error_at > last_ok_at)) as failing
+				from siem_destinations
 				union all
-				select enabled, last_ok_at, last_error_at from ticketing_destinations
+				select tenant_id, enabled, last_ok_at, last_error_at,
+				       (last_error_at is not null
+				        and (last_ok_at is null or last_error_at > last_ok_at)) as failing
+				from ticketing_destinations
 			) sinks
-			where enabled`).Scan(&h.Enabled, &h.Failing)
+			where enabled`).Scan(&h.Enabled, &h.Failing, &h.FailingTenants)
 	})
 	if err != nil {
 		return SinkHealth{}, fmt.Errorf("store: outbound sink health: %w", err)
