@@ -237,7 +237,8 @@ func TestAnApprovalAuditEntryNamesBothRequesterAndApprover(t *testing.T) {
 func TestOnlyApproversConfigureAndDecide(t *testing.T) {
 	az := newAuthzFixture(t)
 
-	// Configuring: approval.configure (admin, owner), not analyst or auditor.
+	// Configuring: approval.configure (admin, owner), not analyst or auditor. Nothing
+	// is gated here yet, so the admin is not lowering anything.
 	for token, want := range map[string]int{
 		"token-a-analyst": http.StatusForbidden,
 		"token-a-auditor": http.StatusForbidden,
@@ -284,4 +285,67 @@ func TestAuditChainStillVerifiesAfterChangeApprovals(t *testing.T) {
 	if _, err := az.env.DB.VerifyAuditChain(context.Background(), az.tenantA.ID); err != nil {
 		t.Fatalf("audit chain does not verify: %v", err)
 	}
+}
+
+// An analyst holds approval.decide (it is how they settle device and
+// justification requests) but could not have made a retention or kill-switch
+// change themselves, so they are not the second key on those. They may still
+// deny.
+func TestOnlySomeoneWhoCouldMakeTheChangeMayApproveIt(t *testing.T) {
+	az := newAuthzFixture(t)
+	setChangeMode(t, az.fixture, "retention.change", "two_person")
+	id := requestRetentionChange(t, az.fixture)
+	before := eventDaysNow(t, az.fixture)
+
+	rec := az.sendJSON(t, http.MethodPost, changeBackend+"/"+id+"/approve", "token-a-analyst", map[string]any{"note": "fine by me"})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("an analyst approving a retention change = %d, want 403: %s", rec.Code, rec.Body)
+	}
+	if got := eventDaysNow(t, az.fixture); got != before {
+		t.Fatalf("event_days moved to %v on a refused approval", got)
+	}
+	if n := az.countAudit(t, "authz.denied"); n == 0 {
+		t.Error("the refused approval was not audited")
+	}
+
+	// Still pending: the refusal did not consume the request.
+	rec = az.sendJSON(t, http.MethodPost, changeBackend+"/"+id+"/approve", "token-a-owner", map[string]any{"note": "ok"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the owner approving afterwards = %d: %s", rec.Code, rec.Body)
+	}
+
+	// A veto is not an act on the setting: an analyst may deny.
+	setChangeMode(t, az.fixture, "retention.change", "two_person")
+	id2 := requestRetentionChange(t, az.fixture)
+	rec = az.sendJSON(t, http.MethodPost, changeBackend+"/"+id2+"/deny", "token-a-analyst", map[string]any{"note": "not now"})
+	if rec.Code != http.StatusOK {
+		t.Errorf("an analyst denying = %d, want 200: %s", rec.Code, rec.Body)
+	}
+}
+
+// An administrator whose change was waiting could switch the gate to direct,
+// apply the change alone and switch it back. Putting a gate up is any
+// administrator's call; taking it down is an owner's.
+func TestOnlyAnOwnerSwitchesATwoPersonGateOff(t *testing.T) {
+	az := newAuthzFixture(t)
+	setChangeMode(t, az.fixture, "retention.change", "two_person")
+
+	rec := az.sendJSON(t, http.MethodPut, changeBackend+"/settings", "token-a",
+		map[string]any{"action": "retention.change", "mode": "direct"})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("an admin lowering the gate = %d, want 403: %s", rec.Code, rec.Body)
+	}
+	settings := decode(t, az.do(t, http.MethodGet, changeBackend+"/settings", "token-a").Body)["settings"].(map[string]any)
+	if settings["retention.change"] != "two_person" {
+		t.Fatalf("the gate is %v after a refused lowering", settings["retention.change"])
+	}
+
+	// An owner may.
+	rec = az.sendJSON(t, http.MethodPut, changeBackend+"/settings", "token-a-owner",
+		map[string]any{"action": "retention.change", "mode": "direct"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("an owner lowering the gate = %d: %s", rec.Code, rec.Body)
+	}
+	// And an administrator may put it back up.
+	setChangeMode(t, az.fixture, "retention.change", "two_person")
 }

@@ -274,15 +274,18 @@ export function Switch({
   label,
   disabled,
   name,
+  title,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: ReactNode;
   disabled?: boolean;
   name?: string;
+  /** Why it is disabled, when it is. */
+  title?: string;
 }) {
   return (
-    <label className="switch">
+    <label className="switch" title={title}>
       <input
         type="checkbox"
         role="switch"

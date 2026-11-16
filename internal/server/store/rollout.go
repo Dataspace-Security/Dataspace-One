@@ -230,7 +230,10 @@ func (db *DB) HaltRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, re
 	})
 }
 
-// RolloutsReadyToPromote returns rollouts whose soak has elapsed.
+// RolloutsReadyToPromote returns rolling rollouts that entered their ring
+// before soakedBefore. The promoter passes a cutoff just ahead of now, so it
+// sees all of them and lets rollout.Assess decide whether each may widen; a
+// caller that wants only those whose soak has elapsed passes now minus the soak.
 //
 // System-scoped: the promoter is a background worker across every tenant, like
 // the quarantine sweep.

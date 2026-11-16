@@ -333,6 +333,36 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 			return
 		}
 	}
+	// Approving applies the change, so the approver has to be someone who could
+	// have made it. An analyst holds approval.decide (it is how they settle
+	// device and justification requests) but not retention.change or the kill
+	// switch, and an analyst releasing an administrator's retention change was
+	// the second key on a lock they could not have turned themselves. Denying is
+	// a veto, not an act on the setting, so it stays with approval.decide.
+	if approve {
+		pending, err := s.db.GetChangeApproval(r.Context(), p.TenantID, id)
+		if err != nil {
+			if errors.Is(err, store.ErrChangeApprovalNotFound) {
+				writeError(w, r, http.StatusNotFound, "no such request")
+				return
+			}
+			s.fail(w, r, err)
+			return
+		}
+		if perm, gated := gatedPermission(pending.Action); gated {
+			set, _, err := s.effectivePermissions(r.Context(), p)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if !set.Has(perm) {
+				s.auditOn(r, p, "authz.denied", "permission", string(perm), map[string]any{"permission": string(perm), "approval": id.String()})
+				writeError(w, r, http.StatusForbidden,
+					"approving this change needs the permission to make it ("+string(perm)+"); you can deny it instead")
+				return
+			}
+		}
+	}
 	a, err := s.changes.Decide(r.Context(), p, id, approve, body.Note)
 	if err != nil {
 		s.changeError(w, r, err)
@@ -415,6 +445,17 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
+	// Putting a gate up is any administrator's call. Taking it down is not: an
+	// administrator whose retention or kill-switch change was waiting could
+	// switch the gate to direct, apply the change alone, and switch it back,
+	// leaving only a configure row in the audit log. The gate exists to stop one
+	// person acting alone, so only an owner lowers it.
+	if prev == store.ChangeModeTwoPerson && body.Mode == store.ChangeModeDirect && p.Role != "owner" {
+		s.auditOn(r, p, "authz.denied", "change_approval_settings", body.Action,
+			map[string]any{"action": body.Action, "from": prev, "to": body.Mode})
+		writeError(w, r, http.StatusForbidden, "only an owner can switch a two-person approval off")
+		return
+	}
 	detail := map[string]any{"action": body.Action, "from": prev, "to": body.Mode}
 	if p.ElevationGrantID != uuid.Nil {
 		detail["elevation_grant"] = p.ElevationGrantID.String()
@@ -434,4 +475,23 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"settings": modes})
+}
+
+// gatedPermission is the permission whoever approves a gated action must hold:
+// the one its direct path demands, except for billing (see below).
+func gatedPermission(action string) (rbac.Permission, bool) {
+	switch action {
+	case store.ChangeActionRetention:
+		return rbac.RetentionChange, true
+	case store.ChangeActionEnforcementDisable:
+		return rbac.EnforcementKillSw, true
+	case store.ChangeActionBilling:
+		// Not rbac.BillingChange: that is owner-only, and the one who asks for a
+		// billing change is an owner, so requiring it of the approver too would
+		// leave a workspace with a single owner unable to approve anything. An
+		// administrator holds approval.configure, and that is the level the
+		// second person has to be at.
+		return rbac.ApprovalConfigure, true
+	}
+	return "", false
 }
