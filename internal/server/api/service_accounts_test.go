@@ -37,6 +37,20 @@ func (f *fixture) createServiceAccount(t *testing.T, email, role string) (id str
 	return id, token
 }
 
+// Naming an identifier that is already taken answered 500 "internal error":
+// the unique constraint fired and nothing translated it.
+func TestCreatingAServiceAccountTwiceIsAConflict(t *testing.T) {
+	f := newFixture(t)
+	body := map[string]any{"email": "ci-bot@service.internal", "role": "analyst"}
+
+	if rec := f.postJSON(t, "/api/v1/service-accounts", "token-a", body); rec.Code != http.StatusCreated {
+		t.Fatalf("first create = %d, want 201: %s", rec.Code, rec.Body)
+	}
+	if rec := f.postJSON(t, "/api/v1/service-accounts", "token-a", body); rec.Code != http.StatusConflict {
+		t.Fatalf("second create = %d, want 409: %s", rec.Code, rec.Body)
+	}
+}
+
 func TestOnlyAnAdminCanCreateAServiceAccount(t *testing.T) {
 	f := newFixture(t)
 

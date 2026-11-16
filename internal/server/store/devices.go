@@ -8,7 +8,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// ErrDeviceGroupExists is returned by CreateDeviceGroup for a name the tenant
+// already uses. Group names are unique per tenant: a token or a publish is
+// scoped by picking one from a list, and two rows reading the same would make
+// that a guess.
+var ErrDeviceGroupExists = errors.New("store: a device group with that name already exists")
 
 func (db *DB) CreateDeviceGroup(ctx context.Context, tenantID uuid.UUID, name string) (DeviceGroup, error) {
 	g := DeviceGroup{ID: NewID(), TenantID: tenantID, Name: name}
@@ -18,6 +25,10 @@ func (db *DB) CreateDeviceGroup(ctx context.Context, tenantID uuid.UUID, name st
 			returning created_at`,
 			g.ID, g.TenantID, g.Name).Scan(&g.CreatedAt)
 	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return DeviceGroup{}, ErrDeviceGroupExists
+	}
 	if err != nil {
 		return DeviceGroup{}, fmt.Errorf("store: create device group: %w", err)
 	}
@@ -292,6 +303,10 @@ type QuarantinedDevice struct {
 // and it must be visible in the console rather than showing up as devices that
 // simply stop appearing in reports.
 //
+// A retired device is out of the fleet and is not swept: it would be flagged,
+// and a device-offline webhook sent for a machine somebody had already taken
+// out of service on purpose.
+//
 // Devices that have never checked in are measured from enrollment, so an
 // installer that enrolls and then never runs again is caught too. The
 // statement has no explicit lock: `where quarantined_at is null` is enough,
@@ -305,6 +320,7 @@ func (db *DB) QuarantineStaleDevicesReturning(ctx context.Context, cutoff time.T
 			update devices
 			set quarantined_at = now(), quarantine_reason = $2
 			where quarantined_at is null
+			  and retired_at is null
 			  and coalesce(last_seen_at, enrolled_at) < $1
 			returning tenant_id, id, hostname, last_seen_at`,
 			cutoff, reason)

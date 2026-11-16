@@ -14,6 +14,7 @@ import {
   Notice,
   PageHead,
   Segmented,
+  ConfirmButton,
 } from "../components/ui";
 
 /**
@@ -343,12 +344,11 @@ export function CustomDetectors({
                       >
                         Edit
                       </button>{" "}
-                      <button
+                      <ConfirmButton
                         className="button button-small button-danger"
-                        onClick={() => remove(d.slug)}
-                      >
-                        Delete
-                      </button>
+                        label="Delete"
+                        onConfirm={() => remove(d.slug)}
+                      />
                     </td>
                   ) : null}
                 </tr>

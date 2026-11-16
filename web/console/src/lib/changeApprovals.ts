@@ -89,3 +89,38 @@ export function mayDecide(
 ): boolean {
   return isDecidable(a, now) && a.requested_by !== sessionUserId;
 }
+
+/**
+ * What a gated endpoint answers (202) when the tenant requires a second
+ * person for the action: nothing was applied, and a request is waiting.
+ */
+export interface PendingChange {
+  approval_id: string;
+  status: string;
+  message?: string;
+}
+
+/** Whether a save came back as "queued for a second person", not "saved". */
+export function isPendingChange(result: unknown): result is PendingChange {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    typeof (result as { approval_id?: unknown }).approval_id === "string"
+  );
+}
+
+/** Mirrors the server's minimum (changeapproval.ErrReasonTooShort). */
+export const GATED_REASON_MIN = 10;
+
+/**
+ * Why a reason cannot be sent with a gated change, or undefined when it can.
+ * The server refuses a shorter one; saying so before the request is what
+ * keeps the form from offering a Save that can only fail.
+ */
+export function gatedReasonProblem(reason: string): string | undefined {
+  const n = reason.trim().length;
+  if (n >= GATED_REASON_MIN) return undefined;
+  return n === 0
+    ? "A second person has to approve this change. Say why it is needed."
+    : `The reason needs at least ${GATED_REASON_MIN} characters.`;
+}

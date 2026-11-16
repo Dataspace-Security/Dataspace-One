@@ -927,7 +927,11 @@ textarea.input {
   padding: 10px 12px;
 }
 .input::placeholder {
-  color: var(--text-muted);
+  /* Softer than the labels beside it, which use the same token at full
+     strength. At full strength "customers.csv" and "exact match" in the
+     Events filters read as values somebody had typed, and the filter looked
+     applied when it was empty. 88% keeps it above the 4.5:1 AA floor. */
+  color: color-mix(in srgb, var(--text-muted) 88%, transparent);
 }
 .input:focus,
 .select:focus {
@@ -987,7 +991,9 @@ textarea.input {
   border-color: var(--warning-border);
   color: var(--warning-text);
 }
-.notice a {
+/* Links in the sentence, not buttons that happen to be links: "Go to Overview"
+   in the green notice took the notice's text colour and read at 1.1:1. */
+.notice a:not(.button) {
   color: inherit;
   text-decoration: underline;
 }
@@ -1168,7 +1174,9 @@ textarea.input {
 }
 @media (max-width: 960px) {
   .login {
-    grid-template-columns: 1fr;
+    /* minmax(0, ...) rather than a bare 1fr: a bare 1fr track grows to its
+       widest child, which is how one long row scrolled the page sideways. */
+    grid-template-columns: minmax(0, 1fr);
   }
   .login-hero {
     display: none;
@@ -1206,6 +1214,10 @@ textarea.input {
 
 .login-tabs {
   display: flex;
+  /* Three tabs (single sign-on, email code and the developer token) do not
+     fit a phone's width on one line, and a strip that cannot wrap pushed the
+     whole card past the right edge of the screen. */
+  flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
   margin-bottom: 18px;
@@ -1865,10 +1877,18 @@ input[type="checkbox"] {
 
 .seg {
   display: inline-flex;
+  max-width: 100%;
   padding: 3px;
   border-radius: var(--radius);
   background: var(--surface-1);
   border: 1px solid var(--border);
+}
+/* A strip with many options wraps onto another line (Segmented adds the
+   class from six options up). Nine compliance frameworks in one unbreakable
+   row were 3100px wide in a 960px column. Wrapping every strip instead turned
+   the three-button range selector on Usage into a stack. */
+.seg-wrap {
+  flex-wrap: wrap;
 }
 .seg button {
   display: inline-flex;
@@ -2234,6 +2254,51 @@ tbody tr[aria-selected="true"]:hover {
   min-width: 0;
 }
 
+/* Events: eight columns. The file path is the one that can give way, so it
+   takes what is left and truncates (the full path is its title) instead of
+   holding 320px and pushing Risk, the last column, out of the card. Not on a
+   phone, where each row is a card and the path wraps. */
+@media (min-width: 600px) {
+  .events-table th.events-object {
+    min-width: 180px;
+  }
+  .events-table td[data-label="Object"] {
+    width: 22%;
+    max-width: 0;
+  }
+  /* Wrapped, not cut: an ellipsis takes the end of the path, and the end is
+     the file's name. */
+  .events-table td[data-label="Object"] .path {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .events-table td[data-label="When"] {
+    white-space: nowrap;
+  }
+  /* A scored event and the line that explains its score read as one row. */
+  .events-table tr.has-why td {
+    border-bottom: none;
+    padding-bottom: 4px;
+  }
+  .events-table tr.event-why td {
+    padding-top: 0;
+    padding-bottom: 11px;
+  }
+  .events-table tr.has-why:has(+ tr.event-why:hover),
+  .events-table tr.has-why:hover + tr.event-why {
+    background: var(--hover);
+  }
+}
+/* On a small laptop the eight columns fit only with tighter gutters. */
+@media (min-width: 600px) and (max-width: 1280px) {
+  .events-table th,
+  .events-table td {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
+
 @media (max-width: 1100px) {
   .split-layout,
   .split-layout-wide-aside,
@@ -2242,6 +2307,28 @@ tbody tr[aria-selected="true"]:hover {
   }
   .filter-rail {
     position: static;
+  }
+}
+
+/* The filter rail gives way earlier than the split layouts do. Beside a
+   260px rail the Events table has under 1100px even on a 1920px screen, and
+   on a laptop its last columns sat behind a sideways scroll. Below this the
+   filters go above the table, as a row that wraps rather than a column as
+   tall as the screen. */
+@media (max-width: 1640px) {
+  .rail-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filter-rail {
+    position: static;
+  }
+  .filter-rail .filter-row {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .filter-rail .filter-row label {
+    flex: 1 1 150px;
+    max-width: 260px;
   }
 }
 
@@ -3961,7 +4048,9 @@ tr[aria-selected="true"] td {
   flex-direction: column;
   gap: 12px;
   position: sticky;
-  top: 12px;
+  /* Below the 56px top bar, which is sticky too. At 12px the panel slid under
+     it, and a click on "Run" landed on the notifications link. */
+  top: 72px;
 }
 .editor-panel {
   border: 1px solid var(--border);
@@ -6440,4 +6529,12 @@ h1.status-brand {
   content: "";
   position: absolute;
   inset: -6px -4px;
+}
+
+/* A table cell holding free text -- an audit detail, a policy name -- that can
+   be one unbroken string: it wraps instead of widening the table past its
+   card (the audit log's Detail column reached +43,000px). */
+td.cell-text {
+  overflow-wrap: anywhere;
+  min-width: 18ch;
 }

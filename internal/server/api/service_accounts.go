@@ -78,6 +78,10 @@ func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	sa, err := s.db.CreateServiceAccount(r.Context(), p.TenantID, req.Email, req.DisplayName, req.Role)
+	if errors.Is(err, store.ErrUserExists) {
+		writeError(w, r, http.StatusConflict, "an account with that identifier already exists")
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

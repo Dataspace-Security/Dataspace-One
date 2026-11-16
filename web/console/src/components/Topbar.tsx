@@ -14,6 +14,7 @@ import {
   type SessionInfo,
   type WorkspaceRow,
 } from "../lib/api";
+import { onUnreadChanged } from "../lib/notifications";
 import { shortcutHint } from "../lib/palette";
 import { useAsync } from "../lib/useAsync";
 import { useLayout } from "../lib/useMediaQuery";
@@ -309,6 +310,9 @@ function NotificationBell() {
     [],
     { refreshMs: 60_000 },
   );
+  // Between polls, a page that just changed the count says so.
+  const reloadFeed = feed.reload;
+  useEffect(() => onUnreadChanged(reloadFeed), [reloadFeed]);
   const unread = feed.data?.unread ?? 0;
   const label = `Notifications, ${unread} unread`;
   return (

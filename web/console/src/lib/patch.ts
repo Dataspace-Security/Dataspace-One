@@ -280,3 +280,49 @@ export function localToRFC3339(value: string): string {
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? "" : d.toISOString();
 }
+
+export type RolloutAction = "pause" | "resume" | "cancel" | "advance";
+
+/**
+ * The rollout controls a deployment offers, in the order they are shown.
+ *
+ * Mirrors the server's state rules (internal/server/patch DeploymentAction):
+ * pause and advance need an active deployment, resume a paused one, and
+ * cancel anything not yet finished. The server answers every one of them
+ * again; this only keeps the page from offering a button that can only say
+ * "can only pause an active deployment". `advance` is the one that takes no
+ * reason, and is offered only while there is a later ring to move to.
+ */
+export function rolloutActions(d: {
+  state: string;
+  current_ring: number;
+  rings: readonly unknown[];
+}): { action: RolloutAction; label: string; needsReason: boolean }[] {
+  const out: { action: RolloutAction; label: string; needsReason: boolean }[] =
+    [];
+  if (d.state === "active") {
+    out.push({ action: "pause", label: "Pause", needsReason: true });
+    if (d.current_ring < d.rings.length - 1) {
+      out.push({
+        action: "advance",
+        label: "Advance to next ring",
+        needsReason: false,
+      });
+    }
+  }
+  if (d.state === "paused") {
+    out.push({ action: "resume", label: "Resume", needsReason: true });
+  }
+  if (
+    d.state === "active" ||
+    d.state === "paused" ||
+    d.state === "pending_approval"
+  ) {
+    out.push({
+      action: "cancel",
+      label: "Cancel deployment",
+      needsReason: true,
+    });
+  }
+  return out;
+}

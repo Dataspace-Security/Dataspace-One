@@ -17,6 +17,7 @@ import {
   ROUTE_KIND_LABELS,
   ROUTE_PLACEHOLDERS,
   TIMING_OPTIONS,
+  announceUnreadChanged,
   canToggleChannel,
   describeEvents,
   markedReadMessage,
@@ -213,6 +214,8 @@ function RecentCard({
       const r = await api.markNotificationsRead("all");
       onMessage({ tone: "success", text: markedReadMessage(r.marked) });
       feed.reload();
+      // The bell in the top bar counts the same notices.
+      announceUnreadChanged();
     } catch (err) {
       onMessage({
         tone: "error",

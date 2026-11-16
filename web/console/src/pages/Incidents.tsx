@@ -10,6 +10,7 @@ import {
   relativeTime,
   shortPath,
 } from "../lib/format";
+import { withoutRecordLink } from "../lib/palette";
 import { useAsync } from "../lib/useAsync";
 import { EvidencePanel, TriagePanel } from "../components/triage";
 import {
@@ -78,11 +79,28 @@ export function Incidents({
   // ?id= selects an incident on arrival -- how the command palette opens
   // one. An effect rather than the initial state, because the page is keyed
   // on the path alone and does not remount for a new query string.
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const linkedId = params.get("id");
   useEffect(() => {
     if (linkedId) setSelectedId(linkedId);
   }, [linkedId]);
+  // ?overdue=1 is how the dashboard's "Overdue" row arrives: every status,
+  // narrowed to what is past its SLA. Applied on arrival only; the chips
+  // and tabs are the person's from then on.
+  const arrivedForOverdue = params.get("overdue") === "1";
+  useEffect(() => {
+    if (!arrivedForOverdue) return;
+    setTab("all");
+    setOverdueOnly(true);
+  }, [arrivedForOverdue]);
+  // Closing takes the link out of the address as well, so a reload does not
+  // reopen what was just closed and the same link can open it again.
+  const closePanel = () => {
+    setSelectedId(undefined);
+    if (linkedId) {
+      setParams(withoutRecordLink(params.toString()), { replace: true });
+    }
+  };
 
   const incidents = useAsync(() => api.incidents(""), [], {
     onUnauthenticated,
@@ -236,7 +254,7 @@ export function Incidents({
               canResolve={canResolve}
               onResolve={resolve}
               onChanged={incidents.reload}
-              onClose={() => setSelectedId(undefined)}
+              onClose={closePanel}
             />
           ) : null}
         </>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type SoftwareRow } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -21,10 +21,17 @@ export function Software({
   onUnauthenticated: () => void;
 }) {
   const [query, setQuery] = useState("");
+  // The request follows the box a beat after typing stops, not every
+  // keystroke: each one was a 500-row fetch.
+  const [sent, setSent] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setSent(query), 250);
+    return () => clearTimeout(t);
+  }, [query]);
 
   const software = useAsync(
-    () => api.software({ name: query, limit: 500 }),
-    [query],
+    () => api.software({ name: sent, limit: 500 }),
+    [sent],
     { onUnauthenticated },
   );
 

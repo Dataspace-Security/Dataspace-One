@@ -16,6 +16,7 @@ import {
   pagesFor,
   resultGroups,
   shortcutHint,
+  withoutRecordLink,
 } from "./palette";
 
 const empty: SearchResults = {
@@ -258,5 +259,16 @@ describe("keyboard", () => {
     expect(shortcutHint("iPhone")).toBe("⌘K");
     expect(shortcutHint("Win32")).toBe("Ctrl K");
     expect(shortcutHint("Linux x86_64")).toBe("Ctrl K");
+  });
+});
+
+// Regression: closing an incident opened from a palette result left
+// /incidents?id=... in the address bar.
+describe("withoutRecordLink", () => {
+  it("drops the record link and keeps everything else", () => {
+    expect(withoutRecordLink("?id=abc")).toBe("");
+    expect(withoutRecordLink("?tab=open&id=abc&q=usb")).toBe("tab=open&q=usb");
+    expect(withoutRecordLink("?tab=open")).toBe("tab=open");
+    expect(withoutRecordLink("")).toBe("");
   });
 });

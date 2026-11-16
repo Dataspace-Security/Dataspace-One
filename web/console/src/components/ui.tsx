@@ -9,6 +9,7 @@ import {
   toneOf,
 } from "../lib/format";
 import { useThemeStore, type Theme } from "../store/theme";
+import { useModalFocus } from "../lib/useModalFocus";
 
 /**
  * The mark for a sign-in button, or a settings page's provider picker.
@@ -428,7 +429,7 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
-      className="seg"
+      className={options.length > 5 ? "seg seg-wrap" : "seg"}
       role={kind === "tabs" ? "tablist" : "group"}
       aria-label={label}
     >
@@ -551,8 +552,9 @@ export function ConfirmReason({
  * second column beside the list: the list stays full width and scannable,
  * and the detail is a focused, closeable overlay. The three things that make
  * it usable from the keyboard, matching the app's other dialogs: the focus
- * moves into it when it opens, Escape closes it, and the backdrop is a click
- * target that closes it too. Scroll behind it is locked while it is open.
+ * moves into it when it opens and stays inside it (lib/useModalFocus), Escape
+ * closes it and the focus goes back to what opened it, and the backdrop is a
+ * click target that closes it too. Scroll behind it is locked while it is open.
  */
 export function Sheet({
   label,
@@ -576,6 +578,9 @@ export function Sheet({
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
+  // Before the effect below, so it remembers the opener and not the panel.
+  useModalFocus(panelRef);
+
   useEffect(() => {
     panelRef.current?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -594,11 +599,7 @@ export function Sheet({
   const cls = ["dialog-sheet", panelClassName].filter(Boolean).join(" ");
   return (
     <>
-      <div
-        className="dialog-backdrop"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      <div className="dialog-backdrop" onClick={onClose} aria-hidden="true" />
       <aside
         ref={panelRef}
         className={cls}
@@ -610,5 +611,51 @@ export function Sheet({
         {children}
       </aside>
     </>
+  );
+}
+
+/**
+ * A button for something that cannot be undone: the first click arms it, the
+ * second does it. Delete on a policy, a detector, a dataset, a fingerprint and
+ * a destination was one click, enabled policies included. Moving away from the
+ * button (blur) or pressing Escape disarms it.
+ */
+export function ConfirmButton({
+  label,
+  armedLabel = "Confirm delete",
+  className,
+  onConfirm,
+  disabled,
+}: {
+  label: string;
+  armedLabel?: string;
+  className?: string;
+  onConfirm: () => void;
+  disabled?: boolean;
+}) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={disabled}
+      title={
+        armed ? "Click again to confirm. This cannot be undone." : undefined
+      }
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          onConfirm();
+        } else {
+          setArmed(true);
+        }
+      }}
+      onBlur={() => setArmed(false)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setArmed(false);
+      }}
+    >
+      {armed ? armedLabel : label}
+    </button>
   );
 }

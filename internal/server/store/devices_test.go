@@ -170,6 +170,34 @@ func TestQuarantineIsIdempotent(t *testing.T) {
 	}
 }
 
+// A machine retired on purpose is not "gone quiet": the sweep flagged it
+// 60 days later and sent a device-offline webhook for a laptop the operator
+// had already taken out of service.
+func TestTheSweepLeavesRetiredDevicesAlone(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	retired := enrollTestDevice(t, tenant, "RETIRED-1")
+	silent := enrollTestDevice(t, tenant, "SILENT-2")
+	backdateDevice(t, retired.ID, 90*24*time.Hour)
+	backdateDevice(t, silent.ID, 90*24*time.Hour)
+	if _, err := testDB.RetireDevice(ctx, tenant.ID, retired.ID, "decommissioned", nil); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	flagged, err := testDB.QuarantineStaleDevicesReturning(ctx, staleCutoff(), "no contact")
+	if err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	for _, d := range flagged {
+		if d.ID == retired.ID {
+			t.Fatal("the sweep flagged a retired device")
+		}
+	}
+	if !quarantinedIDs(t, tenant)[silent.ID.String()] {
+		t.Error("setup: the silent device that is still in the fleet was not flagged")
+	}
+}
+
 // TestQuarantineListIsTenantScoped: the sweep runs across every tenant, so the
 // read path is where isolation has to hold.
 func TestQuarantineListIsTenantScoped(t *testing.T) {

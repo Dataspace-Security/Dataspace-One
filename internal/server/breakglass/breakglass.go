@@ -261,7 +261,7 @@ func (s *Service) Run(ctx context.Context, reg *metrics.Registry) {
 // alert tells the outside world and every owner. Best effort and never
 // returns an error: the audit row is the record, this is the nudge.
 func (s *Service) alert(ctx context.Context, tenantID uuid.UUID, event string, kind notify.Kind, g store.BreakGlassGrant, title, body string, data map[string]any) {
-	data["link"] = s.webhooks.Link("/settings/break-glass")
+	data["link"] = s.webhooks.Link("/break-glass")
 	s.webhooks.Emit(ctx, tenantID, event, data)
 
 	owners, err := s.db.OwnerUserIDs(ctx, tenantID)
@@ -272,7 +272,7 @@ func (s *Service) alert(ctx context.Context, tenantID uuid.UUID, event string, k
 	for _, id := range owners {
 		id := id
 		s.notify.Emit(ctx, tenantID, kind, notify.Payload{
-			Title: title, Body: body, Link: "/settings/break-glass", Recipient: &id,
+			Title: title, Body: body, Link: "/break-glass", Recipient: &id,
 		})
 	}
 }

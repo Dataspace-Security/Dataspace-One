@@ -235,11 +235,10 @@ export function CommandPalette({
         return;
       }
       default:
-        // ⌘K while open closes: the chord toggles.
-        if (isPaletteShortcut(e)) {
-          e.preventDefault();
-          onClose();
-        }
+        // ⌘K while open closes, and the shell's own listener does that: it
+        // toggles. Closing here as well made two toggles of one keypress --
+        // closed, then opened again, empty.
+        if (isPaletteShortcut(e)) e.preventDefault();
     }
   };
 

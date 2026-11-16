@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   DESTINATION_KINDS,
   EVENT_CHANNELS,
@@ -29,6 +29,10 @@ import {
 } from "../components/ui";
 
 const PAGE = 100;
+/** The window the page opens on. It is not a filter somebody applied, so it
+ *  is not counted as one: "1 filter active" on a fresh load read as though
+ *  something were hiding events. */
+const DEFAULT_WINDOW_HOURS = 24 * 7;
 /** A phone pages in fives, as the board does: a screen holds about that
  *  many cards, and "Load 5 more" is a thumb's worth of reading at a time. */
 const PHONE_PAGE = 5;
@@ -51,7 +55,7 @@ export function Events({
   // Separate from `filters` so that typing does not fire a request per
   // keystroke against a table that may hold a year of a bank's activity.
   const [pathDraft, setPathDraft] = useState("");
-  const [windowHours, setWindowHours] = useState(24 * 7);
+  const [windowHours, setWindowHours] = useState(DEFAULT_WINDOW_HOURS);
   const [extraPages, setExtraPages] = useState<EventRow[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | undefined>();
@@ -189,12 +193,12 @@ export function Events({
                   : "No events yet. Enrol an agent and it will start reporting."}
               </EmptyState>
             ) : (
-              <table className="table-cards">
+              <table className="table-cards events-table">
                 <thead>
                   <tr>
                     <th>When</th>
                     <th>Channel</th>
-                    <th>Object</th>
+                    <th className="events-object">Object</th>
                     <th>Destination</th>
                     <th>Label</th>
                     <th>Detected</th>
@@ -204,106 +208,123 @@ export function Events({
                 </thead>
                 <tbody>
                   {rows.map((event) => (
-                    <tr key={event.id}>
-                      <td
-                        data-label="When"
-                        className="muted"
-                        title={absoluteTime(event.occurred_at)}
+                    <Fragment key={event.id}>
+                      <tr
+                        className={whyRow(event, phone) ? "has-why" : undefined}
                       >
-                        {relativeTime(event.occurred_at)}
-                      </td>
-                      <td data-label="Channel" className="muted">
-                        {event.channel}
-                      </td>
-                      <td data-label="Object" data-wide>
-                        <span className="path" title={event.object_path}>
-                          {shortPath(event.object_path) || "—"}
-                        </span>
-                      </td>
-                      <td data-label="Destination" className="muted">
-                        <Destination
-                          event={event}
-                          onSelectDevice={(q) =>
-                            setFilters((f) => ({
-                              ...f,
-                              destination_vid: q.vid,
-                              destination_detail: q.detail,
-                            }))
-                          }
-                        />
-                      </td>
-                      <td data-label="Label">
-                        {event.label || "—"}
-                        {event.user_applied ? (
-                          <div
-                            className="tile-note"
-                            style={{ margin: 0 }}
-                            title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
-                          >
-                            via label floor
-                          </div>
-                        ) : null}
-                      </td>
-                      <td data-label="Detected" data-wide className="muted">
-                        {describeMatches(event.matches) || "—"}
-                        {event.datasets && event.datasets.length > 0 ? (
-                          <div
-                            className="tile-note attention"
-                            style={{ margin: 0 }}
-                          >
-                            {exactSummary(event.datasets)}
-                          </div>
-                        ) : null}
-                        {event.fingerprints && event.fingerprints.length > 0 ? (
-                          <div
-                            className="tile-note attention"
-                            style={{ margin: 0 }}
-                          >
-                            {fingerprintSummary(event.fingerprints)}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td data-label="Verdict">
-                        {event.verdict}
-                        {event.enforced ? "" : " (monitored)"}
-                        {event.redacted || event.sanitized ? (
-                          <div
-                            className="tile-note"
-                            title={
-                              event.redacted
-                                ? "The matched spans were masked before this content left the endpoint."
-                                : "A macro part was stripped from this attachment before it left the endpoint."
+                        <td
+                          data-label="When"
+                          className="muted"
+                          title={absoluteTime(event.occurred_at)}
+                        >
+                          {relativeTime(event.occurred_at)}
+                        </td>
+                        <td data-label="Channel" className="muted">
+                          {event.channel}
+                        </td>
+                        <td data-label="Object" data-wide>
+                          <span className="path" title={event.object_path}>
+                            {shortPath(event.object_path) || "—"}
+                          </span>
+                        </td>
+                        <td data-label="Destination" className="muted">
+                          <Destination
+                            event={event}
+                            onSelectDevice={(q) =>
+                              setFilters((f) => ({
+                                ...f,
+                                destination_vid: q.vid,
+                                destination_detail: q.detail,
+                              }))
                             }
-                          >
-                            {event.redacted
-                              ? "content redacted"
-                              : "attachment sanitized"}
-                          </div>
-                        ) : null}
-                        <Justification event={event} />
-                        <Approval event={event} />
-                      </td>
-                      <td data-label="Risk" data-wide>
-                        {event.risk_score > 0 ? (
-                          <>
-                            <RiskBadge score={event.risk_score} />
-                            {phone ? (
-                              // The derivation stays one tap away on a phone,
-                              // where inline it would double every card's
-                              // height; the score itself is never hidden.
-                              <details className="risk-why">
-                                <summary>Why {event.risk_score}</summary>
-                                <WhyList factors={event.risk_factors} />
-                              </details>
-                            ) : (
-                              <RiskFactors factors={event.risk_factors} />
-                            )}
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                    </tr>
+                          />
+                        </td>
+                        <td data-label="Label">
+                          {event.label || "—"}
+                          {event.user_applied ? (
+                            <div
+                              className="tile-note"
+                              style={{ margin: 0 }}
+                              title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
+                            >
+                              via label floor
+                            </div>
+                          ) : null}
+                        </td>
+                        <td data-label="Detected" data-wide className="muted">
+                          {describeMatches(event.matches) || "—"}
+                          {event.datasets && event.datasets.length > 0 ? (
+                            <div
+                              className="tile-note attention"
+                              style={{ margin: 0 }}
+                            >
+                              {exactSummary(event.datasets)}
+                            </div>
+                          ) : null}
+                          {event.fingerprints &&
+                          event.fingerprints.length > 0 ? (
+                            <div
+                              className="tile-note attention"
+                              style={{ margin: 0 }}
+                            >
+                              {fingerprintSummary(event.fingerprints)}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td data-label="Verdict">
+                          {event.verdict}
+                          {event.enforced ? "" : " (monitored)"}
+                          {event.redacted || event.sanitized ? (
+                            <div
+                              className="tile-note"
+                              title={
+                                event.redacted
+                                  ? "The matched spans were masked before this content left the endpoint."
+                                  : "A macro part was stripped from this attachment before it left the endpoint."
+                              }
+                            >
+                              {event.redacted
+                                ? "content redacted"
+                                : "attachment sanitized"}
+                            </div>
+                          ) : null}
+                          <Justification event={event} />
+                          <Approval event={event} />
+                        </td>
+                        <td data-label="Risk" data-wide>
+                          {event.risk_score > 0 ? (
+                            <>
+                              <RiskBadge score={event.risk_score} />
+                              {phone ? (
+                                // The derivation stays one tap away on a phone,
+                                // where inline it would double every card's
+                                // height; the score itself is never hidden.
+                                <details className="risk-why">
+                                  <summary>Why {event.risk_score}</summary>
+                                  <WhyList factors={event.risk_factors} />
+                                </details>
+                              ) : null}
+                            </>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                      {whyRow(event, phone) ? (
+                        // The derivation on a line of its own, the full width
+                        // of the table. Inside the Risk cell it had the last
+                        // column's ~130px to wrap in: eight lines, and every
+                        // row as tall as five.
+                        <tr className="event-why">
+                          <td colSpan={8}>
+                            <RiskFactors
+                              factors={event.risk_factors}
+                              lead={`Why ${event.risk_score}`}
+                            />
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -492,7 +513,8 @@ function Filters({
     onChange({ ...filters, [k]: v === "" ? undefined : v });
 
   const active =
-    Object.values(filters).filter(Boolean).length + (windowHours > 0 ? 1 : 0);
+    Object.values(filters).filter(Boolean).length +
+    (windowHours > 0 && windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
 
   return (
     <div className="card" style={{ marginBottom: 16 }}>
@@ -644,7 +666,9 @@ function Filters({
               onClick={() => {
                 onChange({});
                 onPathChange("");
-                onWindowChange(0);
+                // Back to the page's own window, not to "All time": "clear"
+                // widened the search to everything while looking like a reset.
+                onWindowChange(DEFAULT_WINDOW_HOURS);
               }}
             >
               clear
@@ -686,7 +710,8 @@ function PhoneFilters({
   more: boolean;
 }) {
   const active =
-    Object.values(filters).filter(Boolean).length + (windowHours > 0 ? 1 : 0);
+    Object.values(filters).filter(Boolean).length +
+    (windowHours > 0 && windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
   const blockOnly = filters.verdict === "block";
   const highOnly = filters.min_risk === 60;
 
@@ -750,7 +775,9 @@ function PhoneFilters({
               onClick={() => {
                 onChange({});
                 onPathChange("");
-                onWindowChange(0);
+                // Back to the page's own window, not to "All time": "clear"
+                // widened the search to everything while looking like a reset.
+                onWindowChange(DEFAULT_WINDOW_HOURS);
               }}
             >
               clear
@@ -779,13 +806,22 @@ function PhoneFilters({
  * arithmetic that visibly does not add up is worse than none, because the first
  * analyst to check it stops trusting the score as well.
  */
-function RiskFactors({ factors }: { factors?: RiskFactor[] }) {
+function RiskFactors({
+  factors,
+  lead,
+}: {
+  factors?: RiskFactor[];
+  /** Said before the arithmetic when it stands apart from its score. */
+  lead?: string;
+}) {
+  const opening = lead ? <strong>{lead} · </strong> : null;
   if (!factors || factors.length === 0) {
     // Events ingested before the derivation was persisted have a score and no
     // explanation. Saying so is better than an empty space that reads as "no
     // factors contributed".
     return (
       <div className="tile-note" style={{ margin: 0 }}>
+        {opening}
         derivation not recorded
       </div>
     );
@@ -798,10 +834,19 @@ function RiskFactors({ factors }: { factors?: RiskFactor[] }) {
 
   return (
     <div className="tile-note" style={{ margin: 0 }}>
+      {opening}
       {factors.map((f) => `${f.reason} +${f.points}`).join(" · ")}
       {sum > 100 ? ` = ${sum}, capped at 100` : ""}
     </div>
   );
+}
+
+/**
+ * Whether an event gets the derivation row under it: a scored event, anywhere
+ * but a phone (where the same arithmetic sits behind "Why N" inside the card).
+ */
+function whyRow(event: EventRow, phone: boolean): boolean {
+  return !phone && event.risk_score > 0;
 }
 
 /**

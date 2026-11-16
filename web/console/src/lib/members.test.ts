@@ -262,9 +262,45 @@ describe("memberActions", () => {
     const remove = items.find((i) => i.id === "remove")!;
     expect(remove.disabled).toBe(true);
     expect(remove.title).toBe("You cannot remove yourself.");
-    // An admin may still end the owner's sessions; only the two refused
-    // items are dimmed, and the admin's own refusal names the owner rule.
+    // Nothing is dimmed for an admin acting on someone who is not an owner.
     const byAdmin = memberActions(admin, row("priya.n@acme.in"));
     expect(byAdmin.every((i) => !i.disabled)).toBe(true);
+  });
+
+  // Regression: an admin's menu on the owner's row offered "End all
+  // sessions", and on an owner's invitation offered Resend and Revoke -- all
+  // three enabled, all three refused by the server with "only an owner
+  // can...". The page's promise is to offer only what the server allows.
+  it("dims every action on an owner for an admin, with the reason", () => {
+    const onOwner = memberActions(admin, row("samiran@acme.in"));
+    expect(onOwner.every((i) => i.disabled)).toBe(true);
+    expect(onOwner.find((i) => i.id === "sessions")!.title).toMatch(
+      /Only an owner/,
+    );
+
+    const ownerInvite: MemberRow = {
+      kind: "invited",
+      id: "inv-1",
+      email: "new.owner@acme.in",
+      role: "owner",
+      auth: "email_code",
+      disabled: false,
+      expired: false,
+      isYou: false,
+    };
+    const onInvite = memberActions(admin, ownerInvite);
+    expect(ids(onInvite)).toEqual(["resend", "revoke"]);
+    expect(onInvite.every((i) => i.disabled)).toBe(true);
+    expect(onInvite[0]!.title).toMatch(/Only an owner/);
+
+    // The owner is refused none of them.
+    expect(memberActions(owner, ownerInvite).every((i) => !i.disabled)).toBe(
+      true,
+    );
+    const otherOwner: MemberRow = { ...ownerInvite, kind: "member", id: "o2" };
+    expect(
+      memberActions(owner, otherOwner).find((i) => i.id === "sessions")!
+        .disabled,
+    ).toBe(false);
   });
 });

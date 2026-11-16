@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { api, type RbacRole, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
@@ -9,7 +9,14 @@ import {
   roleNameProblem,
 } from "../lib/rbac";
 import { useAsync } from "../lib/useAsync";
-import { Chip, EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  Chip,
+  ConfirmButton,
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+} from "../components/ui";
 
 type Message = { tone: "success" | "warning" | "error"; text: string };
 
@@ -34,10 +41,21 @@ export function Roles({
   // Reads admit an owner, an admin, or rbac.manage through a custom role;
   // every mutation needs rbac.manage. The server re-answers each of them --
   // this only decides which controls are worth showing.
-  const canEdit = session.role === "owner" || session.role === "admin";
+  // Only an owner holds rbac.manage by default: an admin may read the roles
+  // and their assignments and the server refuses every change, so the
+  // controls are not offered to them. (A custom role that carries rbac.manage
+  // is not visible to the browser, and the server still answers for it.)
+  const canEdit = session.role === "owner";
+  // The roles and assignments are readable by owners and admins; everyone
+  // else is refused them, and asking would only show a raw refusal.
+  const canRead = session.role === "owner" || session.role === "admin";
 
   const [message, setMessage] = useState<Message | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
+  // Bumped whenever the set of roles changes, so the assignment card's role
+  // list is re-read too. Each card kept its own copy, and a role created in
+  // one was missing from the other until the page was reloaded.
+  const [rolesVersion, setRolesVersion] = useState(0);
 
   return (
     <>
@@ -51,7 +69,10 @@ export function Roles({
       {!canEdit ? (
         <Notice tone="warning">
           Only a role holding <span className="mono">rbac.manage</span> (owners)
-          changes roles and assignments. You can read them.
+          changes roles and assignments.{" "}
+          {canRead
+            ? "You can read them."
+            : "Custom roles are visible to owners and admins."}
         </Notice>
       ) : null}
 
@@ -59,18 +80,24 @@ export function Roles({
         <div className="split-main">
           <RolesCard
             canEdit={canEdit}
+            canRead={canRead}
+            version={rolesVersion}
+            onRolesChanged={() => setRolesVersion((v) => v + 1)}
             busy={busy}
             setBusy={setBusy}
             onMessage={setMessage}
             onUnauthenticated={onUnauthenticated}
           />
-          <AssignmentCard
-            canEdit={canEdit}
-            busy={busy}
-            setBusy={setBusy}
-            onMessage={setMessage}
-            onUnauthenticated={onUnauthenticated}
-          />
+          {canRead ? (
+            <AssignmentCard
+              canEdit={canEdit}
+              version={rolesVersion}
+              busy={busy}
+              setBusy={setBusy}
+              onMessage={setMessage}
+              onUnauthenticated={onUnauthenticated}
+            />
+          ) : null}
         </div>
 
         <MatrixCard onUnauthenticated={onUnauthenticated} />
@@ -151,12 +178,18 @@ function MatrixCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
 
 function RolesCard({
   canEdit,
+  canRead,
+  version,
+  onRolesChanged,
   busy,
   setBusy,
   onMessage,
   onUnauthenticated,
 }: {
   canEdit: boolean;
+  canRead: boolean;
+  version: number;
+  onRolesChanged: () => void;
   busy: string | undefined;
   setBusy: (b: string | undefined) => void;
   onMessage: (m: Message | undefined) => void;
@@ -165,10 +198,15 @@ function RolesCard({
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<RbacRole | undefined>();
 
-  const roles = useAsync(() => api.rbacRoles(), [], { onUnauthenticated });
+  const roles = useAsync(
+    () => (canRead ? api.rbacRoles() : Promise.resolve([] as RbacRole[])),
+    [canRead, version],
+    { onUnauthenticated },
+  );
 
+  // Bumping the version re-reads this list and the assignment card's.
   const reload = () => {
-    roles.reload();
+    onRolesChanged();
   };
 
   const remove = async (role: RbacRole) => {
@@ -219,6 +257,7 @@ function RolesCard({
 
       {creating ? (
         <RoleForm
+          existing={rows}
           busy={busy}
           setBusy={setBusy}
           onSaved={(text, tone) => {
@@ -231,7 +270,12 @@ function RolesCard({
         />
       ) : null}
 
-      {roles.loading && !roles.data ? (
+      {!canRead ? (
+        <EmptyState>
+          Custom roles are visible to owners and admins. The permissions each
+          built-in role holds are listed alongside.
+        </EmptyState>
+      ) : roles.loading && !roles.data ? (
         <Loading />
       ) : roles.error ? (
         <Notice>{roles.error}</Notice>
@@ -265,14 +309,13 @@ function RolesCard({
                 >
                   <Pencil size={14} aria-hidden="true" /> Edit
                 </button>
-                <button
-                  type="button"
+                <ConfirmButton
                   className="button button-small button-danger"
                   disabled={busy !== undefined}
-                  onClick={() => void remove(role)}
-                >
-                  <Trash2 size={14} aria-hidden="true" /> Delete
-                </button>
+                  label="Delete"
+                  armedLabel="Confirm delete"
+                  onConfirm={() => void remove(role)}
+                />
               </div>
             ) : null}
           </div>
@@ -303,6 +346,7 @@ function RolesCard({
  */
 function RoleForm({
   role,
+  existing = [],
   busy,
   setBusy,
   onSaved,
@@ -310,8 +354,11 @@ function RoleForm({
   onUnauthenticated,
 }: {
   role?: RbacRole;
+  /** The roles that exist, so a taken name is said before the request. */
+  existing?: readonly RbacRole[];
   busy: string | undefined;
   setBusy: (b: string | undefined) => void;
+  /** Called on success only; a refusal stays in the form, below. */
   onSaved: (text: string, tone: Message["tone"]) => void;
   onCancel: () => void;
   onUnauthenticated: () => void;
@@ -321,13 +368,17 @@ function RoleForm({
   const [selected, setSelected] = useState<Set<string>>(
     new Set(role?.permissions ?? []),
   );
+  // The server's refusal, kept beside the form. It used to close the form
+  // and discard what had been typed -- a name, a description and a pick of
+  // permissions -- to say "a role with this name already exists".
+  const [refusal, setRefusal] = useState<string | undefined>();
 
   const perms = useAsync(() => api.rbacPermissions(), [], {
     onUnauthenticated,
   });
   const groups = groupPermissions(perms.data?.permissions ?? []);
 
-  const problem = roleNameProblem(name, []);
+  const problem = roleNameProblem(name, existing);
   const canSave = !problem && selected.size > 0 && busy === undefined;
 
   const toggle = (p: string) =>
@@ -340,6 +391,7 @@ function RoleForm({
 
   const save = async () => {
     setBusy(role ? "update:" + role.name : "create");
+    setRefusal(undefined);
     try {
       if (role) {
         await api.rbacUpdateRole(role.name, {
@@ -364,9 +416,8 @@ function RoleForm({
     } catch (err) {
       // The create/update path answers 400 when the role names a permission
       // the caller does not hold; the assignment path answers 403 the same.
-      onSaved(
+      setRefusal(
         err instanceof Error ? err.message : "Could not save the role",
-        "error",
       );
     } finally {
       setBusy(undefined);
@@ -432,6 +483,8 @@ function RoleForm({
         </div>
       ))}
 
+      {refusal ? <Notice>{refusal}</Notice> : null}
+
       <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
         <button
           type="submit"
@@ -462,12 +515,15 @@ function RoleForm({
  *  adds on top, and the effective set that results. */
 function AssignmentCard({
   canEdit,
+  version,
   busy,
   setBusy,
   onMessage,
   onUnauthenticated,
 }: {
   canEdit: boolean;
+  /** Changes whenever the set of roles does; see Roles. */
+  version: number;
   busy: string | undefined;
   setBusy: (b: string | undefined) => void;
   onMessage: (m: Message | undefined) => void;
@@ -480,7 +536,9 @@ function AssignmentCard({
   const [draft, setDraft] = useState<Set<string> | undefined>();
   const [error, setError] = useState<string | undefined>();
 
-  const roles = useAsync(() => api.rbacRoles(), [], { onUnauthenticated });
+  const roles = useAsync(() => api.rbacRoles(), [version], {
+    onUnauthenticated,
+  });
 
   const user = (users.data ?? []).find((u) => u.id === userId);
 

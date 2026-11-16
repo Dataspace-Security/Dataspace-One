@@ -87,16 +87,13 @@ export function MyActivity({
   // The console-actions section: the caller's own audit rows, paged on seq.
   const [extraAuditPages, setExtraAuditPages] = useState<AuditEntry[]>([]);
   const [auditLoadingMore, setAuditLoadingMore] = useState(false);
-  const [auditMoreError, setAuditMoreError] = useState<
-    string | undefined
-  >();
+  const [auditMoreError, setAuditMoreError] = useState<string | undefined>();
   const [auditExhausted, setAuditExhausted] = useState(false);
 
   const audit = useAsync(() => api.myAudit(), [], { onUnauthenticated });
 
   const auditRows = [...(audit.data?.entries ?? []), ...extraAuditPages];
-  const auditCursor =
-    extraAuditPages.at(-1)?.seq ?? audit.data?.nextBefore;
+  const auditCursor = extraAuditPages.at(-1)?.seq ?? audit.data?.nextBefore;
   const canLoadMoreAudit = !auditExhausted && Boolean(auditCursor);
 
   const loadMoreAudit = async () => {
@@ -206,9 +203,9 @@ export function MyActivity({
         <h3 style={{ marginTop: 0 }}>Your console actions</h3>
         {audit.data && auditRows.length === 0 ? (
           <EmptyState>
-            No console actions recorded for your account yet. This section
-            shows what you did in this console -- policy changes, evidence
-            reads, device actions -- not agent activity on your devices.
+            No console actions recorded for your account yet. This section shows
+            what you did in this console -- policy changes, evidence reads,
+            device actions -- not agent activity on your devices.
           </EmptyState>
         ) : (
           <table>
@@ -222,14 +219,11 @@ export function MyActivity({
             <tbody>
               {auditRows.map((entry) => (
                 <tr key={entry.seq}>
-                  <td
-                    className="muted"
-                    title={absoluteTime(entry.occurred_at)}
-                  >
+                  <td className="muted" title={absoluteTime(entry.occurred_at)}>
                     {relativeTime(entry.occurred_at)}
                   </td>
                   <td>{entry.action}</td>
-                  <td className="muted">
+                  <td className="muted cell-text">
                     {describeDetail(entry.detail) || "—"}
                   </td>
                 </tr>

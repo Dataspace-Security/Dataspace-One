@@ -45,3 +45,40 @@ func TestCreatingATokenReturnsWhereEndpointsShouldConnect(t *testing.T) {
 		t.Errorf("token = %q", token)
 	}
 }
+
+// The seat count and the label are both typed by a person. A count past the
+// column's range reached the database and came back as a 500; a label of
+// spaces was stored as an invisible name, and one with no length limit pushed
+// the rest of the token list off the page.
+func TestCreatingATokenChecksWhatWasTyped(t *testing.T) {
+	f := newFixture(t)
+
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		want int
+	}{
+		{"seat count past the column", map[string]any{"label": "x", "max_uses": 3000000000, "expires_in_days": 7}, http.StatusBadRequest},
+		{"seat count past the ceiling", map[string]any{"label": "x", "max_uses": 1000001, "expires_in_days": 7}, http.StatusBadRequest},
+		{"seat count at the ceiling", map[string]any{"label": "x", "max_uses": 1000000, "expires_in_days": 7}, http.StatusCreated},
+		{"label past 80 characters", map[string]any{"label": strings.Repeat("a", 81), "max_uses": 5, "expires_in_days": 7}, http.StatusBadRequest},
+		{"label of 80 characters", map[string]any{"label": strings.Repeat("a", 80), "max_uses": 5, "expires_in_days": 7}, http.StatusCreated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", tc.body)
+			if rec.Code != tc.want {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tc.want, rec.Body)
+			}
+		})
+	}
+
+	rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{
+		"label": "   branch laptops  ", "max_uses": 5, "expires_in_days": 7,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d, body %s", rec.Code, rec.Body)
+	}
+	if got, _ := decode(t, rec.Body)["label"].(string); got != "branch laptops" {
+		t.Errorf("label = %q, want it trimmed", got)
+	}
+}

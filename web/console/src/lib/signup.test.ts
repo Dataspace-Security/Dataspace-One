@@ -165,6 +165,17 @@ describe("step gating", () => {
     expect(accountStepBlocked({ name: "S", email: "s@acme.in" })).toBe(false);
   });
 
+  it("holds step 1 on a deployment that does not offer sign-up", () => {
+    const filled = { name: "S", email: "s@acme.in" };
+    // Regression: /signup walked a person through steps 1 and 2 before the
+    // only disabled button, on a deployment whose auth methods said signup
+    // is off.
+    expect(accountStepBlocked({ ...filled, offered: false })).toBe(true);
+    expect(accountStepBlocked({ ...filled, offered: true })).toBe(false);
+    // Not answered yet: the form is not held hostage to a slow request.
+    expect(accountStepBlocked({ ...filled, offered: undefined })).toBe(false);
+  });
+
   it("holds step 2 until the address is known to be free", () => {
     const base = { org: "Acme", slug: "acme" };
     expect(workspaceStepBlocked({ ...base, availability: "unknown" })).toBe(

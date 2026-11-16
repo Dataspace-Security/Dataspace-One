@@ -1,11 +1,17 @@
 package api
 
 import (
+	"bytes"
+	"compress/gzip"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -77,6 +83,7 @@ func ConsoleHandler(dir string) (http.Handler, error) {
 	}
 
 	fileServer := http.FileServer(http.Dir(root))
+	gz := &gzipCache{files: map[string]gzipEntry{}}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setSecurityHeaders(w)
@@ -93,7 +100,20 @@ func ConsoleHandler(dir string) (http.Handler, error) {
 			} else {
 				w.Header().Set("Cache-Control", "no-cache")
 			}
+			if gz.serve(w, r, target, clean, info) {
+				return
+			}
 			fileServer.ServeHTTP(w, r)
+			return
+		}
+
+		// A path with a file extension that is not a file is a missing file,
+		// not a client-side route: no route here has a dot in it. Answering it
+		// with the shell (200, text/html) made a stale bundle name, a missing
+		// favicon and /robots.txt all look like pages -- a script tag that
+		// "loaded" HTML, and a robots file that was a web page.
+		if path.Ext(clean) != "" {
+			http.NotFound(w, r)
 			return
 		}
 
@@ -130,4 +150,87 @@ func setSecurityHeaders(w http.ResponseWriter) {
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
+}
+
+// gzipCache serves the console's text assets compressed, once each.
+//
+// The main bundle is ~790 KB of JavaScript and went out as-is: on a slow link
+// the console was a blank page for twenty seconds. Compressing on every
+// request would trade that for CPU, and the files only change when the
+// console is rebuilt, so each is compressed the first time it is asked for
+// and kept until its modification time changes.
+type gzipCache struct {
+	mu    sync.Mutex
+	files map[string]gzipEntry
+}
+
+type gzipEntry struct {
+	modTime time.Time
+	size    int64
+	body    []byte
+}
+
+// gzipTypes are the extensions worth compressing: text. Fonts and images are
+// already compressed.
+var gzipTypes = map[string]bool{
+	".js": true, ".css": true, ".html": true, ".json": true, ".svg": true,
+	".map": true, ".txt": true,
+}
+
+// serve writes the compressed file and reports true, or reports false and
+// leaves the request to the plain file server: the client did not ask for
+// gzip, the file is not text or is tiny, or the request is a range request.
+func (c *gzipCache) serve(w http.ResponseWriter, r *http.Request, target, clean string, info fs.FileInfo) bool {
+	ext := path.Ext(clean)
+	if !gzipTypes[ext] || info.Size() < 1024 {
+		return false
+	}
+	// The answer depends on the request header, whichever way it goes.
+	w.Header().Add("Vary", "Accept-Encoding")
+	if r.Method != http.MethodGet || r.Header.Get("Range") != "" ||
+		!acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		return false
+	}
+
+	c.mu.Lock()
+	e, ok := c.files[target]
+	c.mu.Unlock()
+	if !ok || !e.modTime.Equal(info.ModTime()) || e.size != info.Size() {
+		raw, err := os.ReadFile(target)
+		if err != nil {
+			return false
+		}
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		if _, err := zw.Write(raw); err != nil || zw.Close() != nil {
+			return false
+		}
+		e = gzipEntry{modTime: info.ModTime(), size: info.Size(), body: buf.Bytes()}
+		c.mu.Lock()
+		c.files[target] = e
+		c.mu.Unlock()
+	}
+
+	h := w.Header()
+	if ct := mime.TypeByExtension(ext); ct != "" {
+		h.Set("Content-Type", ct)
+	}
+	h.Set("Content-Encoding", "gzip")
+	h.Set("Content-Length", strconv.Itoa(len(e.body)))
+	_, _ = w.Write(e.body)
+	return true
+}
+
+// acceptsGzip reports whether an Accept-Encoding header lists gzip with a
+// non-zero quality.
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		name, q, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
+		}
+		q = strings.TrimSpace(q)
+		return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+	}
+	return false
 }

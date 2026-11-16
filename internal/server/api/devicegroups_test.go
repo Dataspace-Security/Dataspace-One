@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -58,6 +59,25 @@ func TestCreateDeviceGroupRequiresAName(t *testing.T) {
 				t.Fatalf("status %d, want 400: %s", rec.Code, rec.Body)
 			}
 		})
+	}
+}
+
+// A second group with a name already in use answered 500 "internal error":
+// the unique constraint fired and nothing translated it. It is the caller's
+// mistake, said as one.
+func TestCreatingADeviceGroupTwiceIsAConflict(t *testing.T) {
+	f := newFixture(t)
+
+	body := map[string]any{"name": "Finance laptops"}
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/device-groups", "token-a", body); rec.Code != http.StatusCreated {
+		t.Fatalf("first create = %d, want 201: %s", rec.Code, rec.Body)
+	}
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/device-groups", "token-a", body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("second create = %d, want 409: %s", rec.Code, rec.Body)
+	}
+	if msg, _ := decode(t, rec.Body)["error"].(string); !strings.Contains(msg, "already exists") {
+		t.Errorf("error = %q, want it to say the name is taken", msg)
 	}
 }
 

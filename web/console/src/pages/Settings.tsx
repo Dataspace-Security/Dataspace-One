@@ -14,6 +14,7 @@ import { Link } from "react-router-dom";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
+  ConfirmButton,
   EmptyState,
   Loading,
   Notice,
@@ -738,9 +739,12 @@ function ServiceAccountRow({
         {isAdmin ? (
           <td>
             {account.disabled ? null : (
-              <button className="button button-small" onClick={onDisable}>
-                Disable
-              </button>
+              <ConfirmButton
+                className="button button-small"
+                label="Disable"
+                armedLabel="Confirm disable"
+                onConfirm={onDisable}
+              />
             )}
           </td>
         ) : null}
@@ -906,12 +910,12 @@ function TokenManager({
                 {isAdmin ? (
                   <td>
                     {token.revoked_at ? null : (
-                      <button
+                      <ConfirmButton
                         className="button button-small"
-                        onClick={() => revoke(token.id)}
-                      >
-                        Revoke
-                      </button>
+                        label="Revoke"
+                        armedLabel="Confirm revoke"
+                        onConfirm={() => revoke(token.id)}
+                      />
                     )}
                   </td>
                 ) : null}

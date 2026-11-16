@@ -107,6 +107,8 @@ func TestWorkingHoursAreValidated(t *testing.T) {
 		{"end past midnight", map[string]any{"end_minute": 1441}},
 		{"days out of range", map[string]any{"days": 128}},
 		{"days negative", map[string]any{"days": -1}},
+		// Was accepted: an empty week scores every event as off-hours.
+		{"no working day at all", map[string]any{"days": 0}},
 		{"unknown timezone", map[string]any{"timezone": "Nowhere/Nowhere"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

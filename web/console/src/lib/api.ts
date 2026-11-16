@@ -2143,11 +2143,16 @@ export const api = {
    * "leave it alone", so a form that posts all three would overwrite a window
    * somebody else changed between the read and the save.
    */
-  setRetention: (change: Partial<RetentionWindows>) =>
-    request<{ retention: RetentionSettings; clamped: boolean }>(
-      "/api/v1/retention",
-      { method: "PUT", body: JSON.stringify(change) },
-    ),
+  /**
+   * `reason` matters only when the tenant requires a second person for
+   * retention changes: the server then applies nothing and answers with the
+   * queued request (`approval_id`) instead of the saved windows.
+   */
+  setRetention: (change: Partial<RetentionWindows> & { reason?: string }) =>
+    request<
+      | { retention: RetentionSettings; clamped: boolean }
+      | { approval_id: string; status: string; message?: string }
+    >("/api/v1/retention", { method: "PUT", body: JSON.stringify(change) }),
 
   /**
    * What the risk scorer's off-hours factor is evaluated against. Readable

@@ -342,6 +342,49 @@ async function main() {
     return key ? (body[key] ?? []) : body;
   };
 
+  // ---- 0. The sign-in page itself ---------------------------------------
+  // Two things only a browser can say about the page nobody is signed in to.
+  await step("the sign-in page fits a phone's width", async () => {
+    watcher.reset();
+    await page.setViewportSize({ width: 375, height: 812 });
+    try {
+      await page.goto("/", { waitUntil: "networkidle" });
+      await page.locator(".login-card").waitFor();
+      // With the developer token on there are three tabs, and a strip that
+      // could not wrap once pushed the whole card past the right edge.
+      const fit = await page.evaluate(() => {
+        const card = document.querySelector(".login-card").getBoundingClientRect();
+        return {
+          viewport: window.innerWidth,
+          page: document.documentElement.scrollWidth,
+          cardRight: Math.round(card.right),
+        };
+      });
+      if (fit.page > fit.viewport || fit.cardRight > fit.viewport) {
+        throw new Error(
+          `the sign-in page is wider than a ${fit.viewport}px screen (page ${fit.page}px, card ends at ${fit.cardRight}px)`,
+        );
+      }
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+  });
+
+  await step("owner recovery opens from the single sign-on tab", async () => {
+    watcher.reset();
+    await page.goto("/", { waitUntil: "networkidle" });
+    const sso = page.getByRole("tab", { name: "Single sign-on" });
+    if (await sso.count()) await sso.click();
+    const link = page.getByRole("button", { name: /Owner recovery/ });
+    if (!(await link.count())) return; // no single sign-on panel on this deployment
+    await link.click();
+    // The panel is not a tab; a page that treats it as an unoffered tab
+    // snaps straight back and this field never appears.
+    await page.locator("#recovery-code").waitFor();
+    await page.getByRole("button", { name: "Back to sign-in" }).click();
+    await page.locator("#recovery-code").waitFor({ state: "detached" });
+  });
+
   // ---- 1. Sign in -------------------------------------------------------
   await step("sign in with the access token", async () => {
     watcher.reset();
@@ -421,6 +464,39 @@ async function main() {
   };
 
   // ---- 3a. Resolve an incident with a note --------------------------------
+  // ---- Layout: the Events table --------------------------------------
+  // Eight columns in a card. They once needed ~1200px in a card 860px wide,
+  // so Risk sat behind a sideways scroll, and the score's derivation wrapped
+  // to eight lines in the last column, making every row ~170px tall.
+  await step("layout: the events table fits its card on a laptop", async () => {
+    await budget.reserve("events layout");
+    watcher.reset();
+    await page.goto("/events", { waitUntil: "networkidle" });
+    await page.locator(".events-table tbody tr").first().waitFor();
+    const fit = await page.evaluate(() => {
+      const wrap = document.querySelector(".table-wrap");
+      const heads = [...wrap.querySelectorAll("thead th")];
+      const rows = [...wrap.querySelectorAll("tbody tr:not(.event-why)")];
+      return {
+        card: wrap.clientWidth,
+        table: wrap.scrollWidth,
+        lastColumn: heads[heads.length - 1].textContent,
+        lastColumnRight: Math.round(heads[heads.length - 1].getBoundingClientRect().right),
+        cardRight: Math.round(wrap.getBoundingClientRect().right),
+        tallestRow: Math.max(...rows.map((r) => Math.round(r.getBoundingClientRect().height))),
+      };
+    });
+    if (fit.table > fit.card + 1 || fit.lastColumnRight > fit.cardRight + 1) {
+      throw new Error(
+        `the events table (${fit.table}px) does not fit its card (${fit.card}px): ${fit.lastColumn} ends at ${fit.lastColumnRight}px, the card at ${fit.cardRight}px`,
+      );
+    }
+    if (fit.tallestRow > 120) {
+      throw new Error(`an events row is ${fit.tallestRow}px tall: something is wrapping in a column too narrow for it`);
+    }
+    assertClean("events layout", watcher.state);
+  });
+
   await step("flow: resolve an incident with a note", async () => {
     await budget.reserve("incident flow");
     watcher.reset();

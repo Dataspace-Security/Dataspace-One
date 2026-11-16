@@ -178,3 +178,24 @@ export function describeEvents(
   if (events.length === 0) return "No events";
   return events.map((e) => labels[e] ?? e).join(", ");
 }
+
+/**
+ * A page that changes how many notices are unread says so here, and the
+ * bell in the top bar listens.
+ *
+ * The bell asks the server once a minute. Without this, "Mark all read"
+ * emptied the page and left the badge beside it saying 4 until that minute
+ * was up -- two numbers for the same thing, on the same screen.
+ */
+const unreadChanged = new EventTarget();
+
+/** Call after the unread count changed on the server. */
+export function announceUnreadChanged(): void {
+  unreadChanged.dispatchEvent(new Event("changed"));
+}
+
+/** Runs `listener` on every announcement; returns the unsubscribe. */
+export function onUnreadChanged(listener: () => void): () => void {
+  unreadChanged.addEventListener("changed", listener);
+  return () => unreadChanged.removeEventListener("changed", listener);
+}

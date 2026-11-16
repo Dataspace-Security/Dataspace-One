@@ -194,7 +194,10 @@ describe("needsYou", () => {
       tone: "critical",
       title: "2 incidents past SLA",
       sub: "finance-share (4 h), ops-kiosk-03 (1 h)",
-      href: "/incidents",
+      // Regression: the row linked to /incidents, which opens on "new" --
+      // and listed one of three overdue incidents, the other two being
+      // under investigation.
+      href: "/incidents?overdue=1",
     });
   });
 

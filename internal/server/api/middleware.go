@@ -78,9 +78,10 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			principal := tenancy.Principal{
 				UserID: session.UserID, TenantID: session.TenantID,
 				Email: session.Email, Role: session.Role,
-				MayViewEvidence: session.MayViewEvidence,
-				SessionID:       session.SessionID,
-				BreakGlass:      session.BreakGlass,
+				MayViewEvidence:  session.MayViewEvidence,
+				SessionID:        session.SessionID,
+				SessionExpiresAt: session.ExpiresAt,
+				BreakGlass:       session.BreakGlass,
 			}
 			if !s.checkAPIRateLimit(w, r, principal) {
 				return

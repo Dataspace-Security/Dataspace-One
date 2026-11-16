@@ -9,6 +9,7 @@ import {
   localToRFC3339,
   overdueCount,
   parseRings,
+  rolloutActions,
   targetStateLabel,
   targetStateTone,
   vendorSignatureLabel,
@@ -145,5 +146,58 @@ describe("localToRFC3339", () => {
     expect(localToRFC3339("2026-10-01T09:00")).toMatch(
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
     );
+  });
+});
+
+// Regression: the Deploy page offered New deployment, Details and Install
+// staged now -- and nothing to pause, resume, cancel or advance a rollout, so
+// one that was going wrong could only be stopped with a raw API call.
+describe("rolloutActions", () => {
+  const rings = [{}, {}, {}];
+  const names = (d: Parameters<typeof rolloutActions>[0]) =>
+    rolloutActions(d).map((a) => a.action);
+
+  it("offers pause, advance and cancel on an active deployment", () => {
+    expect(names({ state: "active", current_ring: 0, rings })).toEqual([
+      "pause",
+      "advance",
+      "cancel",
+    ]);
+  });
+
+  it("stops offering advance on the last ring", () => {
+    expect(names({ state: "active", current_ring: 2, rings })).toEqual([
+      "pause",
+      "cancel",
+    ]);
+  });
+
+  it("offers resume and cancel on a paused one", () => {
+    expect(names({ state: "paused", current_ring: 1, rings })).toEqual([
+      "resume",
+      "cancel",
+    ]);
+  });
+
+  it("lets a deployment still awaiting approval be cancelled, only", () => {
+    expect(
+      names({ state: "pending_approval", current_ring: 0, rings }),
+    ).toEqual(["cancel"]);
+  });
+
+  it("offers nothing once a deployment is over", () => {
+    for (const state of ["completed", "cancelled", "rejected", "failed"]) {
+      expect(names({ state, current_ring: 0, rings })).toEqual([]);
+    }
+  });
+
+  it("asks for a reason on everything but advance", () => {
+    const byAction = Object.fromEntries(
+      rolloutActions({ state: "active", current_ring: 0, rings }).map((a) => [
+        a.action,
+        a.needsReason,
+      ]),
+    );
+    expect(byAction).toEqual({ pause: true, advance: false, cancel: true });
   });
 });

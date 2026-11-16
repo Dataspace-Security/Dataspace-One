@@ -136,7 +136,9 @@ export function Inventory({
   /** Adds or replaces one of the tenant's own custom labels. */
   const addLabel = async () => {
     const name = newLabelName.trim();
-    const rank = Number(newLabelRank);
+    // Number("") is 0, so an empty field has to be refused before it is read:
+    // it was being saved as rank 0, the lowest, with no word of it.
+    const rank = newLabelRank.trim() === "" ? NaN : Number(newLabelRank);
     if (!name || !Number.isFinite(rank)) {
       setLabelFormError("name and a numeric rank are both required");
       return;

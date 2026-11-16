@@ -2,12 +2,19 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// ErrIncidentNotFound is returned when a write names an incident the tenant
+// does not have: one that never existed, or one that is another tenant's,
+// which is the same answer from where the caller stands.
+var ErrIncidentNotFound = errors.New("store: incident not found")
 
 // IncidentNote is one entry in an incident's written record.
 type IncidentNote struct {
@@ -39,6 +46,12 @@ func (db *DB) AddIncidentNote(ctx context.Context, tenantID, incidentID, authorI
 			note.ID, tenantID, incidentID, authorID, authorEmail, body,
 		).Scan(&note.CreatedAt)
 	})
+	// The foreign key is on (tenant_id, incident_id), so a violation is
+	// exactly "this tenant has no such incident".
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return IncidentNote{}, ErrIncidentNotFound
+	}
 	if err != nil {
 		return IncidentNote{}, fmt.Errorf("store: add incident note: %w", err)
 	}

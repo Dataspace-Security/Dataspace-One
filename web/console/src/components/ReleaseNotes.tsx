@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { X } from "lucide-react";
 import type { ReleaseEntry } from "../lib/api";
@@ -10,6 +11,7 @@ import {
   kindTone,
   type ReleaseFilter,
 } from "../lib/status";
+import { useModalFocus } from "../lib/useModalFocus";
 import { Chip } from "./ui";
 
 /**
@@ -39,6 +41,11 @@ export function ReleaseNotes({
   const [marking, setMarking] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+
+  // Before the effect below, so it remembers the version button that opened
+  // the panel and not the panel's own close button.
+  useModalFocus(panelRef);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -66,10 +73,17 @@ export function ReleaseNotes({
     }
   };
 
-  return (
+  // Rendered into <body>, not where the sidebar mounts it. The sidebar is
+  // position: sticky, which makes it a stacking context of its own, and the
+  // top bar is a later one with a z-index: left inside the sidebar, this
+  // panel's z-index only ranked it among the sidebar's children, so the top
+  // bar was painted over its header -- a click on Close landed on Sign out,
+  // and one on "Mark all read" changed the theme.
+  return createPortal(
     <>
       <div className="release-backdrop" onClick={onClose} aria-hidden="true" />
       <aside
+        ref={panelRef}
         className="release-panel"
         role="dialog"
         aria-modal="true"
@@ -145,7 +159,8 @@ export function ReleaseNotes({
           per ring and your fleet may be on several versions.
         </span>
       </aside>
-    </>
+    </>,
+    document.body,
   );
 }
 

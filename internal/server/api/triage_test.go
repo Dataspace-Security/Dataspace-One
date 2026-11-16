@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -332,6 +333,67 @@ func TestEmptyNoteIsRejected(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("body %q = %d, want 400", body, rec.Code)
 		}
+	}
+}
+
+// A note on an incident the tenant does not have answered 500: the foreign
+// key refused the insert and the handler reported a server fault. It is a 404,
+// and the same 404 whether the incident never existed or is another tenant's.
+func TestNoteOnAMissingIncidentIs404(t *testing.T) {
+	f := newFixture(t)
+	foreign, _ := seedIncident(t, f, f.tenantB, nil)
+
+	for name, id := range map[string]string{
+		"never existed":    "00000000-0000-7000-8000-000000000000",
+		"another tenant's": foreign.String(),
+	} {
+		rec := f.postJSON(t, "/api/v1/incidents/"+id+"/notes", "token-a",
+			map[string]any{"body": "looked into this"})
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404: %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+// A NUL byte in free text -- a note body here, the same on six search and
+// export endpoints -- reached PostgreSQL, which refuses it, and came back as a
+// 500 "internal error". It is the caller's input: 400.
+func TestATextWithANulByteIs400(t *testing.T) {
+	f := newFixture(t)
+	incidentID, _ := seedIncident(t, f, f.tenantA, nil)
+
+	rec := f.postJSON(t, "/api/v1/incidents/"+incidentID.String()+"/notes", "token-a",
+		map[string]any{"body": "before\u0000after"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400: %s", rec.Code, rec.Body)
+	}
+}
+
+// The limit is 8000 characters, and was counted in bytes: 3,000 Devanagari
+// letters (9,000 bytes) were refused as "over 8000".
+func TestANoteLimitCountsCharactersNotBytes(t *testing.T) {
+	f := newFixture(t)
+	incidentID, _ := seedIncident(t, f, f.tenantA, nil)
+	url := "/api/v1/incidents/" + incidentID.String() + "/notes"
+
+	devanagari := strings.Repeat("\u0928", 3000)
+	if rec := f.postJSON(t, url, "token-a", map[string]any{"body": devanagari}); rec.Code != http.StatusCreated {
+		t.Fatalf("3,000 characters = %d, want 201: %s", rec.Code, rec.Body)
+	}
+	if rec := f.postJSON(t, url, "token-a", map[string]any{"body": strings.Repeat("a", 8001)}); rec.Code != http.StatusBadRequest {
+		t.Errorf("8,001 characters = %d, want 400", rec.Code)
+	}
+}
+
+// API answers are per-person: no-store, and no content sniffing.
+func TestAPIAnswersAreNotCacheableAndNotSniffed(t *testing.T) {
+	f := newFixture(t)
+	rec := f.do(t, http.MethodGet, "/api/v1/incidents", "token-a")
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
 	}
 }
 

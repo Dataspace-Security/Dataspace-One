@@ -313,3 +313,18 @@ export function isPaletteShortcut(e: {
     (e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey) && !e.altKey
   );
 }
+
+/**
+ * A page's query string with the record link (`?id=`) taken out, other
+ * parameters kept: what the address becomes when the record a palette result
+ * opened is closed again.
+ *
+ * Left in, the link outlived the panel it opened: a reload reopened a record
+ * the person had closed, and choosing the same result again changed nothing
+ * in the address, so nothing opened.
+ */
+export function withoutRecordLink(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete("id");
+  return params.toString();
+}

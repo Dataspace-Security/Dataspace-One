@@ -7,7 +7,13 @@ import {
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+  ConfirmButton,
+} from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
 
 /**
@@ -163,7 +169,7 @@ export function Siem({
                   name="name"
                   className="input"
                   placeholder="soc-primary"
-                  pattern="[a-z0-9][a-z0-9_-]{1,62}"
+                  pattern="[a-z0-9][a-z0-9_\-]{1,62}"
                   title="Lowercase letters, digits, hyphen or underscore"
                   required
                 />
@@ -307,12 +313,11 @@ export function Siem({
                         >
                           {testing === d.name ? "Sending…" : "Send test"}
                         </button>{" "}
-                        <button
+                        <ConfirmButton
                           className="button button-danger"
-                          onClick={() => remove(d.name)}
-                        >
-                          Delete
-                        </button>
+                          label="Delete"
+                          onConfirm={() => remove(d.name)}
+                        />
                       </td>
                     ) : null}
                   </tr>

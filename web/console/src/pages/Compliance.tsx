@@ -16,6 +16,7 @@ import {
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
 import { relativeTime } from "../lib/format";
+import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import {
   EmptyState,
@@ -329,6 +330,18 @@ function Retention({
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | undefined>();
+  // Whether this tenant makes a retention change wait for a second person
+  // (Governance > Change approvals). When it does the server wants a reason
+  // with the change and queues it instead of applying it, so the form asks
+  // for one and says "sent for approval" rather than "saved". Asked only for
+  // someone who can edit; a failure leaves the form as it always was.
+  const [reason, setReason] = useState("");
+  const gate = useAsync(
+    () => (canEdit ? api.changeSettings() : Promise.resolve(undefined)),
+    [canEdit],
+    {},
+  );
+  const gated = gate.data?.settings["retention.change"] === "two_person";
 
   // Reset the form whenever the server's answer changes, so a save that the
   // server adjusted -- the evidence window clamped to a shortened event window
@@ -375,9 +388,20 @@ function Retention({
     try {
       // Only what changed. Sending all three would overwrite a window somebody
       // else altered between this page loading and this click.
-      const body: Record<string, number> = {};
+      const body: Record<string, number> & { reason?: string } = {};
       for (const f of changed) body[f.key] = Number(draft[f.key]);
+      if (gated) body.reason = reason.trim();
       const result = await api.setRetention(body);
+      if (isPendingChange(result)) {
+        // Nothing was applied: the windows on screen go back to what is
+        // stored, and the request waits on the Change approvals page.
+        setNote(
+          "Sent for approval. Nothing has changed yet: a second person has to approve it under Governance › Change approvals within 24 hours.",
+        );
+        setReason("");
+        onSaved();
+        return;
+      }
       setNote(
         result.clamped
           ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event row, so it cannot outlive it.`
@@ -444,14 +468,39 @@ function Retention({
         </tbody>
       </table>
 
+      {canEdit && gated ? (
+        <div className="field">
+          <label htmlFor="retention-reason">
+            Reason for the change (a second person approves it)
+          </label>
+          <input
+            id="retention-reason"
+            className="input"
+            value={reason}
+            maxLength={500}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Why these windows are changing"
+          />
+          {changed.length > 0 && gatedReasonProblem(reason) ? (
+            <div className="tile-note" style={{ margin: "4px 0 0" }}>
+              {gatedReasonProblem(reason)}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {canEdit ? (
         <p>
           <button
             className="button button-small"
             onClick={save}
-            disabled={saving || changed.length === 0}
+            disabled={
+              saving ||
+              changed.length === 0 ||
+              (gated && gatedReasonProblem(reason) !== undefined)
+            }
           >
-            {saving ? "Saving…" : "Save"}
+            {saving ? "Saving…" : gated ? "Send for approval" : "Save"}
           </button>{" "}
           <span className="tile-note">
             Shortening a window deletes data on the next sweep and cannot be
@@ -460,7 +509,13 @@ function Retention({
         </p>
       ) : null}
 
-      {note ? <Notice>{note}</Notice> : null}
+      {note ? (
+        <Notice
+          tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
+        >
+          {note}
+        </Notice>
+      ) : null}
 
       <p className="tile-note">
         <strong>Not covered by this sweep.</strong>{" "}
@@ -875,7 +930,12 @@ function WorkingHoursCard({
             <button
               className="button button-small"
               onClick={save}
-              disabled={saving || !changed}
+              // A week with no day ticked is refused by the server: it would
+              // score every event as off-hours.
+              disabled={saving || !changed || draft.days === 0}
+              title={
+                draft.days === 0 ? "Choose at least one working day" : undefined
+              }
               style={{ marginTop: 12 }}
             >
               {saving ? "Saving…" : "Save"}
@@ -890,7 +950,13 @@ function WorkingHoursCard({
         </p>
       )}
 
-      {note ? <Notice>{note}</Notice> : null}
+      {note ? (
+        <Notice
+          tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
+        >
+          {note}
+        </Notice>
+      ) : null}
     </div>
   );
 }
@@ -1051,7 +1117,13 @@ function PrivilegedUsersCard({
         </p>
       )}
 
-      {note ? <Notice>{note}</Notice> : null}
+      {note ? (
+        <Notice
+          tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
+        >
+          {note}
+        </Notice>
+      ) : null}
     </div>
   );
 }

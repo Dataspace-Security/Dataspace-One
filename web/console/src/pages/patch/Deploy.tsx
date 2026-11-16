@@ -21,9 +21,17 @@ import {
   targetStateLabel,
   targetStateTone,
   triggerLabel,
+  rolloutActions,
+  type RolloutAction,
 } from "../../lib/patch";
 import { useAsync } from "../../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../../components/ui";
+import {
+  ConfirmReason,
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+} from "../../components/ui";
 import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
 
 /**
@@ -164,6 +172,23 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
 
 /* --- Detail: per-device targets and the admin install action ------------- */
 
+const ROLLOUT_DONE: Record<RolloutAction, string> = {
+  pause: "Paused",
+  resume: "Resumed",
+  cancel: "Cancelled",
+  advance: "Advanced to the next ring:",
+};
+
+const ROLLOUT_BODY: Record<RolloutAction, string> = {
+  pause:
+    "No new devices are assigned while it is paused; devices already downloading or staged carry on. The reason goes to the audit log.",
+  resume:
+    "Assignment continues from where it stopped. The reason goes to the audit log.",
+  cancel:
+    "Ends the deployment: nothing further is assigned and it cannot be restarted — create a new one to try again. The reason goes to the audit log.",
+  advance: "",
+};
+
 function DeploymentDetail({
   id,
   isAdmin,
@@ -180,6 +205,11 @@ function DeploymentDetail({
     onUnauthenticated,
   });
   const [notice, setNotice] = useState<string | undefined>();
+  const [failure, setFailure] = useState<string | undefined>();
+  // The control waiting for a reason (every one but "advance"), and whether a
+  // request is in flight.
+  const [pending, setPending] = useState<RolloutAction | undefined>();
+  const [working, setWorking] = useState(false);
 
   if (detail.loading && !detail.data) return <Loading />;
   if (detail.error && !detail.data) return <Notice>{detail.error}</Notice>;
@@ -188,6 +218,28 @@ function DeploymentDetail({
   const { deployment: d, targets } = detail.data;
   const installable = installableCount(targets);
   const overdue = overdueCount(targets);
+  const controls = isAdmin ? rolloutActions(d) : [];
+  const pendingControl = controls.find((c) => c.action === pending);
+
+  const run = async (action: RolloutAction, reason: string) => {
+    setWorking(true);
+    setFailure(undefined);
+    setNotice(undefined);
+    try {
+      await api.patchDeploymentAction(d.deployment_id, action, reason);
+      setNotice(`${ROLLOUT_DONE[action]} ${d.name}.`);
+      setPending(undefined);
+      detail.reload();
+      onChanged();
+    } catch (err) {
+      // The server's own words ("can only pause an active deployment (is
+      // paused)") are the explanation; the list is stale if it got here.
+      setFailure(err instanceof Error ? err.message : "Could not do that");
+      detail.reload();
+    } finally {
+      setWorking(false);
+    }
+  };
 
   return (
     <div className="card">
@@ -202,6 +254,45 @@ function DeploymentDetail({
         .
       </p>
       {notice ? <Notice tone="success">{notice}</Notice> : null}
+      {failure ? <Notice>{failure}</Notice> : null}
+
+      {controls.length > 0 ? (
+        <div
+          className="chips"
+          role="group"
+          aria-label="Rollout controls"
+          style={{ margin: "8px 0" }}
+        >
+          {controls.map((c) => (
+            <button
+              key={c.action}
+              type="button"
+              className={
+                c.action === "cancel"
+                  ? "button button-small button-danger"
+                  : "button button-small"
+              }
+              disabled={working}
+              onClick={() =>
+                c.needsReason ? setPending(c.action) : void run(c.action, "")
+              }
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {pendingControl ? (
+        <ConfirmReason
+          title={`${pendingControl.label}: ${d.name}`}
+          body={ROLLOUT_BODY[pendingControl.action]}
+          confirmLabel={pendingControl.label}
+          busy={working}
+          onConfirm={(reason) => void run(pendingControl.action, reason)}
+          onCancel={() => setPending(undefined)}
+        />
+      ) : null}
 
       {isAdmin && d.state === "active" ? (
         <InstallStaged

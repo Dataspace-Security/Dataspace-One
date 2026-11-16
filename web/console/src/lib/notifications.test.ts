@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  announceUnreadChanged,
   canToggleChannel,
   describeEvents,
   describeQuietHours,
   markedReadMessage,
   minutesToTime,
+  onUnreadChanged,
   quietWindow,
   routeStatus,
   timeToMinutes,
@@ -148,5 +150,22 @@ describe("the feed", () => {
     expect(markedReadMessage(0)).toBe("Nothing was unread.");
     expect(markedReadMessage(1)).toBe("Marked 1 notification read.");
     expect(markedReadMessage(7)).toBe("Marked 7 notifications read.");
+  });
+});
+
+// Regression: "Mark all read" cleared the Notifications page while the bell
+// in the top bar kept its old count until its next once-a-minute poll.
+describe("the unread count changing", () => {
+  it("reaches a listener, and stops reaching it once unsubscribed", () => {
+    let heard = 0;
+    const stop = onUnreadChanged(() => {
+      heard += 1;
+    });
+    announceUnreadChanged();
+    announceUnreadChanged();
+    expect(heard).toBe(2);
+    stop();
+    announceUnreadChanged();
+    expect(heard).toBe(2);
   });
 });
