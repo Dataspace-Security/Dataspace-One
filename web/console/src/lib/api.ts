@@ -409,6 +409,10 @@ export interface CreatedToken {
    *  `-agent-url`; the console then shows a placeholder and says why, rather
    *  than printing a command built from a guess. */
   agent_url?: string;
+  /** The address and the token as one string: `install -token <code>` is the
+   *  whole command. Present only when `agent_url` is, and as secret as the
+   *  token it contains. */
+  enrolment_code?: string;
 }
 
 /** Which tenant this session belongs to, and what edition it runs. */

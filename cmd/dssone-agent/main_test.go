@@ -190,3 +190,22 @@ func TestRunningInsecurelySaysSoEveryTime(t *testing.T) {
 			"setting written once at enrollment is never mentioned again")
 	}
 }
+
+// One string is enough to enrol: a code carries the control plane's address, so
+// `install -token <code>` (and an MSI given only TOKEN) must work with no
+// -server. The decoding itself is tested in internal/enrolcode; what is left is
+// whether both commands call it before they insist on a server.
+func TestInstallAndEnrollAcceptAnEnrolmentCodeAlone(t *testing.T) {
+	for _, fn := range []string{"func runEnroll(", "func runInstall("} {
+		body := funcBody(t, agentSource(t), fn)
+		resolve := strings.Index(body, "enrolcode.Resolve(")
+		if resolve < 0 {
+			t.Errorf("%s never resolves an enrolment code, so a machine given only the code "+
+				"is told -server is required", fn)
+			continue
+		}
+		if need := strings.Index(body, `*server == ""`); need >= 0 && need < resolve {
+			t.Errorf("%s demands -server before it has looked inside the code", fn)
+		}
+	}
+}

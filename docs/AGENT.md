@@ -145,8 +145,21 @@ agent as a system service and starts it — and it is re-runnable, because an in
 failed halfway has to be fixable by running the same thing again:
 
 ```bash
+dssone-agent.exe install -token dsone1.…
+```
+
+The console shows an **enrolment code** (`dsone1.…`) beside every new token. It carries the
+control plane's address together with the token, so `-token` alone is enough and nothing else
+has to be typed or kept next to the secret. It is the same secret as the token inside it, and
+is shown once. The older two-value form still works, for a plain token or to send one fleet to
+a different listener (an explicit `-server` wins over the address in a code):
+
+```bash
 dssone-agent.exe install -server https://dlp.example.com:8443 -token dsdlp_ent_...
 ```
+
+A code is only issued when the service has `-agent-url` set; without it the console shows no
+install commands rather than ones that cannot work.
 
 ```bash
 dssone-agent.exe uninstall
@@ -184,6 +197,7 @@ For fleet rollout on Windows there is an MSI source in `deploy/msi/`, which take
 two values as properties. It has never been built or run — see the table above.
 
 ```bash
+msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… /quiet
 msiexec /i DataspaceOneAgent.msi SERVER=https://dlp.example.com:8443 TOKEN=dsdlp_ent_... /quiet
 ```
 

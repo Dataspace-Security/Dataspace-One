@@ -223,19 +223,19 @@ describe("formatBytes", () => {
 });
 
 describe("installCommands", () => {
-  // The whole point: the token is in the command. The page says "copy this now
-  // — it will not be shown again" and then used to print the command with
-  // <token> in angle brackets, leaving the operator to paste one into the other.
-  it("puts the real token and address into every command", () => {
-    const commands = installCommands({
-      token: "dsdlp_ent_ABC123",
-      agent_url: "https://dlp.bank.example:8443",
-    });
+  const code =
+    "dsone1.aHR0cHM6Ly9kbHAuYmFuay5leGFtcGxlOjg0NDN8ZHNkbHBfZW50X0FCQzEyMw";
+
+  // The whole point: one pasted value enrols a machine. The code carries the
+  // address with the token, so no command asks for a -server or SERVER, and none
+  // has a <placeholder> left for someone to fill in by hand.
+  it("puts the one enrolment code into every command, and nothing to fill in", () => {
+    const commands = installCommands({ enrolment_code: code });
 
     expect(commands.length).toBeGreaterThan(0);
     for (const c of commands) {
-      expect(c.command).toContain("dsdlp_ent_ABC123");
-      expect(c.command).toContain("https://dlp.bank.example:8443");
+      expect(c.command).toContain(code);
+      expect(c.command).not.toMatch(/-server|SERVER=/);
       expect(c.command).not.toContain("<");
     }
   });
@@ -243,35 +243,31 @@ describe("installCommands", () => {
   // install, not enroll: enroll leaves a machine that stops reporting at the
   // next reboot because nothing registered a service.
   it("uses the command that survives a reboot", () => {
-    for (const c of installCommands({ token: "t", agent_url: "https://x" })) {
+    for (const c of installCommands({ enrolment_code: code })) {
       expect(c.command).toMatch(/install|msiexec/);
       expect(c.command).not.toMatch(/\benroll\b/);
     }
   });
 
-  // A guessed hostname produces a command that looks right, gets pushed to a
-  // fleet, and fails everywhere. With no address there are no commands at all,
-  // and no placeholder to show.
-  it("shows no commands, and no placeholder, when the deployment has no agent URL", () => {
-    const token = { token: "dsdlp_ent_ABC123" };
-    expect(installCommands(token)).toEqual([]);
-    const why = enrolmentUnavailable(token);
+  // A command with no address looks right, gets pushed to a fleet, and fails
+  // everywhere. With no code there are no commands at all, and no placeholder.
+  it("shows no commands, and no placeholder, when the deployment has no agent address", () => {
+    expect(installCommands({})).toEqual([]);
+    const why = enrolmentUnavailable({});
     expect(why).toBeTruthy();
     expect(why).not.toContain("<");
     expect(why).not.toContain("-agent-url");
-    expect(why).not.toContain("dsdlp_ent_ABC123");
-    expect(enrolmentUnavailable({ agent_url: "https://x" })).toBeUndefined();
+    expect(enrolmentUnavailable({ enrolment_code: code })).toBeUndefined();
   });
 
   it("covers the MSI as well as the bare binary", () => {
-    const platforms = installCommands({
-      token: "t",
-      agent_url: "https://x",
-    }).map((c) => c.platform);
+    const platforms = installCommands({ enrolment_code: code }).map(
+      (c) => c.platform,
+    );
     expect(platforms.some((p) => /windows/i.test(p))).toBe(true);
     expect(platforms.some((p) => /macos|linux/i.test(p))).toBe(true);
     expect(
-      installCommands({ token: "t", agent_url: "https://x" }).some((c) =>
+      installCommands({ enrolment_code: code }).some((c) =>
         c.command.startsWith("msiexec"),
       ),
     ).toBe(true);

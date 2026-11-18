@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/dataspace-security/dssone/internal/enrolcode"
 )
 
 // testAgentURL is what the fixture's control plane tells endpoints to reach.
@@ -43,6 +45,32 @@ func TestCreatingATokenReturnsWhereEndpointsShouldConnect(t *testing.T) {
 	// And the token itself, which is the other half of that command.
 	if token, _ := body["token"].(string); !strings.HasPrefix(token, "dsdlp_ent_") {
 		t.Errorf("token = %q", token)
+	}
+}
+
+// A machine should need one string. The code carries the address with the token,
+// so `install -token <code>` is the whole command and an administrator cannot
+// paste a token into the wrong deployment's address.
+func TestCreatingATokenReturnsOneCodeThatCarriesTheAddress(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{
+		"label": "one string", "max_uses": 5, "expires_in_days": 7,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d, body %s", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	code, _ := body["enrolment_code"].(string)
+	addr, token, err := enrolcode.Decode(code)
+	if err != nil {
+		t.Fatalf("enrolment_code %q: %v", code, err)
+	}
+	if addr != testAgentURL {
+		t.Errorf("code address = %q, want %q", addr, testAgentURL)
+	}
+	if want, _ := body["token"].(string); token != want {
+		t.Errorf("code carries a different token than the response shows")
 	}
 }
 
