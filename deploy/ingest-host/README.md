@@ -1,0 +1,95 @@
+# The device-facing host
+
+Devices enrol and report over **mutual TLS**: each presents its own client
+certificate, and the tenant is known by which tenant CA signed it. That cannot go
+through Cloudflare or Temps's web proxy, which end the TLS connection, so the part
+of the service devices talk to runs on a host they reach directly. This directory
+is that host: `-role=ingest` (the agent listener and the event pipeline), on
+`https://oneagent.dataspacesecurity.com`, port 443.
+
+```
+ devices ──mTLS, 443──► this host (ingest) ──┐
+                                             ├──► the same Postgres, same DLP_CA_KEK
+ people ──HTTPS──► Cloudflare ► Temps (api) ─┘
+```
+
+The console on Temps keeps serving the console and API. It does not need the
+listener, the certificate or an open port; it only needs to know the address to
+put in install commands.
+
+## Before you start
+
+1. **A host with Docker**, whose public address `oneagent.dataspacesecurity.com`
+   resolves to, with Cloudflare's proxy **off** (DNS only). Ports 80 (for the
+   certificate check) and 443 must be open to the internet.
+2. **The database must be reachable from this host.** The console's Postgres may
+   sit on a private network (Temps's mesh); if so, give this host a route to it
+   (VPN or the mesh) and put its address in `DLP_DATABASE_HOST`. This is the most
+   likely thing to block you. Use `sslmode=require` or stronger across any
+   network you do not own.
+3. **The same `DLP_CA_KEK`** the console runs with, saved as `./secrets/ca_kek`
+   (one line, no trailing newline). It is the key tenant CAs are sealed under:
+   a different value makes every tenant CA unreadable and no device can enrol.
+4. **The old standalone Patcher is not holding port 443** here (it is on 8443,
+   so there is no clash), and nothing else on this host is on 80 or 443.
+
+## Set up
+
+```bash
+cd deploy/ingest-host
+cp .env.example .env            # fill it in: image tag, database, SMTP
+mkdir -p secrets && chmod 700 secrets
+# put the console's DLP_CA_KEK in secrets/ca_kek, chmod 600
+sudo ./issue-cert.sh oneagent.dataspacesecurity.com you@dataspacesecurity.com
+docker compose up -d
+docker compose logs --tail 50 ingest
+```
+
+`DSSONE_IMAGE` must be the **same image tag as the console**: both use one
+database, and a version mismatch is a schema mismatch. Update both together.
+
+The log should show the listener starting and no `agent listener certificate and
+-agent-url disagree` or `-agent-url is not set` line.
+
+## Point the console at it
+
+On Temps, set `DLP_AGENT_URL=https://oneagent.dataspacesecurity.com` (no
+listener variables: the listener is not on Temps). Set the repository variable
+`DSSONE_ROLE=api` so the console stops running a second, idle ingest pipeline,
+and redeploy. The Enrollment page then shows an enrolment code and install
+commands.
+
+## Check it from outside
+
+```bash
+openssl s_client -connect oneagent.dataspacesecurity.com:443 \
+  -servername oneagent.dataspacesecurity.com </dev/null 2>/dev/null \
+  | grep -E 'subject=|issuer=|Verification'
+```
+
+You should see the Let's Encrypt certificate and `Verification: OK`. Then enrol
+a test machine with `dssone-agent install -token <code>` and look for it under
+Devices.
+
+## Running it
+
+- **Renewal** is automatic: certbot renews at 60 days and runs `renew-hook.sh`,
+  which copies the pair into `./secrets` and restarts the listener. Check with
+  `sudo certbot renew --dry-run`.
+- **Upgrades:** change `DSSONE_IMAGE` to the console's new tag and
+  `docker compose up -d`. Do the console and this host in one sitting.
+- **More capacity or availability:** run a second host the same way and put a
+  layer-4 (TCP passthrough) load balancer in front, pointing the name at it. Do
+  not use a load balancer that ends TLS: it would hide the client certificate.
+- **Metrics** are on `127.0.0.1:9100` (no authentication; never publish it).
+
+## If something looks wrong
+
+- **Devices say "certificate invalid"**: the certificate does not name the host
+  in `DLP_AGENT_URL`, or the chain is incomplete (use `fullchain.pem`, which the
+  hook does).
+- **The container exits at start with a database error**: this host cannot reach
+  Postgres, or the passwords or `sslmode` are wrong.
+- **Devices connect but are all refused**: `DLP_CA_KEK` differs from the
+  console's.
+- **No Enrollment commands in the console**: `DLP_AGENT_URL` is empty on Temps.

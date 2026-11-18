@@ -1,5 +1,12 @@
 # Device enrolment on the Temps deployment
 
+> **Recommended: run the listener on its own host.** Temps publishes web traffic
+> only, so the device listener cannot be reached through it. The supported shape
+> is `-role=api` on Temps and `-role=ingest` on a host devices reach directly:
+> see [deploy/ingest-host/README.md](../../deploy/ingest-host/README.md). On
+> Temps you then set only `DLP_AGENT_URL`. The rest of this page is for a
+> platform that can publish the port itself.
+
 Devices enrol, and then report, over a listener of their own: mutual TLS on a
 separate port. It cannot share the console's address, because the console sits
 behind Cloudflare and Temps's web proxy, which end the TLS connection and so

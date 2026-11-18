@@ -93,12 +93,17 @@ func agentCertCovers(cert tls.Certificate, agentURL string) error {
 // console down for everyone on the deployment, but each leaves enrolment
 // broken in a way that is silent until someone tries it.
 func warnAgentSettings(cfg config, log *slog.Logger) {
+	r, _ := parseRole(cfg.role)
 	switch {
 	case cfg.agentAddr != "" && cfg.agentURL == "":
 		log.Warn("the agent listener is on but -agent-url is not set; the console will show no install "+
 			"commands or enrolment code until it is", "agent_addr", cfg.agentAddr)
-	case cfg.agentAddr == "" && cfg.agentURL != "":
-		log.Warn("-agent-url is set but the agent listener is off (no -agent-addr); the console will hand "+
-			"out enrolment codes that point at nothing", "agent_url", cfg.agentURL)
+	case cfg.agentAddr == "" && cfg.agentURL != "" && r.RunsIngest():
+		// An api-role console legitimately has a URL and no listener: its
+		// ingest tier runs elsewhere (deploy/ingest-host). A process that is
+		// meant to serve devices and has no listener is the mistake.
+		log.Warn("-agent-url is set and this process runs ingest, but the agent listener is off "+
+			"(no -agent-addr); devices cannot enrol here unless an ingest-role server serves that address",
+			"agent_url", cfg.agentURL, "role", cfg.role)
 	}
 }

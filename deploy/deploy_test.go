@@ -37,6 +37,7 @@ var manifests = []string{
 	"airgap/compose.yml",
 	"docker-compose.yml",
 	"production/docker-compose.yml",
+	"ingest-host/docker-compose.yml",
 }
 
 // examples are opt-in compose OVERRIDES. They are deliberately not in
@@ -382,7 +383,8 @@ func TestComposeAcceptsTheManifests(t *testing.T) {
 				"DLP_DATABASE_HOST=localhost",
 				"DLP_SMTP_HOST=smtp.example", "DLP_SMTP_FROM=noreply@example",
 				"DLP_SMTP_USERNAME=u", "DLP_SMTP_PASSWORD=p",
-				"DLP_PLATFORM_ADMIN_TOKEN=x", "DLP_STATUS_ADMIN_TOKEN=x")
+				"DLP_PLATFORM_ADMIN_TOKEN=x", "DLP_STATUS_ADMIN_TOKEN=x",
+				"DSSONE_IMAGE=dssone:test", "DLP_AGENT_URL=https://agents.example")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("compose rejected %s: %v\n%s", name, err, out)
 			}
