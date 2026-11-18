@@ -27,6 +27,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/service"
+	"github.com/dataspace-security/dssone/internal/enrolcode"
 )
 
 // Stamped at link time by scripts/build-release.sh. A binary that cannot say
@@ -75,11 +76,16 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dssone-agent - Dataspace One endpoint agent
 
 Usage:
+  dssone-agent install -token <enrolment-code> [-data-dir <path>]
   dssone-agent install -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent uninstall [-purge]
+  dssone-agent enroll -token <enrolment-code> [-data-dir <path>]
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
   dssone-agent status [-data-dir <path>]
+
+An enrolment code (dsone1.…, shown in the console beside the token) carries the
+control plane address, so -token alone is enough.
 
 install is the one an installer calls: it enrols, remembers where, registers
 the agent as a system service and starts it. enroll and run are the same thing
@@ -112,8 +118,14 @@ func runEnroll(args []string, log *slog.Logger) error {
 	if *token == "" {
 		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")
 	}
+	// -token takes either a plain token (then -server is needed) or an
+	// enrolment code, which carries the address too.
+	var err error
+	if *server, *token, err = enrolcode.Resolve(*server, *token); err != nil {
+		return fmt.Errorf("enroll: %w", err)
+	}
 	if *server == "" || *token == "" {
-		return errors.New("enroll: -server and -token are required")
+		return errors.New("enroll: an enrolment code, or -server and -token, is required")
 	}
 	if err := refuseInsecureRelease(*insecure); err != nil {
 		return err
@@ -330,6 +342,14 @@ func runInstall(args []string, log *slog.Logger) error {
 	if *token == "" {
 		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")
 	}
+	// An enrolment code supplies the address as well; a blank -server (an MSI
+	// installed without SERVER passes one) then falls through to it.
+	if *token != "" {
+		var rerr error
+		if *server, *token, rerr = enrolcode.Resolve(*server, *token); rerr != nil {
+			return fmt.Errorf("install: %w", rerr)
+		}
+	}
 
 	// The absolute path of this binary, resolved now. A service definition
 	// pointing at a relative path, or at a temporary directory the installer is
@@ -352,7 +372,7 @@ func runInstall(args []string, log *slog.Logger) error {
 		// and carry on to the service, which is what makes a retry safe.
 		log.Info("already enrolled; reusing the existing identity", "data_dir", absData)
 	case *server == "" || *token == "":
-		return errors.New("install: -server and -token are required for a first install")
+		return errors.New("install: an enrolment code, or -server and -token, is required for a first install")
 	default:
 		if err := runEnroll([]string{
 			"-server", *server, "-token", *token, "-data-dir", absData,

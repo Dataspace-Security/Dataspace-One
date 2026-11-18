@@ -256,63 +256,47 @@ export interface InstallCommand {
 }
 
 /**
- * The commands that put this token on an endpoint.
- *
- * The page they appear on says "copy this now — it will not be shown again",
- * and then used to print `dssone-agent enroll -server <url> -token <token>` with
- * both of those literally in angle brackets. The one moment the token exists is
- * the one moment it was left out of the command, so an administrator copied a
- * secret, copied a command, and pasted one into the other by hand.
- *
- * `install` rather than `enroll`, because that is the command that leaves behind
- * a machine still reporting after a reboot: it enrols, remembers the address,
- * registers the service and starts it.
- *
- * When the deployment has not set an agent URL the placeholder stays and the
- * caller is told why. A command built from a guessed hostname is one an operator
- * copies, runs on five hundred machines, and spends a day debugging.
- */
-/**
  * Said, in place of the install commands, when the service has no device
- * address configured. Commands built without one carry a placeholder and fail on
- * every machine they are run on, so none are shown. The sentence is short and
- * plain: whoever is reading it is enrolling devices, not running the server, and
- * the flag that fixes it is in the runbook rather than on this page.
+ * address configured. Commands built without one fail on every machine they are
+ * run on, so none are shown. The sentence is short and plain: whoever is reading
+ * it is enrolling devices, not running the server, and the flag that fixes it is
+ * in the runbook rather than on this page.
  */
 export const NO_AGENT_ADDRESS =
   "Install commands will appear here once device enrolment is switched on for this service. Your token stays valid.";
 
 /** Why there are no install commands, or undefined when there are. */
 export function enrolmentUnavailable(token: {
-  token?: string;
-  agent_url?: string;
+  enrolment_code?: string;
 }): string | undefined {
-  return token.agent_url ? undefined : NO_AGENT_ADDRESS;
+  return token.enrolment_code ? undefined : NO_AGENT_ADDRESS;
 }
 
+/**
+ * The commands that put an enrolment code on an endpoint. The code carries the
+ * control plane's address with the token, so none of them names a server: that
+ * is what lets a machine be enrolled by one pasted value.
+ */
 export function installCommands(token: {
-  token: string;
-  agent_url?: string;
+  enrolment_code?: string;
 }): InstallCommand[] {
-  const server = token.agent_url ?? "";
-  // No address, no commands: a placeholder in one is a command that looks right,
-  // gets copied to a fleet, and fails everywhere.
-  if (!server) return [];
+  const code = token.enrolment_code ?? "";
+  // No code, no commands: one without an address looks right, gets copied to a
+  // fleet, and fails everywhere.
+  if (!code) return [];
 
   return [
     {
       platform: "Windows (fleet rollout)",
-      command:
-        `msiexec /i DataspaceOneAgent.msi SERVER=${server} ` +
-        `TOKEN=${token.token} /quiet`,
+      command: `msiexec /i DataspaceOneAgent.msi TOKEN=${code} /quiet`,
     },
     {
       platform: "Windows (one machine)",
-      command: `dssone-agent.exe install -server ${server} -token ${token.token}`,
+      command: `dssone-agent.exe install -token ${code}`,
     },
     {
       platform: "macOS and Linux",
-      command: `sudo dssone-agent install -server ${server} -token ${token.token}`,
+      command: `sudo dssone-agent install -token ${code}`,
     },
   ];
 }

@@ -40,8 +40,13 @@
 
   # Properties the administrator sets
 
-    SERVER   required   https://dlp.bank.example:8443
-    TOKEN    required   dsdlp_ent_...
+    TOKEN    required   the enrolment code from the console (dsone1.…), which
+                        carries the control plane address as well
+    SERVER   optional   https://dlp.bank.example:8443; needed only when TOKEN
+                        is a plain token (dsdlp_ent_…), and overrides the
+                        address inside a code
+
+      msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… /quiet
 
       msiexec /i DataspaceOneAgent.msi ^
         SERVER=https://dlp.bank.example:8443 ^

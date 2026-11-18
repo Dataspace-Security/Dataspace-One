@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dataspace-security/dssone/internal/enrolcode"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -56,6 +57,11 @@ type createTokenResponse struct {
 	// this is the one moment both halves exist at once: the token is shown here
 	// and never again, so a command assembled later cannot include it.
 	AgentURL string `json:"agent_url,omitempty"`
+	// EnrolmentCode is the address and the token as one string, so a machine is
+	// enrolled with `install -token <code>` and nothing else. Present only when
+	// AgentURL is, and, like the token, only in this response: it contains the
+	// token and is as secret as it is.
+	EnrolmentCode string `json:"enrolment_code,omitempty"`
 }
 
 func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +123,16 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// A malformed -agent-url (the server refuses to start with one on the
+	// single-tenant path, but this one is optional) yields no code rather than a
+	// failed request: the token is already minted and must not be lost.
+	var code string
+	if s.agentURL != "" {
+		code, _ = enrolcode.Encode(s.agentURL, plaintext)
+	}
+
 	writeJSON(w, r, http.StatusCreated, createTokenResponse{
+		EnrolmentCode: code,
 		ID:            saved.ID,
 		Token:         plaintext,
 		Label:         saved.Label,
