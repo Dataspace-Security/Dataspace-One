@@ -368,7 +368,7 @@ func (s *Server) tenantProducts(ctx context.Context, tenantID uuid.UUID, kills b
 	// The entitlement authority: the licence grant on-prem, tenant_entitlements
 	// in SaaS, resolved by the single seam (entsource.go). Soft-fails to no
 	// views (so the plan-derived DLP view above is still returned).
-	for _, view := range s.entitledProducts(ctx, tenantID) {
+	for _, view := range s.visibleProducts(ctx, tenantID) {
 		product := view.Product
 		productKey := string(product)
 		fs := out[productKey]

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/license"
 	"github.com/dataspace-security/dssone/internal/server/billing"
@@ -116,4 +117,56 @@ func (s *Server) grantFor(product billing.Product) (license.Grant, bool) {
 		return s.licensing.GrantFor(string(product))
 	}
 	return license.Grant{}, false
+}
+
+// trialActive reports whether the workspace is on a trial that has not ended.
+// SaaS only: a licence-governed or single-tenant deployment is licensed, not
+// trialled, and its tenant row carries the default plan rather than anything
+// that means a trial. Fails closed on a store error, because this only ever
+// adds features.
+func (s *Server) trialActive(ctx context.Context, tenantID uuid.UUID) bool {
+	if s.licenceGoverned || s.singleTenant {
+		return false
+	}
+	facts, err := s.accountFacts(ctx, tenantID)
+	if err != nil {
+		return false
+	}
+	return billing.TrialActive(facts.Plan, facts.TrialEndsAt, time.Now())
+}
+
+// visibleProducts is entitledProducts with the trial overlay on: for a
+// workspace on a live trial, every product holds every paid feature. It is what
+// the console's menu and the Patcher routes read, so a trial can use all of DLP
+// and Patcher.
+//
+// It is deliberately not what usage metering or invoicing read: those stay on
+// entitledProducts, the stored entitlement, so nothing a trial can see is ever
+// priced or billed.
+func (s *Server) visibleProducts(ctx context.Context, tenantID uuid.UUID) []billing.EntitlementView {
+	views := s.entitledProducts(ctx, tenantID)
+	if !s.trialActive(ctx, tenantID) {
+		return views
+	}
+	for _, product := range []billing.Product{billing.ProductDLP, billing.ProductPatcher} {
+		held := -1
+		var existing []string
+		for i, v := range views {
+			if v.Product == product {
+				held = i
+				for f, on := range v.Allowed {
+					if on {
+						existing = append(existing, string(f))
+					}
+				}
+			}
+		}
+		view := billing.NewEntitlementView(product, billing.TrialAllowed(product, existing))
+		if held >= 0 {
+			views[held] = view
+		} else {
+			views = append(views, view)
+		}
+	}
+	return views
 }

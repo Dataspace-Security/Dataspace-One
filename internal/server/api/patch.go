@@ -50,7 +50,7 @@ func (s *Server) patchConfigured(w http.ResponseWriter, r *http.Request) bool {
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return false
 	}
-	for _, view := range s.entitledProducts(r.Context(), tenantID) {
+	for _, view := range s.visibleProducts(r.Context(), tenantID) {
 		if view.Product == billing.ProductPatcher {
 			return true
 		}

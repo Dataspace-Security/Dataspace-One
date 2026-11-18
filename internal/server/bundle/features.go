@@ -45,6 +45,17 @@ func (s *Service) featuresFor(ctx context.Context, tenantID uuid.UUID, groupID *
 		groupScope = groupID.String()
 	}
 
+	// A workspace on a live trial resolves every paid feature on, for every
+	// product, so the agents it enrols behave as the console tells the
+	// administrator they will. SaaS only: on-prem the signed grant is the
+	// authority and a trial is not a thing.
+	trial := false
+	if s.licenceGrants == nil {
+		if acct, err := s.db.TenantAccount(ctx, tenantID); err == nil {
+			trial = billing.TrialActive(acct.Plan, acct.TrialEndsAt, s.now())
+		}
+	}
+
 	out := map[string]map[string]bool{}
 	for _, product := range []billing.Product{billing.ProductDLP, billing.ProductPatcher} {
 		productKey := string(product)
@@ -68,6 +79,9 @@ func (s *Service) featuresFor(ctx context.Context, tenantID uuid.UUID, groupID *
 			if err == nil {
 				allowed = ent.AllowedFeatures
 			}
+		}
+		if trial {
+			allowed = billing.TrialAllowed(product, allowed)
 		}
 		view := billing.NewEntitlementView(product, allowed)
 
