@@ -253,9 +253,6 @@ export function formatBytes(bytes: number): string {
 export interface InstallCommand {
   platform: string;
   command: string;
-  /** Set when the command still contains a placeholder the operator must
-   *  replace, with the reason why. */
-  incomplete?: string;
 }
 
 /**
@@ -276,22 +273,31 @@ export interface InstallCommand {
  * copies, runs on five hundred machines, and spends a day debugging.
  */
 /**
- * Said when the service has no device address configured. The commands then
- * carry a placeholder and a machine running one fails to enrol, which is what
- * "I'm unable to enroll the devices" (DSSONE-3) looked like from the console:
- * a warning in small print, written for someone who runs the server, under
- * commands that cannot work.
+ * Said, in place of the install commands, when the service has no device
+ * address configured. Commands built without one carry a placeholder and fail on
+ * every machine they are run on, so none are shown. The sentence is short and
+ * plain: whoever is reading it is enrolling devices, not running the server, and
+ * the flag that fixes it is in the runbook rather than on this page.
  */
 export const NO_AGENT_ADDRESS =
-  "Devices cannot enrol on this service yet: the address they should connect to has not been set up, so the commands in this notice contain a placeholder and will fail. Your token stays valid. Ask your administrator or Dataspace support to enable device enrolment; if you run the control plane yourself, start it with -agent-url.";
+  "Install commands will appear here once device enrolment is switched on for this service. Your token stays valid.";
+
+/** Why there are no install commands, or undefined when there are. */
+export function enrolmentUnavailable(token: {
+  token?: string;
+  agent_url?: string;
+}): string | undefined {
+  return token.agent_url ? undefined : NO_AGENT_ADDRESS;
+}
 
 export function installCommands(token: {
   token: string;
   agent_url?: string;
 }): InstallCommand[] {
-  const url = token.agent_url ?? "";
-  const server = url || "https://<control-plane>:8443";
-  const incomplete = url ? undefined : NO_AGENT_ADDRESS;
+  const server = token.agent_url ?? "";
+  // No address, no commands: a placeholder in one is a command that looks right,
+  // gets copied to a fleet, and fails everywhere.
+  if (!server) return [];
 
   return [
     {
@@ -299,17 +305,14 @@ export function installCommands(token: {
       command:
         `msiexec /i DataspaceOneAgent.msi SERVER=${server} ` +
         `TOKEN=${token.token} /quiet`,
-      incomplete,
     },
     {
       platform: "Windows (one machine)",
       command: `dssone-agent.exe install -server ${server} -token ${token.token}`,
-      incomplete,
     },
     {
       platform: "macOS and Linux",
       command: `sudo dssone-agent install -server ${server} -token ${token.token}`,
-      incomplete,
     },
   ];
 }

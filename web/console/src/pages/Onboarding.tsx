@@ -9,7 +9,7 @@ import {
   type PublishResult,
   type SessionInfo,
 } from "../lib/api";
-import { installCommands } from "../lib/format";
+import { enrolmentUnavailable, installCommands } from "../lib/format";
 import {
   POLL_FAST_MS,
   STARTER_POLICIES,
@@ -280,7 +280,7 @@ function InstallStep({
   };
 
   const commands = token ? installCommands(token) : [];
-  const incomplete = commands[0]?.incomplete;
+  const unavailable = token ? enrolmentUnavailable(token) : undefined;
 
   return (
     <>
@@ -389,10 +389,8 @@ function InstallStep({
 
                 <div>
                   <span className="eyebrow">Run on the endpoint</span>
-                  {incomplete ? (
-                    <div className="notice notice-error" role="alert">
-                      {incomplete}
-                    </div>
+                  {unavailable ? (
+                    <div className="tile-note">{unavailable}</div>
                   ) : null}
                   {commands.map((c) => (
                     <div key={c.platform} className="onboarding-command">
