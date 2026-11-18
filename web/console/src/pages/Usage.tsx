@@ -7,7 +7,6 @@ import {
   type UsageQuota,
   type UsageReport,
 } from "../lib/api";
-import { formatINR } from "../lib/billing";
 import { useAsync } from "../lib/useAsync";
 import {
   barGap,
@@ -411,9 +410,6 @@ function Metered({ u }: { u: UsageReport }) {
     <section className="card usage-metered">
       <div className="usage-chart-head">
         <h2 className="card-title">Metered this period</h2>
-        <span className="muted">
-          total {formatINR(u.metering.total_paise, { decimals: true })}
-        </span>
       </div>
       {lines.length === 0 ? (
         <p className="tile-note" style={{ margin: 0 }}>
@@ -428,8 +424,6 @@ function Metered({ u }: { u: UsageReport }) {
             <tr>
               <th>Feature</th>
               <th>Endpoints</th>
-              <th>Per endpoint / mo</th>
-              <th>Amount</th>
             </tr>
           </thead>
           <tbody>
@@ -441,19 +435,14 @@ function Metered({ u }: { u: UsageReport }) {
                   </span>
                 </td>
                 <td className="mono num">{l.distinct_endpoints}</td>
-                <td className="mono">{formatINR(l.unit_paise)} / mo</td>
-                <td className="mono">
-                  {formatINR(l.amount_paise, { decimals: true })}
-                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
       <p className="tile-note" style={{ margin: 0 }}>
-        Endpoints count distinct machines with the feature on, priced per
-        endpoint per month; a killed feature is withheld before it is metered
-        and never lands here at a zero price.
+        Endpoints count distinct machines with the feature on. Pricing is agreed
+        with Dataspace, so no price is shown here.
       </p>
     </section>
   );

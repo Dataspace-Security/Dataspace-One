@@ -5,17 +5,13 @@ import {
   type BillingInvoice,
   type BillingInvoiceLine,
   type BillingLedgerPage,
-  type BillingPlan,
   type BillingSummary,
   type RetentionResponse,
   type SessionInfo,
 } from "../lib/api";
 import {
   BILLING_INVOICES_CSV,
-  SEAT_STEP,
-  classifyChange,
   currentPlanTitle,
-  ctaLabel,
   dunningDetail,
   DUNNING_STATE_LABELS,
   dunningTone,
@@ -23,8 +19,6 @@ import {
   invoiceBillingAllowed,
   periodLabel,
   periodMonths,
-  perSeatPaise,
-  planChangeConfirm,
   planName,
   providerCopy,
   regionLabel,
@@ -34,14 +28,16 @@ import {
   usedPercent,
 } from "../lib/billing";
 import { useAsync } from "../lib/useAsync";
+
+/** Where "contact us" goes. Pricing is agreed with each customer. */
+const CONTACT_HREF =
+  "mailto:support@dataspace.app?subject=Dataspace%20One%20pricing";
 import {
-  ConfirmButton,
   ConfirmReason,
   EmptyState,
   Loading,
   Notice,
   PageHead,
-  Segmented,
   StatTile,
 } from "../components/ui";
 
@@ -72,13 +68,9 @@ interface Loaded {
 export function Billing({
   session,
   onUnauthenticated,
-  onPlanChanged,
 }: {
   session: SessionInfo;
   onUnauthenticated: () => void;
-  /** Re-reads the account state: paying for an ended trial lifts the
-   *  read-only banner now rather than at the next minute's poll. */
-  onPlanChanged?: () => void;
 }) {
   const isOwner = session.role === "owner";
   const isAdmin = isOwner || session.role === "admin";
@@ -125,15 +117,6 @@ export function Billing({
       setBusy(false);
     }
   };
-
-  const addSeats = () =>
-    run(
-      () => api.addSeats(SEAT_STEP),
-      () => ({
-        text: `Added ${SEAT_STEP} seats. They are billed from the next invoice at the plan's rate.`,
-        tone: "success",
-      }),
-    );
 
   if (state.loading && !state.data) return <Loading />;
   if (state.error && !state.data)
@@ -191,17 +174,13 @@ export function Billing({
                   {b.seats.left} device seat{b.seats.left === 1 ? "" : "s"}{" "}
                   left.
                 </strong>{" "}
-                Add seats before the next enrollment batch.
+                Ask us for more seats before the next enrollment batch.
               </span>
               <span className="billing-spacer" />
               {isAdmin ? (
-                <ConfirmButton
-                  className="button button-small"
-                  label={`Add ${SEAT_STEP} seats`}
-                  armedLabel={`Confirm: add ${SEAT_STEP} seats`}
-                  onConfirm={addSeats}
-                  disabled={busy}
-                />
+                <a className="button button-small" href={CONTACT_HREF}>
+                  Contact us
+                </a>
               ) : null}
             </div>
           </Notice>
@@ -223,19 +202,10 @@ export function Billing({
                 <div className="billing-sub">{renewalLine(b)}</div>
               </div>
               <div className="billing-total-col">
-                <span className="billing-total">
-                  {b.totals.custom
-                    ? "Custom"
-                    : b.plan === "trial" || b.plan === "cancelled"
-                      ? "₹0"
-                      : `${formatINR(b.totals.monthly_paise)} / mo`}
-                </span>
+                <span className="billing-total">Custom</span>
                 <span className="billing-sub">
-                  {b.totals.custom
-                    ? "Priced per contract"
-                    : hasPeriod
-                      ? `${b.seats.limit} seats × ${formatINR(b.totals.per_seat_paise)} / month`
-                      : `${b.seats.limit} seats included`}
+                  Pricing is agreed with Dataspace ·{" "}
+                  <a href={CONTACT_HREF}>contact us</a>
                 </span>
               </div>
             </div>
@@ -313,18 +283,12 @@ export function Billing({
                     }}
                     aria-expanded={changing}
                   >
-                    Change plan
+                    Plans
                   </button>
                 ) : null}
-                {b.plan !== "cancelled" ? (
-                  <ConfirmButton
-                    className="button"
-                    label="Add seats"
-                    armedLabel={`Confirm: add ${SEAT_STEP} seats`}
-                    onConfirm={addSeats}
-                    disabled={busy}
-                  />
-                ) : null}
+                <a className="button" href={CONTACT_HREF}>
+                  Contact us about seats
+                </a>
                 <span className="billing-spacer" />
                 {isOwner && hasPeriod && !b.cancel_at_period_end ? (
                   <button
@@ -386,17 +350,7 @@ export function Billing({
             ) : null}
           </section>
 
-          {changing && isOwner ? (
-            <ChangePlan
-              billing={b}
-              busy={busy}
-              onDone={() => {
-                setChanging(false);
-                onPlanChanged?.();
-              }}
-              run={run}
-            />
-          ) : null}
+          {changing && isOwner ? <ChangePlan billing={b} /> : null}
 
           <Invoices invoices={invoices} ledger={ledger} />
         </div>
@@ -416,163 +370,53 @@ type Runner = (
   success: (result: unknown) => Note | undefined,
 ) => Promise<void>;
 
-function ChangePlan({
-  billing: b,
-  busy,
-  onDone,
-  run,
-}: {
-  billing: BillingSummary;
-  busy: boolean;
-  onDone: () => void;
-  run: Runner;
-}) {
-  const [cycle, setCycle] = useState<"monthly" | "yearly">(b.cycle);
-  // The plan picked and waiting for the owner to confirm what it costs.
-  const [pending, setPending] = useState<BillingPlan | null>(null);
-  const confirm = pending ? planChangeConfirm(b, pending, cycle) : null;
-
-  const pick = (plan: BillingPlan) => {
-    if (planChangeConfirm(b, plan, cycle)) {
-      setPending(plan);
-      return;
-    }
-    send(plan);
-  };
-
-  const send = (plan: BillingPlan) => {
-    const kind = classifyChange(b.plan, plan, b.plans);
-    void run(
-      () => api.changePlan({ plan: plan.key, cycle }),
-      (r) => {
-        onDone();
-        if ((r as { result?: string }).result === "contact_sales") {
-          return {
-            text: (r as { message: string }).message,
-            tone: "success",
-          };
-        }
-        if (kind === "downgrade") {
-          return {
-            text: `Scheduled: ${plan.name} from the end of the current period. Nothing changes until then.`,
-            tone: "warning",
-          };
-        }
-        return {
-          text: `Now on ${plan.name}, ${cycle}. A new period started today and its invoice is in the list below.`,
-          tone: "success",
-        };
-      },
-    );
-  };
-
+/**
+ * The plans, with no price on them. Pricing is agreed with each customer, so
+ * the way to a different plan is a conversation rather than a button that
+ * invoices at a list price: every plan other than the current one is a link to
+ * contact us.
+ */
+function ChangePlan({ billing: b }: { billing: BillingSummary }) {
   return (
     <section className="card">
       <div className="billing-card-head">
-        <h2 className="card-title">Change plan</h2>
-        <Segmented
-          value={cycle}
-          onChange={(c) => {
-            setCycle(c);
-            setPending(null);
-          }}
-          label="Billing cycle"
-          kind="tabs"
-          options={[
-            { value: "monthly", label: "Monthly" },
-            { value: "yearly", label: "Yearly · 2 months free" },
-          ]}
-        />
+        <h2 className="card-title">Plans</h2>
       </div>
       <div className="plan-grid">
-        {b.plans.map((plan) => {
-          const kind = classifyChange(b.plan, plan, b.plans);
-          const sameCycle = plan.key === b.plan && cycle === b.cycle;
-          const per = perSeatPaise(plan, cycle);
-          return (
-            <div
-              key={plan.key}
-              className={
-                plan.key === b.plan ? "plan-card current" : "plan-card"
-              }
-            >
-              <div className="plan-card-head">
-                <span>{plan.name}</span>
-                {plan.key === b.plan ? (
-                  <span className="badge" data-tone="info">
-                    Current
-                  </span>
-                ) : null}
-              </div>
-              <div className="plan-price">
-                {plan.custom ? (
-                  "Custom"
-                ) : (
-                  <>
-                    {formatINR(per)}
-                    <span className="muted"> / device / mo</span>
-                  </>
-                )}
-              </div>
-              <ul className="plan-features">
-                {plan.features.map((f) => (
-                  <li key={f}>{f}</li>
-                ))}
-              </ul>
-              <button
-                type="button"
-                className="button"
-                disabled={busy || sameCycle}
-                onClick={() => pick(plan)}
-              >
-                {kind === "current"
-                  ? cycle === b.cycle
-                    ? "Current plan"
-                    : `Switch to ${cycle}`
-                  : ctaLabel(kind)}
-              </button>
+        {b.plans.map((plan) => (
+          <div
+            key={plan.key}
+            className={plan.key === b.plan ? "plan-card current" : "plan-card"}
+          >
+            <div className="plan-card-head">
+              <span>{plan.name}</span>
+              {plan.key === b.plan ? (
+                <span className="badge" data-tone="info">
+                  Current
+                </span>
+              ) : null}
             </div>
-          );
-        })}
-      </div>
-      {pending && confirm ? (
-        <div
-          className="notice notice-warning confirm-inline"
-          role="alertdialog"
-        >
-          <strong>{confirm.title}</strong>
-          {confirm.lines.map((l) => (
-            <span key={l}>{l}</span>
-          ))}
-          <div className="confirm-inline-row">
-            <button
-              type="button"
-              className="button button-small button-primary"
-              disabled={busy}
-              autoFocus
-              onClick={() => {
-                const plan = pending;
-                setPending(null);
-                send(plan);
-              }}
-            >
-              {busy ? "Working…" : confirm.confirmLabel}
-            </button>
-            <button
-              type="button"
-              className="button button-small"
-              disabled={busy}
-              onClick={() => setPending(null)}
-            >
-              Not now
-            </button>
+            <div className="plan-price">Custom pricing</div>
+            <ul className="plan-features">
+              {plan.features.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+            {plan.key === b.plan ? (
+              <button type="button" className="button" disabled>
+                Current plan
+              </button>
+            ) : (
+              <a className="button" href={CONTACT_HREF}>
+                Contact us
+              </a>
+            )}
           </div>
-        </div>
-      ) : null}
+        ))}
+      </div>
       <span className="muted" style={{ fontSize: 12.5 }}>
-        Upgrades apply now: a new period starts today and its invoice is issued.
-        Downgrades apply at the end of the current period; nothing is deleted. A
-        paid year cannot be shortened to monthly before it ends.
+        Pricing depends on your devices and what you use, so we agree it with
+        you. Write to us to change plan or seats.
       </span>
     </section>
   );
@@ -783,7 +627,7 @@ function ProviderLedger({ ledger }: { ledger?: BillingLedgerPage }) {
           <dd>
             {ledger.metering.lines.length === 0
               ? "none"
-              : `${formatINR(ledger.metering.total_paise, { decimals: true })} across ${ledger.metering.lines.length} line${ledger.metering.lines.length === 1 ? "" : "s"}`}
+              : `${ledger.metering.lines.length} metered feature${ledger.metering.lines.length === 1 ? "" : "s"}`}
           </dd>
         </div>
         <div>

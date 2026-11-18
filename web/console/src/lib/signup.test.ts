@@ -5,8 +5,8 @@ import {
   inviteSendLabel,
   isPersonalMailbox,
   isWorkEmail,
-  planPrice,
-  planUnit,
+  PLAN_PRICE_NOTE,
+  PLANS,
   slugValid,
   slugify,
   trialEndLabel,
@@ -148,13 +148,13 @@ describe("slugify", () => {
 });
 
 describe("plan pricing", () => {
-  it("shows the yearly per-month equivalent and Custom for enterprise", () => {
-    expect(planPrice("starter", "monthly")).toBe("₹60");
-    expect(planPrice("starter", "yearly")).toBe("₹50");
-    expect(planPrice("team", "yearly")).toBe("₹92");
-    expect(planPrice("enterprise", "monthly")).toBe("Custom");
-    expect(planUnit("team")).toBe(" / device / month");
-    expect(planUnit("enterprise")).toBe("");
+  it("lists no price: pricing is agreed, not published", () => {
+    expect(PLAN_PRICE_NOTE).toMatch(/custom/i);
+    for (const p of PLANS) {
+      expect(JSON.stringify(p)).not.toMatch(/₹|\d+\s*\/\s*device/);
+      expect(p).not.toHaveProperty("monthly");
+      expect(p).not.toHaveProperty("yearly");
+    }
   });
 });
 

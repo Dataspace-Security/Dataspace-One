@@ -7,7 +7,7 @@ import {
   type SessionInfo,
   type SignupStarted,
 } from "../lib/api";
-import { Notice, Segmented, ThemeToggle } from "../components/ui";
+import { Notice, ThemeToggle } from "../components/ui";
 import {
   PERSONAL_MAILBOX_MESSAGE,
   PLANS,
@@ -20,15 +20,13 @@ import {
   isPersonalMailbox,
   isWorkEmail,
   planName,
-  planPrice,
-  planUnit,
+  PLAN_PRICE_NOTE,
   regionName,
   slugValid,
   slugify,
   trialEndLabel,
   validInvites,
   workspaceStepBlocked,
-  type BillingCycle,
   type InviteRow,
   type Plan,
   type Region,
@@ -85,7 +83,6 @@ export function Signup({
   // The address follows the organisation's name until the person edits it.
   const [slugEdited, setSlugEdited] = useState<string | undefined>();
   const [region, setRegion] = useState<Region>("ap-south-1");
-  const [cycle, setCycle] = useState<BillingCycle>("yearly");
   const [plan, setPlan] = useState<Plan>("team");
   const [invites, setInvites] = useState<InviteRow[]>([
     { email: "", role: "analyst" },
@@ -163,7 +160,7 @@ export function Signup({
         slug,
         region,
         plan,
-        billing_cycle: cycle,
+        billing_cycle: "monthly",
       });
       setStarted(result);
       setCode("");
@@ -447,17 +444,7 @@ export function Signup({
               <StepHead
                 n={3}
                 title="Pick a plan"
-                sub="Every plan starts with a 14-day trial on up to 25 devices. No card until you enrol the 26th."
-              />
-              <Segmented
-                kind="tabs"
-                label="Billing cycle"
-                value={cycle}
-                onChange={setCycle}
-                options={[
-                  { value: "monthly", label: "Monthly" },
-                  { value: "yearly", label: "Yearly · 2 months free" },
-                ]}
+                sub="Every plan starts with a 14-day trial on up to 25 devices. Pricing is agreed with our team once you decide to continue."
               />
               <div role="radiogroup" aria-label="Plan" className="signup-plans">
                 {PLANS.map((p) => (
@@ -475,10 +462,7 @@ export function Signup({
                         <span className="signup-pill">Most teams</span>
                       ) : null}
                     </span>
-                    <span className="signup-plan-price">
-                      {planPrice(p.id, cycle)}
-                      <span className="muted">{planUnit(p.id)}</span>
-                    </span>
+                    <span className="signup-plan-price">{PLAN_PRICE_NOTE}</span>
                     <span className="muted signup-plan-includes">
                       {p.includes}
                     </span>
