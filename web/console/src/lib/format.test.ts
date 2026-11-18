@@ -6,6 +6,7 @@ import {
   deviceFilterLabel,
   estateSummary,
   formatBytes,
+  enrolmentUnavailable,
   installCommands,
   relativeTime,
   shortPath,
@@ -236,7 +237,6 @@ describe("installCommands", () => {
       expect(c.command).toContain("dsdlp_ent_ABC123");
       expect(c.command).toContain("https://dlp.bank.example:8443");
       expect(c.command).not.toContain("<");
-      expect(c.incomplete).toBeUndefined();
     }
   });
 
@@ -250,19 +250,17 @@ describe("installCommands", () => {
   });
 
   // A guessed hostname produces a command that looks right, gets pushed to a
-  // fleet, and fails everywhere.
-  it("says so rather than guessing when the deployment has no agent URL", () => {
-    const commands = installCommands({ token: "dsdlp_ent_ABC123" });
-
-    for (const c of commands) {
-      expect(c.incomplete).toBeTruthy();
-      expect(c.incomplete).toContain("-agent-url");
-      // Written for the person enrolling, not only the operator of the server.
-      expect(c.incomplete).toMatch(/cannot enrol on this service yet/);
-      // The token is still real; only the address is a placeholder.
-      expect(c.command).toContain("dsdlp_ent_ABC123");
-      expect(c.command).toContain("<control-plane>");
-    }
+  // fleet, and fails everywhere. With no address there are no commands at all,
+  // and no placeholder to show.
+  it("shows no commands, and no placeholder, when the deployment has no agent URL", () => {
+    const token = { token: "dsdlp_ent_ABC123" };
+    expect(installCommands(token)).toEqual([]);
+    const why = enrolmentUnavailable(token);
+    expect(why).toBeTruthy();
+    expect(why).not.toContain("<");
+    expect(why).not.toContain("-agent-url");
+    expect(why).not.toContain("dsdlp_ent_ABC123");
+    expect(enrolmentUnavailable({ agent_url: "https://x" })).toBeUndefined();
   });
 
   it("covers the MSI as well as the bare binary", () => {

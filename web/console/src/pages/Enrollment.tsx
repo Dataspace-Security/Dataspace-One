@@ -5,7 +5,12 @@ import {
   type DeviceGroup,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime, installCommands, relativeTime } from "../lib/format";
+import {
+  absoluteTime,
+  enrolmentUnavailable,
+  installCommands,
+  relativeTime,
+} from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 
@@ -352,35 +357,31 @@ function NewToken({
   groupName?: string;
 }) {
   const commands = installCommands(token);
-  const incomplete = commands[0]?.incomplete;
+  const unavailable = enrolmentUnavailable(token);
 
   return (
     <Notice tone="success">
       <strong>Copy this now — it will not be shown again.</strong>
       <div className="secret">{token.token}</div>
 
-      <div className="tile-note" style={{ marginTop: 10 }}>
-        Run one of these on the endpoint. It enrols the machine, registers the
-        agent as a service, and starts it
-        {groupName ? (
-          <>
-            , into the <strong>{groupName}</strong> device group
-          </>
-        ) : (
-          ""
-        )}
-        .
-      </div>
-
-      {incomplete ? (
-        <div
-          className="notice notice-error"
-          role="alert"
-          style={{ marginTop: 10 }}
-        >
-          {incomplete}
+      {unavailable ? (
+        <div className="tile-note" style={{ marginTop: 10 }}>
+          {unavailable}
         </div>
-      ) : null}
+      ) : (
+        <div className="tile-note" style={{ marginTop: 10 }}>
+          Run one of these on the endpoint. It enrols the machine, registers the
+          agent as a service, and starts it
+          {groupName ? (
+            <>
+              , into the <strong>{groupName}</strong> device group
+            </>
+          ) : (
+            ""
+          )}
+          .
+        </div>
+      )}
 
       {commands.map((c) => (
         <div key={c.platform} style={{ marginTop: 8 }}>
