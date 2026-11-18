@@ -24,10 +24,10 @@ import (
 // feature, whether it is a free default, and the per-endpoint monthly price in
 // paise.
 type FeaturePrice struct {
-	Product    string
-	Feature    string
-	PricePaise int64
-	IsDefault  bool
+	Product    string `json:"product"`
+	Feature    string `json:"feature"`
+	PricePaise int64  `json:"price_paise"`
+	IsDefault  bool   `json:"is_default"`
 }
 
 // ListFeaturePrices reads the whole catalogue in a stable order. Read through
@@ -90,9 +90,9 @@ func (db *DB) DeleteFeaturePrice(ctx context.Context, product, feature string) e
 // KillSwitch is one row of the global kill switch: a product's feature (or the
 // sentinel '*' for the whole product) force-disabled across the deployment.
 type KillSwitch struct {
-	Product string
-	Feature string
-	Reason  string
+	Product string `json:"product"`
+	Feature string `json:"feature"`
+	Reason  string `json:"reason"`
 }
 
 // ListKillSwitches reads every active kill switch.

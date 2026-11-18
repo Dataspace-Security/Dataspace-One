@@ -51,6 +51,7 @@ import { Software } from "./pages/Software";
 import { Settings } from "./pages/Settings";
 import { Onboarding } from "./pages/Onboarding";
 import { Signup } from "./pages/Signup";
+import { Platform } from "./pages/platform/Platform";
 import { Workspaces } from "./pages/Workspaces";
 import { Developers } from "./pages/Developers";
 import { Roles } from "./pages/Roles";
@@ -101,6 +102,13 @@ export function App() {
   // sign-in is not working.
   if (location.pathname === "/status") {
     return <Status />;
+  }
+
+  // The platform operator console likewise stands outside the workspace shell:
+  // its own sign-in and session, never a workspace's. A workspace member who
+  // finds it is shown a sign-in only an operator address can pass.
+  if (location.pathname === "/platform") {
+    return <Platform />;
   }
 
   if (session.status === "loading") {

@@ -58,6 +58,10 @@ type billingTotalsJSON struct {
 	PeriodPaise  int64  `json:"period_paise"`
 	Currency     string `json:"currency"`
 	Custom       bool   `json:"custom"`
+	// Negotiated marks a workspace charged a price its operator agreed with
+	// it rather than the list price: the page says so instead of showing a
+	// figure that differs from the plan card with no explanation.
+	Negotiated bool `json:"negotiated"`
 }
 
 type billingDetailsJSON struct {
@@ -168,7 +172,12 @@ func (s *Server) billingSummary(r *http.Request, p tenancy.Principal) (billingRe
 	}
 
 	totals := billingTotalsJSON{Currency: "INR"}
-	if per, err := billing.PerSeat(state.Plan, state.Cycle); err == nil {
+	custom, err := billing.ParseCustomPrices(state.CustomPrices)
+	if err != nil {
+		return billingResponse{}, err
+	}
+	if per, err := billing.PerSeatWith(state.Plan, state.Cycle, custom); err == nil {
+		totals.Negotiated = custom.PerDevice != nil
 		totals.PerSeatPaise = per
 		totals.MonthlyPaise = per * int64(state.SeatLimit)
 		totals.PeriodPaise = totals.MonthlyPaise * int64(billing.PeriodMonths(state.Cycle))

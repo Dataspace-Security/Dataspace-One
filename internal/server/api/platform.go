@@ -46,7 +46,7 @@ func (s *Server) auditPlatformAct(r *http.Request, action, targetType, targetID 
 		}
 	}
 	if _, err := s.db.AppendPlatformAudit(r.Context(), store.PlatformAuditEntry{
-		Actor: "platform", Action: action, TargetType: targetType, TargetID: targetID,
+		Actor: platformActor(r), Action: action, TargetType: targetType, TargetID: targetID,
 		TargetTenant: targetTenant, Detail: body,
 	}); err != nil {
 		s.log.Warn("could not write platform audit entry", "action", action, "err", err)
@@ -478,7 +478,8 @@ func (s *Server) handlePlatformSetResidency(w http.ResponseWriter, r *http.Reque
 // Enterprise workspaces have no list price -- MonthlyTotal refuses them with
 // ErrCustomPlan for exactly that reason -- so they are counted, not summed:
 // their number is the honest answer to "how much of the revenue is off
-// this ledger".
+// this ledger". A workspace with a negotiated per-device price (0089) is
+// summed at that price, Enterprise included.
 func (s *Server) handlePlatformCost(w http.ResponseWriter, r *http.Request) {
 	if !s.platformAuthorized(w, r) {
 		return
@@ -492,7 +493,12 @@ func (s *Server) handlePlatformCost(w http.ResponseWriter, r *http.Request) {
 	mrrPaise := int64(0)
 	unpricedTenants := 0
 	for _, t := range report.Tenants {
-		monthly, err := billing.MonthlyTotal(t.Plan, t.Cycle, t.SeatLimit)
+		sheet, err := billing.ParseCustomPrices(t.CustomPrices)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		monthly, err := billing.MonthlyTotalWith(t.Plan, t.Cycle, t.SeatLimit, sheet)
 		if err != nil {
 			if errors.Is(err, billing.ErrCustomPlan) {
 				unpricedTenants++

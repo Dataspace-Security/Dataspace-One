@@ -153,7 +153,13 @@ func rollTenant(ctx context.Context, db *store.DB, log *slog.Logger, provider Pr
 // (an upgrade applying now).
 func IssuePeriodInvoice(ctx context.Context, db *store.DB, provider Provider, tenantID uuid.UUID,
 	plan, cycle string, seats int, periodStart, periodEnd, now time.Time) (store.Invoice, error) {
-	monthly, err := MonthlyTotal(plan, cycle, seats)
+	// A negotiated per-device price (0089) replaces the list price for this
+	// workspace; it also prices an Enterprise workspace, which has no list price.
+	custom, err := tenantCustomPrices(ctx, db, tenantID)
+	if err != nil {
+		return store.Invoice{}, err
+	}
+	monthly, err := MonthlyTotalWith(plan, cycle, seats, custom)
 	if err != nil {
 		if err == ErrCustomPlan {
 			return store.Invoice{}, nil
@@ -177,4 +183,19 @@ func IssuePeriodInvoice(ctx context.Context, db *store.DB, provider Provider, te
 		// gateway hands back. The webhook ingress resolves events against it.
 		Reference: receipt.Reference, CreatedAt: now,
 	})
+}
+
+// tenantCustomPrices loads a workspace's negotiated price sheet. A sheet that
+// cannot be read fails the invoice rather than billing list price: charging
+// the wrong amount silently is worse than a pass that retries.
+func tenantCustomPrices(ctx context.Context, db *store.DB, tenantID uuid.UUID) (CustomPrices, error) {
+	raw, err := db.TenantCustomPrices(ctx, tenantID)
+	if err != nil {
+		return CustomPrices{}, fmt.Errorf("billing: %w", err)
+	}
+	c, err := ParseCustomPrices(raw)
+	if err != nil {
+		return CustomPrices{}, fmt.Errorf("billing: tenant %s: %w", tenantID, err)
+	}
+	return c, nil
 }

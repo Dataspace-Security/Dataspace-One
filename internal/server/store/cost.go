@@ -34,6 +34,9 @@ type CostTenant struct {
 	// the operator can see at a glance which revenue is contractually
 	// pinned to which region.
 	Residency string
+	// CustomPrices is the workspace's negotiated price sheet (0089), so the
+	// MRR is what it is actually charged rather than the list price.
+	CustomPrices []byte
 }
 
 // InvoiceAggregate is one status bucket of the whole ledger: how many
@@ -63,7 +66,7 @@ func (db *DB) CostReport(ctx context.Context) (CostReport, error) {
 		rows, err := tx.Query(ctx, `
 			select id, plan, billing_cycle, seat_limit,
 			       coalesce(dunning_state, 'current'),
-			       coalesce(data_residency, '')
+			       coalesce(data_residency, ''), custom_prices
 			from tenants
 			where deleted_at is null
 			  and plan not in ('trial', 'cancelled')
@@ -75,7 +78,7 @@ func (db *DB) CostReport(ctx context.Context) (CostReport, error) {
 		for rows.Next() {
 			var t CostTenant
 			if err := rows.Scan(&t.TenantID, &t.Plan, &t.Cycle, &t.SeatLimit,
-				&t.DunningState, &t.Residency); err != nil {
+				&t.DunningState, &t.Residency, &t.CustomPrices); err != nil {
 				return err
 			}
 			out.Tenants = append(out.Tenants, t)

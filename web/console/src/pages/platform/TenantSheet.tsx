@@ -1,0 +1,679 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { absoluteTime } from "../../lib/format";
+import { useAsync } from "../../lib/useAsync";
+import { platformApi } from "../../lib/platformApi";
+import {
+  buildPricing,
+  effectivePerDevice,
+  featureLabel,
+  money,
+  pricingFormFrom,
+  tenantStatus,
+  type FeaturePrice,
+  type PlatformTenantDetail,
+  type PricingForm,
+} from "../../lib/platform";
+import {
+  ConfirmButton,
+  ConfirmReason,
+  LoadError,
+  Loading,
+  Notice,
+  Sheet,
+  Switch,
+} from "../../components/ui";
+
+const PLAN_KEYS = ["trial", "starter", "team", "enterprise", "cancelled"];
+const SUSPEND_REASONS = [
+  { value: "non_payment", label: "Non-payment" },
+  { value: "terms", label: "Breach of terms" },
+  { value: "legal_hold", label: "Legal hold" },
+];
+
+/**
+ * One workspace's controls: everything the operator can change about it, each
+ * through the platform API, each written to the platform audit log under the
+ * operator's own address. Entering the workspace is here too, behind a reason
+ * the workspace's owners can read.
+ */
+export function TenantSheet({
+  slug,
+  onClose,
+  onChanged,
+  onSignedOut,
+}: {
+  slug: string;
+  onClose: () => void;
+  onChanged: () => void;
+  onSignedOut: () => void;
+}) {
+  const detail = useAsync(() => platformApi.tenant(slug), [slug], {
+    onUnauthenticated: onSignedOut,
+  });
+  const catalogue = useAsync(() => platformApi.catalogue(), [], {
+    onUnauthenticated: onSignedOut,
+  });
+  const [message, setMessage] = useState<
+    { tone: "success" | "error"; text: string } | undefined
+  >();
+  const [busy, setBusy] = useState(false);
+
+  /** Runs one change, reports it, and refreshes both the sheet and the list. */
+  const act = async (done: string, change: () => Promise<unknown>) => {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await change();
+      setMessage({ tone: "success", text: done });
+      detail.reload();
+      onChanged();
+    } catch (err) {
+      setMessage({
+        tone: "error",
+        text: err instanceof Error ? err.message : "That did not work",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const t = detail.data;
+  const status = t ? tenantStatus(t) : undefined;
+
+  return (
+    <Sheet
+      label={`Workspace ${slug}`}
+      panelClassName="triage-aside platform-sheet"
+      onClose={onClose}
+    >
+      <div className="triage-aside-head">
+        <div className="triage-aside-topline">
+          <span className="mono">{slug}</span>
+          <button
+            type="button"
+            className="button button-small button-icon"
+            onClick={onClose}
+            aria-label="Close workspace panel"
+          >
+            <X size={14} strokeWidth={2.25} aria-hidden="true" />
+          </button>
+        </div>
+        <h2 className="platform-sheet-title">{t?.name ?? slug}</h2>
+        {t && status ? (
+          <p className="muted" style={{ margin: 0 }}>
+            {status.label}
+            {status.label.toLowerCase() === t.plan
+              ? ""
+              : ` · ${t.plan} plan`}, {t.cycle} billing · {t.devices} of{" "}
+            {t.seat_limit} devices · {t.users} members · created{" "}
+            {absoluteTime(t.created_at)}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="triage-aside-body">
+        {message ? (
+          <Notice tone={message.tone === "success" ? "success" : "error"}>
+            {message.text}
+          </Notice>
+        ) : null}
+        {detail.error ? (
+          <LoadError
+            message={detail.error}
+            onRetry={detail.reload}
+            stale={!!t}
+          />
+        ) : null}
+        {!t ? (
+          detail.loading ? (
+            <Loading />
+          ) : null
+        ) : (
+          <>
+            <Subscription t={t} busy={busy} act={act} />
+            <Pricing
+              t={t}
+              list={catalogue.data?.features ?? []}
+              busy={busy}
+              act={act}
+            />
+            <Features t={t} busy={busy} act={act} />
+            <Residency t={t} busy={busy} act={act} />
+            <Account t={t} busy={busy} act={act} />
+            <Support t={t} busy={busy} />
+          </>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+type Act = (done: string, change: () => Promise<unknown>) => Promise<void>;
+
+function Section({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="platform-block">
+      <h3 className="card-title">{title}</h3>
+      {note ? <p className="tile-note">{note}</p> : null}
+      {children}
+    </section>
+  );
+}
+
+/* --- Subscription -------------------------------------------------------- */
+
+function Subscription({
+  t,
+  busy,
+  act,
+}: {
+  t: PlatformTenantDetail;
+  busy: boolean;
+  act: Act;
+}) {
+  const [plan, setPlan] = useState(t.plan);
+  const [cycle, setCycle] = useState(t.cycle);
+  const [seats, setSeats] = useState(String(t.seat_limit));
+  useEffect(() => {
+    setPlan(t.plan);
+    setCycle(t.cycle);
+    setSeats(String(t.seat_limit));
+  }, [t.plan, t.cycle, t.seat_limit]);
+
+  const seatCount = Number(seats);
+  const seatsOk =
+    seats.trim() !== "" && Number.isInteger(seatCount) && seatCount >= 0;
+  const changed =
+    plan !== t.plan || cycle !== t.cycle || seatCount !== t.seat_limit;
+  const eff = effectivePerDevice(
+    { plan, cycle, custom_prices: t.custom_prices },
+    t.plans,
+  );
+
+  return (
+    <Section
+      title="Subscription"
+      note="No payment is taken here and no invoice is issued: the next billing pass invoices what the workspace now is, at its negotiated price when it has one."
+    >
+      <div className="platform-form-row">
+        <div className="field">
+          <label htmlFor="sub-plan">Plan</label>
+          <select
+            id="sub-plan"
+            className="select"
+            value={plan}
+            onChange={(e) => setPlan(e.target.value)}
+          >
+            {PLAN_KEYS.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="sub-cycle">Billing cycle</label>
+          <select
+            id="sub-cycle"
+            className="select"
+            value={cycle}
+            onChange={(e) => setCycle(e.target.value)}
+          >
+            <option value="monthly">monthly</option>
+            <option value="yearly">yearly</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="sub-seats">Device limit</label>
+          <input
+            id="sub-seats"
+            className="input"
+            inputMode="numeric"
+            value={seats}
+            onChange={(e) => setSeats(e.target.value)}
+          />
+        </div>
+      </div>
+      <p className="tile-note">
+        {eff
+          ? `Charged ${money(eff.paise)} per device per month${eff.negotiated ? " (negotiated)" : " (list price)"}.`
+          : "No per-device price for this plan; set a negotiated price below to invoice it."}
+      </p>
+      <div className="platform-actions">
+        <button
+          type="button"
+          className="button button-primary button-small"
+          disabled={busy || !changed || !seatsOk}
+          onClick={() =>
+            void act("Subscription saved.", () =>
+              platformApi.setPlan(t.slug, {
+                plan,
+                cycle,
+                seat_limit: seatCount,
+              }),
+            )
+          }
+        >
+          Save subscription
+        </button>
+      </div>
+    </Section>
+  );
+}
+
+/* --- Negotiated pricing --------------------------------------------------- */
+
+function Pricing({
+  t,
+  list,
+  busy,
+  act,
+}: {
+  t: PlatformTenantDetail;
+  list: FeaturePrice[];
+  busy: boolean;
+  act: Act;
+}) {
+  const [form, setForm] = useState<PricingForm>(() =>
+    pricingFormFrom(t.custom_prices),
+  );
+  const [error, setError] = useState<string | undefined>();
+  useEffect(() => {
+    setForm(pricingFormFrom(t.custom_prices));
+  }, [t.custom_prices]);
+
+  const listPlan = t.plans.find((p) => p.key === t.plan);
+  const listFor = (product: string, feature: string) =>
+    list.find((f) => f.product === product && f.feature === feature)
+      ?.price_paise;
+
+  const save = () => {
+    const built = buildPricing(form);
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+    setError(undefined);
+    void act(
+      Object.keys(built.body).length === 0
+        ? "No negotiated prices: this workspace is at list price."
+        : "Negotiated prices saved.",
+      () => platformApi.setPricing(t.slug, built.body),
+    );
+  };
+
+  return (
+    <Section
+      title="Negotiated pricing"
+      note="Replaces the list price for this workspace alone. Every other workspace, and every new one, is still charged the list price. Leave a field empty to keep the list price."
+    >
+      {error ? <Notice>{error}</Notice> : null}
+      <div className="platform-form-row">
+        <div className="field">
+          <label htmlFor="pr-monthly">Per device, billed monthly (₹)</label>
+          <input
+            id="pr-monthly"
+            className="input"
+            inputMode="decimal"
+            value={form.monthly}
+            placeholder={
+              listPlan && !listPlan.custom
+                ? `${money(listPlan.monthly_paise)} list`
+                : "no list price"
+            }
+            onChange={(e) => setForm({ ...form, monthly: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="pr-yearly">Per device, billed yearly (₹)</label>
+          <input
+            id="pr-yearly"
+            className="input"
+            inputMode="decimal"
+            value={form.yearly}
+            placeholder={
+              listPlan && !listPlan.custom
+                ? `${money(listPlan.yearly_paise)} list`
+                : "no list price"
+            }
+            onChange={(e) => setForm({ ...form, yearly: e.target.value })}
+          />
+        </div>
+      </div>
+
+      {Object.entries(t.entitlements).map(([product, ent]) =>
+        ent.paid_features.length === 0 ? null : (
+          <div key={product}>
+            <h4 className="platform-subhead">
+              Add-on features, per device per month · {product}
+            </h4>
+            <div className="platform-form-row">
+              {ent.paid_features.map((feature) => {
+                const key = `${product}/${feature}`;
+                const listPaise = listFor(product, feature);
+                return (
+                  <div className="field" key={key}>
+                    <label htmlFor={`pr-${key}`}>{featureLabel(key)} (₹)</label>
+                    <input
+                      id={`pr-${key}`}
+                      className="input"
+                      inputMode="decimal"
+                      value={form.features[key] ?? ""}
+                      placeholder={
+                        listPaise !== undefined
+                          ? `${money(listPaise)} list`
+                          : "list price"
+                      }
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          features: { ...form.features, [key]: e.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ),
+      )}
+
+      <div className="field">
+        <label htmlFor="pr-note">
+          Note (private: contract reference, why the discount)
+        </label>
+        <input
+          id="pr-note"
+          className="input"
+          maxLength={500}
+          value={form.note}
+          onChange={(e) => setForm({ ...form, note: e.target.value })}
+        />
+      </div>
+      <div className="platform-actions">
+        <button
+          type="button"
+          className="button button-primary button-small"
+          disabled={busy}
+          onClick={save}
+        >
+          Save prices
+        </button>
+        {t.negotiated ? (
+          <ConfirmButton
+            className="button button-small"
+            label="Return to list prices"
+            armedLabel="Confirm: list prices"
+            disabled={busy}
+            onConfirm={() =>
+              void act("Returned to list prices.", () =>
+                platformApi.clearPricing(t.slug),
+              )
+            }
+          />
+        ) : null}
+      </div>
+    </Section>
+  );
+}
+
+/* --- Features and seats --------------------------------------------------- */
+
+function Features({
+  t,
+  busy,
+  act,
+}: {
+  t: PlatformTenantDetail;
+  busy: boolean;
+  act: Act;
+}) {
+  return (
+    <Section
+      title="Features"
+      note="Paid add-ons this workspace may switch on, per product. A feature the whole platform has switched off stays off whatever is granted here."
+    >
+      {Object.entries(t.entitlements).map(([product, ent]) => (
+        <div key={product} className="platform-feature-group">
+          <h4 className="platform-subhead">
+            {product === "dlp" ? "DLP" : "Patcher"}
+          </h4>
+          {ent.paid_features.length === 0 ? (
+            <p className="muted">No paid add-ons.</p>
+          ) : (
+            <div className="platform-switches">
+              {ent.paid_features.map((feature) => {
+                const on = ent.allowed_features.includes(feature);
+                return (
+                  <Switch
+                    key={feature}
+                    checked={on}
+                    disabled={busy}
+                    label={featureLabel(`${product}/${feature}`)}
+                    onChange={(next) =>
+                      void act(
+                        `${featureLabel(`${product}/${feature}`)} ${next ? "granted" : "revoked"}.`,
+                        () =>
+                          next
+                            ? platformApi.grant(t.slug, product, feature)
+                            : platformApi.revoke(t.slug, product, feature),
+                      )
+                    }
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ))}
+    </Section>
+  );
+}
+
+/* --- Data residency ------------------------------------------------------- */
+
+function Residency({
+  t,
+  busy,
+  act,
+}: {
+  t: PlatformTenantDetail;
+  busy: boolean;
+  act: Act;
+}) {
+  const [region, setRegion] = useState(t.data_residency);
+  useEffect(() => setRegion(t.data_residency), [t.data_residency]);
+  return (
+    <Section
+      title="Data residency"
+      note={`Where this workspace's stored objects may live. Its home region is ${t.region}; empty means the deployment's home region.`}
+    >
+      <div className="platform-form-row">
+        <div className="field">
+          <label htmlFor="res-region">Pinned region</label>
+          <input
+            id="res-region"
+            className="input mono"
+            value={region}
+            placeholder="e.g. ap-south-1"
+            onChange={(e) => setRegion(e.target.value.trim())}
+          />
+        </div>
+      </div>
+      <div className="platform-actions">
+        <button
+          type="button"
+          className="button button-small"
+          disabled={busy || region === t.data_residency}
+          onClick={() =>
+            void act(
+              region ? `Pinned to ${region}.` : "Residency pin cleared.",
+              () => platformApi.setResidency(t.slug, region),
+            )
+          }
+        >
+          Save residency
+        </button>
+      </div>
+    </Section>
+  );
+}
+
+/* --- Suspension ----------------------------------------------------------- */
+
+function Account({
+  t,
+  busy,
+  act,
+}: {
+  t: PlatformTenantDetail;
+  busy: boolean;
+  act: Act;
+}) {
+  const [reason, setReason] = useState("non_payment");
+  const [confirming, setConfirming] = useState(false);
+
+  if (t.suspended) {
+    return (
+      <Section
+        title="Account"
+        note={`Suspended ${t.suspended_at ? absoluteTime(t.suspended_at) : ""} for ${t.suspended_reason.replace(/_/g, " ")}. Members are shown that reason.`}
+      >
+        <div className="platform-actions">
+          <button
+            type="button"
+            className="button button-primary button-small"
+            disabled={busy}
+            onClick={() =>
+              void act("Workspace reinstated.", () =>
+                platformApi.unsuspend(t.slug),
+              )
+            }
+          >
+            Reinstate workspace
+          </button>
+        </div>
+      </Section>
+    );
+  }
+  return (
+    <Section
+      title="Account"
+      note="Suspending stops members using the workspace until it is reinstated. They are shown the reason you pick."
+    >
+      {confirming ? (
+        <div className="platform-form-row">
+          <div className="field">
+            <label htmlFor="sus-reason">Reason shown to the owners</label>
+            <select
+              id="sus-reason"
+              className="select"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            >
+              {SUSPEND_REASONS.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="platform-actions">
+            <button
+              type="button"
+              className="button button-small button-danger"
+              disabled={busy}
+              onClick={() =>
+                void act("Workspace suspended.", () =>
+                  platformApi.suspend(t.slug, reason),
+                ).then(() => setConfirming(false))
+              }
+            >
+              Suspend {t.name}
+            </button>
+            <button
+              type="button"
+              className="button button-small"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="platform-actions">
+          <button
+            type="button"
+            className="button button-small button-danger"
+            disabled={busy}
+            onClick={() => setConfirming(true)}
+          >
+            Suspend workspace…
+          </button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/* --- Support access ------------------------------------------------------- */
+
+function Support({ t, busy }: { t: PlatformTenantDetail; busy: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const enter = async (reason: string) => {
+    setWorking(true);
+    setError(undefined);
+    try {
+      await platformApi.enter(t.slug, reason);
+      // The server set the workspace session cookie; the workspace console is
+      // the app's own root.
+      window.location.assign(import.meta.env.BASE_URL);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not enter it");
+      setWorking(false);
+    }
+  };
+
+  return (
+    <Section
+      title="Support access"
+      note="Signs you in to this workspace as “Dataspace support” for one hour: an administrator who cannot view evidence. The workspace's owners see in their own audit log that you entered, and why."
+    >
+      {error ? <Notice>{error}</Notice> : null}
+      {asking ? (
+        <ConfirmReason
+          title={`Enter ${t.name}?`}
+          body="Say why. This is shown to the workspace's owners and kept on the platform audit log."
+          confirmLabel="Enter workspace"
+          busy={working}
+          onConfirm={(reason) => void enter(reason)}
+          onCancel={() => setAsking(false)}
+        />
+      ) : (
+        <div className="platform-actions">
+          <button
+            type="button"
+            className="button button-small"
+            disabled={busy}
+            onClick={() => setAsking(true)}
+          >
+            Enter workspace…
+          </button>
+        </div>
+      )}
+    </Section>
+  );
+}

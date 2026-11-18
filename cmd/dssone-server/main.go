@@ -138,6 +138,9 @@ type config struct {
 	// (suspend, unsuspend, record a failed or recovered charge). Empty
 	// disables them; see internal/server/api/account.go.
 	platformAdminToken string
+	// platformOperators are the email addresses that may sign in to the platform
+	// operator console by emailed code (-platform-operators). Empty disables it.
+	platformOperators string
 	// sign-in path. Empty smtpHost disables it -- the console then reports
 	// email_otp: false and the two endpoints answer 503. Credentials are not
 	// flags: see DLP_SMTP_USERNAME and DLP_SMTP_PASSWORD.
@@ -281,6 +284,10 @@ func main() {
 	flag.StringVar(&cfg.platformAdminToken, "platform-admin-token", os.Getenv("DLP_PLATFORM_ADMIN_TOKEN"),
 		"shared secret for the platform account operations (POST /api/v1/account/suspend and friends) "+
 			"(or set DLP_PLATFORM_ADMIN_TOKEN; empty disables them)")
+	flag.StringVar(&cfg.platformOperators, "platform-operators", os.Getenv("DLP_PLATFORM_OPERATORS"),
+		"comma-separated email addresses of the platform operators, who sign in by emailed code to the "+
+			"platform console and run every workspace's plan, prices and access; needs the SMTP relay "+
+			"(or set DLP_PLATFORM_OPERATORS; empty disables operator sign-in)")
 	flag.StringVar(&cfg.contentPath, "content", "",
 		"path to a signed detector content pack; adds to the built-in detectors "+
 			"(or set DLP_CONTENT_FILE)")
@@ -980,6 +987,7 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		// Set outside the literal so the aligned block above stays as it was.
 		consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")
 		// Licence governance is on-prem (single-tenant) only. There the signed
 		// licence is the authority on entitlement and prices, not a live catalogue:
 		// the superadmin plane reads prices from the grant and refuses catalogue/
@@ -1661,14 +1669,6 @@ func runPreflight(ctx context.Context, cfg config) error {
 		}
 		extras.PatchStore, extras.PatchStoreName = patchStore, patchName
 	}
-
-	report := preflight.RunWith(ctx, db, sealer, extras)
-	fmt.Print(report.String())
-	if !report.OK() {
-		// A non-zero exit, so a runbook step or a CI job fails rather than
-		// printing a wall of text somebody skims.
-		return errors.New("preflight checks failed")
-	}
 	// The relay, through the same buildMail the start-up path uses -- so the
 	// two cannot disagree about what is configured. -verify is the one caller
 	// that passes envFallback: inside `docker compose exec server ... -verify`
@@ -1680,6 +1680,14 @@ func runPreflight(ctx context.Context, cfg config) error {
 	// never arrived" answer, one line.
 	relay, _, _ := buildMail(cfg, true)
 	extras.Relay = relay
+
+	report := preflight.RunWith(ctx, db, sealer, extras)
+	fmt.Print(report.String())
+	if !report.OK() {
+		// A non-zero exit, so a runbook step or a CI job fails rather than
+		// printing a wall of text somebody skims.
+		return errors.New("preflight checks failed")
+	}
 	return nil
 }
 

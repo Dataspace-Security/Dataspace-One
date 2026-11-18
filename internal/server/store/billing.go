@@ -41,6 +41,10 @@ type BillingState struct {
 	// router answers with the deployment's home region -- the state every
 	// tenant is in until a superadmin sets one.
 	DataResidency string
+	// CustomPrices is the workspace's negotiated price sheet (0089), the raw
+	// JSON billing.ParseCustomPrices reads; "{}" for list prices. Read-only
+	// here: SetBillingState never writes it, only the platform operator does.
+	CustomPrices []byte
 }
 
 // BillingState reads the tenant's own row. Under the tenant_self policy on
@@ -53,12 +57,12 @@ func (db *DB) BillingState(ctx context.Context, tenantID uuid.UUID) (BillingStat
 			select id, region, plan, billing_cycle, trial_ends_at, seat_limit,
 			       pending_plan, period_ends_at, cancel_at_period_end,
 			       dunning_state, dunning_state_at, payment_failed_at,
-			       coalesce(data_residency, '')
+			       coalesce(data_residency, ''), custom_prices
 			from tenants where id = $1`, tenantID).
 			Scan(&s.TenantID, &s.Region, &s.Plan, &s.Cycle, &s.TrialEndsAt, &s.SeatLimit,
 				&s.PendingPlan, &s.PeriodEndsAt, &s.CancelAtPeriodEnd,
 				&s.DunningState, &s.DunningStateAt, &s.PaymentFailedAt,
-				&s.DataResidency)
+				&s.DataResidency, &s.CustomPrices)
 	})
 	if err != nil {
 		return BillingState{}, fmt.Errorf("store: billing state: %w", err)

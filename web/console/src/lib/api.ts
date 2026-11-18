@@ -41,7 +41,7 @@ export class ApiError extends Error {
 // session would shadow the key and re-instate the human principal that the
 // handler refuses. credentials: "omit" keeps the call on the service
 // account branch.
-async function request<T>(
+export async function request<T>(
   path: string,
   init: RequestInit = {},
   bearer?: string,
