@@ -542,7 +542,6 @@ function Shell({
                     <Billing
                       session={session}
                       onUnauthenticated={onSignedOut}
-                      onPlanChanged={account.reload}
                     />
                   }
                 />

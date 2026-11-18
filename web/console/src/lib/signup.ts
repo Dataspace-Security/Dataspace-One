@@ -142,16 +142,12 @@ export type BillingCycle = "monthly" | "yearly";
 export const PLANS: readonly {
   id: Plan;
   name: string;
-  monthly: number;
-  yearly: number;
   includes: string;
   popular: boolean;
 }[] = [
   {
     id: "starter",
     name: "Starter",
-    monthly: 60,
-    yearly: 50,
     includes:
       "Up to 50 devices. Uploads, USB, clipboard, print. Aadhaar, PAN and 14 more detectors. 30-day retention.",
     popular: false,
@@ -159,8 +155,6 @@ export const PLANS: readonly {
   {
     id: "team",
     name: "Team",
-    monthly: 110,
-    yearly: 92,
     includes:
       "Unlimited devices. Adds AI-prompt channel, EDM datasets, SIEM and ticketing, SSO, 1-year retention.",
     popular: true,
@@ -168,8 +162,6 @@ export const PLANS: readonly {
   {
     id: "enterprise",
     name: "Enterprise",
-    monthly: 0,
-    yearly: 0,
     includes:
       "Everything in Team plus dedicated region, SCIM, audit export, 7-year retention and a signed DPA. Talk to us.",
     popular: false,
@@ -180,20 +172,9 @@ export function planName(plan: string): string {
   return PLANS.find((p) => p.id === plan)?.name ?? plan;
 }
 
-/** "₹60" per device per month, or "Custom" for the plan that has no list
- *  price. The yearly figure is the per-month equivalent, which is how the
- *  board shows "2 months free". */
-export function planPrice(plan: Plan, cycle: BillingCycle): string {
-  const p = PLANS.find((x) => x.id === plan);
-  if (!p) return "";
-  const amount = cycle === "yearly" ? p.yearly : p.monthly;
-  return amount ? `₹${amount}` : "Custom";
-}
-
-export function planUnit(plan: Plan): string {
-  const p = PLANS.find((x) => x.id === plan);
-  return p && p.monthly ? " / device / month" : "";
-}
+/** What a plan card says where a price used to be. Pricing is agreed with the
+ *  customer rather than listed, so every plan says the same thing. */
+export const PLAN_PRICE_NOTE = "Custom pricing · contact us";
 
 export const STEP_LABELS = [
   "Create your account",
