@@ -85,7 +85,8 @@ func TestRestoreDrillRunbookIsConsistent(t *testing.T) {
 	// requires each of them in the report.
 	for _, check := range []string{
 		"schema", "key manager", "deployment key", "sealed values",
-		"object store", "patch repository", "patch signing key", "audit chain",
+		"object store", "patch repository", "patch signing key", "email relay",
+		"audit chain",
 	} {
 		if !strings.Contains(runbook, check) {
 			t.Errorf("the runbook does not explain the %q check", check)
@@ -115,7 +116,8 @@ func TestRunbookCheckNamesExistInPreflight(t *testing.T) {
 	}
 	for _, check := range []string{
 		"schema", "key manager", "deployment key", "sealed values",
-		"object store", "patch repository", "patch signing key", "audit chain",
+		"object store", "patch repository", "patch signing key", "email relay",
+		"audit chain",
 	} {
 		if !strings.Contains(source.String(), `Name: "`+check+`"`) {
 			t.Errorf("internal/server/preflight no longer emits a %q check", check)

@@ -360,7 +360,8 @@ function OTPTab({
       await api.requestOTP(slug, email.trim());
       setSent(true);
       setNote(
-        `If ${email.trim()} has an account, a sign-in code was sent. It expires in 10 minutes.`,
+        `If ${email.trim()} has an account, a sign-in code was sent. It expires in 10 minutes. ` +
+          `If it has not arrived, check your spam folder first, then ask your organisation to confirm email sign-in is working on their side.`,
       );
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not send a code");

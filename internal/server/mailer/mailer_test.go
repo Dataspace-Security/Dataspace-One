@@ -71,6 +71,52 @@ func TestSendRefusesToUpgradeWithoutSTARTTLS(t *testing.T) {
 	}
 }
 
+// TestProbeNamesTheUnreachableRelay: a preflight check against a relay that
+// is down must say so plainly -- this is the "the code never arrived"
+// answer, one line.
+func TestProbeNamesTheUnreachableRelay(t *testing.T) {
+	m := &SMTPSender{Host: "127.0.0.1", Port: "1", From: "dlp@example.com"}
+
+	_, err := m.Probe(context.Background())
+	if err == nil {
+		t.Fatal("probe succeeded against a relay nothing is listening on")
+	}
+	if !strings.Contains(err.Error(), "dial") {
+		t.Errorf("err = %v, want the dial failure named", err)
+	}
+}
+
+// TestProbeFailsWithoutSTARTTLS: the probe holds the same no-clear-fallback
+// line as Send. A relay that cannot upgrade must fail the probe, because a
+// sign-in code is a credential.
+func TestProbeFailsWithoutSTARTTLS(t *testing.T) {
+	host, port, err := net.SplitHostPort(fakeSMTPServerNoTLS(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &SMTPSender{Host: host, Port: port, From: "dlp@example.com"}
+
+	_, err = m.Probe(context.Background())
+	if err == nil {
+		t.Fatal("probe succeeded against a relay offering no STARTTLS")
+	}
+	if !strings.Contains(err.Error(), "STARTTLS") {
+		t.Errorf("err = %v, want it to name STARTTLS as the reason", err)
+	}
+}
+
+// TestProbeRefusesWhenNotConfigured: an unconfigured relay passes its own
+// error through, so a preflight check reads "not configured" rather than
+// "cannot probe".
+func TestProbeRefusesWhenNotConfigured(t *testing.T) {
+	m := &SMTPSender{}
+
+	_, err := m.Probe(context.Background())
+	if !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("err = %v, want ErrNotConfigured", err)
+	}
+}
+
 func TestMessageIsValidRFC5322Shape(t *testing.T) {
 	body := message("dlp@example.com", "user@example.com", "Your code", "123456\nExpires in 10 minutes.")
 

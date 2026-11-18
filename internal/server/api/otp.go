@@ -95,6 +95,14 @@ func (s *Server) sendOTPIfEligible(ctx context.Context, slug, email string) {
 		tenantID = inv.TenantID
 		issue = func(hash []byte) error { return s.db.CreateInvitationOTP(ctx, inv.TenantID, inv.ID, hash, now) }
 	} else {
+		// No account and no open invitation: nothing to email, so the
+		// request is answered "sent: true" like every other. The log line
+		// is the only place the two ways a code can fail to arrive are told
+		// apart -- "no one at this address" versus "the relay refused to
+		// send" (the Warn below) -- and an operator chasing a "my code
+		// never came" report needs exactly that distinction. It is not
+		// shown to the caller, for the reason the caller is told nothing.
+		s.log.Info("one-time code requested for an address with no account or open invitation", "tenant", slug, "email", email)
 		return
 	}
 
@@ -113,8 +121,16 @@ func (s *Server) sendOTPIfEligible(ctx context.Context, slug, email string) {
 			"It expires in %d minutes. If you did not request this, you can ignore this email.",
 		code, int(store.OTPLifetime.Minutes()))
 	if err := s.mailer.Send(ctx, email, "Your DSS ONE sign-in code", body); err != nil {
-		s.log.Warn("could not send a one-time code", "err", err, "tenant", tenantID)
+		s.log.Warn("could not send a one-time code", "err", err, "tenant", tenantID, "email", email)
+		return
 	}
+	// The one line that says "a code left this building for this address at
+	// this moment." Without it, a code that was mailed and still did not
+	// arrive has no trace at all, and the operator cannot tell a relay
+	// problem from a mailbox problem. The code itself is never logged --
+	// it is a credential, and the line above already names the address the
+	// credential was handed to.
+	s.log.Info("one-time sign-in code emailed", "tenant", tenantID, "email", email, "expires_in", int(store.OTPLifetime.Minutes()))
 }
 
 type otpVerifyBody struct {

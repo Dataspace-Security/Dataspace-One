@@ -35,6 +35,12 @@
 //	              through the code path an approved package uses, re-hashed,
 //	              and deleted.
 //	patch key     the active patch_signing_key row opens under this process's key.
+//	email relay   (when one is configured) the SMTP relay answers and accepts
+//	              the From address a sign-in code would send from. A relay that
+//	              is down or mis-credentialled leaves no trace in the sign-in
+//	              attempt itself -- "the code never arrived" is otherwise
+//	              indistinguishable from "no such account" -- so the trace lives
+//	              in a probe an operator can run.
 //	audit         every tenant's hash chain verifies. A chain that survived the
 //	              round trip is strong evidence the dump was consistent; one that
 //	              did not is evidence it was taken mid-write or edited.
@@ -54,6 +60,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/objstore"
 	"github.com/dataspace-security/dssone/internal/server/deploykey"
+	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
@@ -126,10 +133,14 @@ type Extras struct {
 	ObjectsName    string
 	PatchStore     objstore.Store
 	PatchStoreName string
+	// Relay is the deployment's SMTP relay, when one is configured. nil
+	// reports the check Skipped: a deployment without email sign-in is a
+	// choice, not a defect.
+	Relay mailer.Sender
 }
 
-// RunWith is Run plus the object-store, patch-repository and patch-signing-key
-// checks.
+// RunWith is Run plus the object-store, patch-repository, patch-signing-key
+// and email-relay checks.
 func RunWith(ctx context.Context, db *store.DB, sealer pki.Sealer, ex Extras) Report {
 	var r Report
 	r.add(schemaCheck(ctx, db))
@@ -143,6 +154,7 @@ func RunWith(ctx context.Context, db *store.DB, sealer pki.Sealer, ex Extras) Re
 	r.add(objectStoreCheck(ctx, ex.Objects, ex.ObjectsName, sealer))
 	r.add(patchRepoCheck(ctx, ex.PatchStore, ex.PatchStoreName))
 	r.add(patchSigningKeyCheck(ctx, db, sealer))
+	r.add(emailRelayCheck(ctx, ex.Relay, "the SMTP relay"))
 	r.add(auditChainCheck(ctx, db))
 	return r
 }

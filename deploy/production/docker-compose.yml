@@ -56,8 +56,12 @@ services:
       - "-smtp-from=${DLP_SMTP_FROM:?set it in .env}"
       - "-region=${DLP_REGION:-}"
       # Agent enrollment is off until you have a certificate for the fleet
-      # listener to present (see README.md §5 for how to get one). Add these
-      # three lines, and publish 8443 below, once you do:
+      # listener to present. agent-certs.sh (this directory) is the recipe:
+      #   ./agent-certs.sh self-signed <host>   # a pilot
+      #   ./agent-certs.sh csr <host>           # a real fleet (CA-issued)
+      # <host> is the name DLP_AGENT_URL will carry. Once the pair is in
+      # ./secrets/, uncomment these four lines, add agent_cert/agent_key to
+      # the secrets list below, publish 8443 on caddy, and set DLP_AGENT_URL:
       #   -agent-addr=0.0.0.0:8443
       #   -agent-cert=/run/secrets/agent_cert
       #   -agent-key=/run/secrets/agent_key
@@ -152,7 +156,8 @@ services:
   # NOT given DLP_MIGRATE_DATABASE_URL -- migrations are the migrate service's
   # job (it waits for that to finish) and a long-running replica must not hold
   # the schema-owning role. The agent listener needs a certificate the fleet
-  # trusts; supply agent_cert/agent_key the same way README.md §5 describes for
+  # trusts; supply agent_cert/agent_key the same way agent-certs.sh and
+  # README.md §6 describe for
   # the server, and this tier presents them on 8443.
   ingest:
     image: dssone:${TAG:-local}

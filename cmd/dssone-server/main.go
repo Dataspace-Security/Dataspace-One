@@ -57,7 +57,6 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/kms"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
-	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/maintenance"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -578,18 +577,19 @@ func run(cfg config, log *slog.Logger) error {
 		return err
 	}
 
-	var mailSvc mailer.Sender
-	switch {
-	case cfg.smtpHost == "":
+	// The running server's relay: flags only. No environment fallback here --
+	// this process's sign-in configuration must not come from a host whose
+	// environment it does not own. buildMail is the shared decision, so the
+	// -verify preflight and the start-up path cannot disagree about what is
+	// configured.
+	mailSvc, mailNote, mailHost := buildMail(cfg, false)
+	switch mailNote {
+	case mailNoteAvailable:
+		log.Info("email sign-in available", "smtp_host", mailHost)
+	case mailNoteNoHost:
 		log.Info("-smtp-host is not set; email sign-in is unavailable")
-	case cfg.smtpFrom == "":
-		log.Warn("-smtp-host is set but -smtp-from is not; email sign-in is unavailable")
 	default:
-		mailSvc = &mailer.SMTPSender{
-			Host: cfg.smtpHost, Port: cfg.smtpPort, From: cfg.smtpFrom,
-			Username: os.Getenv("DLP_SMTP_USERNAME"), Password: os.Getenv("DLP_SMTP_PASSWORD"),
-		}
-		log.Info("email sign-in available", "smtp_host", cfg.smtpHost)
+		log.Warn("-smtp-host is set but -smtp-from is not; email sign-in is unavailable")
 	}
 
 	// Ingest-role workers: both long-polls feed the agent listener the ingest
@@ -1669,6 +1669,17 @@ func runPreflight(ctx context.Context, cfg config) error {
 		// printing a wall of text somebody skims.
 		return errors.New("preflight checks failed")
 	}
+	// The relay, through the same buildMail the start-up path uses -- so the
+	// two cannot disagree about what is configured. -verify is the one caller
+	// that passes envFallback: inside `docker compose exec server ... -verify`
+	// the service's flags are not present (the manifest puts them in the
+	// service's command, and exec replaces it), while the container's
+	// environment carries what .env set, so the relay is reachable only
+	// through DLP_SMTP_*. nil reports the check Skipped, and a relay that
+	// cannot be reached or authenticated fails the preflight -- the "the code
+	// never arrived" answer, one line.
+	relay, _, _ := buildMail(cfg, true)
+	extras.Relay = relay
 	return nil
 }
 
