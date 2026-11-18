@@ -96,6 +96,7 @@ A healthy run looks like this (details and timings vary):
   ok       object store           objectstore:s3: sealed canary round-tripped (...); presign ok; 41ms
   ok       patch repository       objectstore:s3: canary published and re-hashed; presign ok; 55ms
   ok       patch signing key      the active key loads
+  skipped  email relay            no SMTP relay configured; email sign-in is off by design
   ok       audit chain            1204 row(s) across 3 tenant(s) verify
 
 preflight: this database is usable by this process
@@ -112,6 +113,7 @@ What each line means, and what to do when it says `FAILED`:
 | `object store` | a sealed canary object is written, read back, opened, presigned if the backend supports it, and deleted | The store is unreachable, credentials are wrong, a bucket policy forbids a write, or the key cannot open what it sealed. Plain `skipped` means no object store is configured here. |
 | `patch repository` | a canary is published through the same code path an approved package uses, re-hashed, and deleted | The same causes as the object store, or the `-patch-repo-dir` directory is not writable. |
 | `patch signing key` | the active `patch_signing_key` row loads under this key; skipped if no key has been minted yet | Same decision tree as `sealed values`. |
+| `email relay` | the SMTP relay the server would use answers, authenticates, and accepts the From address a sign-in code would send from; no mail is sent; skipped when no relay is configured | Not a database problem: the relay is unreachable, mis-credentialled, or refusing the From address. This is the check a "the sign-in code never arrived" report asks for, so a drill run has no relay and the line is `skipped`. |
 | `audit chain` | every tenant's hash chain verifies | A dump taken mid-write or edited rows. Restore from a different backup. |
 
 `skipped` is not a pass for that area: it means the check could not run here, and the line

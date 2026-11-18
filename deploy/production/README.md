@@ -79,16 +79,51 @@ docker compose exec server /dssone-server -verify
 ```
 
 Must end with `preflight: this database is usable by this process` before you
-consider this live. No line may say `FAILED`; the object store and patch
-repository lines are `skipped` unless you configured them.
+consider this live. No line may say `FAILED`; the object store, patch
+repository and email relay lines are `skipped` unless you configured them.
+
+The `email relay` line is the answer to "the sign-in code never arrived":
+it reaches the relay the server would use and authenticates it, without
+sending anything. A relay that is down, mis-credentialled, or refusing the
+From address fails this line — the sign-in attempt itself cannot say that,
+because a code request that matched no account answers "sent" on purpose.
+When a sign-in report says "no code came", run this and read that line.
 
 ## 6. What's deliberately not on yet
 
 **Device enrollment** (the agent mTLS listener) is commented out in
-`docker-compose.yml`. Turning it on needs a TLS certificate for devices to
+`docker-compose.yml`. Turning it on needs a certificate for devices to
 connect to, which is a separate decision from the console's own
-certificate — uncomment the `-agent-addr`/`-agent-cert`/`-agent-key`
-lines and the `8443` port once you have one, and set `DLP_AGENT_URL`.
+certificate. `agent-certs.sh` in this directory is the recipe;
+concretely:
+
+```sh
+# a pilot (self-signed; endpoints not allowed -insecure will not trust it):
+./agent-certs.sh self-signed agents.dlp.example.com
+# a stand-up (a CSR for the CA your fleet already trusts):
+./agent-certs.sh csr agents.dlp.example.com
+```
+
+The pair lands in `./secrets/agent_cert.pem` / `agent_key.pem` — the paths
+the compose file's `agent_cert`/`agent_key` secrets already declare — and
+then:
+
+1. In `docker-compose.yml`, on the `server` service, uncomment the four
+   `-agent-*` lines in its command and add `agent_cert` and `agent_key` to
+   its `secrets:` list.
+2. In `docker-compose.yml`, on the `caddy` service, uncomment the
+   `"8443:8443"` port line.
+3. In `.env`, set `DLP_AGENT_URL` to the public name endpoints will reach
+   the listener on (the same `<host>` you passed `agent-certs.sh`). It must
+   match the certificate's subjectAltName, or the agents will reject the
+   handshake — that is the one thing that produces an enrolment failure
+   that reads "certificate invalid".
+4. `docker compose up -d`. The console's install command now carries the
+   real address instead of a placeholder, and a machine that runs it can
+   enrol.
+
+A renewal is `agent-certs.sh` again and a restart; nothing on a device is
+pinned to the server certificate, so re-issuing it is not a re-enrolment.
 
 **A real domain.** Self-serve sign-up and single sign-on both build links
 and redirect URIs from `DLP_BASE_URL`; until that's a real, publicly

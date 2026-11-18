@@ -72,7 +72,7 @@ verify() { # verify <database> <label>
   if grep -q "FAILED" "$out"; then echo "restore-drill: the $2 report contains FAILED" >&2; exit 1; fi
   # Every check must have run or been skipped on purpose, never be missing.
   for check in "schema" "key manager" "deployment key" "sealed values" "object store" \
-               "patch repository" "patch signing key" "audit chain"; do
+               "patch repository" "patch signing key" "email relay" "audit chain"; do
     grep -q "$check" "$out" || { echo "restore-drill: the $2 report has no '$check' line" >&2; exit 1; }
   done
 }
