@@ -123,9 +123,9 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// A malformed -agent-url (the server refuses to start with one on the
-	// single-tenant path, but this one is optional) yields no code rather than a
-	// failed request: the token is already minted and must not be lost.
+	// A malformed -agent-url is refused at start (cmd/dssone-server), so this
+	// should not happen; if it somehow does, no code is returned rather than a
+	// failed request, because the token is already minted and must not be lost.
 	var code string
 	if s.agentURL != "" {
 		code, _ = enrolcode.Encode(s.agentURL, plaintext)

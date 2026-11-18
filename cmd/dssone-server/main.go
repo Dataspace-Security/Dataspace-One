@@ -19,7 +19,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -93,7 +92,12 @@ type config struct {
 	agentURL  string
 	agentCert string
 	agentKey  string
-	migrate   bool
+	// agentCertPEM and agentKeyPEM are the same pair as PEM text, for a host
+	// with no filesystem to mount (Temps). Environment only, never flags: a
+	// private key must not sit on a command line. See agentlistener.go.
+	agentCertPEM string
+	agentKeyPEM  string
+	migrate      bool
 	// verify runs the preflight checks and exits. Separate from -migrate because
 	// the question it answers -- can this process read what is in here -- is the
 	// one an operator has after a restore, before anything reconnects.
@@ -248,11 +252,16 @@ func main() {
 	flag.StringVar(&cfg.role, "role", "combined", "api | ingest | combined")
 	flag.StringVar(&cfg.tenancy, "tenancy", "multi", "multi | single (single = private edition)")
 	flag.StringVar(&cfg.addr, "addr", ":8443", "console API listen address")
-	flag.StringVar(&cfg.agentAddr, "agent-addr", "", "agent mTLS listen address (empty disables the agent listener)")
-	flag.StringVar(&cfg.agentURL, "agent-url", "",
-		"public URL of the agent listener, shown in the console's install command")
-	flag.StringVar(&cfg.agentCert, "agent-cert", "", "PEM certificate for the agent listener")
-	flag.StringVar(&cfg.agentKey, "agent-key", "", "PEM private key for the agent listener")
+	flag.StringVar(&cfg.agentAddr, "agent-addr", os.Getenv("DLP_AGENT_ADDR"),
+		"agent mTLS listen address (empty disables the agent listener; or set DLP_AGENT_ADDR)")
+	flag.StringVar(&cfg.agentURL, "agent-url", os.Getenv("DLP_AGENT_URL"),
+		"public URL of the agent listener, shown in the console's install command (or set DLP_AGENT_URL)")
+	flag.StringVar(&cfg.agentCert, "agent-cert", os.Getenv("DLP_AGENT_CERT"),
+		"PEM certificate file for the agent listener (or set DLP_AGENT_CERT, or DLP_AGENT_CERT_PEM for the text)")
+	flag.StringVar(&cfg.agentKey, "agent-key", os.Getenv("DLP_AGENT_KEY"),
+		"PEM private key file for the agent listener (or set DLP_AGENT_KEY, or DLP_AGENT_KEY_PEM for the text)")
+	cfg.agentCertPEM = os.Getenv("DLP_AGENT_CERT_PEM")
+	cfg.agentKeyPEM = os.Getenv("DLP_AGENT_KEY_PEM")
 	flag.BoolVar(&cfg.migrate, "migrate", false, "apply migrations and exit")
 	flag.BoolVar(&cfg.verify, "verify", false,
 		"check that this database is usable by this process and exit; run it after a restore. "+
@@ -436,6 +445,10 @@ func run(cfg config, log *slog.Logger) error {
 	if err := validateLakeConfig(cfg, objStore, log); err != nil {
 		return err
 	}
+	if err := checkAgentURL(cfg.agentURL); err != nil {
+		return err
+	}
+	warnAgentSettings(cfg, log)
 	if cfg.agentAddr != "" && !r.RunsIngest() {
 		log.Warn("-agent-addr is set but this role does not run ingest; no agent listener will be served", "role", cfg.role)
 	}
@@ -1532,13 +1545,14 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	if svc == nil {
 		return nil, errors.New("-agent-addr requires DLP_CA_KEK to be set")
 	}
-	if cfg.agentCert == "" || cfg.agentKey == "" {
-		return nil, errors.New("-agent-addr requires -agent-cert and -agent-key")
-	}
-
-	serverCert, err := tls.LoadX509KeyPair(cfg.agentCert, cfg.agentKey)
+	serverCert, err := agentCertificate(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("load agent listener certificate: %w", err)
+		return nil, err
+	}
+	if err := agentCertCovers(serverCert, cfg.agentURL); err != nil {
+		// Not fatal: it would take the console down for every workspace over a
+		// setting that only breaks enrolment. Loud, so it is found at deploy time.
+		log.Error("agent listener certificate and -agent-url disagree; devices will fail to enrol", "err", err)
 	}
 
 	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
