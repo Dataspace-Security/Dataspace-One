@@ -415,15 +415,36 @@ type platformRequest struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// platformAuthorized checks the token, constant-time, after a per-source
-// throttle so the token cannot be guessed at line rate. An unconfigured
-// deployment answers 503 rather than 404: "this server has no such
-// endpoint" and "this server has not been given a token" are different
-// answers, and the second is the one an operator needs.
+// platformAuthorized admits a platform request on either of its two credentials,
+// and records which one on the request for the audit row:
+//
+//   - A platform operator's session cookie (operators.go): a person, named in
+//     the audit chain. Not throttled per request -- a valid session is not a
+//     guess -- but state changes are same-origin only, because the cookie is
+//     sent by the browser on its own.
+//   - The shared X-Platform-Token, for scripts: checked constant-time after a
+//     per-source throttle so it cannot be guessed at line rate.
+//
+// A deployment with neither configured answers 503 rather than 404: "this
+// server has no such endpoint" and "this server has not been given a way in"
+// are different answers, and the second is the one an operator needs.
 func (s *Server) platformAuthorized(w http.ResponseWriter, r *http.Request) bool {
-	if s.platformAdminToken == "" {
+	if s.platformAdminToken == "" && len(s.platformOperators) == 0 {
 		writeError(w, r, http.StatusServiceUnavailable, "platform operations are not configured")
 		return false
+	}
+	// A request carries one credential: a token header is never overridden by
+	// a cookie the browser happened to add.
+	if r.Header.Get("X-Platform-Token") == "" {
+		if sess, ok := s.operatorSessionFromRequest(r); ok {
+			if !sameOriginRequest(r) {
+				s.log.Warn("cross-origin platform request rejected", "path", r.URL.Path)
+				writeError(w, r, http.StatusForbidden, "cross-origin request refused")
+				return false
+			}
+			*r = *r.WithContext(context.WithValue(r.Context(), platformActorKey{}, sess.Email))
+			return true
+		}
 	}
 	key := "platform:" + clientIP(r)
 	if attempts, err := s.db.RecordLoginAttempt(r.Context(), key, platformRateLimitWindow, time.Now()); err == nil && attempts > platformRateLimitMax {
@@ -432,7 +453,7 @@ func (s *Server) platformAuthorized(w http.ResponseWriter, r *http.Request) bool
 		return false
 	}
 	got := r.Header.Get("X-Platform-Token")
-	if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.platformAdminToken)) != 1 {
+	if s.platformAdminToken == "" || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.platformAdminToken)) != 1 {
 		writeError(w, r, http.StatusUnauthorized, "invalid platform token")
 		return false
 	}
@@ -441,6 +462,16 @@ func (s *Server) platformAuthorized(w http.ResponseWriter, r *http.Request) bool
 
 func (s *Server) platformOp(w http.ResponseWriter, r *http.Request, action string,
 	apply func(ctx context.Context, req platformRequest) (uuid.UUID, error)) {
+	s.platformOpOn(w, r, action, "", apply)
+}
+
+// platformOpOn is platformOp with the workspace named by the route instead of
+// the body (pathSlug, when not empty): the platform console's own spelling,
+// POST /api/v1/platform/tenants/{slug}/suspend, which its operator cookie
+// reaches -- the cookie is scoped to /api/v1/platform and does not travel to
+// /api/v1/account.
+func (s *Server) platformOpOn(w http.ResponseWriter, r *http.Request, action, pathSlug string,
+	apply func(ctx context.Context, req platformRequest) (uuid.UUID, error)) {
 	if !s.platformAuthorized(w, r) {
 		return
 	}
@@ -448,6 +479,9 @@ func (s *Server) platformOp(w http.ResponseWriter, r *http.Request, action strin
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
+	}
+	if pathSlug != "" {
+		req.Tenant = pathSlug
 	}
 	req.Tenant = strings.TrimSpace(req.Tenant)
 	if req.Tenant == "" {
@@ -474,6 +508,8 @@ func (s *Server) platformOp(w http.ResponseWriter, r *http.Request, action strin
 		detail["reason"] = req.Reason
 	}
 	s.auditAsPlatform(r, tenantID, action, detail)
+	// And on the platform's own chain, naming who did it.
+	s.auditPlatformAct(r, "platform."+action, "tenant", tenantID.String(), &tenantID, detail)
 
 	facts, err := s.accountFacts(r.Context(), tenantID)
 	if err != nil {
@@ -504,6 +540,21 @@ func (s *Server) auditAsPlatform(r *http.Request, tenantID uuid.UUID, action str
 func (s *Server) handlePlatformSuspend(w http.ResponseWriter, r *http.Request) {
 	s.platformOp(w, r, "account.suspend", func(ctx context.Context, req platformRequest) (uuid.UUID, error) {
 		return s.db.SuspendTenant(ctx, req.Tenant, strings.TrimSpace(req.Reason), time.Now())
+	})
+}
+
+// handlePlatformTenantSuspend: POST /api/v1/platform/tenants/{slug}/suspend
+// {reason}. The same act as /api/v1/account/suspend, named by route.
+func (s *Server) handlePlatformTenantSuspend(w http.ResponseWriter, r *http.Request) {
+	s.platformOpOn(w, r, "account.suspend", r.PathValue("slug"), func(ctx context.Context, req platformRequest) (uuid.UUID, error) {
+		return s.db.SuspendTenant(ctx, req.Tenant, strings.TrimSpace(req.Reason), time.Now())
+	})
+}
+
+// handlePlatformTenantUnsuspend: POST /api/v1/platform/tenants/{slug}/unsuspend.
+func (s *Server) handlePlatformTenantUnsuspend(w http.ResponseWriter, r *http.Request) {
+	s.platformOpOn(w, r, "account.unsuspend", r.PathValue("slug"), func(ctx context.Context, req platformRequest) (uuid.UUID, error) {
+		return s.db.UnsuspendTenant(ctx, req.Tenant)
 	})
 }
 

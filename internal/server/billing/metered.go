@@ -127,6 +127,14 @@ func IssueMeteredInvoicePass(ctx context.Context, db *store.DB, log *slog.Logger
 func IssueMeteredInvoice(ctx context.Context, db *store.DB, log *slog.Logger,
 	provider Provider, src PriceSource, kills KillSet,
 	tenantID uuid.UUID, periodStart, periodEnd, now time.Time) (MeteredInvoice, error) {
+	// The workspace's negotiated feature prices (0089) sit over the deployment
+	// price sheet for this invoice alone.
+	custom, err := tenantCustomPrices(ctx, db, tenantID)
+	if err != nil {
+		return MeteredInvoice{}, err
+	}
+	src = WithCustomPrices(src, custom)
+
 	ents, err := db.TenantEntitlements(ctx, tenantID)
 	if err != nil {
 		return MeteredInvoice{}, fmt.Errorf("billing: metered invoice: %w", err)

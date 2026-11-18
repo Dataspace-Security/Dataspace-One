@@ -32,18 +32,22 @@ import (
 const platformAuditLockKey int64 = 0x504C4154464F524D // "PLATFORM"
 
 // PlatformAuditEntry is one row of the platform audit log.
+//
+// The JSON tags are the platform console's wire shape (GET /api/v1/platform/
+// audit): snake_case like every other response, and the two hashes left out --
+// they are the chain's own bookkeeping, verified server-side, not display data.
 type PlatformAuditEntry struct {
-	ID           uuid.UUID
-	Seq          int64
-	OccurredAt   time.Time
-	Actor        string
-	Action       string
-	TargetType   string
-	TargetID     string
-	TargetTenant *uuid.UUID
-	Detail       json.RawMessage
-	PrevHash     []byte
-	RowHash      []byte
+	ID           uuid.UUID       `json:"id"`
+	Seq          int64           `json:"seq"`
+	OccurredAt   time.Time       `json:"occurred_at"`
+	Actor        string          `json:"actor"`
+	Action       string          `json:"action"`
+	TargetType   string          `json:"target_type"`
+	TargetID     string          `json:"target_id"`
+	TargetTenant *uuid.UUID      `json:"target_tenant"`
+	Detail       json.RawMessage `json:"detail"`
+	PrevHash     []byte          `json:"-"`
+	RowHash      []byte          `json:"-"`
 }
 
 // AppendPlatformAudit writes one platform audit row, chained to the previous

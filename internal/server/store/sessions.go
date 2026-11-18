@@ -55,6 +55,11 @@ func HashSessionToken(token string) []byte {
 
 // CreateSession issues a session for an authenticated user.
 func (db *DB) CreateSession(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now time.Time) (Session, string, error) {
+	return db.createSession(ctx, tenantID, userID, userAgent, ip, now, SessionLifetime)
+}
+
+// createSession is CreateSession with the lifetime chosen by the caller.
+func (db *DB) createSession(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now time.Time, lifetime time.Duration) (Session, string, error) {
 	token, hash, err := NewSessionToken()
 	if err != nil {
 		return Session{}, "", err
@@ -62,7 +67,7 @@ func (db *DB) CreateSession(ctx context.Context, tenantID, userID uuid.UUID, use
 
 	s := Session{
 		ID: NewID(), TenantID: tenantID, UserID: userID,
-		ExpiresAt: now.Add(SessionLifetime),
+		ExpiresAt: now.Add(lifetime),
 	}
 
 	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {

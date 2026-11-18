@@ -318,6 +318,13 @@ type usageMetering struct {
 // which also reports quotas, seats and retention.
 func (s *Server) meteringLines(ctx context.Context, tenantID uuid.UUID) usageMetering {
 	src := s.priceSource(ctx)
+	// The workspace's negotiated feature prices sit over the deployment
+	// sheet, so the usage page shows what the invoice will charge.
+	if raw, err := s.db.TenantCustomPrices(ctx, tenantID); err == nil {
+		if sheet, perr := billing.ParseCustomPrices(raw); perr == nil {
+			src = billing.WithCustomPrices(src, sheet)
+		}
+	}
 	kills := s.killSetFor(ctx)
 
 	// The entitlement authority: the licence grant on-prem, tenant_entitlements

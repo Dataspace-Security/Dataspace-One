@@ -118,6 +118,10 @@ type Server struct {
 	// platformAdminToken guards the platform operations on an account
 	// (suspend, unsuspend, record a failed charge); empty disables them.
 	platformAdminToken string
+	// platformOperators are the addresses that may sign in to the platform
+	// console (-platform-operators), lower-cased. Empty disables operator
+	// sign-in; the shared token still works if one is set.
+	platformOperators map[string]bool
 	// licenceGoverned is the on-prem deployment: the signed dslic2 licence is
 	// the authority on entitlement and prices, so the superadmin plane's
 	// catalogue and entitlement WRITES are refused (409) and reads come from
@@ -225,6 +229,10 @@ type Options struct {
 	// on an account -- suspend, unsuspend, record a failed charge. Empty on
 	// a deployment that has none, where those endpoints answer 503.
 	PlatformAdminToken string
+	// PlatformOperators are the email addresses allowed to sign in, by emailed
+	// code, to the platform operator console. A server setting rather than
+	// data, so no workspace can grant it; empty disables operator sign-in.
+	PlatformOperators []string
 	// LicenceGoverned marks the on-prem deployment whose entitlement and prices
 	// are fixed by the signed dslic2 licence rather than a live catalogue. Set
 	// by main.go when a licence is configured (-tenancy single). On such a
@@ -356,6 +364,7 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s.elevation = s.breakglass
 	s.platformAdminToken = opt.PlatformAdminToken
+	s.platformOperators = normaliseOperators(opt.PlatformOperators)
 	s.licenceGoverned = opt.LicenceGoverned
 	s.licenceGrant = opt.LicenceGrant
 	s.paymentProvider = opt.PaymentProvider
@@ -694,6 +703,22 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/platform/kill-switch", s.handlePlatformSetKillSwitch)
 	s.mux.HandleFunc("DELETE /api/v1/platform/kill-switch", s.handlePlatformClearKillSwitch)
 	s.mux.HandleFunc("GET /api/v1/platform/audit", s.handlePlatformListAudit)
+	// The operator's own sign-in (operators.go), and the workspace list and
+	// per-workspace controls the operator console is built on. Sign-in is open
+	// to anyone -- it answers every address alike -- everything else goes
+	// through s.platformAuthorized like the rest of this plane.
+	s.mux.HandleFunc("POST /api/v1/platform/auth/request", s.handleOperatorRequestCode)
+	s.mux.HandleFunc("POST /api/v1/platform/auth/verify", s.handleOperatorVerifyCode)
+	s.mux.HandleFunc("GET /api/v1/platform/auth/me", s.handleOperatorMe)
+	s.mux.HandleFunc("POST /api/v1/platform/auth/logout", s.handleOperatorSignOut)
+	s.mux.HandleFunc("GET /api/v1/platform/tenants", s.handlePlatformListTenants)
+	s.mux.HandleFunc("GET /api/v1/platform/tenants/{slug}", s.handlePlatformGetTenant)
+	s.mux.HandleFunc("PUT /api/v1/platform/tenants/{slug}/plan", s.handlePlatformSetPlan)
+	s.mux.HandleFunc("PUT /api/v1/platform/tenants/{slug}/pricing", s.handlePlatformSetPricing)
+	s.mux.HandleFunc("DELETE /api/v1/platform/tenants/{slug}/pricing", s.handlePlatformClearPricing)
+	s.mux.HandleFunc("POST /api/v1/platform/tenants/{slug}/enter", s.handlePlatformEnterTenant)
+	s.mux.HandleFunc("POST /api/v1/platform/tenants/{slug}/suspend", s.handlePlatformTenantSuspend)
+	s.mux.HandleFunc("POST /api/v1/platform/tenants/{slug}/unsuspend", s.handlePlatformTenantUnsuspend)
 
 	// Notifications. The /me/ routes are every role's own settings and
 	// feed; workspace routing reaches channels other people read, so it is
