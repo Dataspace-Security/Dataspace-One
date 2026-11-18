@@ -13,6 +13,8 @@
 #   vars.ENABLE_TEMPS_DEPLOY       "true" to deploy; otherwise only build+push
 #   vars.DSSONE_BASE_URL           public origin, default https://one.dataspacesecurity.com
 #   vars.DSSONE_CONSOLE_PATH       where the console lives, default /app (website at /)
+#   vars.DSSONE_ROLE               combined (default) or api; api once the agent listener
+#                                  runs on its own host (deploy/ingest-host)
 #   vars.DSSONE_SMTP_HOST          default smtp.zeptomail.in
 #   vars.DSSONE_SMTP_FROM          From address on a verified ZeptoMail domain
 name: Deploy to Temps
@@ -86,6 +88,7 @@ jobs:
         env:
           BASE_URL: ${{ vars.DSSONE_BASE_URL || 'https://one.dataspacesecurity.com' }}
           CONSOLE_PATH: ${{ vars.DSSONE_CONSOLE_PATH || '/app' }}
+          ROLE: ${{ vars.DSSONE_ROLE || 'combined' }}
           SMTP_HOST: ${{ vars.DSSONE_SMTP_HOST || 'smtp.zeptomail.in' }}
           SMTP_FROM: ${{ vars.DSSONE_SMTP_FROM || 'noreply@dataspacesecurity.com' }}
           # The CIDRs of the proxies in front of the server (Temps, and the CDN
@@ -111,11 +114,14 @@ jobs:
           if grep -rqE 'href="/(signup|login)"' stage/site; then
             echo "::error::site still links to /signup or /login outside ${CONSOLE_PATH}"; exit 1
           fi
+          case "$ROLE" in combined|api) ;; *)
+            echo "::error::DSSONE_ROLE must be combined or api, got '$ROLE': Temps serves the console"; exit 1 ;;
+          esac
           # Temps cannot pass flags, so this deployment's flags become the CMD.
           # Secrets are not flags: they reach the container as environment
           # variables set in Temps (DLP_DATABASE_URL, DLP_CA_KEK, ...).
-          jq -cn --arg base "$BASE_URL" --arg host "$SMTP_HOST" --arg from "$SMTP_FROM" --arg cpath "$CONSOLE_PATH" --arg proxies "$TRUSTED_PROXIES" '[
-            "-role=combined", "-tenancy=multi", "-addr=0.0.0.0:8080",
+          jq -cn --arg role "$ROLE" --arg base "$BASE_URL" --arg host "$SMTP_HOST" --arg from "$SMTP_FROM" --arg cpath "$CONSOLE_PATH" --arg proxies "$TRUSTED_PROXIES" '[
+            "-role=\($role)", "-tenancy=multi", "-addr=0.0.0.0:8080",
             "-console-dir=/console", "-console-path=\($cpath)", "-site-dir=/site",
             "-base-url=\($base)", "-signup=true",
             "-smtp-host=\($host)", "-smtp-port=587", "-smtp-from=\($from)"

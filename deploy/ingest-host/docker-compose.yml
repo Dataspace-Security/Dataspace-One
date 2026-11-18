@@ -1,0 +1,78 @@
+# The device-facing half of the multi-tenant service, on a host of its own.
+#
+# The console and API run on Temps (-role=api, or combined), which publishes web
+# traffic only. Devices do not speak web: they authenticate with a client
+# certificate (mutual TLS), and a certificate cannot cross Cloudflare or a web
+# proxy, which end the TLS connection. So the part of the service that devices
+# talk to runs here, on a host whose public address they reach directly:
+# `-role=ingest`, the agent listener and the event pipeline, and nothing else.
+#
+# It talks to the SAME Postgres as the console and unseals the same tenant CAs
+# with the same DLP_CA_KEK, so it must run the same image tag as the console and
+# be able to reach the database. See README.md in this directory.
+#
+# It is NOT given DLP_MIGRATE_DATABASE_URL: migrations are run from the console
+# side, and a long-running process must not hold the schema-owning role.
+name: dssone-ingest
+
+services:
+  ingest:
+    image: ${DSSONE_IMAGE:?set it in .env}
+    restart: unless-stopped
+    command:
+      - "-role=ingest"
+      - "-tenancy=multi"
+      # An ingest-only process serves just the health probe here, for the
+      # container healthcheck. Not published.
+      - "-addr=0.0.0.0:8080"
+      - "-agent-addr=0.0.0.0:8443"
+      - "-agent-cert=/run/secrets/agent_cert"
+      - "-agent-key=/run/secrets/agent_key"
+      - "-agent-url=${DLP_AGENT_URL:?set it in .env}"
+      - "-region=${DLP_REGION:-}"
+      - "-metrics-addr=0.0.0.0:9100"
+      # The pipeline sends alert emails and webhooks, so it needs the public
+      # origin and the mail relay the console uses.
+      - "-base-url=${DLP_BASE_URL:?set it in .env}"
+      - "-smtp-host=${DLP_SMTP_HOST:?set it in .env}"
+      - "-smtp-port=${DLP_SMTP_PORT:-587}"
+      - "-smtp-from=${DLP_SMTP_FROM:?set it in .env}"
+    environment:
+      DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
+      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
+      # The key encryption key, from the mounted file: the listener unseals each
+      # tenant's CA with it to verify device certificates. It must be the very
+      # value the console runs with; a different one reads every tenant CA as
+      # garbage and no device can authenticate.
+      DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      DLP_SMTP_USERNAME: ${DLP_SMTP_USERNAME:?set it in .env}
+      DLP_SMTP_PASSWORD: ${DLP_SMTP_PASSWORD:?set it in .env}
+      TZ: UTC
+    secrets:
+      - ca_kek
+      - agent_cert
+      - agent_key
+    ports:
+      # The device listener, on the standard HTTPS port: devices are installed
+      # by people on their own networks, where outbound 443 is nearly always
+      # open and other ports often are not. Inside the container it is 8443.
+      - "443:8443"
+      # Loopback only: the metrics port has no authentication.
+      - "127.0.0.1:9100:9100"
+    healthcheck:
+      test:
+        ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+secrets:
+  ca_kek:
+    file: ./secrets/ca_kek
+  # The listener's server certificate and key for the name in DLP_AGENT_URL.
+  # issue-cert.sh creates and renews them.
+  agent_cert:
+    file: ./secrets/agent_cert.pem
+  agent_key:
+    file: ./secrets/agent_key.pem

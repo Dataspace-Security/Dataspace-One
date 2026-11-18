@@ -143,16 +143,20 @@ func TestMismatchedAgentSettingsAreSaidOutLoud(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 
-	warnAgentSettings(config{agentAddr: ":8443"}, log)
-	warnAgentSettings(config{agentURL: "https://a.example:8443"}, log)
+	warnAgentSettings(config{role: "combined", agentAddr: ":8443"}, log)
+	warnAgentSettings(config{role: "combined", agentURL: "https://a.example:8443"}, log)
 	out := buf.String()
 	if !strings.Contains(out, "-agent-url is not set") || !strings.Contains(out, "listener is off") {
 		t.Errorf("settings that disagree were not reported:\n%s", out)
 	}
 
+	// Consistent, nothing set, and the split topology (an api-role console with
+	// the URL its codes carry while the listener runs on an ingest host) are
+	// all fine and must not nag.
 	buf.Reset()
-	warnAgentSettings(config{agentAddr: ":8443", agentURL: "https://a.example:8443"}, log)
-	warnAgentSettings(config{}, log)
+	warnAgentSettings(config{role: "combined", agentAddr: ":8443", agentURL: "https://a.example:8443"}, log)
+	warnAgentSettings(config{role: "combined"}, log)
+	warnAgentSettings(config{role: "api", agentURL: "https://a.example"}, log)
 	if buf.Len() != 0 {
 		t.Errorf("consistent settings produced a warning:\n%s", buf.String())
 	}
