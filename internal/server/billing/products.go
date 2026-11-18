@@ -1,5 +1,7 @@
 package billing
 
+import "time"
+
 // The product catalogue: which product owns a feature, whether that feature
 // is paid or a free default, and a placeholder price in paise.
 //
@@ -138,6 +140,39 @@ func DefaultFeatures(p Product) []Feature {
 		m := catalogue[f]
 		if m.Product == p && !m.Paid {
 			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// TrialActive reports whether a workspace is on a trial that has not ended.
+// A trial with no recorded end is not active: the overlay below must never
+// outlive a trial because a date is missing.
+func TrialActive(plan string, trialEndsAt *time.Time, now time.Time) bool {
+	return plan == PlanTrial && trialEndsAt != nil && now.Before(*trialEndsAt)
+}
+
+// TrialAllowed is what a trial may use of a product: everything it already
+// holds plus every paid feature the product has. A trial is for finding out
+// whether the product is worth buying, so it sees all of it.
+//
+// It is a read-time overlay and nothing is stored: the day the trial ends, or
+// the plan changes, the extra features stop resolving without anything having
+// to be revoked, and nothing granted here can be invoiced, because the invoice
+// and the usage page read the stored entitlement and not this.
+func TrialAllowed(product Product, existing []string) []string {
+	seen := make(map[string]bool, len(existing))
+	out := make([]string, 0, len(existing)+8)
+	for _, f := range existing {
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	for _, f := range PaidFeatures(product) {
+		if !seen[string(f)] {
+			seen[string(f)] = true
+			out = append(out, string(f))
 		}
 	}
 	return out

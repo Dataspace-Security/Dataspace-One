@@ -635,3 +635,52 @@ func TestNotifierRespectsContextCancellation(t *testing.T) {
 		t.Fatal("Wait did not return when its context was cancelled — a disconnected agent would hold a goroutine")
 	}
 }
+
+// A trial is entitled to every paid feature of both products, so a feature an
+// administrator switches on for a group resolves on in that group's signed
+// bundle even though nothing was bought; the day the trial is over the same
+// assignment resolves off. Nothing is stored for it either way.
+func TestPublishLetsALiveTrialUseAnyPaidFeatureAndNotAnEndedOne(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.addPolicy(t, "block-usb", 100, policy.Block)
+
+	group, err := h.env.DB.CreateDeviceGroup(ctx, h.tenant.ID, "laptops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.env.DB.SetFeatureAssignment(ctx, h.tenant.ID, store.FeatureAssignment{
+		TenantID: h.tenant.ID, Scope: "group", TargetID: group.ID.String(),
+		Product: "patcher", Feature: "multi_os", Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	multiOS := func(plan string, ends *time.Time) bool {
+		t.Helper()
+		if err := h.env.DB.SetTenantPlan(ctx, h.tenant.ID, plan, ends); err != nil {
+			t.Fatal(err)
+		}
+		h.publish(t, &group.ID)
+		signed, err := h.svc.LatestForRing(ctx, h.tenant.ID, &group.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := signed.Verify(h.publicKey(t), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.Features["patcher"]["multi_os"]
+	}
+
+	future, past := time.Now().Add(72*time.Hour), time.Now().Add(-time.Hour)
+	if !multiOS("trial", &future) {
+		t.Error("a live trial cannot use a paid Patcher feature it assigned")
+	}
+	if multiOS("trial", &past) {
+		t.Error("an ended trial still resolves a paid Patcher feature it never bought")
+	}
+	if _, err := h.env.DB.TenantEntitlement(ctx, h.tenant.ID, "patcher"); err == nil {
+		t.Error("the trial overlay stored a Patcher entitlement")
+	}
+}

@@ -152,3 +152,75 @@ func TestEntitledProductsSaaSMapsRows(t *testing.T) {
 		t.Error("SaaS dlp view missing the DB-granted edm feature")
 	}
 }
+
+// A workspace on a live trial sees every product with every paid feature, so it
+// can find out whether Patcher and the paid DLP features are worth buying. The
+// overlay is for what the console shows and the Patcher routes allow; the
+// stored entitlement, which usage and invoicing read, is left alone.
+func TestATrialSeesAllOfDLPAndPatcherWithoutAnythingStored(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+	tenant := env.NewTenant(t, "trial-sees-all")
+	if err := env.DB.SetTenantEntitlement(ctx, tenant.ID, store.Entitlement{
+		TenantID: tenant.ID, Product: "dlp", AllowedFeatures: []string{"siem"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(t, env.DB, nil)
+
+	hold := func(views []billing.EntitlementView, p billing.Product) *billing.EntitlementView {
+		for i := range views {
+			if views[i].Product == p {
+				return &views[i]
+			}
+		}
+		return nil
+	}
+	setPlan := func(plan string, ends *time.Time) {
+		t.Helper()
+		if err := env.DB.SetTenantPlan(ctx, tenant.ID, plan, ends); err != nil {
+			t.Fatal(err)
+		}
+		s = newServer(t, env.DB, nil) // a fresh account cache
+	}
+	future, past := time.Now().Add(72*time.Hour), time.Now().Add(-time.Hour)
+
+	setPlan("trial", &future)
+	views := s.visibleProducts(ctx, tenant.ID)
+	pv := hold(views, billing.ProductPatcher)
+	if pv == nil {
+		t.Fatal("a live trial does not see Patcher")
+	}
+	for _, f := range billing.PaidFeatures(billing.ProductPatcher) {
+		if !pv.Allowed[f] {
+			t.Errorf("trial Patcher is missing paid feature %q", f)
+		}
+	}
+	dv := hold(views, billing.ProductDLP)
+	if dv == nil || !dv.Allowed[billing.FeatureSIEM] || !dv.Allowed[billing.FeatureDiscovery] {
+		t.Errorf("trial DLP = %+v, want what it holds plus every paid feature", dv)
+	}
+
+	// Nothing was stored, and the metering and invoicing read is unchanged.
+	if hold(s.entitledProducts(ctx, tenant.ID), billing.ProductPatcher) != nil {
+		t.Error("the trial overlay leaked into entitledProducts, which usage and invoicing read")
+	}
+	if _, err := env.DB.TenantEntitlement(ctx, tenant.ID, "patcher"); err == nil {
+		t.Error("the trial overlay stored a Patcher entitlement")
+	}
+
+	// Ended trial, and a paid plan: Patcher goes, nothing to revoke.
+	setPlan("trial", &past)
+	if hold(s.visibleProducts(ctx, tenant.ID), billing.ProductPatcher) != nil {
+		t.Error("an ended trial still sees Patcher")
+	}
+	setPlan("team", nil)
+	if hold(s.visibleProducts(ctx, tenant.ID), billing.ProductPatcher) != nil {
+		t.Error("a paid Team plan sees Patcher without having bought it")
+	}
+	// A trial with no recorded end is not a live trial.
+	setPlan("trial", nil)
+	if hold(s.visibleProducts(ctx, tenant.ID), billing.ProductPatcher) != nil {
+		t.Error("a trial with no end date sees Patcher")
+	}
+}

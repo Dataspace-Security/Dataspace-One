@@ -55,7 +55,7 @@ platform credential, and an operator's session is never a workspace one.
 | Workspaces | List every workspace with plan, devices against limit, members, per-device price, status. Create a workspace. |
 | Subscription | Set plan, billing cycle, device limit. No payment is taken and no invoice is issued; the next billing pass invoices what the workspace now is. |
 | Negotiated pricing | A per-device price (monthly and yearly) and per-feature prices that replace list price for **that workspace only**. Applied to its seat invoice, its metered add-on invoice, its Billing page and its Usage page. Enterprise gets a priced seat invoice this way. |
-| Features | Grant or revoke each paid add-on, per product. |
+| Features | Grant or revoke each paid add-on, per product. A workspace on a live trial sees every paid feature of both products without a grant, so it can try them; nothing is stored for that and it is never metered or invoiced, and it ends with the trial. |
 | Data residency | Pin a workspace's stored objects to a region. |
 | Account | Suspend (with the reason shown to the owners) or reinstate. |
 | Support access | Enter the workspace, see below. |
