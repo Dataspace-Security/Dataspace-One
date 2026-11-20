@@ -21,22 +21,42 @@ put in install commands.
 
 On the **control plane** (contabo-healthcare), not on a worker. The control plane
 reaches every Postgres member over the Temps mesh already, so there is no route
-to build; a worker would only reach the members through the hub. The one port it
-needs is the listener's, **9443**; check that nothing there holds it:
+to build; a worker would only reach the members through the hub.
 
-```bash
-sudo ss -ltnp | grep -E ':9443\b'
-```
+Its Temps proxy already holds ports 80 and 443, and something else holds 9443,
+so there are two ways to give devices an address. **Prefer the first.**
 
-No port 80 or 443 is used, by the certificate or anything else here, so
-Temps's own web proxy is left alone.
+### Through Temps (devices use port 443)
+
+Temps's reverse-proxy routes can forward a hostname by TLS SNI **without ending
+the TLS connection**, so each device's certificate reaches the listener intact.
+Devices then connect to plain `https://oneagent.dataspacesecurity.com`: port 443,
+which customers already allow outbound, and nothing new is opened on the host.
+
+1. In `.env`, publish the listener on loopback and leave the port out of the URL:
+   `DLP_AGENT_URL=https://oneagent.dataspacesecurity.com`,
+   `DLP_AGENT_PORT=9444`, `DLP_AGENT_BIND=127.0.0.1` (any free port will do).
+2. In the Temps dashboard open **Settings → Load balancer → Add route**: domain
+   `oneagent.dataspacesecurity.com`, type **TLS** (SNI passthrough, not HTTP),
+   upstream `127.0.0.1:9444`. A route can only be made as TLS from the
+   dashboard; the CLI makes HTTP ones. It takes up to a minute to go live.
+3. The DNS record for `oneagent` is **DNS only** (grey cloud) at this machine's
+   public address, so the connection reaches Temps's proxy and not Cloudflare's.
+
+### Direct (devices use a port you open)
+
+Publish on every interface (the defaults) and open the port in the host firewall:
+`DLP_AGENT_URL=https://oneagent.dataspacesecurity.com:<port>`, with
+`DLP_AGENT_PORT` the same. Port 9443 is taken on the control plane; use another.
+
+No port 80 is used by the certificate in either case (DNS-01, below).
 
 ## Before you start
 
 1. **A host with Docker**, whose public address `oneagent.dataspacesecurity.com`
-   resolves to, with Cloudflare's proxy **off** (DNS only). Only port 9443 must
-   be open to the internet. Customers open 9443 outbound when they roll the
-   agent out; it is not a port they can assume is already open.
+   resolves to, with Cloudflare's proxy **off** (DNS only). Through Temps (above) no
+   new port is opened; direct, only the listener's own port is. Customers open
+   a custom port outbound when they roll the agent out; 443 needs nothing.
 2. **The database must be reachable from this host.** The console's Postgres may
    sit on a private network (Temps's mesh); if so, give this host a route to it
    (VPN or the mesh) and list every member's `host:port` in `DLP_DATABASE_HOSTS`
@@ -51,7 +71,7 @@ Temps's own web proxy is left alone.
    (one line, no trailing newline). It is the key tenant CAs are sealed under:
    a different value makes every tenant CA unreadable and no device can enrol.
 4. **The old standalone Patcher is not holding port 9443** here (it is on 8443,
-   so there is no clash), and nothing else on this host is on 9443.
+   so there is no clash), and the port you publish (9444 behind Temps) is not already in use.
 
 ## Set up
 

@@ -64,7 +64,12 @@ services:
       # another port later without re-enrolling devices (each keeps the address
       # it enrolled with), publish both for the transition by adding a second
       # line here, e.g. "443:8443", and switch DLP_AGENT_URL once they are done.
-      - "${DLP_AGENT_PORT:-9443}:8443"
+      #
+      # DLP_AGENT_BIND is the address the host publishes it on. The default is
+      # every interface, for a host devices reach directly. Behind a Temps TLS
+      # route on the same machine set it to 127.0.0.1: the route is then the only
+      # way in, and the port is not open to the internet at all.
+      - "${DLP_AGENT_BIND:-0.0.0.0}:${DLP_AGENT_PORT:-9443}:8443"
       # Loopback only: the metrics port has no authentication.
       - "127.0.0.1:9100:9100"
     healthcheck:
