@@ -17,13 +17,26 @@ The console on Temps keeps serving the console and API. It does not need the
 listener, the certificate or an open port; it only needs to know the address to
 put in install commands.
 
+## Where to run it
+
+On the **control plane** (contabo-healthcare), not on a worker. The control plane
+reaches every Postgres member over the Temps mesh already, so there is no route
+to build; a worker would only reach the members through the hub. The one port it
+needs is the listener's, **9443**; check that nothing there holds it:
+
+```bash
+sudo ss -ltnp | grep -E ':9443\b'
+```
+
+No port 80 or 443 is used, by the certificate or anything else here, so
+Temps's own web proxy is left alone.
+
 ## Before you start
 
 1. **A host with Docker**, whose public address `oneagent.dataspacesecurity.com`
-   resolves to, with Cloudflare's proxy **off** (DNS only). Ports 80 (for the
-   certificate check) and 9443 must be open to the internet. Customers open
-   9443 outbound when they roll the agent out; it is not a port they can
-   assume is already open.
+   resolves to, with Cloudflare's proxy **off** (DNS only). Only port 9443 must
+   be open to the internet. Customers open 9443 outbound when they roll the
+   agent out; it is not a port they can assume is already open.
 2. **The database must be reachable from this host.** The console's Postgres may
    sit on a private network (Temps's mesh); if so, give this host a route to it
    (VPN or the mesh) and list every member's `host:port` in `DLP_DATABASE_HOSTS`
@@ -38,7 +51,7 @@ put in install commands.
    (one line, no trailing newline). It is the key tenant CAs are sealed under:
    a different value makes every tenant CA unreadable and no device can enrol.
 4. **The old standalone Patcher is not holding port 9443** here (it is on 8443,
-   so there is no clash), and nothing else on this host is on 80 or 9443.
+   so there is no clash), and nothing else on this host is on 9443.
 
 ## Set up
 
@@ -47,6 +60,10 @@ cd deploy/ingest-host
 cp .env.example .env            # fill it in: image tag, database, SMTP
 mkdir -p secrets && chmod 700 secrets
 # put the console's DLP_CA_KEK in secrets/ca_kek, chmod 600
+# the certificate: a DNS-01 check through Cloudflare, so no inbound port is used.
+# Put an API token (Zone > DNS > Edit, this zone only) in secrets/cloudflare.ini:
+#   dns_cloudflare_api_token = <token>
+chmod 600 secrets/cloudflare.ini
 sudo ./issue-cert.sh oneagent.dataspacesecurity.com you@dataspacesecurity.com
 docker compose up -d
 docker compose logs --tail 50 ingest
