@@ -1402,6 +1402,13 @@ input[type="checkbox"] {
    underlying input stays a real, keyboard-and-screen-reader-operable
    checkbox -- only its default box is hidden and replaced visually. */
 .switch {
+  /* The hidden checkbox below is absolutely positioned. Without a positioned
+     parent its containing block is the nearest one up the tree -- inside a
+     dialog sheet that is the sheet's frame, not its scrolling body -- so every
+     toggle in a long panel stretched the frame's scrollable height, and
+     focusing one scrolled the (overflow: hidden) frame, pushing the header out
+     of view and leaving a blank panel. */
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
