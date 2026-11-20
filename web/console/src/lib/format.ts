@@ -292,11 +292,11 @@ export function installCommands(token: {
     },
     {
       platform: "Windows (one machine)",
-      command: `dssone-agent.exe install -token ${code}`,
+      command: `dssone-agent.exe install ${code}`,
     },
     {
       platform: "macOS and Linux",
-      command: `sudo dssone-agent install -token ${code}`,
+      command: `sudo dssone-agent install ${code}`,
     },
   ];
 }

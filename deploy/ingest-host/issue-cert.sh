@@ -31,7 +31,8 @@ if ! command -v certbot >/dev/null; then
   exit 1
 fi
 
-# The device listener holds 443, not 80, so the challenge can bind 80.
+# The device listener holds its own port (9443 by default), not 80, so the
+# challenge can bind 80.
 certbot certonly --standalone --non-interactive --agree-tos \
   -m "$email" -d "$host" \
   --deploy-hook "$(pwd)/renew-hook.sh $host"

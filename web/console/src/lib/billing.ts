@@ -12,15 +12,11 @@ import type {
   BillingLedgerPage,
   BillingPlan,
   BillingSummary,
-  PlanFeature,
 } from "./api";
 
 /** The CSV export, a plain link rather than a fetch: the session cookie
  *  goes with it and the browser handles the download. */
 export const BILLING_INVOICES_CSV = "/api/v1/billing/invoices.csv";
-
-/** Seats the one-click button adds; matches billing.SeatStep. */
-export const SEAT_STEP = 50;
 
 /** Within this many seats of the limit, the page warns; matches
  *  billing.NearCapSeats. */
@@ -72,57 +68,6 @@ export function isNearCap(limit: number, used: number): boolean {
 export function usedPercent(used: number, limit: number): number {
   if (limit <= 0) return 0;
   return Math.min(100, Math.round((100 * used) / limit));
-}
-
-/** Where a plan sits in the catalogue; trial, cancelled and anything
- *  unknown rank below every priced plan. */
-export function planRank(
-  plan: string,
-  plans: readonly { key: string }[],
-): number {
-  const i = plans.findIndex((p) => p.key === plan);
-  return i < 0 ? 0 : i + 1;
-}
-
-export type ChangeKind = "current" | "upgrade" | "downgrade" | "contact";
-
-/**
- * What picking `target` from `current` means, and so what its button says.
- * Enterprise is "contact" from anywhere but itself: it has no list price.
- */
-export function classifyChange(
-  current: string,
-  target: BillingPlan,
-  plans: readonly BillingPlan[],
-): ChangeKind {
-  if (target.key === current) return "current";
-  if (target.custom) return "contact";
-  return planRank(target.key, plans) > planRank(current, plans)
-    ? "upgrade"
-    : "downgrade";
-}
-
-export function ctaLabel(kind: ChangeKind): string {
-  switch (kind) {
-    case "current":
-      return "Current plan";
-    case "upgrade":
-      return "Upgrade now";
-    case "downgrade":
-      return "Downgrade at period end";
-    case "contact":
-      return "Talk to sales";
-  }
-}
-
-/** The per-seat monthly price of a plan on a cycle, in paise; 0 when the
- *  plan has none. */
-export function perSeatPaise(
-  plan: BillingPlan,
-  cycle: "monthly" | "yearly",
-): number {
-  if (plan.custom) return 0;
-  return cycle === "yearly" ? plan.yearly_paise : plan.monthly_paise;
 }
 
 const MONTHS = [
@@ -206,139 +151,6 @@ export function renewalLine(
     return `Moves to ${planName(b.pending_plan, b.plans)} on ${when}.`;
   }
   return `Renews ${when}`;
-}
-
-/** How a confirmation names what stops; the server's names live in
- *  billing.FeatureNames, these read better mid-sentence. */
-const LOST_FEATURE: Record<PlanFeature, string> = {
-  ai_prompt: "AI-prompt rules",
-  edm: "EDM datasets",
-  siem: "SIEM export",
-  ticketing: "ticketing",
-  sso: "SSO setup",
-};
-
-function listJoin(items: string[]): string {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
-
-/**
- * What moving from the plan a workspace has now (a trial counts as the plan
- * it is a trial of) to `target` takes away, as confirmation lines starting
- * with `when` ("From today", "From 13 Oct 2027"). Empty for an upgrade.
- */
-function lossLines(
-  b: Pick<BillingSummary, "plan" | "trial_of" | "plans">,
-  target: BillingPlan,
-  when: string,
-): string[] {
-  const currentKey = b.plan === "trial" ? (b.trial_of ?? "team") : b.plan;
-  const current = b.plans.find((p) => p.key === currentKey);
-  if (!current) return [];
-  const lines: string[] = [];
-  const lost = current.includes.filter((f) => !target.includes.includes(f));
-  if (lost.length > 0) {
-    lines.push(
-      `${when} these stop: ${listJoin(lost.map((f) => LOST_FEATURE[f]))}. What is set up is kept, paused, not deleted.`,
-    );
-  }
-  const cap = target.retention_cap_days;
-  if (
-    cap > 0 &&
-    (current.retention_cap_days === 0 || current.retention_cap_days > cap)
-  ) {
-    lines.push(
-      `${when} events and evidence older than ${cap} days are deleted. Incidents are kept.`,
-    );
-  }
-  return lines;
-}
-
-export interface PlanChangeConfirm {
-  title: string;
-  lines: string[];
-  confirmLabel: string;
-}
-
-/**
- * What the owner is told before a plan change is sent, or null where there
- * is nothing to confirm (Enterprise only records interest; a request the
- * server will refuse gets its refusal instead). Mirrors handleChangePlan in
- * internal/server/api/billing.go: a trial converts now; a downgrade with a
- * paid period waits for its end; anything else starts a new period today,
- * invoiced in full for the current seats capped at the plan's ceiling, with
- * no credit for the period it replaces.
- */
-export function planChangeConfirm(
-  b: Pick<
-    BillingSummary,
-    | "plan"
-    | "cycle"
-    | "seats"
-    | "period_ends_at"
-    | "trial_ends_at"
-    | "plans"
-    | "trial_of"
-  >,
-  target: BillingPlan,
-  cycle: "monthly" | "yearly",
-  now: Date = new Date(),
-): PlanChangeConfirm | null {
-  const kind = classifyChange(b.plan, target, b.plans);
-  if (kind === "contact") return null;
-  const converting = b.plan === "trial";
-  if (!converting && kind === "current") {
-    if (cycle === b.cycle) return null;
-    if (cycle === "monthly" && b.period_ends_at) return null;
-  }
-  if (!converting && kind === "downgrade" && b.period_ends_at) {
-    const when = shortDate(b.period_ends_at);
-    return {
-      title: `Move to ${target.name} on ${when}?`,
-      lines: [
-        `Nothing changes until ${when}. The next invoice is at ${target.name} prices.`,
-        ...lossLines(b, target, `From ${when}`),
-      ],
-      confirmLabel: "Schedule the move",
-    };
-  }
-
-  const seats =
-    target.max_devices > 0
-      ? Math.min(b.seats.limit, target.max_devices)
-      : b.seats.limit;
-  const per = perSeatPaise(target, cycle);
-  const months = cycle === "yearly" ? 12 : 1;
-  const amount = formatINR(per * seats * months);
-  const lines = [
-    `An invoice is issued now: ${seats} seats × ${formatINR(per)} / month × ${months} ${months === 1 ? "month" : "months"} = ${amount}, plus GST.`,
-  ];
-  if (seats < b.seats.limit) {
-    lines.push(
-      `Seats go from ${b.seats.limit} to ${seats}, ${target.name}'s ceiling.`,
-    );
-  }
-  if (
-    converting &&
-    b.trial_ends_at &&
-    new Date(b.trial_ends_at).getTime() > now.getTime()
-  ) {
-    lines.push(
-      `The trial ends today rather than on ${shortDate(b.trial_ends_at)}.`,
-    );
-  }
-  if (!converting && b.period_ends_at) {
-    lines.push(
-      `The current period, paid to ${shortDate(b.period_ends_at)}, is not credited against it.`,
-    );
-  }
-  lines.push(...lossLines(b, target, "From today"));
-  return {
-    title: `Start ${target.name}, billed ${cycle}, today?`,
-    lines,
-    confirmLabel: `Start ${target.name} for ${amount}`,
-  };
 }
 
 /** Invoice billing (NEFT, net 30) is offered on yearly Team and on

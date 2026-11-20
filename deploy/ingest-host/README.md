@@ -5,10 +5,10 @@ certificate, and the tenant is known by which tenant CA signed it. That cannot g
 through Cloudflare or Temps's web proxy, which end the TLS connection, so the part
 of the service devices talk to runs on a host they reach directly. This directory
 is that host: `-role=ingest` (the agent listener and the event pipeline), on
-`https://oneagent.dataspacesecurity.com`, port 443.
+`https://oneagent.dataspacesecurity.com:9443`.
 
 ```
- devices ──mTLS, 443──► this host (ingest) ──┐
+ devices ──mTLS, 9443─► this host (ingest) ──┐
                                              ├──► the same Postgres, same DLP_CA_KEK
  people ──HTTPS──► Cloudflare ► Temps (api) ─┘
 ```
@@ -21,17 +21,24 @@ put in install commands.
 
 1. **A host with Docker**, whose public address `oneagent.dataspacesecurity.com`
    resolves to, with Cloudflare's proxy **off** (DNS only). Ports 80 (for the
-   certificate check) and 443 must be open to the internet.
+   certificate check) and 9443 must be open to the internet. Customers open
+   9443 outbound when they roll the agent out; it is not a port they can
+   assume is already open.
 2. **The database must be reachable from this host.** The console's Postgres may
    sit on a private network (Temps's mesh); if so, give this host a route to it
-   (VPN or the mesh) and put its address in `DLP_DATABASE_HOST`. This is the most
-   likely thing to block you. Use `sslmode=require` or stronger across any
-   network you do not own.
+   (VPN or the mesh) and list every member's `host:port` in `DLP_DATABASE_HOSTS`
+   (comma-separated). The service keeps the connection to whichever member
+   accepts writes, so a failover to another member is followed without a
+   restart of anything but the connection. This is the most likely thing to
+   block you. Use `sslmode=require` or stronger across any
+   network you do not own. The two database passwords are written into a URL,
+   so one containing `@ / : # ? %` must be percent-encoded in `.env` (see the
+   comment there); a password of letters and digits needs nothing.
 3. **The same `DLP_CA_KEK`** the console runs with, saved as `./secrets/ca_kek`
    (one line, no trailing newline). It is the key tenant CAs are sealed under:
    a different value makes every tenant CA unreadable and no device can enrol.
-4. **The old standalone Patcher is not holding port 443** here (it is on 8443,
-   so there is no clash), and nothing else on this host is on 80 or 443.
+4. **The old standalone Patcher is not holding port 9443** here (it is on 8443,
+   so there is no clash), and nothing else on this host is on 80 or 9443.
 
 ## Set up
 
@@ -53,8 +60,9 @@ The log should show the listener starting and no `agent listener certificate and
 
 ## Point the console at it
 
-On Temps, set `DLP_AGENT_URL=https://oneagent.dataspacesecurity.com` (no
-listener variables: the listener is not on Temps). Set the repository variable
+On Temps, set `DLP_AGENT_URL=https://oneagent.dataspacesecurity.com:9443`, the
+same value as on this host, port included (no listener variables: the listener is
+not on Temps). Set the repository variable
 `DSSONE_ROLE=api` so the console stops running a second, idle ingest pipeline,
 and redeploy. The Enrollment page then shows an enrolment code and install
 commands.
@@ -62,7 +70,7 @@ commands.
 ## Check it from outside
 
 ```bash
-openssl s_client -connect oneagent.dataspacesecurity.com:443 \
+openssl s_client -connect oneagent.dataspacesecurity.com:9443 \
   -servername oneagent.dataspacesecurity.com </dev/null 2>/dev/null \
   | grep -E 'subject=|issuer=|Verification'
 ```

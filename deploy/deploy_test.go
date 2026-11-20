@@ -380,7 +380,7 @@ func TestComposeAcceptsTheManifests(t *testing.T) {
 			cmd.Env = append(os.Environ(),
 				"DLP_MIGRATE_PASSWORD=x", "DLP_APP_PASSWORD=x",
 				"DLP_SYSTEM_PASSWORD=x", "DLP_BASE_URL=https://dlp.example",
-				"DLP_DATABASE_HOST=localhost",
+				"DLP_DATABASE_HOST=localhost", "DLP_DATABASE_HOSTS=localhost:5432,localhost:5433",
 				"DLP_SMTP_HOST=smtp.example", "DLP_SMTP_FROM=noreply@example",
 				"DLP_SMTP_USERNAME=u", "DLP_SMTP_PASSWORD=p",
 				"DLP_PLATFORM_ADMIN_TOKEN=x", "DLP_STATUS_ADMIN_TOKEN=x",
