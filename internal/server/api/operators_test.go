@@ -547,3 +547,53 @@ func TestOperatorSuspendsAndReinstatesAWorkspaceByRoute(t *testing.T) {
 		t.Errorf("tenant admin suspending = %d, want 401", rec.Code)
 	}
 }
+
+// While a workspace is on a live trial every paid feature resolves on for it
+// (billing.TrialAllowed), so the platform panel must be told, or it shows the
+// stored grants and says a trial lacks features it is in fact using.
+func TestPlatformTenantDetailSaysWhetherTheTrialIsLive(t *testing.T) {
+	f := operatorFixture(t)
+	cookie := f.operatorSignIn(t, operatorEmail)
+	path := "/api/v1/platform/tenants/" + f.tenantA.Slug
+	ctx := context.Background()
+
+	live := func() bool {
+		t.Helper()
+		rec := f.operatorReq(t, http.MethodGet, path, nil, cookie, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("get tenant = %d (%s)", rec.Code, rec.Body)
+		}
+		v, ok := decode(t, rec.Body)["trial_live"].(bool)
+		if !ok {
+			t.Fatalf("trial_live missing or not a bool: %s", rec.Body)
+		}
+		return v
+	}
+
+	future := time.Now().Add(7 * 24 * time.Hour)
+	past := time.Now().Add(-time.Hour)
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "trial", &future); err != nil {
+		t.Fatal(err)
+	}
+	if !live() {
+		t.Error("a trial that ends in the future is live")
+	}
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "trial", &past); err != nil {
+		t.Fatal(err)
+	}
+	if live() {
+		t.Error("a trial whose end has passed is not live")
+	}
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "trial", nil); err != nil {
+		t.Fatal(err)
+	}
+	if live() {
+		t.Error("a trial with no recorded end is not live")
+	}
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "team", &future); err != nil {
+		t.Fatal(err)
+	}
+	if live() {
+		t.Error("a paid plan is never a live trial")
+	}
+}

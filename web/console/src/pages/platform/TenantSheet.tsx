@@ -7,6 +7,7 @@ import {
   buildPricing,
   effectivePerDevice,
   featureLabel,
+  featureOn,
   money,
   pricingFormFrom,
   tenantStatus,
@@ -441,7 +442,11 @@ function Features({
   return (
     <Section
       title="Features"
-      note="Paid add-ons this workspace may switch on, per product. A feature the whole platform has switched off stays off whatever is granted here."
+      note={
+        t.trial_live
+          ? "This workspace is on a live trial, so every feature is on for it and these switches are locked. Move the plan off the trial to grant features one by one. A feature the whole platform has switched off stays off."
+          : "Paid add-ons this workspace may switch on, per product. A feature the whole platform has switched off stays off whatever is granted here."
+      }
     >
       {Object.entries(t.entitlements).map(([product, ent]) => (
         <div key={product} className="platform-feature-group">
@@ -453,12 +458,17 @@ function Features({
           ) : (
             <div className="platform-switches">
               {ent.paid_features.map((feature) => {
-                const on = ent.allowed_features.includes(feature);
+                const on = featureOn(t, product, feature);
                 return (
                   <Switch
                     key={feature}
                     checked={on}
-                    disabled={busy}
+                    disabled={busy || t.trial_live}
+                    title={
+                      t.trial_live
+                        ? "On for the whole trial; move the plan off the trial to grant features one by one."
+                        : undefined
+                    }
                     label={featureLabel(`${product}/${feature}`)}
                     onChange={(next) =>
                       void act(

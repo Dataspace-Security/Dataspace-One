@@ -342,6 +342,10 @@ func (s *Server) handlePlatformGetTenant(w http.ResponseWriter, r *http.Request)
 		entitlements[string(product)] = row
 	}
 	view["entitlements"] = entitlements
+	// While the trial is live every product resolves every paid feature (see
+	// billing.TrialAllowed), whatever is stored. The console shows that, not the
+	// stored grants, so the panel never says a trial lacks what it is using.
+	view["trial_live"] = billing.TrialActive(t.Plan, t.TrialEndsAt, time.Now())
 	view["plans"] = planCatalogueJSON()
 	writeJSON(w, r, http.StatusOK, view)
 }

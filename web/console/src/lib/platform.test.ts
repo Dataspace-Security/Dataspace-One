@@ -12,6 +12,7 @@ import {
   tenantStatus,
   type PlatformAuditEntry,
   type PlatformPlan,
+  featureOn,
 } from "./platform";
 
 const plans: PlatformPlan[] = [
@@ -278,5 +279,28 @@ describe("audit wording", () => {
     expect(featureLabel("patcher/two_phase")).toBe("Patcher · Two phase");
     expect(featureLabel("dlp/ai_prompt")).toBe("DLP · AI prompt");
     expect(featureLabel("patcher/multi_os")).toBe("Patcher · Multi OS");
+  });
+});
+
+describe("featureOn", () => {
+  const entitlements = {
+    dlp: {
+      allowed_features: ["edm"],
+      seats: 0,
+      paid_features: ["edm", "siem"],
+    },
+  };
+
+  it("on a live trial every feature is on, granted or not", () => {
+    const t = { trial_live: true, entitlements };
+    expect(featureOn(t, "dlp", "siem")).toBe(true);
+    expect(featureOn(t, "patcher", "multi_os")).toBe(true);
+  });
+
+  it("otherwise only what has been granted is on", () => {
+    const t = { trial_live: false, entitlements };
+    expect(featureOn(t, "dlp", "edm")).toBe(true);
+    expect(featureOn(t, "dlp", "siem")).toBe(false);
+    expect(featureOn(t, "patcher", "multi_os")).toBe(false);
   });
 });

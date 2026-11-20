@@ -66,6 +66,8 @@ export interface PlatformPlan {
 
 export interface PlatformTenantDetail extends PlatformTenant {
   entitlements: Record<string, ProductEntitlement>;
+  /** On a trial that has not ended: every paid feature is on, stored or not. */
+  trial_live: boolean;
   plans: PlatformPlan[];
 }
 
@@ -341,4 +343,20 @@ export function auditContext(entry: PlatformAuditEntry): string {
   }
   if (typeof d.reason === "string" && d.reason) parts.push(`“${d.reason}”`);
   return parts.join(" · ");
+}
+
+/**
+ * Whether a paid feature is on for a workspace: on a live trial every one is,
+ * whatever has been granted (the server resolves it the same way), otherwise
+ * only what the workspace has been granted.
+ */
+export function featureOn(
+  t: Pick<PlatformTenantDetail, "trial_live" | "entitlements">,
+  product: string,
+  feature: string,
+): boolean {
+  return (
+    t.trial_live ||
+    (t.entitlements[product]?.allowed_features.includes(feature) ?? false)
+  );
 }
