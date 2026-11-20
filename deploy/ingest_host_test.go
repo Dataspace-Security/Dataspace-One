@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -115,3 +117,87 @@ func TestIngestHostFollowsTheDatabasePrimary(t *testing.T) {
 }
 
 func itoa(p uint16) string { return strconv.Itoa(int(p)) }
+
+// issueCert runs issue-cert.sh from a scratch copy, with a certbot that only
+// records how it was called and a renewal hook that does nothing, so the
+// script's own decisions are what is tested. With token set, the Cloudflare
+// token file exists with the given mode; without it, there is no file.
+func issueCert(t *testing.T, token bool, mode os.FileMode) (output, certbotArgs string, err error) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the ingest host is a Linux machine")
+	}
+	bash, lookErr := exec.LookPath("bash")
+	if lookErr != nil {
+		t.Skip("no bash")
+	}
+	dir := t.TempDir()
+	write := func(name, body string, mode os.FileMode) {
+		t.Helper()
+		if werr := os.WriteFile(filepath.Join(dir, name), []byte(body), mode); werr != nil {
+			t.Fatal(werr)
+		}
+	}
+	write("issue-cert.sh", readRepoFile(t, "deploy", "ingest-host", "issue-cert.sh"), 0o755)
+	write("renew-hook.sh", "#!/usr/bin/env bash\nexit 0\n", 0o755)
+	bin := filepath.Join(dir, "bin")
+	if merr := os.Mkdir(bin, 0o755); merr != nil {
+		t.Fatal(merr)
+	}
+	argsFile := filepath.Join(dir, "certbot.args")
+	write("bin/certbot", "#!/usr/bin/env bash\necho \"$@\" > '"+argsFile+"'\n", 0o755)
+	if token {
+		if merr := os.Mkdir(filepath.Join(dir, "secrets"), 0o700); merr != nil {
+			t.Fatal(merr)
+		}
+		path := filepath.Join(dir, "secrets", "cloudflare.ini")
+		write("secrets/cloudflare.ini", "dns_cloudflare_api_token = test\n", 0o600)
+		if cerr := os.Chmod(path, mode); cerr != nil {
+			t.Fatal(cerr)
+		}
+	}
+
+	cmd := exec.Command(bash, filepath.Join(dir, "issue-cert.sh"), "oneagent.example.test", "ops@example.test")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, runErr := cmd.CombinedOutput()
+	args, _ := os.ReadFile(argsFile)
+	return string(out), string(args), runErr
+}
+
+// The listener's certificate is checked with a DNS-01 challenge so that no
+// inbound port is needed for it: Temps's own proxy may hold 80 and 443 on the
+// machine this runs on, and nothing here should have to ask it to let go.
+func TestTheCertificateCheckUsesNoInboundPort(t *testing.T) {
+	out, args, err := issueCert(t, true, 0o600)
+	if err != nil {
+		t.Fatalf("issue-cert.sh failed: %v\n%s", err, out)
+	}
+	for _, want := range []string{"--dns-cloudflare", "--dns-cloudflare-credentials", "-d oneagent.example.test"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("certbot was called without %q: %s", want, args)
+		}
+	}
+	for _, port := range []string{"--standalone", "--http-01-port", "--preferred-challenges http"} {
+		if strings.Contains(args, port) {
+			t.Errorf("certbot was asked for an HTTP challenge (%q), which needs port 80: %s", port, args)
+		}
+	}
+}
+
+func TestTheCertificateScriptNeedsTheTokenAndKeepsItPrivate(t *testing.T) {
+	out, args, err := issueCert(t, false, 0)
+	if err == nil || !strings.Contains(out, "cloudflare.ini") {
+		t.Errorf("without the token file: err = %v, output %q; want a refusal that names it", err, out)
+	}
+	if args != "" {
+		t.Errorf("certbot ran without a token: %s", args)
+	}
+
+	out, args, err = issueCert(t, true, 0o644)
+	if err == nil || !strings.Contains(out, "chmod 600") {
+		t.Errorf("with a world-readable token: err = %v, output %q; want a refusal", err, out)
+	}
+	if args != "" {
+		t.Errorf("certbot ran with a token anyone on the host can read: %s", args)
+	}
+}
