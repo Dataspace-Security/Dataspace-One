@@ -145,11 +145,11 @@ agent as a system service and starts it — and it is re-runnable, because an in
 failed halfway has to be fixable by running the same thing again:
 
 ```bash
-dssone-agent.exe install -token dsone1.…
+dssone-agent.exe install dsone1.…
 ```
 
 The console shows an **enrolment code** (`dsone1.…`) beside every new token. It carries the
-control plane's address together with the token, so `-token` alone is enough and nothing else
+control plane's address together with the token, so the code alone is enough, right after `install`, and nothing else
 has to be typed or kept next to the secret. It is the same secret as the token inside it, and
 is shown once. The older two-value form still works, for a plain token or to send one fleet to
 a different listener (an explicit `-server` wins over the address in a code):

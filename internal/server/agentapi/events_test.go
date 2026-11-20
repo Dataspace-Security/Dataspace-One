@@ -1,6 +1,7 @@
 package agentapi_test
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/maintenance"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -250,5 +252,40 @@ func TestOneAgentCannotWriteAnothersHistory(t *testing.T) {
 	}
 	if len(eventsB) != 0 {
 		t.Errorf("tenant B has %d events, want 0", len(eventsB))
+	}
+}
+
+// A laptop that was off the network sends what it queued when it comes back, and
+// a device is never retired by being switched off, so the oldest event in that
+// delivery can be a long way back. Ingest used to refuse anything over 30 days old
+// and the agent drops what the server refuses, so a laptop dark for six weeks
+// lost its oldest events -- block evidence included. They are now kept to the
+// longest default retention, and stored in a partition that exists for them.
+func TestEventsFromALaptopDarkForMonthsAreStored(t *testing.T) {
+	f := newFixture(t)
+	// What the server does at startup and hourly, which the fixture does not run.
+	if _, err := f.env.DB.EnsurePastEventPartitions(context.Background(), maintenance.EventPartitionMonthsBehind); err != nil {
+		t.Fatalf("ensure past partitions: %v", err)
+	}
+	cert, _ := f.enroll(t, f.newToken(t, 1), "LAPTOP-1")
+
+	for _, age := range []time.Duration{45 * 24 * time.Hour, 200 * 24 * time.Hour, 390 * 24 * time.Hour} {
+		ev := usbEvent(uuid.NewString())
+		ev.OccurredAt = time.Now().UTC().Add(-age)
+		resp, ack := f.sendEvents(t, cert, ev)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("age %s: status %d", age, resp.StatusCode)
+		}
+		if len(ack.Accepted) != 1 {
+			t.Errorf("an event %s old was not accepted: accepted=%v rejected=%v", age, ack.Accepted, ack.Rejected)
+		}
+	}
+
+	// Past the longest retention, an event is a broken clock: stored it would be
+	// swept at once.
+	old := usbEvent(uuid.NewString())
+	old.OccurredAt = time.Now().UTC().Add(-420 * 24 * time.Hour)
+	if _, ack := f.sendEvents(t, cert, old); len(ack.Rejected) != 1 {
+		t.Errorf("an event 420 days old was not rejected: accepted=%v rejected=%v", ack.Accepted, ack.Rejected)
 	}
 }

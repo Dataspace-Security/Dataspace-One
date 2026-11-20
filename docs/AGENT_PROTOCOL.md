@@ -39,6 +39,37 @@ Installer (carries tenant enrollment token, short-lived, revocable)
 - Device certificates are short-lived (30 days) and renewed automatically at 50% of life
   over the same mTLS channel. A device that cannot renew for 60 days is quarantined in
   the console, not silently dropped.
+- **A device whose certificate expired while it was offline recovers by itself.** Renewal
+  cannot reach it: it is an mTLS call and an expired certificate fails the handshake. So the
+  agent, noticing its certificate has lapsed, calls `POST /api/agent/v1/certificate/recover`,
+  the second route on the listener that needs no client certificate (the first is
+  enrollment). It sends the expired certificate, a CSR for a **new** key, and an ECDSA
+  signature by the old key over both (`protocol.RecoveryDigest`); possession of that key is
+  the credential, as it is for renewal. The server answers only if the certificate is one it
+  issued, has **not been revoked or replaced**, and the signature verifies. **There is no
+  limit on how long ago it expired**: a device is not removed by being switched off, however
+  long that was. Every refusal is the same `403` with no reason. A revoked or retired device
+  is enrolled again with a token, which is the point at which an administrator decides
+  whether the machine should come back.
+  - Recovery **does not retire the old certificate**: the answer can be lost on its way back,
+    and the device has to be able to ask again. Instead the agent renews at once with the
+    recovered certificate, which supersedes everything the device holds, and from then on a
+    captured recovery request is refused. Until that renewal the old key can recover again,
+    which is no more than it could do a moment earlier. The check that the old certificate is
+    still live and the write of the new one are one transaction (`InsertRecoveredCertificate`),
+    so a revocation can never be overtaken.
+  - It is rate limited on the caller's address (its own bucket, apart from enrollment) and by
+    how many certificates one certificate's key has been issued in a window. Failed tries are
+    deliberately not counted against the certificate: it is not a secret, and counting them
+    would let anyone who had seen it keep its device from recovering. It is audited as
+    `device.certificate.recover` with how long the certificate had been expired.
+  - **A leaked device key is therefore recoverable for ever, until revoked.** That follows
+    from "no time limit"; the mitigation is revocation, and the audit entry makes a recovery
+    after a long silence visible.
+  - A `403` does not end the agent. It asks again every hour: the same answer covers a
+    revocation and a bad minute on the server. A `401` on any sync loop is retried every 15
+    minutes for the same reason (a renewal supersedes the certificate an in-flight request
+    was signed with; a device can be reinstated).
 - **Everything in the CSR except the public key is discarded.** The subject is built by
   the server from the assigned device id, so a device cannot name itself after another.
   The CSR signature is checked, which is what proves the requester holds the private key.
@@ -279,7 +310,7 @@ agent does not log it:
 | --- | --- |
 | `device_id`, if present, must match the client certificate | Otherwise one compromised endpoint can write history for the whole fleet |
 | `channel` and `verdict` come from a fixed vocabulary | Free-text values quietly break every dashboard and policy that groups by them |
-| `occurred_at` within 1 hour ahead / 30 days behind | Endpoint clocks drift; they do not drift by a year. The spool holds 7 days, so anything older is a broken clock or replayed traffic |
+| `occurred_at` within 1 hour ahead / 400 days behind | Endpoint clocks drift; they do not drift by a year. 400 days is the default event retention: a laptop that was off the network sends everything it queued when it returns, and anything older than that would be swept at once, so it is refused as a broken clock. The server keeps a partition for each of the last 14 months (`events_ensure_past_partitions`) so a late event has somewhere to be stored |
 | Batch of at most 200 events, 4 MB | The protocol's own 100-event, 1 MB batching with headroom |
 | `health.events_dropped` is a delta, clamped at zero | It is added to a running total. A negative would let an endpoint erase its own record of having lost events |
 | `destination.vid` / `.pid` are four lowercase hex digits | They reach a column every reader treats as an identifier. Normalised rather than rejected: a malformed vendor id is dropped and the event is kept, because it is not a reason to lose the fact that a restricted file was copied |
@@ -316,13 +347,25 @@ Server unreachable
    │
    ├─ Enforcement continues from the cached bundle. Unchanged. Indefinitely.
    ├─ Events append to an encrypted, size-capped, disk-backed FIFO spool
-   │    · cap: 500 MB or 7 days, whichever first
+   │    · cap: 500 MB; there is no age limit, so a device that stays dark keeps its
+   │      events until it reports (a 7-day age limit was specified and never built)
    │    · on overflow: drop lowest-severity events first, never drop `block`
    │      events, and emit one "spool overflow" event when connectivity returns
    ├─ Backoff: 1s → 2s → … → 5 min, with jitter
    └─ On reconnect: drain oldest-first, rate-limited so a fleet returning from a
       network outage doesn't thundering-herd the ingest tier
 ```
+
+The same holds when the outage outlasts the device certificate (30 days): the agent
+recovers the certificate itself (§ enrollment, `certificate/recover`) and then drains the
+spool. Only a device whose certificate was revoked needs a person.
+
+Queued events are delivered however long the outage, up to the server's 400-day acceptance
+window (§ ingest validation, the default event retention). A device dark for longer than
+that loses only the events older than the window, which retention would have deleted anyway.
+An incident opened by an event more than 72 hours old (`ingest.AnnounceMaxAge`) is recorded
+and listed like any other but sends no notification or webhook: it is history delivered late,
+not something happening.
 
 A bundle older than `max_policy_age` (tenant setting, default 30 days) raises a device
 health alert but **does not** disable enforcement.

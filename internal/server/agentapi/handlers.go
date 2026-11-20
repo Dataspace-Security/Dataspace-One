@@ -1,6 +1,7 @@
 package agentapi
 
 import (
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -83,6 +84,58 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		PatchKeySeq:      result.PatchKeySeq,
 		ServerTime:       result.ServerTime,
 		BundleVersion:    result.BundleVersion,
+	})
+}
+
+// handleRecover issues a fresh certificate to a device whose certificate has
+// expired, on proof that it still holds the old private key. See
+// protocol.RecoverRequest and enrollment.Service.Recover.
+//
+// It is anonymous at the transport -- an expired certificate fails the TLS
+// handshake, which is the problem this solves -- so it is rate limited like
+// enrollment, and every refusal is the same answer.
+func (s *Server) handleRecover(w http.ResponseWriter, r *http.Request) {
+	var req protocol.RecoverRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request")
+		return
+	}
+	// Throttled on the caller, and on how many certificates this one has been
+	// given; see checkRecoverRateLimit.
+	if !s.checkRecoverRateLimit(w, r, req.Certificate) {
+		return
+	}
+	refuse := func(reason error) {
+		s.log.Warn("certificate recovery refused", "err", reason)
+		writeError(w, http.StatusForbidden, "recovery refused")
+	}
+
+	leaf, err := x509.ParseCertificate(req.Certificate)
+	if err != nil {
+		refuse(err)
+		return
+	}
+	chain, err := s.issuers.verifyAsIssued(r.Context(), []*x509.Certificate{leaf})
+	if err != nil {
+		refuse(err)
+		return
+	}
+	result, err := s.svc.Recover(r.Context(), chain, req.CSR, req.Proof)
+	if err != nil {
+		if errors.Is(err, enrollment.ErrRejected) {
+			refuse(err)
+			return
+		}
+		s.log.Error("certificate recovery failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	s.recordRecovery(r, req.Certificate)
+	writeJSON(w, http.StatusOK, protocol.EnrollResponse{
+		DeviceID:    result.DeviceID.String(),
+		Certificate: result.CertificateDER,
+		CAChain:     result.CACertDER,
+		ServerTime:  result.ServerTime,
 	})
 }
 

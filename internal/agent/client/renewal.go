@@ -19,7 +19,9 @@ import (
 // unattended, at half the certificate's life, on every endpoint in the fleet,
 // and the agent has no second way in: renewal itself is an mTLS call, so an
 // agent holding a credential that does not work cannot ask for a working one.
-// Recovery is a person at the machine re-enrolling it by hand.
+// The one exception is a certificate that has merely expired -- see
+// RecoverCertificate -- which the old key can still vouch for. For any other
+// bad credential, recovery is a person at the machine re-enrolling it by hand.
 //
 // The original code built an identity out of whatever the response contained --
 // without parsing the certificate, without checking it against the key it had
@@ -101,6 +103,15 @@ func verifyRenewal(current, renewed config.Identity, key *ecdsa.PrivateKey) ([]b
 	}
 
 	return ca, nil
+}
+
+// CertificateExpired reports whether the identity's certificate has expired by
+// this machine's clock. An agent that finds it so cannot renew in the ordinary
+// way and asks to recover instead. A certificate it cannot read counts as not
+// expired: that is a different fault, and recovery would only mask it.
+func CertificateExpired(id config.Identity, now time.Time) bool {
+	leaf, err := parseOnePEM(id.CertificatePEM, "certificate")
+	return err == nil && now.After(leaf.NotAfter)
 }
 
 // CARotated reports whether a renewal changed the issuing authority.

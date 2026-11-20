@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 
 	"github.com/dataspace-security/dssone/internal/agent"
@@ -76,16 +77,18 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dssone-agent - Dataspace One endpoint agent
 
 Usage:
-  dssone-agent install -token <enrolment-code> [-data-dir <path>]
+  dssone-agent install <enrolment-code> [-data-dir <path>]
   dssone-agent install -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent uninstall [-purge]
-  dssone-agent enroll -token <enrolment-code> [-data-dir <path>]
+  dssone-agent enroll <enrolment-code> [-data-dir <path>]
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
   dssone-agent status [-data-dir <path>]
 
 An enrolment code (dsone1.…, shown in the console beside the token) carries the
-control plane address, so -token alone is enough.
+control plane address, so the code alone is enough, right after the command.
+(-token <code> works too.) Run it from Command Prompt, a shell, or any elevated
+terminal; nothing here needs PowerShell.
 
 install is the one an installer calls: it enrols, remembers where, registers
 the agent as a system service and starts it. enroll and run are the same thing
@@ -105,20 +108,54 @@ nothing. Enforcement arrives with the kernel filter in M2.
 // disagree about where the agent keeps its socket.
 func defaultDataDir() string { return config.DefaultDataDir() }
 
+// tokenArg lets the enrolment code or token follow the command directly:
+// `dssone-agent install dsone1.…`. A flag is still accepted (-token), which is
+// what the MSI and older instructions use, so nothing already written breaks.
+// The token is taken only from the first word, and only when that word is not
+// a flag, so `install -data-dir x <code>` is refused rather than guessed at.
+func tokenArg(args []string) (string, []string) {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		return args[0], args[1:]
+	}
+	return "", args
+}
+
+// settleToken joins a token given after the command with one given as -token,
+// and refuses leftover words: a mistyped flag must not be silently ignored on
+// a command that installs a system service.
+func settleToken(flagToken, positional string, extra []string) (string, error) {
+	if len(extra) > 0 {
+		return "", fmt.Errorf("unexpected argument %q (put the enrolment code right after the command, then any -flags)", extra[0])
+	}
+	switch {
+	case positional == "":
+		return flagToken, nil
+	case flagToken == "" || flagToken == positional:
+		return positional, nil
+	default:
+		return "", errors.New("give the token once, either after the command or with -token")
+	}
+}
+
 func runEnroll(args []string, log *slog.Logger) error {
 	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
 	server := fs.String("server", "", "control plane agent listener, e.g. https://dlp.example.com:8443")
 	token := fs.String("token", "", "enrollment token (or set DLP_ENROLLMENT_TOKEN)")
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
+	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var terr error
+	if *token, terr = settleToken(*token, positional, fs.Args()); terr != nil {
+		return fmt.Errorf("enroll: %w", terr)
 	}
 
 	if *token == "" {
 		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")
 	}
-	// -token takes either a plain token (then -server is needed) or an
+	// The token takes either a plain token (then -server is needed) or an
 	// enrolment code, which carries the address too.
 	var err error
 	if *server, *token, err = enrolcode.Resolve(*server, *token); err != nil {
@@ -336,8 +373,13 @@ func runInstall(args []string, log *slog.Logger) error {
 	token := fs.String("token", "", "enrollment token (or set DLP_ENROLLMENT_TOKEN)")
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
+	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var terr error
+	if *token, terr = settleToken(*token, positional, fs.Args()); terr != nil {
+		return fmt.Errorf("install: %w", terr)
 	}
 	if *token == "" {
 		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")

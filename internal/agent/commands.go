@@ -18,10 +18,8 @@ import (
 // commandLoop long-polls for operator commands and answers each one.
 //
 // Errors from Commands are treated the same way policyLoop treats a failed
-// poll -- back off and retry -- except ErrUnauthorized, which stops the loop
-// the same way it stops every other sync loop: re-enrollment needs an
-// operator, and hammering a control plane that has already rejected this
-// certificate helps nobody.
+// poll -- back off and retry -- and ErrUnauthorized too, though slowly: see
+// waitAfterRejection.
 func (a *Agent) commandLoop(ctx context.Context) {
 	backoff := newBackoff()
 	var cursor time.Time
@@ -34,8 +32,10 @@ func (a *Agent) commandLoop(ctx context.Context) {
 		batch, err := a.api().Commands(ctx, cursor)
 		switch {
 		case errors.Is(err, client.ErrUnauthorized):
-			a.log.Error("control plane rejected our certificate; re-enrollment required")
-			return
+			if !a.waitAfterRejection(ctx) {
+				return
+			}
+			continue
 		case err != nil:
 			wait := backoff.next()
 			a.log.Debug("command poll failed", "err", err, "retry_in", wait)

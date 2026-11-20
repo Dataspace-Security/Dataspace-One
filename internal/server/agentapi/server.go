@@ -165,6 +165,13 @@ func (s *Server) routes() []route {
 		// agent does not have one yet. The enrollment token is the credential.
 		{Pattern: "POST /api/agent/v1/enroll", Handler: s.handleEnroll, Anonymous: true},
 
+		// Recovery is the second, and for the same kind of reason: its caller
+		// holds a certificate that has expired, which the TLS handshake refuses,
+		// so there is no client certificate to authenticate it by. The credential
+		// is proof of the expired certificate's private key, checked against what
+		// this server recorded.
+		{Pattern: "POST /api/agent/v1/certificate/recover", Handler: s.handleRecover, Anonymous: true},
+
 		{Pattern: "POST /api/agent/v1/certificate/renew", Handler: s.handleRenew},
 		{Pattern: "POST /api/agent/v1/heartbeat", Handler: s.handleHeartbeat},
 		{Pattern: "GET /api/agent/v1/policy", Handler: s.handlePolicy},

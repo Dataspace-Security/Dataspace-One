@@ -8,6 +8,7 @@ package enrollment
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/pki"
@@ -274,7 +276,7 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 		return nil, fmt.Errorf("enrollment: register device: %w", err)
 	}
 
-	issued, ca, err := s.issue(ctx, redemption.TenantID, device.ID, csr, now, true)
+	issued, ca, err := s.issue(ctx, redemption.TenantID, device.ID, csr, now, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +365,7 @@ func (s *Service) Renew(ctx context.Context, device tenancy.Device, csrDER []byt
 		return nil, ErrRejected
 	}
 
-	issued, ca, err := s.issue(ctx, device.TenantID, device.DeviceID, csr, now, true)
+	issued, ca, err := s.issue(ctx, device.TenantID, device.DeviceID, csr, now, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -383,8 +385,97 @@ func (s *Service) Renew(ctx context.Context, device tenancy.Device, csrDER []byt
 	}, nil
 }
 
+// Recover issues a fresh certificate to a device whose own has expired.
+//
+// chain is the expired certificate and the tenant CA that issued it, already
+// verified as a chain by the caller as of the time the certificate was valid:
+// the TLS handshake cannot do that for an expired certificate, which is the
+// reason this path exists. Nothing here trusts the certificate beyond that. It
+// must be one this server recorded, it must not have been revoked or replaced
+// (renewing supersedes the previous certificate, so a stale one cannot be
+// replayed), and the request must be signed by its private key. It does not
+// matter how long ago it expired.
+//
+// Recovery does not itself retire the old certificate. The answer can be lost
+// on its way back, and a device that never saw it has to be able to ask again;
+// the device's next renewal supersedes everything, the old certificate
+// included. Until then the old key can recover again, which is no more than it
+// could do a moment ago.
+//
+// Every refusal is the same error to the caller, who learns nothing about
+// which check failed; the reason goes in the error text for the server log.
+func (s *Service) Recover(ctx context.Context, chain []*x509.Certificate, csrDER, proof []byte) (*Result, error) {
+	if len(chain) < 2 {
+		return nil, fmt.Errorf("%w: no issuing authority in the chain", ErrRejected)
+	}
+	leaf, anchor := chain[0], chain[len(chain)-1]
+
+	caRecord, err := s.db.CAByFingerprint(ctx, pki.Fingerprint(anchor))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: unknown authority", ErrRejected)
+		}
+		return nil, err
+	}
+	record, err := s.db.DeviceCertByFingerprint(ctx, caRecord.TenantID, pki.Fingerprint(leaf))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: certificate was not issued here", ErrRejected)
+		}
+		return nil, err
+	}
+	if record.RevokedAt != nil {
+		return nil, fmt.Errorf("%w: certificate was revoked or replaced", ErrRejected)
+	}
+
+	// There is deliberately no limit on how long ago the certificate expired. A
+	// device does not lose its place because it was switched off: a laptop on
+	// long leave or in a cupboard comes back and recovers, however long that
+	// was. What ends a device is an administrator revoking or retiring it, which
+	// is the check above, not the passage of time.
+	now := s.now()
+	if now.Before(record.NotBefore) {
+		return nil, fmt.Errorf("%w: certificate is not valid yet", ErrRejected)
+	}
+
+	// Possession of the old key is the credential, as it is for renewal -- but
+	// here nothing in the handshake showed it, so it is shown in the request.
+	pub, ok := leaf.PublicKey.(*ecdsa.PublicKey)
+	if !ok || !ecdsa.VerifyASN1(pub, protocol.RecoveryDigest(leaf.Raw, csrDER), proof) {
+		return nil, fmt.Errorf("%w: proof of key possession failed", ErrRejected)
+	}
+
+	csr, err := pki.ParseCSR(csrDER)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRejected, err)
+	}
+	issued, ca, err := s.issue(ctx, record.TenantID, record.DeviceID, csr, now, pki.Fingerprint(leaf))
+	if err != nil {
+		return nil, err
+	}
+
+	s.audit(ctx, record.TenantID, "device.certificate.recover", record.DeviceID.String(), map[string]any{
+		"serial":          issued.Serial,
+		"previous_serial": record.SerialNumber,
+		"expired_for":     now.Sub(record.NotAfter).Round(time.Minute).String(),
+	})
+
+	return &Result{
+		DeviceID:       record.DeviceID,
+		TenantID:       record.TenantID,
+		CertificateDER: issued.DER,
+		CACertDER:      ca.Certificate,
+		NotAfter:       issued.NotAfter,
+		ServerTime:     now,
+	}, nil
+}
+
+// issue signs a certificate for the device and records it. replaces is nil for
+// the ordinary case, which supersedes every certificate the device holds; for a
+// recovery it names the certificate the request was proved with, and nothing is
+// superseded (see store.InsertRecoveredCertificate).
 func (s *Service) issue(ctx context.Context, tenantID, deviceID uuid.UUID,
-	csr *x509.CertificateRequest, now time.Time, supersede bool) (*pki.IssuedCert, store.TenantCA, error) {
+	csr *x509.CertificateRequest, now time.Time, replaces []byte) (*pki.IssuedCert, store.TenantCA, error) {
 
 	record, err := s.EnsureCA(ctx, tenantID)
 	if err != nil {
@@ -402,7 +493,7 @@ func (s *Service) issue(ctx context.Context, tenantID, deviceID uuid.UUID,
 		return nil, store.TenantCA{}, fmt.Errorf("enrollment: issue certificate: %w", err)
 	}
 
-	if _, err := s.db.InsertDeviceCertificate(ctx, store.DeviceCertificate{
+	row := store.DeviceCertificate{
 		TenantID:     tenantID,
 		DeviceID:     deviceID,
 		CAID:         record.ID,
@@ -410,7 +501,16 @@ func (s *Service) issue(ctx context.Context, tenantID, deviceID uuid.UUID,
 		Fingerprint:  issued.Fingerprint,
 		NotBefore:    issued.NotBefore,
 		NotAfter:     issued.NotAfter,
-	}, supersede); err != nil {
+	}
+	if replaces != nil {
+		_, err = s.db.InsertRecoveredCertificate(ctx, row, replaces)
+	} else {
+		_, err = s.db.InsertDeviceCertificate(ctx, row, true)
+	}
+	if err != nil {
+		if errors.Is(err, store.ErrRecoveryBasisRevoked) {
+			return nil, store.TenantCA{}, fmt.Errorf("%w: certificate was revoked or replaced", ErrRejected)
+		}
 		return nil, store.TenantCA{}, err
 	}
 

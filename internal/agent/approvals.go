@@ -37,13 +37,15 @@ func (a *Agent) approvalLoop(ctx context.Context) {
 			return
 		case filing := <-a.browser.ApprovalFilings():
 			if err := a.fileApproval(ctx, filing); errors.Is(err, client.ErrUnauthorized) {
-				a.log.Error("control plane rejected our certificate; re-enrollment required")
-				return
+				if !a.waitAfterRejection(ctx) {
+					return
+				}
 			}
 		case <-ticker.C:
 			if err := a.pollApprovals(ctx); errors.Is(err, client.ErrUnauthorized) {
-				a.log.Error("control plane rejected our certificate; re-enrollment required")
-				return
+				if !a.waitAfterRejection(ctx) {
+					return
+				}
 			}
 		}
 	}

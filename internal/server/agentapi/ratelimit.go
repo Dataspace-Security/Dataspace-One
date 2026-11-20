@@ -1,6 +1,9 @@
 package agentapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -71,17 +74,65 @@ func (s *Server) enrollRateLimitMaxFor() int {
 // transient outage into every agent in the fleet failing to enroll, which
 // is a worse outcome than a few unthrottled requests during that outage.
 func (s *Server) checkEnrollRateLimit(w http.ResponseWriter, r *http.Request) bool {
-	key := "enroll:" + clientIP(r)
+	return s.checkRateLimit(w, r, "enroll:"+clientIP(r))
+}
+
+// checkRecoverRateLimit throttles POST /api/agent/v1/certificate/recover.
+//
+// Two things are counted, and they are different on purpose. Tries from one
+// address count against "recover:"+address, apart from enrolment's bucket so a
+// flood of recoveries cannot spend what a real enrolment day needs; that is a
+// load limit, as spoofable as clientIP is.
+//
+// Certificates issued by recovery count against the certificate, and only
+// once issued (see recordRecovery). Counting tries there would let anyone who
+// had merely seen a device's certificate -- it is not a secret -- fill its
+// bucket with bad requests and keep the real device from recovering. Only
+// someone holding the key can succeed, so only they can spend it, and it
+// bounds how many certificates a key can have issued in a window however many
+// addresses it asks from. Guessing a signature needs no throttle: it cannot be
+// guessed.
+func (s *Server) checkRecoverRateLimit(w http.ResponseWriter, r *http.Request, certDER []byte) bool {
+	if !s.checkRateLimit(w, r, "recover:"+clientIP(r)) {
+		return false
+	}
+	used, err := s.db.RateLimitUsage(r.Context(), recoverCertKey(certDER), s.enrollRateLimitWindowFor(), time.Now())
+	if err != nil {
+		s.log.Warn("rate limit check failed; allowing the request", "err", err)
+		return true
+	}
+	if used >= s.enrollRateLimitMaxFor() {
+		w.Header().Set("Retry-After", strconv.Itoa(int(s.enrollRateLimitWindowFor().Seconds())))
+		writeError(w, http.StatusTooManyRequests, "too many attempts; try again later")
+		s.log.Warn("recovery rate limited for one certificate", "issued", used)
+		return false
+	}
+	return true
+}
+
+// recordRecovery counts one certificate issued to this certificate's key.
+func (s *Server) recordRecovery(r *http.Request, certDER []byte) {
+	if _, err := s.db.RecordLoginAttempt(r.Context(), recoverCertKey(certDER), s.enrollRateLimitWindowFor(), time.Now()); err != nil {
+		s.log.Warn("could not record a recovery against its certificate", "err", err)
+	}
+}
+
+func recoverCertKey(certDER []byte) string {
+	sum := sha256.Sum256(certDER)
+	return "recover-cert:" + hex.EncodeToString(sum[:])
+}
+
+func (s *Server) checkRateLimit(w http.ResponseWriter, r *http.Request, key string) bool {
 	attempts, err := s.db.RecordLoginAttempt(r.Context(), key, s.enrollRateLimitWindowFor(), time.Now())
 	if err != nil {
-		s.log.Warn("enroll rate limit check failed; allowing the request", "err", err)
+		s.log.Warn("rate limit check failed; allowing the request", "err", err)
 		return true
 	}
 
 	if attempts > s.enrollRateLimitMaxFor() {
 		w.Header().Set("Retry-After", strconv.Itoa(int(s.enrollRateLimitWindowFor().Seconds())))
 		writeError(w, http.StatusTooManyRequests, "too many attempts; try again later")
-		s.log.Warn("enroll rate limited", "ip", clientIP(r), "attempts", attempts)
+		s.log.Warn("rate limited", "ip", clientIP(r), "attempts", attempts)
 		return false
 	}
 	return true
@@ -97,8 +148,8 @@ func clientIP(r *http.Request) string {
 		}
 		return strings.TrimSpace(forwarded)
 	}
-	host, _, found := strings.Cut(r.RemoteAddr, ":")
-	if !found {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
 		return r.RemoteAddr
 	}
 	return host

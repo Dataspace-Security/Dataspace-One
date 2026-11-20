@@ -278,7 +278,8 @@ func New(opt Options) (*Agent, error) {
 			// A presigned URL must be https unless the control plane itself
 			// is plain http (the lab/insecure-transport setup).
 			AllowHTTP: api.BaseIsHTTP(),
-			Fatal:     func(err error) bool { return errors.Is(err, client.ErrUnauthorized) },
+			// No Fatal: a rejected certificate is retried like any other
+			// failure on the next cycle. See rejectedRetry.
 		})
 		if merr != nil {
 			opt.Log.Warn("patch manager unavailable; staged patches will not be processed", "err", merr)
@@ -486,8 +487,10 @@ func (a *Agent) uploadLoop(ctx context.Context) {
 			sent, ack, err := a.uploadBatch(ctx)
 			if err != nil {
 				if errors.Is(err, client.ErrUnauthorized) {
-					a.log.Error("control plane rejected our certificate; re-enrollment required")
-					return
+					if !a.waitAfterRejection(ctx) {
+						return
+					}
+					break
 				}
 				wait := uploadPause(err, ack, backoff)
 				a.log.Debug("upload failed, backing off", "err", err, "retry_in", wait)
@@ -608,6 +611,9 @@ func (a *Agent) uploadBatch(ctx context.Context) (int, protocol.BatchAck, error)
 
 func (a *Agent) heartbeatLoop(ctx context.Context) {
 	backoff := newBackoff()
+	// Set after a recovery: the first renewal supersedes the certificate the
+	// recovery was proved with, which stays usable for recovery until then.
+	renewSoon := false
 	// Jitter the first beat so a fleet restarted together does not arrive in
 	// lockstep for the rest of its life.
 	timer := time.NewTimer(jitter(a.cfg.HeartbeatInterval))
@@ -620,12 +626,54 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		case <-timer.C:
 		}
 
+		// A certificate that has already expired cannot reach the control plane
+		// at all -- the handshake fails -- so no heartbeat, upload or poll below
+		// would get an answer. Recover it first. This is what lets a laptop that
+		// was off the network for longer than the certificate lasts report again
+		// by itself; the events it queued meanwhile are still on disk.
+		if client.CertificateExpired(a.id, time.Now()) {
+			err := a.recoverCertificate(ctx)
+			switch {
+			case errors.Is(err, client.ErrRecoveryRefused):
+				// Not the end of the device. The server answers every refusal the
+				// same way, and that includes the ones that pass: its list of
+				// issuers failing to load, an administrator reinstating a device
+				// they had revoked. Stopping for good would turn a bad minute on
+				// the server into a machine nobody can reach until someone visits
+				// it, so ask again, slowly. It costs the server one small request
+				// an hour from a device that is being refused.
+				a.log.Error("the control plane will not renew our expired certificate; "+
+					"re-enrollment may be required, trying again later", "retry_in", recoveryRefusedRetry)
+				timer.Reset(recoveryRefusedRetry)
+				continue
+			case err != nil:
+				a.log.Warn("certificate recovery failed", "err", err)
+				timer.Reset(backoff.next())
+				continue
+			}
+			backoff.reset()
+			renewSoon = true
+
+			// A certificate issued a moment ago that this machine already thinks
+			// has expired means its clock is wrong, by more than the certificate's
+			// whole life. Recovering again would only issue another one every
+			// beat; saying so, and waiting, is the useful thing to do.
+			if client.CertificateExpired(a.id, time.Now()) {
+				a.log.Error("the system clock is far ahead of the control plane's; "+
+					"a newly issued certificate already looks expired", "retry_in", recoveryRefusedRetry)
+				timer.Reset(recoveryRefusedRetry)
+				continue
+			}
+		}
+
 		beat := a.heartbeat()
 		resp, err := a.api().Heartbeat(ctx, beat)
 		switch {
 		case errors.Is(err, client.ErrUnauthorized):
-			a.log.Error("control plane rejected our certificate; re-enrollment required")
-			return
+			a.log.Error("control plane rejected our certificate; re-enrollment may be required, "+
+				"trying again later", "retry_in", rejectedRetry)
+			timer.Reset(rejectedRetry)
+			continue
 		case err != nil:
 			a.log.Debug("heartbeat failed", "err", err)
 			timer.Reset(backoff.next())
@@ -641,9 +689,11 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		// beat was in flight are still counted.
 		a.spool.CommitOverflow(beat.Health.EventsDropped)
 
-		if resp.RenewCertificate {
+		if resp.RenewCertificate || renewSoon {
 			if err := a.renew(ctx); err != nil {
 				a.log.Warn("certificate renewal failed", "err", err)
+			} else {
+				renewSoon = false
 			}
 		}
 
@@ -744,8 +794,10 @@ func (a *Agent) policyLoop(ctx context.Context) {
 			backoff.reset()
 			continue
 		case errors.Is(err, client.ErrUnauthorized):
-			a.log.Error("control plane rejected our certificate; re-enrollment required")
-			return
+			if !a.waitAfterRejection(ctx) {
+				return
+			}
+			continue
 		case err != nil:
 			wait := backoff.next()
 			a.log.Debug("policy poll failed", "err", err, "retry_in", wait)
@@ -771,13 +823,67 @@ func (a *Agent) policyLoop(ctx context.Context) {
 	}
 }
 
+// rejectedRetry is how long a sync loop waits after the control plane rejects
+// its certificate, and recoveryRefusedRetry after a refused recovery.
+//
+// Rejection used to end the loop for good, on the reasoning that re-enrolling
+// needs a person and asking again helps nobody. But a rejection is not always
+// the end: a renewal supersedes the certificate an in-flight request was
+// signed with, a clock can disagree with the server's for a while, and an
+// administrator can reinstate a device. A loop that has stopped does not notice
+// any of that and the machine sits silent until it is restarted. A request
+// every quarter of an hour from a device being refused costs nothing.
+//
+// Variables so that a test can shorten them (see export_test.go); nothing else
+// changes them.
+var (
+	rejectedRetry        = 15 * time.Minute
+	recoveryRefusedRetry = time.Hour
+)
+
+// waitAfterRejection logs that the control plane rejected our certificate and
+// waits rejectedRetry. It reports false if the agent was stopped meanwhile.
+func (a *Agent) waitAfterRejection(ctx context.Context) bool {
+	a.log.Error("control plane rejected our certificate; re-enrollment may be required, "+
+		"trying again later", "retry_in", rejectedRetry)
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(rejectedRetry):
+		return true
+	}
+}
+
 // renew swaps in a fresh certificate and rebuilds the client.
 func (a *Agent) renew(ctx context.Context) error {
 	renewed, err := a.api().RenewCertificate(ctx, a.id)
 	if err != nil {
 		return err
 	}
+	return a.adopt(renewed)
+}
 
+// recoverCertificate does what renew does for a device whose certificate has
+// already expired, which renewal cannot reach: the handshake fails before the
+// request is read. It is how a laptop that was dark for longer than the
+// certificate lasts comes back with no person and no new token. The device
+// proves it still holds the old key; the server decides, from what it recorded,
+// whether to answer. See client.RecoverCertificate.
+func (a *Agent) recoverCertificate(ctx context.Context) error {
+	renewed, err := client.RecoverCertificate(ctx, a.cfg.ServerURL, a.id, a.cfg.InsecureSkipVerify)
+	if err != nil {
+		return err
+	}
+	if err := a.adopt(renewed); err != nil {
+		return err
+	}
+	a.log.Info("certificate recovered after it had expired")
+	return nil
+}
+
+// adopt makes a renewed or recovered identity the one in use, writing it to disk
+// only once it is shown to work.
+func (a *Agent) adopt(renewed config.Identity) error {
 	if client.CARotated(a.id, renewed) {
 		// A tenant CA does rotate, and there is no root above it, so this cannot
 		// be settled by cryptography. What it can be is visible: a re-pin nobody

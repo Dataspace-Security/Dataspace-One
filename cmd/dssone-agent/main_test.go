@@ -209,3 +209,59 @@ func TestInstallAndEnrollAcceptAnEnrolmentCodeAlone(t *testing.T) {
 		}
 	}
 }
+
+// The token goes straight after the command: `dssone-agent install dsone1.…`.
+// The flag form stays, because the MSI and every earlier instruction use it.
+func TestTheTokenCanFollowTheCommandOrBeAFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		flagToken string
+		wantToken string
+		wantErr   bool
+	}{
+		{name: "right after the command", args: []string{"dsone1.abc"}, wantToken: "dsone1.abc"},
+		{name: "then a flag", args: []string{"dsone1.abc", "-data-dir", "x"}, wantToken: "dsone1.abc"},
+		{name: "as -token", args: []string{"-token", "dsone1.abc"}, flagToken: "dsone1.abc", wantToken: "dsone1.abc"},
+		{name: "both, the same", args: []string{"dsone1.abc", "-token", "dsone1.abc"}, flagToken: "dsone1.abc", wantToken: "dsone1.abc"},
+		{name: "both, different", args: []string{"dsone1.abc", "-token", "dsone1.zzz"}, flagToken: "dsone1.zzz", wantErr: true},
+		{name: "no token at all", args: nil, wantToken: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			positional, _ := tokenArg(tc.args)
+			got, err := settleToken(tc.flagToken, positional, nil)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.wantToken {
+				t.Errorf("token = %q, want %q", got, tc.wantToken)
+			}
+		})
+	}
+}
+
+// A word after the token that is not a flag is a typo, and on a command that
+// installs a system service it is refused rather than ignored.
+func TestAStrayWordAfterTheTokenIsRefused(t *testing.T) {
+	positional, rest := tokenArg([]string{"dsone1.abc", "oops"})
+	if positional != "dsone1.abc" || len(rest) != 1 {
+		t.Fatalf("positional = %q, rest = %v", positional, rest)
+	}
+	if _, err := settleToken("", positional, rest); err == nil {
+		t.Fatal("a stray word was accepted")
+	}
+	// A flag first is never a token: `install -data-dir x <code>` is not guessed at.
+	if p, _ := tokenArg([]string{"-data-dir", "x", "dsone1.abc"}); p != "" {
+		t.Errorf("took %q as the token from after a flag", p)
+	}
+}
+
+// Both commands must actually use the helpers; the helpers alone prove nothing.
+func TestInstallAndEnrollReadTheTokenFromAfterTheCommand(t *testing.T) {
+	for _, fn := range []string{"func runEnroll(", "func runInstall("} {
+		body := funcBody(t, agentSource(t), fn)
+		if !strings.Contains(body, "tokenArg(args)") || !strings.Contains(body, "settleToken(") {
+			t.Errorf("%s does not read a token that follows the command", fn)
+		}
+	}
+}

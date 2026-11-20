@@ -100,8 +100,23 @@ func (c *issuerCache) verifyPeer(ctx context.Context, state *tls.ConnectionState
 	return c.verify(ctx, state.PeerCertificates)
 }
 
-// verify builds a chain from certs[0] to one trusted tenant CA.
+// verify builds a chain from certs[0] to one trusted tenant CA, as of now.
 func (c *issuerCache) verify(ctx context.Context, certs []*x509.Certificate) ([]*x509.Certificate, error) {
+	return c.verifyAt(ctx, certs, time.Time{})
+}
+
+// verifyAsIssued verifies the chain as of a moment inside the leaf's validity
+// window, ignoring that the leaf has since expired. It exists for certificate
+// recovery only: the question there is whether this server's CA signed this
+// certificate, and whether it may still be recovered is decided by the caller
+// from the recorded certificate and the recovery window. Using it anywhere that
+// authenticates a request would accept expired credentials.
+func (c *issuerCache) verifyAsIssued(ctx context.Context, certs []*x509.Certificate) ([]*x509.Certificate, error) {
+	return c.verifyAt(ctx, certs, certs[0].NotAfter.Add(-time.Second))
+}
+
+// verifyAt is verify with the clock chosen; the zero time means now.
+func (c *issuerCache) verifyAt(ctx context.Context, certs []*x509.Certificate, at time.Time) ([]*x509.Certificate, error) {
 	leaf := certs[0]
 	candidates := c.candidates(ctx, leaf)
 	if len(candidates) == 0 {
@@ -122,6 +137,7 @@ func (c *issuerCache) verify(ctx context.Context, certs []*x509.Certificate) ([]
 		Roots:         roots,
 		Intermediates: intermediates,
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		CurrentTime:   at,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agentapi: verify client certificate: %w", err)
