@@ -142,7 +142,7 @@ jobs:
         # repo variable baked into CMD) must not reuse an image Temps cached.
         run: echo "ref=${IMAGE}:main-${GITHUB_SHA::12}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: stage
           platforms: linux/amd64,linux/arm64
