@@ -516,6 +516,11 @@ func run(cfg config, log *slog.Logger) error {
 	if _, err := db.EnsureEventPartitions(ctx, maintenance.EventPartitionMonthsAhead); err != nil {
 		log.Warn("could not ensure events partitions at startup", "err", err)
 	}
+	// And the months behind: a laptop reconnecting after a long outage sends
+	// events dated that far back, and ingest accepts them (ingest.MaxEventAge).
+	if _, err := db.EnsurePastEventPartitions(ctx, maintenance.EventPartitionMonthsBehind); err != nil {
+		log.Warn("could not ensure past events partitions at startup", "err", err)
+	}
 	go maintenance.RunEventPartitionMaintenance(ctx, db, log, reg)
 
 	// One sealer for the whole process, built here and passed down.

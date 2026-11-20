@@ -20,6 +20,13 @@ const EventPartitionInterval = time.Hour
 // future timestamp ingest accepts.
 const EventPartitionMonthsAhead = 3
 
+// EventPartitionMonthsBehind is how many months before the current one always
+// have a partition, so that an event up to ingest.MaxEventAge old -- a laptop
+// reconnecting after a long outage -- can be stored. 400 days reach back into the
+// 14th month before this one, so 14 covers it with the month boundary to spare.
+// Kept in step with ingest.MaxEventAge by a test.
+const EventPartitionMonthsBehind = 14
+
 // RunEventPartitionMaintenance creates upcoming events partitions until ctx
 // ends. It runs on EVERY role: an ingest-only replica needs the partitions to
 // exist as much as the console does, and the pass takes a database advisory
@@ -45,6 +52,11 @@ func RunEventPartitionMaintenance(ctx context.Context, db *store.DB, log *slog.L
 
 func eventPartitionPass(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
 	created, err := db.EnsureEventPartitions(ctx, EventPartitionMonthsAhead)
+	if err == nil {
+		var past int
+		past, err = db.EnsurePastEventPartitions(ctx, EventPartitionMonthsBehind)
+		created += past
+	}
 	reg.WorkerPass("event_partitions", err)
 	if err != nil {
 		if ctx.Err() == nil {

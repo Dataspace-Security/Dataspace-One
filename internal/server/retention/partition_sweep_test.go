@@ -223,3 +223,44 @@ func TestTheCurrentMonthIsNeverDropped(t *testing.T) {
 		t.Error("the expired row was not deleted row-wise instead")
 	}
 }
+
+// A late event, from a laptop that was off the network, is dated months back, and
+// with no default partition it can only be stored if its month has one. Ingest
+// accepts events that old, and maintenance keeps a partition for each month, so
+// the sweeper must leave an EMPTY one alone: dropping it would only have it
+// recreated within the hour. (A partition holding only expired rows is still
+// dropped; see TestAPartitionOfOnlyExpiredRowsIsDroppedNotDeleted.)
+func TestAnEmptyPartitionInsideTheAcceptWindowIsKept(t *testing.T) {
+	f := setupPartitions(t, "ret_window")
+	ctx := context.Background()
+
+	// The first monthly partition the migration made, which is empty. The
+	// sweeper's clock is three months ahead of the database's, so it ended about
+	// two months before the sweep: far inside the window ingest accepts events
+	// for, and, were the window 31 days, long past it.
+	parts, err := f.db.ListEventPartitions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	for _, p := range parts {
+		if !p.Legacy {
+			name = p.Name
+			break
+		}
+	}
+	if name == "" {
+		t.Fatal("the migration made no monthly partition; the test has nothing to check")
+	}
+
+	f.sweeper().Pass(ctx)
+
+	var exists bool
+	if err := f.env.AdminConn(t).QueryRow(ctx,
+		`select to_regclass('public.'||$1) is not null`, name).Scan(&exists); err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	if !exists {
+		t.Errorf("%s was dropped although it is inside the window ingest still accepts events for", name)
+	}
+}
