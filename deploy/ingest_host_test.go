@@ -201,3 +201,17 @@ func TestTheCertificateScriptNeedsTheTokenAndKeepsItPrivate(t *testing.T) {
 		t.Errorf("certbot ran with a token anyone on the host can read: %s", args)
 	}
 }
+
+// Behind a Temps TLS route on the same machine the listener must be reachable
+// only through that route, so its published address has to be settable to
+// loopback; and by default it stays on every interface, for a host devices reach
+// directly. The metrics port, which has no authentication, is always loopback.
+func TestTheListenerCanBePublishedOnLoopbackOnly(t *testing.T) {
+	compose := readRepoFile(t, "deploy", "ingest-host", "docker-compose.yml")
+	if !strings.Contains(compose, `"${DLP_AGENT_BIND:-0.0.0.0}:${DLP_AGENT_PORT:-9443}:8443"`) {
+		t.Error("the listener's published port cannot be bound to an address; behind a Temps route it would be open to the internet")
+	}
+	if !strings.Contains(compose, `"127.0.0.1:9100:9100"`) {
+		t.Error("the unauthenticated metrics port is no longer loopback only")
+	}
+}
