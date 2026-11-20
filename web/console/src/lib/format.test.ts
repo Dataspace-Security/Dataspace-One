@@ -260,6 +260,21 @@ describe("installCommands", () => {
     expect(enrolmentUnavailable({ enrolment_code: code })).toBeUndefined();
   });
 
+  // The code goes straight after the command, as a person would type it, and
+  // every one runs from Command Prompt or a shell: nothing needs PowerShell.
+  it("is a plain command with the code after it, and no PowerShell", () => {
+    for (const c of installCommands({ enrolment_code: code })) {
+      expect(c.command).not.toMatch(/powershell|pwsh|Invoke-|\.\\|\$env:/i);
+    }
+    const bare = installCommands({ enrolment_code: code }).filter(
+      (c) => !c.command.startsWith("msiexec"),
+    );
+    expect(bare.length).toBeGreaterThan(0);
+    for (const c of bare) {
+      expect(c.command).toMatch(new RegExp(`install ${code}$`));
+    }
+  });
+
   it("covers the MSI as well as the bare binary", () => {
     const platforms = installCommands({ enrolment_code: code }).map(
       (c) => c.platform,

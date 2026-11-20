@@ -14,15 +14,15 @@ never pass a device's client certificate on. It needs a name that points
 straight at the host, with Cloudflare's proxy off (DNS only), and a port that
 reaches the container untouched.
 
-This runbook is for `https://oneagent.dataspacesecurity.com`, on port 443.
+This runbook is for `https://oneagent.dataspacesecurity.com`, on port 9443.
 
-**Why 443.** Devices are installed by people on their own machines, on home,
-hotel and corporate networks. Outbound 443 is nearly always open; 8443 and 9443
-often are not, and a user cannot open a firewall port. The port inside the
-container does not have to match the public one: the server listens on 8443
-inside, and the host publishes 443 to it. For a first test, before 443 is
-available, `:9443` works the same way (put it in the URL and the host mapping);
-nothing in the code cares which port.
+**Which port.** Any port works: nothing in the code cares, and the container
+listens on 8443 inside whatever the host publishes. We use 9443. Devices are
+installed by an administrator, who opens that one outbound port as part of the
+rollout (or Dataspace installs the agent for them); it is not assumed to be
+open. The port is saved on each device when it enrols, so changing it later
+means publishing both ports for a while rather than re-enrolling devices (see
+`deploy/ingest-host/docker-compose.yml`).
 
 ## What to set
 
@@ -32,7 +32,7 @@ In the Temps project's environment variables (the same place as
 | Variable | Value |
 | --- | --- |
 | `DLP_AGENT_ADDR` | `0.0.0.0:8443` |
-| `DLP_AGENT_URL` | `https://oneagent.dataspacesecurity.com` (no port means 443) |
+| `DLP_AGENT_URL` | `https://oneagent.dataspacesecurity.com:9443` |
 | `DLP_AGENT_CERT_PEM` | the certificate chain, as PEM text, for `oneagent.dataspacesecurity.com` |
 | `DLP_AGENT_KEY_PEM` | its private key, as unencrypted PEM text |
 
@@ -63,14 +63,13 @@ a wrong certificate breaks enrolment, not everyone's console.
 
 ## The port
 
-Host port 443 on the address `oneagent` resolves to must reach the container's
-8443 directly. (443 is closed on that address today, so nothing else holds it;
-the old Patcher is on 8443.) How that is done depends on what Temps offers
-for publishing a second, raw TCP port; if it cannot, the listener has to run on
-a host that can. Test from outside:
+Host port 9443 on the address `oneagent` resolves to must reach the container's
+8443 directly. Temps publishes web traffic only and cannot publish a raw TCP
+port, so the listener runs on a host of its own (`deploy/ingest-host`), with
+the old Patcher still on 8443. Test from outside:
 
 ```bash
-openssl s_client -connect oneagent.dataspacesecurity.com:443 \
+openssl s_client -connect oneagent.dataspacesecurity.com:9443 \
   -servername oneagent.dataspacesecurity.com </dev/null 2>/dev/null \
   | grep -E 'subject=|issuer=|Verification'
 ```

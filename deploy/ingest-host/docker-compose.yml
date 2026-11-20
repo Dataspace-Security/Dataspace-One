@@ -38,8 +38,13 @@ services:
       - "-smtp-port=${DLP_SMTP_PORT:-587}"
       - "-smtp-from=${DLP_SMTP_FROM:?set it in .env}"
     environment:
-      DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
-      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@${DLP_DATABASE_HOST:?set it in .env}:${DLP_DATABASE_PORT:-5432}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}
+      # DLP_DATABASE_HOSTS is every member of the database cluster, host:port,
+      # comma-separated. The driver tries them in turn and keeps only a member
+      # that accepts writes (target_session_attrs=read-write), so when the
+      # cluster fails over to another member this service follows the new
+      # primary on its next connection instead of failing against a replica.
+      DLP_DATABASE_URL: postgres://dlp_app:${DLP_APP_PASSWORD:?set it in .env}@${DLP_DATABASE_HOSTS:?set it in .env}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}&target_session_attrs=read-write
+      DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:${DLP_SYSTEM_PASSWORD:?set it in .env}@${DLP_DATABASE_HOSTS:?set it in .env}/${DLP_DATABASE_NAME:-dlp}?sslmode=${DLP_DATABASE_SSLMODE:-require}&target_session_attrs=read-write
       # The key encryption key, from the mounted file: the listener unseals each
       # tenant's CA with it to verify device certificates. It must be the very
       # value the console runs with; a different one reads every tenant CA as
@@ -53,10 +58,13 @@ services:
       - agent_cert
       - agent_key
     ports:
-      # The device listener, on the standard HTTPS port: devices are installed
-      # by people on their own networks, where outbound 443 is nearly always
-      # open and other ports often are not. Inside the container it is 8443.
-      - "443:8443"
+      # The device listener. The port is whatever DLP_AGENT_URL tells devices:
+      # an administrator opens it outbound when they roll the agent out, so it
+      # need not be 443. Inside the container it is always 8443. To move to
+      # another port later without re-enrolling devices (each keeps the address
+      # it enrolled with), publish both for the transition by adding a second
+      # line here, e.g. "443:8443", and switch DLP_AGENT_URL once they are done.
+      - "${DLP_AGENT_PORT:-9443}:8443"
       # Loopback only: the metrics port has no authentication.
       - "127.0.0.1:9100:9100"
     healthcheck:
