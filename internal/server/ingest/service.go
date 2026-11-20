@@ -43,10 +43,23 @@ const (
 	// MaxClockSkew is how far ahead of the server an event may claim to be.
 	// Endpoint clocks drift; they do not drift by an hour.
 	MaxClockSkew = time.Hour
-	// MaxEventAge bounds how far back an event may be dated. The agent spool
-	// holds at most seven days (AGENT_PROTOCOL §4), so anything older is a
-	// broken clock or a replay of captured traffic, not a late delivery.
-	MaxEventAge = 30 * 24 * time.Hour
+	// MaxEventAge bounds how far back an event may be dated: the default event
+	// retention, 400 days. A laptop that was off the network queues what it sees
+	// on disk and sends it on reconnecting, and a device is never retired by being
+	// switched off, so the oldest event in a late delivery can be a long way back.
+	// Anything older than the longest default retention would be swept straight
+	// away, so it is refused as a broken clock rather than stored to be deleted.
+	//
+	// Storing a late event needs a partition for its month (there is no default
+	// partition), which maintenance.EventPartitionMonthsBehind keeps in place, and
+	// retention must not drop partitions inside the window
+	// (retention.ingestAcceptWindow). A test holds the three in step.
+	MaxEventAge = 400 * 24 * time.Hour
+	// AnnounceMaxAge is how old an event may be and still page anyone, by
+	// notification or webhook, for the incident it opens. Older than this, the
+	// incident is recorded and listed like any other and nobody is told: it is
+	// history delivered late, not something happening.
+	AnnounceMaxAge = 72 * time.Hour
 
 	// IngestRateLimitWindow and IngestRateLimitMaxEvents bound how many
 	// events one tenant may push through this replica before a batch is
@@ -470,7 +483,14 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		// Once per incident, not once per event, for both the notification
 		// and the webhook below: a burst that adds its hundredth event to an
 		// open incident is not news to anyone.
-		opened := res.IncidentID != nil && (res.NewIncident || res.Reopened)
+		//
+		// And only for news. The incident is stored whatever its age, so the
+		// record is complete, but a laptop returning from a month away hands over
+		// everything it saw, and announcing each of those as a fresh incident
+		// would send a person a page per hour of the month for things they can do
+		// nothing about now. See AnnounceMaxAge.
+		opened := res.IncidentID != nil && (res.NewIncident || res.Reopened) &&
+			now.Sub(incoming.OccurredAt) <= AnnounceMaxAge
 		if opened && res.RiskScore >= 60 {
 			s.announceIncident(ctx, device.TenantID, incoming, res)
 		}
@@ -538,7 +558,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 	}
 	if ev.OccurredAt.Before(now.Add(-MaxEventAge)) {
 		return store.IncomingEvent{}, reject(ReasonStaleTimestamp,
-			"occurred_at is older than the retention window")
+			"occurred_at is older than events are kept")
 	}
 
 	channel := strings.ToLower(strings.TrimSpace(ev.Channel))

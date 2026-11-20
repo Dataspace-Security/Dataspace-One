@@ -110,6 +110,23 @@ func (db *DB) EnsureEventPartitions(ctx context.Context, monthsAhead int) (int, 
 	return created, err
 }
 
+// EnsurePastEventPartitions creates the partitions for the monthsBehind months
+// before the current one that do not have one, and returns how many it created.
+// A late event -- from a laptop that was off the network -- is dated in a month
+// that ingest accepts but that retention may long since have dropped, and with
+// no default partition it would fail to insert. Months already covered by
+// events_legacy are skipped. Safe from every replica, like EnsureEventPartitions.
+func (db *DB) EnsurePastEventPartitions(ctx context.Context, monthsBehind int) (int, error) {
+	var created int
+	_, err := db.withEventPartitionLock(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `select events_ensure_past_partitions($1)`, monthsBehind).Scan(&created); err != nil {
+			return fmt.Errorf("ensure past event partitions: %w", err)
+		}
+		return nil
+	})
+	return created, err
+}
+
 // DropEventPartition drops one events partition by name. The SQL function
 // refuses any name that is not an events partition, so a bad caller cannot turn
 // this into a general DROP TABLE. ErrPartitionMaintenanceBusy means another

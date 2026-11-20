@@ -361,10 +361,17 @@ func (s *Sweeper) Pass(ctx context.Context) {
 	}
 }
 
-// ingestAcceptWindow mirrors ingest.MaxEventAge (30 days) plus a day of slack.
+// ingestAcceptWindow is how far back partitions are kept for late events: ingest
+// accepts events up to ingest.MaxEventAge (400 days) old, and maintenance keeps a
+// partition for each month back to that, so the sweeper must not drop one of
+// them as "empty". The extra month is not slack for its own sake: partitions are
+// whole months, and the oldest one maintenance keeps can end up to 427 days ago,
+// so a window of exactly MaxEventAge would drop it and maintenance would create
+// it again an hour later, taking an exclusive lock on events each time.
 // It is repeated here rather than imported to keep retention free of an ingest
-// dependency; keep the two in step.
-const ingestAcceptWindow = 31 * 24 * time.Hour
+// dependency; TestTheSweeperKeepsEveryPartitionIngestStillAccepts holds the
+// numbers in step.
+const ingestAcceptWindow = 432 * 24 * time.Hour
 
 // partitionPass drops every events partition that holds nothing retention
 // requires keeping. The cutoff per tenant is computed exactly as Pass does for
@@ -396,10 +403,24 @@ func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uu
 			continue
 		}
 		// Ingest still accepts events dated up to ingestAcceptWindow back and
-		// there is no default partition, so an empty partition inside that
-		// window must stay or a late event would fail forever.
-		if p.To.After(now.Add(-ingestAcceptWindow)) {
-			continue
+		// there is no default partition, so an EMPTY partition inside that
+		// window must stay: maintenance keeps one there for late events, and
+		// dropping it would only have it recreated within the hour. A partition
+		// that holds rows is another matter. If every row in it has expired it is
+		// dropped, as it always was -- one DROP instead of a row-by-row delete --
+		// and maintenance puts an empty one back for the month.
+		inWindow := p.To.After(now.Add(-ingestAcceptWindow))
+		if inWindow {
+			holding, _, err := s.db.EventPartitionContents(ctx, p)
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			if len(holding) == 0 {
+				continue
+			}
 		}
 		live, err := s.db.EventPartitionHasLiveRows(ctx, p, tenants, cutoffs)
 		if err != nil {

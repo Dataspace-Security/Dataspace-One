@@ -107,6 +107,11 @@ func TestEnsureEventPartitionsIsIdempotent(t *testing.T) {
 func TestEveryEventPartitionForcesRLS(t *testing.T) {
 	env := storetest.NewIsolatedEnv(t, "evpart_rls")
 	ctx := context.Background()
+	// Including the past months made for late events: a partition holding one
+	// tenant's data without row-level security would be a hole in isolation.
+	if _, err := env.DB.EnsurePastEventPartitions(ctx, 14); err != nil {
+		t.Fatalf("ensure past: %v", err)
+	}
 	conn := env.AdminConn(t)
 
 	rows, err := conn.Query(ctx, `
@@ -138,7 +143,8 @@ func TestEveryEventPartitionForcesRLS(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	// The parent, events_legacy, and the current month plus three.
+	// The parent, events_legacy, and the current month plus three. (Past months
+	// covered by events_legacy add none.)
 	if count < 4 {
 		t.Errorf("inspected %d relations, want the parent and at least 3 partitions", count)
 	}
@@ -236,6 +242,8 @@ func TestTheAppRoleCannotManagePartitions(t *testing.T) {
 	for _, sql := range []string{
 		`select events_drop_partition('events_legacy')`,
 		`select events_ensure_partitions(1)`,
+		`select events_ensure_past_partitions(1)`,
+		`select events_create_month_partition('2099-01-01')`,
 		`drop table events_legacy`,
 		`create table events_p209901 partition of events for values from ('2099-01-01') to ('2099-02-01')`,
 	} {
@@ -244,6 +252,54 @@ func TestTheAppRoleCannotManagePartitions(t *testing.T) {
 		} else if code := pgCode(err); code != "42501" {
 			t.Errorf("%q: error code = %q, want 42501: %v", sql, code, err)
 		}
+	}
+}
+
+// The system role may ask for the month-by-month maintenance, not for partitions
+// of its own choosing: the helper they share is reachable only through them.
+func TestTheSystemRoleCannotCreateAnArbitraryPartition(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "evpart_helper")
+	ctx := context.Background()
+
+	err := env.DB.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `select events_create_month_partition('2099-01-01')`)
+		return err
+	})
+	if err == nil {
+		t.Fatal("dlp_system created a partition of its own choosing")
+	}
+	if code := pgCode(err); code != "42501" {
+		t.Errorf("error code = %q, want 42501: %v", code, err)
+	}
+}
+
+// Creating a partition takes an exclusive lock on events, and waiting for it
+// queues all of ingest behind the waiter. With ingest holding the table, the
+// pass gives up quickly and says it made nothing, rather than hanging.
+func TestMakingPastPartitionsGivesUpRatherThanBlockIngest(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "evpart_lock")
+	ctx := context.Background()
+
+	conn := env.AdminConn(t)
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `lock table events in access share mode`); err != nil {
+		t.Fatalf("hold events: %v", err)
+	}
+
+	start := time.Now()
+	n, err := env.DB.EnsurePastEventPartitions(ctx, 2)
+	if err != nil {
+		t.Fatalf("ensure past while events is held: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("made %d partitions while the table was held, want none", n)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("took %s, want it to give up within seconds of the lock timeout", took)
 	}
 }
 
@@ -397,4 +453,72 @@ func TestEventPartitionHasLiveRows(t *testing.T) {
 	if _, err := env.DB.EventPartitionHasLiveRows(ctx, p, []uuid.UUID{a.ID}, nil); err == nil {
 		t.Error("mismatched tenants and cutoffs were accepted")
 	}
+}
+
+// A laptop that was off the network sends events dated far back when it
+// reconnects, and with no default partition an event in a month that has none
+// fails to insert. Retention drops old empty months, and events_ensure_partitions
+// only ever goes forward, so the months behind must be made on purpose.
+func TestEnsurePastEventPartitionsGivesLateEventsSomewhereToLand(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "evpart_past")
+	ctx := context.Background()
+
+	if _, err := env.DB.EnsurePastEventPartitions(ctx, 14); err != nil {
+		t.Fatalf("ensure past: %v", err)
+	}
+
+	parts, err := env.DB.ListEventPartitions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	covered := func(at time.Time) bool {
+		for _, p := range parts {
+			if (p.From == nil || !at.Before(*p.From)) && at.Before(p.To) {
+				return true
+			}
+		}
+		return false
+	}
+	now := time.Now().UTC()
+	for back := 0; back <= 14; back++ {
+		m := time.Date(now.Year(), now.Month()-time.Month(back), 1, 0, 0, 0, 0, time.UTC)
+		if !covered(m) {
+			t.Errorf("no partition covers %s, %d months back: an event dated then cannot be stored", m.Format("2006-01"), back)
+		}
+	}
+
+	// Idempotent, and cheap: a second pass makes nothing, which is also what
+	// keeps it from taking an exclusive lock on events every hour.
+	if n, err := env.DB.EnsurePastEventPartitions(ctx, 14); err != nil || n != 0 {
+		t.Errorf("second pass created %d partitions (err %v), want 0", n, err)
+	}
+}
+
+// The reason the function exists, shown as it happens in production: retention
+// has dropped the old, empty partitions (events_legacy among them), so a year-old
+// event has nowhere to go and the insert fails. Once the past months are made it
+// is stored, under the same row-level security as every other partition.
+func TestAnEventDatedAYearAgoNeedsThePastPartitionsToExist(t *testing.T) {
+	env := storetest.NewIsolatedEnv(t, "evpart_late")
+	ctx := context.Background()
+	tenant, device := partitionTenant(t, env, "late-bank")
+	when := time.Now().UTC().AddDate(-1, 0, 0)
+
+	// A database whose old partitions are gone, as retention leaves it.
+	if err := env.DB.DropEventPartition(ctx, "events_legacy"); err != nil {
+		t.Fatalf("drop events_legacy: %v", err)
+	}
+	_, err := env.DB.IngestEvent(ctx, tenant.ID, store.IncomingEvent{
+		EventID: "too-early", DeviceID: device.ID, OccurredAt: when,
+		Channel: "usb", Operation: "file_copy", Verdict: "log", Matches: json.RawMessage(`{}`),
+	}, nil)
+	if err == nil {
+		t.Fatal("a year-old event was stored with no partition for its month; the premise of this test is wrong")
+	}
+
+	if n, err := env.DB.EnsurePastEventPartitions(ctx, 14); err != nil || n == 0 {
+		t.Fatalf("ensure past created %d partitions (err %v), want some: the months behind were missing", n, err)
+	}
+	// seedPartitionEvent fails the test itself if the insert is refused.
+	seedPartitionEvent(t, env, tenant.ID, device.ID, "late-event-1", when)
 }
