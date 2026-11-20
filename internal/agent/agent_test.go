@@ -14,11 +14,13 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,6 +31,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
+	"github.com/dataspace-security/dssone/internal/clocktest"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/detection/content"
 	"github.com/dataspace-security/dssone/internal/license"
@@ -64,6 +67,8 @@ type harness struct {
 	identity config.Identity
 	watchDir string
 	dataDir  string
+	// outage lets a test take the network away from the agent and give it back.
+	outage *outage
 }
 
 // newHarness builds the standard group-less harness: the device enrolls into a
@@ -86,6 +91,14 @@ func newHarnessInGroup(t *testing.T) *harness {
 
 func startHarness(t *testing.T, grouped bool) *harness {
 	t.Helper()
+	return startHarnessAt(t, grouped, time.Now)
+}
+
+// startHarnessAt is startHarness with the enrollment service on a clock the test
+// controls, so a device can be enrolled in the past and hold a certificate that
+// has genuinely expired by the time its agent starts.
+func startHarnessAt(t *testing.T, grouped bool, now func() time.Time) *harness {
+	t.Helper()
 	env := storetest.Start(t)
 	ctx := t.Context()
 
@@ -98,7 +111,7 @@ func startHarness(t *testing.T, grouped bool) *harness {
 		t.Fatal(err)
 	}
 
-	enroll := enrollment.New(env.DB, sealer, time.Now, metrics.New())
+	enroll := enrollment.New(env.DB, sealer, now, metrics.New())
 	bundles := bundle.New(env.DB, sealer, time.Now)
 	enroll.SetSigningKeyProvider(bundles)
 	events := ingest.New(env.DB, time.Now, metrics.New())
@@ -125,6 +138,8 @@ func startHarness(t *testing.T, grouped bool) *harness {
 	})
 
 	srv := httptest.NewUnstartedServer(server)
+	network := &outage{}
+	srv.Listener = &gatedListener{Listener: srv.Listener, outage: network}
 	srv.TLS = server.TLSConfig(listenerCert(t))
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
@@ -145,6 +160,7 @@ func startHarness(t *testing.T, grouped bool) *harness {
 		tenant: tenant, group: group,
 		watchDir: t.TempDir(),
 		dataDir:  t.TempDir(),
+		outage:   network,
 	}
 
 	token := store.EnrollmentToken{
@@ -1206,30 +1222,47 @@ func TestRenewalBuildsTheClientBeforeItWritesToDisk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read agent.go: %v", err)
 	}
-
 	body := string(source)
-	start := strings.Index(body, "func (a *Agent) renew(")
-	if start < 0 {
-		t.Fatal("Agent.renew has been renamed; this test needs updating")
-	}
-	end := strings.Index(body[start:], "\nfunc ")
-	if end < 0 {
-		t.Fatal("could not find the end of Agent.renew")
-	}
-	renew := body[start : start+end]
 
-	build := strings.Index(renew, "client.New(")
-	save := strings.Index(renew, "config.SaveIdentity(")
+	fn := func(signature string) string {
+		start := strings.Index(body, signature)
+		if start < 0 {
+			t.Fatalf("%s has been renamed; this test needs updating", signature)
+		}
+		end := strings.Index(body[start:], "\nfunc ")
+		if end < 0 {
+			t.Fatalf("could not find the end of %s", signature)
+		}
+		return body[start : start+end]
+	}
+
+	// The ordering lives in adopt, which renewal and recovery both end in, so
+	// there is one place to get it right and neither can skip it.
+	adopt := fn("func (a *Agent) adopt(")
+	build := strings.Index(adopt, "client.New(")
+	save := strings.Index(adopt, "config.SaveIdentity(")
 	switch {
 	case build < 0:
-		t.Fatal("Agent.renew no longer builds a client; this test needs updating")
+		t.Fatal("Agent.adopt no longer builds a client; this test needs updating")
 	case save < 0:
-		t.Fatal("Agent.renew no longer persists the identity; this test needs updating")
+		t.Fatal("Agent.adopt no longer persists the identity; this test needs updating")
 	case save < build:
-		t.Fatal("Agent.renew writes the renewed identity to disk before proving it can " +
+		t.Fatal("Agent.adopt writes the new identity to disk before proving it can " +
 			"build a client from it. A response carrying an unusable certificate would " +
-			"destroy the working credential, and renewal needs mTLS — the endpoint " +
-			"cannot recover on its own.")
+			"destroy the working credential, and the endpoint cannot recover on its own.")
+	}
+
+	// And both ways of getting a new certificate go through it, rather than
+	// writing one of their own.
+	for _, signature := range []string{"func (a *Agent) renew(", "func (a *Agent) recoverCertificate("} {
+		caller := fn(signature)
+		if !strings.Contains(caller, "a.adopt(") {
+			t.Errorf("%s does not hand its certificate to adopt, so it could install one "+
+				"without the check that comes before the write", signature)
+		}
+		if strings.Contains(caller, "config.SaveIdentity(") {
+			t.Errorf("%s writes the identity itself instead of through adopt", signature)
+		}
 	}
 }
 
@@ -1423,4 +1456,299 @@ func TestAnUnsupportedCommandKindIsAnsweredWithAnError(t *testing.T) {
 	if answered.Error == "" {
 		t.Fatal("an unsupported command kind was not reported as an error")
 	}
+}
+
+// outage is the network between an agent and its control plane: while it is
+// on, every connection is dropped as soon as it is accepted, and the ones
+// already open are cut. The server itself keeps running, so ending the outage
+// is the laptop getting back to a network that reaches it -- the situation a
+// roaming device is in, and one a server that is simply never started cannot
+// model.
+type outage struct {
+	mu    sync.Mutex
+	on    bool
+	conns []net.Conn
+}
+
+func (o *outage) begin() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.on = true
+	for _, c := range o.conns {
+		_ = c.Close()
+	}
+	o.conns = nil
+}
+
+func (o *outage) end() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.on = false
+}
+
+type gatedListener struct {
+	net.Listener
+	outage *outage
+}
+
+func (l *gatedListener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		l.outage.mu.Lock()
+		if l.outage.on {
+			l.outage.mu.Unlock()
+			_ = c.Close()
+			continue
+		}
+		l.outage.conns = append(l.outage.conns, c)
+		l.outage.mu.Unlock()
+		return c, nil
+	}
+}
+
+// TestEventsSpooledWhileOfflineAreDeliveredWhenTheNetworkReturns is the other
+// half of the offline guarantee. TestSpooledEventsSurviveTheControlPlaneBeingDown
+// shows events reach the disk while nothing can be uploaded; this shows they
+// then reach the server, once, when the agent can connect again.
+//
+// A laptop that leaves the office and lands on a network that blocks the agent's
+// port is exactly this: the agent keeps working, queues what it sees, and has to
+// empty the queue on the way back. Each half passing alone would still leave the
+// product losing a week of a traveller's events, so the whole path is the test.
+func TestEventsSpooledWhileOfflineAreDeliveredWhenTheNetworkReturns(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+	h.start(t, h.agentConfig())
+	time.Sleep(1500 * time.Millisecond)
+
+	// Online first, so the agent has a working connection to lose.
+	if err := os.WriteFile(filepath.Join(h.watchDir, "before.csv"),
+		[]byte("aadhaar: "+synthAadhaar(t)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the first event to arrive while online", 20*time.Second, func() bool {
+		return len(h.events(t)) >= 1
+	})
+	delivered := len(h.events(t))
+
+	h.outage.begin()
+
+	const offline = 3
+	for i := 0; i < offline; i++ {
+		name := filepath.Join(h.watchDir, "offline"+string(rune('a'+i))+".csv")
+		if err := os.WriteFile(name, []byte("aadhaar: "+synthAadhaar(t)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	spoolDir := filepath.Join(h.dataDir, "spool")
+	queued := func() int {
+		entries, _ := os.ReadDir(spoolDir)
+		n := 0
+		for _, e := range entries {
+			if filepath.Ext(e.Name()) == ".evt" {
+				n++
+			}
+		}
+		return n
+	}
+	waitFor(t, "the offline events to be queued on disk", 20*time.Second, func() bool {
+		return queued() >= offline
+	})
+
+	// Long enough for several failed uploads, so the agent is in its backoff and
+	// not simply about to succeed.
+	time.Sleep(3 * time.Second)
+	if got := len(h.events(t)); got != delivered {
+		t.Fatalf("%d events reached the server during the outage, want %d", got, delivered)
+	}
+	if queued() < offline {
+		t.Fatalf("the queue lost events while offline: %d left, want at least %d", queued(), offline)
+	}
+
+	h.outage.end()
+
+	// The backoff is capped at five minutes, but it is also the thing under test:
+	// the first retries after a short outage must find the network again.
+	waitFor(t, "the queued events to be delivered", 60*time.Second, func() bool {
+		return len(h.events(t)) >= delivered+offline
+	})
+	waitFor(t, "the queue to empty once the server acknowledged", 20*time.Second, func() bool {
+		return queued() == 0
+	})
+
+	// Exactly once: a retry that re-sent a batch would double-count an incident.
+	time.Sleep(2 * time.Second)
+	if got := len(h.events(t)); got != delivered+offline {
+		t.Errorf("server has %d events, want exactly %d", got, delivered+offline)
+	}
+}
+
+// newHarnessEnrolledAgo enrols the device `ago` in the past, then returns the
+// clock to the present: its certificate lasts 30 days, so after longer than
+// that it has expired, and the server's clock is back where recovery issues the
+// fresh one.
+func newHarnessEnrolledAgo(t *testing.T, ago time.Duration) *harness {
+	t.Helper()
+	clock := &clocktest.Offset{}
+	clock.Set(-ago)
+	h := startHarnessAt(t, false, clock.Now)
+	clock.Set(0)
+	return h
+}
+
+// TestAnAgentWhoseCertificateExpiredWhileOfflineRecoversAndReports is the
+// end-to-end answer to a laptop that was dark for longer than its certificate
+// lasts. Before this it stayed disconnected until a person enrolled it again: it
+// could not renew, because renewal is an mTLS call and the handshake fails for
+// an expired certificate, and the events it had queued sat on disk.
+//
+// Now the agent notices its own certificate has lapsed, proves it still holds
+// the old key, installs the new certificate, and reports as if nothing happened.
+func TestAnAgentWhoseCertificateExpiredWhileOfflineRecoversAndReports(t *testing.T) {
+	h := newHarnessEnrolledAgo(t, 40*24*time.Hour)
+	h.publishPolicy(t)
+
+	before, err := config.LoadIdentity(h.dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !client.CertificateExpired(before, time.Now()) {
+		t.Fatal("the test device's certificate has not expired; this is not testing recovery")
+	}
+
+	h.start(t, h.agentConfig())
+
+	waitFor(t, "the agent to replace its expired certificate", 30*time.Second, func() bool {
+		id, err := config.LoadIdentity(h.dataDir)
+		return err == nil && !client.CertificateExpired(id, time.Now()) &&
+			string(id.CertificatePEM) != string(before.CertificatePEM)
+	})
+
+	// And it is a working credential, not just a file: an event the agent sees
+	// now reaches the server over the new certificate.
+	path := filepath.Join(h.watchDir, "after-recovery.csv")
+	if err := os.WriteFile(path, []byte("aadhaar: "+synthAadhaar(t)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "an event to be delivered with the recovered certificate", 30*time.Second, func() bool {
+		return len(h.events(t)) >= 1
+	})
+
+	// The device is the same device, not a second seat.
+	after, _ := config.LoadIdentity(h.dataDir)
+	if after.DeviceID != before.DeviceID {
+		t.Errorf("recovery changed the device id from %s to %s", before.DeviceID, after.DeviceID)
+	}
+	if string(after.KeyPEM) == string(before.KeyPEM) {
+		t.Errorf("recovery kept the old private key; it should move to a new one, as renewal does")
+	}
+}
+
+// gate wraps the control plane's handler so a test can make it answer one path
+// with a status of its choosing, for as long as it likes, and count what came in.
+type gate struct {
+	mu       sync.Mutex
+	status   map[string]int // path suffix -> status to answer with; 0 or absent: pass through
+	requests map[string]int
+}
+
+func (g *gate) set(suffix string, status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.status == nil {
+		g.status = map[string]int{}
+	}
+	g.status[suffix] = status
+}
+
+func (g *gate) count(suffix string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.requests[suffix]
+}
+
+func (g *gate) wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		if g.requests == nil {
+			g.requests = map[string]int{}
+		}
+		var status int
+		for suffix, st := range g.status {
+			if strings.HasSuffix(r.URL.Path, suffix) {
+				g.requests[suffix]++
+				status = st
+			}
+		}
+		for _, suffix := range []string{"/certificate/recover", "/heartbeat", "/commands"} {
+			if strings.HasSuffix(r.URL.Path, suffix) {
+				g.requests[suffix]++
+			}
+		}
+		g.mu.Unlock()
+		if status != 0 {
+			http.Error(w, "refused by the test", status)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// A refusal is not the end of a device. The control plane answers every refused
+// recovery the same way, and that covers a bad minute on its side as much as a
+// revocation, so an agent that stopped for good at the first one would be a
+// laptop nobody can reach until someone visits it. It asks again.
+func TestAnAgentRefusedRecoveryAsksAgainAndComesBackWhenItIsAnswered(t *testing.T) {
+	h := newHarnessEnrolledAgo(t, 40*24*time.Hour)
+	h.publishPolicy(t)
+
+	g := &gate{}
+	g.set("/certificate/recover", http.StatusForbidden)
+	h.httpsrv.Config.Handler = g.wrap(h.httpsrv.Config.Handler)
+
+	before, err := config.LoadIdentity(h.dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.ShortenRetries(100 * time.Millisecond))
+	h.start(t, h.agentConfig())
+
+	waitFor(t, "the agent to be refused more than once", 30*time.Second, func() bool {
+		return g.count("/certificate/recover") >= 3
+	})
+	if id, _ := config.LoadIdentity(h.dataDir); string(id.CertificatePEM) != string(before.CertificatePEM) {
+		t.Fatal("the certificate changed while every recovery was refused")
+	}
+
+	g.set("/certificate/recover", 0) // the control plane recovers
+	waitFor(t, "the agent to recover once it is answered", 30*time.Second, func() bool {
+		id, err := config.LoadIdentity(h.dataDir)
+		return err == nil && !client.CertificateExpired(id, time.Now())
+	})
+}
+
+// The same for a rejected certificate on the sync loops. A renewal supersedes
+// the certificate an in-flight request was signed with, a clock can disagree
+// with the server's for a while, and a device can be reinstated; a loop that
+// returned at the first 401 noticed none of it and the machine went quiet until
+// it was restarted.
+func TestTheSyncLoopsKeepAskingAfterTheControlPlaneRejectsThem(t *testing.T) {
+	h := newHarness(t)
+	h.publishPolicy(t)
+
+	g := &gate{}
+	g.set("/heartbeat", http.StatusUnauthorized)
+	g.set("/commands", http.StatusUnauthorized)
+	h.httpsrv.Config.Handler = g.wrap(h.httpsrv.Config.Handler)
+
+	t.Cleanup(agent.ShortenRetries(100 * time.Millisecond))
+	h.start(t, h.agentConfig())
+
+	waitFor(t, "the heartbeat and command loops to ask again after being rejected", 30*time.Second, func() bool {
+		return g.count("/heartbeat") >= 3 && g.count("/commands") >= 3
+	})
 }

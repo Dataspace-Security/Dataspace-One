@@ -290,6 +290,61 @@ func (db *DB) InsertDeviceCertificate(ctx context.Context, c DeviceCertificate, 
 	return c, nil
 }
 
+// ErrRecoveryBasisRevoked means the certificate a recovery was asked for on the
+// strength of was revoked, replaced or never recorded by the time the new one
+// was to be written.
+var ErrRecoveryBasisRevoked = errors.New("store: the certificate being recovered is no longer live")
+
+// InsertRecoveredCertificate records a certificate issued by recovery, and only
+// if the certificate it replaces is still unrevoked at that moment.
+//
+// It does not revoke that certificate. Recovery is answered over a network that
+// may drop the answer, and the device must then be able to ask again with the
+// key it still has; revoking on issue would lock it out for good. The old
+// certificate is already useless for authenticating -- it has expired -- and the
+// device's first renewal, which supersedes everything the device holds,
+// retires it for recovery too.
+//
+// The check and the insert share a transaction with the old row locked, so an
+// administrator revoking the device cannot slip between them and leave a live
+// certificate behind a revocation: either the revocation commits first and this
+// refuses, or this commits first and the revocation covers the new certificate.
+func (db *DB) InsertRecoveredCertificate(ctx context.Context, c DeviceCertificate, previousFingerprint []byte) (DeviceCertificate, error) {
+	c.ID = NewID()
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var revoked bool
+		if err := tx.QueryRow(ctx, `
+			select revoked_at is not null
+			from device_certificates
+			where tenant_id = $1 and device_id = $2 and fingerprint = $3
+			for update`,
+			c.TenantID, c.DeviceID, previousFingerprint).Scan(&revoked); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrRecoveryBasisRevoked
+			}
+			return err
+		}
+		if revoked {
+			return ErrRecoveryBasisRevoked
+		}
+		return tx.QueryRow(ctx, `
+			insert into device_certificates
+			    (id, tenant_id, device_id, ca_id, serial_number, fingerprint, not_before, not_after)
+			values ($1, $2, $3, $4, $5, $6, $7, $8)
+			returning issued_at`,
+			c.ID, c.TenantID, c.DeviceID, c.CAID, c.SerialNumber,
+			c.Fingerprint, c.NotBefore, c.NotAfter,
+		).Scan(&c.IssuedAt)
+	})
+	if err != nil {
+		if errors.Is(err, ErrRecoveryBasisRevoked) {
+			return DeviceCertificate{}, err
+		}
+		return DeviceCertificate{}, fmt.Errorf("store: insert recovered certificate: %w", err)
+	}
+	return c, nil
+}
+
 // DeviceCertByFingerprint looks up a certificate within a tenant.
 //
 // Tenant-scoped deliberately, even though the fingerprint is globally unique:

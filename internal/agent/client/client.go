@@ -29,6 +29,7 @@ import (
 const (
 	enrollPath    = "/api/agent/v1/enroll"
 	renewPath     = "/api/agent/v1/certificate/renew"
+	recoverPath   = "/api/agent/v1/certificate/recover"
 	heartbeatPath = "/api/agent/v1/heartbeat"
 	policyPath    = "/api/agent/v1/policy"
 	eventsPath    = "/api/agent/v1/events"
@@ -254,7 +255,14 @@ func (c *Client) RenewCertificate(ctx context.Context, current config.Identity) 
 	if err := c.postJSON(ctx, renewPath, map[string]any{"csr": csrDER}, &out, shortTimeout); err != nil {
 		return config.Identity{}, err
 	}
+	return adoptRenewal(current, out, key)
+}
 
+// adoptRenewal turns the server's answer to a renewal or a recovery into the
+// identity to keep, checking it first. The two share it because both replace the
+// only credential the agent has, so both must satisfy the same rule: nothing is
+// written to disk until it has been shown to work.
+func adoptRenewal(current config.Identity, out protocol.EnrollResponse, key *ecdsa.PrivateKey) (config.Identity, error) {
 	renewed, err := identityFrom(out, key, current.MachineID)
 	if err != nil {
 		return config.Identity{}, err
@@ -279,6 +287,93 @@ func (c *Client) RenewCertificate(ctx context.Context, current config.Identity) 
 	renewed.PatchKeySeq = current.PatchKeySeq
 	renewed.EnrolledAt = current.EnrolledAt
 	return renewed, nil
+}
+
+// ErrRecoveryRefused means the control plane will not recover this device's
+// certificate: it was revoked, retired or replaced. Time alone never causes it.
+// Trying again changes nothing; a person has to enrol the machine again.
+var ErrRecoveryRefused = errors.New("client: certificate recovery refused")
+
+// RecoverCertificate gets a new certificate for a device whose own has expired.
+//
+// Renewal cannot: it is an mTLS call and an expired certificate fails the
+// handshake, so a laptop that was dark for longer than the certificate's life
+// used to need a person to enrol it again. Here the device connects without a
+// client certificate, as enrolment does, presents the expired one as data, and
+// proves it still holds its private key by signing the request with it. The new
+// certificate is for a new key, as in renewal, and is checked the same way
+// before the caller may keep it.
+func RecoverCertificate(ctx context.Context, serverURL string, current config.Identity, insecure bool) (config.Identity, error) {
+	oldKey, err := parseECKey(current.KeyPEM)
+	if err != nil {
+		return config.Identity{}, fmt.Errorf("client: recover: %w", err)
+	}
+	certBlock, _ := pem.Decode(current.CertificatePEM)
+	if certBlock == nil || certBlock.Type != "CERTIFICATE" {
+		return config.Identity{}, errors.New("client: recover: the stored certificate is unreadable")
+	}
+
+	newKey, csrDER, err := generateKeyAndCSR(current.DeviceID)
+	if err != nil {
+		return config.Identity{}, err
+	}
+	proof, err := ecdsa.SignASN1(rand.Reader, oldKey, protocol.RecoveryDigest(certBlock.Bytes, csrDER))
+	if err != nil {
+		return config.Identity{}, fmt.Errorf("client: recover: sign: %w", err)
+	}
+	body, err := json.Marshal(protocol.RecoverRequest{Certificate: certBlock.Bytes, CSR: csrDER, Proof: proof})
+	if err != nil {
+		return config.Identity{}, err
+	}
+
+	// A transport of its own, closed on the way out: it is built per attempt, and
+	// a keep-alive connection left idle in each would pile up for as long as the
+	// device keeps retrying.
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure},
+	}
+	defer transport.CloseIdleConnections()
+	httpClient := &http.Client{Timeout: shortTimeout, Transport: transport}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(serverURL, "/")+recoverPath, bytes.NewReader(body))
+	if err != nil {
+		return config.Identity{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return config.Identity{}, fmt.Errorf("client: recover: %w", err)
+	}
+	defer resp.Body.Close()
+
+	switch {
+	case resp.StatusCode == http.StatusForbidden:
+		return config.Identity{}, ErrRecoveryRefused
+	case resp.StatusCode != http.StatusOK:
+		// 429, 5xx: the server was reached and did not answer for this device,
+		// which is not a verdict on it. The caller tries again later.
+		return config.Identity{}, fmt.Errorf("client: recover: %s", statusDetail(resp))
+	}
+	var out protocol.EnrollResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return config.Identity{}, fmt.Errorf("client: decode recovery response: %w", err)
+	}
+	return adoptRenewal(current, out, newKey)
+}
+
+func parseECKey(keyPEM []byte) (*ecdsa.PrivateKey, error) {
+	block, _ := pem.Decode(keyPEM)
+	if block == nil {
+		return nil, errors.New("the stored private key is unreadable")
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("the stored private key: %w", err)
+	}
+	key, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("the stored private key is not an ECDSA key")
+	}
+	return key, nil
 }
 
 func identityFrom(resp protocol.EnrollResponse, key *ecdsa.PrivateKey, machineID string) (config.Identity, error) {

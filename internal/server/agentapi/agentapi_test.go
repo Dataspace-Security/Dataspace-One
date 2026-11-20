@@ -51,6 +51,14 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureWithClock(t, time.Now)
+}
+
+// newFixtureWithClock is newFixture with the enrollment service on a clock the
+// test controls, so a device can be enrolled "weeks ago" and its certificate be
+// genuinely expired by the time the TLS handshake checks it.
+func newFixtureWithClock(t *testing.T, now func() time.Time) *fixture {
+	t.Helper()
 	env := storetest.Start(t)
 
 	kek := make([]byte, 32)
@@ -62,7 +70,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
-	svc := enrollment.New(env.DB, sealer, time.Now, metrics.New())
+	svc := enrollment.New(env.DB, sealer, now, metrics.New())
 	bundles := bundle.New(env.DB, sealer, time.Now)
 	svc.SetSigningKeyProvider(bundles)
 	events := ingest.New(env.DB, time.Now, metrics.New())

@@ -63,6 +63,13 @@ func (db *DB) RecordLoginAttempt(ctx context.Context, key string, window time.Du
 	return db.recordRateLimitUsage(ctx, key, window, now, 1)
 }
 
+// RateLimitUsage reports a bucket's count in its current window without adding
+// to it, for a caller that wants to refuse on the count and only record
+// something later (agentapi's recovery throttle counts successes, not tries).
+func (db *DB) RateLimitUsage(ctx context.Context, key string, window time.Duration, now time.Time) (int, error) {
+	return db.recordRateLimitUsage(ctx, key, window, now, 0)
+}
+
 // RecordIngestVolume records one tenant's batch against its own rolling
 // budget and reports the running total for the current window -- the
 // per-tenant ingest rate limit ADR-0003 named as the mitigation for a noisy

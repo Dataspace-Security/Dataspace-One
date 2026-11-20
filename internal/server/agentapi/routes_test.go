@@ -26,7 +26,7 @@ import (
 // also exercised from outside in agentapi_test.go, over a real TLS handshake;
 // this is the half that cannot be forgotten.
 
-func TestEveryRouteExceptEnrollmentRequiresACertificate(t *testing.T) {
+func TestEveryRouteExceptEnrollmentAndRecoveryRequiresACertificate(t *testing.T) {
 	s := &Server{mux: http.NewServeMux()}
 
 	var anonymous []string
@@ -36,16 +36,33 @@ func TestEveryRouteExceptEnrollmentRequiresACertificate(t *testing.T) {
 		}
 	}
 
-	// Exactly one, and it is the one that cannot have a certificate yet.
-	if len(anonymous) != 1 {
-		t.Fatalf("routes reachable without a client certificate: %v — there should be "+
-			"exactly one, the enrollment route, because an agent has no certificate "+
-			"until it has enrolled", anonymous)
+	// Exactly two, each one that cannot present a valid certificate: an agent
+	// that has not enrolled yet, and an agent whose certificate has expired,
+	// which the TLS handshake refuses. Each has its own credential (an enrollment
+	// token; proof of the expired certificate's key) and is rate limited.
+	want := map[string]bool{"/enroll": false, "/certificate/recover": false}
+	for _, p := range anonymous {
+		matched := false
+		for suffix := range want {
+			if strings.HasSuffix(p, suffix) {
+				want[suffix], matched = true, true
+			}
+		}
+		if !matched {
+			t.Fatalf("the anonymous route is %q. Adding an unauthenticated route to the "+
+				"agent listener means anything that can reach the control plane can "+
+				"call it", p)
+		}
 	}
-	if !strings.Contains(anonymous[0], "/enroll") {
-		t.Fatalf("the anonymous route is %q, not enrollment. Adding an unauthenticated "+
-			"route to the agent listener means anything that can reach the control "+
-			"plane can call it", anonymous[0])
+	for suffix, found := range want {
+		if !found {
+			t.Errorf("no anonymous %s route; routes reachable without a client "+
+				"certificate: %v", suffix, anonymous)
+		}
+	}
+	if len(anonymous) != len(want) {
+		t.Fatalf("routes reachable without a client certificate: %v, want exactly %d",
+			anonymous, len(want))
 	}
 }
 
