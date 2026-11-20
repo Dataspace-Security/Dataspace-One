@@ -8,11 +8,7 @@
  * the server will do with the request. Kept out of the component so each
  * rule has a test that does not render.
  */
-import type {
-  BillingLedgerPage,
-  BillingPlan,
-  BillingSummary,
-} from "./api";
+import type { BillingLedgerPage, BillingPlan, BillingSummary } from "./api";
 
 /** The CSV export, a plain link rather than a fetch: the session cookie
  *  goes with it and the browser handles the download. */
