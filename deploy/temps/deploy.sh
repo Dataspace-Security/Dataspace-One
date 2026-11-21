@@ -16,6 +16,11 @@
 #      own role has no DDL rights, so this must happen before the new image
 #      starts serving.
 #   3. Hand the image to Temps with deploy:image.
+#   4. Move the agent listener on this host (deploy/ingest-host, in
+#      ~/ingest-host) to the same image: it shares the console's database and
+#      CA key, so it must run the same version. If the new listener is not
+#      healthy within a few minutes it is put back on the image it ran before
+#      and the deploy fails. Skipped when there is no listener here.
 #
 # Secrets (role passwords) come from ~/dssone/secrets.env (0600) and never
 # leave this host.
@@ -91,3 +96,44 @@ npx -y @temps-sdk/cli --target-context temps-local deploy:image \
     -p "$TEMPS_PROJECT" \
     -e "$TEMPS_ENVIRONMENT" \
     -y --timeout 600
+
+# --- the agent listener ------------------------------------------------------
+INGEST_DIR="${DSSONE_INGEST_DIR:-$HOME/ingest-host}"
+INGEST_ENV="$INGEST_DIR/.env"
+
+# Point .env at an image, keeping the file's mode (it holds passwords).
+set_listener_image() {
+    local tmp
+    tmp="$(mktemp "$INGEST_DIR/.env.XXXXXX")"
+    chmod --reference="$INGEST_ENV" "$tmp"
+    grep -v '^DSSONE_IMAGE=' "$INGEST_ENV" >"$tmp" || true
+    printf "DSSONE_IMAGE='%s'\n" "$1" >>"$tmp"
+    mv "$tmp" "$INGEST_ENV"
+}
+
+# Start the listener from .env and wait for its healthcheck.
+start_listener() {
+    (cd "$INGEST_DIR" && docker compose up -d --pull never --wait --wait-timeout 180 ingest)
+}
+
+if [ -f "$INGEST_ENV" ] && [ -f "$INGEST_DIR/docker-compose.yml" ]; then
+    previous="$(sed -n "s/^DSSONE_IMAGE=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}\$/\1/p" "$INGEST_ENV" | tail -1)"
+    echo "==> moving the agent listener to $image (was ${previous:-unset})"
+    set_listener_image "$image"
+    if start_listener; then
+        echo "agent listener healthy on $image"
+    else
+        echo "::error::the agent listener did not become healthy on $image" >&2
+        # Internet scanners fill the log with TLS handshake errors; skip them.
+        (cd "$INGEST_DIR" && docker compose logs --no-color --tail 300 ingest) 2>&1 \
+            | grep -vE 'TLS handshake error|postgres(ql)?://|password' | tail -30 >&2 || true
+        if [ -n "$previous" ] && [ "$previous" != "$image" ]; then
+            echo "==> putting the agent listener back on $previous" >&2
+            set_listener_image "$previous"
+            start_listener || echo "::error::the agent listener is not healthy on $previous either" >&2
+        fi
+        exit 1
+    fi
+else
+    echo "==> no agent listener in $INGEST_DIR; skipping it"
+fi

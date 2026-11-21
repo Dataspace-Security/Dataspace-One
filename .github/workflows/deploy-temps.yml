@@ -4,8 +4,11 @@
 # off, -trimpath, version and commit stamped), plus the built console, on
 # scratch: see deploy/temps/Dockerfile. It is pushed to GHCR, then the deploy
 # key runs deploy/temps/deploy.sh on the Temps control plane, which pulls both
-# platforms, runs migrations against the postgres-main primary and hands the
-# image to Temps. Database passwords stay on the control plane.
+# platforms, runs migrations against the postgres-main primary, hands the
+# image to Temps and moves the agent listener (deploy/ingest-host) on the
+# control plane to the same image. Database passwords stay on the control plane.
+# deploy.sh is installed by hand as ~/dssone/deploy.sh on the control plane:
+# copy it there again after changing it.
 #
 # Repository settings this needs:
 #   secrets.TEMPS_DEPLOY_SSH_KEY   private half of the forced-command deploy key
