@@ -287,16 +287,27 @@ export function installCommands(token: {
 
   return [
     {
-      platform: "Windows (fleet rollout)",
-      command: `msiexec /i DataspaceOneAgent.msi TOKEN=${code} /quiet`,
+      platform:
+        "Windows (fleet rollout: Intune, Configuration Manager, Group Policy)",
+      command: `msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`,
     },
     {
-      platform: "Windows (one machine)",
+      platform: "Windows (one machine, as administrator)",
       command: `dssone-agent.exe install ${code}`,
+    },
+    {
+      // For machines where nobody can get administrator rights. The device
+      // shows as "user mode": it runs only while that user is signed in.
+      platform: "Windows (one machine, no administrator: this user only)",
+      command: `dssone-agent.exe install ${code} -user`,
     },
     {
       platform: "macOS and Linux",
       command: `sudo dssone-agent install ${code}`,
+    },
+    {
+      platform: "macOS and Linux (no sudo: this user only)",
+      command: `dssone-agent install ${code} -user`,
     },
   ];
 }
@@ -324,15 +335,27 @@ export function oneLineInstallCommands(token: {
   const origin = (token.installer_url ?? "").replace(/\/+$/, "");
   if (!ENROLMENT_CODE.test(code) || !INSTALLER_ORIGIN.test(origin)) return [];
 
+  // The scripts install a system service when run as administrator (or with
+  // sudo), and otherwise install for the signed-in user only, which the console
+  // then shows as "user mode".
   return [
     {
       platform:
-        "Windows — downloads and installs (PowerShell, as administrator)",
+        "Windows — downloads and installs (PowerShell; as administrator for the whole machine, otherwise for this user only)",
       command: `$env:DSSONE_CODE='${code}'; irm ${origin}/install/windows.ps1 | iex`,
     },
     {
       platform: "macOS and Linux — downloads and installs",
       command: `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`,
+    },
+    {
+      platform: "macOS and Linux — without sudo, for this user only",
+      command: `curl -fsSL ${origin}/install/unix.sh | sh -s -- '${code}'`,
+    },
+    {
+      platform:
+        "Windows fleet — downloads the MSI for Intune, Configuration Manager or Group Policy",
+      command: `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`,
     },
   ];
 }

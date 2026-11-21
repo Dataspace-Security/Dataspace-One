@@ -114,6 +114,13 @@ type Config struct {
 	// every restart and nothing ever says so again. The agent therefore logs it
 	// at every start and reports it on every heartbeat.
 	InsecureSkipVerify bool `json:"insecure_skip_verify"`
+
+	// UserMode is set when the agent was installed for one user without
+	// administrator rights (`dssone-agent install -user`): it runs as that user,
+	// only while they are signed in, and they can stop it. Reported on every
+	// heartbeat so the console can say so, rather than showing the device as
+	// protected the way a system service protects it.
+	UserMode bool `json:"user_mode,omitempty"`
 }
 
 func Default() Config {
@@ -320,15 +327,50 @@ func SpoolKey(dataDir string) ([]byte, error) {
 // and must not be able to disagree: dssone-agent creates the directory and
 // dssone-browser-host looks for a socket inside it, so a second copy that drifted
 // would present as "the extension silently stopped working".
+//
+// On Windows a per-user install keeps its state in the user's profile, because
+// ProgramData is not writable without administrator rights. The system location
+// wins whenever it holds an enrolment; the user one is used when only it does.
+// So `status`, `run` and the browser host find a per-user agent with no flags.
 func DefaultDataDir() string {
 	if runtime.GOOS == "windows" {
-		if base := os.Getenv("ProgramData"); base != "" {
-			return filepath.Join(base, "Dataspace", "DLP")
+		system := SystemDataDir()
+		if user := UserDataDir(); user != system && !enrolledIn(system) && enrolledIn(user) {
+			return user
 		}
-		return `C:\ProgramData\Dataspace\DLP`
+		return system
 	}
 	if base, err := os.UserConfigDir(); err == nil {
 		return filepath.Join(base, "dataspace-dlp")
 	}
 	return "/var/lib/dataspace-dlp"
+}
+
+// SystemDataDir is where a system service keeps its state on Windows.
+func SystemDataDir() string {
+	if base := os.Getenv("ProgramData"); base != "" {
+		return filepath.Join(base, "Dataspace", "DLP")
+	}
+	return `C:\ProgramData\Dataspace\DLP`
+}
+
+// UserDataDir is where a per-user install keeps its state: inside the user's
+// profile, which they can write without administrator rights. On macOS and
+// Linux that is the same place DefaultDataDir already picks for a non-root
+// user.
+func UserDataDir() string {
+	if runtime.GOOS == "windows" {
+		if base := os.Getenv("LOCALAPPDATA"); base != "" {
+			return filepath.Join(base, "Dataspace", "DLP")
+		}
+	}
+	if base, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(base, "dataspace-dlp")
+	}
+	return filepath.Join(os.TempDir(), "dataspace-dlp")
+}
+
+func enrolledIn(dir string) bool {
+	_, err := os.Stat(IdentityPath(dir))
+	return err == nil
 }

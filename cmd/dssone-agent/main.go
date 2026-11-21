@@ -27,6 +27,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/client"
 	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/instance"
 	"github.com/dataspace-security/dssone/internal/agent/service"
 	"github.com/dataspace-security/dssone/internal/enrolcode"
 )
@@ -77,9 +78,9 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dssone-agent - Dataspace One endpoint agent
 
 Usage:
-  dssone-agent install <enrolment-code> [-data-dir <path>]
-  dssone-agent install -server <url> -token <enrollment-token> [-data-dir <path>]
-  dssone-agent uninstall [-purge]
+  dssone-agent install <enrolment-code> [-user] [-data-dir <path>]
+  dssone-agent install -server <url> -token <enrollment-token> [-user] [-data-dir <path>]
+  dssone-agent uninstall [-user] [-purge]
   dssone-agent enroll <enrolment-code> [-data-dir <path>]
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
@@ -93,6 +94,12 @@ terminal; nothing here needs PowerShell.
 install is the one an installer calls: it enrols, remembers where, registers
 the agent as a system service and starts it. enroll and run are the same thing
 in two steps, for a person debugging.
+
+install -user is for a machine where you cannot get administrator rights. The
+agent is registered for you alone and starts when you sign in. It runs only
+while you are signed in, sees only the files you can read, you can stop it, and
+the console marks the device "user mode". Where IT can deploy software, use the
+MSI or run the installer as administrator instead.
 
 The agent runs in monitor mode: it evaluates policy and reports, and blocks
 nothing. Enforcement arrives with the kernel filter in M2.
@@ -143,6 +150,7 @@ func runEnroll(args []string, log *slog.Logger) error {
 	token := fs.String("token", "", "enrollment token (or set DLP_ENROLLMENT_TOKEN)")
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
+	userMode := fs.Bool("user", false, "enrol for a per-user install (see install -user)")
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -208,6 +216,7 @@ func runEnroll(args []string, log *slog.Logger) error {
 	settings.DataDir = *dataDir
 	settings.ServerURL = *server
 	settings.InsecureSkipVerify = *insecure
+	settings.UserMode = *userMode
 	if err := config.Save(*dataDir, settings); err != nil {
 		return err
 	}
@@ -281,6 +290,18 @@ func runAgent(args []string, log *slog.Logger) error {
 			"or pass -server")
 	}
 	warnInsecure(log, cfg)
+
+	// One agent per state directory: a per-user install starts at every
+	// sign-in, and two agents on one spool would each upload and trim what the
+	// other is using.
+	lock, err := instance.Acquire(cfg.DataDir)
+	if errors.Is(err, instance.ErrRunning) {
+		return fmt.Errorf("run: an agent is already running on %s (pid %d)", cfg.DataDir, instance.PID(cfg.DataDir))
+	}
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
 
 	a, err := agent.New(agent.Options{
 		Config: cfg, Identity: identity, Version: version, Log: log,
@@ -371,8 +392,9 @@ func runInstall(args []string, log *slog.Logger) error {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	server := fs.String("server", "", "control plane agent listener, e.g. https://dlp.example.com:8443")
 	token := fs.String("token", "", "enrollment token (or set DLP_ENROLLMENT_TOKEN)")
-	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
+	dataDir := fs.String("data-dir", "", "agent state directory (default: the system location, or the user's own with -user)")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
+	userMode := fs.Bool("user", false, "install for the signed-in user only, without administrator rights")
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -380,6 +402,9 @@ func runInstall(args []string, log *slog.Logger) error {
 	var terr error
 	if *token, terr = settleToken(*token, positional, fs.Args()); terr != nil {
 		return fmt.Errorf("install: %w", terr)
+	}
+	if *dataDir == "" {
+		*dataDir = installDataDir(*userMode)
 	}
 	if *token == "" {
 		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")
@@ -418,18 +443,35 @@ func runInstall(args []string, log *slog.Logger) error {
 	default:
 		if err := runEnroll([]string{
 			"-server", *server, "-token", *token, "-data-dir", absData,
-			fmt.Sprintf("-insecure=%t", *insecure),
+			fmt.Sprintf("-insecure=%t", *insecure), fmt.Sprintf("-user=%t", *userMode),
 		}, log); err != nil {
 			return err
 		}
 	}
 
-	def := service.Definition{Executable: exe, DataDir: absData}
+	def := service.Definition{Executable: exe, DataDir: absData, User: *userMode}
 	if err := service.Install(def); err != nil {
 		return err
 	}
+	if *userMode {
+		log.Info("installed for this user", "executable", exe, "data_dir", absData,
+			"limits", "runs only while you are signed in, sees only your files, and you can stop it")
+		return nil
+	}
 	log.Info("installed", "service", service.Name, "executable", exe, "data_dir", absData)
 	return nil
+}
+
+// installDataDir is where install keeps state when -data-dir is not given. A
+// per-user install cannot write the system location (ProgramData on Windows).
+func installDataDir(user bool) string {
+	if user {
+		return config.UserDataDir()
+	}
+	if runtime.GOOS == "windows" {
+		return config.SystemDataDir()
+	}
+	return defaultDataDir()
 }
 
 // runUninstall removes the service. It leaves the enrolled identity unless
@@ -444,14 +486,25 @@ func runUninstall(args []string, log *slog.Logger) error {
 	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
 	purge := fs.Bool("purge", false, "also delete the agent's state, including its enrolled identity")
+	userMode := fs.Bool("user", false, "remove a per-user install (install -user)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-
-	if err := service.Uninstall(); err != nil {
-		return err
+	if *userMode && !flagSet(fs, "data-dir") {
+		*dataDir = config.UserDataDir()
 	}
-	log.Info("service removed", "service", service.Name)
+
+	if *userMode {
+		if err := service.UninstallUser(*dataDir); err != nil {
+			return err
+		}
+		log.Info("per-user agent removed")
+	} else {
+		if err := service.Uninstall(); err != nil {
+			return err
+		}
+		log.Info("service removed", "service", service.Name)
+	}
 
 	if *purge {
 		if err := os.RemoveAll(*dataDir); err != nil {
@@ -461,6 +514,12 @@ func runUninstall(args []string, log *slog.Logger) error {
 			"note", "this machine will enrol as a new device if the agent is reinstalled")
 	}
 	return nil
+}
+
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
 }
 
 // devVersion is the version a binary carries when it was not built by

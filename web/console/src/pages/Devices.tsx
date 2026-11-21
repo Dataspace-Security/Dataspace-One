@@ -804,7 +804,36 @@ function ContentCell({
  * choice, and which means a device set to enforce with no shim looks exactly
  * like one that is enforcing. This column is the only place the two come apart.
  */
+/**
+ * A device whose agent was installed for one user, without administrator
+ * rights. Not an alarm: on a machine where nobody can get admin it is the
+ * coverage there is. But it is less than a system service gives, and the row
+ * should not look the same as one that has it.
+ */
+function UserModeBadge({ device }: { device: Device }) {
+  if (!device.UserMode || device.RetiredAt) return null;
+  return (
+    <span
+      className="badge"
+      data-tone="warning"
+      title="Installed without administrator rights: runs only while the user is signed in, sees only their files, and they can stop it. Install the MSI or run the installer as administrator for full coverage."
+    >
+      <span className="badge-dot" aria-hidden="true" />
+      user mode
+    </span>
+  );
+}
+
 function ModeCell({ device }: { device: Device }) {
+  return (
+    <>
+      <EnforcementCell device={device} />
+      <UserModeBadge device={device} />
+    </>
+  );
+}
+
+function EnforcementCell({ device }: { device: Device }) {
   if (device.Mode !== "enforce") {
     return <span className="muted">{device.Mode}</span>;
   }

@@ -34,7 +34,11 @@ import (
 // listed in SHA256SUMS but does not look like this is ignored: the sums file is
 // baked into the image, but a route that serves "whatever a file says" is one
 // edit away from serving something else.
-var agentFileRe = regexp.MustCompile(`^dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?$`)
+//
+// Besides the agent for each platform: dssone-agentw, the windowed build a
+// per-user Windows install starts at sign-in (no console window), and the MSI
+// an administrator deploys through Intune, Configuration Manager or Group Policy.
+var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|386)\.exe|DataspaceOneAgent-x64\.msi)$`)
 
 // originRe is what the scripts will accept as the console's origin. It is
 // written into a script, inside quotes, so it must not be able to close them.
@@ -168,13 +172,22 @@ func InstallCommandOrigin(baseURL string) string {
 // before installing: `install` registers the service against the binary's own
 // path, and a service pointing into a temporary folder that is then deleted
 // registers cleanly and never starts.
+//
+// Without administrator rights it installs for the signed-in user instead
+// (`install -user`), into their own AppData, rather than refusing: on machines
+// where admin is blocked that is the coverage there is, and the console marks
+// such devices "user mode".
 const windowsInstallScript = `# Dataspace One agent installer for Windows.
 #
-# In an elevated PowerShell:
+# In PowerShell:
 #   $env:DSSONE_CODE = 'dsone1....'; irm __ORIGIN__/install/windows.ps1 | iex
 #
-# It downloads the agent, checks it against the published SHA-256, puts it in
-# Program Files, and enrols this machine with the code.
+# It downloads the agent, checks it against the published SHA-256, and enrols
+# this machine with the code. Run as administrator, it installs a system service
+# in Program Files. Without administrator rights, it installs for you alone in
+# your AppData: it then runs only while you are signed in and you can stop it.
+# To deploy to many machines, IT can push DataspaceOneAgent-x64.msi instead:
+#   msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.... /quiet
 $ErrorActionPreference = 'Stop'
 $origin = '__ORIGIN__'
 
@@ -182,8 +195,9 @@ $code = $env:DSSONE_CODE
 if (-not $code) { throw 'Set $env:DSSONE_CODE to the enrolment code first.' }
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  throw 'Run this in an elevated PowerShell (Run as administrator).'
+$admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) {
+  Write-Host 'No administrator rights: installing for this user only. The agent will run only while you are signed in, see only your files, and the console will show this device as "user mode". For full coverage, run this as administrator or ask IT to deploy the MSI.'
 }
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -194,27 +208,50 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   $sums = (Invoke-WebRequest -UseBasicParsing "$origin/downloads/agent/SHA256SUMS").Content
-  $line = $sums -split "` + "`" + `n" | Where-Object { $_ -match ('\s\*?' + [regex]::Escape($name) + '\s*$') } | Select-Object -First 1
-  if (-not $line) { throw "No checksum is published for $name." }
-  $want = ($line.Trim() -split '\s+')[0].ToLower()
+  # Download one published file into $tmp and check it against SHA256SUMS.
+  # Returns $null when no checksum is published for it.
+  function Get-Verified($n) {
+    $line = $sums -split "` + "`" + `n" | Where-Object { $_ -match ('\s\*?' + [regex]::Escape($n) + '\s*$') } | Select-Object -First 1
+    if (-not $line) { return $null }
+    $want = ($line.Trim() -split '\s+')[0].ToLower()
+    $f = Join-Path $tmp $n
+    Invoke-WebRequest -UseBasicParsing "$origin/downloads/agent/$n" -OutFile $f
+    $have = (Get-FileHash -Algorithm SHA256 -Path $f).Hash.ToLower()
+    if ($have -ne $want) { throw "Checksum mismatch for $n; not installing." }
+    return $f
+  }
 
-  $file = Join-Path $tmp $name
-  Invoke-WebRequest -UseBasicParsing "$origin/downloads/agent/$name" -OutFile $file
-  $have = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
-  if ($have -ne $want) { throw "Checksum mismatch for $name; not installing." }
+  $file = Get-Verified $name
+  if (-not $file) { throw "No checksum is published for $name." }
 
-  $pf = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
-  $dir = Join-Path $pf 'Dataspace One'
+  if ($admin) {
+    $pf = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+    $dir = Join-Path $pf 'Dataspace One'
+  } else {
+    $dir = Join-Path $env:LOCALAPPDATA 'Programs\Dataspace One'
+  }
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $dest = Join-Path $dir 'dssone-agent.exe'
-  # A re-run: stop the running service so the file can be replaced. uninstall
+  # A re-run: stop the running agent so the file can be replaced. uninstall
   # keeps the enrolled identity, so the machine comes back as itself.
-  if (Test-Path $dest) { try { & $dest uninstall | Out-Null } catch { } }
+  if (Test-Path $dest) {
+    if ($admin) { try { & $dest uninstall | Out-Null } catch { } }
+    else { try { & $dest uninstall -user | Out-Null } catch { } }
+  }
   Copy-Item -Path $file -Destination $dest -Force
 
-  & $dest install $code
+  if ($admin) {
+    & $dest install $code
+  } else {
+    # The windowed build, which the agent starts at sign-in so no console
+    # window opens. Optional: without it the console build is used.
+    $w = Get-Verified "dssone-agentw-windows-$arch.exe"
+    if ($w) { Copy-Item -Path $w -Destination (Join-Path $dir 'dssone-agentw.exe') -Force }
+    & $dest install $code -user
+  }
   if ($LASTEXITCODE -ne 0) { throw "dssone-agent install failed (exit code $LASTEXITCODE)." }
-  Write-Host 'Dataspace One agent installed and enrolled.'
+  if ($admin) { Write-Host 'Dataspace One agent installed and enrolled.' }
+  else { Write-Host 'Dataspace One agent installed for this user and enrolled.' }
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
@@ -223,13 +260,18 @@ try {
 // unixInstallScript is run as `curl -fsSL <origin>/install/unix.sh | sudo sh -s
 // -- <code>`. The code is an argument rather than an environment variable
 // because sudo drops most of the environment by default.
+//
+// Run without sudo it installs for the user instead (`install -user`, into
+// ~/.local/bin), rather than refusing; see windowsInstallScript.
 const unixInstallScript = `#!/bin/sh
 # Dataspace One agent installer for macOS and Linux.
 #
 #   curl -fsSL __ORIGIN__/install/unix.sh | sudo sh -s -- 'dsone1....'
 #
-# It downloads the agent, checks it against the published SHA-256, installs it
-# to /usr/local/bin, and enrols this machine with the code.
+# It downloads the agent, checks it against the published SHA-256, and enrols
+# this machine with the code. With sudo, it installs a system service in
+# /usr/local/bin. Without, it installs for you alone in ~/.local/bin: it then
+# runs only while you are signed in, and you can stop it.
 set -eu
 origin='__ORIGIN__'
 
@@ -238,9 +280,10 @@ if [ -z "$code" ]; then
   echo "Pass the enrolment code: sh -s -- 'dsone1....'" >&2
   exit 2
 fi
+user_mode=
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Run as root: curl -fsSL $origin/install/unix.sh | sudo sh -s -- '<code>'" >&2
-  exit 1
+  user_mode=1
+  echo "Not root: installing for this user only. The agent will run only while you are signed in, see only your files, and the console will show this device as \"user mode\". For full coverage, run it with sudo." >&2
 fi
 
 case "$(uname -s)-$(uname -m)" in
@@ -273,13 +316,22 @@ fi
 
 # install registers the service against this binary's own path, so it goes to
 # a fixed place first rather than running from the temporary directory.
-dest=/usr/local/bin/dssone-agent
-mkdir -p /usr/local/bin
-# A re-run: remove the old service so the file can be replaced. uninstall keeps
-# the enrolled identity, so the machine comes back as itself.
-if [ -x "$dest" ]; then "$dest" uninstall >/dev/null 2>&1 || true; fi
+if [ -n "$user_mode" ]; then
+  bindir="$HOME/.local/bin"
+else
+  bindir=/usr/local/bin
+fi
+dest="$bindir/dssone-agent"
+mkdir -p "$bindir"
+# A re-run: remove the old registration so the file can be replaced. uninstall
+# keeps the enrolled identity, so the machine comes back as itself.
+if [ -x "$dest" ]; then "$dest" uninstall ${user_mode:+-user} >/dev/null 2>&1 || true; fi
 install -m 0755 "$tmp/$name" "$dest"
 
-"$dest" install "$code"
-echo "Dataspace One agent installed and enrolled."
+"$dest" install "$code" ${user_mode:+-user}
+if [ -n "$user_mode" ]; then
+  echo "Dataspace One agent installed for this user and enrolled."
+else
+  echo "Dataspace One agent installed and enrolled."
+fi
 `

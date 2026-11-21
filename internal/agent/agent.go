@@ -771,6 +771,7 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			// the truth on its next heartbeat rather than for ever carrying what
 			// it said the first time.
 			InsecureTransport: a.cfg.InsecureSkipVerify,
+			UserMode:          a.cfg.UserMode,
 			ContentVersion:    contentVersion,
 			ContentRejected:   contentRejected,
 		},

@@ -86,6 +86,40 @@ jobs:
             GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "$ldflags" \
               -o "stage/agent/dssone-agent-${goos}-${goarch}${ext}" ./cmd/dssone-agent
           done
+          # The same agent built as a windowed program. A per-user Windows
+          # install (`install -user`, for machines with no administrator) starts
+          # it at sign-in, so no console window opens.
+          for arch in amd64 386; do
+            GOOS=windows GOARCH=$arch go build -trimpath -ldflags "$ldflags -H windowsgui" \
+              -o "stage/agent/dssone-agentw-windows-$arch.exe" ./cmd/dssone-agent
+          done
+          # For the MSI, which ships the browser extension's native host too.
+          mkdir -p stage/msi-input
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags" \
+            -o stage/msi-input/dssone-browser-host-windows-amd64.exe ./cmd/dssone-browser-host
+
+      - name: Build the agent MSI
+        # For administrators deploying through Intune, Configuration Manager or
+        # Group Policy, where users have no admin rights of their own:
+        #   msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.... /quiet
+        # The version must rise with every build (MajorUpgrade replaces only an
+        # older one), so it is the run number.
+        env:
+          VERSION: 0.1.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wixl msitools >/dev/null
+          mkdir -p dist
+          cp stage/agent/dssone-agent-windows-amd64.exe dist/
+          cp stage/msi-input/dssone-browser-host-windows-amd64.exe dist/
+          OUT=dist/msi bash scripts/build-msi.sh
+          cp dist/msi/DataspaceOneAgent.msi stage/agent/DataspaceOneAgent-x64.msi
+          rm -rf stage/msi-input dist
+
+      - name: Checksums for the agent downloads
+        run: |
+          set -euo pipefail
           (cd stage/agent && sha256sum $(ls | sort) > SHA256SUMS && cat SHA256SUMS)
 
       - name: Build console

@@ -85,8 +85,12 @@ Every case: ID, precondition, steps, expected, evidence, script function.
 ### WIN-006 Upgrade over a previous build (MSI major upgrade)
 - **Precondition**: previous build installed and enrolled.
 - **Steps**: install the new MSI with the same SERVER/TOKEN.
-- **Expected**: `MajorUpgrade` replaces the product; `RunAgentUninstall` is skipped
-  (`UPGRADINGPRODUCTCODE`) so the service is not removed in between; same device id after.
+- **Expected**: `MajorUpgrade` replaces the product. `RemoveExistingProducts` runs first, and
+  the old package's `RunAgentUninstall` (`REMOVE~="ALL"`) removes the service, keeping the
+  identity; the new package's `RunAgentInstall` then registers it again. Same device id
+  after, and exactly one `DataspaceDLPAgent` service. (The package once skipped the uninstall
+  during an upgrade; the new `install` then refused the existing service and the upgrade
+  rolled back. This case is what would have caught it.)
   Installing an **older** MSI over a newer one fails with "A newer version of the Dataspace
   One agent is already installed."
 - **Evidence**: logs, `status`.

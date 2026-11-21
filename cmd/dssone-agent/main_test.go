@@ -265,3 +265,40 @@ func TestInstallAndEnrollReadTheTokenFromAfterTheCommand(t *testing.T) {
 		}
 	}
 }
+
+// --- Per-user install -------------------------------------------------------
+
+// install -user enrols remembering the mode (so every heartbeat reports it),
+// registers for the user rather than as a service, and keeps state where the
+// user can write it.
+func TestInstallForTheUserIsCarriedThrough(t *testing.T) {
+	src := agentSource(t)
+	install := funcBody(t, src, "func runInstall(")
+	for _, want := range []string{`"-user=%t", *userMode`, "User: *userMode", "installDataDir(*userMode)"} {
+		if !strings.Contains(install, want) {
+			t.Errorf("install does not carry -user through: missing %s", want)
+		}
+	}
+	enroll := funcBody(t, src, "func runEnroll(")
+	if !strings.Contains(enroll, "settings.UserMode = *userMode") {
+		t.Error("enroll does not save the per-user mode, so the console never learns of it")
+	}
+	uninstall := funcBody(t, src, "func runUninstall(")
+	if !strings.Contains(uninstall, "service.UninstallUser(") {
+		t.Error("uninstall -user does not remove the per-user registration")
+	}
+}
+
+// A per-user agent starts at every sign-in, so run has to refuse a second copy
+// on the same state, and take the lock before the agent touches it.
+func TestRunTakesTheInstanceLockBeforeStarting(t *testing.T) {
+	body := funcBody(t, agentSource(t), "func runAgent(")
+	lock := strings.Index(body, "instance.Acquire(")
+	start := strings.Index(body, "agent.New(")
+	if lock < 0 || start < 0 || lock > start {
+		t.Error("run does not take the instance lock before creating the agent")
+	}
+	if !strings.Contains(body, "instance.ErrRunning") {
+		t.Error("run does not say another agent is running")
+	}
+}

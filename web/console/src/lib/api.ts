@@ -385,6 +385,11 @@ export interface Device {
    *  enforcement while this console goes on showing it as enforcing. Policy is
    *  unaffected: bundles are verified against the key pinned at enrollment. */
   InsecureTransport: boolean;
+
+  /** True when the agent was installed for one user without administrator
+   *  rights (`install -user`): it runs only while that user is signed in, sees
+   *  only their files, and they can stop it. */
+  UserMode: boolean;
 }
 
 export interface EnrollmentToken {

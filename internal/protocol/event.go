@@ -242,6 +242,13 @@ type Health struct {
 	// out: the case this catches is a forgotten flag, not an adversary, and a
 	// forgotten flag reports itself honestly.
 	InsecureTransport bool `json:"insecure_transport,omitempty"`
+
+	// UserMode is set when the agent was installed for one user without
+	// administrator rights (`dssone-agent install -user`). It then runs only
+	// while that user is signed in, sees only what they can read, and they can
+	// stop it: a weaker guarantee than a system service, which the console
+	// shows rather than presenting the device as equally protected.
+	UserMode bool `json:"user_mode,omitempty"`
 }
 
 // EnrollRequest is sent once, carrying a short-lived tenant enrollment token.

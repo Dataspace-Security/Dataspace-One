@@ -60,6 +60,12 @@ type Definition struct {
 	// LogPath is where stdout and stderr go on the platforms whose init system
 	// does not capture them. Empty means the platform default.
 	LogPath string
+	// User registers the agent for the signed-in user instead of as a system
+	// service, for machines where nobody can get administrator rights: a
+	// LaunchAgent on macOS, a systemd user unit on Linux, a Run entry in the
+	// user's registry on Windows. It runs as that user, only while they are
+	// signed in, sees only what they can read, and they can stop it.
+	User bool
 }
 
 // ErrNotAbsolute is returned for a relative executable or data directory.
@@ -93,6 +99,10 @@ func (d Definition) Args() []string {
 // it exits for any reason, which is the behaviour a security control needs --
 // an agent that crashed once and stayed down is a machine with no protection
 // and no signal that it has none.
+//
+// A per-user install (d.User) registers the same plist as a LaunchAgent in the
+// user's own Library: the one case where no administrator is available to
+// install a daemon.
 func (d Definition) LaunchdPlist() (string, error) {
 	if err := d.Validate(); err != nil {
 		return "", err
@@ -143,6 +153,14 @@ func (d Definition) SystemdUnit() (string, error) {
 	b.WriteString("ExecStart=" + quoteUnit(d.Args()) + "\n")
 	b.WriteString("Restart=always\n")
 	b.WriteString("RestartSec=10\n")
+	if d.User {
+		// A user unit runs as the user already, and the sandboxing options
+		// below need privileges a user's systemd instance usually lacks: on
+		// many distributions they make the unit fail to start.
+		b.WriteString("\n[Install]\n")
+		b.WriteString("WantedBy=default.target\n")
+		return b.String(), nil
+	}
 	// The agent reads files the user it is watching can write. Running as root
 	// is what lets it see them; these confine what that root can reach.
 	b.WriteString("NoNewPrivileges=true\n")

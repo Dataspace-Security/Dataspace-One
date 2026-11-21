@@ -92,6 +92,11 @@ type Device struct {
 	// can disable its enforcement while this console shows it enforcing.
 	InsecureTransport bool
 
+	// UserMode is set when the agent was installed for one user without
+	// administrator rights: it runs only while they are signed in, sees only
+	// their files, and they can stop it. See 0091_device_user_mode.sql.
+	UserMode bool
+
 	// RetiredAt is set when a machine has been taken out of service: its
 	// certificates are revoked and its machine id will not enroll again. Kept as
 	// a row rather than deleted, because the events and incidents it produced
