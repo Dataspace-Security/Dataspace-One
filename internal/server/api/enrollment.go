@@ -62,6 +62,11 @@ type createTokenResponse struct {
 	// AgentURL is, and, like the token, only in this response: it contains the
 	// token and is as secret as it is.
 	EnrolmentCode string `json:"enrolment_code,omitempty"`
+	// InstallerURL is the origin that serves the agent installer scripts, so the
+	// console can show one line that downloads, verifies and enrols. Present only
+	// when the deployment hosts the agent, and only beside an enrolment code: a
+	// line without a code would install an agent that enrols nothing.
+	InstallerURL string `json:"installer_url,omitempty"`
 }
 
 func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Request) {
@@ -131,8 +136,14 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 		code, _ = enrolcode.Encode(s.agentURL, plaintext)
 	}
 
+	var installer string
+	if code != "" {
+		installer = s.installerURL
+	}
+
 	writeJSON(w, r, http.StatusCreated, createTokenResponse{
 		EnrolmentCode: code,
+		InstallerURL:  installer,
 		ID:            saved.ID,
 		Token:         plaintext,
 		Label:         saved.Label,

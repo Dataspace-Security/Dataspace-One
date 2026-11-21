@@ -11,6 +11,10 @@ import (
 // testAgentURL is what the fixture's control plane tells endpoints to reach.
 const testAgentURL = "https://dlp.test.example:8443"
 
+// testInstallerURL is the origin the fixture's console serves the agent
+// installer from.
+const testInstallerURL = "https://console.test.example"
+
 // The console builds a ready-to-run install command, and it can only do that at
 // the moment a token is created: the plaintext is returned once and stored only
 // as a hash. So the address has to come back beside it.
@@ -108,5 +112,26 @@ func TestCreatingATokenChecksWhatWasTyped(t *testing.T) {
 	}
 	if got, _ := decode(t, rec.Body)["label"].(string); got != "branch laptops" {
 		t.Errorf("label = %q, want it trimmed", got)
+	}
+}
+
+// The one-line install is built from this origin, at the one moment the code
+// exists. A response without it leaves the console showing only the commands
+// that assume the agent is already on the machine.
+func TestCreatingATokenReturnsWhereTheInstallerIs(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.postJSON(t, "/api/v1/enrollment-tokens", "token-a", map[string]any{
+		"label": "one line", "max_uses": 5, "expires_in_days": 7,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d, body %s", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	if got, _ := body["installer_url"].(string); got != testInstallerURL {
+		t.Errorf("installer_url = %q, want %q", got, testInstallerURL)
+	}
+	if code, _ := body["enrolment_code"].(string); code == "" {
+		t.Error("no enrolment code beside the installer origin")
 	}
 }

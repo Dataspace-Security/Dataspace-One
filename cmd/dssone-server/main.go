@@ -89,9 +89,13 @@ type config struct {
 	// agentURL is the public name endpoints are told to reach. Not derivable
 	// from agentAddr: behind NAT, a load balancer, or split-horizon DNS the
 	// bind address and the reachable address are different strings.
-	agentURL  string
-	agentCert string
-	agentKey  string
+	agentURL string
+	// agentDistDir is a directory of agent binaries and the SHA256SUMS that
+	// lists them. When set, the console origin also serves the one-line agent
+	// installer (internal/server/api/agentdist.go) and the Enrollment page shows it.
+	agentDistDir string
+	agentCert    string
+	agentKey     string
 	// agentCertPEM and agentKeyPEM are the same pair as PEM text, for a host
 	// with no filesystem to mount (Temps). Environment only, never flags: a
 	// private key must not sit on a command line. See agentlistener.go.
@@ -256,6 +260,8 @@ func main() {
 		"agent mTLS listen address (empty disables the agent listener; or set DLP_AGENT_ADDR)")
 	flag.StringVar(&cfg.agentURL, "agent-url", os.Getenv("DLP_AGENT_URL"),
 		"public URL of the agent listener, shown in the console's install command (or set DLP_AGENT_URL)")
+	flag.StringVar(&cfg.agentDistDir, "agent-dist-dir", os.Getenv("DLP_AGENT_DIST_DIR"),
+		"directory of agent binaries and their SHA256SUMS; serves the one-line agent installer from the console origin (or set DLP_AGENT_DIST_DIR)")
 	flag.StringVar(&cfg.agentCert, "agent-cert", os.Getenv("DLP_AGENT_CERT"),
 		"PEM certificate file for the agent listener (or set DLP_AGENT_CERT, or DLP_AGENT_CERT_PEM for the text)")
 	flag.StringVar(&cfg.agentKey, "agent-key", os.Getenv("DLP_AGENT_KEY"),
@@ -963,6 +969,14 @@ func run(cfg config, log *slog.Logger) error {
 	// stays nil for ingest; the primary listener below picks its handler by role.
 	var handler http.Handler
 	if r.ServesConsole() {
+		// The origin the one-line agent installer is served from, which is where
+		// the scripts download the agent: the console's bare origin, not its path.
+		var installerOrigin string
+		if cfg.agentDistDir != "" {
+			if installerOrigin = api.InstallCommandOrigin(cfg.baseURL); installerOrigin == "" {
+				return errors.New("-agent-dist-dir needs -base-url set to the console's bare origin, e.g. https://one.example.com")
+			}
+		}
 		consoleOpts := api.Options{
 			Auth:            verifier,
 			Enrollment:      enrollSvc,
@@ -986,6 +1000,7 @@ func run(cfg config, log *slog.Logger) error {
 			SIEMReach:       siemReach,
 			SIEMHost:        siemHost,
 			AgentURL:        cfg.agentURL,
+			InstallerURL:    installerOrigin,
 			DevTokenEnabled: cfg.devPrincipal != "",
 			SingleTenant:    cfg.tenancy == "single",
 			ConsoleURL:      consoleURL,
@@ -1070,6 +1085,12 @@ func run(cfg config, log *slog.Logger) error {
 			}
 			handler = api.WithConsoleAt(consoleAPI, console, site, cfg.consolePath)
 			log.Info("serving console", "dir", cfg.consoleDir, "path", cfg.consolePath)
+		}
+		if cfg.agentDistDir != "" {
+			if handler, err = api.WithAgentDist(handler, cfg.agentDistDir, installerOrigin); err != nil {
+				return err
+			}
+			log.Info("serving the agent installer", "dir", cfg.agentDistDir, "origin", installerOrigin)
 		}
 	}
 

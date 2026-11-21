@@ -413,6 +413,10 @@ export interface CreatedToken {
    *  whole command. Present only when `agent_url` is, and as secret as the
    *  token it contains. */
   enrolment_code?: string;
+  /** The origin that serves the agent installer scripts. Present only when this
+   *  deployment hosts the agent, and only beside `enrolment_code`: it is what
+   *  lets the console show one line that downloads, verifies and enrols. */
+  installer_url?: string;
 }
 
 /** Which tenant this session belongs to, and what edition it runs. */

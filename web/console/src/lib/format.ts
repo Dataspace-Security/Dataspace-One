@@ -301,6 +301,42 @@ export function installCommands(token: {
   ];
 }
 
+// What an installer origin must look like before it goes into a command: a bare
+// http(s) origin, no path, no quote or space that could end the command early.
+const INSTALLER_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
+// An enrolment code is base64url after a prefix; anything else would not paste
+// safely inside quotes.
+const ENROLMENT_CODE = /^dsone1\.[A-Za-z0-9_-]+$/;
+
+/**
+ * The one-line installs: each downloads the agent from the console's own origin,
+ * checks it against the published checksum, installs it and enrols the machine
+ * with the code. They exist only when the deployment hosts the agent
+ * (`installer_url`) and there is a code; otherwise the list is empty and the
+ * administrator gets the commands that assume the agent is already on the
+ * machine (`installCommands`).
+ */
+export function oneLineInstallCommands(token: {
+  enrolment_code?: string;
+  installer_url?: string;
+}): InstallCommand[] {
+  const code = token.enrolment_code ?? "";
+  const origin = (token.installer_url ?? "").replace(/\/+$/, "");
+  if (!ENROLMENT_CODE.test(code) || !INSTALLER_ORIGIN.test(origin)) return [];
+
+  return [
+    {
+      platform:
+        "Windows — downloads and installs (PowerShell, as administrator)",
+      command: `$env:DSSONE_CODE='${code}'; irm ${origin}/install/windows.ps1 | iex`,
+    },
+    {
+      platform: "macOS and Linux — downloads and installs",
+      command: `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`,
+    },
+  ];
+}
+
 /** Channels as a person names them. The server's own ids stay in `title`. */
 const CHANNEL_NAMES: Record<string, string> = {
   ai_prompt: "AI prompt",
