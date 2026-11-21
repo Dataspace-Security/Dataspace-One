@@ -17,6 +17,12 @@
 set -euo pipefail
 
 VERSION="${VERSION:-0.0.0}"
+# MSI compares major.minor.build (at most 255.255.65535) and ignores anything
+# else, so a version like 0.0.0-abc1234 is not one it can order.
+if ! [[ "$VERSION" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,5}$ ]]; then
+    echo "build-msi: VERSION must be major.minor.build, got '$VERSION'" >&2
+    exit 1
+fi
 OUT="${OUT:-dist/msi}"
 SRC="deploy/msi/dataspace-dlp-agent.wxs"
 
@@ -88,10 +94,25 @@ if command -v msiinfo >/dev/null 2>&1; then
         echo "build-msi: TOKEN is not hidden, so the enrollment token would be written to the world-readable installer log" >&2
         exit 1
     fi
+    # The version is what MajorUpgrade compares. A package that ignored it
+    # (the source once hard-coded 0.0.0.0) installs beside the last one rather
+    # than replacing it.
+    if ! grep -qE "^ProductVersion[[:space:]]+${VERSION//./\\.}[[:space:]]*$" <<<"$props"; then
+        echo "build-msi: the package's ProductVersion is not $VERSION, so it would not upgrade the previous one" >&2
+        exit 1
+    fi
+    # The agent's actions are deferred, and a deferred action is only legal
+    # between InstallInitialize (1500) and InstallFinalize (6600). wixl once
+    # placed one at 1402 without a word; Windows would refuse the package.
+    sequence=$(msiinfo export "$OUT/DataspaceOneAgent.msi" InstallExecuteSequence 2>/dev/null || true)
+    if awk -F'\t' '$1 ~ /^RunAgent/ && ($3 <= 1500 || $3 >= 6600) { bad = 1 } END { exit !bad }' <<<"$sequence"; then
+        echo "build-msi: an agent action is sequenced outside InstallInitialize..InstallFinalize, where a deferred action is not allowed" >&2
+        exit 1
+    fi
     summary=$(msiinfo suminfo "$OUT/DataspaceOneAgent.msi" 2>/dev/null || true)
     if ! grep -q "Template: x64" <<<"$summary"; then
         echo "build-msi: not an x64 package, so ProgramFiles64Folder would be redirected to Program Files (x86)" >&2
         exit 1
     fi
-    echo "build-msi: package checks passed (self-contained custom actions, token hidden, x64)"
+    echo "build-msi: package checks passed (self-contained custom actions, token hidden, x64, version $VERSION, actions in sequence)"
 fi

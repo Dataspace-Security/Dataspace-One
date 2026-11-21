@@ -108,7 +108,8 @@ Honest accounting, because "it compiles" and "it works" are different claims.
 | Service definitions (`internal/agent/service/service.go`) | **Tested**, including against macOS's own parser: `plutil -lint` accepts the generated plist and round-trips paths containing `&`, `<` and spaces. That matters because launchd does not *report* a malformed plist — it ignores the file, and the service silently never registers. |
 | Service registration (`install_windows.go`, `install_darwin.go`, `install_linux.go`) | **Compiled and vetted for all three. Not executed on any.** Windows is the consequential one: it is the path the MSI's custom action takes, and an installer that reports success while registering nothing leaves a fleet nobody is protecting. macOS and Linux both need root, which a development machine should not be handing out to prove thirty lines. |
 | Certificate-verification guard (`refuseInsecureRelease`) | **Tested**, and exercised by hand both ways: a development build warns loudly every start, a build stamped with a release version refuses to run. The claim it implements had been written in a comment since `InsecureSkipVerify` was added and implemented by nothing. |
-| Windows installer (`deploy/msi/`) | **Builds, never installed.** `make msi` produces a 4.8 MB x64 package with msitools. Read that carefully: wixl implements a subset of WiX and is silent about the rest, and the first version built cleanly into a package whose custom actions pointed at an extension DLL that was not in it -- every install would have failed. `msiinfo` found it; the successful build did not. The script now asserts the package is self-contained, that the token is in `MsiHiddenProperties`, and that the template is x64. What is still unproven is everything that happens on a real machine. |
+| Per-user registration (`user_linux.go`, `user_darwin.go`, `user_windows.go`, `install -user`) | **Linux executed end to end; macOS and Windows compiled and vetted, not executed.** On Linux the systemd user unit was installed and enabled, started the agent, a second `run` was refused by the instance lock, heartbeats carried `user_mode`, and `uninstall -user` removed the unit and kept the identity. The Windows Run entry's choice of `dssone-agentw.exe` has a unit test that runs on CI's Windows job. |
+| Windows installer (`deploy/msi/`) | **Builds and is served, never installed.** Every deploy builds `DataspaceOneAgent-x64.msi` (about 5.8 MB) with msitools and serves it beside the agents. Read that carefully: wixl implements a subset of WiX and is silent about the rest. The first version built cleanly into a package whose custom actions pointed at an extension DLL that was not in it; a later one used a `ComponentGroup` the wixl in Ubuntu 24.04 aborts on, hard-coded version 0.0.0.0 (so no upgrade would replace the last), and kept the service across a major upgrade, so the new package's `install` would refuse it and roll back. `build-msi.sh` now asserts the package is self-contained, the token is in `MsiHiddenProperties`, the template is x64, the version is the one asked for, and the agent's deferred actions sit inside `InstallInitialize`..`InstallFinalize`. What is still unproven is everything that happens on a real machine. |
 
 The Windows collectors are the largest remaining risk in M1 and the reason the milestone
 still needs a real machine before anything ships. Specifically unproven: the
@@ -216,17 +217,50 @@ binary, so the independent checks are the release checksums and attestation
 local server, including refusing a tampered download; the PowerShell script has not been run
 on a Windows machine.
 
-For fleet rollout on Windows there is an MSI source in `deploy/msi/`, which takes the same
-two values as properties. It has never been built or run — see the table above.
+**Without administrator rights.** Run without elevation (or without `sudo`), the same scripts
+install for the signed-in user instead of refusing: the agent goes to
+`%LOCALAPPDATA%\Programs\Dataspace One` or `~/.local/bin`, keeps its state in
+`%LOCALAPPDATA%\Dataspace\DLP` or `~/.config/dataspace-dlp`, and runs `install -user`. That
+registers it for that user alone: a Run entry under `HKCU` on Windows (starting
+`dssone-agentw.exe`, the same agent built as a windowed program, so no console window opens at
+sign-in), a LaunchAgent on macOS, a systemd user unit on Linux. It runs only while the user is
+signed in, sees only the files they can read, and they can stop it; every heartbeat says so and
+the console marks the device **user mode**. `run` holds a lock on the state directory, so a
+second sign-in or a re-run cannot start a second agent on the same spool. On machines where
+admin is blocked, programs in user folders are often blocked too (AppLocker, WDAC): there the
+MSI, pushed by IT, is the only route.
+
+Verification: the Linux path has been run end to end (unit installed and enabled, agent started
+by the user's systemd, a second copy refused, heartbeats carrying `user_mode`, uninstall
+removing the unit and keeping the identity). The macOS LaunchAgent and the Windows Run entry
+have not been run on those systems.
 
 ```bash
-msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… /quiet
-msiexec /i DataspaceOneAgent.msi SERVER=https://dlp.example.com:8443 TOKEN=dsdlp_ent_... /quiet
+dssone-agent install dsone1.… -user      # dssone-agent.exe on Windows
+dssone-agent uninstall -user             # keeps the identity; add -purge to remove it
 ```
 
-State lives under `%ProgramData%\Dataspace\DLP` — not a user profile, because the agent
-runs as a service, must survive a profile being deleted, and its state must not be
-writable by the user it is watching.
+**Fleet rollout on Windows: the MSI.** The deployment builds `DataspaceOneAgent-x64.msi` from
+`deploy/msi/` on every deploy and serves it at `/downloads/agent/DataspaceOneAgent-x64.msi`,
+listed in `SHA256SUMS`. It installs as SYSTEM, so users need no rights of their own: push it
+with Intune (line-of-business app), Configuration Manager or Group Policy.
+
+```bash
+msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.… /quiet
+msiexec /i DataspaceOneAgent-x64.msi SERVER=https://dlp.example.com:8443 TOKEN=dsdlp_ent_... /quiet
+```
+
+Its version is `0.1.<deploy run number>`, so each one upgrades the last, and an upgrade
+removes the old service before the new one registers (the identity is kept). The build checks
+the package's tables (no extension DLL referenced, `TOKEN` hidden from the log, x64, the
+version, the agent's actions inside `InstallInitialize`..`InstallFinalize`) with both the
+wixl in Ubuntu 24.04 and a newer one. It has **not been installed on Windows**; see the table
+above. The macOS equivalent is the Unix script run as root, which is what Jamf and Intune for
+Mac do with a script; a `.pkg` that MDM accepts needs an Apple Developer ID signature.
+
+State lives under `%ProgramData%\Dataspace\DLP` for the service — not a user profile, because
+it must survive a profile being deleted, and its state must not be writable by the user it is
+watching.
 
 For development on macOS or Linux the same commands work with the polling collectors:
 

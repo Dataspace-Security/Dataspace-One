@@ -976,3 +976,29 @@ func TestHandshakeSurvivesMoreTenantCAsThanACertificateRequestCanName(t *testing
 		t.Fatalf("heartbeat with %d tenant CAs trusted = %d, body %s", 701, resp.StatusCode, body)
 	}
 }
+
+// An agent installed for one user, without administrator rights, says so on
+// every heartbeat, and the fleet shows it; reinstalled as a system service, the
+// next heartbeat clears it.
+func TestAPerUserInstallIsVisibleInTheFleetAndClears(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	client := f.client(cert)
+
+	for _, user := range []bool{true, false} {
+		resp, body := f.post(t, client, "/api/agent/v1/heartbeat", protocol.Heartbeat{
+			AgentVersion: "1.0.0",
+			Health:       protocol.Health{UserMode: user},
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, body %s", resp.StatusCode, body)
+		}
+		devices, err := f.env.DB.ListDevices(context.Background(), f.tenant.ID)
+		if err != nil {
+			t.Fatalf("list devices: %v", err)
+		}
+		if len(devices) != 1 || devices[0].UserMode != user {
+			t.Fatalf("after a heartbeat with user_mode=%t the device list says %+v", user, devices)
+		}
+	}
+}

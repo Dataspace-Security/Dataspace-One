@@ -272,7 +272,7 @@ describe("installCommands", () => {
     );
     expect(bare.length).toBeGreaterThan(0);
     for (const c of bare) {
-      expect(c.command).toMatch(new RegExp(`install ${code}$`));
+      expect(c.command).toMatch(new RegExp(`install ${code}( -user)?$`));
     }
   });
 
@@ -287,6 +287,22 @@ describe("installCommands", () => {
         c.command.startsWith("msiexec"),
       ),
     ).toBe(true);
+  });
+
+  // Machines where nobody can get administrator rights still get a command:
+  // the per-user install, labelled as such on every platform.
+  it("offers a per-user install for machines without administrator rights", () => {
+    const user = installCommands({ enrolment_code: code }).filter((c) =>
+      c.command.endsWith(" -user"),
+    );
+    expect(user.map((c) => c.platform.split(" ")[0])).toEqual([
+      "Windows",
+      "macOS",
+    ]);
+    for (const c of user) {
+      expect(c.command).not.toMatch(/^sudo /);
+      expect(c.platform).toMatch(/this user only/);
+    }
   });
 });
 
@@ -303,6 +319,8 @@ describe("oneLineInstallCommands", () => {
     expect(commands.map((c) => c.platform.split(" ")[0])).toEqual([
       "Windows",
       "macOS",
+      "macOS",
+      "Windows",
     ]);
     for (const c of commands) {
       expect(c.command).toContain(code);
@@ -314,6 +332,14 @@ describe("oneLineInstallCommands", () => {
     );
     expect(commands[1]!.command).toBe(
       `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`,
+    );
+    // Without sudo the same script installs for the user alone.
+    expect(commands[2]!.command).toBe(
+      `curl -fsSL ${origin}/install/unix.sh | sh -s -- '${code}'`,
+    );
+    // The MSI comes from the same origin, named as the downloads serve it.
+    expect(commands[3]!.command).toBe(
+      `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`,
     );
   });
 

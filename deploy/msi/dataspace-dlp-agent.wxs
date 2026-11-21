@@ -53,10 +53,15 @@
         TOKEN=dsdlp_ent_... /quiet
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- Version comes from scripts/build-msi.sh (VERSION, as major.minor.build,
+       the form MSI compares). It must rise with every build: MajorUpgrade only
+       replaces an older version, and two packages with the same version but
+       different product codes install side by side, so a second deployment
+       would leave two agents registered instead of upgrading one. -->
   <Product Id="*"
            Name="Dataspace One Agent"
            Language="1033"
-           Version="0.0.0.0"
+           Version="$(var.Version)"
            Manufacturer="Dataspace"
            UpgradeCode="9D7C3B21-5E4A-4C77-9C2E-1B8F6A0D4E52">
 
@@ -91,27 +96,29 @@
          naming what is missing, and that refusal is tested. Restating it here
          would put one rule in two languages, and only one copy gets updated. -->
 
+    <!-- Components sit inside their directory and the feature names each one,
+         rather than in a ComponentGroup: wixl before 0.106 (Ubuntu 24.04 has
+         0.103) refuses a ComponentGroup under Product and aborts the build. -->
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLFOLDER" Name="Dataspace One" />
+        <Directory Id="INSTALLFOLDER" Name="Dataspace One">
+          <Component Id="AgentExe" Guid="*">
+            <File Id="dssone_agent.exe" Source="dssone-agent.exe" KeyPath="yes" />
+          </Component>
+          <!-- The browser extension's native host. Shipped alongside because
+               the browser spawns it, and an agent without it is blind to
+               uploads and pastes, which is the channel most people actually
+               exfiltrate through. -->
+          <Component Id="BrowserHostExe" Guid="*">
+            <File Id="dssone_browser_host.exe" Source="dssone-browser-host.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
       </Directory>
     </Directory>
 
-    <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
-      <Component Id="AgentExe" Guid="*">
-        <File Id="dssone_agent.exe" Source="dssone-agent.exe" KeyPath="yes" />
-      </Component>
-      <!-- The browser extension's native host. Shipped alongside because the
-           browser spawns it, and an agent without it is blind to uploads and
-           pastes, which is the channel most people actually exfiltrate
-           through. -->
-      <Component Id="BrowserHostExe" Guid="*">
-        <File Id="dssone_browser_host.exe" Source="dssone-browser-host.exe" KeyPath="yes" />
-      </Component>
-    </ComponentGroup>
-
     <Feature Id="Agent" Title="Dataspace One Agent" Level="1">
-      <ComponentGroupRef Id="AgentFiles" />
+      <ComponentRef Id="AgentExe" />
+      <ComponentRef Id="BrowserHostExe" />
     </Feature>
 
     <!-- Run the agent's own installer.
@@ -152,12 +159,22 @@
       <Custom Action="RunAgentInstall" After="InstallFiles">NOT Installed</Custom>
 
       <!-- Before RemoveFiles, because the uninstaller is the binary being
-           removed. Return="ignore": a machine whose service was already gone
+           removed; anchored After="UnpublishFeatures" because wixl placed a
+           Before="RemoveFiles" action at 1402, outside InstallInitialize ..
+           InstallFinalize where a deferred action is not allowed.
+           Return="ignore": a machine whose service was already gone
            must still uninstall, or the package cannot be removed at all.
-           Skipped during a major upgrade, where the new package installs over
-           the top and removing the service in between would leave a window
-           with no protection. -->
-      <Custom Action="RunAgentUninstall" Before="RemoveFiles">Installed AND NOT UPGRADINGPRODUCTCODE</Custom>
+
+           Runs on every removal, including the one a major upgrade does.
+           MajorUpgrade schedules RemoveExistingProducts before anything is
+           installed, so the old package is taken off first. Skipping this
+           during that removal (the condition was once
+           "Installed AND NOT UPGRADINGPRODUCTCODE") left the service registered
+           and running from the file being removed, and the new package's
+           `install` then refused an existing service and rolled the whole
+           upgrade back. The service is gone for the seconds between the two;
+           the enrolled identity is kept, so the device comes back as itself. -->
+      <Custom Action="RunAgentUninstall" After="UnpublishFeatures">REMOVE~="ALL"</Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>

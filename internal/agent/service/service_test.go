@@ -252,3 +252,45 @@ func TestTheDataDirectoryStaysWritableUnderProtectSystem(t *testing.T) {
 			"the agent cannot write its spool:\n%s", unit)
 	}
 }
+
+// A per-user unit runs in the user's own systemd instance. It must start at the
+// user's sign-in (default.target; multi-user.target does not exist there), and
+// must not carry the system unit's sandboxing, which needs privileges a user's
+// instance usually lacks and makes the unit fail to start on many
+// distributions.
+func TestAUserUnitStartsAtSignInWithoutSystemSandboxing(t *testing.T) {
+	d := Definition{Executable: "/home/a/.local/bin/dssone-agent", DataDir: "/home/a/.config/dataspace-dlp", User: true}
+	unit, err := d.SystemdUnit()
+	if err != nil {
+		t.Fatalf("unit: %v", err)
+	}
+	for _, want := range []string{"Restart=always", "WantedBy=default.target",
+		"ExecStart=/home/a/.local/bin/dssone-agent run -data-dir /home/a/.config/dataspace-dlp"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("missing %q:\n%s", want, unit)
+		}
+	}
+	for _, refused := range []string{"multi-user.target", "ProtectSystem", "NoNewPrivileges", "ReadWritePaths"} {
+		if strings.Contains(unit, refused) {
+			t.Errorf("a user unit carries %q:\n%s", refused, unit)
+		}
+	}
+}
+
+// The plist is the same either way: only where it is written and which domain
+// it is bootstrapped into differ.
+func TestAUserPlistIsTheSameDefinition(t *testing.T) {
+	sys, err := def().LaunchdPlist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := def()
+	u.User = true
+	user, err := u.LaunchdPlist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sys != user {
+		t.Errorf("the per-user plist differs from the daemon's:\n%s\n---\n%s", user, sys)
+	}
+}

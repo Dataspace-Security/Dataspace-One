@@ -152,7 +152,7 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 			       -- could be sitting on a full spool discarding telemetry and
 			       -- the console showed a healthy green row.
 			       health_spool_depth, health_spool_bytes, health_events_dropped,
-			       health_insecure_transport,
+			       health_insecure_transport, health_user_mode,
 			       retired_at, coalesce(retirement_reason, ''), retired_by,
 			       coalesce(rb.email, '')
 			from devices
@@ -171,7 +171,7 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 				&d.RolloutRing, &d.RingPinned, &d.ExtensionOK,
 				&d.ContentVersion, &d.ContentRejected, &d.ShimHealthy,
 				&d.SpoolDepth, &d.SpoolBytes, &d.EventsDropped,
-				&d.InsecureTransport,
+				&d.InsecureTransport, &d.UserMode,
 				&d.RetiredAt, &d.RetirementReason, &d.RetiredBy,
 				&d.RetiredByEmail); err != nil {
 				return err
@@ -227,6 +227,10 @@ type DeviceHealth struct {
 	// certificate. A development shortcut that persists through every restart
 	// and is mentioned by nothing else; see 0027_insecure_transport.sql.
 	InsecureTransport bool
+
+	// UserMode is set when the agent runs for one user rather than as a system
+	// service; see 0091_device_user_mode.sql.
+	UserMode bool
 }
 
 // Heartbeat records liveness and health. Returns pgx.ErrNoRows when the device
@@ -255,6 +259,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    -- last acknowledged beat and its own counter resets on restart.
 			    health_events_dropped = health_events_dropped + $15,
 			    health_insecure_transport = $16,
+			    health_user_mode = $17,
 			    health_reported_at = $2
 			where id = $1`,
 			deviceID, at, bundleVersion,
@@ -262,7 +267,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.CPUPercent, health.SpoolDepth, health.ExtensionOK,
 			health.ContentVersion, health.ContentRejected,
 			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
-			health.EventsDropped, health.InsecureTransport)
+			health.EventsDropped, health.InsecureTransport, health.UserMode)
 		if err != nil {
 			return err
 		}

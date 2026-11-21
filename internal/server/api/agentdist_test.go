@@ -1,12 +1,15 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -188,5 +191,95 @@ func TestTheUnixScriptParses(t *testing.T) {
 	}
 	if out, err := exec.Command(sh, "-n", script).CombinedOutput(); err != nil {
 		t.Fatalf("sh -n: %v\n%s", err, out)
+	}
+}
+
+// The windowed agent a per-user Windows install starts at sign-in, and the MSI
+// IT deploys, are served like the agents, and only when listed.
+func TestTheWindowlessAgentAndTheMSIAreServed(t *testing.T) {
+	dir := distDir(t, "dssone-agent-windows-amd64.exe", "dssone-agentw-windows-amd64.exe", "DataspaceOneAgent-x64.msi")
+	if err := os.WriteFile(filepath.Join(dir, "dssone-agentw-windows-386.exe"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := distServer(t, dir)
+	for path, want := range map[string]int{
+		"/downloads/agent/dssone-agentw-windows-amd64.exe": http.StatusOK,
+		"/downloads/agent/DataspaceOneAgent-x64.msi":       http.StatusOK,
+		"/downloads/agent/dssone-agentw-windows-386.exe":   http.StatusNotFound, // not in SHA256SUMS
+		"/downloads/agent/DataspaceOneAgent.msi":           http.StatusNotFound,
+		"/downloads/agent/dssone-agentw-linux-amd64":       http.StatusNotFound,
+	} {
+		if got := get(h, http.MethodGet, path).Code; got != want {
+			t.Errorf("GET %s = %d, want %d", path, got, want)
+		}
+	}
+}
+
+// Without root the Unix script installs for the user rather than refusing: the
+// agent goes to ~/.local/bin and is told -user, both on a re-run's uninstall
+// and on the install. Run for real against a fake agent that records its
+// arguments.
+func TestTheUnixScriptInstallsForTheUserWithoutRoot(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the script picks the agent by platform; this test serves the linux-amd64 one")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("running as root takes the system path")
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("no curl")
+	}
+	home := t.TempDir()
+	record := filepath.Join(home, "calls")
+	agent := "#!/bin/sh\necho \"$*\" >> '" + record + "'\n"
+	sum := sha256.Sum256([]byte(agent))
+	dir := t.TempDir()
+	const name = "dssone-agent-linux-amd64"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(agent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(hex.EncodeToString(sum[:])+"  "+name+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(nil)
+	defer srv.Close()
+	h, err := WithAgentDist(http.NotFoundHandler(), dir, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Config.Handler = h
+
+	script := filepath.Join(t.TempDir(), "install.sh")
+	body := strings.ReplaceAll(unixInstallScript, "__ORIGIN__", srv.URL)
+	if err := os.WriteFile(script, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func() {
+		cmd := exec.Command(sh, script, "dsone1.test-code")
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("install.sh: %v\n%s", err, out)
+		}
+		if !strings.Contains(string(out), "installing for this user only") {
+			t.Errorf("the script did not say it is installing for this user:\n%s", out)
+		}
+	}
+	run()
+	if _, err := os.Stat(filepath.Join(home, ".local", "bin", "dssone-agent")); err != nil {
+		t.Fatalf("the agent is not in ~/.local/bin: %v", err)
+	}
+	run() // a re-run uninstalls the user registration before replacing the file
+	calls, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "install dsone1.test-code -user\nuninstall -user\ninstall dsone1.test-code -user\n"
+	if string(calls) != want {
+		t.Errorf("agent calls:\n%s\nwant:\n%s", calls, want)
 	}
 }
