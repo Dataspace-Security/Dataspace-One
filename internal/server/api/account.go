@@ -692,10 +692,7 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
-	slug := strings.TrimSpace(req.Tenant)
-	if slug == "" {
-		slug = s.soleTenantSlug(r.Context())
-	}
+	slug := s.signInSlug(r.Context(), req.Tenant)
 	if email == "" || slug == "" || strings.TrimSpace(req.Code) == "" {
 		writeError(w, r, http.StatusBadRequest, "tenant, email and code are required")
 		return

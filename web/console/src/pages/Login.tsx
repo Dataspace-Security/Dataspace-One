@@ -273,7 +273,7 @@ function SSOTab({
     event.preventDefault();
     const slug = organisation.trim();
     if (!slug) {
-      setError("Enter your organisation identifier.");
+      setError("Enter your workspace name or identifier.");
       return;
     }
     // A full navigation, not fetch: the whole point is handing the browser to
@@ -307,7 +307,7 @@ function SSOTab({
             autoComplete="organization"
             value={organisation}
             onChange={(e) => setOrganisation(e.target.value)}
-            placeholder="your-organisation"
+            placeholder="Workspace name, e.g. Acme Bank"
           />
         </div>
       ) : null}
@@ -347,7 +347,7 @@ function OTPTab({
     event.preventDefault();
     const slug = organisation.trim();
     if (!knownTenant && !slug) {
-      setNote("Enter your organisation identifier.");
+      setNote("Enter your workspace name or identifier.");
       return;
     }
     if (!email.trim()) {
@@ -359,9 +359,16 @@ function OTPTab({
     try {
       await api.requestOTP(slug, email.trim());
       setSent(true);
+      // The server answers the same whether or not the address has an account
+      // in that workspace (it must not reveal which addresses do), so this
+      // cannot say "sent". It says what was asked for, and what to check when
+      // nothing arrives -- the organisation first: a code is only sent when
+      // the address belongs to the workspace named here.
+      const where = slug ? ` in ${slug}` : "";
       setNote(
-        `If ${email.trim()} has an account, a sign-in code was sent. It expires in 10 minutes. ` +
-          `If it has not arrived, check your spam folder first, then ask your organisation to confirm email sign-in is working on their side.`,
+        `If ${email.trim()} has an account${where}, a sign-in code is on its way. It expires in 10 minutes. ` +
+          `Nothing after a minute? Check that the organisation is your workspace's name or identifier ` +
+          `(it is in your invitation email), then your spam folder.`,
       );
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not send a code");
@@ -446,7 +453,7 @@ function OTPTab({
             autoComplete="organization"
             value={organisation}
             onChange={(e) => setOrganisation(e.target.value)}
-            placeholder="your-organisation"
+            placeholder="Workspace name, e.g. Acme Bank"
           />
         </div>
       ) : null}
@@ -567,7 +574,7 @@ function RecoveryTab({
     event.preventDefault();
     if (busy || !complete) return;
     if (!knownTenant && !organisation.trim()) {
-      setNote("Enter your organisation identifier.");
+      setNote("Enter your workspace name or identifier.");
       return;
     }
     if (!email.trim()) {
@@ -660,7 +667,7 @@ function RecoveryTab({
             autoComplete="organization"
             value={organisation}
             onChange={(e) => setOrganisation(e.target.value)}
-            placeholder="your-organisation"
+            placeholder="Workspace name, e.g. Acme Bank"
           />
         </div>
       ) : null}

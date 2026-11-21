@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
 )
@@ -244,4 +246,79 @@ func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
 		}
 	}
 	return nil
+}
+
+// TestOTPSignInAcceptsTheWorkspaceName: people type the name they know their
+// workspace by. "QA Operator Demo" for a workspace whose identifier is
+// qa-operator-demo used to match no tenant, so -- by design, silently -- no
+// code was ever sent. The code must now be sent, and verifying it with the
+// same typed name must sign in.
+func TestOTPSignInAcceptsTheWorkspaceName(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	unique := store.NewID().String()[24:] // the random tail: v7 ids share their leading timestamp digits
+	name := "QA Operator Demo " + unique
+
+	tenant, err := f.env.DB.CreateTenant(ctx, "ws-"+store.NewID().String(), name, "saas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.env.DB.CreateUser(ctx, store.User{
+		TenantID: tenant.ID, Email: "owner@qa.example", Role: "owner",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	typed := strings.ToLower(name) // and in a different case from the stored name
+	rec := f.otpPost(t, "/api/v1/auth/otp/request", map[string]any{"tenant": typed, "email": "owner@qa.example"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("request status = %d: %s", rec.Code, rec.Body)
+	}
+	sent, ok := f.mailer.last()
+	if !ok || sent.To != "owner@qa.example" {
+		t.Fatalf("no code was sent to owner@qa.example for organisation %q (sent=%v, to=%q)", typed, ok, sent.To)
+	}
+
+	rec = f.otpPost(t, "/api/v1/auth/otp/verify", map[string]any{
+		"tenant": typed, "email": "owner@qa.example", "code": extractCode(t, sent.Body),
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("verify status = %d: %s", rec.Code, rec.Body)
+	}
+}
+
+// TestRequestOTPAcceptsTheSlugInAnyCase: "Alpha-Bank-..." is alpha-bank-...
+func TestRequestOTPAcceptsTheSlugInAnyCase(t *testing.T) {
+	f := newFixture(t)
+
+	rec := f.otpPost(t, "/api/v1/auth/otp/request", map[string]any{
+		"tenant": strings.ToUpper(f.tenantA.Slug), "email": "admin@alpha.example",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	if f.mailer.count() != 1 {
+		t.Fatalf("mailer sent %d messages, want 1", f.mailer.count())
+	}
+}
+
+// TestRequestOTPDoesNotRevealWhetherTheOrganisationExists: resolving names
+// must not turn the endpoint into a way to learn which workspaces exist -- an
+// organisation that resolves to nothing gets the very same answer.
+func TestRequestOTPDoesNotRevealWhetherTheOrganisationExists(t *testing.T) {
+	f := newFixture(t)
+
+	known := f.otpPost(t, "/api/v1/auth/otp/request", map[string]any{
+		"tenant": f.tenantA.Slug, "email": "admin@alpha.example",
+	})
+	unknown := f.otpPost(t, "/api/v1/auth/otp/request", map[string]any{
+		"tenant": "No Such Workspace " + uuid.NewString(), "email": "admin@alpha.example",
+	})
+	if known.Code != unknown.Code || known.Body.String() != unknown.Body.String() {
+		t.Fatalf("known organisation answered %d %s, unknown one %d %s",
+			known.Code, known.Body, unknown.Code, unknown.Body)
+	}
+	if f.mailer.count() != 1 {
+		t.Errorf("mailer sent %d messages, want 1 (none for the unknown organisation)", f.mailer.count())
+	}
 }
