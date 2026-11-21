@@ -73,6 +73,18 @@ jobs:
               -o "stage/dssone-server-linux-$arch" ./cmd/dssone-server
           done
 
+          # The agent, for the one-line installer the console serves
+          # (internal/server/api/agentdist.go). Built the way
+          # scripts/build-release.sh builds it, for the same platforms, and
+          # listed in a SHA256SUMS the install scripts verify a download against.
+          mkdir -p stage/agent
+          for t in windows/amd64/.exe windows/386/.exe darwin/arm64/ darwin/amd64/ linux/amd64/; do
+            IFS=/ read -r goos goarch ext <<<"$t"
+            GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "$ldflags" \
+              -o "stage/agent/dssone-agent-${goos}-${goarch}${ext}" ./cmd/dssone-agent
+          done
+          (cd stage/agent && sha256sum $(ls | sort) > SHA256SUMS && cat SHA256SUMS)
+
       - name: Build console
         env:
           # The console lives under CONSOLE_PATH; the website takes the root.
@@ -123,7 +135,7 @@ jobs:
           jq -cn --arg role "$ROLE" --arg base "$BASE_URL" --arg host "$SMTP_HOST" --arg from "$SMTP_FROM" --arg cpath "$CONSOLE_PATH" --arg proxies "$TRUSTED_PROXIES" '[
             "-role=\($role)", "-tenancy=multi", "-addr=0.0.0.0:8080",
             "-console-dir=/console", "-console-path=\($cpath)", "-site-dir=/site",
-            "-base-url=\($base)", "-signup=true",
+            "-base-url=\($base)", "-signup=true", "-agent-dist-dir=/agent",
             "-smtp-host=\($host)", "-smtp-port=587", "-smtp-from=\($from)"
           ] + (if $proxies == "" then [] else ["-trusted-proxies=\($proxies)"] end)' | sed 's/^/CMD /' >> stage/Dockerfile
           tail -1 stage/Dockerfile

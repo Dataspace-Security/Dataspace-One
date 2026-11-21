@@ -186,6 +186,7 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 		Mailer:          mail,
 		DevTokenEnabled: true,
 		AgentURL:        testAgentURL,
+		InstallerURL:    testInstallerURL,
 		// The built-in detector set, as cmd/dssone-server reports it when no
 		// content pack is loaded, so a policy naming any other id is refused.
 		Content: api.ContentInfo{Detectors: detection.Default().IDs(), ConfidenceCeilings: detection.Default().ConfidenceCeilings()},

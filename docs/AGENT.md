@@ -193,6 +193,29 @@ only moment the token exists, so it is the only moment a ready-to-run command ca
 assembled. Start the control plane with `-agent-url` so it knows the address to put in
 them; without it the page shows a placeholder and says why.
 
+**One-line install.** When the console also hosts the agent (`-agent-dist-dir`, set by the
+Temps deployment, which bakes the binaries into the image), the page leads with one line per
+platform that needs nothing on the machine first:
+
+```powershell
+$env:DSSONE_CODE='dsone1.…'; irm https://one.example.com/install/windows.ps1 | iex   # elevated
+```
+
+```bash
+curl -fsSL https://one.example.com/install/unix.sh | sudo sh -s -- 'dsone1.…'
+```
+
+Each script downloads the agent from the console's origin, checks it against the published
+`SHA256SUMS`, puts it in `C:\Program Files\Dataspace One` or `/usr/local/bin` (the service is
+registered against that path, so it cannot be a temporary folder), and runs `install` with the
+code. A re-run removes the old service first and keeps the enrolled identity. The checksum
+catches a corrupt download, not a hostile origin: the sums come from the same place as the
+binary, so the independent checks are the release checksums and attestation
+(`.github/workflows/release.yml`). The Windows binary is not Authenticode-signed yet
+(docs/adr/0009), so SmartScreen may warn. The Unix script has been run end to end against a
+local server, including refusing a tampered download; the PowerShell script has not been run
+on a Windows machine.
+
 For fleet rollout on Windows there is an MSI source in `deploy/msi/`, which takes the same
 two values as properties. It has never been built or run — see the table above.
 

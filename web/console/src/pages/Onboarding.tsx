@@ -9,7 +9,11 @@ import {
   type PublishResult,
   type SessionInfo,
 } from "../lib/api";
-import { enrolmentUnavailable, installCommands } from "../lib/format";
+import {
+  enrolmentUnavailable,
+  installCommands,
+  oneLineInstallCommands,
+} from "../lib/format";
 import {
   POLL_FAST_MS,
   STARTER_POLICIES,
@@ -279,7 +283,9 @@ function InstallStep({
     }
   };
 
-  const commands = token ? installCommands(token) : [];
+  const commands = token
+    ? [...oneLineInstallCommands(token), ...installCommands(token)]
+    : [];
   const unavailable = token ? enrolmentUnavailable(token) : undefined;
 
   return (

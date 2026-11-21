@@ -151,6 +151,9 @@ type Server struct {
 	siemHost  string
 	// agentURL is what an install command tells an endpoint to connect to.
 	agentURL string
+	// installerURL is the origin the one-line install scripts are served from
+	// (agentdist.go), or "" when this deployment does not host the agent.
+	installerURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
 	// singleTenant lets the sign-in endpoints resolve the organisation unasked.
@@ -266,6 +269,11 @@ type Options struct {
 	// guess: an install command with the wrong host in it is one an operator
 	// copies, runs on five hundred machines, and debugs for a day.
 	AgentURL string
+	// InstallerURL is the console's bare origin when it also serves the agent
+	// installer (WithAgentDist), and empty when it does not. The console shows a
+	// one-line install only when it is set: a line that downloads from a server
+	// that has nothing to download is one an administrator runs on a fleet.
+	InstallerURL string
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
 	// SelfServeSignup enables self-serve workspace creation (signup.go).
@@ -334,6 +342,7 @@ func New(db *store.DB, opt Options) *Server {
 		siemReach:       opt.SIEMReach,
 		siemHost:        cmp.Or(opt.SIEMHost, "dlp"),
 		agentURL:        opt.AgentURL,
+		installerURL:    opt.InstallerURL,
 		devTokenEnabled: opt.DevTokenEnabled,
 		singleTenant:    opt.SingleTenant,
 		consoleBase:     opt.ConsoleURL,

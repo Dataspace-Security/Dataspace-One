@@ -8,6 +8,7 @@ import {
   formatBytes,
   enrolmentUnavailable,
   installCommands,
+  oneLineInstallCommands,
   relativeTime,
   shortPath,
   shortText,
@@ -286,6 +287,69 @@ describe("installCommands", () => {
         c.command.startsWith("msiexec"),
       ),
     ).toBe(true);
+  });
+});
+
+describe("oneLineInstallCommands", () => {
+  const code =
+    "dsone1.aHR0cHM6Ly9kbHAuYmFuay5leGFtcGxlOjg0NDN8ZHNkbHBfZW50X0FCQzEyMw";
+  const origin = "https://one.example.com";
+
+  it("downloads from the console origin and enrols with the one code", () => {
+    const commands = oneLineInstallCommands({
+      enrolment_code: code,
+      installer_url: origin,
+    });
+    expect(commands.map((c) => c.platform.split(" ")[0])).toEqual([
+      "Windows",
+      "macOS",
+    ]);
+    for (const c of commands) {
+      expect(c.command).toContain(code);
+      expect(c.command).toContain(origin);
+      expect(c.command).not.toContain("<");
+    }
+    expect(commands[0]!.command).toBe(
+      `$env:DSSONE_CODE='${code}'; irm ${origin}/install/windows.ps1 | iex`,
+    );
+    expect(commands[1]!.command).toBe(
+      `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`,
+    );
+  });
+
+  // A deployment that hosts no agent has nothing for the script to download.
+  it("shows none without an installer origin, or without a code", () => {
+    expect(oneLineInstallCommands({ enrolment_code: code })).toEqual([]);
+    expect(oneLineInstallCommands({ installer_url: origin })).toEqual([]);
+    expect(oneLineInstallCommands({})).toEqual([]);
+  });
+
+  // Both values are pasted inside quotes into a shell on a fleet.
+  it("refuses an origin or a code that could end the quote early", () => {
+    for (const bad of [
+      "https://one.example.com/app",
+      "https://x.com'; rm -rf /; '",
+      "javascript:alert(1)",
+      "one.example.com",
+    ]) {
+      expect(
+        oneLineInstallCommands({ enrolment_code: code, installer_url: bad }),
+      ).toEqual([]);
+    }
+    expect(
+      oneLineInstallCommands({
+        enrolment_code: "dsone1.abc'; id; '",
+        installer_url: origin,
+      }),
+    ).toEqual([]);
+  });
+
+  it("accepts a trailing slash on the origin", () => {
+    const [win] = oneLineInstallCommands({
+      enrolment_code: code,
+      installer_url: origin + "/",
+    });
+    expect(win!.command).toContain(`${origin}/install/windows.ps1`);
   });
 });
 

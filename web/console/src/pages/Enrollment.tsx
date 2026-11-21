@@ -9,6 +9,7 @@ import {
   absoluteTime,
   enrolmentUnavailable,
   installCommands,
+  oneLineInstallCommands,
   relativeTime,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -356,7 +357,10 @@ function NewToken({
   token: CreatedToken;
   groupName?: string;
 }) {
-  const commands = installCommands(token);
+  const commands = [
+    ...oneLineInstallCommands(token),
+    ...installCommands(token),
+  ];
   const unavailable = enrolmentUnavailable(token);
 
   return (

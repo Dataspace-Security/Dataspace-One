@@ -8,6 +8,8 @@
 #     compose file's read-only mount of web/console/dist is not available.
 #   - The marketing website (web/site) is baked in at /site and served at the
 #     root, with the console under -console-path (/app).
+#   - The agent binaries are baked in at /agent, so the console can offer a
+#     one-line install that downloads from its own origin.
 #   - Both architectures are in one context (dssone-server-linux-amd64 and
 #     -arm64), picked by TARGETARCH, so one multi-arch tag serves the amd64
 #     nodes and the arm64 one.
@@ -29,6 +31,9 @@ ENV ZONEINFO=/usr/share/zoneinfo.tar.gz
 COPY dssone-server-linux-${TARGETARCH} /dssone-server
 COPY console /console
 COPY site /site
+# The agent binaries and their SHA256SUMS, served by the console origin as the
+# one-line installer (-agent-dist-dir).
+COPY agent /agent
 
 USER 65532:65532
 
