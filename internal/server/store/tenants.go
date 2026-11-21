@@ -71,6 +71,77 @@ func (db *DB) CreateUser(ctx context.Context, u User) (User, error) {
 	return u, nil
 }
 
+// ResolveTenantSlug turns what a person typed into a sign-in form's
+// Organisation field into the slug of the live tenant they mean.
+//
+// People type the name they know their workspace by, not its identifier:
+// "QA Operator Demo" for qa-operator-demo, or "ACME-Bank" for acme-bank. Every
+// slug lookup on the sign-in path is exact, so without this those requests
+// matched no tenant and, by design, said nothing about it: the code simply
+// never arrived. In order, it accepts:
+//
+//  1. the slug in any letter case;
+//  2. the slug form of the input (slugForm, the signup slugify of it), so
+//     "QA Operator Demo" finds qa-operator-demo;
+//  3. the tenant's display name in any letter case, only when exactly one live
+//     tenant has it. Names are not unique; an ambiguous one resolves to none.
+//
+// pgx.ErrNoRows when nothing matches. System-scoped for the reason FindUser
+// is: no tenant is known yet. It reveals nothing to the caller on its own --
+// the sign-in endpoints answer the same whether or not it found a tenant.
+func (db *DB) ResolveTenantSlug(ctx context.Context, input, slugForm string) (string, error) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return "", pgx.ErrNoRows
+	}
+	type candidate struct {
+		slug string
+		rank int // 1 exact slug (any case), 2 slug form, 3 display name
+	}
+	var found []candidate
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select slug,
+			       case when lower(slug) = lower($1) then 1
+			            when $2 <> '' and lower(slug) = $2 then 2
+			            else 3 end as rank
+			from tenants
+			where deleted_at is null
+			  and (lower(slug) = lower($1)
+			       or ($2 <> '' and lower(slug) = $2)
+			       or lower(btrim(name)) = lower($1))
+			order by rank, slug
+			limit 3`,
+			input, strings.ToLower(slugForm))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c candidate
+			if err := rows.Scan(&c.slug, &c.rank); err != nil {
+				return err
+			}
+			found = append(found, c)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return "", fmt.Errorf("store: resolve tenant slug: %w", err)
+	}
+	if len(found) == 0 {
+		return "", pgx.ErrNoRows
+	}
+	if found[0].rank < 3 {
+		return found[0].slug, nil
+	}
+	// Only display-name matches from here: one tenant, or none.
+	if len(found) > 1 {
+		return "", pgx.ErrNoRows
+	}
+	return found[0].slug, nil
+}
+
 // FindUser looks up a user by tenant slug and email.
 //
 // System-scoped, and one of the few places that legitimately is: authentication

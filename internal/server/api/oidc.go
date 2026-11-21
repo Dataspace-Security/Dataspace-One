@@ -109,6 +109,12 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 
 	methods := authMethods{DevToken: s.devTokenEnabled, EmailOTP: s.mailer != nil, Tenant: slug,
 		Signup: s.selfServeSignup}
+	// The lookups use the tenant the input names ("QA Operator Demo" is
+	// qa-operator-demo), but Tenant above stays what was asked about: echoing
+	// the resolved slug would confirm which typed names are real workspaces.
+	if slug != "" {
+		slug = s.signInSlug(r.Context(), slug)
+	}
 	if slug != "" && s.oidc != nil {
 		if cfg, err := s.db.OIDCConfigBySlug(r.Context(), slug); err == nil {
 			methods.OIDC = true
@@ -135,10 +141,7 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slug := strings.TrimSpace(r.URL.Query().Get("tenant"))
-	if slug == "" {
-		slug = s.soleTenantSlug(r.Context())
-	}
+	slug := s.signInSlug(r.Context(), r.URL.Query().Get("tenant"))
 	if slug == "" {
 		s.failSignIn(w, r, "Enter your organisation to continue.")
 		return

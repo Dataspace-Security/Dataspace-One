@@ -82,4 +82,38 @@ describe("the email-code tab", () => {
     expect(screen.getByLabelText("Email").closest("form")).not.toBe(codeForm);
     expect(codeForm?.isConnected).toBe(false);
   });
+  // The server answers the same whether or not a code went out, so the page
+  // must not claim one was sent. It names the workspace the code was asked
+  // for, and says to check it first: a code requested under a workspace the
+  // address does not belong to never arrives, and the old message only
+  // pointed at the spam folder.
+  it("names the organisation and says to check it when no code arrives", async () => {
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(await screen.findByLabelText("Organisation"), {
+      target: { value: "  QA Operator Demo " },
+    });
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "aadesh@dataspacesecurity.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Email me a code/ }));
+    await screen.findByLabelText("6-digit code");
+
+    expect(mocked.requestOTP).toHaveBeenCalledWith(
+      "QA Operator Demo",
+      "aadesh@dataspacesecurity.com",
+    );
+    const note = screen.getByText(/a sign-in code is on its way/);
+    expect(note.textContent).toContain(
+      "If aadesh@dataspacesecurity.com has an account in QA Operator Demo",
+    );
+    expect(note.textContent).toMatch(
+      /Check that the organisation is your workspace/,
+    );
+    expect(note.textContent).not.toMatch(/a sign-in code was sent/);
+  });
 });

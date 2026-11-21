@@ -9,9 +9,11 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +43,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // TokenVerifier turns a bearer credential into a principal.
@@ -841,6 +844,31 @@ func (s *Server) routes() {
 // authenticated wraps a handler so it only runs with a valid principal.
 func (s *Server) authenticated(h http.HandlerFunc) http.Handler {
 	return s.authenticate(h)
+}
+
+// signInSlug is the tenant slug a sign-in request means, from what was typed
+// in its Organisation field: the slug itself in any letter case, the
+// workspace's name ("QA Operator Demo" for qa-operator-demo), or -- when the
+// field is empty -- the sole tenant of a private deployment. See
+// store.ResolveTenantSlug for the rules.
+//
+// Input that resolves to no tenant comes back trimmed but otherwise unchanged,
+// so every lookup after this one fails exactly as it did before and the
+// endpoints keep answering the same way for a real organisation and a made-up
+// one.
+func (s *Server) signInSlug(ctx context.Context, typed string) string {
+	typed = strings.TrimSpace(typed)
+	if typed == "" {
+		return s.soleTenantSlug(ctx)
+	}
+	slug, err := s.db.ResolveTenantSlug(ctx, typed, slugifySignup(typed))
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			s.log.Warn("could not resolve the organisation on a sign-in request", "err", err)
+		}
+		return typed
+	}
+	return slug
 }
 
 // soleTenantSlug is the organisation a sign-in request means when it names none.
