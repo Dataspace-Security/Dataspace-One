@@ -33,13 +33,18 @@ the TLS connection**, so each device's certificate reaches the listener intact.
 Devices then connect to plain `https://oneagent.dataspacesecurity.com`: port 443,
 which customers already allow outbound, and nothing new is opened on the host.
 
-1. In `.env`, publish the listener on loopback and leave the port out of the URL:
-   `DLP_AGENT_URL=https://oneagent.dataspacesecurity.com`,
-   `DLP_AGENT_PORT=9444`, `DLP_AGENT_BIND=127.0.0.1` (any free port will do).
+1. In `.env`, leave the port out of the URL and publish the listener on a free
+   port: `DLP_AGENT_URL=https://oneagent.dataspacesecurity.com`,
+   `DLP_AGENT_PORT=9444` (any free port will do).
 2. In the Temps dashboard open **Settings → Load balancer → Add route**: domain
    `oneagent.dataspacesecurity.com`, type **TLS** (SNI passthrough, not HTTP),
-   upstream `127.0.0.1:9444`. A route can only be made as TLS from the
-   dashboard; the CLI makes HTTP ones. It takes up to a minute to go live.
+   upstream this machine's public address, `<public-ip>:9444`. Temps refuses
+   a loopback or private upstream (`127.0.0.1`, a mesh address) unless an
+   administrator lists that network under Settings → Security → Trusted
+   private networks; the public address needs no such change. A route can only
+   be made as TLS from the dashboard; the CLI makes HTTP ones. It takes up to a
+   minute to go live. The port is also reachable directly, which is no new
+   exposure: it is the same mTLS listener.
 3. The DNS record for `oneagent` is **DNS only** (grey cloud) at this machine's
    public address, so the connection reaches Temps's proxy and not Cloudflare's.
 

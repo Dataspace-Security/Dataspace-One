@@ -66,9 +66,11 @@ services:
       # line here, e.g. "443:8443", and switch DLP_AGENT_URL once they are done.
       #
       # DLP_AGENT_BIND is the address the host publishes it on. The default is
-      # every interface, for a host devices reach directly. Behind a Temps TLS
-      # route on the same machine set it to 127.0.0.1: the route is then the only
-      # way in, and the port is not open to the internet at all.
+      # every interface, which is what a Temps TLS route on the same machine
+      # needs too: Temps refuses a loopback or private upstream unless its
+      # administrator lists that network as trusted, so the route points at this
+      # host's public address and port. Set 127.0.0.1 only if the upstream is
+      # reached some other way.
       - "${DLP_AGENT_BIND:-0.0.0.0}:${DLP_AGENT_PORT:-9443}:8443"
       # Loopback only: the metrics port has no authentication.
       - "127.0.0.1:9100:9100"
