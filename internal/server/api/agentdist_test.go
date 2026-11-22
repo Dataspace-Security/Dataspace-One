@@ -295,3 +295,54 @@ func TestTheUnixScriptInstallsForTheUserWithoutRoot(t *testing.T) {
 		t.Errorf("the refused run still called the agent:\n%s", after)
 	}
 }
+
+// The Unix script picks the agent by `uname -s`-`uname -m`. Run for real with a
+// fake uname on the PATH and nothing listed in SHA256SUMS, so it stops at the
+// checksum lookup having named the agent it chose (only a Windows agent is
+// listed). ARM Linux reports aarch64
+// (most distributions) or arm64 (some), and both take the linux-arm64 build.
+func TestTheUnixScriptPicksTheAgentForThePlatform(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a POSIX sh")
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("no curl")
+	}
+	srv := httptest.NewServer(nil)
+	defer srv.Close()
+	h, err := WithAgentDist(http.NotFoundHandler(), distDir(t, "dssone-agent-windows-amd64.exe"), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Config.Handler = h
+
+	script := filepath.Join(t.TempDir(), "install.sh")
+	body := strings.ReplaceAll(unixInstallScript, "__ORIGIN__", srv.URL)
+	if err := os.WriteFile(script, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ system, machine, want string }{
+		{"Linux", "x86_64", "No checksum is published for dssone-agent-linux-amd64."},
+		{"Linux", "aarch64", "No checksum is published for dssone-agent-linux-arm64."},
+		{"Linux", "arm64", "No checksum is published for dssone-agent-linux-arm64."},
+		{"Darwin", "arm64", "No checksum is published for dssone-agent-darwin-arm64."},
+		{"Darwin", "x86_64", "No checksum is published for dssone-agent-darwin-amd64."},
+		{"Linux", "armv7l", "No agent is published for Linux armv7l."},
+	} {
+		bin := t.TempDir()
+		uname := "#!/bin/sh\ncase \"$1\" in -s) echo " + tc.system + " ;; -m) echo " + tc.machine + " ;; esac\n"
+		if err := os.WriteFile(filepath.Join(bin, "uname"), []byte(uname), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(sh, script, "dsone1.test-code")
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "HOME="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), tc.want) {
+			t.Errorf("%s %s: err=%v, want %q in:\n%s", tc.system, tc.machine, err, tc.want, out)
+		}
+	}
+}

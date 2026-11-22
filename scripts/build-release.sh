@@ -103,6 +103,7 @@ targets=(
     "dssone-agent        darwin  arm64"
     "dssone-agent        darwin  amd64"
     "dssone-agent        linux   amd64"
+    "dssone-agent        linux   arm64"
     "dssone-browser-host windows amd64 .exe"
     "dssone-browser-host windows 386   .exe"
     "dssone-server       linux   amd64"

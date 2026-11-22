@@ -298,6 +298,7 @@ fi
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)  name=dssone-agent-linux-amd64 ;;
+  Linux-aarch64|Linux-arm64) name=dssone-agent-linux-arm64 ;;
   Darwin-arm64)  name=dssone-agent-darwin-arm64 ;;
   Darwin-x86_64) name=dssone-agent-darwin-amd64 ;;
   *) echo "No agent is published for $(uname -s) $(uname -m)." >&2; exit 1 ;;
