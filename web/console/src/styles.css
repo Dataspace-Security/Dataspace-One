@@ -3637,11 +3637,45 @@ tr[aria-selected="true"] td {
 .onboarding-token .secret {
   margin: 0;
 }
-.onboarding-command {
+/* The install card shown with a freshly minted token (components/AgentInstall):
+   three commands, three installer downloads, the MSI folded away. */
+.agent-install-command {
   margin-top: 8px;
 }
-.onboarding-command .tile-note {
+.agent-install-command .tile-note {
   margin: 0;
+}
+.agent-install-eyebrow {
+  display: block;
+  margin-top: 16px;
+}
+.agent-install-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin: 4px 0 8px;
+}
+.agent-install-file {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.agent-install-file .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-install-file .tile-note {
+  margin: 0;
+}
+.agent-install-fleet {
+  margin-top: 12px;
+}
+.agent-install-fleet > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text-muted);
 }
 .onboarding-dot {
   width: 8px;
