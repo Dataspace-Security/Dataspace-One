@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/instance"
 )
@@ -57,5 +58,31 @@ func TestASecondProcessIsRefused(t *testing.T) {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
 		t.Fatalf("second process: %v, want it refused with ErrRunning", err)
+	}
+}
+
+// A lock held for a moment, as Held and PID do to look, does not make a
+// starting agent give up.
+func TestAcquireWaitOutlastsABriefHolder(t *testing.T) {
+	dir := t.TempDir()
+	l, err := instance.Acquire(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(300 * time.Millisecond); l.Release() }()
+	l2, err := instance.AcquireWait(dir, 3*time.Second)
+	if err != nil {
+		t.Fatalf("AcquireWait: %v", err)
+	}
+	l2.Release()
+
+	held, _ := instance.Acquire(dir)
+	defer held.Release()
+	start := time.Now()
+	if _, err := instance.AcquireWait(dir, 400*time.Millisecond); !errors.Is(err, instance.ErrRunning) {
+		t.Fatalf("a lock held throughout: %v, want ErrRunning", err)
+	}
+	if time.Since(start) < 400*time.Millisecond {
+		t.Error("gave up before the timeout")
 	}
 }

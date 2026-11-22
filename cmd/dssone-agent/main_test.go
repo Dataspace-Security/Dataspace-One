@@ -2,8 +2,12 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/dataspace-security/dssone/internal/agent/config"
 )
 
 // The wiring between enrolling and starting.
@@ -293,12 +297,85 @@ func TestInstallForTheUserIsCarriedThrough(t *testing.T) {
 // on the same state, and take the lock before the agent touches it.
 func TestRunTakesTheInstanceLockBeforeStarting(t *testing.T) {
 	body := funcBody(t, agentSource(t), "func runAgent(")
-	lock := strings.Index(body, "instance.Acquire(")
+	lock := strings.Index(body, "instance.AcquireWait(")
 	start := strings.Index(body, "agent.New(")
 	if lock < 0 || start < 0 || lock > start {
 		t.Error("run does not take the instance lock before creating the agent")
 	}
 	if !strings.Contains(body, "instance.ErrRunning") {
 		t.Error("run does not say another agent is running")
+	}
+}
+
+// A system install keeps the state an older system install enrolled into
+// (moving it would enrol a second device), but never takes over a per-user
+// agent's state; a per-user install always uses the user's own directory.
+func TestInstallDataDirKeepsLegacyStateButNotAPerUserAgents(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows always uses ProgramData for a system install")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	legacy := config.UserDataDir()
+
+	if got := installDataDir(true); got != legacy {
+		t.Errorf("per-user install uses %q, want %q", got, legacy)
+	}
+	if got := installDataDir(false); got != config.SystemDataDir() {
+		t.Errorf("a fresh system install uses %q, want %q", got, config.SystemDataDir())
+	}
+
+	enrol := func(user bool) {
+		t.Helper()
+		if err := os.MkdirAll(legacy, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(config.IdentityPath(legacy), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c := config.Default()
+		c.ServerURL, c.DataDir, c.UserMode = "https://x.example:8443", legacy, user
+		if err := config.Save(legacy, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enrol(false)
+	if got := installDataDir(false); got != legacy {
+		t.Errorf("a system install over an older one uses %q, want the existing %q", got, legacy)
+	}
+	enrol(true)
+	if got := installDataDir(false); got != config.SystemDataDir() {
+		t.Errorf("a system install took over a per-user agent's state at %q", got)
+	}
+}
+
+// Reusing an identity skips enrolment, so install has to correct the recorded
+// mode itself, or the heartbeat keeps reporting how the agent was first
+// installed.
+func TestReinstallRecordsTheCurrentMode(t *testing.T) {
+	dir := t.TempDir()
+	c := config.Default()
+	c.ServerURL, c.DataDir, c.UserMode = "https://x.example:8443", dir, true
+	if err := config.Save(dir, c); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []bool{false, true} {
+		if err := recordUserMode(dir, user); err != nil {
+			t.Fatal(err)
+		}
+		if got := config.UserModeIn(dir); got != user {
+			t.Errorf("after install with -user=%t the settings say user_mode=%t", user, got)
+		}
+	}
+	if err := recordUserMode(t.TempDir(), true); err != nil {
+		t.Errorf("a directory without settings: %v", err)
+	}
+}
+
+func TestUninstallLooksWhereInstallPutTheState(t *testing.T) {
+	body := funcBody(t, agentSource(t), "func runUninstall(")
+	if !strings.Contains(body, "installDataDir(*userMode)") {
+		t.Error("uninstall does not default to install's directory, so -purge can delete a per-user agent's state")
 	}
 }

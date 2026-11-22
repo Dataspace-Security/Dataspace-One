@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent"
 	"github.com/dataspace-security/dssone/internal/agent/client"
@@ -159,6 +160,11 @@ func runEnroll(args []string, log *slog.Logger) error {
 	if *token, terr = settleToken(*token, positional, fs.Args()); terr != nil {
 		return fmt.Errorf("enroll: %w", terr)
 	}
+	if *userMode && !flagSet(fs, "data-dir") {
+		if *dataDir = config.UserDataDir(); *dataDir == "" {
+			return errNoProfile
+		}
+	}
 
 	if *token == "" {
 		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")
@@ -277,6 +283,17 @@ func runAgent(args []string, log *slog.Logger) error {
 	if err := refuseInsecureRelease(cfg.InsecureSkipVerify); err != nil {
 		return err
 	}
+	if cfg.UserMode && runtime.GOOS == "windows" {
+		// The per-user agent on Windows is the windowed build, started at
+		// sign-in: it has no console, so without a file everything it logs is
+		// lost, including why it never checked in.
+		fileLog, closeLog, err := fileLogger(cfg.DataDir)
+		if err != nil {
+			return err
+		}
+		defer closeLog()
+		log = fileLog
+	}
 	if *watch != "" {
 		cfg.WatchPaths = splitList(*watch)
 	}
@@ -294,7 +311,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	// One agent per state directory: a per-user install starts at every
 	// sign-in, and two agents on one spool would each upload and trim what the
 	// other is using.
-	lock, err := instance.Acquire(cfg.DataDir)
+	lock, err := instance.AcquireWait(cfg.DataDir, 3*time.Second)
 	if errors.Is(err, instance.ErrRunning) {
 		return fmt.Errorf("run: an agent is already running on %s (pid %d)", cfg.DataDir, instance.PID(cfg.DataDir))
 	}
@@ -404,7 +421,9 @@ func runInstall(args []string, log *slog.Logger) error {
 		return fmt.Errorf("install: %w", terr)
 	}
 	if *dataDir == "" {
-		*dataDir = installDataDir(*userMode)
+		if *dataDir = installDataDir(*userMode); *dataDir == "" {
+			return errNoProfile
+		}
 	}
 	if *token == "" {
 		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")
@@ -438,6 +457,12 @@ func runInstall(args []string, log *slog.Logger) error {
 		// Already enrolled: an earlier attempt got this far. Keep the identity
 		// and carry on to the service, which is what makes a retry safe.
 		log.Info("already enrolled; reusing the existing identity", "data_dir", absData)
+		// Enrolment is skipped, so the settings it wrote still say how the
+		// agent was first installed. Make them say how it is installed now,
+		// or every heartbeat reports the wrong kind of install.
+		if err := recordUserMode(absData, *userMode); err != nil {
+			return err
+		}
 	case *server == "" || *token == "":
 		return errors.New("install: an enrolment code, or -server and -token, is required for a first install")
 	default:
@@ -462,16 +487,45 @@ func runInstall(args []string, log *slog.Logger) error {
 	return nil
 }
 
-// installDataDir is where install keeps state when -data-dir is not given. A
-// per-user install cannot write the system location (ProgramData on Windows).
+// errNoProfile is returned when a per-user install cannot find the user's
+// profile directory to keep its state in.
+var errNoProfile = errors.New("cannot find your profile directory (HOME, or LOCALAPPDATA on Windows, is not set); pass -data-dir")
+
+// installDataDir is where install keeps state when -data-dir is not given, and
+// where uninstall looks for it. Empty when a per-user install has no profile
+// directory to use.
+//
+// A per-user install cannot write the system location (ProgramData on
+// Windows), so it uses the user's own. A system install uses the fixed system
+// location, except on macOS and Linux where an agent installed before that
+// location existed keeps the state it enrolled into (the root user's config
+// directory, or under `sudo` on macOS the invoking user's): moving it would
+// enrol the machine again as a new device. A per-user agent's state there is
+// never taken over by a system install.
 func installDataDir(user bool) string {
 	if user {
 		return config.UserDataDir()
 	}
-	if runtime.GOOS == "windows" {
-		return config.SystemDataDir()
+	if runtime.GOOS != "windows" {
+		if legacy := config.UserDataDir(); config.EnrolledIn(legacy) && !config.UserModeIn(legacy) {
+			return legacy
+		}
 	}
-	return defaultDataDir()
+	return config.SystemDataDir()
+}
+
+// recordUserMode makes the saved settings in dataDir say whether this is a
+// per-user install. A missing settings file is left alone: run reports that.
+func recordUserMode(dataDir string, user bool) error {
+	cfg, err := config.LoadFromDataDir(dataDir)
+	if err != nil || cfg.UserMode == user {
+		return nil
+	}
+	cfg.UserMode = user
+	if err := config.Save(dataDir, cfg); err != nil {
+		return fmt.Errorf("install: record the install mode: %w", err)
+	}
+	return nil
 }
 
 // runUninstall removes the service. It leaves the enrolled identity unless
@@ -490,8 +544,13 @@ func runUninstall(args []string, log *slog.Logger) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *userMode && !flagSet(fs, "data-dir") {
-		*dataDir = config.UserDataDir()
+	// Uninstall looks where install put the state, not wherever an agent
+	// happens to be enrolled: without -user it must never pick up a per-user
+	// agent's directory, which -purge would then delete.
+	if !flagSet(fs, "data-dir") {
+		if *dataDir = installDataDir(*userMode); *dataDir == "" {
+			return errNoProfile
+		}
 	}
 
 	if *userMode {
@@ -514,6 +573,27 @@ func runUninstall(args []string, log *slog.Logger) error {
 			"note", "this machine will enrol as a new device if the agent is reinstalled")
 	}
 	return nil
+}
+
+// maxLogBytes bounds agent.log: past it the file is started again at the next
+// start, keeping the previous one as agent.log.1.
+const maxLogBytes = 10 << 20
+
+// fileLogger logs to agent.log in the data directory.
+func fileLogger(dataDir string) (*slog.Logger, func(), error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	path := filepath.Join(dataDir, "agent.log")
+	if info, err := os.Stat(path); err == nil && info.Size() > maxLogBytes {
+		_ = os.Rename(path, path+".1")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, nil, fmt.Errorf("run: open %s: %w", path, err)
+	}
+	return slog.New(slog.NewTextHandler(f, &slog.HandlerOptions{Level: slog.LevelInfo})),
+		func() { _ = f.Close() }, nil
 }
 
 func flagSet(fs *flag.FlagSet, name string) bool {

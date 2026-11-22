@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -132,5 +133,30 @@ func TestIdentityRoundTripsPatchKeySeq(t *testing.T) {
 	}
 	if got.PatchKeySeq != 3 || len(got.PatchSigningKeys) != 1 {
 		t.Errorf("round trip lost the rotation state: seq=%d keys=%d", got.PatchKeySeq, len(got.PatchSigningKeys))
+	}
+}
+
+// Without a profile directory there is no per-user location: in particular not
+// a shared temp directory, which another user could create first.
+func TestUserDataDirIsEmptyWithoutAProfile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Setenv("LOCALAPPDATA", "")
+	} else {
+		t.Setenv("HOME", "")
+		t.Setenv("XDG_CONFIG_HOME", "")
+	}
+	if got := config.UserDataDir(); got != "" {
+		t.Errorf("config.UserDataDir() = %q, want empty", got)
+	}
+	if config.EnrolledIn("") {
+		t.Error("EnrolledIn(\"\") = true")
+	}
+}
+
+// The system location does not follow HOME, which `sudo` keeps on macOS.
+func TestSystemDataDirDoesNotFollowHome(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if strings.HasPrefix(config.SystemDataDir(), os.Getenv("HOME")) {
+		t.Errorf("config.SystemDataDir() = %q is under HOME", config.SystemDataDir())
 	}
 }

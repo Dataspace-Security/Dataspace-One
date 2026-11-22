@@ -4,6 +4,8 @@ package service
 
 import (
 	"fmt"
+	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows/svc"
@@ -58,22 +60,27 @@ func install(d Definition) error {
 	}
 	defer m.Disconnect()
 
-	// Refuse rather than silently adopt an existing service: a second install
-	// over the top of a running one with a different binary path is how two
-	// agents end up fighting over the same spool.
-	if existing, err := m.OpenService(Name); err == nil {
-		existing.Close()
-		return fmt.Errorf("service: %s is already installed; uninstall it first", Name)
-	}
-
-	s, err := m.CreateService(Name, d.Executable, mgr.Config{
-		DisplayName:  "Dataspace One Agent",
-		Description:  Description,
-		StartType:    mgr.StartAutomatic,
-		ErrorControl: mgr.ErrorNormal,
-	}, d.Args()[1:]...)
-	if err != nil {
-		return fmt.Errorf("service: create %s: %w", Name, err)
+	// An existing agent service is taken over rather than refused: stopped,
+	// pointed at this binary and data directory, and started again. There is
+	// one service name, so this cannot leave two agents on one spool, and
+	// refusing made the routes incompatible: an MSI pushed by IT onto a machine
+	// first set up with the one-line installer failed and rolled back.
+	s, err := m.OpenService(Name)
+	if err == nil {
+		if err := adopt(s, d); err != nil {
+			s.Close()
+			return err
+		}
+	} else {
+		s, err = m.CreateService(Name, d.Executable, mgr.Config{
+			DisplayName:  "Dataspace One Agent",
+			Description:  Description,
+			StartType:    mgr.StartAutomatic,
+			ErrorControl: mgr.ErrorNormal,
+		}, d.Args()[1:]...)
+		if err != nil {
+			return fmt.Errorf("service: create %s: %w", Name, err)
+		}
 	}
 	defer s.Close()
 
@@ -138,4 +145,39 @@ func waitFor(s *mgr.Service, want svc.State) error {
 	}
 	return fmt.Errorf("service: %s did not reach the expected state within %s",
 		Name, startTimeout)
+}
+
+// adopt points an existing agent service at this definition. Stopping first
+// matters twice over: the binary may be the file being replaced, and the
+// running agent holds the data directory's instance lock.
+func adopt(s *mgr.Service, d Definition) error {
+	if status, err := s.Query(); err == nil && status.State != svc.Stopped {
+		if _, err := s.Control(svc.Stop); err == nil {
+			_ = waitFor(s, svc.Stopped)
+		}
+	}
+	cfg, err := s.Config()
+	if err != nil {
+		return fmt.Errorf("service: read %s: %w", Name, err)
+	}
+	cfg.BinaryPathName = binaryPath(d)
+	cfg.DisplayName = "Dataspace One Agent"
+	cfg.Description = Description
+	cfg.StartType = mgr.StartAutomatic
+	cfg.ErrorControl = mgr.ErrorNormal
+	if err := s.UpdateConfig(cfg); err != nil {
+		return fmt.Errorf("service: update %s: %w", Name, err)
+	}
+	return nil
+}
+
+// binaryPath is the command line the service control manager runs, built the
+// way mgr.CreateService builds it: every part escaped, so a path with a space
+// is quoted (an unquoted one is the classic privilege-escalation defect).
+func binaryPath(d Definition) string {
+	parts := make([]string, 0, len(d.Args()))
+	for _, a := range d.Args() {
+		parts = append(parts, syscall.EscapeArg(a))
+	}
+	return strings.Join(parts, " ")
 }

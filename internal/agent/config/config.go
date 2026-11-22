@@ -328,49 +328,80 @@ func SpoolKey(dataDir string) ([]byte, error) {
 // dssone-browser-host looks for a socket inside it, so a second copy that drifted
 // would present as "the extension silently stopped working".
 //
-// On Windows a per-user install keeps its state in the user's profile, because
-// ProgramData is not writable without administrator rights. The system location
-// wins whenever it holds an enrolment; the user one is used when only it does.
-// So `status`, `run` and the browser host find a per-user agent with no flags.
+// The system location wins whenever it holds an enrolment; a per-user install's
+// directory is used when only it does. So `status`, `run` and the browser host
+// find either kind of agent with no flags. With neither enrolled, Windows
+// defaults to the system location and macOS and Linux to the user's own, as
+// they always have.
 func DefaultDataDir() string {
+	system := SystemDataDir()
+	if EnrolledIn(system) {
+		return system
+	}
+	user := UserDataDir()
 	if runtime.GOOS == "windows" {
-		system := SystemDataDir()
-		if user := UserDataDir(); user != system && !enrolledIn(system) && enrolledIn(user) {
+		if EnrolledIn(user) {
 			return user
 		}
 		return system
 	}
-	if base, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(base, "dataspace-dlp")
+	if user != "" {
+		return user
 	}
-	return "/var/lib/dataspace-dlp"
+	return system
 }
 
-// SystemDataDir is where a system service keeps its state on Windows.
+// SystemDataDir is where a system service keeps its state: a fixed system
+// location, the same whoever ran the installer.
+//
+// Not derived from HOME. On macOS `sudo` keeps the invoking user's HOME, so a
+// location under it put the root daemon's state inside that user's Library --
+// the very folder a per-user install uses, so the two collided and shared one
+// identity.
 func SystemDataDir() string {
-	if base := os.Getenv("ProgramData"); base != "" {
-		return filepath.Join(base, "Dataspace", "DLP")
+	switch runtime.GOOS {
+	case "windows":
+		if base := os.Getenv("ProgramData"); base != "" {
+			return filepath.Join(base, "Dataspace", "DLP")
+		}
+		return `C:\ProgramData\Dataspace\DLP`
+	case "darwin":
+		return "/Library/Application Support/Dataspace/DLP"
+	default:
+		return "/var/lib/dataspace-dlp"
 	}
-	return `C:\ProgramData\Dataspace\DLP`
 }
 
 // UserDataDir is where a per-user install keeps its state: inside the user's
-// profile, which they can write without administrator rights. On macOS and
-// Linux that is the same place DefaultDataDir already picks for a non-root
-// user.
+// profile, which they can write without administrator rights. Empty when the
+// profile cannot be found (HOME or LOCALAPPDATA unset): there is no safe
+// fallback, because a shared directory such as /tmp is one another user can
+// create first and so own the folder holding this device's private key.
 func UserDataDir() string {
 	if runtime.GOOS == "windows" {
 		if base := os.Getenv("LOCALAPPDATA"); base != "" {
 			return filepath.Join(base, "Dataspace", "DLP")
 		}
+		return ""
 	}
-	if base, err := os.UserConfigDir(); err == nil {
+	if base, err := os.UserConfigDir(); err == nil && base != "" {
 		return filepath.Join(base, "dataspace-dlp")
 	}
-	return filepath.Join(os.TempDir(), "dataspace-dlp")
+	return ""
 }
 
-func enrolledIn(dir string) bool {
+// EnrolledIn reports whether dir holds an enrolled identity.
+func EnrolledIn(dir string) bool {
+	if dir == "" {
+		return false
+	}
 	_, err := os.Stat(IdentityPath(dir))
 	return err == nil
+}
+
+// UserModeIn reports whether the agent enrolled in dir was installed for one
+// user (install -user).
+func UserModeIn(dir string) bool {
+	c, err := LoadFromDataDir(dir)
+	return err == nil && c.UserMode
 }
