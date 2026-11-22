@@ -44,3 +44,17 @@ func TestTheRunEntryPrefersTheWindowedAgent(t *testing.T) {
 		t.Errorf("with the windowed build beside it: %s", entry)
 	}
 }
+
+// Taking over an existing service rewrites its command line, and a path with
+// a space must come out quoted: unquoted, the service control manager tries
+// C:\Program.exe first.
+func TestAnAdoptedServiceCommandLineIsQuoted(t *testing.T) {
+	d := Definition{
+		Executable: `C:\Program Files\Dataspace One\dssone-agent.exe`,
+		DataDir:    `C:\ProgramData\Dataspace\DLP`,
+	}
+	want := `"C:\Program Files\Dataspace One\dssone-agent.exe" run -data-dir C:\ProgramData\Dataspace\DLP`
+	if got := binaryPath(d); got != want {
+		t.Errorf("binaryPath = %s\nwant          %s", got, want)
+	}
+}

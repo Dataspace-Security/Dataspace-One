@@ -94,7 +94,7 @@ func installUser(d Definition) error {
 	select {
 	case err := <-exited:
 		return fmt.Errorf("service: the agent exited as soon as it started (%v); "+
-			"run `dssone-agent run` in this window to see why", err)
+			"see agent.log in %s, or run `dssone-agent run -data-dir %s` in this window", err, d.DataDir, d.DataDir)
 	case <-time.After(startCheck):
 		return nil
 	}

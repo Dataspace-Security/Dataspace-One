@@ -114,5 +114,29 @@ if command -v msiinfo >/dev/null 2>&1; then
         echo "build-msi: not an x64 package, so ProgramFiles64Folder would be redirected to Program Files (x86)" >&2
         exit 1
     fi
+    # Every action the sequence names must exist. wixl drops a custom action
+    # it does not support from the CustomAction table and keeps it in the
+    # sequence, and Windows refuses such a package outright.
+    actions_ids=$(awk -F'\t' 'NR > 3 { print $1 }' <<<"$actions")
+    for name in $(awk -F'\t' 'NR > 3 && $1 ~ /^RunAgent|Agent$/ { print $1 }' <<<"$sequence"); do
+        if ! grep -qx "$name" <<<"$actions_ids"; then
+            echo "build-msi: the sequence runs $name, which is not in the CustomAction table" >&2
+            exit 1
+        fi
+    done
+    # The running agent must be stopped before its file is replaced: a
+    # ServiceControl row that stops DataspaceDLPAgent on install, which
+    # Windows' StopServices runs before InstallFiles.
+    controls=$(msiinfo export "$OUT/DataspaceOneAgent.msi" ServiceControl 2>/dev/null || true)
+    if ! grep -q "DataspaceDLPAgent" <<<"$controls"; then
+        echo "build-msi: no ServiceControl stops DataspaceDLPAgent, so the MSI cannot replace a running agent" >&2
+        exit 1
+    fi
+    stop_seq=$(awk -F'\t' '$1 == "StopServices" { print $3 }' <<<"$sequence")
+    files_seq=$(awk -F'\t' '$1 == "InstallFiles" { print $3 }' <<<"$sequence")
+    if [ -z "$stop_seq" ] || [ "$stop_seq" -ge "$files_seq" ]; then
+        echo "build-msi: StopServices is not sequenced before InstallFiles" >&2
+        exit 1
+    fi
     echo "build-msi: package checks passed (self-contained custom actions, token hidden, x64, version $VERSION, actions in sequence)"
 fi

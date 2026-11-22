@@ -104,6 +104,19 @@
         <Directory Id="INSTALLFOLDER" Name="Dataspace One">
           <Component Id="AgentExe" Guid="*">
             <File Id="dssone_agent.exe" Source="dssone-agent.exe" KeyPath="yes" />
+            <!-- Stop an agent service that is already running before the files
+                 are laid down: a machine first set up with the one-line
+                 installer runs the agent from this same folder, and Windows
+                 will not replace a running executable (the install would need
+                 a reboot, and RunAgentInstall would run the old binary).
+                 Windows' own StopServices step does this, before InstallFiles,
+                 and skips a service that does not exist. `install` then takes
+                 the service over. A custom action running net.exe was tried
+                 first: wixl dropped it from the CustomAction table without a
+                 word, leaving the sequence naming an action that did not
+                 exist. Registration stays with the agent (no ServiceInstall),
+                 as explained at the top. -->
+            <ServiceControl Id="StopRunningAgent" Name="DataspaceDLPAgent" Stop="install" Wait="yes" />
           </Component>
           <!-- The browser extension's native host. Shipped alongside because
                the browser spawns it, and an agent without it is blind to

@@ -188,6 +188,8 @@ const windowsInstallScript = `# Dataspace One agent installer for Windows.
 # your AppData: it then runs only while you are signed in and you can stop it.
 # To deploy to many machines, IT can push DataspaceOneAgent-x64.msi instead:
 #   msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.... /quiet
+# In automation, set $env:DSSONE_REQUIRE_SYSTEM = '1' so a run that is not
+# elevated fails instead of quietly installing for one user.
 $ErrorActionPreference = 'Stop'
 $origin = '__ORIGIN__'
 
@@ -196,6 +198,9 @@ if (-not $code) { throw 'Set $env:DSSONE_CODE to the enrolment code first.' }
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin -and $env:DSSONE_REQUIRE_SYSTEM -eq '1') {
+  throw 'DSSONE_REQUIRE_SYSTEM is set and this PowerShell is not elevated: run it as administrator, or deploy the MSI.'
+}
 if (-not $admin) {
   Write-Host 'No administrator rights: installing for this user only. The agent will run only while you are signed in, see only your files, and the console will show this device as "user mode". For full coverage, run this as administrator or ask IT to deploy the MSI.'
 }
@@ -271,7 +276,8 @@ const unixInstallScript = `#!/bin/sh
 # It downloads the agent, checks it against the published SHA-256, and enrols
 # this machine with the code. With sudo, it installs a system service in
 # /usr/local/bin. Without, it installs for you alone in ~/.local/bin: it then
-# runs only while you are signed in, and you can stop it.
+# runs only while you are signed in, and you can stop it. In automation, set
+# DSSONE_REQUIRE_SYSTEM=1 so a run without root fails instead.
 set -eu
 origin='__ORIGIN__'
 
@@ -281,6 +287,10 @@ if [ -z "$code" ]; then
   exit 2
 fi
 user_mode=
+if [ "$(id -u)" -ne 0 ] && [ "${DSSONE_REQUIRE_SYSTEM:-}" = 1 ]; then
+  echo "DSSONE_REQUIRE_SYSTEM is set and this is not root: run it with sudo." >&2
+  exit 1
+fi
 if [ "$(id -u)" -ne 0 ]; then
   user_mode=1
   echo "Not root: installing for this user only. The agent will run only while you are signed in, see only your files, and the console will show this device as \"user mode\". For full coverage, run it with sudo." >&2

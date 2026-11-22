@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ErrRunning is returned by Acquire when another agent holds the directory.
@@ -53,6 +54,21 @@ func Acquire(dataDir string) (*Lock, error) {
 	// not this file, is what decides whether one is running.
 	_ = os.WriteFile(filepath.Join(dataDir, pidFile), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
 	return &Lock{f: f, dir: dataDir}, nil
+}
+
+// AcquireWait is Acquire, retried until timeout while another process holds
+// the lock. Held and PID take the lock for an instant to look, and an agent
+// starting in that instant (at sign-in, say, while an installer checks) must
+// not give up on a lock nobody is really keeping.
+func AcquireWait(dataDir string, timeout time.Duration) (*Lock, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		l, err := Acquire(dataDir)
+		if !errors.Is(err, ErrRunning) || time.Now().After(deadline) {
+			return l, err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // Release drops the lock. Closing the file is what releases it, which is also

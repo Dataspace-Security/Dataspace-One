@@ -34,6 +34,11 @@ COPY site /site
 # The agent binaries and their SHA256SUMS, served by the console origin as the
 # one-line installer (-agent-dist-dir).
 COPY agent /agent
+# The deploy script and the agent listener's compose file this image was built
+# with. Nothing in the image runs them: the control plane keeps hand-installed
+# copies (deploy.sh is the deploy key's forced command), and deploy.sh compares
+# those with these to say when they have fallen behind the repository.
+COPY deploy /deploy
 
 USER 65532:65532
 

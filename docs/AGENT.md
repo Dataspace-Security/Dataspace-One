@@ -228,7 +228,10 @@ signed in, sees only the files they can read, and they can stop it; every heartb
 the console marks the device **user mode**. `run` holds a lock on the state directory, so a
 second sign-in or a re-run cannot start a second agent on the same spool. On machines where
 admin is blocked, programs in user folders are often blocked too (AppLocker, WDAC): there the
-MSI, pushed by IT, is the only route.
+MSI, pushed by IT, is the only route. In automation, set `DSSONE_REQUIRE_SYSTEM=1` (in the
+environment, or `$env:DSSONE_REQUIRE_SYSTEM = '1'`) so a run that is not elevated fails
+instead of quietly installing for one user. The windowless Windows agent writes its log to
+`agent.log` in its data directory (kept to about 10 MB, with one older file).
 
 Verification: the Linux path has been run end to end (unit installed and enabled, agent started
 by the user's systemd, a second copy refused, heartbeats carrying `user_mode`, uninstall
@@ -251,14 +254,21 @@ msiexec /i DataspaceOneAgent-x64.msi SERVER=https://dlp.example.com:8443 TOKEN=d
 ```
 
 Its version is `0.1.<deploy run number>`, so each one upgrades the last, and an upgrade
-removes the old service before the new one registers (the identity is kept). The build checks
+removes the old service before the new one registers (the identity is kept). On a machine
+first set up with the one-line installer, the package stops the running agent before
+replacing its file (a `ServiceControl` row, run by Windows' StopServices) and `install` takes
+the existing service over instead of refusing it. The build checks
 the package's tables (no extension DLL referenced, `TOKEN` hidden from the log, x64, the
 version, the agent's actions inside `InstallInitialize`..`InstallFinalize`) with both the
 wixl in Ubuntu 24.04 and a newer one. It has **not been installed on Windows**; see the table
 above. The macOS equivalent is the Unix script run as root, which is what Jamf and Intune for
 Mac do with a script; a `.pkg` that MDM accepts needs an Apple Developer ID signature.
 
-State lives under `%ProgramData%\Dataspace\DLP` for the service — not a user profile, because
+A system install keeps its state in a fixed system location: `%ProgramData%\Dataspace\DLP`,
+`/Library/Application Support/Dataspace/DLP` on macOS, `/var/lib/dataspace-dlp` on Linux. Not
+under HOME, which `sudo` keeps on macOS: that put the root daemon's state in the very folder a
+per-user install uses. An agent installed before this keeps the directory it enrolled into, so
+it is not enrolled a second time. State lives under `%ProgramData%\Dataspace\DLP` for the service — not a user profile, because
 it must survive a profile being deleted, and its state must not be writable by the user it is
 watching.
 

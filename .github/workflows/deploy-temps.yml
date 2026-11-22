@@ -4,11 +4,12 @@
 # off, -trimpath, version and commit stamped), plus the built console, on
 # scratch: see deploy/temps/Dockerfile. It is pushed to GHCR, then the deploy
 # key runs deploy/temps/deploy.sh on the Temps control plane, which pulls both
-# platforms, runs migrations against the postgres-main primary, hands the
-# image to Temps and moves the agent listener (deploy/ingest-host) on the
-# control plane to the same image. Database passwords stay on the control plane.
+# platforms, runs migrations against the postgres-main primary, moves the
+# agent listener (deploy/ingest-host) on the control plane to the image, then
+# hands it to Temps. Database passwords stay on the control plane.
 # deploy.sh is installed by hand as ~/dssone/deploy.sh on the control plane:
-# copy it there again after changing it.
+# copy it there again after changing it (the deploy warns when it differs from
+# the copy baked into the image).
 #
 # Repository settings this needs:
 #   secrets.TEMPS_DEPLOY_SSH_KEY   private half of the forced-command deploy key
@@ -151,6 +152,10 @@ jobs:
           cp /etc/ssl/certs/ca-certificates.crt stage/
           cp "$(go env GOROOT)/lib/time/zoneinfo.zip" stage/zoneinfo.tar.gz
           cp deploy/temps/Dockerfile stage/Dockerfile
+          # For deploy.sh's check that the control plane's copies are current.
+          mkdir -p stage/deploy
+          cp deploy/temps/deploy.sh stage/deploy/deploy.sh
+          cp deploy/ingest-host/docker-compose.yml stage/deploy/ingest-compose.yml
           # The marketing website (web/site), served at the root. Its "Start
           # free trial" and "Log in" links (/signup, /login) are pointed at the
           # console under CONSOLE_PATH on the same origin.

@@ -282,4 +282,16 @@ func TestTheUnixScriptInstallsForTheUserWithoutRoot(t *testing.T) {
 	if string(calls) != want {
 		t.Errorf("agent calls:\n%s\nwant:\n%s", calls, want)
 	}
+
+	// Automation can refuse the per-user fallback: without root it then fails
+	// before downloading anything, rather than quietly installing for one user.
+	cmd := exec.Command(sh, script, "dsone1.test-code")
+	cmd.Env = append(os.Environ(), "HOME="+home, "DSSONE_REQUIRE_SYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "DSSONE_REQUIRE_SYSTEM") {
+		t.Errorf("with DSSONE_REQUIRE_SYSTEM=1 and no root: err=%v\n%s", err, out)
+	}
+	if after, _ := os.ReadFile(record); string(after) != want {
+		t.Errorf("the refused run still called the agent:\n%s", after)
+	}
 }

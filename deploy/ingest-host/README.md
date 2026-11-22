@@ -127,10 +127,12 @@ Devices.
   which copies the pair into `./secrets` and restarts the listener. Check with
   `sudo certbot renew --dry-run`.
 - **Upgrades** are automatic when this host is the Temps control plane and the
-  directory is `~/ingest-host`: after each console deploy, `deploy/temps/deploy.sh`
-  sets `DSSONE_IMAGE` in `.env` to the console's new tag, restarts the listener
-  and waits for it to be healthy. If it is not, it goes back to the previous tag
-  and the deploy fails. On any other host, change `DSSONE_IMAGE` to the
+  directory is `~/ingest-host`: on each deploy, before the console,
+  `deploy/temps/deploy.sh` sets `DSSONE_IMAGE` in `.env` to the new tag,
+  restarts the listener and waits for it to be healthy. If it is not, it goes
+  back to the previous tag and the deploy stops before the console changes, so
+  both stay on one release. The deploy also warns when this directory's
+  `docker-compose.yml` differs from the repository's. On any other host, change `DSSONE_IMAGE` to the
   console's new tag and `docker compose up -d` in the same sitting.
 - **More capacity or availability:** run a second host the same way and put a
   layer-4 (TCP passthrough) load balancer in front, pointing the name at it. Do
