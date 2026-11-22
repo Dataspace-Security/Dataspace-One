@@ -272,90 +272,198 @@ export function enrolmentUnavailable(token: {
   return token.enrolment_code ? undefined : NO_AGENT_ADDRESS;
 }
 
-/**
- * The commands that put an enrolment code on an endpoint. The code carries the
- * control plane's address with the token, so none of them names a server: that
- * is what lets a machine be enrolled by one pasted value.
- */
-export function installCommands(token: {
-  enrolment_code?: string;
-}): InstallCommand[] {
-  const code = token.enrolment_code ?? "";
-  // No code, no commands: one without an address looks right, gets copied to a
-  // fleet, and fails everywhere.
-  if (!code) return [];
-
-  return [
-    {
-      platform:
-        "Windows (fleet rollout: Intune, Configuration Manager, Group Policy)",
-      command: `msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`,
-    },
-    {
-      platform: "Windows (one machine, as administrator)",
-      command: `dssone-agent.exe install ${code}`,
-    },
-    {
-      // For machines where nobody can get administrator rights. The device
-      // shows as "user mode": it runs only while that user is signed in.
-      platform: "Windows (one machine, no administrator: this user only)",
-      command: `dssone-agent.exe install ${code} -user`,
-    },
-    {
-      platform: "macOS and Linux",
-      command: `sudo dssone-agent install ${code}`,
-    },
-    {
-      platform: "macOS and Linux (no sudo: this user only)",
-      command: `dssone-agent install ${code} -user`,
-    },
-  ];
-}
-
 // What an installer origin must look like before it goes into a command: a bare
 // http(s) origin, no path, no quote or space that could end the command early.
 const INSTALLER_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 // An enrolment code is base64url after a prefix; anything else would not paste
-// safely inside quotes.
+// safely inside quotes, or inside a batch file's `set`.
 const ENROLMENT_CODE = /^dsone1\.[A-Za-z0-9_-]+$/;
 
+/** The code and origin, checked, or undefined when either is missing or unsafe. */
+function installerParts(token: {
+  enrolment_code?: string;
+  installer_url?: string;
+}): { code: string; origin: string } | undefined {
+  const code = token.enrolment_code ?? "";
+  const origin = (token.installer_url ?? "").replace(/\/+$/, "");
+  if (!ENROLMENT_CODE.test(code) || !INSTALLER_ORIGIN.test(origin)) {
+    return undefined;
+  }
+  return { code, origin };
+}
+
 /**
- * The one-line installs: each downloads the agent from the console's own origin,
- * checks it against the published checksum, installs it and enrols the machine
- * with the code. They exist only when the deployment hosts the agent
- * (`installer_url`) and there is a code; otherwise the list is empty and the
- * administrator gets the commands that assume the agent is already on the
- * machine (`installCommands`).
+ * One command per system. Each downloads the agent from the console's own
+ * origin, checks it against the published checksum, installs it and enrols the
+ * machine with the code. The scripts behind them install a system service when
+ * run as administrator (or with sudo) and otherwise install for the signed-in
+ * user only, which the console then shows as "user mode": so one command per
+ * system covers both, and nothing assumes the agent is already on the machine.
+ *
+ * Empty when the deployment does not host the agent (`installer_url`) or there
+ * is no code: see `manualInstallCommand` and `enrolmentUnavailable`.
  */
-export function oneLineInstallCommands(token: {
+export function installCommands(token: {
   enrolment_code?: string;
   installer_url?: string;
 }): InstallCommand[] {
-  const code = token.enrolment_code ?? "";
-  const origin = (token.installer_url ?? "").replace(/\/+$/, "");
-  if (!ENROLMENT_CODE.test(code) || !INSTALLER_ORIGIN.test(origin)) return [];
-
-  // The scripts install a system service when run as administrator (or with
-  // sudo), and otherwise install for the signed-in user only, which the console
-  // then shows as "user mode".
+  const parts = installerParts(token);
+  if (!parts) return [];
+  const { code, origin } = parts;
+  const unix = `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`;
   return [
     {
-      platform:
-        "Windows — downloads and installs (PowerShell; as administrator for the whole machine, otherwise for this user only)",
+      platform: "Windows (PowerShell)",
       command: `$env:DSSONE_CODE='${code}'; irm ${origin}/install/windows.ps1 | iex`,
     },
+    { platform: "macOS (Terminal)", command: unix },
+    { platform: "Linux", command: unix },
+  ];
+}
+
+/**
+ * The MSI for IT pushing the agent to a fleet with Intune, Configuration Manager
+ * or Group Policy. Undefined where `installCommands` is empty.
+ */
+export function fleetInstallCommand(token: {
+  enrolment_code?: string;
+  installer_url?: string;
+}): string | undefined {
+  const parts = installerParts(token);
+  if (!parts) return undefined;
+  const { code, origin } = parts;
+  return `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`;
+}
+
+/**
+ * For a deployment with an agent address but no hosted agent: the agent comes
+ * from the release bundle, and this enrols it. Undefined otherwise.
+ */
+export function manualInstallCommand(token: {
+  enrolment_code?: string;
+  installer_url?: string;
+}): string | undefined {
+  const code = token.enrolment_code ?? "";
+  if (!code || installerParts(token)) return undefined;
+  return `dssone-agent install ${code}`;
+}
+
+/** An installer the console builds in the browser with the code inside. */
+export interface InstallerFile {
+  platform: "Windows" | "macOS" | "Linux";
+  /** The name it downloads as. */
+  filename: string;
+  /** What to do with it once downloaded, in one sentence. */
+  howTo: string;
+  /** The script. For macOS it is zipped as `inner` before download. */
+  script: string;
+  /** Set when `script` downloads inside a zip under this name, executable. */
+  inner?: string;
+}
+
+/**
+ * The script the macOS and Linux files run: the same installer as the command,
+ * fetched to a file first so a failed download stops it rather than piping an
+ * error page into sh. It asks for sudo, and installs for this user alone when
+ * that is refused or the account is not an administrator.
+ */
+function unixInstallerScript(
+  code: string,
+  origin: string,
+  system: string,
+): string {
+  return [
+    "#!/bin/sh",
+    `# DSS ONE agent installer for ${system}, from ${origin}.`,
+    "# It installs the agent on this computer and enrols it with the code below.",
+    "# The code is as secret as an enrolment token: delete this file once the",
+    "# device shows in the console.",
+    `code='${code}'`,
+    `script_url='${origin}/install/unix.sh'`,
+    "",
+    "tmp=$(mktemp) || exit 1",
+    "trap 'rm -f \"$tmp\"' EXIT",
+    'curl -fsSL "$script_url" -o "$tmp" || { echo "Could not download the installer from $script_url." >&2; exit 1; }',
+    "",
+    'echo "Installing the DSS ONE agent. Enter your password to install it for the whole machine."',
+    "if sudo -v; then",
+    '  sudo sh "$tmp" "$code"',
+    "else",
+    '  echo "No administrator rights: installing for this user only."',
+    '  sh "$tmp" "$code"',
+    "fi",
+    "",
+  ].join("\n");
+}
+
+/**
+ * The Windows file: a batch file, so it runs on a double-click without an
+ * execution policy in the way. It asks for administrator rights once (the UAC
+ * prompt) and installs for this user alone if they are not granted. No
+ * parenthesised blocks: a second download is saved as "Install-DSS-ONE (1).cmd",
+ * and that ")" in %~f0 would end such a block early.
+ */
+function windowsInstallerScript(code: string, origin: string): string {
+  return [
+    "@echo off",
+    `rem DSS ONE agent installer for Windows, from ${origin}.`,
+    "rem It installs the agent on this computer and enrols it with the code below.",
+    "rem The code is as secret as an enrolment token: delete this file once the",
+    "rem device shows in the console.",
+    "setlocal",
+    `set "DSSONE_CODE=${code}"`,
+    'if "%~1"=="elevated" goto install',
+    "fltmc >nul 2>&1",
+    "if not errorlevel 1 goto install",
+    "powershell -NoProfile -Command \"try { Start-Process -FilePath '%~f0' -ArgumentList 'elevated' -Verb RunAs -ErrorAction Stop } catch { exit 1 }\"",
+    "if not errorlevel 1 exit /b 0",
+    "echo Administrator rights were not granted: installing for this user only.",
+    ":install",
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm '${origin}/install/windows.ps1' | iex"`,
+    "echo.",
+    "pause",
+    "",
+  ].join("\r\n");
+}
+
+/**
+ * One file per system with the enrolment code baked in, built here at mint time
+ * because the code is shown once and stored only as a hash. Empty where
+ * `installCommands` is.
+ *
+ * Browsers drop the execute bit on a download, and macOS will not run a
+ * `.command` file without it, so the macOS one is zipped with the bit set
+ * (Archive Utility keeps it). Linux file managers do not run a script on a
+ * double-click either way, so that one is run with `sh`.
+ */
+export function installerFiles(token: {
+  enrolment_code?: string;
+  installer_url?: string;
+}): InstallerFile[] {
+  const parts = installerParts(token);
+  if (!parts) return [];
+  const { code, origin } = parts;
+  return [
     {
-      platform: "macOS and Linux — downloads and installs",
-      command: `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`,
+      platform: "Windows",
+      filename: "Install-DSS-ONE.cmd",
+      howTo:
+        "Double-click it and allow the administrator prompt. If SmartScreen stops it: More info › Run anyway.",
+      script: windowsInstallerScript(code, origin),
     },
     {
-      platform: "macOS and Linux — without sudo, for this user only",
-      command: `curl -fsSL ${origin}/install/unix.sh | sh -s -- '${code}'`,
+      platform: "macOS",
+      filename: "Install-DSS-ONE.zip",
+      inner: "Install-DSS-ONE.command",
+      howTo:
+        "Open the zip, then right-click Install-DSS-ONE.command › Open (macOS 15 and later: System Settings › Privacy & Security › Open Anyway).",
+      script: unixInstallerScript(code, origin, "macOS"),
     },
     {
-      platform:
-        "Windows fleet — downloads the MSI for Intune, Configuration Manager or Group Policy",
-      command: `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`,
+      platform: "Linux",
+      filename: "install-dss-one.sh",
+      howTo: "In a terminal: sh ~/Downloads/install-dss-one.sh",
+      script: unixInstallerScript(code, origin, "Linux"),
     },
   ];
 }

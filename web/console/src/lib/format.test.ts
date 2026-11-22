@@ -7,8 +7,10 @@ import {
   estateSummary,
   formatBytes,
   enrolmentUnavailable,
+  fleetInstallCommand,
   installCommands,
-  oneLineInstallCommands,
+  installerFiles,
+  manualInstallCommand,
   relativeTime,
   shortPath,
   shortText,
@@ -226,27 +228,36 @@ describe("formatBytes", () => {
 describe("installCommands", () => {
   const code =
     "dsone1.aHR0cHM6Ly9kbHAuYmFuay5leGFtcGxlOjg0NDN8ZHNkbHBfZW50X0FCQzEyMw";
+  const origin = "https://one.example.com";
+  const token = { enrolment_code: code, installer_url: origin };
 
-  // The whole point: one pasted value enrols a machine. The code carries the
-  // address with the token, so no command asks for a -server or SERVER, and none
-  // has a <placeholder> left for someone to fill in by hand.
-  it("puts the one enrolment code into every command, and nothing to fill in", () => {
-    const commands = installCommands({ enrolment_code: code });
-
-    expect(commands.length).toBeGreaterThan(0);
-    for (const c of commands) {
-      expect(c.command).toContain(code);
-      expect(c.command).not.toMatch(/-server|SERVER=/);
-      expect(c.command).not.toContain("<");
-    }
+  // One command per system, each doing the whole job: download, verify,
+  // install, enrol. Nothing assumes the agent is already on the machine.
+  it("is exactly one command each for Windows, macOS and Linux", () => {
+    const commands = installCommands(token);
+    expect(commands.map((c) => c.platform)).toEqual([
+      "Windows (PowerShell)",
+      "macOS (Terminal)",
+      "Linux",
+    ]);
+    expect(commands[0]!.command).toBe(
+      `$env:DSSONE_CODE='${code}'; irm ${origin}/install/windows.ps1 | iex`,
+    );
+    expect(commands[1]!.command).toBe(
+      `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`,
+    );
+    expect(commands[2]!.command).toBe(commands[1]!.command);
   });
 
-  // install, not enroll: enroll leaves a machine that stops reporting at the
-  // next reboot because nothing registered a service.
-  it("uses the command that survives a reboot", () => {
-    for (const c of installCommands({ enrolment_code: code })) {
-      expect(c.command).toMatch(/install|msiexec/);
-      expect(c.command).not.toMatch(/\benroll\b/);
+  // The whole point: one pasted value enrols a machine. The code carries the
+  // address with the token, so no command asks for a -server, and none has a
+  // <placeholder> left for someone to fill in by hand.
+  it("puts the code and the origin into every command, and nothing to fill in", () => {
+    for (const c of installCommands(token)) {
+      expect(c.command).toContain(code);
+      expect(c.command).toContain(origin);
+      expect(c.command).not.toMatch(/-server|SERVER=|\benroll\b|msiexec/);
+      expect(c.command).not.toContain("<");
     }
   });
 
@@ -254,6 +265,9 @@ describe("installCommands", () => {
   // everywhere. With no code there are no commands at all, and no placeholder.
   it("shows no commands, and no placeholder, when the deployment has no agent address", () => {
     expect(installCommands({})).toEqual([]);
+    expect(installerFiles({})).toEqual([]);
+    expect(fleetInstallCommand({})).toBeUndefined();
+    expect(manualInstallCommand({})).toBeUndefined();
     const why = enrolmentUnavailable({});
     expect(why).toBeTruthy();
     expect(why).not.toContain("<");
@@ -261,96 +275,19 @@ describe("installCommands", () => {
     expect(enrolmentUnavailable({ enrolment_code: code })).toBeUndefined();
   });
 
-  // The code goes straight after the command, as a person would type it, and
-  // every one runs from Command Prompt or a shell: nothing needs PowerShell.
-  it("is a plain command with the code after it, and no PowerShell", () => {
-    for (const c of installCommands({ enrolment_code: code })) {
-      expect(c.command).not.toMatch(/powershell|pwsh|Invoke-|\.\\|\$env:/i);
-    }
-    const bare = installCommands({ enrolment_code: code }).filter(
-      (c) => !c.command.startsWith("msiexec"),
+  // A deployment that hosts no agent has nothing for a script to download: the
+  // agent comes from the release bundle and one command enrols it.
+  it("falls back to one enrol command when the deployment hosts no agent", () => {
+    expect(installCommands({ enrolment_code: code })).toEqual([]);
+    expect(installerFiles({ enrolment_code: code })).toEqual([]);
+    expect(fleetInstallCommand({ enrolment_code: code })).toBeUndefined();
+    expect(manualInstallCommand({ enrolment_code: code })).toBe(
+      `dssone-agent install ${code}`,
     );
-    expect(bare.length).toBeGreaterThan(0);
-    for (const c of bare) {
-      expect(c.command).toMatch(new RegExp(`install ${code}( -user)?$`));
-    }
+    expect(manualInstallCommand(token)).toBeUndefined();
   });
 
-  it("covers the MSI as well as the bare binary", () => {
-    const platforms = installCommands({ enrolment_code: code }).map(
-      (c) => c.platform,
-    );
-    expect(platforms.some((p) => /windows/i.test(p))).toBe(true);
-    expect(platforms.some((p) => /macos|linux/i.test(p))).toBe(true);
-    expect(
-      installCommands({ enrolment_code: code }).some((c) =>
-        c.command.startsWith("msiexec"),
-      ),
-    ).toBe(true);
-  });
-
-  // Machines where nobody can get administrator rights still get a command:
-  // the per-user install, labelled as such on every platform.
-  it("offers a per-user install for machines without administrator rights", () => {
-    const user = installCommands({ enrolment_code: code }).filter((c) =>
-      c.command.endsWith(" -user"),
-    );
-    expect(user.map((c) => c.platform.split(" ")[0])).toEqual([
-      "Windows",
-      "macOS",
-    ]);
-    for (const c of user) {
-      expect(c.command).not.toMatch(/^sudo /);
-      expect(c.platform).toMatch(/this user only/);
-    }
-  });
-});
-
-describe("oneLineInstallCommands", () => {
-  const code =
-    "dsone1.aHR0cHM6Ly9kbHAuYmFuay5leGFtcGxlOjg0NDN8ZHNkbHBfZW50X0FCQzEyMw";
-  const origin = "https://one.example.com";
-
-  it("downloads from the console origin and enrols with the one code", () => {
-    const commands = oneLineInstallCommands({
-      enrolment_code: code,
-      installer_url: origin,
-    });
-    expect(commands.map((c) => c.platform.split(" ")[0])).toEqual([
-      "Windows",
-      "macOS",
-      "macOS",
-      "Windows",
-    ]);
-    for (const c of commands) {
-      expect(c.command).toContain(code);
-      expect(c.command).toContain(origin);
-      expect(c.command).not.toContain("<");
-    }
-    expect(commands[0]!.command).toBe(
-      `$env:DSSONE_CODE='${code}'; irm ${origin}/install/windows.ps1 | iex`,
-    );
-    expect(commands[1]!.command).toBe(
-      `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`,
-    );
-    // Without sudo the same script installs for the user alone.
-    expect(commands[2]!.command).toBe(
-      `curl -fsSL ${origin}/install/unix.sh | sh -s -- '${code}'`,
-    );
-    // The MSI comes from the same origin, named as the downloads serve it.
-    expect(commands[3]!.command).toBe(
-      `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`,
-    );
-  });
-
-  // A deployment that hosts no agent has nothing for the script to download.
-  it("shows none without an installer origin, or without a code", () => {
-    expect(oneLineInstallCommands({ enrolment_code: code })).toEqual([]);
-    expect(oneLineInstallCommands({ installer_url: origin })).toEqual([]);
-    expect(oneLineInstallCommands({})).toEqual([]);
-  });
-
-  // Both values are pasted inside quotes into a shell on a fleet.
+  // Both values are pasted inside quotes into a shell, and written into files.
   it("refuses an origin or a code that could end the quote early", () => {
     for (const bad of [
       "https://one.example.com/app",
@@ -359,23 +296,94 @@ describe("oneLineInstallCommands", () => {
       "one.example.com",
     ]) {
       expect(
-        oneLineInstallCommands({ enrolment_code: code, installer_url: bad }),
+        installCommands({ enrolment_code: code, installer_url: bad }),
+      ).toEqual([]);
+      expect(
+        installerFiles({ enrolment_code: code, installer_url: bad }),
       ).toEqual([]);
     }
-    expect(
-      oneLineInstallCommands({
-        enrolment_code: "dsone1.abc'; id; '",
-        installer_url: origin,
-      }),
-    ).toEqual([]);
+    for (const badCode of [
+      "dsone1.abc'; id; '",
+      "dsone1.a%PATH%",
+      "dsone1.a&calc",
+    ]) {
+      expect(
+        installCommands({ enrolment_code: badCode, installer_url: origin }),
+      ).toEqual([]);
+      expect(
+        installerFiles({ enrolment_code: badCode, installer_url: origin }),
+      ).toEqual([]);
+      expect(
+        fleetInstallCommand({ enrolment_code: badCode, installer_url: origin }),
+      ).toBeUndefined();
+    }
   });
 
   it("accepts a trailing slash on the origin", () => {
-    const [win] = oneLineInstallCommands({
+    const [win] = installCommands({
       enrolment_code: code,
       installer_url: origin + "/",
     });
     expect(win!.command).toContain(`${origin}/install/windows.ps1`);
+  });
+
+  // The MSI for IT, from the same origin, named as the downloads serve it.
+  it("keeps the MSI as the one fleet command", () => {
+    expect(fleetInstallCommand(token)).toBe(
+      `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`,
+    );
+  });
+});
+
+describe("installerFiles", () => {
+  const code =
+    "dsone1.aHR0cHM6Ly9kbHAuYmFuay5leGFtcGxlOjg0NDN8ZHNkbHBfZW50X0FCQzEyMw";
+  const origin = "https://one.example.com";
+  const token = { enrolment_code: code, installer_url: origin };
+
+  it("is one file per system, each with the code and the console origin inside", () => {
+    const files = installerFiles(token);
+    expect(files.map((f) => [f.platform, f.filename, f.inner])).toEqual([
+      ["Windows", "Install-DSS-ONE.cmd", undefined],
+      // Zipped so the .command keeps its execute bit through the download.
+      ["macOS", "Install-DSS-ONE.zip", "Install-DSS-ONE.command"],
+      ["Linux", "install-dss-one.sh", undefined],
+    ]);
+    for (const f of files) {
+      expect(f.script).toContain(code);
+      expect(f.script).toContain(origin);
+      expect(f.howTo).toBeTruthy();
+    }
+  });
+
+  // A batch file is read by cmd.exe line by line: CRLF, and the code in a
+  // quoted set so it reaches PowerShell as $env:DSSONE_CODE.
+  it("writes a Windows batch file that asks for admin and runs the PowerShell installer", () => {
+    const win = installerFiles(token)[0]!.script;
+    expect(win.startsWith("@echo off\r\n")).toBe(true);
+    expect(win.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(win).toContain(`set "DSSONE_CODE=${code}"`);
+    expect(win).toContain("-Verb RunAs");
+    // The elevated copy is told so, and goes straight to the install rather
+    // than asking again if the admin check misreads.
+    expect(win).toContain('if "%~1"=="elevated" goto install');
+    expect(win).toContain(`irm '${origin}/install/windows.ps1' | iex`);
+    // "Install-DSS-ONE (1).cmd" would close a parenthesised block early.
+    expect(win).not.toMatch(/^\s*if [^\r\n]*\($/m);
+    expect(win).not.toMatch(/^\s*\)/m);
+    expect(win.trimEnd().endsWith("pause")).toBe(true);
+  });
+
+  // macOS and Linux: sudo for the whole machine, this user alone without it.
+  it("writes a shell script that installs with sudo and falls back to this user", () => {
+    for (const f of installerFiles(token).slice(1)) {
+      expect(f.script.startsWith("#!/bin/sh\n")).toBe(true);
+      expect(f.script).not.toContain("\r");
+      expect(f.script).toContain(`code='${code}'`);
+      expect(f.script).toContain(`script_url='${origin}/install/unix.sh'`);
+      expect(f.script).toContain('sudo sh "$tmp" "$code"');
+      expect(f.script).toMatch(/else\n.*\n  sh "\$tmp" "\$code"/);
+    }
   });
 });
 

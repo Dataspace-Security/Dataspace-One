@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { AgentInstall } from "./AgentInstall";
+import type { CreatedToken } from "../lib/api";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const code =
+  "dsone1.aHR0cHM6Ly9kbHAuYmFuay5leGFtcGxlOjg0NDN8ZHNkbHBfZW50X0FCQzEyMw";
+const origin = "https://one.example.com";
+const token: CreatedToken = {
+  id: "t1",
+  token: "dsdlp_ent_ABC123",
+  label: "Pilot",
+  max_uses: 5,
+  expires_at: "2026-12-01T00:00:00Z",
+  enrolment_code: code,
+  installer_url: origin,
+};
+
+function commands(container: HTMLElement): string[] {
+  return [...container.querySelectorAll(".agent-install-command .command")].map(
+    (n) => n.textContent ?? "",
+  );
+}
+
+describe("AgentInstall", () => {
+  it("shows three commands, three downloads and the MSI folded away", () => {
+    const { container } = render(<AgentInstall token={token} />);
+
+    expect(commands(container)).toHaveLength(3);
+    for (const name of ["Windows", "macOS", "Linux"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+    const fleet = container.querySelector("details.agent-install-fleet");
+    expect(fleet?.querySelector("summary")?.textContent).toBe(
+      "Fleet deployment (Intune / Configuration Manager / Group Policy)",
+    );
+    expect(fleet?.textContent).toContain("msiexec /i");
+    expect(fleet?.hasAttribute("open")).toBe(false);
+    // The MSI appears once, and nothing assumes the agent is already there.
+    expect(container.textContent!.match(/msiexec/g)).toHaveLength(1);
+    expect(container.textContent).not.toMatch(/dssone-agent(\.exe)? install/);
+  });
+
+  it("names the device group when there is one", () => {
+    render(<AgentInstall token={token} groupName="Finance" />);
+    expect(screen.getByText("Finance").tagName).toBe("STRONG");
+  });
+
+  it("downloads the installer with the code inside", async () => {
+    const blobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((b: Blob) => {
+      blobs.push(b);
+      return "blob:x";
+    }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn();
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+
+    render(<AgentInstall token={token} />);
+    fireEvent.click(screen.getByRole("button", { name: "Windows" }));
+    fireEvent.click(screen.getByRole("button", { name: "macOS" }));
+    fireEvent.click(screen.getByRole("button", { name: "Linux" }));
+
+    expect(names).toEqual([
+      "Install-DSS-ONE.cmd",
+      "Install-DSS-ONE.zip",
+      "install-dss-one.sh",
+    ]);
+    const texts = await Promise.all(
+      blobs.map(async (b) => new TextDecoder().decode(await b.arrayBuffer())),
+    );
+    for (const t of texts) expect(t).toContain(code);
+    expect(blobs[1]!.type).toBe("application/zip");
+  });
+
+  it("says why there is nothing to run when there is no enrolment code", () => {
+    const { container } = render(
+      <AgentInstall
+        token={{
+          ...token,
+          enrolment_code: undefined,
+          installer_url: undefined,
+        }}
+      />,
+    );
+    expect(commands(container)).toHaveLength(0);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(container.textContent).toMatch(/device enrolment is switched on/);
+  });
+
+  it("gives the one enrol command when the server hosts no agent", () => {
+    const { container } = render(
+      <AgentInstall token={{ ...token, installer_url: undefined }} />,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(container.textContent).toContain(`dssone-agent install ${code}`);
+  });
+});

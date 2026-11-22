@@ -10,11 +10,6 @@ import {
   type SessionInfo,
 } from "../lib/api";
 import {
-  enrolmentUnavailable,
-  installCommands,
-  oneLineInstallCommands,
-} from "../lib/format";
-import {
   POLL_FAST_MS,
   STARTER_POLICIES,
   STEPS,
@@ -33,6 +28,7 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { Loading, Notice, PageHead } from "../components/ui";
 import { usePlanIncludes } from "../components/PlanNotice";
+import { AgentInstall } from "../components/AgentInstall";
 
 /**
  * The first-run checklist, at /welcome.
@@ -283,11 +279,6 @@ function InstallStep({
     }
   };
 
-  const commands = token
-    ? [...oneLineInstallCommands(token), ...installCommands(token)]
-    : [];
-  const unavailable = token ? enrolmentUnavailable(token) : undefined;
-
   return (
     <>
       <PageHead
@@ -395,15 +386,7 @@ function InstallStep({
 
                 <div>
                   <span className="eyebrow">Run on the endpoint</span>
-                  {unavailable ? (
-                    <div className="tile-note">{unavailable}</div>
-                  ) : null}
-                  {commands.map((c) => (
-                    <div key={c.platform} className="onboarding-command">
-                      <span className="tile-note">{c.platform}</span>
-                      <div className="secret command">{c.command}</div>
-                    </div>
-                  ))}
+                  <AgentInstall token={token} />
                 </div>
 
                 {!done ? (
