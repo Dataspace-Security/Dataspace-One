@@ -197,7 +197,7 @@ func TestTheUnixScriptParses(t *testing.T) {
 // The windowed agent a per-user Windows install starts at sign-in, and the MSI
 // IT deploys, are served like the agents, and only when listed.
 func TestTheWindowlessAgentAndTheMSIAreServed(t *testing.T) {
-	dir := distDir(t, "dssone-agent-windows-amd64.exe", "dssone-agentw-windows-amd64.exe", "DataspaceOneAgent-x64.msi")
+	dir := distDir(t, "dssone-agent-windows-amd64.exe", "dssone-agentw-windows-amd64.exe", "dssone-agent-windows-arm64.exe", "dssone-agentw-windows-arm64.exe", "DataspaceOneAgent-x64.msi")
 	if err := os.WriteFile(filepath.Join(dir, "dssone-agentw-windows-386.exe"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +205,8 @@ func TestTheWindowlessAgentAndTheMSIAreServed(t *testing.T) {
 	for path, want := range map[string]int{
 		"/downloads/agent/dssone-agentw-windows-amd64.exe": http.StatusOK,
 		"/downloads/agent/DataspaceOneAgent-x64.msi":       http.StatusOK,
+		"/downloads/agent/dssone-agent-windows-arm64.exe":  http.StatusOK,
+		"/downloads/agent/dssone-agentw-windows-arm64.exe": http.StatusOK,
 		"/downloads/agent/dssone-agentw-windows-386.exe":   http.StatusNotFound, // not in SHA256SUMS
 		"/downloads/agent/DataspaceOneAgent.msi":           http.StatusNotFound,
 		"/downloads/agent/dssone-agentw-linux-amd64":       http.StatusNotFound,
@@ -343,6 +345,42 @@ func TestTheUnixScriptPicksTheAgentForThePlatform(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), tc.want) {
 			t.Errorf("%s %s: err=%v, want %q in:\n%s", tc.system, tc.machine, err, tc.want, out)
+		}
+	}
+}
+
+// On an ARM64 machine PowerShell itself may run emulated, so its own
+// $env:PROCESSOR_ARCHITECTURE can say AMD64 or x86. The script asks the
+// registry for the machine's, takes the native arm64 agent, and falls back to
+// the x64 one (emulated on Windows 11) where a server publishes no arm64 build.
+// No PowerShell to run it here, so this checks the text.
+func TestTheWindowsScriptPicksTheNativeArchitecture(t *testing.T) {
+	s := windowsInstallScript
+	for _, want := range []string{
+		`'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE`,
+		`'ARM64' { 'arm64' }`,
+		`'AMD64' { 'amd64' }`,
+		`'x86'   { '386' }`,
+		`if (-not $file -and $arch -eq 'arm64') {`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("windows.ps1 lacks %q", want)
+		}
+	}
+	// The arch is settled before anything downloads, and the fallback comes
+	// before the "no checksum" refusal.
+	if strings.Index(s, "$arch = switch") > strings.Index(s, "Get-Verified $name") {
+		t.Error("the architecture is chosen after the download")
+	}
+	if strings.Index(s, "$arch -eq 'arm64'") > strings.Index(s, `No checksum is published for $name.`) {
+		t.Error("the x64 fallback comes after the refusal")
+	}
+	// Every name the script can ask for is one the downloads serve.
+	for _, arch := range []string{"amd64", "arm64", "386"} {
+		for _, n := range []string{"dssone-agent-windows-" + arch + ".exe", "dssone-agentw-windows-" + arch + ".exe"} {
+			if !agentFileRe.MatchString(n) {
+				t.Errorf("agentFileRe refuses %s", n)
+			}
 		}
 	}
 }

@@ -38,7 +38,7 @@ import (
 // Besides the agent for each platform: dssone-agentw, the windowed build a
 // per-user Windows install starts at sign-in (no console window), and the MSI
 // an administrator deploys through Intune, Configuration Manager or Group Policy.
-var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|386)\.exe|DataspaceOneAgent-x64\.msi)$`)
+var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|arm64|386)\.exe|DataspaceOneAgent-x64\.msi)$`)
 
 // originRe is what the scripts will accept as the console's origin. It is
 // written into a script, inside quotes, so it must not be able to close them.
@@ -207,7 +207,16 @@ if (-not $admin) {
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$arch = if ([Environment]::Is64BitOperatingSystem) { 'amd64' } else { '386' }
+# The machine's own architecture. $env:PROCESSOR_ARCHITECTURE is this
+# PowerShell's, which on an ARM64 machine can be an emulated x64 or x86 one; the
+# machine-wide value in the registry is the hardware's.
+$native = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE
+$arch = switch ($native) {
+  'ARM64' { 'arm64' }
+  'AMD64' { 'amd64' }
+  'x86'   { '386' }
+  default { if ([Environment]::Is64BitOperatingSystem) { 'amd64' } else { '386' } }
+}
 $name = "dssone-agent-windows-$arch.exe"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -227,6 +236,13 @@ try {
   }
 
   $file = Get-Verified $name
+  # A server that publishes no ARM64 build yet: the x64 one runs under
+  # emulation on Windows 11.
+  if (-not $file -and $arch -eq 'arm64') {
+    $arch = 'amd64'
+    $name = "dssone-agent-windows-$arch.exe"
+    $file = Get-Verified $name
+  }
   if (-not $file) { throw "No checksum is published for $name." }
 
   if ($admin) {
