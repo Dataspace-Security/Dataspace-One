@@ -82,7 +82,7 @@ jobs:
           # scripts/build-release.sh builds it, for the same platforms, and
           # listed in a SHA256SUMS the install scripts verify a download against.
           mkdir -p stage/agent
-          for t in windows/amd64/.exe windows/386/.exe darwin/arm64/ darwin/amd64/ linux/amd64/ linux/arm64/; do
+          for t in windows/amd64/.exe windows/arm64/.exe windows/386/.exe darwin/arm64/ darwin/amd64/ linux/amd64/ linux/arm64/; do
             IFS=/ read -r goos goarch ext <<<"$t"
             GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "$ldflags" \
               -o "stage/agent/dssone-agent-${goos}-${goarch}${ext}" ./cmd/dssone-agent
@@ -90,7 +90,7 @@ jobs:
           # The same agent built as a windowed program. A per-user Windows
           # install (`install -user`, for machines with no administrator) starts
           # it at sign-in, so no console window opens.
-          for arch in amd64 386; do
+          for arch in amd64 arm64 386; do
             GOOS=windows GOARCH=$arch go build -trimpath -ldflags "$ldflags -H windowsgui" \
               -o "stage/agent/dssone-agentw-windows-$arch.exe" ./cmd/dssone-agent
           done
