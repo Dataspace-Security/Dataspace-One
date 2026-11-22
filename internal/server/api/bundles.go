@@ -77,6 +77,21 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Publishing changes what every agent in scope evaluates, so it is on the
+	// hash chain like the policy edits that feed it: who shipped which version,
+	// to which group, carrying how many rules.
+	detail := map[string]any{
+		"version":      record.Version,
+		"policy_count": record.PolicyCount,
+		"size_bytes":   len(record.Payload),
+		"scope":        "tenant",
+	}
+	if req.DeviceGroupID != nil {
+		detail["scope"] = "device_group"
+		detail["device_group_id"] = req.DeviceGroupID.String()
+	}
+	s.auditOn(r, p, "bundle.publish", "policy_bundle", record.ID.String(), detail)
+
 	writeJSON(w, r, http.StatusCreated, publishResponse{
 		BundleID:    record.ID,
 		Version:     record.Version,
