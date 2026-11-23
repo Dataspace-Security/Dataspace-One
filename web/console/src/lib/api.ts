@@ -284,6 +284,16 @@ export interface EventRow {
   user_applied?: boolean;
 }
 
+/** An offline exception code just issued (POST /devices/{id}/exception-code). */
+export interface OfflineExceptionCode {
+  code: string;
+  grant_id: string;
+  policy_id: string;
+  policy_name: string;
+  duration: string;
+  expires_at: string;
+}
+
 export interface ApprovalRequest {
   id: string;
   device_id: string;
@@ -302,6 +312,11 @@ export interface ApprovalRequest {
   duration?: string;
   policy_id?: string;
   policy_name?: string;
+  // The host the stopped operation was going to, which an approver may
+  // narrow the exception to, and the time box actually granted (never
+  // longer than duration).
+  destination?: string;
+  granted_duration?: string;
   requested_at: string;
   status: "pending" | "approved" | "denied";
   decided_at?: string;
@@ -1785,11 +1800,36 @@ export const api = {
       "/api/v1/approvals/decided",
     ).then((r) => r.approvals ?? []),
 
-  decideApproval: (id: string, approve: boolean, note?: string) =>
+  /**
+   * Decides one request. For an exception request, approving also grants
+   * the exception: `duration` may shorten the time box asked for (never
+   * lengthen it) and `narrow` limits it to the destination asked about
+   * (the server's default).
+   */
+  decideApproval: (
+    id: string,
+    approve: boolean,
+    note?: string,
+    grant?: { duration?: string; narrow?: boolean },
+  ) =>
     request<{ id: string; status: string }>(`/api/v1/approvals/${id}/decide`, {
       method: "POST",
-      body: JSON.stringify({ approve, note }),
+      body: JSON.stringify({ approve, note, ...grant }),
     }),
+
+  /**
+   * Issues an offline one-time exception code for a device that cannot
+   * reach the server. Audited; the code is in this response and nowhere
+   * else.
+   */
+  deviceExceptionCode: (
+    deviceId: string,
+    body: { policy_id: string; duration: string; reason: string },
+  ) =>
+    request<OfflineExceptionCode>(
+      `/api/v1/devices/${deviceId}/exception-code`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
 
   /**
    * Lists events.
