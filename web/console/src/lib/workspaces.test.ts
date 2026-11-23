@@ -171,15 +171,21 @@ describe("badges and bars", () => {
 
   it("names the enforcement mode", () => {
     expect(enforcementBadge(ws({ enforcement: "enforce" })).label).toBe(
-      "Enforce",
+      "Enforcing",
     );
-    expect(enforcementBadge(ws({ enforcement: "monitor" })).tone).toBe(
-      "warning",
-    );
+    expect(enforcementBadge(ws({ enforcement: "monitor" }))).toMatchObject({
+      tone: "warning",
+      label: "Monitoring",
+    });
+    // "Off" read as "enforcement switched off"; it means no device reported.
     expect(enforcementBadge(ws({ enforcement: "off" }))).toEqual({
       tone: "neutral",
-      label: "Off",
+      label: "No devices reporting",
     });
+    // The emergency stop outranks whatever devices are set to.
+    expect(
+      enforcementBadge(ws({ enforcement: "enforce", emergency_stop: true })),
+    ).toMatchObject({ tone: "critical", label: "Emergency stop" });
   });
 
   it("fills the seat bar towards the cap and not beyond it", () => {

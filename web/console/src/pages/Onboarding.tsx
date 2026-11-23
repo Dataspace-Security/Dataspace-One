@@ -463,7 +463,9 @@ function PublishStep({
     setBusy("publish");
     setError(undefined);
     try {
-      setPublished(await api.publishBundle());
+      setPublished(
+        await api.publishBundle(undefined, "Starter policies from onboarding"),
+      );
       reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not publish");

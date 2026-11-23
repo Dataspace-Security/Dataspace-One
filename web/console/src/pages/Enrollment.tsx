@@ -227,8 +227,8 @@ export function Enrollment({
           <p className="tile-note">
             A device's group is decided once, at enrollment, by which token it
             used — there is no way to move an already-enrolled device into a
-            different one. A grouped token also lets a bundle be published to
-            just that group, from the Bundles page.
+            different one. A grouped token also lets policies be published to
+            just that group, from Review &amp; publish on the Policies page.
           </p>
         </form>
       ) : (

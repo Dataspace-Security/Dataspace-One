@@ -15,6 +15,7 @@ import {
 import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
 import { PlanContext } from "./components/PlanNotice";
 import { LicenseBanner } from "./components/LicenseBanner";
+import { EmergencyBanner } from "./components/EmergencyStop";
 import {
   AccountBanner,
   AccountGate,
@@ -30,7 +31,6 @@ import { Incidents } from "./pages/Incidents";
 import { MyActivity } from "./pages/MyActivity";
 import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
-import { Bundles } from "./pages/Bundles";
 import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
@@ -282,6 +282,7 @@ function Shell({
             does not change between two clicks. */}
           <AccountBanner account={account} />
           <LicenseBanner />
+          <EmergencyBanner onUnauthenticated={onSignedOut} />
 
           {/* A sibling that hides the page rather than a wrapper around it,
             so the route list below keeps its shape. */}
@@ -303,7 +304,12 @@ function Shell({
               <Routes>
                 <Route
                   path="/"
-                  element={<Dashboard onUnauthenticated={onSignedOut} />}
+                  element={
+                    <Dashboard
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/incidents"
@@ -354,14 +360,12 @@ function Shell({
                     />
                   }
                 />
+                {/* Bundles merged into Policies: publishing and the version
+                    history live there now. Old links and bookmarks land on
+                    the history. */}
                 <Route
                   path="/bundles"
-                  element={
-                    <Bundles
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
+                  element={<Navigate to="/policies#versions" replace />}
                 />
                 <Route
                   path="/rollout"

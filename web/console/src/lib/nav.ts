@@ -1,7 +1,6 @@
 import {
   Activity,
   Bell,
-  Boxes,
   ClipboardCheck,
   ClipboardList,
   CreditCard,
@@ -108,7 +107,6 @@ export const GROUPS: readonly NavGroup[] = [
     defaultOpen: true,
     items: [
       { to: "/policies", label: "Policies", icon: FileCog },
-      { to: "/bundles", label: "Bundles", icon: Boxes },
       { to: "/rollout", label: "Rollout", icon: Rocket },
       { to: "/fingerprints", label: "Fingerprints", icon: FingerprintPattern },
       { to: "/detectors", label: "Custom detectors", icon: ScanText },

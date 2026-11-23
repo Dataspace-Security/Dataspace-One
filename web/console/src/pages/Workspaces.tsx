@@ -153,7 +153,7 @@ export function Workspaces({
                     <th>Region</th>
                     <th>Open incidents</th>
                     <th>Fleet</th>
-                    <th>Enforcement</th>
+                    <th>Fleet mode</th>
                     <th>Your role</th>
                     <th />
                   </tr>
@@ -230,7 +230,7 @@ function WorkspaceLine({
         <span className="muted"> / {w.seats.used} reporting</span>
       </td>
       <td>
-        <span className="badge" data-tone={enf.tone}>
+        <span className="badge" data-tone={enf.tone} title={enf.title}>
           <span className="badge-dot" aria-hidden="true" />
           {enf.label}
         </span>

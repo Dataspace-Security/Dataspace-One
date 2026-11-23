@@ -8,7 +8,9 @@ import {
   ShieldAlert,
   TimerOff,
 } from "lucide-react";
-import { api, type SummaryRange } from "../lib/api";
+import { api, type SessionInfo, type SummaryRange } from "../lib/api";
+import { emergencyStop, fleetMode } from "../lib/protection";
+import { EmergencyStop } from "../components/EmergencyStop";
 import {
   absoluteTime,
   channelLabel,
@@ -43,8 +45,10 @@ import {
 const POLL_MS = 30_000;
 
 export function Dashboard({
+  session,
   onUnauthenticated,
 }: {
+  session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
   const [range, setRange] = useState<SummaryRange>("24h");
@@ -130,7 +134,9 @@ export function Dashboard({
     siem: siem.data?.destinations,
     now: new Date(now),
   });
-  const killSwitch = rollout.data?.enforcement;
+  const stop = emergencyStop(rollout.data?.enforcement);
+  const mode = fleetMode(enforcement.data);
+  const isAdmin = session.role === "owner" || session.role === "admin";
 
   return (
     <>
@@ -161,6 +167,8 @@ export function Dashboard({
           </div>
         }
       />
+
+      <EmergencyStop isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
 
       <div className="card needs">
         <div className="needs-head">
@@ -203,7 +211,7 @@ export function Dashboard({
           value={s.events_block_day}
           note={
             `of ${s.events_day.toLocaleString()} ${pluralize(s.events_day, "event")}` +
-            (monitorOnly ? " · monitor mode" : "")
+            (monitorOnly ? " · fleet is monitoring" : "")
           }
         />
         <StatTile
@@ -254,18 +262,19 @@ export function Dashboard({
               label="Resolved this week"
               value={String(s.incidents_resolved_week)}
             />
-            {killSwitch ? (
+            {mode ? <Row label="Fleet mode" value={mode.label} /> : null}
+            {stop ? (
               <Row
-                label="Kill switch"
-                value={killSwitch.disabled ? "engaged" : "not engaged"}
-                attention={killSwitch.disabled}
+                label="Emergency stop"
+                value={stop.label}
+                attention={rollout.data?.enforcement.disabled}
               />
             ) : null}
           </dl>
           {s.policies_enabled === 0 ? (
             <p className="tile-note" style={{ marginTop: 14 }}>
               No policies are enabled, so agents are reporting but nothing is
-              being evaluated. <Link to="/policies">Publish a bundle</Link>.
+              being evaluated. <Link to="/policies">Review &amp; publish</Link>.
             </p>
           ) : (
             <p style={{ margin: "14px 0 0", fontSize: 12.5, fontWeight: 600 }}>

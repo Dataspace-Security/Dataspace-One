@@ -6746,3 +6746,212 @@ td.cell-text {
     padding: 16px 16px 48px;
   }
 }
+
+/* --- Publishing: pending bar, review sheet, versions ----------------------- */
+
+/* What is live and what is not yet, at the top of Policies. The badge carries
+   the state in words; the border only helps it catch an eye. */
+.publish-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.publish-bar[data-state="pending"] {
+  border-color: var(--warning-border);
+}
+.publish-bar-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.publish-bar-headline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.publish-bar-live {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.publish-bar-live .eyebrow {
+  margin-right: 6px;
+}
+.publish-bar-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-sheet {
+  width: min(860px, calc(100vw - 32px));
+}
+.review-sheet .triage-aside-body section .card-title {
+  font-size: 13px;
+}
+.publish-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.change-row {
+  padding: 10px 12px;
+}
+.change-row + .change-row {
+  border-top: 1px solid var(--border);
+}
+.change-row-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.change-kind {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.change-name {
+  overflow-wrap: anywhere;
+}
+.change-toggle {
+  margin-left: auto;
+}
+
+/* A rule diff: one marker column, then the line. Colour backs the +/-
+   markers rather than standing in for them. */
+.rule-diff {
+  background: var(--rail);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 0;
+  margin: 10px 0 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+.rule-diff-line {
+  display: block;
+  padding: 0 12px;
+  white-space: pre;
+  color: var(--text-label);
+}
+.rule-diff-line[data-op="+"] {
+  background: var(--good-soft);
+  color: var(--good-text);
+}
+.rule-diff-line[data-op="-"] {
+  background: var(--critical-soft);
+  color: var(--critical-text);
+}
+.rule-diff-op {
+  display: inline-block;
+  width: 1.5ch;
+  user-select: none;
+}
+
+.versions {
+  margin-top: 32px;
+  scroll-margin-top: 16px;
+}
+.section-title {
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.compare {
+  margin-bottom: 16px;
+}
+.compare-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.compare-pick .input {
+  width: auto;
+  min-width: 150px;
+}
+.version-live {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.chip-inline {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.restore-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 2px;
+  font-size: 13px;
+}
+
+/* --- The emergency stop ---------------------------------------------------- */
+
+.emergency {
+  margin-bottom: 20px;
+  padding: 12px 18px;
+}
+.emergency.card-alarm {
+  padding: 18px 20px;
+}
+.emergency-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.emergency-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+}
+.emergency-title svg,
+.emergency .card-title svg {
+  color: var(--critical-text);
+}
+.emergency-explain {
+  flex: 1 1 260px;
+  font-size: 12.5px;
+}
+.emergency .confirm-inline {
+  margin: 12px 0 0;
+}
+.emergency .notice {
+  margin: 12px 0 0;
+}
+.emergency-banner a {
+  font-weight: 600;
+}
+.versions td.num {
+  white-space: nowrap;
+}
+.review-sheet .triage-actions .button-primary {
+  flex: 0 0 auto;
+}
