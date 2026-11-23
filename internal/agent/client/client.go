@@ -589,6 +589,48 @@ func (c *Client) ApprovalStatus(ctx context.Context, id string) (protocol.Approv
 	return out, nil
 }
 
+// ErrExceptionsUnavailable means the control plane does not serve exceptions
+// documents (no key encryption key, or an older server).
+var ErrExceptionsUnavailable = errors.New("client: the control plane does not serve exceptions")
+
+// Exceptions fetches this device's signed exceptions document, or nil when
+// the one it holds (seq) is still current. The caller verifies it.
+func (c *Client) Exceptions(ctx context.Context, seq int64) (*protocol.SignedExceptionGrants, error) {
+	target := *c.base
+	target.Path = protocol.ExceptionsPath
+	target.RawQuery = "seq=" + strconv.FormatInt(seq, 10)
+
+	ctx, cancel := context.WithTimeout(ctx, shortTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("client: exceptions: %w", err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNoContent:
+		return nil, nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, ErrUnauthorized
+	case http.StatusNotFound, http.StatusServiceUnavailable:
+		return nil, ErrExceptionsUnavailable
+	default:
+		return nil, fmt.Errorf("client: exceptions: %s", statusDetail(resp))
+	}
+	var out protocol.SignedExceptionGrants
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("client: decode exceptions: %w", err)
+	}
+	return &out, nil
+}
+
 func (c *Client) postJSON(ctx context.Context, path string, in, out any, timeout time.Duration) error {
 	_, err := c.postJSONHeader(ctx, path, in, out, timeout)
 	return err

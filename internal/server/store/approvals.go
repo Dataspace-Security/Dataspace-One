@@ -57,6 +57,11 @@ type ApprovalRequest struct {
 	Duration   string     `json:"duration,omitempty"`
 	PolicyID   *uuid.UUID `json:"policy_id,omitempty"`
 	PolicyName string     `json:"policy_name,omitempty"`
+	// Destination is the host an exception request was about, which an
+	// approver may narrow the grant to. GrantedDuration is the time box an
+	// approver granted, never longer than Duration.
+	Destination     string `json:"destination,omitempty"`
+	GrantedDuration string `json:"granted_duration,omitempty"`
 
 	// Deduped is true when CreateApprovalRequest returned an already-pending
 	// request instead of filing a new one. Not part of the wire shape: it
@@ -78,7 +83,8 @@ const (
 // be read by one query and silently missing from the next.
 const approvalColumns = `a.id, a.device_id, a.dedupe_key, a.channel, coalesce(a.actor_user, ''), a.message,
 	       a.requested_at, a.status, a.decided_at, a.decided_by, coalesce(a.note, ''),
-	       a.kind, coalesce(a.reason, ''), coalesce(a.duration, ''), a.policy_id, coalesce(p.name, '')`
+	       a.kind, coalesce(a.reason, ''), coalesce(a.duration, ''), a.policy_id, coalesce(p.name, ''),
+	       coalesce(a.destination, ''), coalesce(a.granted_duration, '')`
 
 const approvalFrom = `from approval_requests a
 	left join policies p on p.tenant_id = a.tenant_id and p.id = a.policy_id`
@@ -87,7 +93,8 @@ func scanApproval(row pgx.Row, extra ...any) (ApprovalRequest, error) {
 	var req ApprovalRequest
 	dest := []any{&req.ID, &req.DeviceID, &req.DedupeKey, &req.Channel, &req.ActorUser, &req.Message,
 		&req.RequestedAt, &req.Status, &req.DecidedAt, &req.DecidedBy, &req.Note,
-		&req.Kind, &req.Reason, &req.Duration, &req.PolicyID, &req.PolicyName}
+		&req.Kind, &req.Reason, &req.Duration, &req.PolicyID, &req.PolicyName,
+		&req.Destination, &req.GrantedDuration}
 	err := row.Scan(append(dest, extra...)...)
 	return req, err
 }
@@ -102,6 +109,8 @@ type ExceptionRequest struct {
 	Reason    string
 	Duration  string
 	PolicyID  *uuid.UUID
+	// Destination is the host the stopped operation was going to.
+	Destination string
 }
 
 // CreateExceptionRequest files an exception request into the same queue an
@@ -109,27 +118,28 @@ type ExceptionRequest struct {
 // device asking about the same policy and destination while a request is
 // still pending gets that request back, refreshed.
 //
-// Recording is all it does. Approving one does not yet push a time-boxed
-// exception to the device.
+// Approving one through ApproveException turns it into a grant the device
+// enforces (exceptions.go).
 func (db *DB) CreateExceptionRequest(ctx context.Context, tenantID, deviceID uuid.UUID, in ExceptionRequest) (ApprovalRequest, error) {
 	req := ApprovalRequest{
 		ID: NewID(), DeviceID: deviceID, DedupeKey: in.DedupeKey, Channel: in.Channel,
 		ActorUser: in.ActorUser, Message: in.Message,
 		RequestedAt: time.Now().UTC(), Status: ApprovalPending,
 		Kind: ApprovalKindException, Reason: in.Reason, Duration: in.Duration, PolicyID: in.PolicyID,
+		Destination: in.Destination,
 	}
 	var inserted bool
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into approval_requests
 				(id, tenant_id, device_id, dedupe_key, channel, actor_user, message, requested_at,
-				 kind, reason, duration, policy_id)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, 'exception', $9, $10, $11)
+				 kind, reason, duration, policy_id, destination)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, 'exception', $9, $10, $11, $12)
 			on conflict (tenant_id, device_id, dedupe_key) where status = 'pending'
 			do update set requested_at = excluded.requested_at
 			returning id, requested_at, (xmax = 0)`,
 			req.ID, tenantID, deviceID, in.DedupeKey, in.Channel, nullable(in.ActorUser), in.Message,
-			req.RequestedAt, in.Reason, in.Duration, in.PolicyID,
+			req.RequestedAt, in.Reason, in.Duration, in.PolicyID, nullable(in.Destination),
 		).Scan(&req.ID, &req.RequestedAt, &inserted)
 	})
 	if err != nil {
@@ -308,16 +318,24 @@ func (db *DB) DecideApprovalRequest(ctx context.Context, tenantID, id uuid.UUID,
 		status = ApprovalApproved
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
+		var kind string
+		var deviceID uuid.UUID
+		err := tx.QueryRow(ctx, `
 			update approval_requests
 			set status = $3, decided_at = now(), decided_by = $4, note = $5
-			where tenant_id = $1 and id = $2 and status = 'pending'`,
-			tenantID, id, status, decidedBy, nullable(note))
+			where tenant_id = $1 and id = $2 and status = 'pending'
+			returning kind, device_id`,
+			tenantID, id, status, decidedBy, nullable(note)).Scan(&kind, &deviceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrApprovalNotFound
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrApprovalNotFound
+		// The person who asked for an exception is told the outcome through
+		// their device's exceptions document, so it moves on.
+		if kind == ApprovalKindException {
+			return bumpExceptionSeqTx(ctx, tx, tenantID, deviceID)
 		}
 		return nil
 	})

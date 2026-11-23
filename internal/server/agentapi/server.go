@@ -15,10 +15,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -103,6 +105,9 @@ type Server struct {
 	// tamper signs agent settings and records tamper reports; nil leaves the
 	// heartbeat as it was and the report route unconfigured. See SetTamper.
 	tamper *tamper.Service
+	// exceptions signs each device's exceptions document; nil leaves the
+	// route answering 503. See SetExceptions.
+	exceptions *exceptions.Service
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -197,6 +202,7 @@ func (s *Server) routes() []route {
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
 		{Pattern: "GET " + agentUpdateFilePath, Handler: s.handleAgentUpdateFile},
 		{Pattern: "POST " + tamperPath, Handler: s.handleTamperReport},
+		{Pattern: "GET " + protocol.ExceptionsPath, Handler: s.handleExceptions},
 	}
 }
 

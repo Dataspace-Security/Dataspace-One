@@ -31,6 +31,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/decision"
 	"github.com/dataspace-security/dssone/internal/agent/discovery"
+	agentexc "github.com/dataspace-security/dssone/internal/agent/exceptions"
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
@@ -120,6 +121,15 @@ type Agent struct {
 	// tamperEvents is the guard's detection count as of the heartbeat in
 	// flight, so its answer clears only what it carried.
 	tamperEvents atomic.Int64
+
+	// exceptions are the approved exceptions this device enforces, and the
+	// offline codes typed into it (exceptions.go). exceptionKick asks the
+	// exceptions loop to fetch now; exceptionFastUntil (unix nanoseconds)
+	// is when it may go back to its slow interval.
+	exceptions         *agentexc.Store
+	exceptionKick      chan struct{}
+	exceptionFastUntil atomic.Int64
+	exceptionInterval  time.Duration
 }
 
 // Options assemble an agent.
@@ -157,6 +167,10 @@ type Options struct {
 	// everywhere else, where there is nothing to harden.
 	Harden   func(on bool) error
 	Hardened func() (bool, error)
+
+	// ExceptionInterval overrides DefaultExceptionInterval: how often the
+	// device asks whether its approved exceptions changed. Tests only.
+	ExceptionInterval time.Duration
 }
 
 func New(opt Options) (*Agent, error) {
@@ -228,6 +242,13 @@ func New(opt Options) (*Agent, error) {
 		}
 	}
 
+	grants := agentexc.Open(agentexc.Options{
+		Dir:      opt.Config.DataDir,
+		DeviceID: opt.Identity.DeviceID,
+		Pinned:   ed25519.PublicKey(opt.Identity.BundleSigningKey),
+		Log:      opt.Log,
+	})
+
 	a := &Agent{
 		guard: guard,
 		cfg:   opt.Config,
@@ -236,7 +257,9 @@ func New(opt Options) (*Agent, error) {
 		user:  user,
 		spool: queue,
 		cache: cache,
-		loop: decision.New(cache, decision.Options{
+		// The device's approved exceptions are laid over the verified bundle
+		// on every decision; the cache itself is never changed.
+		loop: decision.New(grantedBundles{Cache: cache, grants: grants}, decision.Options{
 			MaxInspectBytes: opt.Config.MaxInspectBytes,
 			Enforce:         opt.Config.Mode == config.ModeEnforce,
 			AgentVersion:    opt.Version,
@@ -246,6 +269,10 @@ func New(opt Options) (*Agent, error) {
 		client:     api,
 		collectors: enabled,
 		patchHook:  opt.PatchRun,
+
+		exceptions:        grants,
+		exceptionKick:     make(chan struct{}, 1),
+		exceptionInterval: opt.ExceptionInterval,
 	}
 	a.shim = verdict.New(verdict.Options{
 		Decider: shimDecider{a}, Log: opt.Log,
@@ -265,6 +292,9 @@ func New(opt Options) (*Agent, error) {
 		// core DLP path stays fail-open (ADR-0004). Consulted live so a bundle
 		// change takes effect on the next request.
 		AIAssistantEnabled: func() bool { return a.cache.FeatureOn("dlp", "ai_prompt") },
+		// Offline exception codes typed into the block panel, and the outcome
+		// of exception requests, from the store above (exceptions.go).
+		Exceptions: exceptionDesk{a},
 	})
 	a.scanner = discovery.New(discovery.Options{
 		Roots:     opt.Config.ScanPaths,
@@ -445,6 +475,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	// driving that same browser.Server. A deployment with the channel
 	// disabled just never has anything to drain or poll.
 	start("approvals", func() { a.approvalLoop(ctx) })
+	start("exceptions", func() { a.exceptionLoop(ctx) })
 	if a.updater != nil {
 		start("selfupdate", func() { a.updater.Run(ctx) })
 	}

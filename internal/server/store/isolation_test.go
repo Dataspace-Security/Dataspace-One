@@ -75,6 +75,9 @@ var tenantScopedTables = []string{
 	"adaptive_settings", "adaptive_watchlist", "adaptive_escalations",
 	// Corporate email domains for destination.account (0101).
 	"tenant_account_settings",
+	// Approved exceptions on the device, offline codes, and the per-device
+	// exceptions document sequence (0102).
+	"exception_grants", "exception_code_keys", "device_exception_state",
 }
 
 func pgCode(err error) string {
