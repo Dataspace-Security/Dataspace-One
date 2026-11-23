@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import {
   Fragment,
   useEffect,
@@ -15,6 +16,7 @@ import {
 } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { destinationsApi } from "../lib/destinations";
 import { Notice, Segmented } from "../components/ui";
 import {
   APPROVE_SAFE_CHANNELS,
@@ -272,6 +274,8 @@ export function PolicyEditor({
   const content = useAsync(() => api.content(), []);
   // The workspace's own detectors, offered beside the built-ins.
   const customs = useAsync(() => api.customDetectors(), []);
+  // Named destination lists (Protect > Destinations), offered by name.
+  const destinationLists = useAsync(() => destinationsApi.list(), []);
   const tagged = stepProblems(
     state,
     content.data?.distributing.confidence_ceilings,
@@ -452,7 +456,11 @@ export function PolicyEditor({
               customs={customs.data ?? []}
             />
           ) : step === "where" ? (
-            <WhereStep state={state} set={set} />
+            <WhereStep
+              state={state}
+              set={set}
+              lists={destinationLists.data ?? []}
+            />
           ) : (
             <ThenStep
               state={state}
@@ -858,7 +866,15 @@ function WhatStep({
 
 /* --- Step 2: Where & who ---------------------------------------------------- */
 
-function WhereStep({ state, set }: { state: EditorState; set: SetField }) {
+function WhereStep({
+  state,
+  set,
+  lists,
+}: {
+  state: EditorState;
+  set: SetField;
+  lists: readonly { slug: string; name: string; domains: string[] }[];
+}) {
   const setOperations = (operations: string[]) => set("operations", operations);
   const [showCustomOperations, setShowCustomOperations] = useState(
     state.operations.length > 0 &&
@@ -1040,6 +1056,55 @@ function WhereStep({ state, set }: { state: EditorState; set: SetField }) {
               </button>
             ))}
           </div>
+        </div>
+        <div className="field">
+          <label>Destination lists</label>
+          {lists.length === 0 && state.destinationGroups.length === 0 ? (
+            <p className="tile-note">
+              No lists yet. Lists like "GenAI services" or "Personal webmail"
+              are kept on <Link to="/destinations">Destinations</Link> and stay
+              current in every policy that names them.
+            </p>
+          ) : (
+            <div className="chips">
+              {[
+                ...lists.map((l) => ({
+                  slug: l.slug,
+                  label: l.name,
+                  title: l.domains.join(", "),
+                })),
+                // A list this policy names that no longer exists still shows,
+                // so it can be removed.
+                ...state.destinationGroups
+                  .filter((g) => !lists.some((l) => l.slug === g))
+                  .map((g) => ({
+                    slug: g,
+                    label: `${g} (missing)`,
+                    title: "This list no longer exists",
+                  })),
+              ].map((l) => (
+                <button
+                  key={l.slug}
+                  type="button"
+                  className={
+                    state.destinationGroups.includes(l.slug)
+                      ? "chip chip-on"
+                      : "chip"
+                  }
+                  aria-pressed={state.destinationGroups.includes(l.slug)}
+                  title={l.title}
+                  onClick={() =>
+                    set(
+                      "destinationGroups",
+                      toggle(state.destinationGroups, l.slug),
+                    )
+                  }
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="editor-grid">
           <ListInput

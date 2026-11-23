@@ -269,6 +269,11 @@ export function Policies({
               </button>
             ) : null}
             {isAdmin && editing.mode === "closed" ? (
+              <Link className="button" to="/policy-templates">
+                From a template
+              </Link>
+            ) : null}
+            {isAdmin && editing.mode === "closed" ? (
               <button
                 className="button button-primary"
                 onClick={() => setEditing({ mode: "new" })}
