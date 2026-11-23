@@ -7,6 +7,9 @@ import {
   bandOf,
   describeDestination,
   toneOf,
+  severityTone,
+  channelColor,
+  channelLabel,
 } from "../lib/format";
 import { useThemeStore, type Theme } from "../store/theme";
 import { useModalFocus } from "../lib/useModalFocus";
@@ -137,6 +140,36 @@ export function RiskBadge({ score }: { score: number }) {
     <span className="badge" data-tone={toneOf(band)}>
       <span className="badge-dot" aria-hidden="true" />
       {bandLabel(band)} {score}
+    </span>
+  );
+}
+
+/** A channel's name beside its fixed palette colour. The word carries the
+ *  meaning; the dot lets the eye find the same channel across lists. */
+export function ChannelTag({
+  channel,
+}: {
+  channel: string | null | undefined;
+}) {
+  return (
+    <span className="channel-tag" title={channel ?? undefined}>
+      <span
+        className="channel-dot"
+        aria-hidden="true"
+        style={{ background: channelColor(channel) }}
+      />
+      {channelLabel(channel)}
+    </span>
+  );
+}
+
+/** A policy's or finding's severity, in its colour and always with its word. */
+export function SeverityBadge({ severity }: { severity: string }) {
+  const tone = severityTone(severity);
+  return (
+    <span className="badge" data-tone={tone}>
+      <span className="badge-dot" aria-hidden="true" />
+      {severity ? severity.charAt(0).toUpperCase() + severity.slice(1) : "—"}
     </span>
   );
 }

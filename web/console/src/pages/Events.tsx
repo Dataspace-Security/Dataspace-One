@@ -28,6 +28,7 @@ import {
   Notice,
   PageHead,
   RiskBadge,
+  ChannelTag,
 } from "../components/ui";
 
 const PAGE = 100;
@@ -235,7 +236,7 @@ export function Events({
                           className="muted"
                           title={event.channel}
                         >
-                          {channelLabel(event.channel)}
+                          <ChannelTag channel={event.channel} />
                         </td>
                         <td data-label="Object" data-wide>
                           <span className="path" title={event.object_path}>

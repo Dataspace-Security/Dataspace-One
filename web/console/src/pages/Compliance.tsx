@@ -15,7 +15,7 @@ import {
   type PrivilegedUsers as PrivilegedUsersSettings,
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
-import { humanize, relativeTime, sentence } from "../lib/format";
+import { humanize, relativeTime, sentence, severityTone } from "../lib/format";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -1176,7 +1176,7 @@ function Remediation({
             {gaps.map((g) => (
               <tr key={g.probe_id}>
                 <td>
-                  <span className="badge" data-tone={toneOf(g.severity)}>
+                  <span className="badge" data-tone={severityTone(g.severity)}>
                     <span className="badge-dot" aria-hidden="true" />
                     {g.severity}
                   </span>
@@ -1279,19 +1279,6 @@ function StatusBadge({ status }: { status: ControlStatus }) {
       {label[status]}
     </span>
   );
-}
-
-function toneOf(severity: string): string {
-  switch (severity) {
-    case "critical":
-      return "critical";
-    case "high":
-      return "serious";
-    case "medium":
-      return "warning";
-    default:
-      return "neutral";
-  }
 }
 
 /**

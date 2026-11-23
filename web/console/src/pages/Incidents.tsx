@@ -25,6 +25,7 @@ import {
   Segmented,
   Sheet,
   StatusBadge,
+  ChannelTag,
 } from "../components/ui";
 import { usePlanIncludes } from "../components/PlanNotice";
 import { autoTicketPossible } from "../lib/autoTicket";
@@ -322,7 +323,7 @@ function IncidentRow({
         <span className="path">{shortPath(incident.user_ref, 28)}</span>
       </td>
       <td data-label="Channel" className="muted">
-        {channelLabel(incident.channel)}
+        <ChannelTag channel={incident.channel} />
       </td>
       <td data-label="Events" className="num">
         {incident.event_count}

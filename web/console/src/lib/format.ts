@@ -13,26 +13,23 @@ export function bandOf(score: number): RiskBand {
 }
 
 /**
- * Status tone for a risk band.
- *
- * Bands and tones are separate on purpose: the band drives the ordinal ramp in
- * the distribution bar, the tone drives the status colour on a badge. Using one
- * palette for both would put four status hues adjacent in a bar, which fails
- * the colour separation checks.
+ * Badge tone for a risk band or a severity: the band itself. The badge styles
+ * give each its severity colour (Low blue, Medium amber, High orange,
+ * Critical red) and the badge always carries the word, so colour is never the
+ * only signal.
  */
-export function toneOf(
-  band: RiskBand,
-): "good" | "warning" | "serious" | "critical" {
-  switch (band) {
-    case "low":
-      return "good";
-    case "medium":
-      return "warning";
-    case "high":
-      return "serious";
-    case "critical":
-      return "critical";
-  }
+export function toneOf(band: RiskBand): RiskBand {
+  return band;
+}
+
+/** A policy or finding severity as a badge tone; anything unknown is neutral. */
+export function severityTone(severity: string): RiskBand | "neutral" {
+  return severity === "low" ||
+    severity === "medium" ||
+    severity === "high" ||
+    severity === "critical"
+    ? severity
+    : "neutral";
 }
 
 export const BANDS: readonly RiskBand[] = ["low", "medium", "high", "critical"];
@@ -549,4 +546,23 @@ export function describeUserAgent(ua: string | null | undefined): string {
               : undefined;
   if (browser && os) return `${browser} on ${os}`;
   return browser ?? os ?? (s.length > 40 ? `${s.slice(0, 40)}…` : s);
+}
+
+/** The channels that own a colour in the fixed channel palette
+ *  (styles.css, --ch-*). Every other channel is drawn in --ch-other. */
+export const PALETTE_CHANNELS: readonly string[] = [
+  "browser_upload",
+  "ai_prompt",
+  "usb",
+  "clipboard",
+  "email",
+  "print",
+  "cloud_sync",
+  "file",
+];
+
+/** The CSS colour for a channel: the same on every chart, legend and row. */
+export function channelColor(channel: string | null | undefined): string {
+  const c = channel === "removable" ? "usb" : (channel ?? "");
+  return PALETTE_CHANNELS.includes(c) ? `var(--ch-${c})` : "var(--ch-other)";
 }
