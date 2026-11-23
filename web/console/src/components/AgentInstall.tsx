@@ -117,6 +117,13 @@ export function AgentInstall({
             Fleet deployment (Intune / Configuration Manager / Group Policy)
           </summary>
           <div className="secret command">{fleet}</div>
+          {fleet.includes("EXTENSION_UPDATE_URL") ? (
+            <div className="tile-note">
+              EXTENSION_UPDATE_URL also installs the DSS ONE browser extension
+              in Chrome and Edge. They honour it only on machines joined to a
+              domain or Entra ID, or enrolled in Intune.
+            </div>
+          ) : null}
         </details>
       ) : null}
     </div>

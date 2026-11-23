@@ -433,6 +433,9 @@ export interface CreatedToken {
    *  deployment hosts the agent, and only beside `enrolment_code`: it is what
    *  lets the console show one line that downloads, verifies and enrols. */
   installer_url?: string;
+  /** The browser extension's update manifest on that origin, when it serves
+   *  the extension: the MSI's EXTENSION_UPDATE_URL. */
+  extension_update_url?: string;
 }
 
 /** Which tenant this session belongs to, and what edition it runs. */
