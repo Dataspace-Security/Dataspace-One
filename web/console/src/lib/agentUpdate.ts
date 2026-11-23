@@ -1,0 +1,353 @@
+import { request } from "./api";
+
+/**
+ * Agent self-update through the rollout rings, on Publish & rollout
+ * (internal/server/api/agentupdate.go, internal/server/agentupdate).
+ *
+ * The same rings a policy bundle rolls through, but tenant-wide: one agent
+ * binary per platform. The wording, the arithmetic per ring and the version
+ * order live here so the tests can call them without rendering.
+ */
+
+/* --- Types: mirror the Go structs ------------------------------------------ */
+
+export type AgentUpdateSpeed = "standard" | "cautious" | "emergency";
+
+export type AgentUpdateRolloutStatus =
+  "rolling" | "halted" | "complete" | "superseded" | "rolled_back";
+
+export interface AgentUpdateRow {
+  id: string;
+  version: string;
+  previous_version?: string;
+  /** A row created by rolling back: complete at every ring from the start. */
+  rollback: boolean;
+  ring: number;
+  ring_name: string;
+  status: AgentUpdateRolloutStatus;
+  speed: AgentUpdateSpeed;
+  auto_promote: boolean;
+  soak_seconds?: number;
+  halt_reason?: string;
+  started_at: string;
+  ring_entered_at: string;
+  completed_at?: string;
+  /** File name -> SHA-256 of every platform's binary. */
+  files: Record<string, string>;
+  /** The version a Roll back would restore, for the newest update. */
+  rollback_to?: string;
+}
+
+export interface AgentRingHealth {
+  ring: number;
+  devices: number;
+  on_version: number;
+  updating: number;
+  failed: number;
+  silent: number;
+  refused: number;
+  /** Installed from the deb or rpm: their package manager updates them. */
+  managed?: number;
+  crashed_devices: number;
+  total_crashes: number;
+  verdict_timeouts: number;
+  others: number;
+  others_crashed: number;
+}
+
+export interface AgentUpdateAssessment {
+  ring: number;
+  health: AgentRingHealth;
+  promote: boolean;
+  unhealthy: boolean;
+  soaked: boolean;
+  soak_ends_at: string;
+  awaiting_approval: boolean;
+  outside_window?: boolean;
+  frozen?: boolean;
+  window_opens_at?: string;
+  reason: string;
+}
+
+export interface AgentUpdateActive extends AgentUpdateRow {
+  assessment?: AgentUpdateAssessment;
+}
+
+export interface AgentVersionCount {
+  ring: number;
+  /** "" for devices that never reported a version. */
+  version: string;
+  devices: number;
+}
+
+export interface AgentRingSummary {
+  ring: number;
+  name: string;
+  devices: number;
+  /** The version this ring is offered; "" when no update has reached it. */
+  target: string;
+  versions: AgentVersionCount[];
+}
+
+export interface AgentUpdateStateCount {
+  state: string;
+  target: string;
+  devices: number;
+}
+
+export interface AgentUpdateStatus {
+  /** The server has agent releases and a key to sign offers with. */
+  configured: boolean;
+  releases: { version: string; platforms: string[] }[];
+  general_version: string;
+  active?: AgentUpdateActive;
+  recent: AgentUpdateRow[];
+  rings: AgentRingSummary[];
+  states: AgentUpdateStateCount[];
+}
+
+export interface DeviceAgentUpdate {
+  agent_version: string;
+  ring: number;
+  ring_name: string;
+  state?: string;
+  target?: string;
+  detail?: string;
+  at?: string;
+  last_seen_at?: string;
+  /** The version the device's ring is offered, when one is. */
+  offered?: string;
+}
+
+const base = "/api/v1/agent-update";
+
+export const agentUpdateApi = {
+  status: () => request<AgentUpdateStatus>(base),
+  start: (version: string, speed: AgentUpdateSpeed) =>
+    request<AgentUpdateRow>(base, {
+      method: "POST",
+      body: JSON.stringify({ version, speed }),
+    }),
+  promote: (id: string, force = false) =>
+    request<{ ring: number; ring_name: string }>(
+      `${base}/${encodeURIComponent(id)}/promote`,
+      { method: "POST", body: JSON.stringify({ force }) },
+    ),
+  halt: (id: string, reason: string) =>
+    request<{ status: string; reason: string }>(
+      `${base}/${encodeURIComponent(id)}/halt`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+  rollback: (id: string) =>
+    request<AgentUpdateRow>(`${base}/${encodeURIComponent(id)}/rollback`, {
+      method: "POST",
+    }),
+  device: (deviceId: string) =>
+    request<DeviceAgentUpdate>(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/agent-update`,
+    ),
+};
+
+/* --- Speeds ------------------------------------------------------------------ */
+
+/** Mirrors agentupdate.Service.Start: an hour's soak, twice a bundle's. */
+export const AGENT_SPEED_INFO: Record<
+  AgentUpdateSpeed,
+  { label: string; description: string }
+> = {
+  standard: {
+    label: "Standard",
+    description:
+      "An hour in each ring, widened automatically while the devices that took it stay up and healthy.",
+  },
+  cautious: {
+    label: "Cautious",
+    description:
+      "The same checks, but each ring waits for someone to widen it here.",
+  },
+  emergency: {
+    label: "Emergency",
+    description:
+      "No soak and no promotion window: each ring widens as soon as it is checked. It still halts if devices fail to update or go quiet.",
+  },
+};
+
+export const AGENT_SPEEDS: readonly AgentUpdateSpeed[] = [
+  "standard",
+  "cautious",
+  "emergency",
+];
+
+/* --- Versions ---------------------------------------------------------------- */
+
+/**
+ * Orders two agent versions, newest last. Dotted numbers compare as numbers
+ * ("1.10.0" after "1.9.2"); anything else (a commit build) compares as text
+ * after them, which is only a display order -- the server decides what is a
+ * downgrade (internal/agentversion).
+ */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.replace(/^v/, "").split(/[.-]/);
+  const pb = b.replace(/^v/, "").split(/[.-]/);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? "";
+    const y = pb[i] ?? "";
+    const nx = /^\d+$/.test(x) ? Number(x) : NaN;
+    const ny = /^\d+$/.test(y) ? Number(y) : NaN;
+    if (!Number.isNaN(nx) && !Number.isNaN(ny)) {
+      if (nx !== ny) return nx - ny;
+    } else if (x !== y) {
+      return x < y ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The versions an update can start with: the server's releases, newest
+ * first, without the one every ring is already on and anything older than
+ * it (the server refuses those: a rollback is the way back).
+ */
+export function startableVersions(s: AgentUpdateStatus): string[] {
+  // The general ring's offer reached every ring before it.
+  const everywhere = s.rings[s.rings.length - 1]?.target ?? "";
+  return s.releases
+    .map((r) => r.version)
+    .filter(
+      (v) => !s.general_version || compareVersions(v, s.general_version) >= 0,
+    )
+    .filter((v) => v !== everywhere)
+    .sort((a, b) => compareVersions(b, a));
+}
+
+/* --- Rings ------------------------------------------------------------------- */
+
+export interface AgentRingRow {
+  ring: number;
+  name: string;
+  devices: number;
+  /** The version offered here, "" when none has reached it. */
+  target: string;
+  /** Devices running the target; with no target, the ring's busiest version. */
+  onTarget: number;
+  /** 0-100 for the bar. */
+  percent: number;
+  /** "4 on 1.2.0 · 1 on 1.1.0 · 1 not reported", busiest first. */
+  versions: string;
+}
+
+function versionWords(v: AgentVersionCount): string {
+  return v.version
+    ? `${v.devices} on ${v.version}`
+    : `${v.devices} not reported`;
+}
+
+/** The fleet's agent versions, ring by ring, and how far the offer has got. */
+export function agentRingRows(s: AgentUpdateStatus): AgentRingRow[] {
+  return s.rings.map((r) => {
+    const onTarget = r.target
+      ? (r.versions.find((v) => v.version === r.target)?.devices ?? 0)
+      : 0;
+    return {
+      ring: r.ring,
+      name: r.name,
+      devices: r.devices,
+      target: r.target,
+      onTarget,
+      percent: r.devices === 0 ? 0 : Math.round((onTarget / r.devices) * 100),
+      versions: r.versions.length
+        ? r.versions.map(versionWords).join(" · ")
+        : "no devices",
+    };
+  });
+}
+
+/** How many devices report "managed" for a version: updated by their
+ *  package manager, and not counted for or against the update. */
+export function managedFor(s: AgentUpdateStatus, version: string): number {
+  return s.states
+    .filter((x) => x.state === "managed" && x.target === version)
+    .reduce((n, x) => n + x.devices, 0);
+}
+
+/* --- States ------------------------------------------------------------------ */
+
+const STATE_LABEL: Record<string, string> = {
+  downloading: "downloading",
+  restarting: "restarting into it",
+  confirming: "confirming it stays up",
+  updated: "updated",
+  failed: "update failed",
+  refused: "does not update itself",
+  managed: "updated by package manager",
+};
+
+/** A device's reported update state, as a person reads it. */
+export function updateStateLabel(state: string | undefined): string {
+  if (!state) return "no update offered yet";
+  return STATE_LABEL[state] ?? state;
+}
+
+export function updateStateTone(
+  state: string | undefined,
+): "good" | "warning" | "critical" | "info" | "neutral" {
+  switch (state) {
+    case "updated":
+      return "good";
+    case "failed":
+      return "critical";
+    case "downloading":
+    case "restarting":
+    case "confirming":
+      return "info";
+    case "refused":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
+
+/** The device page's one line about its agent and its update. */
+export function deviceUpdateLine(d: DeviceAgentUpdate): string {
+  const running = d.agent_version
+    ? `Running ${d.agent_version}`
+    : "No version reported yet";
+  if (!d.offered)
+    return `${running}. No agent update has reached the ${d.ring_name} ring.`;
+  if (d.offered === d.agent_version) {
+    return d.state === "managed"
+      ? `${running}, the version its ring is offered, updated by package manager.`
+      : `${running}, the version its ring is offered.`;
+  }
+  const about =
+    d.target && d.target !== d.offered ? ` (about ${d.target})` : "";
+  if (d.state === "managed")
+    return `${running}. Its ring is offered ${d.offered}; this install is updated by package manager, so it takes it from your package repository.`;
+  return `${running}. Its ring is offered ${d.offered}: ${updateStateLabel(d.state)}${about}.`;
+}
+
+/** The active update's state line, in the same voice as a bundle rollout's. */
+export function agentUpdateState(a: AgentUpdateAssessment | undefined): {
+  tone: "success" | "warning" | "info" | "error";
+  text: string;
+} {
+  if (!a) return { tone: "info", text: "Waiting for the next check." };
+  if (a.unhealthy)
+    return {
+      tone: "error",
+      text: `Failed its health check: ${a.reason}. The promoter halts it; roll back to take it off the rings it reached.`,
+    };
+  if (a.awaiting_approval)
+    return {
+      tone: "info",
+      text: `Ready for the next ring: ${a.reason.replace(/ — waiting for someone to widen it$/, "")}. This is a cautious update, so it waits for you.`,
+    };
+  if (a.outside_window)
+    return {
+      tone: "info",
+      text: `${a.reason}.${a.frozen ? " Promoting by hand needs Promote anyway." : " You can promote it by hand now."}`,
+    };
+  if (a.promote)
+    return { tone: "success", text: `Ready to widen: ${a.reason}.` };
+  return { tone: "info", text: `Waiting: ${a.reason}.` };
+}

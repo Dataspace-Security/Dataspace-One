@@ -24,6 +24,7 @@ import {
   windowSummary,
 } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
+import { AgentVersionCard } from "../components/AgentVersionCard";
 import {
   ConfirmReason,
   EmptyState,
@@ -143,6 +144,10 @@ export function Rollout({
             />
           ) : null}
           <RingLadder data={data} />
+          <AgentVersionCard
+            isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+          />
         </div>
         <div className="split-aside">
           <PromotionWindow
