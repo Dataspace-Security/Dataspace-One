@@ -38,6 +38,7 @@ interception; this is that decision made concrete.
 | `content.js`                | Runs in the page. Intercepts, asks, replays or refuses.        |
 | `account.js`                | Reads which kind of account the page is signed in with.        |
 | `explain.js`                | The "why, instead, ask for an exception" panel.                |
+| `mail.js`                   | Gmail and Outlook on the web: attachments and Send as email.   |
 | `native-host-manifest.json` | Example native host manifest; the agent writes the real one.   |
 | `icon128.png`               | The icon the manifest names (Chrome will not load without it). |
 

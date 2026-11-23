@@ -62,6 +62,9 @@ function withAccount(payload) {
 /** check asks the service worker and resolves to the agent's answer. */
 function check(payload) {
   payload = withAccount(payload);
+  // On a webmail page an attachment is the email channel (mail.js).
+  if (globalThis.dlpMail)
+    payload = globalThis.dlpMail.reclassify(payload, document, location);
   return new Promise((resolve) => {
     try {
       chrome.runtime.sendMessage({ type: "dlp-check", ...payload }, (resp) => {
@@ -923,3 +926,7 @@ new MutationObserver(handleResponseMutation).observe(
 // The outcome of the person's exception requests -- approved until when, or
 // declined and why -- once, on the next page they open (exceptions.js).
 globalThis.dlpExceptions?.checkNotices(document, (payload) => check(payload));
+
+// Send in Gmail and Outlook on the web is held until the agent answers
+// (mail.js), with the same prompts an upload gets.
+globalThis.dlpMail?.install(document, location, { check, resolve, tell });
