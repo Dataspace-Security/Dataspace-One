@@ -3190,7 +3190,12 @@ export interface Condition {
   // The editor's form carries a control for it (the application selector
   // in its "who and where" panel), and the evaluator matches on it.
   application?: { processes?: string[] };
-  destination?: { kinds?: string[]; domains?: string[] };
+  destination?: {
+    kinds?: string[];
+    domains?: string[];
+    groups?: string[];
+    account?: "personal" | "corporate";
+  };
 }
 
 export interface PolicyAction {
