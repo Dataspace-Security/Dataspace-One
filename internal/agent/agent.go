@@ -878,6 +878,7 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 		},
 	}
 	a.tamperHealth(&hb)
+	hb.Health.BrowserInstall = browserInstallState(a.cfg.UserMode)
 	return hb
 }
 

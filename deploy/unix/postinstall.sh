@@ -86,6 +86,7 @@ fi
 TOKEN=
 SERVER=
 PROXY=
+EXTENSION_UPDATE_URL=
 
 owner_and_mode() {
     if [ "$os" = Darwin ]; then
@@ -114,6 +115,7 @@ read_env() {
             TOKEN) TOKEN=$val ;;
             SERVER) SERVER=$val ;;
             PROXY) PROXY=$val ;;
+            EXTENSION_UPDATE_URL) EXTENSION_UPDATE_URL=$val ;;
         esac
     done <"$1"
 }
@@ -162,6 +164,7 @@ if "$AGENT" status 2>/dev/null | grep -q '^device_id:'; then
     fi
     set -- install
     [ -n "$PROXY" ] && set -- "$@" -proxy "$PROXY"
+    [ -n "$EXTENSION_UPDATE_URL" ] && set -- "$@" -extension-update-url "$EXTENSION_UPDATE_URL"
     say "already enrolled; registering the service against this version (the identity is kept)"
     if ! run_agent "$AGENT" "$@"; then
         say "re-registering the service failed (see above and $LOG); the previous registration is unchanged"
@@ -194,6 +197,7 @@ fi
 set -- install
 [ -n "$SERVER" ] && set -- "$@" -server "$SERVER"
 [ -n "$PROXY" ] && set -- "$@" -proxy "$PROXY"
+[ -n "$EXTENSION_UPDATE_URL" ] && set -- "$@" -extension-update-url "$EXTENSION_UPDATE_URL"
 say "enrolling with the TOKEN in $ENV_FILE${SERVER:+ (server $SERVER)}${PROXY:+ (proxy set)}"
 if (
     DLP_ENROLLMENT_TOKEN=$TOKEN

@@ -222,8 +222,61 @@ func extensionGap(d store.DeviceCoverage) (Gap, bool) {
 		fix = fmt.Sprintf("Its software inventory lists %s. Install the DSS ONE extension in each (by group policy or MDM so users cannot remove it), and check it is enabled.",
 			joinWords(browsers))
 	}
+	if hint := installHint(d); hint != "" {
+		fix = hint
+	}
 	return Gap{Kind: GapExtension, Severity: "warning",
 		Title: "Browser extension not reporting", Detail: detail, Fix: fix}, true
+}
+
+// installHint is the fix when the agent has said what it found set up for
+// the extension, which is more specific than "install it": the commonest
+// reason on Windows is a machine on which Chrome and Edge ignore the policy.
+// Empty when the agent has not said, or nothing here explains it.
+func installHint(d store.DeviceCoverage) string {
+	b := d.BrowserInstall
+	if b == nil {
+		return ""
+	}
+	var parts []string
+	switch {
+	case b.UserScope:
+		parts = append(parts, "This is a per-user install, which cannot write browser policy: deploy the extension by group policy or MDM.")
+	case len(b.Policy) == 0 && strings.EqualFold(d.OS, OSMac):
+		parts = append(parts, "No force-install policy names the extension. On macOS it comes from a configuration profile: push dssone-extension.mobileconfig from your MDM.")
+	case len(b.Policy) == 0:
+		parts = append(parts, "No force-install policy names the extension. Reinstall the agent with the one-line installer or the MSI with EXTENSION_UPDATE_URL set, or deploy it by group policy.")
+	case strings.EqualFold(d.OS, OSWindows) && b.Managed == "no":
+		parts = append(parts, fmt.Sprintf("Not domain/MDM-managed: Chrome ignores off-store force-install (and so does Edge), so the policy for %s has no effect on this machine. Use the Chrome Web Store listing (pending) or enrol the machine (Active Directory, Entra ID, Intune or Chrome Browser Cloud Management).",
+			joinWords(titled(b.Policy))))
+	case strings.EqualFold(d.OS, OSWindows) && b.Managed == "":
+		parts = append(parts, fmt.Sprintf("The force-install policy is in place for %s. If this machine is not domain- or MDM-managed, Chrome and Edge ignore it: use the Chrome Web Store listing (pending) or enrol the machine.",
+			joinWords(titled(b.Policy))))
+	}
+	if len(b.NativeHost) == 0 {
+		parts = append(parts, "The native host is not registered with any browser, so even an installed extension cannot reach the agent: reinstall the agent as administrator.")
+	}
+	return strings.Join(parts, " ")
+}
+
+// titled turns reported browser names ("chrome") into the ones people use.
+func titled(names []string) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		switch strings.ToLower(n) {
+		case "chrome":
+			out = append(out, "Chrome")
+		case "edge":
+			out = append(out, "Edge")
+		case "chromium":
+			out = append(out, "Chromium")
+		case "brave":
+			out = append(out, "Brave")
+		default:
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // Browsers picks the web browsers out of inventory names, as short names

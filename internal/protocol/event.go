@@ -269,6 +269,31 @@ type Health struct {
 	// as opposed to switched on in the console: a per-user install, or macOS,
 	// cannot be hardened the way a Windows service can.
 	TamperProtected bool `json:"tamper_protected,omitempty"`
+
+	// BrowserInstall is what the agent finds set up for the browser
+	// extension: absent from agents that predate it, which says nothing
+	// either way.
+	BrowserInstall *BrowserInstall `json:"browser_install,omitempty"`
+}
+
+// BrowserInstall is which browsers on the device have been told to install
+// the DSS ONE extension and can start its native host. Read from the machine
+// on every heartbeat (internal/agent/browserinstall), whoever set it up.
+type BrowserInstall struct {
+	// Policy lists the browsers ("chrome", "edge", "chromium") with a
+	// force-install entry for the extension.
+	Policy []string `json:"policy,omitempty"`
+	// NativeHost lists the browsers the native messaging host is registered
+	// with, for this extension, with the host binary present.
+	NativeHost []string `json:"native_host,omitempty"`
+	// Managed is "yes" or "no" on Windows: whether the machine is joined to a
+	// domain or Entra ID, enrolled in MDM or in Chrome Browser Cloud
+	// Management. Chrome and Edge ignore a force-install from outside their
+	// stores on a machine that is none of these. Empty where it does not apply
+	// or could not be read.
+	Managed string `json:"managed,omitempty"`
+	// UserScope is set for a per-user install, which cannot write policy.
+	UserScope bool `json:"user_scope,omitempty"`
 }
 
 // EnrollRequest is sent once, carrying a short-lived tenant enrollment token.

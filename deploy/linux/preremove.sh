@@ -40,7 +40,8 @@ say() {
 [ -x "$AGENT" ] || exit 0
 
 if out=$("$AGENT" uninstall 2>&1); then
-    say "service removed; the enrolled identity is kept (normally in /var/lib/dataspace-dlp)"
+    say "service removed, and the browser extension's policy and native host with it;"
+    say "the enrolled identity is kept (normally in /var/lib/dataspace-dlp)"
     say "delete it to make this machine enrol as a new device next time"
 else
     say "uninstall reported an error; removing the package anyway:"
