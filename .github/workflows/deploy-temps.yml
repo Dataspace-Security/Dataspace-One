@@ -87,6 +87,9 @@ jobs:
             GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "$ldflags" \
               -o "stage/agent/dssone-agent-${goos}-${goarch}${ext}" ./cmd/dssone-agent
           done
+          # The version those binaries print, which the control plane offers
+          # them as when an agent update is started (internal/server/agentupdate).
+          echo "$version" > stage/agent/VERSION
           # The same agent built as a windowed program. A per-user Windows
           # install (`install -user`, for machines with no administrator) starts
           # it at sign-in, so no console window opens.

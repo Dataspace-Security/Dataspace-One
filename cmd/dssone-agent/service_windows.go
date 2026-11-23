@@ -75,3 +75,11 @@ func (h *serviceHandler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<
 	}
 	return false, 0
 }
+
+// supervised reports whether the service control manager runs the agent,
+// whose recovery actions (service.Install sets them) restart it after the
+// exit that follows a self-update.
+func supervised() bool {
+	in, err := svc.IsWindowsService()
+	return err == nil && in
+}

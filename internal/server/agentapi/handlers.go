@@ -190,6 +190,9 @@ type heartbeatResponse struct {
 	// incident caused the switch to be thrown.
 	EnforcementDisabled bool   `json:"enforcement_disabled"`
 	EnforcementReason   string `json:"enforcement_reason,omitempty"`
+	// AgentUpdate is the agent version this device's ring has been offered,
+	// when it is not the one the device runs; see agentupdate.go.
+	AgentUpdate *protocol.AgentUpdate `json:"agent_update,omitempty"`
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -260,6 +263,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.log.Warn("could not read the enforcement switch", "err", err)
 	}
+	response.AgentUpdate = s.agentUpdateFor(r.Context(), device, hb)
 
 	writeJSON(w, http.StatusOK, response)
 }
