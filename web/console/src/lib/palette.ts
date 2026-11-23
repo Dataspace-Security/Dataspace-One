@@ -1,6 +1,6 @@
 import type { SearchResults } from "./api";
 import { bandLabel, bandOf, toneOf } from "./format";
-import { PINNED, groupsFor, type NavItem } from "./nav";
+import { allItems, groupsFor, type NavItem } from "./nav";
 
 /**
  * The command palette's rules, as plain functions.
@@ -120,9 +120,22 @@ function rank<T>(items: readonly T[], q: string, label: (t: T) => string): T[] {
     .map((r) => r.item);
 }
 
-/** Every page this role may see, pinned first then in sidebar order. */
+/** Every page this role may see, in sidebar order, tabs included. A page
+ *  that is also its own first tab (Data types and its Library) is listed
+ *  once, under the page's name. The Settings page itself is listed too. */
 export function pagesFor(role: string): NavItem[] {
-  return [...PINNED, ...groupsFor(role).flatMap((g) => g.items)];
+  const seen = new Set<string>();
+  const out: NavItem[] = [];
+  for (const it of allItems(groupsFor(role))) {
+    if (seen.has(it.to)) continue;
+    seen.add(it.to);
+    out.push(it);
+  }
+  const settings = groupsFor(role).find((s) => s.id === "settings");
+  if (settings && !seen.has(settings.to)) {
+    out.push({ to: settings.to, label: settings.label, icon: settings.icon });
+  }
+  return out;
 }
 
 /** The Pages group: console pages whose label matches, as rows. */
@@ -242,7 +255,7 @@ export function resultGroups(res: SearchResults): PaletteGroup[] {
         group: "datasets",
         title: d.name,
         sub: `${d.records.toLocaleString()} record${d.records === 1 ? "" : "s"}`,
-        to: "/datasets",
+        to: "/data-types/datasets",
       })),
     },
   ];

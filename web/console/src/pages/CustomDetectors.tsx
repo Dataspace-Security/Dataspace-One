@@ -147,8 +147,8 @@ export function CustomDetectors({
   return (
     <>
       <PageHead
-        title="Custom detectors"
-        subtitle="What your organisation calls sensitive: deal code names, internal ID formats, document markings."
+        title="Your patterns"
+        subtitle="Custom detectors for what your organisation calls sensitive: deal code names, internal ID formats, document markings."
       />
 
       {error ? <Notice>{error}</Notice> : null}

@@ -49,7 +49,10 @@ import { pageTitle } from "./lib/nav";
 import { Compliance } from "./pages/Compliance";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
-import { Settings } from "./pages/Settings";
+import { Settings as SignInSettings } from "./pages/Settings";
+import { SettingsHome } from "./pages/SettingsHome";
+import { DeviceControl } from "./pages/DeviceControl";
+import { SectionTabs } from "./components/SectionTabs";
 import { Onboarding } from "./pages/Onboarding";
 import { Signup } from "./pages/Signup";
 import { Platform } from "./pages/platform/Platform";
@@ -266,7 +269,6 @@ function Shell({
         tenantName={tenantName}
         onboarding={onboarding}
         products={account.state?.products}
-        onSignOut={signOut}
       />
 
       <div className="main-col">
@@ -292,6 +294,14 @@ function Shell({
             tenantName={tenantName}
             pathname={location.pathname}
           />
+          {showGate(account, location.pathname) ? null : (
+            <SectionTabs
+              role={session.role}
+              path={location.pathname}
+              nav={{ onboarding, products: account.state?.products }}
+              isOwner={session.role === "owner"}
+            />
+          )}
           <div
             key={location.pathname}
             hidden={showGate(account, location.pathname)}
@@ -343,8 +353,14 @@ function Shell({
                     />
                   }
                 />
+                {/* Adding devices is the Devices page's own primary action
+                    now; the old address lands on the same flow. */}
                 <Route
                   path="/enrollment"
+                  element={<Navigate to="/devices/add" replace />}
+                />
+                <Route
+                  path="/devices/add"
                   element={
                     <Enrollment
                       session={session}
@@ -377,17 +393,23 @@ function Shell({
                     />
                   }
                 />
+                {/* Data types: one library with four tabs. The old pages'
+                    addresses land on their tab. */}
                 <Route
-                  path="/datasets"
+                  path="/data-types"
+                  element={<Classifiers onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/data-types/fingerprints"
                   element={
-                    <Datasets
+                    <Fingerprints
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
                   }
                 />
                 <Route
-                  path="/detectors"
+                  path="/data-types/detectors"
                   element={
                     <CustomDetectors
                       session={session}
@@ -396,18 +418,31 @@ function Shell({
                   }
                 />
                 <Route
-                  path="/classifiers"
-                  element={<Classifiers onUnauthenticated={onSignedOut} />}
-                />
-                <Route
-                  path="/fingerprints"
+                  path="/data-types/datasets"
                   element={
-                    <Fingerprints
+                    <Datasets
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
                   }
                 />
+                <Route
+                  path="/classifiers"
+                  element={<Navigate to="/data-types" replace />}
+                />
+                <Route
+                  path="/fingerprints"
+                  element={<Navigate to="/data-types/fingerprints" replace />}
+                />
+                <Route
+                  path="/detectors"
+                  element={<Navigate to="/data-types/detectors" replace />}
+                />
+                <Route
+                  path="/datasets"
+                  element={<Navigate to="/data-types/datasets" replace />}
+                />
+                <Route path="/device-control" element={<DeviceControl />} />
                 <Route
                   path="/inventory"
                   element={
@@ -464,10 +499,23 @@ function Shell({
                     />
                   }
                 />
+                {/* Settings is one page listing every setting; sign-in
+                    settings, which used to be /settings itself, moved under
+                    it. */}
                 <Route
                   path="/settings"
                   element={
-                    <Settings
+                    <SettingsHome
+                      session={session}
+                      nav={{ onboarding, products: account.state?.products }}
+                      onSignOut={signOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/sign-in"
+                  element={
+                    <SignInSettings
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
@@ -575,6 +623,10 @@ function Shell({
                 "patches" group gate), the same way other product views are
                 reached by path but listed only when entitled. */}
                 <Route
+                  path="/patches"
+                  element={<Navigate to="/patches/needed" replace />}
+                />
+                <Route
                   path="/patches/needed"
                   element={
                     <PatchesNeeded
@@ -610,7 +662,6 @@ function Shell({
                     />
                   }
                 />
-                <Route path="*" element={<Navigate to="/" replace />} />
                 {/* Every role: the bell in the Topbar lands here, and personal
                 preferences are each person's own. Only the sidebar entry is
                 admin-gated, through the Organization group. */}
@@ -623,6 +674,7 @@ function Shell({
                     />
                   }
                 />
+                <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </PlanContext.Provider>
           </div>

@@ -89,8 +89,8 @@ export function Datasets({
   return (
     <>
       <PageHead
-        title="Exact data matching"
-        subtitle="Detect your own records, not anything shaped like a record."
+        title="Your records"
+        subtitle="Exact data matching: detect your own records, not anything shaped like a record."
       />
       <PlanNotice feature="edm" />
 
