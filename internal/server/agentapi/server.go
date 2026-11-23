@@ -103,6 +103,11 @@ type Server struct {
 	// tamper signs agent settings and records tamper reports; nil leaves the
 	// heartbeat as it was and the report route unconfigured. See SetTamper.
 	tamper *tamper.Service
+
+	// fpWindow and fpMax override the per-device limit on false-positive
+	// reports when set; see SetFalsePositiveRateLimit.
+	fpWindow time.Duration
+	fpMax    int
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -197,6 +202,7 @@ func (s *Server) routes() []route {
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
 		{Pattern: "GET " + agentUpdateFilePath, Handler: s.handleAgentUpdateFile},
 		{Pattern: "POST " + tamperPath, Handler: s.handleTamperReport},
+		{Pattern: "POST " + falsePositivesPath, Handler: s.handleFalsePositive},
 	}
 }
 

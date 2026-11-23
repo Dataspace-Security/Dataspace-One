@@ -171,6 +171,9 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// Raising a ticket for a case is opening it: the ticket names the real
+	// user, and with pseudonyms on that is recorded as a reveal.
+	s.revealOnOpen(r, p, incidentID, "ticket")
 
 	dests, err := s.db.ListTicketingDestinations(r.Context(), p.TenantID)
 	if err != nil {

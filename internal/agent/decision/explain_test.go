@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/coaching"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/policy"
 )
@@ -64,7 +65,8 @@ func TestExplainNamesWhatThePolicyWasAbout(t *testing.T) {
 	found := detection.Result{Counts: map[string]int{"aadhaar": 2, "email": 9}}
 	got := explain(d, found, nil, nil)
 	want := Explanation{PolicyID: "p1", PolicyName: "PII to AI", DataTypes: []string{"Aadhaar number"},
-		Instead: "Use the approved assistant", ApprovedAITool: "https://ai.bank.example"}
+		Instead: "Use the approved assistant", ApprovedAITool: "https://ai.bank.example",
+		detectors: []string{"aadhaar"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("explain() = %+v, want %+v", got, want)
 	}
@@ -147,5 +149,56 @@ func TestASourceDomainsRuleFiresOnTheFilesOrigin(t *testing.T) {
 	}
 	if got.Verdict != policy.Log {
 		t.Errorf("file with no origin: verdict = %q, want log", got.Verdict)
+	}
+}
+
+// TestCoachingNotesFollowTheBundle runs the loop end to end: a card number
+// typed into an AI assistant chooses the payment note and the AI note, the
+// tenant's own wording wins where it has one, and a tenant that switched
+// coaching off gets none.
+func TestCoachingNotesFollowTheBundle(t *testing.T) {
+	bundle := &policy.Bundle{Version: 1, DefaultVerdict: policy.Log, Policies: []policy.Policy{{
+		ID: "p", Version: 1, Name: "No cards to AI", Enabled: true,
+		Match: policy.Condition{All: []policy.Condition{
+			{Channel: []policy.Channel{policy.AIPrompt}},
+			{Data: &policy.DataCondition{Detector: "payment_card"}},
+		}},
+		Action: policy.Action{Verdict: policy.Block},
+	}}}
+	obs := collector.Observation{Channel: collector.ChannelAIPrompt, Operation: "prompt",
+		Inline:      []byte("please check why card 4111 1111 1111 1111 was declined"),
+		Destination: collector.Destination{Kind: "web", Domain: "chat.assistant.example"}}
+	evaluate := func() Explanation {
+		t.Helper()
+		loop := New(staticBundle{bundle}, Options{DeviceID: "dev-1", Now: func() time.Time { return time.Now().UTC() }})
+		got, err := loop.Evaluate(obs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Verdict != policy.Block {
+			t.Fatalf("verdict = %q, want block", got.Verdict)
+		}
+		return got.Explain
+	}
+
+	ex := evaluate()
+	if len(ex.Coaching) != 2 || ex.Coaching[0].Topic != "payment-cards" || ex.Coaching[1].Topic != "ai-assistants" {
+		t.Fatalf("Coaching = %+v", ex.Coaching)
+	}
+
+	bundle.Coaching = &policy.CoachingSettings{Overrides: map[string]coaching.Override{
+		"payment-cards": {HI: "कार्ड नंबर केवल कोर बैंकिंग में।"},
+	}}
+	ex = evaluate()
+	if ex.Coaching[0].HI.Body != "कार्ड नंबर केवल कोर बैंकिंग में।" {
+		t.Errorf("the tenant's Hindi did not win: %q", ex.Coaching[0].HI.Body)
+	}
+	if ex.Coaching[0].EN.Body == "" {
+		t.Error("the English the tenant left alone must keep the default")
+	}
+
+	bundle.Coaching.Off = true
+	if ex = evaluate(); len(ex.Coaching) != 0 {
+		t.Errorf("coaching switched off still chose %+v", ex.Coaching)
 	}
 }

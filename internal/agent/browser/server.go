@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/coaching"
 	"github.com/dataspace-security/dssone/internal/policy"
 )
 
@@ -67,6 +68,13 @@ type Result struct {
 	DataTypes      []string
 	Instead        string
 	ApprovedAITool string
+
+	// EventID is the id of the event this decision recorded, empty when
+	// nothing was recorded yet (a justify or approve prompt still waiting).
+	// What a "Report as false positive" click refers to; see fpreport.go.
+	EventID string
+	// Coaching is the notes the message links to; see internal/coaching.
+	Coaching []coaching.Note
 }
 
 // Decider evaluates an observation and records the event it produced -- with
@@ -135,6 +143,13 @@ type Server struct {
 	// by the token each one was given. See exceptions.go.
 	offerMu sync.Mutex
 	offers  map[string]exceptionOffer
+
+	// reports holds the messages that may still be reported as a false
+	// positive, keyed by token; reportFilings is what the agent's
+	// background loop drains. See fpreport.go.
+	reportMu      sync.Mutex
+	reports       map[string]reportOffer
+	reportFilings chan FalsePositiveFiling
 }
 
 func New(opt Options) *Server {
@@ -151,6 +166,8 @@ func New(opt Options) *Server {
 		approvals:       make(map[string]approvalState),
 		approvalFilings: make(chan ApprovalFiling, MaxPendingApprovalFilings),
 		offers:          make(map[string]exceptionOffer),
+		reports:         make(map[string]reportOffer),
+		reportFilings:   make(chan FalsePositiveFiling, MaxPendingReports),
 	}
 }
 
@@ -298,6 +315,11 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	// no evaluation: it is resolved against the offer the earlier answer made.
 	if req.Kind == KindException {
 		return s.requestException(req)
+	}
+	// Somebody saying the policy got it wrong: the same, against the report
+	// offer the earlier answer made.
+	if req.Kind == KindFalsePositive {
+		return s.reportFalsePositive(req)
 	}
 
 	// An answer to a question this server already asked. It carries no content,

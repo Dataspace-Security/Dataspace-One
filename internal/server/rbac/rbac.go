@@ -49,6 +49,7 @@ const (
 	BreakglassRequest Permission = "breakglass.request"
 	BreakglassView    Permission = "breakglass.view"
 	BreakglassRevoke  Permission = "breakglass.revoke"
+	PeopleIdentify    Permission = "people.identify"
 )
 
 const (
@@ -86,6 +87,7 @@ var catalogue = []Info{
 	{BreakglassRequest, "Request time-boxed elevated access", "breakglass"},
 	{BreakglassView, "View elevation grants", "breakglass"},
 	{BreakglassRevoke, "Revoke another person's elevation grant", "breakglass"},
+	{PeopleIdentify, "See real user names in lists while pseudonyms are on, without opening a case", "privacy"},
 }
 
 // Catalogue returns every permission the product knows, in a stable order.
@@ -160,7 +162,10 @@ func IsBuiltIn(role string) bool {
 //
 //   - owner: everything an admin may do, plus the owner-only acts
 //     (rbac.manage, breakglass.revoke, billing.change: ownerOr403 in
-//     billing.go). Not breakglass.request: an owner has no use for elevation.
+//     billing.go), and people.identify: seeing real names while the tenant
+//     shows pseudonyms is the owner's by default and anyone else's only by a
+//     custom role, which an elevation never adds. Not breakglass.request:
+//     an owner has no use for elevation.
 //   - admin: whatever IsAdmin / adminOr403 / requireAdmin let through, and
 //     incident.triage and approval.decide as investigatorOr403 / triageOr403
 //     admit every non-auditor. Not the owner-only acts.
@@ -172,7 +177,7 @@ func BuiltIn(role string) Set {
 	switch role {
 	case builtinOwner:
 		s := adminSet()
-		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange} {
+		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify} {
 			s[p] = struct{}{}
 		}
 		return s

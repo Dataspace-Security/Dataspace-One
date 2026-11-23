@@ -445,6 +445,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	// driving that same browser.Server. A deployment with the channel
 	// disabled just never has anything to drain or poll.
 	start("approvals", func() { a.approvalLoop(ctx) })
+	start("false-positives", func() { a.falsePositiveLoop(ctx) })
 	if a.updater != nil {
 		start("selfupdate", func() { a.updater.Run(ctx) })
 	}

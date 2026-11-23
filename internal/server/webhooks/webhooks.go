@@ -45,6 +45,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -138,6 +139,9 @@ type Service struct {
 	// than on its next poll. Buffered one deep: a hundred emits during a
 	// pass collapse into one extra pass.
 	wake chan struct{}
+
+	// people shows a notice's user under the tenant's pseudonym setting.
+	people *people.Resolver
 }
 
 // New builds a service. baseURL is the console's public address, used for
@@ -165,8 +169,9 @@ func New(db *store.DB, sealer pki.Sealer, reach siem.Reach, baseURL string, now 
 				return http.ErrUseLastResponse
 			},
 		},
-		log:  slog.Default(),
-		wake: make(chan struct{}, 1),
+		log:    slog.Default(),
+		people: people.NewResolver(db, sealer),
+		wake:   make(chan struct{}, 1),
 	}
 }
 
@@ -266,6 +271,16 @@ func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, event string, da
 	if len(endpoints) == 0 {
 		return
 	}
+
+	// A notice names its user the way the tenant's lists do: a pseudonym
+	// while "Show pseudonyms until a case is opened" is on (people.View),
+	// nothing at all if the setting cannot be read. Done here, once, so no
+	// emission point can forget it.
+	view, err := s.people.ForTenant(ctx, tenantID)
+	if err != nil {
+		view = people.Opaque()
+	}
+	data = view.Payload(data)
 
 	now := s.now().UTC()
 	var rows []store.WebhookDelivery
