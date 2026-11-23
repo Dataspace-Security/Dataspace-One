@@ -161,6 +161,46 @@ func (db *DB) ActiveRollout(ctx context.Context, tenantID uuid.UUID) (Rollout, e
 	return r, err
 }
 
+// ActiveRollouts returns every rollout still moving, newest first: one per
+// scope at most, since a publish supersedes the rollout rolling in its own
+// scope, but the tenant-wide bundle and each device group roll independently.
+func (db *DB) ActiveRollouts(ctx context.Context, tenantID uuid.UUID) ([]Rollout, error) {
+	var out []Rollout
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select `+rolloutColumns+`
+			from policy_rollouts r
+			join policy_bundles b on b.id = r.bundle_id
+			where r.status = 'rolling'
+			order by b.version desc`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			r, err := scanRollout(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// InRolloutScope is the SQL predicate for "this device receives the bundles
+// of scope groupParam" (a uuid parameter, null for tenant-wide), against a
+// devices row aliased as alias. Shared by every per-scope rollout query so
+// the health gate and the impact gate judge the same population.
+func InRolloutScope(alias, groupParam string) string {
+	return `(case when ` + groupParam + `::uuid is null
+	             then ` + alias + `.device_group_id is null
+	                  or not exists (select 1 from policy_bundles scope_b
+	                                 where scope_b.device_group_id = ` + alias + `.device_group_id)
+	             else ` + alias + `.device_group_id = ` + groupParam + `::uuid end)`
+}
+
 // ListRollouts returns recent rollouts, newest first.
 func (db *DB) ListRollouts(ctx context.Context, tenantID uuid.UUID, limit int) ([]Rollout, error) {
 	if limit <= 0 || limit > 100 {
@@ -395,7 +435,15 @@ type RingHealth struct {
 // Restricted to devices that have actually taken the bundle, because that is
 // the population the promotion decision is about: a device still on the old
 // version tells you nothing about whether the new one is safe.
-func (db *DB) HealthForRing(ctx context.Context, tenantID uuid.UUID, ring int16, version int64, since time.Time) (RingHealth, error) {
+//
+// And restricted to the rollout's scope. Versions are numbered tenant-wide, so
+// without this a device in another group, running that group's newer bundle,
+// counted as having taken this one, and its crashes or its silence were held
+// against a rollout it never received. groupID nil is the tenant-wide bundle,
+// whose population is every device without a group plus every device whose
+// group has never had a bundle of its own (those fall back to the tenant-wide
+// one; see bundle.Service.LatestForRing).
+func (db *DB) HealthForRing(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID, ring int16, version int64, since time.Time) (RingHealth, error) {
 	h := RingHealth{Ring: ring}
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -413,8 +461,9 @@ func (db *DB) HealthForRing(ctx context.Context, tenantID uuid.UUID, ring int16,
 			  count(*) filter (where bundle_version >= $2 and mode = 'enforce'
 			                     and health_shim_healthy)
 			from devices
-			where rollout_ring = $1 and quarantined_at is null and retired_at is null`,
-			ring, version, since,
+			where rollout_ring = $1 and quarantined_at is null and retired_at is null
+			  and `+InRolloutScope("devices", "$4")+``,
+			ring, version, since, groupID,
 		).Scan(&h.Devices, &h.Reporting, &h.OnVersion, &h.TotalCrashes,
 			&h.CrashedDevices, &h.VerdictTimeouts, &h.MaxRSSBytes, &h.AvgCPUPercent,
 			&h.Enforcing, &h.Blocking)

@@ -130,7 +130,7 @@ func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, erro
 		Soaked: now.Sub(r.RingEnteredAt) >= Soak,
 	}
 
-	health, err := s.db.HealthForRing(ctx, r.TenantID, r.Ring, r.BundleVersion,
+	health, err := s.db.HealthForRing(ctx, r.TenantID, r.DeviceGroupID, r.Ring, r.BundleVersion,
 		now.Add(-2*time.Hour))
 	if err != nil {
 		return Assessment{}, fmt.Errorf("rollout: read ring health: %w", err)

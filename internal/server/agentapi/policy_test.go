@@ -422,7 +422,7 @@ func TestHeartbeatRecordsHealth(t *testing.T) {
 		t.Fatalf("pin: %v", err)
 	}
 
-	health, err := f.env.DB.HealthForRing(t.Context(), f.tenant.ID, store.RingInternal, 7,
+	health, err := f.env.DB.HealthForRing(t.Context(), f.tenant.ID, nil, store.RingInternal, 7,
 		time.Now().Add(-time.Hour))
 	if err != nil {
 		t.Fatalf("ring health: %v", err)
