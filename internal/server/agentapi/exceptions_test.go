@@ -1,11 +1,18 @@
 package agentapi_test
 
 import (
+	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/json"
+	"io"
 	"net/http"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
 
@@ -92,5 +99,101 @@ func TestAnExceptionRequestNeedsAReasonATimeBoxAndAKnownKind(t *testing.T) {
 	}
 	if len(queue) != 0 {
 		t.Errorf("%d refused requests reached the queue", len(queue))
+	}
+}
+
+// getExceptions fetches the device's exceptions document as it would.
+func (f *fixture) getExceptions(t *testing.T, cert tls.Certificate, seq int64) (*http.Response, []byte) {
+	t.Helper()
+	resp, err := f.client(cert).Get(f.httpsrv.URL + protocol.ExceptionsPath + "?seq=" + strconv.FormatInt(seq, 10))
+	if err != nil {
+		t.Fatalf("GET exceptions: %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, body
+}
+
+// TestAnApprovedExceptionReachesOnlyItsDeviceSigned: the device that asked
+// gets a document signed with the key it pinned, naming it and carrying the
+// grant; another device of the same tenant gets its own, without it; and an
+// unchanged document is not sent twice.
+func TestAnApprovedExceptionReachesOnlyItsDeviceSigned(t *testing.T) {
+	f := newFixture(t)
+	first, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-0")
+	if resp, _ := f.getExceptions(t, first, 0); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured = %d, want 503", resp.StatusCode)
+	}
+	f.server.SetExceptions(exceptions.New(f.env.DB, f.sealer, f.bundles, nil))
+
+	cert, enrolled := f.enroll(t, f.newToken(t, 1), "MACHINE-1")
+	otherCert, other := f.enroll(t, f.newToken(t, 1), "MACHINE-2")
+	pinned := ed25519.PublicKey(enrolled.SigningPublicKey)
+
+	req := exceptionReq("exception:k1")
+	req.Destination = "Drive.Google.com"
+	_, body := f.postApproval(t, cert, req)
+	var created protocol.ApprovalStatusResponse
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	approver, err := f.env.DB.CreateUser(t.Context(), store.User{TenantID: f.tenant.ID, Email: "approver@alpha.example", Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.env.DB.ApproveException(t.Context(), f.tenant.ID, store.ApproveExceptionInput{
+		ApprovalID: uuid.MustParse(created.ID), DecidedBy: approver.ID, Narrow: true,
+	}, time.Now().UTC()); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+
+	resp, body := f.getExceptions(t, cert, 0)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("fetch = %d %s", resp.StatusCode, body)
+	}
+	var signed protocol.SignedExceptionGrants
+	if err := json.Unmarshal(body, &signed); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := signed.Open(pinned, enrolled.DeviceID)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if len(doc.Grants) != 1 || doc.Grants[0].PolicyID != req.PolicyID ||
+		len(doc.Grants[0].Domains) != 1 || doc.Grants[0].Domains[0] != "drive.google.com" ||
+		len(doc.Grants[0].Users) != 1 || doc.Grants[0].Users[0] != "alice" {
+		t.Errorf("grants = %+v", doc.Grants)
+	}
+	// It is not good for the other device, even under the same key.
+	if _, err := signed.Open(pinned, other.DeviceID); err == nil {
+		t.Error("one device's document opened as another's")
+	}
+
+	// Held and current: nothing to send.
+	if resp, _ := f.getExceptions(t, cert, doc.Seq); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("unchanged = %d, want 204", resp.StatusCode)
+	}
+
+	// The other device's own document carries nothing of it, and a
+	// different code key.
+	_, body = f.getExceptions(t, otherCert, 0)
+	var otherSigned protocol.SignedExceptionGrants
+	if err := json.Unmarshal(body, &otherSigned); err != nil {
+		t.Fatal(err)
+	}
+	otherDoc, err := otherSigned.Open(pinned, other.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(otherDoc.Grants) != 0 || len(otherDoc.Decisions) != 0 || string(otherDoc.CodeKey) == string(doc.CodeKey) {
+		t.Errorf("other device's document = %+v", otherDoc)
+	}
+
+	// No certificate, no document.
+	if resp, err := f.client().Get(f.httpsrv.URL + protocol.ExceptionsPath); err == nil && resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous fetch = %d", resp.StatusCode)
 	}
 }

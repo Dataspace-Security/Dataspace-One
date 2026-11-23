@@ -54,7 +54,9 @@ type SubjectRecord struct {
 	Incidents        []Incident        `json:"incidents"`
 	IncidentNotes    []IncidentNote    `json:"incident_notes"`
 	ApprovalRequests []ApprovalRequest `json:"approval_requests"`
-	AuditEntries     []AuditEntry      `json:"audit_entries"`
+	// ExceptionGrants are the exceptions granted to this person (0102).
+	ExceptionGrants []ExceptionGrant `json:"exception_grants"`
+	AuditEntries    []AuditEntry     `json:"audit_entries"`
 
 	// Truncated names every category that hit subjectPageSize, so a reader
 	// knows this export may not be complete rather than assuming it is.
@@ -187,6 +189,28 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 			rec.Truncated = append(rec.Truncated, "approval_requests")
 		}
 
+		grantRows, err := tx.Query(ctx, `select `+grantColumns+` `+grantFrom+`
+			where g.actor_user = $1
+			order by g.created_at desc
+			limit $2`, identifier, subjectPageSize)
+		if err != nil {
+			return fmt.Errorf("find exception grants: %w", err)
+		}
+		defer grantRows.Close()
+		for grantRows.Next() {
+			g, err := scanGrant(grantRows)
+			if err != nil {
+				return fmt.Errorf("scan exception grant: %w", err)
+			}
+			rec.ExceptionGrants = append(rec.ExceptionGrants, g)
+		}
+		if err := grantRows.Err(); err != nil {
+			return err
+		}
+		if len(rec.ExceptionGrants) == subjectPageSize {
+			rec.Truncated = append(rec.Truncated, "exception_grants")
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -242,6 +266,9 @@ type ErasedCounts struct {
 	Incidents        int `json:"incidents"`
 	IncidentNotes    int `json:"incident_notes"`
 	ApprovalRequests int `json:"approval_requests"`
+	// ExceptionGrants: an erased person's grants stop matching anyone, which
+	// ends any still in force for them -- erasure never widens one.
+	ExceptionGrants int `json:"exception_grants"`
 }
 
 // EraseSubjectData redacts identifier out of every free-text column
@@ -279,6 +306,7 @@ func (db *DB) EraseSubjectData(ctx context.Context, tenantID uuid.UUID, identifi
 			{`update incidents set user_ref = $1 where user_ref = $2`, &counts.Incidents},
 			{`update incident_notes set author_email = $1 where author_email = $2`, &counts.IncidentNotes},
 			{`update approval_requests set actor_user = $1 where actor_user = $2`, &counts.ApprovalRequests},
+			{`update exception_grants set actor_user = $1 where actor_user = $2`, &counts.ExceptionGrants},
 		} {
 			tag, err := tx.Exec(ctx, erase.sql, erasedPlaceholder, identifier)
 			if err != nil {

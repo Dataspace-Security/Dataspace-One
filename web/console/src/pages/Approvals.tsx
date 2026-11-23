@@ -8,19 +8,36 @@ import {
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { UserName } from "../components/UserName";
-import { durationWords, isException, kindLabel } from "../lib/exceptions";
+import {
+  durationWords,
+  durationsUpTo,
+  exceptionsApi,
+  grantScope,
+  isException,
+  kindLabel,
+  timeLeft,
+  type ExceptionGrant,
+} from "../lib/exceptions";
 import { useLayout } from "../lib/useMediaQuery";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  ConfirmButton,
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+} from "../components/ui";
 
 /**
  * Exception requests: two kinds of request in one queue.
  *
  * An exception request is a person stopped by a policy in the browser
  * asking, from the prompt itself, for an exception: a reason and an hour, a
- * day or a week. Approving one records the decision and nothing more for
- * now -- nothing pushes a time-boxed exception back to the device yet, and
- * the page says so beside the queue. USB and file operations have no prompt
- * on the device, so they cannot ask.
+ * day or a week. Approving one grants it -- for as long as asked or shorter,
+ * on that device, for that person, and (unless the approver widens it) only
+ * to the destination asked about. The device receives it signed, enforces
+ * the expiry on its own clock, and tells the person; "Exceptions in force"
+ * below lists what is running, with time left and Revoke. USB and file
+ * operations have no prompt on the device, so they cannot ask.
  *
  * The other kind is the browser/AI-prompt channel's `approve` verdict, and the whole of it: a
  * device denies an operation, asks here once, and a device's later retry of
@@ -41,6 +58,11 @@ export function Approvals({
 }) {
   const [error, setError] = useState<string | undefined>();
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  // What an approver chose for an exception request before deciding: the
+  // time box to grant and whether to keep it to the destination asked about.
+  const [grantDrafts, setGrantDrafts] = useState<
+    Record<string, { duration?: string; narrow?: boolean }>
+  >({});
   // A phone card has room for the whole message; a table cell does not, and
   // the leading ellipsis that keeps the destination readable in a cell hides
   // what was asked for when the card is all there is.
@@ -71,10 +93,33 @@ export function Approvals({
     onUnauthenticated,
   });
 
+  // Every role reads what is in force, like the decided history below.
+  const active = useAsync(() => exceptionsApi.active(), [], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
+
+  const revoke = async (grant: ExceptionGrant) => {
+    setError(undefined);
+    try {
+      await exceptionsApi.revoke(grant.id);
+      active.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not revoke the exception",
+      );
+    }
+  };
+
   const decide = async (id: string, approve: boolean) => {
     setError(undefined);
     try {
-      await api.decideApproval(id, approve, noteDrafts[id]);
+      const request = (approvals.data ?? []).find((r) => r.id === id);
+      const grant =
+        approve && request && isException(request)
+          ? grantDrafts[id]
+          : undefined;
+      await api.decideApproval(id, approve, noteDrafts[id], grant);
       setNoteDrafts((prev) => {
         const next = { ...prev };
         delete next[id];
@@ -82,6 +127,7 @@ export function Approvals({
       });
       approvals.reload();
       decided.reload();
+      active.reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not record the decision",
@@ -102,9 +148,11 @@ export function Approvals({
 
       {rows.some(isException) ? (
         <p className="tile-note" data-testid="exception-scope">
-          Approving an exception request records your decision. It does not yet
-          change what the policy does on the person's device, and the device is
-          not told: tell them yourself if they need to know.
+          Approving an exception request lifts that policy for that person on
+          their device, for the time you choose (as long as they asked or
+          shorter) and, unless you untick it, only to the destination they asked
+          about. Their device is told, and so are they. Declining tells them
+          too, with your note.
         </p>
       ) : null}
 
@@ -143,6 +191,13 @@ export function Approvals({
                     onNoteChange={(note) =>
                       setNoteDrafts((prev) => ({ ...prev, [request.id]: note }))
                     }
+                    grant={grantDrafts[request.id] ?? {}}
+                    onGrantChange={(grant) =>
+                      setGrantDrafts((prev) => ({
+                        ...prev,
+                        [request.id]: { ...prev[request.id], ...grant },
+                      }))
+                    }
                     onDecide={decide}
                   />
                 ))}
@@ -151,6 +206,14 @@ export function Approvals({
           )}
         </div>
       )}
+
+      <ActiveExceptions
+        grants={active.data}
+        loading={active.loading}
+        error={active.error}
+        canRevoke={canDecide}
+        onRevoke={revoke}
+      />
 
       <div className="card" style={{ marginTop: 20 }}>
         <h2 className="card-title">Recently decided</h2>
@@ -195,7 +258,13 @@ export function Approvals({
                         ? relativeTime(request.decided_at)
                         : "—"}
                     </td>
-                    <td data-label="Outcome">{request.status}</td>
+                    <td data-label="Outcome">
+                      {request.status}
+                      {request.granted_duration &&
+                      request.granted_duration !== request.duration
+                        ? ` · for ${durationWords(request.granted_duration)}`
+                        : ""}
+                    </td>
                     <td data-label="Kind">{kindLabel(request)}</td>
                     <td data-label="Channel" className="muted">
                       {channelLabel(request.channel)}
@@ -235,6 +304,8 @@ function ApprovalRow({
   full,
   note,
   onNoteChange,
+  grant,
+  onGrantChange,
   onDecide,
 }: {
   request: ApprovalRequest;
@@ -243,8 +314,13 @@ function ApprovalRow({
   full?: boolean;
   note: string;
   onNoteChange: (note: string) => void;
+  grant: { duration?: string; narrow?: boolean };
+  onGrantChange: (grant: { duration?: string; narrow?: boolean }) => void;
   onDecide: (id: string, approve: boolean) => void;
 }) {
+  const exception = isException(request);
+  const choices = durationsUpTo(request.duration);
+  const duration = grant.duration ?? choices[choices.length - 1];
   return (
     <tr>
       <td
@@ -273,6 +349,34 @@ function ApprovalRow({
       {canDecide ? (
         <td data-wide>
           <div className="approval-actions">
+            {exception ? (
+              <>
+                <select
+                  className="input"
+                  aria-label="Grant for"
+                  value={duration}
+                  onChange={(e) => onGrantChange({ duration: e.target.value })}
+                >
+                  {choices.map((d) => (
+                    <option key={d} value={d}>
+                      {durationWords(d)}
+                    </option>
+                  ))}
+                </select>
+                {request.destination ? (
+                  <label className="tile-note" style={{ margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={grant.narrow ?? true}
+                      onChange={(e) =>
+                        onGrantChange({ narrow: e.target.checked })
+                      }
+                    />{" "}
+                    Only to {request.destination}
+                  </label>
+                ) : null}
+              </>
+            ) : null}
             <input
               className="input"
               type="text"
@@ -293,7 +397,7 @@ function ApprovalRow({
               data-decision="deny"
               onClick={() => onDecide(request.id, false)}
             >
-              Deny
+              {exception ? "Decline" : "Deny"}
             </button>
           </div>
         </td>
@@ -326,6 +430,85 @@ function ExceptionDetail({
           Reason: {full ? request.reason : shortText(request.reason, 120)}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The exceptions in force now: whose, for which policy, where, and how long
+ * is left, with Revoke for those who decide. Revoking reaches an online
+ * device within a couple of minutes; an offline one keeps the exception
+ * until it is back or until it ends, whichever is first.
+ */
+function ActiveExceptions({
+  grants,
+  loading,
+  error,
+  canRevoke,
+  onRevoke,
+}: {
+  grants?: ExceptionGrant[];
+  loading: boolean;
+  error?: string;
+  canRevoke: boolean;
+  onRevoke: (grant: ExceptionGrant) => void;
+}) {
+  return (
+    <div
+      className="card"
+      style={{ marginTop: 20 }}
+      data-testid="active-exceptions"
+    >
+      <h2 className="card-title">Exceptions in force</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        Each ends on its own at the time shown, on the device's clock, even if
+        the device is offline.
+      </p>
+      {loading && !grants ? (
+        <Loading />
+      ) : error ? (
+        <Notice>{error}</Notice>
+      ) : (grants ?? []).length === 0 ? (
+        <EmptyState>No exception is in force.</EmptyState>
+      ) : (
+        <div className="table-wrap">
+          <table className="table-cards">
+            <thead>
+              <tr>
+                <th>Policy</th>
+                <th>Who and where</th>
+                <th>Ends</th>
+                <th>Granted by</th>
+                {canRevoke ? <th /> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {(grants ?? []).map((g) => (
+                <tr key={g.id}>
+                  <td data-label="Policy">{g.policy_name || "—"}</td>
+                  <td data-label="Who and where">{grantScope(g)}</td>
+                  <td data-label="Ends" title={absoluteTime(g.expires_at)}>
+                    {timeLeft(g.expires_at)}
+                  </td>
+                  <td data-label="Granted by" className="muted">
+                    {g.created_by_email || "—"}
+                  </td>
+                  {canRevoke ? (
+                    <td>
+                      <ConfirmButton
+                        label="Revoke"
+                        armedLabel="Confirm revoke"
+                        className="button button-small"
+                        onConfirm={() => onRevoke(g)}
+                      />
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

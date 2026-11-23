@@ -26,6 +26,7 @@ import { vi } from "vitest";
 import "../account.js";
 import "../report.js";
 import "../explain.js";
+import "../exceptions.js";
 
 /** installChrome puts a fresh, inspectable chrome stub on globalThis. */
 export function installChrome({ answer } = {}) {

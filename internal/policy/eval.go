@@ -190,6 +190,15 @@ func Evaluate(b *Bundle, in Input) Decision {
 			}
 			continue
 		}
+		// An approved exception the device holds for this policy (grant.go)
+		// waives it the same way, ahead of any override: an override is the
+		// system tightening on its own, a grant is a person deciding.
+		if g, ok := b.grantFor(*p, in); ok {
+			if suppressed == nil {
+				suppressed, ticket = p, g.ID
+			}
+			continue
+		}
 		if p.Action.CreateIncident {
 			incident = true
 		}

@@ -27,6 +27,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/compliance"
 	"github.com/dataspace-security/dssone/internal/server/dataset"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
@@ -104,6 +105,9 @@ type Server struct {
 	// tamper is tamper protection and the uninstall codes (tamper.go). Nil on
 	// a deployment with no key encryption key; its Ready is nil-safe.
 	tamper *tamper.Service
+	// exceptions grants approved exception requests and issues offline
+	// codes (exception_grants.go). Nil-safe through Ready.
+	exceptions *exceptions.Service
 	// rollouts is nil when staged rollout is not configured; the status endpoint
 	// then reports rings and history without a promotion assessment.
 	rollouts *rollout.Service
@@ -344,6 +348,9 @@ type Options struct {
 	// Tamper is the tamper-protection service the agent listener also uses.
 	// Nil builds one from Sealer and Bundles, which is what tests get.
 	Tamper *tamper.Service
+	// Exceptions is the exception-grant service the agent listener also
+	// uses. Nil builds one from Sealer and Bundles.
+	Exceptions *exceptions.Service
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -396,6 +403,10 @@ func New(db *store.DB, opt Options) *Server {
 	s.registerChangeExecutors()
 	s.registerPublishExecutor()
 	s.setupTamper(opt.Tamper)
+	s.exceptions = opt.Exceptions
+	if s.exceptions == nil && s.sealer != nil && s.bundles != nil {
+		s.exceptions = exceptions.New(s.db, s.sealer, s.bundles, s.log)
+	}
 	s.breakglass = opt.BreakGlass
 	if s.breakglass == nil {
 		s.breakglass = breakglass.New(db, breakglass.Options{
@@ -564,6 +575,11 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/approvals", s.authenticated(s.handleListApprovals))
 	s.mux.Handle("GET /api/v1/approvals/decided", s.authenticated(s.handleListDecidedApprovals))
 	s.mux.Handle("POST /api/v1/approvals/{id}/decide", s.authenticated(s.handleDecideApproval))
+	// Approved exceptions in force, revoking one early, and offline codes
+	// (exception_grants.go).
+	s.mux.Handle("GET /api/v1/exceptions", s.authenticated(s.handleListExceptions))
+	s.mux.Handle("POST /api/v1/exceptions/{id}/revoke", s.authenticated(s.handleRevokeException))
+	s.mux.Handle("POST /api/v1/devices/{id}/exception-code", s.authenticated(s.handleExceptionCode))
 
 	s.mux.Handle("GET /api/v1/incidents", s.authenticated(s.handleListIncidents))
 	s.mux.Handle("POST /api/v1/incidents/{id}/resolve", s.authenticated(s.handleResolveIncident))

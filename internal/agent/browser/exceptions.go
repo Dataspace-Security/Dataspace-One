@@ -23,11 +23,12 @@ import (
 // queue, through the same filing queue and background loop an approve
 // verdict uses (approvals.go): nothing here waits on the network.
 //
-// What this does not do yet: an approved request is recorded, not enforced.
-// Nothing pushes a time-boxed exception back to the device, so approving
-// one does not stop the policy firing; that is the exception system proper,
-// with offline one-time codes, and it is not built. USB and file operations
-// have no prompt on the device at all, so they cannot offer the request.
+// Approving a request grants a time-boxed exception that reaches the device
+// in its signed exceptions document and is laid over the bundle on every
+// decision (internal/agent/exceptions.go); exception_codes.go is the offline
+// code and the "approved until" notice. USB and file operations have no
+// prompt on the device at all, so they cannot offer the request -- though a
+// grant, once made, applies to the policy on every channel.
 
 // ExceptionOfferTTL is how long an offer stays good after the prompt that
 // made it: long enough to write a reason, short enough that a token left in
@@ -141,6 +142,9 @@ func (s *Server) requestException(req Request) Response {
 		Reason:    clip(reason, protocol.MaxExceptionReasonBytes),
 		Duration:  req.Duration,
 		PolicyID:  offer.policyID,
+		// Destination: offer.domain, the host the stopped operation was
+		// going to, read by the agent rather than claimed by the page.
+		Destination: offer.domain,
 	}
 	switch s.fileApproval(filing) {
 	case filingQueued:

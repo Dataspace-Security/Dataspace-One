@@ -152,6 +152,17 @@ var sealedColumns = []struct {
 		reseal: `update agent_security_settings set previous_key_sealed = $2 where tenant_id = $1`,
 	},
 	{
+		kind: "exception code key",
+		// One per tenant (0102). Every device's offline-code key is derived
+		// from it, so a KEK rotation that left it behind would leave nobody
+		// able to issue an offline exception code.
+		list: `
+			select tenant_id, 'offline exception codes', key_sealed, false, tenant_id
+			from exception_code_keys
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update exception_code_keys set key_sealed = $2 where tenant_id = $1`,
+	},
+	{
 		kind: "webhook signing secret",
 		list: `
 			select tenant_id, url, secret_sealed, false, id from webhook_endpoints

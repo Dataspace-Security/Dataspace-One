@@ -11,3 +11,7 @@ func ShortenRetries(d time.Duration) (restore func()) {
 	rejectedRetry, recoveryRefusedRetry = d, d
 	return func() { rejectedRetry, recoveryRefusedRetry = oldRejected, oldRefused }
 }
+
+// ExceptionSeq is the sequence number of the exceptions document the agent
+// holds, 0 for none.
+func (a *Agent) ExceptionSeq() int64 { return a.exceptions.Seq() }

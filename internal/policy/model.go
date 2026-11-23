@@ -482,6 +482,14 @@ type Bundle struct {
 	// A tenant setting rather than a policy, carried in the bundle so the
 	// endpoint decides without asking anyone.
 	CorporateDomains []string `json:"corporate_domains,omitempty"`
+
+	// Grants are the exceptions approved for this one device, which the agent
+	// lays over the verified bundle it evaluates (grant.go). Never part of the
+	// signed bundle: a bundle is compiled for a whole group and may only
+	// carry what applies to all of it, while a grant names one device and
+	// reaches it in its own signed document. json:"-" so that no bundle, from
+	// any server, can carry one.
+	Grants []Grant `json:"-"`
 	// Coaching is the tenant's coaching-note settings: whether a block or
 	// warn message links to a short note at all, and the tenant's own
 	// wording for any note (internal/coaching). Nil means the defaults --

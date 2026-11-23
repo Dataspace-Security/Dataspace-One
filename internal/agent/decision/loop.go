@@ -342,7 +342,12 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	key := cacheKey{hash: hash, context: in.CacheFingerprint()}
 	if hash != "" && bundle != nil {
 		key.bundleVersion = bundle.Version
+		// Overrides and approved exceptions both lapse on the endpoint's
+		// clock without the bundle version moving; either changing is a miss.
 		key.overrides = bundle.OverrideEpoch(in)
+		if g := bundle.GrantEpoch(in); g != "" {
+			key.overrides += "|grants:" + g
+		}
 		if cached, ok := l.cache.get(key); ok {
 			return l.result(obs, found, cached, hash, true, datasets, fingerprints, userFloored), nil
 		}

@@ -123,6 +123,9 @@ func TestAskingForAnExceptionFilesItWithReasonAndDuration(t *testing.T) {
 		if f.Channel != "browser_upload" || !strings.HasPrefix(f.DedupeKey, "exception:") {
 			t.Errorf("channel/dedupe = %q / %q", f.Channel, f.DedupeKey)
 		}
+		if f.Destination != "mail.personal.example" {
+			t.Errorf("destination = %q, want the host the upload was going to", f.Destination)
+		}
 		if !strings.Contains(f.Message, "customers.csv to mail.personal.example") ||
 			!strings.Contains(f.Message, "No customer data to personal webmail") {
 			t.Errorf("message = %q, want what and which policy", f.Message)

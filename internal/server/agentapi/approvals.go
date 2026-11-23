@@ -113,9 +113,17 @@ func exceptionRequestOf(req protocol.ApprovalRequest) (store.ExceptionRequest, s
 	case !protocol.ValidExceptionDuration(req.Duration):
 		return store.ExceptionRequest{}, "duration must be 1h, 1d or 1w"
 	}
+	// A hostname, as the agent read it off the request: what an approver may
+	// narrow the grant to. Anything else is dropped rather than refused, so
+	// an odd destination never costs the person their request.
+	destination := strings.ToLower(strings.TrimSpace(req.Destination))
+	if len(destination) > protocol.MaxDestinationBytes || strings.ContainsAny(destination, "/:@ \t\r\n") {
+		destination = ""
+	}
 	in := store.ExceptionRequest{
 		DedupeKey: req.DedupeKey, Channel: req.Channel, ActorUser: req.ActorUser,
 		Message: req.Message, Reason: reason, Duration: req.Duration,
+		Destination: destination,
 	}
 	if req.PolicyID != "" {
 		id, err := uuid.Parse(req.PolicyID)
