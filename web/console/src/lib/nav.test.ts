@@ -52,6 +52,7 @@ describe("groupsFor", () => {
       "/inventory",
       "/policies",
       "/rollout",
+      "/classifiers",
       "/fingerprints",
       "/compliance",
       "/audit",

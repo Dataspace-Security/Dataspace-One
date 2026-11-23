@@ -7025,3 +7025,72 @@ td.cell-text {
 .impact-gate tr[data-tripped] td {
   background: var(--warning-soft);
 }
+
+/* --- Promotion window -------------------------------------------------------- */
+
+.window-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.checkbox-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.day-picker {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.day-picker legend {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-label);
+  margin-bottom: 6px;
+}
+.day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.day-chip[data-on="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.day-chip input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.window-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* --- Policies as code -------------------------------------------------------- */
+
+.code-input {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+.code-help summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.code-help pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+}

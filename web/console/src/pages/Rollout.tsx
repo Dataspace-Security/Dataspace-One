@@ -7,16 +7,21 @@ import {
   type RolloutImpact,
   type RolloutRow,
   type RolloutStatus,
+  type RolloutWindow,
   type SessionInfo,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { emergencyStop } from "../lib/protection";
 import {
+  hhmm,
   impactComparison,
   METRIC_LABEL,
+  parseHHMM,
   perDeviceDay,
   rolloutState,
   SPEED_INFO,
+  WEEKDAYS,
+  windowSummary,
 } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -140,12 +145,242 @@ export function Rollout({
           <RingLadder data={data} />
         </div>
         <div className="split-aside">
+          <PromotionWindow
+            isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+            onChanged={status.reload}
+          />
           <StopState state={data.enforcement} />
         </div>
       </div>
 
       <RolloutHistory data={data} />
     </>
+  );
+}
+
+/* --- When rollouts may widen ---------------------------------------------- */
+
+function PromotionWindow({
+  isAdmin,
+  onUnauthenticated,
+  onChanged,
+}: {
+  isAdmin: boolean;
+  onUnauthenticated: () => void;
+  onChanged: () => void;
+}) {
+  const win = useAsync(() => api.rolloutWindow(), [], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
+  const [editing, setEditing] = useState(false);
+  const w = win.data;
+  if (!w) return null;
+  const frozen = !!w.freeze_until && new Date(w.freeze_until) > new Date();
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <h2 className="card-title">Promotion window</h2>
+      <span
+        className="badge"
+        data-tone={w.open_now ? "good" : frozen ? "critical" : "warning"}
+      >
+        <span className="badge-dot" aria-hidden="true" />
+        {w.open_now ? "Open now" : frozen ? "Frozen" : "Closed now"}
+      </span>
+      <p className="tile-note" style={{ marginTop: 8 }}>
+        {windowSummary(w)}
+        {frozen
+          ? ` Frozen until ${absoluteTime(w.freeze_until!)}${w.freeze_reason ? `: ${w.freeze_reason}` : ""}.`
+          : ""}
+        {!w.open_now && w.opens_at
+          ? ` Next opens ${relativeTime(w.opens_at)}.`
+          : ""}{" "}
+        New bundles still start at the pilot ring, and you can promote by hand
+        at any time{frozen ? " (during a freeze, with Promote anyway)" : ""}.
+        Emergency rollouts ignore the window.
+      </p>
+      {isAdmin && !editing ? (
+        <button
+          className="button button-small"
+          onClick={() => setEditing(true)}
+        >
+          Change
+        </button>
+      ) : null}
+      {editing ? (
+        <WindowForm
+          initial={w}
+          onCancel={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            win.reload();
+            onChanged();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function WindowForm({
+  initial,
+  onCancel,
+  onSaved,
+}: {
+  initial: RolloutWindow;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const [enabled, setEnabled] = useState(initial.enabled);
+  const [days, setDays] = useState(initial.days || 31);
+  const [start, setStart] = useState(hhmm(initial.start_minute));
+  const [end, setEnd] = useState(hhmm(initial.end_minute));
+  const [zone, setZone] = useState(
+    initial.updated_at
+      ? initial.timezone
+      : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  );
+  const [freeze, setFreeze] = useState(
+    initial.freeze_until ? initial.freeze_until.slice(0, 10) : "",
+  );
+  const [reason, setReason] = useState(initial.freeze_reason ?? "");
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    const s = parseHHMM(start);
+    const e = parseHHMM(end);
+    if (s === undefined || e === undefined || s >= e) {
+      setError("Give the window a start before its end, as HH:MM.");
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.setRolloutWindow({
+        enabled,
+        start_minute: s,
+        end_minute: e,
+        days,
+        timezone: zone.trim(),
+        // The freeze lasts through the chosen day, in the window's zone's
+        // terms as near as a date input allows: until the next midnight UTC.
+        freeze_until: freeze
+          ? new Date(`${freeze}T23:59:59Z`).toISOString()
+          : undefined,
+        freeze_reason: freeze ? reason.trim() : undefined,
+      });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="window-form">
+      {error ? <Notice>{error}</Notice> : null}
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+        />
+        Only widen rollouts automatically inside a window
+      </label>
+      <fieldset className="day-picker" disabled={!enabled}>
+        <legend>Days</legend>
+        {WEEKDAYS.map((d, i) => (
+          <label key={d} className="day-chip" data-on={!!(days & (1 << i))}>
+            <input
+              type="checkbox"
+              checked={!!(days & (1 << i))}
+              onChange={(e) =>
+                setDays(e.target.checked ? days | (1 << i) : days & ~(1 << i))
+              }
+            />
+            {d}
+          </label>
+        ))}
+      </fieldset>
+      <div className="window-times">
+        <div className="field" style={{ margin: 0 }}>
+          <label htmlFor="window-start">From</label>
+          <input
+            id="window-start"
+            className="input"
+            value={start}
+            disabled={!enabled}
+            onChange={(e) => setStart(e.target.value)}
+          />
+        </div>
+        <div className="field" style={{ margin: 0 }}>
+          <label htmlFor="window-end">Until</label>
+          <input
+            id="window-end"
+            className="input"
+            value={end}
+            disabled={!enabled}
+            onChange={(e) => setEnd(e.target.value)}
+          />
+        </div>
+      </div>
+      <div className="field" style={{ margin: 0 }}>
+        <label htmlFor="window-zone">Timezone</label>
+        <input
+          id="window-zone"
+          className="input"
+          value={zone}
+          disabled={!enabled}
+          onChange={(e) => setZone(e.target.value)}
+          placeholder="Asia/Kolkata"
+        />
+      </div>
+      <div className="field" style={{ margin: 0 }}>
+        <label htmlFor="window-freeze">
+          Freeze all promotion until (optional)
+        </label>
+        <input
+          id="window-freeze"
+          className="input"
+          type="date"
+          value={freeze}
+          onChange={(e) => setFreeze(e.target.value)}
+        />
+      </div>
+      {freeze ? (
+        <div className="field" style={{ margin: 0 }}>
+          <label htmlFor="window-reason">Why</label>
+          <input
+            id="window-reason"
+            className="input"
+            value={reason}
+            maxLength={500}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. quarter-end close"
+          />
+        </div>
+      ) : null}
+      <div className="triage-actions">
+        <button
+          className="button button-primary button-small"
+          onClick={save}
+          disabled={busy || (enabled && days === 0)}
+        >
+          {busy ? "Saving…" : "Save"}
+        </button>
+        <button
+          className="button button-small"
+          onClick={onCancel}
+          disabled={busy}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -459,9 +694,13 @@ function ActiveRollout({
       {isAdmin ? (
         <RolloutControls
           row={row}
-          canPromoteCleanly={assessment?.promote !== false}
+          canPromoteCleanly={
+            assessment?.promote !== false ||
+            (!!assessment?.outside_window && !assessment.frozen)
+          }
           soaked={assessment?.soaked ?? false}
           held={assessment?.hold ?? false}
+          frozen={assessment?.frozen ?? false}
           busy={busy}
           onPromote={onPromote}
           onHalt={onHalt}
@@ -541,6 +780,7 @@ function RolloutControls({
   canPromoteCleanly,
   soaked,
   held,
+  frozen,
   busy,
   onPromote,
   onHalt,
@@ -550,6 +790,7 @@ function RolloutControls({
   canPromoteCleanly: boolean;
   soaked: boolean;
   held: boolean;
+  frozen: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
   onHalt: (reason: string) => void;
@@ -583,9 +824,11 @@ function RolloutControls({
 
       {needsForce ? (
         <p className="tile-note attention" style={{ marginTop: 8 }}>
-          {held
-            ? "Policy impact is well above earlier versions. If that is what this change was meant to do, promote it anyway; it is recorded as an override in the audit log."
-            : "The fleet's health is over a threshold. Promoting anyway is recorded as an override in the audit log."}{" "}
+          {frozen
+            ? "Promotion is frozen. Promoting anyway is recorded as an override in the audit log."
+            : held
+              ? "Policy impact is well above earlier versions. If that is what this change was meant to do, promote it anyway; it is recorded as an override in the audit log."
+              : "The fleet's health is over a threshold. Promoting anyway is recorded as an override in the audit log."}{" "}
           <button
             className="button button-small button-danger"
             onClick={() => onPromote(true)}

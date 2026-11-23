@@ -8,6 +8,10 @@ import {
   rolloutState,
   speedSentence,
   stageBadge,
+  daysLabel,
+  hhmm,
+  parseHHMM,
+  windowSummary,
 } from "./stages";
 
 const now = Date.parse("2026-11-23T12:00:00Z");
@@ -161,5 +165,32 @@ describe("impact numbers", () => {
     expect(perDeviceDay(0)).toBe("0");
     expect(perDeviceDay(0.001)).toBe("<0.1");
     expect(perDeviceDay(0.5)).toBe("12");
+  });
+});
+
+describe("promotion windows", () => {
+  it("reads day masks the way people write them", () => {
+    expect(daysLabel(0b0011111)).toBe("Mon–Fri");
+    expect(daysLabel(0b1111111)).toBe("every day");
+    expect(daysLabel(0b0000101)).toBe("Mon, Wed");
+  });
+  it("round-trips times", () => {
+    expect(hhmm(600)).toBe("10:00");
+    expect(hhmm(1440)).toBe("24:00");
+    expect(parseHHMM("09:30")).toBe(570);
+    expect(parseHHMM("25:00")).toBeUndefined();
+  });
+  it("summarises a window", () => {
+    expect(
+      windowSummary({
+        enabled: true,
+        start_minute: 600,
+        end_minute: 960,
+        days: 31,
+        timezone: "Asia/Kolkata",
+      }),
+    ).toBe(
+      "Rollouts widen on their own only Mon–Fri, 10:00–16:00 (Asia/Kolkata).",
+    );
   });
 });

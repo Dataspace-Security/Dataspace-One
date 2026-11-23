@@ -163,6 +163,11 @@ export function rolloutState(r: RollingRollout): {
       tone: "info",
       text: `Ready for the next ring: ${a.reason.replace(/ — waiting for someone to widen it$/, "")}. This is a cautious rollout, so it waits for you.`,
     };
+  if (a.outside_window)
+    return {
+      tone: "info",
+      text: `${capitalise(a.reason)}.${a.window_opens_at ? ` It widens on its own from ${new Date(a.window_opens_at).toLocaleString()}` : ""}${a.frozen ? "; promoting by hand needs Promote anyway." : "; you can promote it by hand now."}`,
+    };
   if (a.promote)
     return { tone: "success", text: `Ready to widen: ${a.reason}.` };
   if (a.soaked) return { tone: "warning", text: `Held back: ${a.reason}.` };
@@ -197,3 +202,50 @@ export const METRIC_LABEL: Record<string, string> = {
   "user overrides": "User overrides",
   "new incidents": "New incidents",
 };
+
+/* --- Promotion windows ----------------------------------------------------- */
+
+export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** 600 → "10:00". */
+export function hhmm(minute: number): string {
+  const h = Math.floor(minute / 60) % 24;
+  const m = minute % 60;
+  return `${String(minute === 1440 ? 24 : h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/** "10:00" → 600; undefined when it is not a time. */
+export function parseHHMM(s: string): number | undefined {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+  if (!m) return undefined;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 24 || min > 59 || (h === 24 && min > 0)) return undefined;
+  return h * 60 + min;
+}
+
+/** A day mask (Monday = bit 0) as people write it: "Mon–Fri", "Mon, Wed". */
+export function daysLabel(mask: number): string {
+  const on = WEEKDAYS.filter((_, i) => mask & (1 << i));
+  if (on.length === 7) return "every day";
+  if (on.length === 0) return "no days";
+  // A single run of consecutive days reads as a range.
+  const idx = WEEKDAYS.map((_, i) => i).filter((i) => mask & (1 << i));
+  const contiguous = idx.every((d, k) => k === 0 || d === idx[k - 1]! + 1);
+  if (contiguous && idx.length > 2)
+    return `${WEEKDAYS[idx[0]!]}–${WEEKDAYS[idx[idx.length - 1]!]}`;
+  return on.join(", ");
+}
+
+/** One line for the Rollout page: what the window is. */
+export function windowSummary(w: {
+  enabled: boolean;
+  start_minute: number;
+  end_minute: number;
+  days: number;
+  timezone: string;
+}): string {
+  if (!w.enabled)
+    return "Rollouts widen whenever their checks pass, at any hour.";
+  return `Rollouts widen on their own only ${daysLabel(w.days)}, ${hhmm(w.start_minute)}–${hhmm(w.end_minute)} (${w.timezone}).`;
+}

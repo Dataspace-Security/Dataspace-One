@@ -34,6 +34,7 @@ import { Login } from "./pages/Login";
 import { Policies } from "./pages/Policies";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
+import { Classifiers } from "./pages/Classifiers";
 import { CustomDetectors } from "./pages/CustomDetectors";
 import { Inventory } from "./pages/Inventory";
 import { Notifications } from "./pages/Notifications";
@@ -393,6 +394,10 @@ function Shell({
                       onUnauthenticated={onSignedOut}
                     />
                   }
+                />
+                <Route
+                  path="/classifiers"
+                  element={<Classifiers onUnauthenticated={onSignedOut} />}
                 />
                 <Route
                   path="/fingerprints"
