@@ -101,7 +101,10 @@ What self-update does not do:
   to time anyway.
 - A per-user install, an agent run with `-insecure`, or one not running under
   a service manager refuses offers and says why on its heartbeat.
-- On the Linux packages it is expected to fail: see [linux.md](linux.md#upgrades).
+- It does not replace a binary a package manager owns. An agent installed
+  from the deb or rpm reports *updated by package manager* and is left out of
+  the update's health check; upgrade it with packages. See
+  [linux.md](linux.md#upgrades).
 
 ### Checking a machine in the console
 

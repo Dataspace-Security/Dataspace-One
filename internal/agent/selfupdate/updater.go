@@ -45,6 +45,8 @@ type Options struct {
 	UserMode   bool
 	Insecure   bool
 	Supervised bool
+	// PackageManaged is a deb or rpm install; see PackageManaged.
+	PackageManaged bool
 	// RenameAside swaps by renaming the running binary away first; the
 	// default is true on Windows only. See Install.
 	RenameAside *bool
@@ -215,13 +217,17 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 	u.mu.Unlock()
 	d := Decide(offer, Env{
 		Running: u.opt.Running, UserMode: u.opt.UserMode, Insecure: u.opt.Insecure,
-		Supervised: u.opt.Supervised, State: st, HavePrevious: prevErr == nil,
+		Supervised: u.opt.Supervised, PackageManaged: u.opt.PackageManaged,
+		State: st, HavePrevious: prevErr == nil,
 	})
 	switch d.Action {
 	case Nothing:
 		return nil
 	case Refuse:
 		u.setStatus(protocol.UpdateRefused, offer.Version, d.Reason)
+		return nil
+	case Managed:
+		u.setStatus(protocol.UpdateManaged, offer.Version, d.Reason)
 		return nil
 	case Unavailable:
 		u.setStatus(protocol.UpdateFailed, offer.Version, d.Reason)
