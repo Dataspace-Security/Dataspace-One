@@ -824,11 +824,31 @@ export interface RolloutAssessment {
   hold?: boolean;
   /** A cautious rollout that passed every gate and waits to be widened. */
   awaiting_approval?: boolean;
+  /** Ready, but the promotion window is closed or a freeze is on. */
+  outside_window?: boolean;
+  frozen?: boolean;
+  window_opens_at?: string;
   soak_ends_at?: string;
   impact?: RolloutImpact;
 }
 
 export type RollingRollout = RolloutRow & { assessment?: RolloutAssessment };
+
+/** When rollouts may widen on their own. Days is a mask, Monday = bit 0. */
+export interface RolloutWindow {
+  enabled: boolean;
+  start_minute: number;
+  end_minute: number;
+  days: number;
+  timezone: string;
+  freeze_until?: string;
+  freeze_reason?: string;
+  updated_at?: string;
+  /** Read-only: whether automatic promotion may happen right now. */
+  open_now?: boolean;
+  reason?: string;
+  opens_at?: string;
+}
 
 export interface EnforcementState {
   disabled: boolean;
@@ -1023,6 +1043,9 @@ export interface FingerprintUpload {
   name: string;
   shingles: number;
   size_bytes: number;
+  /** The format the text was read from (docx, pdf, ...); absent for text. */
+  kind?: string;
+  truncated?: boolean;
 }
 
 /**
@@ -1094,6 +1117,40 @@ export type PublishOutcome = PublishResult | PendingPublish;
 
 export const isPendingPublish = (r: PublishOutcome): r is PendingPublish =>
   "approval_id" in r;
+
+/** One entry of the Classifiers library (GET /api/v1/classifiers). */
+export interface ClassifierEntry {
+  kind: "detector" | "custom_detector" | "fingerprint" | "dataset" | "label";
+  /** What a policy names. */
+  id: string;
+  name: string;
+  summary?: string;
+  built_in?: boolean;
+  status: "live" | "changed" | "unpublished" | "not_shipped" | "built_in";
+  used_by: { id: string; name: string; enabled: boolean }[];
+}
+
+/** Policies as code: GET /policies/export, POST /policies/import. */
+export interface PoliciesDocument {
+  kind: string;
+  exported_at?: string;
+  policies: unknown[];
+}
+
+export interface PoliciesPlanChange {
+  name: string;
+  action: "create" | "update" | "unchanged" | "delete";
+  fields?: string[];
+  error?: string;
+}
+
+export interface PoliciesPlan {
+  valid: boolean;
+  base: string;
+  changes: PoliciesPlanChange[] | null;
+  summary: Record<string, number>;
+  applied?: boolean;
+}
 
 /** How far a policy has got from trial to enforcement. */
 export type PolicyStage = "simulate" | "notify" | "enforce";
@@ -1927,6 +1984,31 @@ export const api = {
       }),
     }),
 
+  /** Every classifier, who uses it, and whether devices have it. */
+  classifiers: () =>
+    request<{ classifiers: ClassifierEntry[] | null }>(
+      "/api/v1/classifiers",
+    ).then((r) => r.classifiers ?? []),
+
+  /** Every policy as one policies-as-code document. */
+  exportPolicies: () => request<PoliciesDocument>("/api/v1/policies/export"),
+
+  /** What applying a policies document would change, or apply it. */
+  importPolicies: (
+    doc: PoliciesDocument,
+    mode: "plan" | "apply",
+    opts: { prune?: boolean; base?: string } = {},
+  ) =>
+    request<PoliciesPlan>(`/api/v1/policies/import?mode=${mode}`, {
+      method: "POST",
+      body: JSON.stringify({
+        kind: doc.kind,
+        policies: doc.policies,
+        ...(opts.prune ? { prune: true } : {}),
+        ...(opts.base ? { base: opts.base } : {}),
+      }),
+    }),
+
   /** Every policy's stage and the evidence gathered since it got there. */
   policyEvidence: () =>
     request<{ policies: PolicyEvidence[] | null }>(
@@ -1976,6 +2058,23 @@ export const api = {
     }),
 
   rolloutStatus: () => request<RolloutStatus>("/api/v1/rollouts"),
+
+  rolloutWindow: () => request<RolloutWindow>("/api/v1/rollouts/window"),
+
+  setRolloutWindow: (w: RolloutWindow) =>
+    request<RolloutWindow>("/api/v1/rollouts/window", {
+      method: "PUT",
+      body: JSON.stringify({
+        enabled: w.enabled,
+        start_minute: w.start_minute,
+        end_minute: w.end_minute,
+        days: w.days,
+        timezone: w.timezone,
+        ...(w.freeze_until
+          ? { freeze_until: w.freeze_until, freeze_reason: w.freeze_reason }
+          : {}),
+      }),
+    }),
 
   promoteRollout: (id: string, force = false) =>
     request<{ ring: number; ring_name: string; reason: string }>(
@@ -2211,7 +2310,13 @@ export const api = {
   uploadFingerprint: (name: string, file: File) =>
     request<FingerprintUpload>(
       "/api/v1/fingerprints?name=" + encodeURIComponent(name),
-      { method: "POST", body: file, headers: { "Content-Type": "text/plain" } },
+      {
+        method: "POST",
+        body: file,
+        // The server reads Word, Excel, PowerPoint, OpenDocument and PDF for
+        // their text and everything else as text; the type is informational.
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+      },
     ),
 
   deleteFingerprint: (name: string) =>

@@ -10,6 +10,7 @@ import {
   FingerprintPattern,
   Gauge,
   Gavel,
+  Library,
   GitBranch,
   History,
   Laptop,
@@ -108,6 +109,7 @@ export const GROUPS: readonly NavGroup[] = [
     items: [
       { to: "/policies", label: "Policies", icon: FileCog },
       { to: "/rollout", label: "Rollout", icon: Rocket },
+      { to: "/classifiers", label: "Classifiers", icon: Library },
       { to: "/fingerprints", label: "Fingerprints", icon: FingerprintPattern },
       { to: "/detectors", label: "Custom detectors", icon: ScanText },
     ],

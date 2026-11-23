@@ -60,7 +60,14 @@ export function Fingerprints({
       const summary = await api.uploadFingerprint(name, file);
       setResult(
         `Indexed ${summary.shingles.toLocaleString()} shingles ` +
-          `(${Math.round(summary.size_bytes / 1024)} KB index).`,
+          `(${Math.round(summary.size_bytes / 1024)} KB index)` +
+          (summary.kind
+            ? ` from the ${summary.kind.toUpperCase()}'s text`
+            : "") +
+          "." +
+          (summary.truncated
+            ? " The document was longer than the 8 MB limit, so only its first part was fingerprinted."
+            : ""),
       );
       form.reset();
       fingerprints.reload();
@@ -127,14 +134,15 @@ export function Fingerprints({
             </div>
             <div className="field" style={{ margin: 0, flex: 1 }}>
               <label htmlFor="fingerprint-file">
-                Reference document (plain text)
+                Reference document (Word, Excel, PowerPoint, PDF, OpenDocument
+                or plain text)
               </label>
               <input
                 id="fingerprint-file"
                 name="file"
                 className="input"
                 type="file"
-                accept=".txt,text/plain"
+                accept=".txt,.md,.csv,.docx,.xlsx,.pptx,.odt,.ods,.odp,.pdf,text/plain"
                 required
               />
             </div>

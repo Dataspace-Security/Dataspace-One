@@ -21,6 +21,7 @@ import {
   PageHead,
   ConfirmButton,
 } from "../components/ui";
+import { downloadPolicies, ImportPoliciesSheet } from "./PolicyCode";
 import {
   PolicyEditor,
   emptyEditorState,
@@ -123,6 +124,7 @@ export function Policies({
   const [error, setError] = useState<string | undefined>();
   const [historyFor, setHistoryFor] = useState<string | undefined>();
   const [reviewing, setReviewing] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [published, setPublished] = useState<
     { result: PublishOutcome; scope: string } | undefined
   >();
@@ -226,14 +228,34 @@ export function Policies({
         title="Policies"
         subtitle={`${rows.length} defined · ${enabled} enabled. Changes reach endpoints when you publish.`}
         actions={
-          isAdmin && editing.mode === "closed" ? (
+          <div style={{ display: "flex", gap: 8 }}>
             <button
-              className="button button-primary"
-              onClick={() => setEditing({ mode: "new" })}
+              className="button"
+              onClick={() =>
+                downloadPolicies().catch((err) =>
+                  setError(
+                    err instanceof Error ? err.message : "Could not export",
+                  ),
+                )
+              }
+              title="Download every policy as one JSON file, to keep in a repository or edit and import."
             >
-              New policy
+              Export
             </button>
-          ) : null
+            {canPublish ? (
+              <button className="button" onClick={() => setImporting(true)}>
+                Import…
+              </button>
+            ) : null}
+            {isAdmin && editing.mode === "closed" ? (
+              <button
+                className="button button-primary"
+                onClick={() => setEditing({ mode: "new" })}
+              >
+                New policy
+              </button>
+            ) : null}
+          </div>
         }
       />
 
@@ -288,6 +310,13 @@ export function Policies({
           <h2 className="card-title">If every enabled policy were in force</h2>
           <ImpactPreview preview={impact.preview} />
         </div>
+      ) : null}
+
+      {importing ? (
+        <ImportPoliciesSheet
+          onClose={() => setImporting(false)}
+          onApplied={changed}
+        />
       ) : null}
 
       {reviewing ? (
