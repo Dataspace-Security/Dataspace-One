@@ -265,9 +265,39 @@ type DestinationSel struct {
 	// exist and omitted three that do.
 	Kinds   []string `json:"kinds,omitempty"`
 	Domains []string `json:"domains,omitempty"` // supports "*.example.com"
+	// Groups names the tenant's destination groups by slug. The group is a
+	// maintained list an administrator edits in one place and many policies
+	// reference, and it is expanded into Kinds and Domains when the bundle is
+	// compiled (ExpandDestinationGroups), so the endpoint runs the ordinary
+	// domain and kind matchers and knows nothing about groups. A policy stored
+	// with a group reference stays correct when the list changes: the next
+	// publish recompiles it. A stored document that names no existing group
+	// expands to nothing, the same fail-open stance a deleted dataset takes.
+	Groups []string `json:"groups,omitempty"`
 	USBVIDs []string `json:"usb_vids,omitempty"`
 	USBPIDs []string `json:"usb_pids,omitempty"`
 	Serials []string `json:"serials,omitempty"`
+}
+
+// DestinationGroupSpec is one destination group's compiled content: the host
+// patterns and kind tag it carries, and whose account its destinations are.
+//
+// Kind is one of DestinationKinds, or "" when the group matches on its host
+// patterns only; expansion inlines it beside the selector's own kinds.
+//
+// AccountKind keys the group, not the event. The endpoint does not report
+// which account a browser is signed in with -- personal Gmail and corporate
+// Workspace both arrive as a hostname, and the browser extension cannot tell
+// which without inspecting the session, which it does not do. So a group says
+// "these destinations are personal ones" (account_kind "personal") and a
+// policy that wants personal webmail names that group; the kind is the
+// group's own metadata, shown in the console and carried in the bundle, not
+// a per-event comparison. "mixed" says the group does not key on the account.
+type DestinationGroupSpec struct {
+	Slug        string   `json:"slug"`
+	Domains     []string `json:"domains,omitempty"`
+	Kind        string   `json:"kind,omitempty"`
+	AccountKind string   `json:"account_kind"`
 }
 
 // DestinationKinds is the closed vocabulary a destination's Kind is drawn from.
@@ -372,6 +402,23 @@ type Bundle struct {
 	// content-based classification, which still only ever produces a
 	// built-in label. See docs/features/01-detection-classification.md.
 	Labels []detection.Label `json:"labels,omitempty"`
+
+	// DestinationGroups are the tenant's named destination groups referenced
+	// from its policies, keyed by slug, and the compiled form of each: the
+	// host patterns and kinds the group carries today. They travel in the
+	// bundle for the same reason Datasets and Labels do -- a device holding a
+	// verified bundle holds everything its rules need -- and ExpandDestination
+	// Groups substitutes them into the policies at compile time, so the
+	// endpoint evaluates the ordinary destination selector and a rule that
+	// names a group stays correct when the group is maintained: the next
+	// publish carries the new list. A policy that names a group absent from
+	// this map expands to nothing from that group, the same fail-open stance
+	// a deleted dataset takes; the group's own hash in the manifest is what a
+	// reviewer reads to see the group changed.
+	//
+	// omitempty so a bundle compiled before groups existed is byte-identical
+	// to the one it replaced and every signature in the fleet keeps verifying.
+	DestinationGroups map[string]DestinationGroupSpec `json:"destination_groups,omitempty"`
 
 	// Features is the device's effective feature set, per product -- the
 	// commercial entitlements the group this bundle was compiled for has

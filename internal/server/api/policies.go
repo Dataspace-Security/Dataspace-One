@@ -408,6 +408,7 @@ func conditionDeviceEmpty(d *policy.DeviceSel) bool {
 
 func conditionDestinationEmpty(d *policy.DestinationSel) bool {
 	return d == nil || (len(d.Kinds) == 0 && len(d.Domains) == 0 &&
+		len(d.Groups) == 0 &&
 		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0)
 }
 
@@ -560,8 +561,8 @@ func conditionNoEmptyLeaves(c policy.Condition) error {
 			"device.ids or device.os")
 	}
 	if c.Destination != nil && conditionDestinationEmpty(c.Destination) {
-		return fmt.Errorf("match: destination names no kind, domain or serial, so it matches " +
-			"nothing; name at least one of destination.kinds, .domains or .serials")
+		return fmt.Errorf("match: destination names no kind, domain, group or serial, so it matches " +
+			"nothing; name at least one of destination.kinds, .domains, .groups or .serials")
 	}
 	if c.Application != nil && conditionApplicationEmpty(c.Application) {
 		return fmt.Errorf("match: application names no process, so it matches nothing; name the " +
