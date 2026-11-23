@@ -100,6 +100,9 @@ type Destination struct {
 	// the kind of account signed in to the destination site, as
 	// ClassifyAccount decided it.
 	Account string
+	// Encrypted is whether the destination volume is encrypted, as the
+	// endpoint detected it; nil when it could not tell.
+	Encrypted *bool
 }
 
 // Decision is the evaluator's output. It always carries enough information to
@@ -346,7 +349,7 @@ func (c Condition) eval(in Input) bool {
 	case c.Device != nil:
 		return c.Device.matches(in)
 	case c.Destination != nil:
-		return c.Destination.matchesAccount(in)
+		return c.Destination.matchesEncrypted(in)
 	case c.Application != nil:
 		return c.Application.matches(in)
 	}

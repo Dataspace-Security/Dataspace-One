@@ -126,8 +126,12 @@ type Destination struct {
 	// such a policy compiled, signed, distributed and could never fire.
 	USBVID string
 	USBPID string
-	Domain string
-	Path   string
+	// Encrypted is whether the volume is encrypted (BitLocker To Go,
+	// dm-crypt/LUKS, encrypted APFS), as far as the collector could tell; nil
+	// when it could not. What destination.encrypted matches on.
+	Encrypted *bool
+	Domain    string
+	Path      string
 
 	// AccountDomain and AccountConsumer are what the browser extension could
 	// read about the account signed in to the destination site: its email

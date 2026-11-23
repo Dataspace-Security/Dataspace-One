@@ -393,9 +393,12 @@ func ObservationOf(req Request) collector.Observation {
 			Size: req.Size,
 		},
 		Destination: collector.Destination{
-			Kind:   req.DestKind,
-			Volume: req.DestVolume,
-			Serial: req.DestSerial,
+			Kind:      req.DestKind,
+			Volume:    req.DestVolume,
+			Serial:    req.DestSerial,
+			USBVID:    req.DestVID,
+			USBPID:    req.DestPID,
+			Encrypted: req.DestEncrypted,
 		},
 	}
 }
