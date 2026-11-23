@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/client"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -85,7 +86,7 @@ func (d *Downloader) plain() *http.Client {
 	}
 	return &http.Client{
 		Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
+			Proxy:                 client.ProxyFunc,
 			DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
 			TLSHandshakeTimeout:   15 * time.Second,
 			ResponseHeaderTimeout: 60 * time.Second,

@@ -121,6 +121,12 @@ type Config struct {
 	// heartbeat so the console can say so, rather than showing the device as
 	// protected the way a system service protects it.
 	UserMode bool `json:"user_mode,omitempty"`
+
+	// Proxy is the explicit HTTP(S) proxy for every connection to the
+	// control plane, as "host:port" or a URL; "none" connects directly.
+	// Empty means the standard environment (HTTPS_PROXY, NO_PROXY) and then
+	// the system setting (WinHTTP on Windows) decide. See client.ProxyFunc.
+	Proxy string `json:"proxy,omitempty"`
 }
 
 func Default() Config {
