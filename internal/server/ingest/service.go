@@ -631,6 +631,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		Redacted:          ev.Verdict.Redacted,
 		Sanitized:         ev.Verdict.Sanitized,
 		AgentVersion:      truncate(ev.Agent.Version, 64),
+		BundleVersion:     max(0, ev.Agent.BundleVersion),
 		Evidence:          ev.Evidence,
 		Justification:     truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
 		Declined:          ev.Verdict.Declined,

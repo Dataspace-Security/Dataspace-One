@@ -1381,3 +1381,54 @@ func TestIngestFailsClosedWhenStorageIsUnreachable(t *testing.T) {
 		}
 	}
 }
+
+// TestEventsRecordTheBundleVersionThatDecidedThem: the rollout's impact gate
+// compares versions, so each event says which one judged it. An agent that
+// reports a version is believed; an older agent that does not is credited
+// with the version its device last reported holding; and the incident an
+// event opens remembers the version that opened it.
+func TestEventsRecordTheBundleVersionThatDecidedThem(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	admin := h.env.AdminConn(t)
+
+	stored := func(eventID string) (events, incident *int64) {
+		t.Helper()
+		if err := admin.QueryRow(ctx, `
+			select e.bundle_version,
+			       (select i.opened_bundle_version from incidents i
+			        where i.tenant_id = e.tenant_id order by i.created_at desc limit 1)
+			from events e where e.tenant_id = $1 and e.event_id = $2`,
+			h.tenant.ID, eventID).Scan(&events, &incident); err != nil {
+			t.Fatalf("read event %s: %v", eventID, err)
+		}
+		return events, incident
+	}
+
+	// Nothing known: no version on the agent's event, none on the device.
+	unknown := h.event(newEventID())
+	h.ingest(t, unknown)
+	if got, _ := stored(unknown.EventID); got != nil {
+		t.Errorf("bundle version with nothing known = %d, want null", *got)
+	}
+
+	// Reported by the agent.
+	reported := h.event(newEventID())
+	reported.Agent.BundleVersion = 7
+	reported.Actor.User = "someone-else@bank.example" // a fresh incident
+	h.ingest(t, reported)
+	if got, inc := stored(reported.EventID); got == nil || *got != 7 || inc == nil || *inc != 7 {
+		t.Errorf("reported version: event %v, incident %v, want 7 and 7", got, inc)
+	}
+
+	// An older agent says nothing; its device's last heartbeat said 9.
+	if err := h.env.DB.Heartbeat(ctx, h.tenant.ID, h.device.DeviceID, h.now, 9, store.DeviceHealth{}); err != nil {
+		t.Fatal(err)
+	}
+	legacy := h.event(newEventID())
+	legacy.Actor.User = "third@bank.example"
+	h.ingest(t, legacy)
+	if got, _ := stored(legacy.EventID); got == nil || *got != 9 {
+		t.Errorf("fallback version = %v, want 9 from the device", got)
+	}
+}
