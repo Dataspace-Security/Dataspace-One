@@ -220,6 +220,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       comment: msg.comment || "",
       // An offline exception code typed into the block panel (exceptions.js).
       exception_code: msg.exceptionCode || "",
+      // The domains a webmail message is addressed to, never the addresses
+      // (mail.js). Capped here as well as in the agent.
+      recipient_domains: Array.isArray(msg.recipientDomains)
+        ? msg.recipientDomains
+            .filter((d) => typeof d === "string" && d.length <= 253)
+            .slice(0, 50)
+        : [],
       browser: browserName(),
       extension_version: chrome.runtime.getManifest().version,
     },
