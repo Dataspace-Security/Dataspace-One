@@ -25,6 +25,7 @@ import {
   SilentHoursSetting,
 } from "../components/DeviceProtection";
 import { OfflineExceptionCode } from "../components/OfflineExceptionCode";
+import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
 import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
 
 const RING_NAMES = [
@@ -776,6 +777,9 @@ export function Devices({
             onCopy={() => copyId(selected.ID, selected.Hostname)}
             onClose={() => setSelectedId(undefined)}
             canIssueCode={session.role !== "auditor" && !selected.RetiredAt}
+            canRevealUninstallCode={
+              session.role === "owner" || session.role === "admin"
+            }
           />
         ) : null}
       </div>
@@ -992,6 +996,7 @@ function DeviceDrawer({
   onCopy,
   onClose,
   canIssueCode,
+  canRevealUninstallCode,
 }: {
   device: Device;
   quarantined: boolean;
@@ -1000,6 +1005,8 @@ function DeviceDrawer({
   onClose: () => void;
   /** Whether to offer "Generate offline code" (those who decide exceptions). */
   canIssueCode?: boolean;
+  /** Whether to offer "Show uninstall code" (enforcement.kill_switch). */
+  canRevealUninstallCode?: boolean;
 }) {
   const detail = useAsync(() => api.getDevice(device.ID), [device.ID]);
 
@@ -1150,6 +1157,11 @@ function DeviceDrawer({
           ) : null}
         </dl>
         <DeviceProtection deviceId={device.ID} />
+        <DeviceAgentSecurity
+          deviceId={device.ID}
+          os={device.OS}
+          canReveal={canRevealUninstallCode}
+        />
         {canIssueCode ? <OfflineExceptionCode deviceId={device.ID} /> : null}
         {detail.error ? (
           <p className="tile-note attention" style={{ margin: 0 }}>

@@ -354,6 +354,17 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Emergency access, time-boxed and audited.",
       },
       {
+        // Read by administrators and auditors, like the audit log; the
+        // switch, codes and acknowledging need the kill-switch permission,
+        // and rotating is the owner's (internal/server/api/tamper.go).
+        to: "/settings/security",
+        label: "Security controls",
+        icon: Shield,
+        roles: ["owner", "admin", "auditor"],
+        group: "Security controls",
+        hint: "Tamper protection, uninstall codes, rotating agent secrets.",
+      },
+      {
         to: "/developers",
         label: "API & developers",
         icon: Code2,
@@ -388,6 +399,7 @@ export const SETTINGS_GROUPS: readonly string[] = [
   "Directory",
   "Integrations",
   "Change approvals & break-glass",
+  "Security controls",
   "API & developers",
   "Billing & usage",
 ];

@@ -1,0 +1,528 @@
+import { useState } from "react";
+import {
+  AGENT_SPEED_INFO,
+  AGENT_SPEEDS,
+  agentRingRows,
+  agentUpdateApi,
+  agentUpdateState,
+  managedFor,
+  startableVersions,
+  type AgentUpdateActive,
+  type AgentUpdateRow,
+  type AgentUpdateSpeed,
+} from "../lib/agentUpdate";
+import { absoluteTime, relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+import { Notice } from "./ui";
+
+/**
+ * "Agent version", on Publish & rollout: which agent versions the fleet runs
+ * ring by ring, and a new version rolled out through the same rings as
+ * policy -- pilot first, an hour's soak in each, halting on its own when the
+ * devices that took it fail to come back.
+ *
+ * Reading is open to everyone who can read rollouts; starting, promoting,
+ * halting and rolling back need rollout.manage, the same as a policy
+ * rollout, and every one is audited.
+ */
+export function AgentVersionCard({
+  isAdmin,
+  onUnauthenticated,
+}: {
+  isAdmin: boolean;
+  onUnauthenticated?: () => void;
+}) {
+  const status = useAsync(() => agentUpdateApi.status(), [], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+
+  const act = async (label: string, fn: () => Promise<string>) => {
+    setBusy(label);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      setNotice(await fn());
+      status.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const s = status.data;
+  if (!s) {
+    return status.error ? (
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2 className="card-title">Agent version</h2>
+        <p className="tile-note attention">{status.error}</p>
+      </div>
+    ) : null;
+  }
+
+  const rows = agentRingRows(s);
+  const active = s.active;
+  const newest: AgentUpdateRow | undefined = s.recent[0];
+  // The newest update, while it has an earlier version to go back to and is
+  // not the one already shown with its controls.
+  const rollbackable =
+    newest && newest.rollback_to && newest.id !== active?.id
+      ? newest
+      : undefined;
+  const startable = startableVersions(s);
+
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <h2 className="card-title">Agent version</h2>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        {s.general_version
+          ? `The general ring is on ${s.general_version}. `
+          : "No device has reported an agent version yet. "}
+        New versions roll out through the same rings as policy.
+      </p>
+
+      {error ? <Notice>{error}</Notice> : null}
+      {notice ? <Notice tone="success">{notice}</Notice> : null}
+
+      {active ? (
+        <ActiveUpdate
+          row={active}
+          managed={managedFor(s, active.version)}
+          isAdmin={isAdmin}
+          busy={busy}
+          onPromote={(force) =>
+            act("promote", async () => {
+              const r = await agentUpdateApi.promote(active.id, force);
+              return `Agent ${active.version} is now offered to the ${r.ring_name} ring.`;
+            })
+          }
+          onHalt={(reason) =>
+            act("halt", async () => {
+              await agentUpdateApi.halt(active.id, reason);
+              return `Halted. Rings that already have ${active.version} keep it until you roll back.`;
+            })
+          }
+          onRollBack={() =>
+            act("rollback", async () => {
+              const r = await agentUpdateApi.rollback(active.id);
+              return `Rolling every ring back to ${r.version}.`;
+            })
+          }
+        />
+      ) : null}
+
+      {rollbackable ? (
+        <div style={{ marginTop: 12 }}>
+          <p className="tile-note" style={{ margin: 0 }}>
+            Agent {rollbackable.version}{" "}
+            {rollbackable.status === "halted"
+              ? `was halted at the ${rollbackable.ring_name} ring${rollbackable.halt_reason ? `: ${rollbackable.halt_reason}` : ""}.`
+              : "reached every ring."}
+          </p>
+          {isAdmin ? (
+            <RollBack
+              version={rollbackable.version}
+              to={rollbackable.rollback_to!}
+              busy={busy}
+              onConfirm={() =>
+                act("rollback", async () => {
+                  const r = await agentUpdateApi.rollback(rollbackable.id);
+                  return `Rolling every ring back to ${r.version}.`;
+                })
+              }
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      <table className="ring-table table-cards" style={{ marginTop: 12 }}>
+        <thead>
+          <tr>
+            <th>Ring</th>
+            <th className="num">Devices</th>
+            <th>Agent versions</th>
+            <th>On the offered version</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.ring}>
+              <td data-label="Ring" data-wide>
+                {r.name}
+              </td>
+              <td data-label="Devices" className="num">
+                {r.devices}
+              </td>
+              <td data-label="Agent versions">
+                <span className="muted">{r.versions}</span>
+              </td>
+              <td data-label="On the offered version">
+                {r.target ? (
+                  <>
+                    <span className="ring-track" aria-hidden="true">
+                      <span
+                        className="ring-fill"
+                        style={{
+                          width: `${Math.max(r.percent, r.percent > 0 ? 2 : 0)}%`,
+                        }}
+                      />
+                    </span>
+                    <span className="muted">
+                      {" "}
+                      {r.onTarget}/{r.devices} on {r.target}
+                    </span>
+                  </>
+                ) : (
+                  <span className="badge" data-tone="neutral">
+                    <span className="badge-dot" aria-hidden="true" />
+                    no update offered
+                  </span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {!s.configured ? (
+        <p className="tile-note" style={{ marginTop: 12 }}>
+          This server has no agent releases to offer. Put the release binaries
+          and their SHA256SUMS in the server's agent distribution directory to
+          start an update from here.
+        </p>
+      ) : isAdmin && !active ? (
+        <StartUpdate
+          versions={startable}
+          busy={busy}
+          onStart={(version, speed) =>
+            act("start", async () => {
+              const r = await agentUpdateApi.start(version, speed);
+              return `Agent ${r.version} is now offered to the ${r.ring_name} ring.`;
+            })
+          }
+        />
+      ) : !isAdmin ? (
+        <p className="tile-note" style={{ marginTop: 12 }}>
+          Starting, promoting, halting or rolling back an agent update requires
+          an admin role.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ActiveUpdate({
+  row,
+  managed,
+  isAdmin,
+  busy,
+  onPromote,
+  onHalt,
+  onRollBack,
+}: {
+  row: AgentUpdateActive;
+  managed: number;
+  isAdmin: boolean;
+  busy: string | undefined;
+  onPromote: (force: boolean) => void;
+  onHalt: (reason: string) => void;
+  onRollBack: () => void;
+}) {
+  const [halting, setHalting] = useState(false);
+  const [reason, setReason] = useState("");
+  const a = row.assessment;
+  const h = a?.health;
+  const state = agentUpdateState(a);
+  // A failed health check or a freeze needs a deliberate override; an
+  // unfinished soak does not -- the person watching is the evidence.
+  const needsForce = !!a && (a.unhealthy || !!a.frozen);
+
+  return (
+    <section aria-label="Agent update in progress" style={{ marginTop: 12 }}>
+      <h3 className="card-title">
+        Agent {row.version} · {row.ring_name}
+        {row.speed !== "standard" ? (
+          <span
+            className="badge"
+            data-tone={row.speed === "emergency" ? "critical" : "info"}
+            title={AGENT_SPEED_INFO[row.speed].description}
+            style={{ marginLeft: 8 }}
+          >
+            <span className="badge-dot" aria-hidden="true" />
+            {AGENT_SPEED_INFO[row.speed].label}
+          </span>
+        ) : null}
+      </h3>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        In this ring since{" "}
+        <span title={absoluteTime(row.ring_entered_at)}>
+          {relativeTime(row.ring_entered_at)}
+        </span>
+        {row.previous_version ? `, replacing ${row.previous_version}` : ""}.
+      </p>
+      <Notice tone={state.tone}>{state.text}</Notice>
+      {h ? (
+        <div className="tile-row" style={{ marginBottom: 0 }}>
+          <div className="tile">
+            <div className="tile-label">On this version</div>
+            <div className="tile-value">{h.on_version}</div>
+            <div className="tile-note">
+              of {h.devices} in the ring · {h.updating} updating
+            </div>
+          </div>
+          <div className="tile">
+            <div className="tile-label">Failed or silent</div>
+            <div className="tile-value">{h.failed + h.silent}</div>
+            <div
+              className={
+                h.failed + h.silent > 0 ? "tile-note attention" : "tile-note"
+              }
+            >
+              {h.failed} failed · {h.silent} never came back
+            </div>
+          </div>
+          <div className="tile">
+            <div className="tile-label">Agents that crashed</div>
+            <div className="tile-value">{h.crashed_devices}</div>
+            <div className="tile-note">
+              {h.others_crashed} of {h.others} on other versions
+            </div>
+          </div>
+          <div className="tile">
+            <div className="tile-label">Updated by package manager</div>
+            <div className="tile-value">{h.managed ?? managed}</div>
+            <div className="tile-note">
+              deb and rpm installs; not counted for or against it
+              {h.refused > 0 ? ` · ${h.refused} do not update themselves` : ""}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {isAdmin ? (
+        <div style={{ marginTop: 12 }}>
+          <div className="rollout-actions">
+            <button
+              className="button button-primary"
+              onClick={() => onPromote(false)}
+              disabled={busy !== undefined || needsForce}
+            >
+              {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
+            </button>
+            <button
+              className="button"
+              onClick={() => setHalting((open) => !open)}
+              disabled={busy !== undefined}
+            >
+              Halt this update
+            </button>
+          </div>
+          {needsForce ? (
+            <p className="tile-note attention" style={{ marginTop: 8 }}>
+              {a?.frozen
+                ? "Promotion is frozen. Promoting anyway is recorded as an override in the audit log."
+                : "This ring failed its health check. Promoting anyway is recorded as an override in the audit log."}{" "}
+              <button
+                className="button button-small button-danger"
+                onClick={() => onPromote(true)}
+                disabled={busy !== undefined}
+              >
+                Promote anyway
+              </button>
+            </p>
+          ) : null}
+          {halting ? (
+            <form
+              className="inline-form"
+              style={{ marginTop: 12 }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                onHalt(reason.trim() || "halted from the console");
+                setHalting(false);
+                setReason("");
+              }}
+            >
+              <div className="field" style={{ margin: 0, flex: 1 }}>
+                <label htmlFor="agent-halt-reason">What did you see?</label>
+                <input
+                  id="agent-halt-reason"
+                  className="input"
+                  type="text"
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  placeholder="e.g. agents not coming back on the finance laptops"
+                />
+              </div>
+              <button className="button button-danger" type="submit">
+                Halt
+              </button>
+            </form>
+          ) : null}
+          {row.rollback_to ? (
+            <RollBack
+              version={row.version}
+              to={row.rollback_to}
+              busy={busy}
+              onConfirm={onRollBack}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** Roll back: names what it does, and asks once. */
+function RollBack({
+  version,
+  to,
+  busy,
+  onConfirm,
+}: {
+  version: string;
+  to: string;
+  busy: string | undefined;
+  onConfirm: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <p className="tile-note" style={{ marginTop: 12 }}>
+        <button
+          className="button button-small"
+          onClick={() => setAsking(true)}
+          disabled={busy !== undefined}
+        >
+          Roll back to {to}
+        </button>
+      </p>
+    );
+  return (
+    <div
+      className="notice notice-warning"
+      role="group"
+      aria-label="Confirm roll back"
+    >
+      <span>
+        Every ring is offered {to} again and {version} is withdrawn. Devices
+        that kept {to} on disk restore it; the rest download it.
+      </span>{" "}
+      <button
+        className="button button-small button-danger"
+        onClick={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+        disabled={busy !== undefined}
+      >
+        {busy === "rollback" ? "Rolling back…" : `Roll back to ${to}`}
+      </button>{" "}
+      <button className="button button-small" onClick={() => setAsking(false)}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+function StartUpdate({
+  versions,
+  busy,
+  onStart,
+}: {
+  versions: string[];
+  busy: string | undefined;
+  onStart: (version: string, speed: AgentUpdateSpeed) => void;
+}) {
+  const [version, setVersion] = useState(versions[0] ?? "");
+  const [speed, setSpeed] = useState<AgentUpdateSpeed>("standard");
+  const [asking, setAsking] = useState(false);
+  const chosen = versions.includes(version) ? version : (versions[0] ?? "");
+
+  if (versions.length === 0)
+    return (
+      <p className="tile-note" style={{ marginTop: 12 }}>
+        Every agent release on this server is already offered to the whole
+        fleet.
+      </p>
+    );
+
+  return (
+    <section aria-label="Start an agent update" style={{ marginTop: 12 }}>
+      <div className="approval-actions">
+        <select
+          className="input"
+          aria-label="Agent version"
+          value={chosen}
+          onChange={(e) => {
+            setVersion(e.target.value);
+            setAsking(false);
+          }}
+        >
+          {versions.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <select
+          className="input"
+          aria-label="Speed"
+          value={speed}
+          onChange={(e) => {
+            setSpeed(e.target.value as AgentUpdateSpeed);
+            setAsking(false);
+          }}
+        >
+          {AGENT_SPEEDS.map((s) => (
+            <option key={s} value={s}>
+              {AGENT_SPEED_INFO[s].label}
+            </option>
+          ))}
+        </select>
+        <button
+          className="button button-small"
+          onClick={() => setAsking(true)}
+          disabled={busy !== undefined || !chosen}
+        >
+          Start update
+        </button>
+      </div>
+      <p className="tile-note" style={{ marginTop: 6 }}>
+        {AGENT_SPEED_INFO[speed].description}
+      </p>
+      {asking ? (
+        <div
+          className="notice notice-warning"
+          role="group"
+          aria-label="Confirm agent update"
+        >
+          <span>
+            Offer agent {chosen} to the pilot ring now, at {speed} speed? Those
+            devices download it, check it, swap it in and restart; deb and rpm
+            installs leave it to their package manager.
+          </span>{" "}
+          <button
+            className="button button-small button-primary"
+            onClick={() => {
+              setAsking(false);
+              onStart(chosen, speed);
+            }}
+            disabled={busy !== undefined}
+          >
+            {busy === "start" ? "Starting…" : `Start ${chosen}`}
+          </button>{" "}
+          <button
+            className="button button-small"
+            onClick={() => setAsking(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
