@@ -67,6 +67,12 @@ func (in Input) CacheFingerprint() string {
 	write(in.Destination.USBPID)
 	write(in.Destination.Serial)
 	write(in.Destination.Account)
+	switch {
+	case in.Destination.Encrypted == nil:
+		write("encrypted:unknown")
+	default:
+		write("encrypted:" + strconv.FormatBool(*in.Destination.Encrypted))
+	}
 	writeAll(in.SourceDomains)
 
 	write(in.Process)

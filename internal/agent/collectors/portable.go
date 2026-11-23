@@ -212,7 +212,8 @@ func (c *RemovableCollector) Run(ctx context.Context, out chan<- collector.Obser
 				}
 
 				root := filepath.Join(mountRoot, name)
-				destination := collector.Destination{Kind: "removable", Volume: name, Path: root}
+				destination := collector.Destination{Kind: "removable", Volume: name, Path: root,
+					Encrypted: volumeEncrypted(root)}
 
 				if !collector.Emit(ctx, out, collector.Observation{
 					Channel:     collector.ChannelUSB,

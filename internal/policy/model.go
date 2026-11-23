@@ -286,6 +286,12 @@ type DeviceSel struct {
 	IDs  []string `json:"ids,omitempty"`
 	Tags []string `json:"tags,omitempty"`
 	OS   []string `json:"os,omitempty"`
+	// Groups names device groups by id. Like destination groups, it is a
+	// server-side reference: the bundle compiler and the simulator expand it
+	// into the group's current members' IDs (ExpandDeviceGroups), so the
+	// endpoint evaluates the ordinary ids selector. A reference that was
+	// never expanded matches nothing (fail open).
+	Groups []string `json:"groups,omitempty"`
 }
 
 type DestinationSel struct {
@@ -314,6 +320,16 @@ type DestinationSel struct {
 	// "this site, and signed in with this kind of account". An account the
 	// endpoint cannot identify is unknown and matches neither.
 	Account string `json:"account,omitempty"`
+
+	// Encrypted narrows the destination to a volume the endpoint found to be
+	// encrypted (true) or found not to be (false): BitLocker To Go on
+	// Windows, dm-crypt/LUKS on Linux, an encrypted APFS volume on macOS.
+	// Like Account it qualifies the other fields rather than adding to them.
+	// A volume whose encryption the endpoint could not establish is unknown
+	// and matches neither value, so "allow writes only to encrypted drives"
+	// is written as not{encrypted: true}: unknown is then refused, not let
+	// through. See devicecontrol.go.
+	Encrypted *bool `json:"encrypted,omitempty"`
 }
 
 // DestinationGroupSpec is one destination group's compiled content: the host
