@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/edm"
@@ -336,4 +337,22 @@ func Diff(from, to Manifest) []Change {
 		return cls[i].Name < cls[j].Name
 	})
 	return append(out, cls...)
+}
+
+// Digest is a short, stable fingerprint of what a manifest contains: every
+// policy and classifier with its hash, order-independent. A publish that
+// waits for a second person's approval records the digest of the draft it
+// was asked for, and is refused at approval if the draft no longer matches
+// -- otherwise the approver would be signing off a bundle nobody reviewed.
+func Digest(m Manifest) string {
+	lines := make([]string, 0, len(m.Policies)+len(m.Classifiers))
+	for _, p := range m.Policies {
+		lines = append(lines, "policy\x00"+p.ID+"\x00"+p.Hash)
+	}
+	for _, c := range m.Classifiers {
+		lines = append(lines, c.Kind+"\x00"+c.Name+"\x00"+c.Hash)
+	}
+	sort.Strings(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:])
 }

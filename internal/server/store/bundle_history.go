@@ -299,5 +299,5 @@ func (db *DB) DatasetDigests(ctx context.Context, tenantID uuid.UUID, names []st
 // the bad bundle is ever offered it again, and the new bundle starts at the
 // internal ring like every other.
 func (db *DB) CreateRolloutReplacing(ctx context.Context, tenantID, bundleID, rolledBack uuid.UUID) (Rollout, error) {
-	return db.createRollout(ctx, tenantID, bundleID, true, &rolledBack)
+	return db.CreateRolloutWith(ctx, tenantID, bundleID, RolloutOptions{AutoPromote: true, RolledBack: &rolledBack})
 }

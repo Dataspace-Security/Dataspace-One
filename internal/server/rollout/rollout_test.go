@@ -716,3 +716,133 @@ func TestThePromoterSeesAFreshRolloutAndPassesAnEmptyRing(t *testing.T) {
 		t.Errorf("the rollout is at ring %d, want canary (%d)", rl.Ring, store.RingCanary)
 	}
 }
+
+// --- The policy-impact gate ------------------------------------------------
+
+// events records n events with a verdict from d under a bundle version.
+func (h *harness) events(t *testing.T, d store.Device, version int64, verdict string, n int, at time.Time) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		if _, err := h.db.IngestEvent(context.Background(), h.tenant.ID, store.IncomingEvent{
+			EventID: uuid.NewString(), DeviceID: d.ID, OccurredAt: at.Add(time.Duration(i) * time.Second),
+			Channel: "usb", Operation: "file_copy", Verdict: verdict, BundleVersion: version,
+			ActorUser: "someone@bank.example",
+		}, nil); err != nil {
+			t.Fatalf("ingest: %v", err)
+		}
+	}
+}
+
+// impactSetup publishes v1 and then v2, puts four healthy pilots on v2, and
+// gives the ring a quiet week on v1 followed by blocks on v2 -- spike of
+// them, or not. It returns the v2 rollout, soaked.
+func impactSetup(t *testing.T, h *harness, spike int, speed string) store.Rollout {
+	t.Helper()
+	ctx := context.Background()
+	v1 := h.publish(t)
+	var devices []store.Device
+	for i := 0; i < 4; i++ {
+		devices = append(devices, h.device(t, fmt.Sprintf("pilot-%d", i), store.RingInternal))
+	}
+
+	// Published at the chosen speed, the same way the API does.
+	if _, err := h.db.CreatePolicy(ctx, store.Policy{TenantID: h.tenant.ID, Name: "second",
+		Enabled: true, Severity: "high", EvalOrder: 20}); err != nil {
+		t.Fatal(err)
+	}
+	v2, err := h.bundle.PublishWith(ctx, h.tenant.ID, nil, nil, "", rollout.RolloutOptionsFor(speed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil || rl.BundleVersion != v2.Version {
+		t.Fatalf("active rollout = %+v (%v), want v%d", rl, err, v2.Version)
+	}
+
+	h.events(t, devices[0], v1.Version, "block", 1, rl.StartedAt.Add(-time.Hour))
+	for _, d := range devices {
+		h.heartbeat(t, d, v2.Version, store.DeviceHealth{})
+	}
+	h.events(t, devices[1], v2.Version, "block", spike, rl.RingEnteredAt.Add(time.Minute))
+	h.now = rl.RingEnteredAt.Add(rollout.Soak + time.Minute)
+	return rl
+}
+
+// A bundle that is perfectly healthy and blocks far more than the one before
+// it is held for a person rather than widened -- or halted.
+func TestABlockSpikeHoldsTheRolloutForAPerson(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	rl := impactSetup(t, h, 25, rollout.SpeedStandard)
+
+	a, err := h.svc.Promote(ctx, rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Promote || !a.Hold {
+		t.Fatalf("assessment = promote %v hold %v (%s), want a hold", a.Promote, a.Hold, a.Reason)
+	}
+	if a.Impact == nil || !a.Impact.Checked {
+		t.Fatalf("impact = %+v, want it checked", a.Impact)
+	}
+	if !a.Impact.Metrics[0].Tripped || a.Impact.Metrics[0].Count != 25 {
+		t.Errorf("blocks metric = %+v, want 25 and tripped", a.Impact.Metrics[0])
+	}
+
+	// Still rolling, and marked held, once.
+	held, err := h.db.RolloutByID(ctx, h.tenant.ID, rl.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held.Status != "rolling" || held.HeldAt == nil || held.HeldReason == nil {
+		t.Errorf("rollout after a hold = %+v, want rolling and held", held)
+	}
+	if again, _ := h.db.HoldRollout(ctx, h.tenant.ID, rl.ID, "again", h.now); again {
+		t.Error("a second hold of a held rollout reported itself as new")
+	}
+}
+
+func TestAFewBlocksDoNotHoldARollout(t *testing.T) {
+	h := newHarness(t)
+	rl := impactSetup(t, h, rollout.MinImpactBlocks-1, rollout.SpeedStandard)
+	a, err := h.svc.Assess(context.Background(), rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Promote || a.Hold {
+		t.Errorf("assessment = promote %v hold %v (%s), want promote: below the floor", a.Promote, a.Hold, a.Reason)
+	}
+}
+
+func TestAnEmergencyRolloutSkipsTheImpactGateAndTheSoak(t *testing.T) {
+	h := newHarness(t)
+	rl := impactSetup(t, h, 25, rollout.SpeedEmergency)
+	h.now = rl.RingEnteredAt.Add(time.Second)
+	a, err := h.svc.Assess(context.Background(), rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Promote || a.Hold || !a.Soaked {
+		t.Errorf("emergency assessment = promote %v hold %v soaked %v (%s)", a.Promote, a.Hold, a.Soaked, a.Reason)
+	}
+}
+
+func TestACautiousRolloutWaitsForAPersonEvenWhenEveryGatePasses(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	rl := impactSetup(t, h, 0, rollout.SpeedCautious)
+	a, err := h.svc.Promote(ctx, rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Promote || !a.AwaitingApproval {
+		t.Fatalf("cautious assessment = promote %v awaiting %v (%s)", a.Promote, a.AwaitingApproval, a.Reason)
+	}
+	after, err := h.db.RolloutByID(ctx, h.tenant.ID, rl.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Ring != rl.Ring {
+		t.Errorf("the promoter widened a cautious rollout to ring %d", after.Ring)
+	}
+}

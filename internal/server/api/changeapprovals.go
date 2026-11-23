@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/changeapproval"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/retention"
+	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
@@ -182,6 +184,85 @@ func (s *Server) registerChangeExecutors() {
 			s.planChange(rec, req, approver, changePlanRequest{Plan: pp.Plan, Cycle: pp.Cycle}, true)
 			if rec.code >= 400 {
 				return errors.New(rec.message())
+			}
+			return nil
+		},
+	})
+}
+
+// ErrDraftChanged refuses an approval for a publish whose policies or
+// classifiers have changed since it was requested.
+var errDraftChanged = errors.New("the policies or classifiers have changed since this publish was requested; deny it and ask for a new one")
+
+// registerPublishExecutor installs bundle.publish: a publish that waited for
+// a second person. Checked again at approval against the state then -- the
+// draft must still be what was requested, and the plan must still cover
+// every rule -- and published right after the approval commits, as the
+// requester, with the approver on the audit entry.
+func (s *Server) registerPublishExecutor() {
+	s.changes.Register(store.ChangeActionBundlePublish, changeapproval.Executor{
+		Validate: func(raw json.RawMessage) error {
+			var pp publishParams
+			if err := json.Unmarshal(raw, &pp); err != nil {
+				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
+			}
+			if !rollout.ValidSpeed(pp.Speed) || pp.Draft == "" {
+				return fmt.Errorf("%w: a speed and a draft digest are required", changeapproval.ErrInvalidParams)
+			}
+			return nil
+		},
+		// Read-only checks, inside the decision so a refusal leaves the
+		// request pending and says why.
+		Apply: func(ctx context.Context, _ pgx.Tx, _ tenancy.Principal, a store.ChangeApproval) error {
+			var pp publishParams
+			if err := json.Unmarshal(a.Params, &pp); err != nil {
+				return err
+			}
+			if s.bundles == nil {
+				return errors.New("policy distribution is not configured")
+			}
+			draft, err := s.bundles.Draft(ctx, a.TenantID)
+			if err != nil {
+				return err
+			}
+			if bundle.Digest(draft) != pp.Draft {
+				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, errDraftChanged)
+			}
+			_, beyond, err := s.rulesBeyondPlan(ctx, a.TenantID)
+			if err != nil {
+				return err
+			}
+			if len(beyond) > 0 {
+				return fmt.Errorf("%w: %s use features this plan does not include",
+					changeapproval.ErrInvalidParams, strings.Join(beyond, ", "))
+			}
+			return nil
+		},
+		AfterCommit: func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error {
+			var pp publishParams
+			if err := json.Unmarshal(a.Params, &pp); err != nil {
+				return err
+			}
+			superseded := s.supersedable(ctx, a.TenantID, pp.DeviceGroupID)
+			requester := a.RequestedBy
+			record, err := s.bundles.PublishWith(ctx, a.TenantID, pp.DeviceGroupID, &requester, pp.Note,
+				rollout.RolloutOptionsFor(pp.Speed))
+			if err != nil {
+				return err
+			}
+			detail := publishDetail(record, pp.DeviceGroupID, pp.Note, pp.Speed, superseded)
+			detail["change_approval"] = a.ID.String()
+			detail["requested_by"] = a.RequestedByEmail
+			detail["approved_by"] = approver.Email
+			body, _ := json.Marshal(detail)
+			uid := approver.UserID
+			_, err = s.db.AppendAudit(ctx, store.AuditEntry{
+				TenantID: a.TenantID, ActorID: &uid, ActorEmail: approver.Email,
+				Action: "bundle.publish", TargetType: "policy_bundle", TargetID: record.ID.String(),
+				Detail: body,
+			})
+			if err != nil {
+				s.log.Error("published, but the audit entry was not written", "err", err, "bundle", record.ID)
 			}
 			return nil
 		},
@@ -485,6 +566,8 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		return rbac.RetentionChange, true
 	case store.ChangeActionEnforcementDisable:
 		return rbac.EnforcementKillSw, true
+	case store.ChangeActionBundlePublish:
+		return rbac.PolicyPublish, true
 	case store.ChangeActionBilling:
 		// Not rbac.BillingChange: that is owner-only, and the one who asks for a
 		// billing change is an owner, so requiring it of the approver too would

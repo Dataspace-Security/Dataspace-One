@@ -43,9 +43,9 @@ type rolloutStatusResponse struct {
 	// assessment. The tenant-wide bundle and each device group roll
 	// independently; Active and Assessment are the first of these, kept for
 	// API clients written before groups rolled on their own.
-	Rolling []activeRollout `json:"rolling"`
-	Rings      []ringSummary       `json:"rings"`
-	Recent     []rolloutSummary    `json:"recent"`
+	Rolling []activeRollout  `json:"rolling"`
+	Rings   []ringSummary    `json:"rings"`
+	Recent  []rolloutSummary `json:"recent"`
 	// Enforcement is the kill switch, returned here so the console can render
 	// the rollout page as one picture of what the fleet is currently doing.
 	Enforcement store.EnforcementState `json:"enforcement"`

@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -72,6 +73,95 @@ const (
 	MaxCPUPercent = 5.0
 )
 
+// Publish speeds (0094). A speed fixes how long each ring soaks, whether the
+// promoter widens it on its own, and whether the impact gate applies.
+const (
+	// SpeedStandard is the default: Soak per ring, automatic promotion while
+	// the health and impact gates pass.
+	SpeedStandard = "standard"
+	// SpeedCautious applies the same gates and soak, but every ring waits for
+	// a person to widen it.
+	SpeedCautious = "cautious"
+	// SpeedEmergency has no soak and no impact gate -- it is for a block that
+	// has to reach the fleet now -- but still halts on agent health. It is
+	// only ever started by a second person's approval.
+	SpeedEmergency = "emergency"
+)
+
+// ValidSpeed reports whether s names a speed; empty is standard.
+func ValidSpeed(s string) bool {
+	switch s {
+	case "", SpeedStandard, SpeedCautious, SpeedEmergency:
+		return true
+	}
+	return false
+}
+
+// RolloutOptionsFor is how a rollout at a speed is stored.
+func RolloutOptionsFor(speed string) store.RolloutOptions {
+	switch speed {
+	case SpeedCautious:
+		return store.RolloutOptions{Speed: SpeedCautious, AutoPromote: false}
+	case SpeedEmergency:
+		zero := 0
+		return store.RolloutOptions{Speed: SpeedEmergency, AutoPromote: true, SoakSeconds: &zero}
+	default:
+		return store.RolloutOptions{Speed: SpeedStandard, AutoPromote: true}
+	}
+}
+
+// SoakFor is how long a rollout's rings soak.
+func SoakFor(r store.Rollout) time.Duration {
+	if r.SoakSeconds != nil {
+		return time.Duration(*r.SoakSeconds) * time.Second
+	}
+	return Soak
+}
+
+// Policy-impact thresholds. The impact gate compares what devices on the new
+// bundle do with what the same ring's devices did on earlier versions over
+// ImpactBaselineWindow before the rollout started, as rates per device-hour.
+//
+// A metric trips when it is more than MaxImpactRatio times its baseline rate
+// AND at least its floor in absolute terms, so a quiet ring going from one
+// block to three does not stop a rollout. A tripped metric HOLDS the rollout
+// for a person rather than halting it: a jump in blocks is as often a new
+// policy doing exactly what it was written to do as one misfiring, and only
+// someone who knows which can tell.
+const (
+	ImpactBaselineWindow = 7 * 24 * time.Hour
+	MaxImpactRatio       = 3.0
+
+	MinImpactBlocks    = 10
+	MinImpactWarns     = 10
+	MinImpactOverrides = 5
+	MinImpactIncidents = 3
+)
+
+// ImpactMetric is one measure the impact gate compares.
+type ImpactMetric struct {
+	Name string `json:"name"`
+	// Count and BaselineCount are raw numbers in each window.
+	Count         int64 `json:"count"`
+	BaselineCount int64 `json:"baseline_count"`
+	// Rate and BaselineRate are per device-hour.
+	Rate         float64 `json:"rate"`
+	BaselineRate float64 `json:"baseline_rate"`
+	Floor        int64   `json:"floor"`
+	Tripped      bool    `json:"tripped"`
+}
+
+// Impact is the impact gate's reading of one ring.
+type Impact struct {
+	// Checked is false when the gate did not apply, with Skipped saying why.
+	Checked bool   `json:"checked"`
+	Skipped string `json:"skipped,omitempty"`
+	// Hours and BaselineHours are the two windows' lengths.
+	Hours         float64        `json:"hours"`
+	BaselineHours float64        `json:"baseline_hours"`
+	Metrics       []ImpactMetric `json:"metrics,omitempty"`
+}
+
 // There is deliberately no ErrNotReady here. A ring that has not soaked is not
 // a failed call: Assess answers with Soaked false and a Reason, so the console
 // can say "waiting" rather than "failing" and show how much longer. An error
@@ -120,14 +210,25 @@ type Assessment struct {
 	// Soaked reports whether enough time has passed, separately from health, so
 	// the console can say "waiting" rather than "failing".
 	Soaked bool `json:"soaked"`
+	// Hold is set when health passed but the impact gate did not: the
+	// rollout waits for a person instead of halting.
+	Hold bool `json:"hold"`
+	// AwaitingApproval is a cautious rollout whose ring passed every gate
+	// and is waiting for someone to widen it.
+	AwaitingApproval bool `json:"awaiting_approval"`
+	// SoakEndsAt is when the current ring's soak ends.
+	SoakEndsAt time.Time `json:"soak_ends_at"`
+	Impact     *Impact   `json:"impact,omitempty"`
 }
 
 // Assess judges whether a rollout may widen.
 func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, error) {
 	now := s.now()
+	soak := SoakFor(r)
 	a := Assessment{
-		Ring:   r.Ring,
-		Soaked: now.Sub(r.RingEnteredAt) >= Soak,
+		Ring:       r.Ring,
+		Soaked:     now.Sub(r.RingEnteredAt) >= soak,
+		SoakEndsAt: r.RingEnteredAt.Add(soak),
 	}
 
 	health, err := s.db.HealthForRing(ctx, r.TenantID, r.DeviceGroupID, r.Ring, r.BundleVersion,
@@ -151,7 +252,7 @@ func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, erro
 	}
 
 	if !a.Soaked {
-		remaining := Soak - now.Sub(r.RingEnteredAt)
+		remaining := soak - now.Sub(r.RingEnteredAt)
 		a.Reason = fmt.Sprintf("soaking for another %s", remaining.Round(time.Minute))
 		return a, nil
 	}
@@ -212,7 +313,96 @@ func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, erro
 
 	a.Promote = true
 	a.Reason = fmt.Sprintf("%d device(s) healthy on this bundle", health.OnVersion)
+	return s.withImpact(ctx, r, a, now)
+}
+
+// withImpact applies the policy-impact gate to an assessment that health has
+// already passed, and marks a cautious rollout as waiting for a person.
+func (s *Service) withImpact(ctx context.Context, r store.Rollout, a Assessment, now time.Time) (Assessment, error) {
+	impact, err := s.impact(ctx, r, a.Health, now)
+	if err != nil {
+		return Assessment{}, err
+	}
+	a.Impact = &impact
+	var tripped []string
+	for _, m := range impact.Metrics {
+		if m.Tripped {
+			tripped = append(tripped, describeMetric(m))
+		}
+	}
+	if len(tripped) > 0 {
+		a.Promote = false
+		a.Hold = true
+		a.Reason = "held for review: " + strings.Join(tripped, "; ")
+		return a, nil
+	}
+	if !r.AutoPromote {
+		a.AwaitingApproval = true
+		a.Reason += " — waiting for someone to widen it"
+	}
 	return a, nil
+}
+
+func describeMetric(m ImpactMetric) string {
+	if m.BaselineRate == 0 {
+		return fmt.Sprintf("%d %s on this version, none before it", m.Count, m.Name)
+	}
+	return fmt.Sprintf("%s at %.1f× the rate on earlier versions (%d in this ring)",
+		m.Name, m.Rate/m.BaselineRate, m.Count)
+}
+
+// impact measures the current ring on this bundle against the same ring on
+// earlier versions.
+func (s *Service) impact(ctx context.Context, r store.Rollout, health store.RingHealth, now time.Time) (Impact, error) {
+	if r.Speed == SpeedEmergency {
+		return Impact{Skipped: "an emergency publish skips the impact gate"}, nil
+	}
+	if health.OnVersion == 0 {
+		return Impact{Skipped: "no device in this ring is on this version yet"}, nil
+	}
+	earlier, err := s.db.HasEarlierBundle(ctx, r.TenantID, r.DeviceGroupID, r.BundleVersion)
+	if err != nil {
+		return Impact{}, fmt.Errorf("rollout: earlier bundle: %w", err)
+	}
+	if !earlier {
+		return Impact{Skipped: "the first bundle in this scope has nothing to compare with"}, nil
+	}
+
+	cur, err := s.db.RingImpact(ctx, r.TenantID, r.DeviceGroupID, r.Ring,
+		r.BundleVersion, r.BundleVersion, r.RingEnteredAt, now)
+	if err != nil {
+		return Impact{}, err
+	}
+	base, err := s.db.RingImpact(ctx, r.TenantID, r.DeviceGroupID, r.Ring,
+		1, r.BundleVersion-1, r.StartedAt.Add(-ImpactBaselineWindow), r.StartedAt)
+	if err != nil {
+		return Impact{}, err
+	}
+
+	// Rates per device-hour, so a seven-day baseline and a thirty-minute ring
+	// are comparable. A quarter of an hour is the least either window counts
+	// as, so a promote seconds after a ring was entered cannot divide by
+	// almost nothing.
+	hours := max(now.Sub(r.RingEnteredAt).Hours(), 0.25)
+	baseHours := ImpactBaselineWindow.Hours()
+	curDH := float64(health.OnVersion) * hours
+	baseDH := float64(max(health.Devices, 1)) * baseHours
+
+	metric := func(name string, n, b, floor int64) ImpactMetric {
+		m := ImpactMetric{Name: name, Count: n, BaselineCount: b, Floor: floor,
+			Rate: float64(n) / curDH, BaselineRate: float64(b) / baseDH}
+		m.Tripped = n >= floor && m.Rate > MaxImpactRatio*m.BaselineRate
+		return m
+	}
+	return Impact{
+		Checked: true, Hours: hours, BaselineHours: baseHours,
+		Metrics: []ImpactMetric{
+			metric("blocks", cur.Blocks, base.Blocks, MinImpactBlocks),
+			metric("warnings", cur.Warns, base.Warns, MinImpactWarns),
+			metric("user overrides", cur.Overrides, base.Overrides, MinImpactOverrides),
+			metric("new incidents", cur.Incidents, base.Incidents, MinImpactIncidents),
+		},
+	}, nil
 }
 
 // Promote advances a rollout if its current ring passes.
@@ -220,6 +410,22 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 	a, err := s.Assess(ctx, r)
 	if err != nil {
 		return Assessment{}, err
+	}
+	if a.Hold {
+		// The impact gate asks a person; the rollout stays where it is.
+		newly, err := s.db.HoldRollout(ctx, r.TenantID, r.ID, a.Reason, s.now())
+		if err != nil {
+			return a, fmt.Errorf("rollout: hold: %w", err)
+		}
+		if newly {
+			s.notifier.Emit(ctx, r.TenantID, notify.RolloutHalted, notify.Payload{
+				Title: "Rollout held for review",
+				Body: fmt.Sprintf("Bundle v%d is waiting at the %s ring: %s",
+					r.BundleVersion, RingName(r.Ring), a.Reason),
+				Link: "/rollout",
+			})
+		}
+		return a, nil
 	}
 	if !a.Promote {
 		if a.Soaked {
@@ -236,6 +442,10 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 		return a, nil
 	}
 
+	if !r.AutoPromote {
+		// Cautious: every gate passed and a person widens it.
+		return a, nil
+	}
 	if _, err := s.db.AdvanceRollout(ctx, r.TenantID, r.ID, s.now()); err != nil {
 		return a, fmt.Errorf("rollout: advance: %w", err)
 	}
@@ -280,11 +490,18 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 				log.Warn("promotion failed", "rollout", r.ID, "err", err)
 				continue
 			}
-			if assessment.Promote {
+			switch {
+			case assessment.AwaitingApproval:
+				// A cautious ring that passed: a person widens it.
+			case assessment.Promote:
 				log.Info("rollout promoted",
 					"tenant", r.TenantID, "bundle_version", r.BundleVersion,
 					"from_ring", r.Ring, "reason", assessment.Reason)
-			} else {
+			case assessment.Hold, !assessment.Soaked:
+				// Held (Promote announced it once) or still soaking: not a
+				// halt. This branch used to announce "Rollout halted" for
+				// every minute of every soak.
+			default:
 				log.Warn("rollout halted",
 					"tenant", r.TenantID, "bundle_version", r.BundleVersion,
 					"ring", r.Ring, "reason", assessment.Reason)
