@@ -31,6 +31,7 @@ import {
   Table2,
   Ticket,
   Usb,
+  Hourglass,
   Users,
   UsersRound,
   Wrench,
@@ -207,6 +208,14 @@ export const SECTIONS: readonly NavSection[] = [
         ],
       },
       { to: "/device-control", label: "Device control", icon: Usb },
+      {
+        // Watchlist and stricter-on-repeat. Lists user refs, so the same
+        // readers as the server allows: admins and the auditor.
+        to: "/adaptive",
+        label: "Adaptive",
+        icon: Hourglass,
+        roles: ["owner", "admin", "auditor"],
+      },
     ],
   },
   {
