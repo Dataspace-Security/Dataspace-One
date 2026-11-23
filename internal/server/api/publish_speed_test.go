@@ -218,3 +218,43 @@ func jsonNumber(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+// A restore publishes too, so a tenant that put publishing behind a second
+// person gets the same rule; the approval restores the version as requested.
+func TestATwoPersonTenantGatesARestoreButNotARollback(t *testing.T) {
+	az := newAuthzFixture(t)
+	az.policy(t, "Block USB", true)
+	az.publish(t, map[string]any{"note": "first"})
+	az.publish(t, map[string]any{"note": "second"})
+	setChangeMode(t, az.fixture, "bundle.publish", "two_person")
+
+	rec := az.postJSON(t, "/api/v1/bundles/1/restore", "token-a", map[string]any{"note": "go back to the first bundle"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("restore in two_person = %d, want 202: %s", rec.Code, rec.Body)
+	}
+	id, _ := decode(t, rec.Body)["approval_id"].(string)
+	if n := az.bundleCount(t); n != 2 {
+		t.Fatalf("%d bundles before approval, want 2", n)
+	}
+	rec = az.postJSON(t, changeBackend+"/"+id+"/approve", "token-a-owner", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("approve = %d %s", rec.Code, rec.Body)
+	}
+	if n := az.bundleCount(t); n != 3 {
+		t.Errorf("%d bundles after approval, want the restore as a third", n)
+	}
+	if n := az.countAudit(t, "bundle.restore"); n != 1 {
+		t.Errorf("bundle.restore audit rows = %d, want 1", n)
+	}
+
+	// A rollback is the way out of trouble and is never made to wait.
+	rolling := az.rollingRollouts(t)
+	if len(rolling) != 1 {
+		t.Fatalf("rolling = %v", rolling)
+	}
+	rec = az.postJSON(t, "/api/v1/rollouts/"+rolling[0]["id"].(string)+"/rollback", "token-a",
+		map[string]any{"note": "the restore misbehaves"})
+	if rec.Code != http.StatusCreated {
+		t.Errorf("rollback in two_person = %d, want 201 applied at once: %s", rec.Code, rec.Body)
+	}
+}

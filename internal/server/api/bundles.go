@@ -237,12 +237,15 @@ func publishDetail(record store.Bundle, groupID *uuid.UUID, note, speed string, 
 type publishParams struct {
 	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
 	Note          string     `json:"note"`
-	Speed         string     `json:"speed"`
+	Speed         string     `json:"speed,omitempty"`
 	// Draft is bundle.Digest of what would have been published when this
 	// was requested; Policies is how many policies that was, for the
 	// approver's list.
-	Draft    string `json:"draft"`
-	Policies int    `json:"policies"`
+	Draft    string `json:"draft,omitempty"`
+	Policies int    `json:"policies,omitempty"`
+	// RestoreFrom, when set, makes this a restore of that version's content
+	// rather than a publish of the draft; Speed and Draft are then unused.
+	RestoreFrom *int64 `json:"restore_from,omitempty"`
 }
 
 type bundleSummary struct {

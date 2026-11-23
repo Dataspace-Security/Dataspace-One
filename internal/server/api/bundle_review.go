@@ -484,6 +484,37 @@ func (s *Server) handleRestoreBundle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
+	// A restore publishes, so a tenant that put publishing behind a second
+	// person gets the same rule here. A rollback does not: like turning
+	// enforcement back on, it is the way out of trouble, and making it wait
+	// for a colleague would lengthen exactly the incident it ends.
+	mode, err := s.changes.Mode(r.Context(), p.TenantID, store.ChangeActionBundlePublish)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if mode == store.ChangeModeTwoPerson {
+		if _, err := s.db.BundleByVersion(r.Context(), p.TenantID, version); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, r, http.StatusNotFound, fmt.Sprintf("there is no bundle v%d", version))
+				return
+			}
+			s.fail(w, r, err)
+			return
+		}
+		a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish,
+			publishParams{Note: note, RestoreFrom: &version}, note)
+		if err != nil {
+			s.changeError(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusAccepted, map[string]any{
+			"approval_id": a.ID, "status": a.Status, "action": a.Action, "expires_at": a.ExpiresAt,
+			"message": "This restore needs a second person to approve it before it starts.",
+		})
+		return
+	}
 	s.restore(w, r, p, version, note, nil)
 }
 

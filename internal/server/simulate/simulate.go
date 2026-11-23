@@ -123,11 +123,14 @@ func (s *Service) RunBundle(ctx context.Context, tenantID uuid.UUID, window time
 		if err := decodeDocument(p.Document, &doc); err != nil {
 			return Result{}, fmt.Errorf("simulate: policy %s is not decodable: %w", p.Name, err)
 		}
-		compiled = append(compiled, policy.Policy{
+		// At its stage, the way the bundle will carry it: a policy still in
+		// simulate blocks nothing, and a preview that counted it as blocking
+		// would warn about an effect the publish cannot have.
+		compiled = append(compiled, policy.ApplyStage(policy.Policy{
 			ID: p.ID.String(), Version: p.Version, Name: p.Name, Enabled: true,
 			Severity: p.Severity, Order: p.Order,
 			Match: doc.Match, Action: doc.Action, Exceptions: doc.Exceptions,
-		})
+		}, policy.Stage(p.Stage)))
 	}
 
 	return s.run(ctx, tenantID, &policy.Bundle{
