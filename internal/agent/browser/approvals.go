@@ -82,12 +82,21 @@ type approvalState struct {
 }
 
 // approvalDedupeKey identifies the content an approve policy is asking
-// about, not the request that asked -- the same content pasted again, from
-// a different click, must land on the same key so a decision on it is
-// honoured. Built the same way the server's own dedupe_key is meant to be:
-// content and destination, never the actor or the time.
+// about and the person asking, not the request that asked -- the same
+// content pasted again, from a different click, must land on the same key so
+// a decision on it is honoured. Never the time.
+//
+// The person is part of it: an approver decides that this user may send
+// this, not that anyone at the machine may. A system agent serves every
+// signed-in user through one socket, so without the user a decision on one
+// person's request would let a second person on the same machine send the
+// same content with nobody asked. obs.Actor.User is the connection's
+// account where the listener identified it (peer.go), else the agent's
+// default, as before.
 func approvalDedupeKey(obs collector.Observation) string {
 	h := sha256.New()
+	h.Write([]byte(obs.Actor.User))
+	h.Write([]byte{0})
 	h.Write([]byte(obs.Channel))
 	h.Write([]byte{0})
 	h.Write([]byte(obs.Destination.Domain))
