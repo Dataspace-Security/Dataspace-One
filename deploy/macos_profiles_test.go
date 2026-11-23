@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dataspace-security/dssone/internal/agent/browserinstall"
 	"github.com/dataspace-security/dssone/internal/agent/service"
 )
 
@@ -212,5 +213,34 @@ func TestLoginItemsProfileMatchesTheLaunchdLabel(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("no Label rule for %s, the label the agent's LaunchDaemon uses", service.Label)
+	}
+}
+
+// The extension profile is the only way a Mac's Chrome or Edge is told to
+// install the extension, so it must name the ID the extension really has and
+// the update manifest the server publishes, in both browsers' payloads.
+func TestExtensionProfileForceInstallsTheRealExtension(t *testing.T) {
+	p, ok := loadProfiles(t)["macos/profiles/dssone-extension.mobileconfig"]
+	if !ok {
+		t.Fatal("deploy/macos/profiles/dssone-extension.mobileconfig is missing")
+	}
+	for _, typ := range []string{"com.google.Chrome", "com.microsoft.Edge"} {
+		c := payloadOfType(t, p, typ)
+		list, _ := c["ExtensionInstallForcelist"].([]any)
+		if len(list) != 1 {
+			t.Fatalf("%s: ExtensionInstallForcelist has %d entries, want 1", typ, len(list))
+		}
+		entry, _ := list[0].(string)
+		id, url, found := strings.Cut(entry, ";")
+		if !found || id != browserinstall.ExtensionID {
+			t.Errorf("%s: entry %q does not name extension %s", typ, entry, browserinstall.ExtensionID)
+		}
+		if !strings.HasPrefix(url, "https://") || !strings.HasSuffix(url, browserinstall.UpdatePath) {
+			t.Errorf("%s: update URL %q is not https://<console>%s", typ, url, browserinstall.UpdatePath)
+		}
+		if strings.Contains(url, "REPLACE_WITH_CONSOLE_ORIGIN") &&
+			!(strings.Contains(p.PayloadDescription, "PLACEHOLDER") && strings.Contains(p.PayloadDescription, "REPLACE_WITH_CONSOLE_ORIGIN")) {
+			t.Errorf("%s: the origin is a placeholder but the profile's description does not say so", typ)
+		}
 	}
 }

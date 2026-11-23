@@ -47,10 +47,12 @@ if [[ "$(uname -s)" != Darwin ]] || ! command -v pkgbuild >/dev/null 2>&1; then
     exit 1
 fi
 for arch in arm64 amd64; do
-    if [[ ! -f "dist/dssone-agent-darwin-$arch" ]]; then
-        echo "build-macos-pkg: missing dist/dssone-agent-darwin-$arch; run 'make release' first" >&2
-        exit 1
-    fi
+    for bin in dssone-agent dssone-browser-host; do
+        if [[ ! -f "dist/$bin-darwin-$arch" ]]; then
+            echo "build-macos-pkg: missing dist/$bin-darwin-$arch; run 'make release' first" >&2
+            exit 1
+        fi
+    done
 done
 
 work=$(mktemp -d)
@@ -60,6 +62,11 @@ mkdir -p "$work/root/usr/local/bin" "$work/scripts" "$OUT"
 lipo -create -output "$work/root/usr/local/bin/dssone-agent" \
     dist/dssone-agent-darwin-arm64 dist/dssone-agent-darwin-amd64
 chmod 0755 "$work/root/usr/local/bin/dssone-agent"
+# The browser extension's native host, beside the agent, where `install`
+# registers it with Chrome, Edge and Chromium.
+lipo -create -output "$work/root/usr/local/bin/dssone-browser-host" \
+    dist/dssone-browser-host-darwin-arm64 dist/dssone-browser-host-darwin-amd64
+chmod 0755 "$work/root/usr/local/bin/dssone-browser-host"
 lipo -info "$work/root/usr/local/bin/dssone-agent"
 
 # installer(8) runs scripts named exactly preinstall and postinstall.

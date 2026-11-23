@@ -97,6 +97,13 @@ jobs:
             GOOS=windows GOARCH=$arch go build -trimpath -ldflags "$ldflags -H windowsgui" \
               -o "stage/agent/dssone-agentw-windows-$arch.exe" ./cmd/dssone-agent
           done
+          # The browser extension's native host, for each platform: the one-line
+          # installer puts it beside the agent and `install` registers it.
+          for t in windows/amd64/.exe windows/arm64/.exe windows/386/.exe darwin/arm64/ darwin/amd64/ linux/amd64/ linux/arm64/; do
+            IFS=/ read -r goos goarch ext <<<"$t"
+            GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "$ldflags" \
+              -o "stage/agent/dssone-browser-host-${goos}-${goarch}${ext}" ./cmd/dssone-browser-host
+          done
           # For the MSI, which ships the browser extension's native host too.
           mkdir -p stage/msi-input
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags" \
@@ -120,6 +127,23 @@ jobs:
           OUT=dist/msi bash scripts/build-msi.sh
           cp dist/msi/DataspaceOneAgent.msi stage/agent/DataspaceOneAgent-x64.msi
           rm -rf stage/msi-input dist
+
+      # The signed extension, served at /downloads/extension/ with an
+      # update.xml the server writes for its own origin. Without the key
+      # there is none, the routes answer 404, and the install scripts write no
+      # force-install policy.
+      - name: Browser extension
+        env:
+          DSSONE_EXTENSION_KEY: ${{ secrets.DSSONE_EXTENSION_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DSSONE_EXTENSION_KEY" ]; then
+            echo "::warning::DSSONE_EXTENSION_KEY is not set; no browser extension is served"
+            exit 0
+          fi
+          OUT=stage/extension scripts/build-extension.sh
+          cp stage/extension/dssone.crx stage/agent/dssone.crx
+          rm -rf stage/extension
 
       - name: Checksums for the agent downloads
         run: |

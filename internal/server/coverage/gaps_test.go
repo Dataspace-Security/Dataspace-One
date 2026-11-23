@@ -147,6 +147,54 @@ func TestExtensionGapReadsTheSoftwareInventory(t *testing.T) {
 	}
 }
 
+// When the agent reports what it set up for the extension, the fix says why
+// the extension is not there rather than only "install it".
+func TestExtensionGapExplainsTheInstallState(t *testing.T) {
+	fixFor := func(os string, b *store.BrowserInstall) string {
+		d := healthy()
+		d.OS, d.ExtensionOK, d.BrowserInstall = os, false, b
+		for _, g := range Derive(d, now, DefaultOptions()) {
+			if g.Kind == GapExtension {
+				return g.Fix
+			}
+		}
+		t.Fatal("no extension gap")
+		return ""
+	}
+	full := []string{"brave", "chrome", "chromium", "edge"}
+
+	unmanaged := fixFor(OSWindows, &store.BrowserInstall{Policy: []string{"chrome", "edge"}, NativeHost: full, Managed: "no"})
+	if !strings.HasPrefix(unmanaged, "Not domain/MDM-managed: Chrome ignores off-store force-install") ||
+		!strings.Contains(unmanaged, "Chrome Web Store listing (pending) or enrol the machine") ||
+		!strings.Contains(unmanaged, "Chrome and Edge") {
+		t.Errorf("unmanaged Windows: %q", unmanaged)
+	}
+	if got := fixFor(OSWindows, &store.BrowserInstall{Policy: []string{"chrome"}, NativeHost: full}); !strings.Contains(got, "If this machine is not domain- or MDM-managed") {
+		t.Errorf("unknown management: %q", got)
+	}
+	if got := fixFor(OSWindows, &store.BrowserInstall{NativeHost: full, UserScope: true}); !strings.Contains(got, "per-user install") {
+		t.Errorf("per-user: %q", got)
+	}
+	if got := fixFor(OSWindows, &store.BrowserInstall{NativeHost: full}); !strings.Contains(got, "EXTENSION_UPDATE_URL") {
+		t.Errorf("no policy: %q", got)
+	}
+	if got := fixFor(OSMac, &store.BrowserInstall{NativeHost: []string{"chrome"}}); !strings.Contains(got, "mobileconfig") {
+		t.Errorf("macOS without a profile: %q", got)
+	}
+	if got := fixFor(OSWindows, &store.BrowserInstall{Policy: []string{"chrome"}, Managed: "yes"}); !strings.Contains(got, "native host is not registered") {
+		t.Errorf("no native host: %q", got)
+	}
+	// Managed, policy and host in place: nothing specific to say, so the
+	// general fix stands.
+	if got := fixFor(OSWindows, &store.BrowserInstall{Policy: []string{"chrome"}, NativeHost: full, Managed: "yes"}); !strings.HasPrefix(got, "Install the DSS ONE extension") {
+		t.Errorf("all in place: %q", got)
+	}
+	// An agent that does not report it: unchanged.
+	if got := fixFor(OSWindows, nil); !strings.HasPrefix(got, "Install the DSS ONE extension") {
+		t.Errorf("not reported: %q", got)
+	}
+}
+
 func TestCannotBlockFixDependsOnThePlatform(t *testing.T) {
 	d := healthy()
 	d.OS, d.ShimHealthy = OSLinux, false

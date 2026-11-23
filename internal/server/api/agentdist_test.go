@@ -1,8 +1,12 @@
 package api
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/dataspace-security/dssone/internal/crx"
 )
 
 // distDir makes a directory the way scripts/build-release.sh leaves one: the
@@ -237,14 +243,21 @@ func TestTheUnixScriptInstallsForTheUserWithoutRoot(t *testing.T) {
 	}
 	home := t.TempDir()
 	record := filepath.Join(home, "calls")
-	agent := "#!/bin/sh\necho \"$*\" >> '" + record + "'\n"
+	agent := "#!/bin/sh\necho \"$*\" >> '" + record + "'\n" +
+		"if [ \"$1\" = uninstall ]; then echo \"keep=$DSSONE_KEEP_BROWSER\" >> '" + record + "'; fi\n"
 	sum := sha256.Sum256([]byte(agent))
 	dir := t.TempDir()
 	const name = "dssone-agent-linux-amd64"
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(agent), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(hex.EncodeToString(sum[:])+"  "+name+"\n"), 0o644); err != nil {
+	const hostName = "dssone-browser-host-linux-amd64"
+	hostSum := sha256.Sum256([]byte("host"))
+	if err := os.WriteFile(filepath.Join(dir, hostName), []byte("host"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sums := hex.EncodeToString(sum[:]) + "  " + name + "\n" + hex.EncodeToString(hostSum[:]) + "  " + hostName + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sums), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(nil)
@@ -256,7 +269,7 @@ func TestTheUnixScriptInstallsForTheUserWithoutRoot(t *testing.T) {
 	srv.Config.Handler = h
 
 	script := filepath.Join(t.TempDir(), "install.sh")
-	body := strings.ReplaceAll(unixInstallScript, "__ORIGIN__", srv.URL)
+	body := strings.NewReplacer("__ORIGIN__", srv.URL, "__EXTENSION_UPDATE_URL__", "").Replace(unixInstallScript)
 	if err := os.WriteFile(script, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -275,12 +288,17 @@ func TestTheUnixScriptInstallsForTheUserWithoutRoot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".local", "bin", "dssone-agent")); err != nil {
 		t.Fatalf("the agent is not in ~/.local/bin: %v", err)
 	}
+	if got, err := os.ReadFile(filepath.Join(home, ".local", "bin", "dssone-browser-host")); err != nil || string(got) != "host" {
+		t.Fatalf("the browser host is not beside the agent: %q %v", got, err)
+	}
 	run() // a re-run uninstalls the user registration before replacing the file
 	calls, err := os.ReadFile(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "install dsone1.test-code -user\nuninstall -user\ninstall dsone1.test-code -user\n"
+	// The re-run keeps the browser setup: taking the force-install policy
+	// away between the two would make the browser remove the extension.
+	want := "install dsone1.test-code -user\nuninstall -user\nkeep=1\ninstall dsone1.test-code -user\n"
 	if string(calls) != want {
 		t.Errorf("agent calls:\n%s\nwant:\n%s", calls, want)
 	}
@@ -382,5 +400,175 @@ func TestTheWindowsScriptPicksTheNativeArchitecture(t *testing.T) {
 				t.Errorf("agentFileRe refuses %s", n)
 			}
 		}
+	}
+}
+
+// writeExtension adds a CRX3, signed with a key made for this test, to an
+// agent-dist directory, and returns its bytes.
+func writeExtension(t *testing.T, dir string) []byte {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "manifest.json"),
+		[]byte(`{"manifest_version":3,"name":"DSS ONE","version":"1.4.0"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := crx.ZipDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := crx.Pack(archive, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ExtensionCRXName), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// What a force-install policy points a browser at: an update manifest on the
+// console's origin naming the package's own ID, version, download URL and
+// hash, and the package itself, byte for byte.
+func TestTheExtensionIsServedWithItsUpdateManifest(t *testing.T) {
+	dir := distDir(t, "dssone-agent-linux-amd64")
+	pkg := writeExtension(t, dir)
+	h := distServer(t, dir)
+
+	rec := get(h, http.MethodGet, "/downloads/extension/update.xml")
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/xml") {
+		t.Fatalf("update.xml: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	var doc struct {
+		XMLName xml.Name `xml:"http://www.google.com/update2/response gupdate"`
+		App     struct {
+			AppID string `xml:"appid,attr"`
+			Check struct {
+				Codebase string `xml:"codebase,attr"`
+				Version  string `xml:"version,attr"`
+				Hash     string `xml:"hash_sha256,attr"`
+			} `xml:"updatecheck"`
+		} `xml:"app"`
+	}
+	if err := xml.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, rec.Body.String())
+	}
+	parsed, err := crx.Parse(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(pkg)
+	if doc.App.AppID != parsed.ID || doc.App.Check.Version != "1.4.0" ||
+		doc.App.Check.Codebase != "https://one.example.com/downloads/extension/dssone.crx" ||
+		doc.App.Check.Hash != hex.EncodeToString(sum[:]) {
+		t.Errorf("update.xml = %+v", doc.App)
+	}
+
+	rec = get(h, http.MethodGet, "/downloads/extension/dssone.crx")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/x-chrome-extension" ||
+		!bytes.Equal(rec.Body.Bytes(), pkg) {
+		t.Fatalf("dssone.crx: %d %q, %d bytes", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+	}
+	if rec := get(h, http.MethodHead, "/downloads/extension/dssone.crx"); rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("HEAD dssone.crx: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+
+	// Nothing else under the prefix, whatever is on disk.
+	if err := os.WriteFile(filepath.Join(dir, "other.crx"), pkg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/downloads/extension/", "/downloads/extension/other.crx",
+		"/downloads/extension/SHA256SUMS", "/downloads/extension/dssone-agent-linux-amd64", "/downloads/extension/update.xml/x"} {
+		if rec := get(h, http.MethodGet, path); rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, rec.Code)
+		}
+	}
+	if rec := get(h, http.MethodPost, "/downloads/extension/update.xml"); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST update.xml = %d", rec.Code)
+	}
+	// Under /downloads/agent/ it is not an agent and is not served.
+	if rec := get(h, http.MethodGet, "/downloads/agent/dssone.crx"); rec.Code != http.StatusNotFound {
+		t.Errorf("/downloads/agent/dssone.crx = %d", rec.Code)
+	}
+
+	// The install scripts tell `install` where the update manifest is.
+	for _, path := range []string{"/install/windows.ps1", "/install/unix.sh"} {
+		body := get(h, http.MethodGet, path).Body.String()
+		if !strings.Contains(body, "'https://one.example.com/downloads/extension/update.xml'") ||
+			strings.Contains(body, "__EXTENSION_UPDATE_URL__") {
+			t.Errorf("%s does not carry the update URL", path)
+		}
+		if !strings.Contains(body, "-extension-update-url") || !strings.Contains(body, "DSSONE_KEEP_BROWSER") {
+			t.Errorf("%s does not pass the extension flags", path)
+		}
+	}
+}
+
+func TestNoExtensionMeansNoExtensionRoutesAndNoPolicy(t *testing.T) {
+	h := distServer(t, distDir(t, "dssone-agent-linux-amd64"))
+	for _, path := range []string{"/downloads/extension/update.xml", "/downloads/extension/dssone.crx"} {
+		if rec := get(h, http.MethodGet, path); rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, rec.Code)
+		}
+	}
+	body := get(h, http.MethodGet, "/install/unix.sh").Body.String()
+	if !strings.Contains(body, "extension_update_url=''") {
+		t.Error("with no extension the script still names an update manifest")
+	}
+	body = get(h, http.MethodGet, "/install/windows.ps1").Body.String()
+	if !strings.Contains(body, "$extensionUpdateUrl = ''") {
+		t.Error("with no extension the PowerShell script still names an update manifest")
+	}
+}
+
+func TestABrokenExtensionFailsAtStart(t *testing.T) {
+	dir := distDir(t, "dssone-agent-linux-amd64")
+	pkg := writeExtension(t, dir)
+	pkg[len(pkg)-10] ^= 0xff
+	if err := os.WriteFile(filepath.Join(dir, ExtensionCRXName), pkg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WithAgentDist(http.NotFoundHandler(), dir, "https://one.example.com"); err == nil {
+		t.Error("a CRX whose signature does not verify was accepted")
+	}
+	if err := os.WriteFile(filepath.Join(dir, ExtensionCRXName), []byte("PK\x03\x04 a zip, not a crx"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WithAgentDist(http.NotFoundHandler(), dir, "https://one.example.com"); err == nil {
+		t.Error("a file that is not a CRX was accepted")
+	}
+}
+
+// The native host is served like the agents, for each platform, when listed.
+func TestTheBrowserHostIsServed(t *testing.T) {
+	names := []string{"dssone-agent-linux-amd64", "dssone-browser-host-linux-amd64",
+		"dssone-browser-host-darwin-arm64", "dssone-browser-host-windows-amd64.exe"}
+	h := distServer(t, distDir(t, names...))
+	for _, n := range names {
+		if rec := get(h, http.MethodGet, "/downloads/agent/"+n); rec.Code != http.StatusOK || rec.Body.String() != "binary:"+n {
+			t.Errorf("%s: %d", n, rec.Code)
+		}
+	}
+	if rec := get(h, http.MethodGet, "/downloads/agent/dssone-browser-host-plan9-amd64"); rec.Code != http.StatusNotFound {
+		t.Errorf("an unlisted name: %d", rec.Code)
+	}
+}
+
+// The console offers the MSI's EXTENSION_UPDATE_URL only when the server
+// serves an extension: a policy pointing at a 404 installs nothing.
+func TestExtensionUpdateURLForNeedsAPackage(t *testing.T) {
+	dir := distDir(t, "dssone-agent-linux-amd64")
+	if got := ExtensionUpdateURLFor(dir, "https://one.example.com"); got != "" {
+		t.Errorf("no package: %q", got)
+	}
+	writeExtension(t, dir)
+	if got := ExtensionUpdateURLFor(dir, "https://one.example.com/"); got != "https://one.example.com/downloads/extension/update.xml" {
+		t.Errorf("with a package: %q", got)
+	}
+	if got := ExtensionUpdateURLFor("", "https://one.example.com"); got != "" {
+		t.Errorf("no dist dir: %q", got)
 	}
 }

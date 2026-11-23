@@ -67,6 +67,12 @@ type createTokenResponse struct {
 	// when the deployment hosts the agent, and only beside an enrolment code: a
 	// line without a code would install an agent that enrols nothing.
 	InstallerURL string `json:"installer_url,omitempty"`
+
+	// ExtensionUpdateURL is the browser extension's update manifest on that
+	// origin, present only beside InstallerURL and only when the deployment
+	// serves the extension, for the MSI's EXTENSION_UPDATE_URL. The one-line
+	// scripts carry it themselves.
+	ExtensionUpdateURL string `json:"extension_update_url,omitempty"`
 }
 
 func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Request) {
@@ -136,12 +142,17 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 		code, _ = enrolcode.Encode(s.agentURL, plaintext)
 	}
 
-	var installer string
+	var installer, extension string
 	if code != "" {
 		installer = s.installerURL
 	}
+	if installer != "" {
+		extension = s.extensionUpdateURL
+	}
 
 	writeJSON(w, r, http.StatusCreated, createTokenResponse{
+		ExtensionUpdateURL: extension,
+
 		EnrolmentCode: code,
 		InstallerURL:  installer,
 		ID:            saved.ID,

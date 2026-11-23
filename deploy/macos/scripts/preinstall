@@ -20,7 +20,7 @@ LOG=/var/log/dssone-agent-install.log
 if [ -x "$AGENT" ]; then
     {
         printf '%s preinstall: unregistering the running agent before the upgrade\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        "$AGENT" uninstall 2>&1
+        DSSONE_KEEP_BROWSER=1 "$AGENT" uninstall 2>&1
     } >>"$LOG" 2>&1 || true
 fi
 exit 0

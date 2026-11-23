@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -232,6 +233,11 @@ type DeviceHealth struct {
 	// service; see 0091_device_user_mode.sql.
 	UserMode bool
 
+	// BrowserInstall is what the agent finds set up for the browser
+	// extension; nil from an agent that does not report it, which clears
+	// what an earlier one said. See 0105_device_browser_install.sql.
+	BrowserInstall *BrowserInstall
+
 	// Mode is the stance the agent is configured to take: "monitor" or
 	// "enforce". Empty (an agent too old to say) leaves the stored mode alone,
 	// as does anything else, so a malformed beat cannot flip a device's
@@ -242,6 +248,28 @@ type DeviceHealth struct {
 	// fleet always read as monitoring and the rollout gate that asks "can the
 	// devices in enforce mode still block" never had a device to ask about.
 	Mode string
+}
+
+// BrowserInstall mirrors protocol.BrowserInstall: which browsers have a
+// force-install entry for the extension and its native host registered, and
+// whether a Windows machine is managed ("yes", "no", or "" unknown).
+type BrowserInstall struct {
+	Policy     []string `json:"policy,omitempty"`
+	NativeHost []string `json:"native_host,omitempty"`
+	Managed    string   `json:"managed,omitempty"`
+	UserScope  bool     `json:"user_scope,omitempty"`
+}
+
+// json is the column value: nil (SQL null) for nil.
+func (b *BrowserInstall) json() []byte {
+	if b == nil {
+		return nil
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return nil
+	}
+	return raw
 }
 
 // Heartbeat records liveness and health. Returns pgx.ErrNoRows when the device
@@ -272,6 +300,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
+			    health_browser_install = $19::jsonb,
 			    health_reported_at = $2
 			where id = $1`,
 			deviceID, at, bundleVersion,
@@ -279,7 +308,8 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.CPUPercent, health.SpoolDepth, health.ExtensionOK,
 			health.ContentVersion, health.ContentRejected,
 			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
-			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode)
+			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode,
+			health.BrowserInstall.json())
 		if err != nil {
 			return err
 		}

@@ -14,8 +14,9 @@
 # Values from the environment, set by the build script:
 #   VERSION       x.y.z
 #   ARCH          amd64 | arm64 (nfpm maps these to x86_64/aarch64 for rpm)
-# and the binary for ARCH staged at dist/pkg-stage/dssone-agent (nfpm does not
-# expand the environment in a source path).
+# and the binaries for ARCH staged at dist/pkg-stage/dssone-agent and
+# dist/pkg-stage/dssone-browser-host (nfpm does not expand the environment in
+# a source path).
 name: dssone-agent
 arch: ${ARCH}
 platform: linux
@@ -39,6 +40,14 @@ description: |-
 contents:
   - src: dist/pkg-stage/dssone-agent
     dst: /usr/bin/dssone-agent
+    file_info:
+      mode: 0755
+
+  # The browser extension's native host. `dssone-agent install` (run by the
+  # postinstall) registers it with Chrome, Chromium and Edge from beside the
+  # agent; without it the extension cannot reach the agent.
+  - src: dist/pkg-stage/dssone-browser-host
+    dst: /usr/bin/dssone-browser-host
     file_info:
       mode: 0755
 

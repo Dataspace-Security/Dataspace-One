@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -66,6 +67,10 @@ type DeviceCoverage struct {
 	// reported. The coverage package decides which of them really are.
 	Browsers []string
 
+	// BrowserInstall is what the agent finds set up for the extension; nil
+	// when it has not reported it.
+	BrowserInstall *BrowserInstall
+
 	Quarantined bool
 	Retired     bool
 }
@@ -87,7 +92,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       d.enrolled_at, d.last_seen_at, d.health_reported_at,
 			       d.health_extension_ok, d.health_shim_healthy,
 			       d.health_content_version, d.health_content_rejected,
-			       d.health_insecure_transport, d.health_user_mode,
+			       d.health_insecure_transport, d.health_user_mode, d.health_browser_install,
 			       d.health_spool_depth, d.health_spool_bytes, d.health_events_dropped,
 			       d.health_crashes, d.health_verdict_timeouts,
 			       d.last_software_report_at,
@@ -106,14 +111,21 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 		defer rows.Close()
 		for rows.Next() {
 			var c DeviceCoverage
+			var browserInstall []byte
 			if err := rows.Scan(&c.ID, &c.Hostname, &c.OS, &c.OSVersion, &c.AgentVersion,
 				&c.Mode, &c.DeviceGroupID, &c.GroupName, &c.BundleVersion, &c.RolloutRing,
 				&c.RingPinned, &c.EnrolledAt, &c.LastSeenAt, &c.HealthReportedAt,
 				&c.ExtensionOK, &c.ShimHealthy, &c.ContentVersion, &c.ContentRejected,
-				&c.InsecureTransport, &c.UserMode, &c.SpoolDepth, &c.SpoolBytes,
+				&c.InsecureTransport, &c.UserMode, &browserInstall, &c.SpoolDepth, &c.SpoolBytes,
 				&c.EventsDropped, &c.Crashes, &c.VerdictTimeouts, &c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired); err != nil {
 				return err
+			}
+			if len(browserInstall) > 0 {
+				var b BrowserInstall
+				if json.Unmarshal(browserInstall, &b) == nil {
+					c.BrowserInstall = &b
+				}
 			}
 			out = append(out, c)
 		}

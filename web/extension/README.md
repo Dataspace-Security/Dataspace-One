@@ -31,35 +31,51 @@ interception; this is that decision made concrete.
 
 ## Layout
 
-| File                        | Role                                                          |
-| --------------------------- | ------------------------------------------------------------- |
-| `manifest.json`             | MV3 manifest. Content script at `document_start`, all frames. |
-| `background.js`             | Service worker. The only part that speaks native messaging.   |
-| `content.js`                | Runs in the page. Intercepts, asks, replays or refuses.       |
-| `account.js`                | Reads which kind of account the page is signed in with.       |
-| `explain.js`                | The "why, instead, ask for an exception" panel.               |
-| `native-host-manifest.json` | Registers `dssone-browser-host` with the browser.                |
+| File                        | Role                                                           |
+| --------------------------- | -------------------------------------------------------------- |
+| `manifest.json`             | MV3 manifest. Content script at `document_start`, all frames.  |
+| `background.js`             | Service worker. The only part that speaks native messaging.    |
+| `content.js`                | Runs in the page. Intercepts, asks, replays or refuses.        |
+| `account.js`                | Reads which kind of account the page is signed in with.        |
+| `explain.js`                | The "why, instead, ask for an exception" panel.                |
+| `native-host-manifest.json` | Example native host manifest; the agent writes the real one.   |
+| `icon128.png`               | The icon the manifest names (Chrome will not load without it). |
 
 ## Installing it
 
-The extension is deployed by group policy in a managed fleet — `ExtensionInstallForcelist`
-on Chrome and Edge — so that a user cannot remove it without that being visible.
-Loading it unpacked is for development only.
+Installing the agent installs the extension. `dssone-agent install` registers
+the native host with Chrome, Edge, Chromium and Brave (pointing at
+`dssone-browser-host` beside the agent, with `allowed_origins` set to this
+extension's real ID) and, on a system install given the server's update URL,
+writes Chrome and Edge's `ExtensionInstallForcelist` so the browsers install
+the extension from the DSS ONE server and a user cannot remove it.
+`dssone-agent uninstall` removes both. Per platform, and where the browsers
+ignore it (unmanaged Windows machines; macOS needs an MDM profile), see
+[docs/deploy/browser-extension.md](../../docs/deploy/browser-extension.md).
+The GPO script in `deploy/gpo/` remains an alternative for AD fleets.
 
-The native host manifest has to be registered separately, because the browser
-will not launch a host it has not been told about:
+**The ID is fixed:** `kjmlincpmmlchhfolkpeodjfbdbfedah`, derived from the
+public `key` in `manifest.json` (asserted by
+`internal/agent/browserinstall`'s tests). An unpacked load gets the same ID.
+The matching private key signs the packaged CRX (`scripts/build-extension.sh`,
+`cmd/dssone-crx`) and is a CI secret (`DSSONE_EXTENSION_KEY`); it is not in
+this repository. Changing the key changes the ID and orphans every deployed
+policy.
 
-- **Windows:** write the manifest path to
-  `HKLM\Software\Google\Chrome\NativeMessagingHosts\com.dataspace.dlp`
-  (and the `Microsoft\Edge` equivalent).
-- **macOS:** place it in
-  `/Library/Google/Chrome/NativeMessagingHosts/com.dataspace.dlp.json`.
-- **Linux:** `/etc/opt/chrome/native-messaging-hosts/com.dataspace.dlp.json`.
+`native-host-manifest.json` here is only an example of what the agent writes:
+`allowed_origins` stays a placeholder, deliberately, because a wildcard would
+let any extension the user installs drive the DLP channel.
 
-`allowed_origins` must name the extension's real ID. Left as published, it is a
-placeholder and the browser refuses to start the host — deliberately: an
-`allowed_origins` wildcard would let any extension the user installs drive the
-DLP channel.
+Loading it unpacked (`chrome://extensions`, Developer mode) is for development.
+`icon128.png` has to be present: Chrome refuses to load an extension whose
+manifest names a missing icon, which this one did until the packaging work
+loaded it in a real Chrome.
+
+**Firefox is not supported yet.** It needs a Mozilla-signed XPI (AMO unlisted
+signing, which needs a developer account not yet procured), a background
+script instead of the service worker, and a native host manifest with
+`allowed_extensions`. No `browser_specific_settings` is in the manifest until
+that is done.
 
 ## Verification status
 
@@ -74,13 +90,15 @@ picker, text pasted into a box, a prompt submitted with Enter — and asserts on
 the page is left looking like: whether the event was cancelled, whether the
 composer was cleared, whether refused content was kept out, and whether the agent
 was asked at all. Running it for the first time found a real defect: any throw
-while inspecting a selection became an unhandled rejection *after* the files had
+while inspecting a selection became an unhandled rejection _after_ the files had
 been taken out of the input, so the user's attachment vanished with no notice.
 
 **Three things are still not executed, and a green suite is not evidence about
 any of them:**
 
-- **Chrome itself.** Nothing here loads the extension as an extension. The
+- **Chrome itself.** Nothing in the suite loads the extension as an extension
+  (it has been loaded by hand in headless Chrome 158, which proved the ID and
+  that the manifest loads; see docs/deploy/browser-extension.md). The
   manifest, the service worker's lifecycle, `document_start` timing, and whether
   Chrome accepts the `input.files` assignment at all are unverified — happy-dom
   makes `input.files` read-only, so the tests define it per element and the
