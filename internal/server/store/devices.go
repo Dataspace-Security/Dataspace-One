@@ -231,6 +231,17 @@ type DeviceHealth struct {
 	// UserMode is set when the agent runs for one user rather than as a system
 	// service; see 0091_device_user_mode.sql.
 	UserMode bool
+
+	// Mode is the stance the agent is configured to take: "monitor" or
+	// "enforce". Empty (an agent too old to say) leaves the stored mode alone,
+	// as does anything else, so a malformed beat cannot flip a device's
+	// recorded stance.
+	//
+	// Every agent has sent this since the heartbeat existed and the server
+	// threw it away: devices.mode stayed at the enrolment default, so the
+	// fleet always read as monitoring and the rollout gate that asks "can the
+	// devices in enforce mode still block" never had a device to ask about.
+	Mode string
 }
 
 // Heartbeat records liveness and health. Returns pgx.ErrNoRows when the device
@@ -260,6 +271,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    health_events_dropped = health_events_dropped + $15,
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
+			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
 			    health_reported_at = $2
 			where id = $1`,
 			deviceID, at, bundleVersion,
@@ -267,7 +279,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.CPUPercent, health.SpoolDepth, health.ExtensionOK,
 			health.ContentVersion, health.ContentRejected,
 			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
-			health.EventsDropped, health.InsecureTransport, health.UserMode)
+			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode)
 		if err != nil {
 			return err
 		}
