@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -95,6 +96,9 @@ func (s *Service) Run(ctx context.Context, tenantID uuid.UUID, candidate policy.
 	}
 
 	policies := []policy.Policy{candidate}
+	if err := bundle.ExpandDeviceGroups(ctx, s.db, tenantID, policies); err != nil {
+		return Result{}, err
+	}
 	if err := s.expandDestinationGroups(ctx, tenantID, policies); err != nil {
 		return Result{}, err
 	}
@@ -123,10 +127,14 @@ func (s *Service) RunBundle(ctx context.Context, tenantID uuid.UUID, window time
 	}
 
 	compiled := make([]policy.Policy, 0, len(stored))
+	deviceRules := map[string]policy.DeviceRule{}
 	for _, p := range stored {
 		var doc policy.PolicyDocument
 		if err := decodeDocument(p.Document, &doc); err != nil {
 			return Result{}, fmt.Errorf("simulate: policy %s is not decodable: %w", p.Name, err)
+		}
+		if doc.DeviceControl != nil {
+			deviceRules[p.ID.String()] = *doc.DeviceControl
 		}
 		// At its stage, the way the bundle will carry it: a policy still in
 		// simulate blocks nothing, and a preview that counted it as blocking
@@ -136,6 +144,12 @@ func (s *Service) RunBundle(ctx context.Context, tenantID uuid.UUID, window time
 			Severity: p.Severity, Order: p.Order,
 			Match: doc.Match, Action: doc.Action, Exceptions: doc.Exceptions,
 		}, policy.Stage(p.Stage)))
+	}
+	// Device-control precedence and device groups, exactly as a publish
+	// compiles them (internal/server/bundle's compiledPolicies).
+	policy.ApplyDeviceControlOrder(compiled, deviceRules)
+	if err := bundle.ExpandDeviceGroups(ctx, s.db, tenantID, compiled); err != nil {
+		return Result{}, err
 	}
 	if err := s.expandDestinationGroups(ctx, tenantID, compiled); err != nil {
 		return Result{}, err

@@ -620,6 +620,8 @@ func (s *Server) routes() {
 	// Simulation is deliberately its own route rather than a flag on save: the
 	// point is to run it *before* committing to anything.
 	s.mux.Handle("POST /api/v1/policies/simulate", s.authenticated(s.handleSimulatePolicy))
+	s.mux.Handle("GET /api/v1/device-control/rules", s.authenticated(s.handleListDeviceControlRules))
+	s.mux.Handle("POST /api/v1/device-control/order", s.authenticated(s.handleReorderDeviceControlRules))
 	s.mux.Handle("POST /api/v1/bundles/simulate", s.authenticated(s.handleSimulateBundle))
 
 	// Staged rollout and the kill switch (ADR-0004 §3, §4).
