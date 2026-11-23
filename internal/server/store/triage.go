@@ -128,20 +128,22 @@ func (db *DB) AssignIncident(ctx context.Context, tenantID, incidentID uuid.UUID
 	})
 }
 
-// SetIncidentStatus moves an incident between new and investigating.
+// SetIncidentStatus moves an incident between new, investigating and
+// waiting (on someone outside the security team).
 //
 // Resolution is deliberately not reachable here: closing a case requires a
 // resolution, and ResolveIncident is the only way to set one. A status field
 // that can reach 'resolved' with resolution left null would make every
 // false-positive-rate number in the compliance reporting wrong.
 func (db *DB) SetIncidentStatus(ctx context.Context, tenantID, incidentID uuid.UUID, status string) error {
-	if status != "new" && status != "investigating" {
+	if status != "new" && status != "investigating" && status != "waiting" {
 		return fmt.Errorf("store: %q is not a status this call may set", status)
 	}
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update incidents
 			set status = $2, resolution = null, resolved_by = null, resolved_at = null,
+			    fp_detector = null, fp_cause = null,
 			    updated_at = now()
 			where id = $1`, incidentID, status)
 		if err != nil {

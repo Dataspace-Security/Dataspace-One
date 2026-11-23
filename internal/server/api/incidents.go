@@ -35,7 +35,7 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 
 	status := r.URL.Query().Get("status")
 	switch status {
-	case "", "new", "investigating", "resolved":
+	case "", "new", "investigating", "waiting", "resolved":
 	default:
 		writeError(w, r, http.StatusBadRequest, "unknown status filter")
 		return
@@ -46,11 +46,23 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"incidents": incidents})
+	// counts is every incident by status, not just this page, so the
+	// inbox's tabs are right when the queue is longer than one page.
+	counts, err := s.db.IncidentStatusCounts(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"incidents": incidents, "counts": counts})
 }
 
 type resolveRequest struct {
 	Resolution string `json:"resolution"`
+	// FPDetector and FPCause say what misfired, on a false positive only:
+	// the detector the analyst blames and why (detector, destination,
+	// policy, other). Both optional; they feed the tuning view.
+	FPDetector string `json:"fp_detector"`
+	FPCause    string `json:"fp_cause"`
 }
 
 // handleResolveIncident closes an incident with an analyst's verdict.
@@ -83,7 +95,15 @@ func (s *Server) handleResolveIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.db.ResolveIncident(r.Context(), p.TenantID, incidentID, req.Resolution, p.UserID); err != nil {
+	detector, cause, err := checkFPDetail(req.Resolution, req.FPDetector, req.FPCause)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err := s.db.ResolveIncidentAs(r.Context(), p.TenantID, incidentID, store.Resolution{
+		Resolution: req.Resolution, FPDetector: detector, FPCause: cause,
+	}, p.UserID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")
 			return
@@ -92,13 +112,27 @@ func (s *Server) handleResolveIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.auditOn(r, p, "incident.resolve", "incident", incidentID.String(), map[string]any{
-		"resolution": req.Resolution,
-	})
+	resolveDetail := map[string]any{"resolution": req.Resolution}
+	if detector != "" {
+		resolveDetail["fp_detector"] = detector
+	}
+	if cause != "" {
+		resolveDetail["fp_cause"] = cause
+	}
+	s.auditOn(r, p, "incident.resolve", "incident", incidentID.String(), resolveDetail)
 
-	// The notice names the incident and who closed it, never what was in it.
+	s.emitIncidentResolved(r, p, incidentID, req.Resolution)
+
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": "resolved", "resolution": req.Resolution})
+}
+
+// emitIncidentResolved sends the incident.resolved webhook, for a single
+// resolve and for each incident a bulk resolve closed alike, so an
+// integration closing tickets on it does not miss the bulk ones. The notice
+// names the incident and who closed it, never what was in it.
+func (s *Server) emitIncidentResolved(r *http.Request, p tenancy.Principal, incidentID uuid.UUID, resolution string) {
 	notice := map[string]any{
-		"incident_id": incidentID.String(), "resolution": req.Resolution,
+		"incident_id": incidentID.String(), "resolution": resolution,
 		"resolved_by": p.Email, "link": s.webhooks.Link("/incidents"),
 	}
 	if inc, err := s.db.GetIncident(r.Context(), p.TenantID, incidentID); err == nil {
@@ -108,8 +142,6 @@ func (s *Server) handleResolveIncident(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventIncidentResolved, notice)
-
-	writeJSON(w, r, http.StatusOK, map[string]any{"status": "resolved", "resolution": req.Resolution})
 }
 
 func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
