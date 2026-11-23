@@ -3183,6 +3183,8 @@ export interface PolicyAction {
   capture_evidence?: string;
   redact_content?: boolean;
   sanitize_attachment?: boolean;
+  /** The choices a justify prompt offers; absent means free text only. */
+  reasons?: string[];
 }
 
 export interface PolicyDocument {

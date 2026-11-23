@@ -21,8 +21,10 @@ import {
   Notice,
   PageHead,
   ConfirmButton,
+  Segmented,
   SeverityBadge,
 } from "../components/ui";
+import { PolicyChannels } from "./PolicyChannels";
 import { downloadPolicies, ImportPoliciesSheet } from "./PolicyCode";
 import {
   PolicyEditor,
@@ -94,7 +96,7 @@ function PolicyVersionHistory({
 type Editing =
   | { mode: "closed" }
   | { mode: "new" }
-  | { mode: "edit"; id: string; state: EditorState };
+  | { mode: "edit"; id: string; state: EditorState; stage: PolicyStage };
 
 export function Policies({
   session,
@@ -130,6 +132,8 @@ export function Policies({
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [error, setError] = useState<string | undefined>();
   const [historyFor, setHistoryFor] = useState<string | undefined>();
+  // The list, or the channel x setting matrix derived from it.
+  const [view, setView] = useState<"list" | "channels">("list");
   const [reviewing, setReviewing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [published, setPublished] = useState<
@@ -180,7 +184,16 @@ export function Policies({
   const openEdit = async (policy: Policy) => {
     setError(undefined);
     try {
-      const detail = await policyApi.get(policy.ID);
+      // The stage, read fresh: the editor's mode ladder reads the verdict
+      // and the stage together, and the evidence poll may be minutes old.
+      const [detail, stages] = await Promise.all([
+        policyApi.get(policy.ID),
+        api.policyEvidence().catch(() => [] as PolicyEvidence[]),
+      ]);
+      const stage =
+        stages.find((e) => e.policy_id === policy.ID)?.stage ??
+        evidenceFor.get(policy.ID)?.stage ??
+        "enforce";
       // This used to refuse any policy the form could not round-trip, because
       // the form rebuilt the rule from its own fields and a clause it could
       // not show was a clause it would delete on save. The form now renders
@@ -191,6 +204,7 @@ export function Policies({
         mode: "edit",
         id: policy.ID,
         state: stateFromDetail(detail),
+        stage,
       });
     } catch (err) {
       setError(
@@ -364,6 +378,7 @@ export function Policies({
         <PolicyEditor
           initial={editing.state}
           policyId={editing.id}
+          stage={editing.stage}
           onSaved={() => {
             setEditing({ mode: "closed" });
             changed();
@@ -372,10 +387,41 @@ export function Policies({
         />
       ) : null}
 
+      {rows.length > 0 ? (
+        <div style={{ marginBottom: 12 }}>
+          <Segmented
+            kind="tabs"
+            label="Policies view"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "list", label: "List" },
+              { value: "channels", label: "Channels" },
+            ]}
+          />
+        </div>
+      ) : null}
+
       {policies.loading && !policies.data ? (
         <Loading />
       ) : policies.error ? (
         <Notice>{policies.error}</Notice>
+      ) : view === "channels" && rows.length > 0 ? (
+        <PolicyChannels
+          policies={rows}
+          canEdit={isAdmin}
+          onOpen={(p) => {
+            openEdit(p);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onUnauthenticated={onUnauthenticated}
+          version={
+            rows
+              .map((p) => `${p.ID}:${p.CurrentVersion}:${p.Enabled}`)
+              .join(",") +
+            `|${(evidence.data ?? []).map((e) => e.stage).join(",")}`
+          }
+        />
       ) : (
         <div className="table-wrap">
           {rows.length === 0 ? (
