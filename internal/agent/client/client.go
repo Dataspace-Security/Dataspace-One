@@ -425,6 +425,9 @@ type HeartbeatResponse struct {
 	// be thrown is still visible while it is being dealt with.
 	EnforcementDisabled bool   `json:"enforcement_disabled"`
 	EnforcementReason   string `json:"enforcement_reason,omitempty"`
+	// AgentUpdate is an agent version this device's ring has been offered;
+	// see internal/agent/selfupdate.
+	AgentUpdate *protocol.AgentUpdate `json:"agent_update,omitempty"`
 }
 
 func (c *Client) Heartbeat(ctx context.Context, hb protocol.Heartbeat) (HeartbeatResponse, error) {

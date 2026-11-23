@@ -196,6 +196,9 @@ type Heartbeat struct {
 	BundleVersion int64     `json:"bundle_version"`
 	Mode          string    `json:"mode"`
 	Health        Health    `json:"health"`
+	// Update is where this agent's self-update stands; absent on an agent
+	// that has never been offered one, and on agents older than the field.
+	Update *AgentUpdateStatus `json:"update,omitempty"`
 }
 
 type Health struct {

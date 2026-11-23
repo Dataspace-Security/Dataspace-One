@@ -12,8 +12,10 @@ import (
 	"crypto/x509"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
@@ -93,6 +95,10 @@ type Server struct {
 	// webhooks announces approval requests the fleet files; nil means no
 	// subscribers. See SetWebhooks.
 	webhooks *webhooks.Service
+
+	// releases serves agent update binaries; nil until SetAgentReleases.
+	// Atomic so it may be set while the listener is already serving.
+	releases atomic.Pointer[agentupdate.Catalog]
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -185,6 +191,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + patchSyncPath, Handler: s.handlePatchSync},
 		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
+		{Pattern: "GET " + agentUpdateFilePath, Handler: s.handleAgentUpdateFile},
 	}
 }
 

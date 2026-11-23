@@ -1,0 +1,81 @@
+package selfupdate
+
+import (
+	"fmt"
+
+	"github.com/dataspace-security/dssone/internal/agentversion"
+)
+
+// Action is what to do with a verified offer.
+type Action int
+
+const (
+	// Nothing: already running it, or an earlier attempt rules it out.
+	Nothing Action = iota
+	// Refuse: this install does not take this offer; reported as refused.
+	Refuse
+	// Download: fetch, verify and swap in the offered binary.
+	Download
+	// RestorePrevious: a rollback to the version this agent ran before,
+	// whose binary is still on disk.
+	RestorePrevious
+	// Unavailable: there is no binary for this platform to take.
+	Unavailable
+)
+
+// Env is what the decision depends on besides the offer.
+type Env struct {
+	// Running is this binary's version.
+	Running string
+	// UserMode, Insecure and Supervised describe how the agent is run.
+	UserMode   bool
+	Insecure   bool
+	Supervised bool
+	State      State
+	// HavePrevious is whether the previous binary is still on disk.
+	HavePrevious bool
+}
+
+// Decision is an Action and, for Refuse, Nothing and Unavailable, why.
+type Decision struct {
+	Action Action
+	Reason string
+}
+
+// Decide is whether to take an offer. Pure, so every rule is a table test.
+func Decide(o Offer, e Env) Decision {
+	if o.Version == e.Running {
+		return Decision{Action: Nothing, Reason: "already running " + o.Version}
+	}
+	// How the agent is installed decides first: an install that cannot
+	// update itself safely says so whatever it is offered.
+	switch {
+	case e.UserMode:
+		return Decision{Action: Refuse, Reason: "installed for one user without administrator rights; " +
+			"it is updated by installing the new version, not by itself"}
+	case e.Insecure:
+		return Decision{Action: Refuse, Reason: "running with -insecure, so it does not verify the control plane " +
+			"and will not take a program from it"}
+	case !e.Supervised:
+		return Decision{Action: Refuse, Reason: "not running under a service manager, so nothing would " +
+			"start the new version after it exits"}
+	}
+	if e.State.Phase == phasePending {
+		return Decision{Action: Nothing, Reason: fmt.Sprintf("still confirming %s", e.State.Target)}
+	}
+	if !o.Rollback && agentversion.Older(o.Version, e.Running) {
+		return Decision{Action: Refuse, Reason: fmt.Sprintf("offered %s, which is older than the running %s, "+
+			"and not as a rollback", o.Version, e.Running)}
+	}
+	if o.Rollback && e.HavePrevious && e.State.Previous == o.Version &&
+		(o.SHA256 == "" || e.State.PreviousSHA256 == "" || o.SHA256 == e.State.PreviousSHA256) {
+		return Decision{Action: RestorePrevious}
+	}
+	if o.SHA256 == "" {
+		return Decision{Action: Unavailable, Reason: fmt.Sprintf("the control plane has no %s binary of %s", o.File, o.Version)}
+	}
+	if e.State.abandoned(o.Version, o.SHA256) {
+		return Decision{Action: Nothing, Reason: fmt.Sprintf("%s already failed to stay up on this machine", o.Version)}
+	}
+	return Decision{Action: Download}
+}
