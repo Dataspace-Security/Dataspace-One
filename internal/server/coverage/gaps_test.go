@@ -1,0 +1,200 @@
+package coverage
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/store"
+)
+
+var now = time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+
+func healthy() store.DeviceCoverage {
+	seen := now.Add(-5 * time.Minute)
+	return store.DeviceCoverage{
+		Hostname: "pune-fin-07", OS: OSWindows, Mode: "enforce",
+		EnrolledAt: now.Add(-30 * 24 * time.Hour), LastSeenAt: &seen, HealthReportedAt: &seen,
+		ExtensionOK: true, ShimHealthy: true,
+	}
+}
+
+func kinds(d store.DeviceCoverage, opt Options) []string {
+	return KindsOf(Derive(d, now, opt))
+}
+
+func TestAHealthyDeviceHasNoGaps(t *testing.T) {
+	if got := kinds(healthy(), DefaultOptions()); len(got) != 0 {
+		t.Fatalf("gaps = %v", got)
+	}
+	// Monitor mode without a hook is doing what it was told.
+	d := healthy()
+	d.Mode, d.ShimHealthy = "monitor", false
+	if got := kinds(d, DefaultOptions()); len(got) != 0 {
+		t.Fatalf("monitor mode without a hook: gaps = %v", got)
+	}
+}
+
+func TestEachReportedFactIsItsOwnGap(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mutate func(*store.DeviceCoverage)
+		want   string
+	}{
+		"extension":      {func(d *store.DeviceCoverage) { d.ExtensionOK = false }, GapExtension},
+		"user mode":      {func(d *store.DeviceCoverage) { d.UserMode = true }, GapUserMode},
+		"insecure":       {func(d *store.DeviceCoverage) { d.InsecureTransport = true }, GapInsecure},
+		"content":        {func(d *store.DeviceCoverage) { d.ContentRejected = true }, GapContentRejected},
+		"no hook":        {func(d *store.DeviceCoverage) { d.ShimHealthy = false }, GapCannotBlock},
+		"macOS enforces": {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSMac, false }, GapPlatformCannotBlock},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := healthy()
+			tc.mutate(&d)
+			gaps := Derive(d, now, DefaultOptions())
+			if len(gaps) != 1 || gaps[0].Kind != tc.want {
+				t.Fatalf("gaps = %v, want [%s]", KindsOf(gaps), tc.want)
+			}
+			// Every gap says what to do, in words.
+			if gaps[0].Title == "" || gaps[0].Fix == "" || gaps[0].Detail == "" {
+				t.Errorf("gap %s is missing words: %+v", tc.want, gaps[0])
+			}
+		})
+	}
+}
+
+func TestGapsAreOrderedMostSeriousFirst(t *testing.T) {
+	d := healthy()
+	d.ExtensionOK, d.UserMode, d.ShimHealthy, d.InsecureTransport = false, true, false, true
+	got := kinds(d, DefaultOptions())
+	want := []string{GapCannotBlock, GapInsecure, GapExtension, GapUserMode}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+// A silent device's other facts are as old as its last heartbeat; only the
+// silence is reported, and the threshold is the tenant's.
+func TestSilenceUsesTheTenantThresholdAndHidesStaleFacts(t *testing.T) {
+	d := healthy()
+	seen := now.Add(-30 * time.Hour)
+	d.LastSeenAt, d.ExtensionOK, d.UserMode = &seen, false, true
+
+	if got := kinds(d, DefaultOptions()); !slices.Equal(got, []string{GapSilent}) {
+		t.Fatalf("30h silent, 24h limit: %v", got)
+	}
+	week := Options{SilentAfter: 72 * time.Hour}
+	if got := kinds(d, week); slices.Contains(got, GapSilent) || len(got) != 2 {
+		t.Fatalf("30h silent, 72h limit: %v, want the two reported gaps and no silence", got)
+	}
+	if !strings.Contains(Derive(d, now, DefaultOptions())[0].Title, "30 hours") {
+		t.Errorf("title = %q", Derive(d, now, DefaultOptions())[0].Title)
+	}
+}
+
+func TestANewDeviceIsNotAGapUntilItIsOverdue(t *testing.T) {
+	d := store.DeviceCoverage{EnrolledAt: now.Add(-time.Hour), OS: OSWindows}
+	if got := kinds(d, DefaultOptions()); len(got) != 0 {
+		t.Fatalf("enrolled an hour ago: %v", got)
+	}
+	d.EnrolledAt = now.Add(-48 * time.Hour)
+	gaps := Derive(d, now, DefaultOptions())
+	if len(gaps) != 1 || gaps[0].Kind != GapSilent || gaps[0].Title != "Never checked in" {
+		t.Fatalf("never checked in: %+v", gaps)
+	}
+}
+
+// An old agent that heartbeats without health leaves every health column at
+// its default. Reading "extension_ok = false" from that as a gap would be
+// inventing a fact.
+func TestNoHealthReportMeansNoHealthGaps(t *testing.T) {
+	d := healthy()
+	d.HealthReportedAt, d.ExtensionOK = nil, false
+	if got := kinds(d, DefaultOptions()); len(got) != 0 {
+		t.Fatalf("gaps = %v", got)
+	}
+}
+
+func TestRetiredDevicesHaveNoGaps(t *testing.T) {
+	d := healthy()
+	d.Retired, d.InsecureTransport = true, true
+	if got := Derive(d, now, DefaultOptions()); got != nil {
+		t.Fatalf("gaps = %v", got)
+	}
+}
+
+// The inventory can say there is no browser to put an extension in -- a build
+// server -- but only an inventory that was reported can say so.
+func TestExtensionGapReadsTheSoftwareInventory(t *testing.T) {
+	d := healthy()
+	d.ExtensionOK = false
+	reported := now.Add(-time.Hour)
+
+	d.SoftwareReportedAt, d.Browsers = &reported, []string{"Microsoft Edge WebView2 Runtime"}
+	if got := kinds(d, DefaultOptions()); len(got) != 0 {
+		t.Fatalf("no real browser installed: %v", got)
+	}
+
+	d.Browsers = []string{"Google Chrome", "Microsoft Edge"}
+	gaps := Derive(d, now, DefaultOptions())
+	if len(gaps) != 1 || !strings.Contains(gaps[0].Fix, "Chrome and Edge") {
+		t.Fatalf("fix should name the browsers: %+v", gaps)
+	}
+
+	d.SoftwareReportedAt, d.Browsers = nil, nil
+	if got := kinds(d, DefaultOptions()); !slices.Equal(got, []string{GapExtension}) {
+		t.Fatalf("no inventory says nothing: %v", got)
+	}
+}
+
+func TestCannotBlockFixDependsOnThePlatform(t *testing.T) {
+	d := healthy()
+	d.OS, d.ShimHealthy = OSLinux, false
+	if fix := Derive(d, now, DefaultOptions())[0].Fix; !strings.Contains(fix, "fanotify") {
+		t.Errorf("linux fix = %q", fix)
+	}
+	d.OS = OSWindows
+	if fix := Derive(d, now, DefaultOptions())[0].Fix; !strings.Contains(fix, "driver") {
+		t.Errorf("windows fix = %q", fix)
+	}
+	d.OS = OSMac
+	g := Derive(d, now, DefaultOptions())[0]
+	if g.Severity != "warning" || !strings.Contains(g.Fix, "Nothing to fix") {
+		t.Errorf("macOS gap = %+v", g)
+	}
+	if ok, _ := CanBlockOn("darwin"); ok {
+		t.Error("macOS reported able to block")
+	}
+	if ok, why := CanBlockOn("windows"); !ok || why != "" {
+		t.Error("windows reported unable to block")
+	}
+}
+
+func TestBrowsersPicksBrowsersOnly(t *testing.T) {
+	got := Browsers([]string{
+		"Google Chrome", "Microsoft Edge", "Microsoft Edge Update", "Microsoft Edge WebView2 Runtime",
+		"Chrome Remote Desktop Host", "Mozilla Firefox (x64 en-US)", "Mozilla Maintenance Service",
+		"Brave", "Google Chrome",
+	})
+	want := []string{"Brave", "Chrome", "Edge", "Firefox"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("browsers = %v, want %v", got, want)
+	}
+}
+
+func TestEveryKindHasALabel(t *testing.T) {
+	for _, k := range Kinds {
+		if Label(k) == k || Label(k) == "" {
+			t.Errorf("kind %s has no label", k)
+		}
+	}
+}
+
+func TestOptionsForFallsBackToTheDefault(t *testing.T) {
+	if got := OptionsFor(store.CoverageSettings{}); got.SilentAfter != 24*time.Hour {
+		t.Errorf("zero settings = %v", got.SilentAfter)
+	}
+	if got := OptionsFor(store.CoverageSettings{SilentHours: 6}); got.SilentAfter != 6*time.Hour {
+		t.Errorf("6h = %v", got.SilentAfter)
+	}
+}

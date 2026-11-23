@@ -497,6 +497,15 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/bundles/{version}/restore", s.authenticated(s.handleRestoreBundle))
 	s.mux.Handle("GET /api/v1/devices/quarantined", s.authenticated(s.handleListQuarantinedDevices))
 
+	// Whether each device is protected, what applies to it, and its coverage
+	// gaps (device_coverage.go). Every role reads; only an admin changes the
+	// silent-hours threshold.
+	s.mux.Handle("GET /api/v1/devices/coverage", s.authenticated(s.handleCoverageGaps))
+	s.mux.Handle("GET /api/v1/devices/{id}/protection", s.authenticated(s.handleDeviceProtection))
+	s.mux.Handle("GET /api/v1/coverage/settings", s.authenticated(s.handleGetCoverageSettings))
+	s.mux.Handle("PUT /api/v1/coverage/settings", s.authenticated(s.handleSetCoverageSettings))
+	s.mux.Handle("GET /api/v1/members/{id}/policies", s.authenticated(s.handleMemberPolicies))
+
 	// Taking a device out of service. Admin-only and audited: retiring cuts a
 	// machine off the fleet and blocks its machine id from enrolling again, which
 	// is the answer to "a laptop was stolen". Revoking without retiring is the

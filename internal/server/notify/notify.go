@@ -48,6 +48,10 @@ const (
 	// time-boxed elevation began or ended (0084 widens the preference check).
 	BreakglassActivated Kind = "breakglass.activated"
 	BreakglassEnded     Kind = "breakglass.ended"
+	// DeviceCoverageGap is a device that newly stopped being fully protected:
+	// extension gone quiet, set to enforce with nothing to block with, silent
+	// past the tenant's limit (0098 widens the preference check).
+	DeviceCoverageGap Kind = "device.coverage_gap"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -97,6 +101,11 @@ var Catalog = []Definition{
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
 	{Kind: BreakglassEnded, Label: "Break-glass access ended", Note: "An elevation was revoked or expired",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
+	// Daily by default: a gap is worth knowing about the same day, and a
+	// fleet-wide one (an extension update that broke) is one email, not one
+	// per device. The console feed still gets it as it happens.
+	{Kind: DeviceCoverageGap, Label: "Device coverage gap", Note: "A device stopped being fully protected",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
 }
 
 // Lookup finds a kind's definition.
