@@ -323,6 +323,9 @@ export function posture(input: {
   enforcement?: EnforcementCapability;
   incidents?: readonly Incident[];
   patches?: PatchNeeded;
+  /** Ids of devices with a coverage gap (GET /devices/coverage). When given,
+   *  a device with a gap does not count as protected. */
+  gapped?: ReadonlySet<string>;
   now: Date;
 }): PostureCard[] {
   const cards: PostureCard[] = [];
@@ -330,7 +333,9 @@ export function posture(input: {
 
   if (input.devices) {
     const live = liveDevices(input.devices);
-    const ok = live.filter((d) => isProtected(d, latest, input.now)).length;
+    const ok = live.filter(
+      (d) => isProtected(d, latest, input.now) && !input.gapped?.has(d.ID),
+    ).length;
     const p = pct(ok, live.length);
     cards.push({
       id: "devices",
@@ -342,7 +347,9 @@ export function posture(input: {
           ? "Add your first device"
           : latest <= 0
             ? "Nothing published yet"
-            : "reporting today, on the latest policies",
+            : input.gapped
+              ? "reporting today, on the latest policies, no coverage gaps"
+              : "reporting today, on the latest policies",
       href: live.length === 0 ? "/devices/add" : "/devices",
       tone: live.length === 0 ? "neutral" : toneFor(p),
     });

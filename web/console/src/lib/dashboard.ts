@@ -8,6 +8,7 @@ import type {
   Summary,
   SummaryRange,
 } from "./api";
+import { gapBreakdown, type CoverageList } from "./coverage";
 
 /* --- Time range ----------------------------------------------------------- */
 
@@ -251,6 +252,8 @@ export function needsYou(input: {
   rolling?: readonly RolloutRow[];
   /** Devices that check in but run an older policy version than the latest. */
   outdated?: number;
+  /** The fleet's coverage gaps (GET /devices/coverage). */
+  coverage?: CoverageList;
   now: Date;
 }): NeedRow[] {
   const rows: NeedRow[] = [];
@@ -364,6 +367,28 @@ export function needsYou(input: {
       sub: input.rollout.halt_reason || "halted, waiting on a decision",
       href: "/rollout",
       action: "Decide",
+    });
+  }
+
+  // Devices that report in but are not covered the way the console suggests.
+  // Critical when any of them is worse off than shown -- set to enforce and
+  // cannot block, redirectable, or refusing content.
+  const cov = input.coverage;
+  if (cov && cov.with_gaps > 0) {
+    const critical = cov.devices.some((d) =>
+      d.gaps.some((g) => g.severity === "critical"),
+    );
+    rows.push({
+      key: "coverage",
+      tone: critical ? "critical" : "warning",
+      label: "Coverage gaps",
+      title:
+        cov.with_gaps === 1
+          ? "1 device has a coverage gap"
+          : `${cov.with_gaps} devices have coverage gaps`,
+      sub: gapBreakdown(cov),
+      href: "/devices?coverage=gaps",
+      action: "Fix",
     });
   }
 
