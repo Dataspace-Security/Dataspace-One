@@ -1,0 +1,183 @@
+# Install the agent's packages the way an IT team would, on every platform the
+# deployment guides (docs/deploy/) promise, and fail on anything that is not
+# where it should be.
+#
+# Nightly and on demand rather than on every push: it builds every release
+# binary, pulls four distribution images and boots systemd in a privileged
+# container per image, and none of that changes on most commits. The unit
+# tests in ci.yml cover the logic these scripts drive; this covers the
+# packages, the maintainer scripts and the service registration for real.
+#
+# What it proves and what it does not, per job:
+#
+#   linux-packages   deb/rpm install, file modes, unit text, postinstall with
+#                    no token / a token without systemd / an unwritable token
+#                    file / a control plane that refuses, token kept out of the
+#                    log, removal (scripts/test-linux-package.sh), plus
+#                    systemd-analyze verify on the unit (CHECK_UNIT=1).
+#   linux-systemd    the same packages under systemd as PID 1: registration,
+#                    start under ProtectSystem=strict, the browser channel at
+#                    /run/dssone reachable by an ordinary user, restart on
+#                    upgrade, removal (scripts/test-linux-package-systemd.sh).
+#   windows-msi      the MSI built here on ubuntu (wixl), installed on GitHub's
+#                    windows-latest VM: a failing enrolment rolls back with
+#                    1603 and keeps TOKEN/PROXY out of the log; a stand-in
+#                    enrolled machine installs, registers the service and
+#                    uninstalls (scripts/test-msi.ps1).
+#
+# None of it enrols against a real control plane: there is none here. Nothing
+# is signed: the packages and the MSI are unsigned until the EV certificate and
+# the Apple Developer ID exist (docs/adr/0009).
+name: Install matrix
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 20:30 UTC is 02:00 IST, when nobody is waiting on a runner.
+    - cron: "30 20 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # x.y.z, rising every run: deb, rpm and MSI all order by it, and the
+  # packages' upgrade paths are part of what is tested.
+  VERSION: 0.0.${{ github.run_number }}
+
+jobs:
+  build:
+    name: Build binaries, deb/rpm and MSI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      # The same script a release uses, so what is installed below is what
+      # would ship.
+      - name: Release binaries
+        run: scripts/build-release.sh
+
+      # amd64 only: the runners and the test containers are amd64. nfpm runs
+      # from its pinned container image (docker is on the runner).
+      - name: deb and rpm
+        run: ARCHS=amd64 scripts/build-linux-packages.sh
+
+      - name: msitools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wixl msitools >/dev/null
+
+      # build-msi.sh checks the package's tables after wixl, since wixl's exit
+      # code alone has been wrong before (see the script).
+      - name: MSI
+        run: scripts/build-msi.sh
+
+      # A stand-in for an enrolled Windows machine, for test-msi.ps1: a
+      # self-signed certificate and a random bundle key where enrolment would
+      # write them. The same shape test-linux-package-systemd.sh writes.
+      - name: Stand-in identity for the MSI test
+        run: |
+          set -euo pipefail
+          out=dist/fake-identity
+          mkdir -p "$out"
+          tmp=$(mktemp -d)
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout "$tmp/k.pem" -out "$tmp/c.pem" -subj /CN=msitest -days 2 2>/dev/null
+          cat >"$out/identity.json" <<JSON
+          {"device_id":"00000000-0000-0000-0000-00000000315e",
+           "certificate_pem":"$(base64 -w0 "$tmp/c.pem")","key_pem":"$(base64 -w0 "$tmp/k.pem")",
+           "ca_pem":"$(base64 -w0 "$tmp/c.pem")","bundle_signing_key":"$(head -c32 /dev/urandom | base64 -w0)",
+           "machine_id":"msitest"}
+          JSON
+          printf '{"server_url":"https://127.0.0.1:9","data_dir":"C:\\\\ProgramData\\\\Dataspace\\\\DLP"}' >"$out/config.json"
+          rm -rf "$tmp"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/pkg/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: |
+            dist/msi/DataspaceOneAgent.msi
+            dist/fake-identity/
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-packages:
+    name: deb/rpm in ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "rockylinux:9"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/pkg
+      - name: Install, exercise and remove
+        run: |
+          docker run --rm -e CHECK_UNIT=1 -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" \
+            bash scripts/test-linux-package.sh
+
+  linux-systemd:
+    name: deb/rpm under systemd in ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "rockylinux:9"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/pkg
+      - name: Register, start, upgrade and remove under systemd
+        run: bash scripts/test-linux-package-systemd.sh "${{ matrix.image }}"
+
+  windows-msi:
+    name: MSI on windows-latest
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: msi
+          path: dist
+      - name: Install, check and remove
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\test-msi.ps1 `
+            -Msi dist\msi\DataspaceOneAgent.msi -FakeIdentity dist\fake-identity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Installer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msi-logs
+          path: ${{ runner.temp }}/msi-logs/
+          if-no-files-found: ignore
+          retention-days: 7
