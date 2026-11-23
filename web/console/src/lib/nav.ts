@@ -3,59 +3,71 @@ import {
   Bell,
   ClipboardCheck,
   ClipboardList,
-  CreditCard,
   Code2,
+  CreditCard,
   Database,
+  FileBarChart,
   FileCog,
   FingerprintPattern,
   Gauge,
   Gavel,
-  Library,
   GitBranch,
   History,
+  Home,
+  Inbox,
+  KeyRound,
   Laptop,
-  LayoutDashboard,
+  Library,
   ListChecks,
   Network,
   Package,
   Radio,
   Rocket,
+  ScanText,
   Settings as SettingsIcon,
+  Shield,
   ShieldAlert,
   Siren,
   Table2,
   Ticket,
-  UserCircle,
-  UserPlus,
+  Usb,
   Users,
   UsersRound,
+  Wrench,
   type LucideIcon,
-  ScanText,
 } from "lucide-react";
 import type { OnboardingState } from "./api";
 
 /**
- * The navigation model, as data.
+ * The navigation model, as data: six jobs and Settings.
  *
- * Three pinned pages sit above every group: the daily path, never folded.
- * Below them, groups that fold. Two stay open by default because they are
- * where most sessions go; the rest start folded and remember what each
- * person does with them (see store/nav.ts). A group that names roles is
- * hidden from everyone else -- an analyst does not see Organization at all,
- * rather than seeing it and being refused inside.
+ *   Home · Incidents · Protect · Devices · Reports · Settings
  *
- * Kept out of the component so the rules (who sees what, which group a path
- * belongs to) are plain functions the tests can call without rendering.
+ * The sidebar lists only the sections. Each section's pages are tabs across
+ * the top of the page (components/SectionTabs.tsx), so every page is two
+ * clicks from anywhere: the section, then the tab. New features become a tab
+ * or a filter inside one of these, never a new sidebar entry.
+ *
+ * Gating is unchanged in kind from the folding-group sidebar it replaced:
+ *  - roles: a page (or a whole section) that names roles is not listed for
+ *    anyone else (groupsFor). The routes stay reachable by path; the server
+ *    is what refuses.
+ *  - entitlement: a page that `requires` a product or feature the tenant does
+ *    not hold is shown greyed with "Available on Team" (or "with Patcher")
+ *    rather than hidden, so a buyer can see what the next plan adds. Until the
+ *    account has loaded it is not shown at all, so nothing flashes in and out.
+ *
+ * Kept out of the components so the rules are plain functions the tests can
+ * call without rendering.
  */
+
 /**
- * A product/feature entitlement gate on a nav item or group.
+ * A product/feature entitlement gate on a page.
  *
  * `product` is the key the server's account response carries ("dlp" |
- * "patcher"): the item shows only when the tenant holds that product. With
- * `feature`, the item shows only when that product's feature is also on in
- * the tenant's per-product effective set -- the same semantics the plan
- * already used to hide a feature the tenant is not entitled to, now driven
- * off the server's product/feature map rather than the plan alone.
+ * "patcher"): the page is open only when the tenant holds that product. With
+ * `feature`, that product's feature must also be on in the tenant's effective
+ * set.
  */
 export interface Requires {
   product: string;
@@ -68,143 +80,303 @@ export interface NavItem {
   icon: LucideIcon;
   /** Match the path exactly rather than as a prefix. Only "/" needs it. */
   end?: boolean;
-  /** Hide this item unless the tenant holds the product (and feature). */
+  /** Not open unless the tenant holds the product (and feature). */
   requires?: Requires;
+  /** What a greyed item says when `requires` fails: "Available on Team". An
+   *  item with a gate and no `locked` text is hidden instead. */
+  locked?: string;
+  /** Roles that see the page. Omitted means everyone. */
+  roles?: readonly string[];
+  /** Other paths that belong to this page: an old address that redirects to
+   *  it, or a detail route that lives beside it rather than under it. */
+  also?: readonly string[];
+  /** Tabs inside the page (Data types, Patches). */
+  children?: readonly NavItem[];
+  /** The browser tab's name for the page, where the tab label is too short
+   *  to stand alone ("Cases" is the Incidents page). */
+  title?: string;
+  /** Settings only: the heading this page sits under on the Settings page. */
+  group?: string;
+  /** Settings only: one line under the link. */
+  hint?: string;
 }
 
-export interface NavGroup {
-  id: string;
+export interface NavSection {
+  id: SectionId;
   label: string;
-  /** Open unless the person folded it. Folded groups start closed. */
-  defaultOpen: boolean;
-  /** Roles that see the group. Omitted means everyone. */
+  icon: LucideIcon;
+  /** Where the sidebar link goes. */
+  to: string;
+  end?: boolean;
+  /** Roles that see the section. Omitted means everyone. */
   roles?: readonly string[];
-  /** Hide the whole group unless the tenant holds the product (and feature). */
-  requires?: Requires;
   items: readonly NavItem[];
 }
 
-export const PINNED: readonly NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/incidents", label: "Incidents", icon: ShieldAlert },
-  { to: "/approvals", label: "Approvals", icon: ClipboardCheck },
-];
+export type SectionId =
+  "home" | "incidents" | "protect" | "devices" | "reports" | "settings";
 
-export const GROUPS: readonly NavGroup[] = [
+/** Kept for callers that still say "group": a section is the group now. */
+export type NavGroup = NavSection;
+
+const ADMINS = ["owner", "admin"] as const;
+
+export const SECTIONS: readonly NavSection[] = [
   {
-    id: "fleet",
-    label: "Fleet",
-    defaultOpen: true,
+    id: "home",
+    label: "Home",
+    icon: Home,
+    to: "/",
+    end: true,
     items: [
-      { to: "/devices", label: "Devices", icon: Laptop },
-      { to: "/enrollment", label: "Enrollment", icon: UserPlus },
-      { to: "/events", label: "Events", icon: Activity },
+      {
+        to: "/",
+        label: "Home",
+        icon: Home,
+        end: true,
+        // The guided first run lives under Home: it is how Home's own
+        // checklist is worked through.
+        also: ["/welcome"],
+      },
+    ],
+  },
+  {
+    id: "incidents",
+    label: "Incidents",
+    icon: ShieldAlert,
+    to: "/incidents",
+    items: [
+      {
+        to: "/incidents",
+        label: "Cases",
+        title: "Incidents",
+        icon: ShieldAlert,
+      },
+      { to: "/events", label: "All events", icon: Activity },
+      {
+        to: "/approvals",
+        label: "Exception requests",
+        icon: Inbox,
+      },
+    ],
+  },
+  {
+    id: "protect",
+    label: "Protect",
+    icon: Shield,
+    to: "/policies",
+    items: [
+      {
+        to: "/policies",
+        label: "Policies",
+        icon: FileCog,
+        also: ["/bundles"],
+      },
+      { to: "/rollout", label: "Publish & rollout", icon: Rocket },
+      {
+        to: "/data-types",
+        label: "Data types",
+        icon: Library,
+        also: ["/classifiers", "/fingerprints", "/detectors", "/datasets"],
+        children: [
+          {
+            to: "/data-types",
+            label: "All data types",
+            icon: Library,
+            end: true,
+            also: ["/classifiers"],
+          },
+          {
+            to: "/data-types/fingerprints",
+            label: "Your documents",
+            icon: FingerprintPattern,
+            also: ["/fingerprints"],
+          },
+          {
+            to: "/data-types/detectors",
+            label: "Your patterns",
+            icon: ScanText,
+            also: ["/detectors"],
+          },
+          {
+            to: "/data-types/datasets",
+            label: "Your records",
+            icon: Table2,
+            also: ["/datasets"],
+          },
+        ],
+      },
+      { to: "/device-control", label: "Device control", icon: Usb },
+    ],
+  },
+  {
+    id: "devices",
+    label: "Devices",
+    icon: Laptop,
+    to: "/devices",
+    items: [
+      {
+        to: "/devices",
+        label: "Devices",
+        icon: Laptop,
+        also: ["/enrollment"],
+      },
+      {
+        // The Patcher pillar, one page with four tabs. Gated on the whole
+        // product: a tenant without Patcher sees it greyed, never opens it.
+        to: "/patches/needed",
+        label: "Patches",
+        icon: Wrench,
+        also: ["/patches"],
+        requires: { product: "patcher" },
+        locked: "Available with Patcher",
+        children: [
+          { to: "/patches/needed", label: "Needed", icon: ListChecks },
+          { to: "/patches/catalog", label: "Catalogue", icon: Package },
+          { to: "/patches/approve", label: "Approve", icon: ClipboardCheck },
+          { to: "/patches/deploy", label: "Deploy", icon: Rocket },
+        ],
+      },
+      { to: "/software", label: "Software", icon: Package },
       { to: "/inventory", label: "Data at rest", icon: Database },
     ],
   },
   {
-    id: "protection",
-    label: "Protection",
-    defaultOpen: true,
-    items: [
-      { to: "/policies", label: "Policies", icon: FileCog },
-      { to: "/rollout", label: "Rollout", icon: Rocket },
-      { to: "/classifiers", label: "Classifiers", icon: Library },
-      { to: "/fingerprints", label: "Fingerprints", icon: FingerprintPattern },
-      { to: "/detectors", label: "Custom detectors", icon: ScanText },
-    ],
-  },
-  {
-    id: "governance",
-    label: "Governance",
-    defaultOpen: false,
+    id: "reports",
+    label: "Reports",
+    icon: FileBarChart,
+    to: "/compliance",
     items: [
       { to: "/compliance", label: "Compliance", icon: ClipboardList },
       { to: "/audit", label: "Audit log", icon: History },
-      { to: "/change-approvals", label: "Change approvals", icon: Gavel },
+      { to: "/data-flow", label: "Data flow", icon: GitBranch },
     ],
   },
   {
-    id: "integrations",
-    label: "Integrations",
-    defaultOpen: false,
+    id: "settings",
+    label: "Settings",
+    icon: SettingsIcon,
+    to: "/settings",
+    end: true,
     items: [
-      // DLP paid features: hidden unless the tenant is entitled, the way the
-      // plan already hides them. Driven off the server's per-product
-      // effective set (account.products.dlp), which is seeded from the plan
-      // so a plan-based tenant sees exactly what its plan includes.
+      {
+        to: "/members",
+        label: "Members",
+        icon: Users,
+        roles: ADMINS,
+        group: "Members & roles",
+        hint: "Who can sign in, and what each person may do.",
+      },
+      {
+        // Fine-grained RBAC. A custom role holding rbac.manage can still
+        // reach /roles by its path; the list follows the reads.
+        to: "/roles",
+        label: "Roles",
+        icon: UsersRound,
+        roles: ADMINS,
+        group: "Members & roles",
+        hint: "Built-in and custom roles, and who holds them.",
+      },
+      {
+        to: "/settings/sign-in",
+        label: "Sign-in & SSO",
+        icon: KeyRound,
+        roles: ADMINS,
+        group: "Sign-in & SSO",
+        hint: "Identity provider, allowed domains, two-step codes.",
+      },
+      {
+        to: "/scim-groups",
+        label: "Directory (SCIM)",
+        icon: Network,
+        roles: ADMINS,
+        group: "Directory",
+        hint: "Users and groups pushed from your directory.",
+      },
       {
         to: "/siem",
         label: "SIEM",
         icon: Radio,
         requires: { product: "dlp", feature: "siem" },
+        locked: "Available on Team",
+        group: "Integrations",
+        hint: "Send events to Splunk, Sentinel or syslog.",
       },
       {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,
         requires: { product: "dlp", feature: "ticketing" },
+        locked: "Available on Team",
+        group: "Integrations",
+        hint: "Open a ticket for every new incident.",
       },
-    ],
-  },
-  {
-    id: "organization",
-    label: "Organization",
-    defaultOpen: false,
-    roles: ["owner", "admin"],
-    items: [
-      { to: "/members", label: "Members", icon: Users },
-      // Fine-grained RBAC: tenant-defined roles and their assignments. The
-      // group's owner/admin gate matches the reads; a custom role holding
-      // rbac.manage can still reach /roles by its path, the way the routes
-      // admit more than the sidebar lists.
-      { to: "/roles", label: "Roles", icon: UsersRound },
-      { to: "/scim-groups", label: "SCIM groups", icon: Network },
-      { to: "/billing", label: "Billing & plan", icon: CreditCard },
-      { to: "/settings", label: "Sign-in settings", icon: SettingsIcon },
-      { to: "/developers", label: "Developers", icon: Code2 },
-      { to: "/welcome", label: "Get started", icon: ListChecks },
-      { to: "/usage", label: "Usage", icon: Gauge },
-      { to: "/notifications", label: "Notifications", icon: Bell },
-    ],
-  },
-  {
-    id: "more",
-    label: "More",
-    defaultOpen: false,
-    items: [
-      { to: "/software", label: "Software", icon: Package },
-      { to: "/datasets", label: "Datasets", icon: Table2 },
-      { to: "/data-flow", label: "Data flow", icon: GitBranch },
-      { to: "/my-activity", label: "My activity", icon: UserCircle },
-      // Listed for every role: without breakglass.view a caller reads their
-      // own grants, and the auditor's read-only view is the reason the page
-      // exists for that role at all. The server keeps the split.
-      { to: "/break-glass", label: "Break-glass", icon: Siren },
-    ],
-  },
-  {
-    // The Patcher pillar. Gated on the whole product: the group, and so all
-    // four of its pages, appears only when the tenant holds "patcher" in its
-    // per-product entitlement set (the server's account.products map). A
-    // DLP-only tenant never sees it.
-    id: "patches",
-    label: "Patches",
-    defaultOpen: false,
-    requires: { product: "patcher" },
-    items: [
-      { to: "/patches/needed", label: "Needed", icon: ListChecks },
-      { to: "/patches/catalog", label: "Catalog", icon: Package },
-      { to: "/patches/approve", label: "Approve", icon: ClipboardCheck },
-      { to: "/patches/deploy", label: "Deploy", icon: Rocket },
+      {
+        // Personal preferences are each person's own, so every role.
+        to: "/notifications",
+        label: "Notifications",
+        icon: Bell,
+        group: "Integrations",
+        hint: "Email, Slack, Teams and PagerDuty alerts.",
+      },
+      {
+        to: "/change-approvals",
+        label: "Change approvals",
+        icon: Gavel,
+        group: "Change approvals & break-glass",
+        hint: "A second pair of eyes on risky changes.",
+      },
+      {
+        // Every role: without breakglass.view a caller reads their own
+        // grants, and the auditor's read-only view is the reason the page
+        // exists for that role at all.
+        to: "/break-glass",
+        label: "Break-glass",
+        icon: Siren,
+        group: "Change approvals & break-glass",
+        hint: "Emergency access, time-boxed and audited.",
+      },
+      {
+        to: "/developers",
+        label: "API & developers",
+        icon: Code2,
+        roles: ADMINS,
+        group: "API & developers",
+        hint: "API keys and webhooks.",
+      },
+      {
+        to: "/billing",
+        label: "Billing & plan",
+        icon: CreditCard,
+        roles: ADMINS,
+        group: "Billing & usage",
+        hint: "Plan, invoices and payment method.",
+      },
+      {
+        to: "/usage",
+        label: "Usage",
+        icon: Gauge,
+        roles: ADMINS,
+        group: "Billing & usage",
+        hint: "Devices, events and storage against your limits.",
+      },
     ],
   },
 ];
 
-/** The groups a role may see, in sidebar order. */
-export function groupsFor(role: string): NavGroup[] {
-  return GROUPS.filter((g) => !g.roles || g.roles.includes(role));
-}
+/** The order Settings headings appear in. */
+export const SETTINGS_GROUPS: readonly string[] = [
+  "Members & roles",
+  "Sign-in & SSO",
+  "Directory",
+  "Integrations",
+  "Change approvals & break-glass",
+  "API & developers",
+  "Billing & usage",
+];
+
+/** Kept under its old name: the sidebar's groups are the six sections. */
+export const GROUPS = SECTIONS;
 
 /** What the sidebar knows beyond the role, for items that come and go. */
 export interface NavContext {
@@ -212,20 +384,17 @@ export interface NavContext {
   onboarding?: Pick<OnboardingState, "complete" | "dismissed">;
   /**
    * The tenant's per-product effective feature set, from the server's
-   * account response (account.products). The product/feature gate reads it:
-   * undefined means the Shell has not yet loaded the account, in which case a
-   * gated item stays hidden until the server has said the tenant holds it --
-   * a tenant that does not hold Patcher never sees the pillar flash in.
+   * account response (account.products). Undefined means the account has
+   * not loaded yet: a gated page is then not shown at all, rather than shown
+   * greyed and then opened, or the other way round.
    */
   products?: Record<string, Record<string, boolean>>;
 }
 
 /**
  * Whether the tenant satisfies a `requires` gate. The product must be present
- * in the account's product map (a product it purchased); when a feature is
- * named too, that feature must be on in the product's effective set. Absent
- * product data (the account has not loaded, or the tenant holds nothing)
- * fails the gate, so a gated item is hidden rather than shown and then pulled.
+ * in the account's product map; when a feature is named too, that feature
+ * must be on. Absent product data fails the gate.
  */
 export function holdsRequirement(
   req: Requires | undefined,
@@ -238,103 +407,164 @@ export function holdsRequirement(
   return product[req.feature] === true;
 }
 
-/**
- * Whether a group shows at all: its `requires` gate must hold. Role filtering
- * stays in groupsFor; this is the orthogonal product/feature gate, applied by
- * the sidebar after the role filter.
- */
-export function showsGroup(group: NavGroup, ctx: NavContext): boolean {
-  if (!holdsRequirement(group.requires, ctx)) return false;
-  // A group with nothing left in it is not a group. Integrations holds only
-  // SIEM and Ticketing, both of which a Starter plan does not include, so every
-  // workspace that signs up on the default plan got an "Integrations" heading
-  // that opened onto nothing ("Integration option not opening", DSSONE-4).
-  // `Get started` leaving a settled workspace's group empty is the same case.
-  return visibleItems(group, ctx).length > 0;
-}
+export type ItemState = "open" | "locked" | "hidden";
 
 /**
- * Whether `item` belongs in the navigation right now. Every page is
- * permanent except "Get started", which is a first-run aid: it leaves once
- * the tenant is set up or this person said "not now", and it is absent
- * until the server has said which -- a settled workspace never sees it
- * appear and vanish on every load. The page stays reachable by its path.
+ * How a page shows right now: open (a link), locked (greyed, with the plan
+ * that includes it) or hidden.
  */
+export function itemState(item: NavItem, ctx: NavContext): ItemState {
+  if (holdsRequirement(item.requires, ctx)) return "open";
+  // Not loaded yet: say nothing until the server has.
+  if (ctx.products === undefined) return "hidden";
+  return item.locked ? "locked" : "hidden";
+}
+
+/** Whether `item` is listed at all (open or greyed). */
 export function showsItem(item: NavItem, ctx: NavContext): boolean {
-  // A product/feature gate hides the item for a tenant that has not purchased
-  // the product or is not entitled to the feature -- the way the plan already
-  // hides a feature it does not include.
-  if (!holdsRequirement(item.requires, ctx)) return false;
-  if (item.to !== "/welcome") return true;
-  const o = ctx.onboarding;
-  return !!o && !o.complete && !o.dismissed;
+  return itemState(item, ctx) !== "hidden";
 }
 
-/** `group`'s items that `showsItem` keeps, in order. */
+/** `section`'s items that are listed, in order. */
 export function visibleItems(
-  group: Pick<NavGroup, "items">,
+  section: Pick<NavSection, "items">,
   ctx: NavContext,
 ): NavItem[] {
-  return group.items.filter((it) => showsItem(it, ctx));
+  return section.items.filter((it) => showsItem(it, ctx));
 }
 
-/** Whether `path` is the page `item` links to. Prefix match, so a detail
- *  route under a section still lights its section; "/" is exact because
- *  every path starts with it. */
-export function matches(item: NavItem, path: string): boolean {
-  if (item.end || item.to === "/") return path === item.to;
-  return path === item.to || path.startsWith(item.to + "/");
+/** Whether a section shows at all: it must list at least one page. */
+export function showsGroup(section: NavSection, ctx: NavContext): boolean {
+  return visibleItems(section, ctx).length > 0;
 }
 
-/** The id of the group holding `path`, or undefined for pinned pages and
- *  anything the sidebar does not list. */
-export function groupOf(path: string): string | undefined {
-  return GROUPS.find((g) => g.items.some((it) => matches(it, path)))?.id;
+const forRole = (role: string) => (x: { roles?: readonly string[] }) =>
+  !x.roles || x.roles.includes(role);
+
+/**
+ * The sections a role may see, in sidebar order, each holding only the pages
+ * that role is listed. Settings is there for every role -- an analyst still
+ * has integrations, change approvals and break-glass -- but holds less.
+ */
+export function groupsFor(role: string): NavSection[] {
+  return SECTIONS.filter(forRole(role))
+    .map((s) => ({ ...s, items: s.items.filter(forRole(role)) }))
+    .filter((s) => s.items.length > 0);
+}
+
+/** Every route an item stands for: its own, and the ones in `also`. */
+function pathsOf(item: NavItem): string[] {
+  return [item.to, ...(item.also ?? [])];
+}
+
+function under(base: string, path: string, exact: boolean): boolean {
+  if (exact || base === "/") return path === base;
+  return path === base || path.startsWith(base + "/");
 }
 
 /**
- * Whether a group shows its items right now.
- *
- * The person's own fold wins over the default, and the current page wins
- * over both: a group you are inside is never collapsed around you, whatever
- * you did to it last week.
+ * Whether `path` is the page `item` stands for. Prefix match, so a detail
+ * route under a page still lights its tab; "/" is exact because every path
+ * starts with it, and an `end` item is exact for its own path but still
+ * prefix-matches its `also` paths.
  */
-export function isGroupOpen(
-  group: NavGroup,
-  folded: Readonly<Record<string, boolean>>,
-  currentPath: string,
-): boolean {
-  if (groupOf(currentPath) === group.id) return true;
-  const chosen = folded[group.id];
-  return chosen === undefined ? group.defaultOpen : !chosen;
+export function matches(item: NavItem, path: string): boolean {
+  if (under(item.to, path, !!item.end)) return true;
+  return (item.also ?? []).some((p) => under(p, path, false));
+}
+
+/** How specific a match is, so "/data-types/fingerprints" beats
+ *  "/data-types" when both match. 0 for no match. */
+function matchLength(item: NavItem, path: string): number {
+  let best = 0;
+  for (const p of pathsOf(item)) {
+    const exact = p === item.to && !!item.end;
+    if (under(p, path, exact)) best = Math.max(best, p.length + 1);
+  }
+  return best;
+}
+
+/** The item of `items` that `path` belongs to, most specific first. */
+export function itemFor(
+  items: readonly NavItem[],
+  path: string,
+): NavItem | undefined {
+  let hit: NavItem | undefined;
+  let len = 0;
+  for (const it of items) {
+    const l = matchLength(it, path);
+    if (l > len) {
+      hit = it;
+      len = l;
+    }
+  }
+  return hit;
+}
+
+/** The section `path` belongs to, or undefined for a page outside them. */
+export function sectionOf(path: string): NavSection | undefined {
+  if (path === "/settings") return SECTIONS.find((s) => s.id === "settings");
+  let hit: NavSection | undefined;
+  let len = 0;
+  for (const s of SECTIONS) {
+    for (const it of s.items) {
+      const l = matchLength(it, path);
+      if (l > len) {
+        hit = s;
+        len = l;
+      }
+    }
+  }
+  return hit;
+}
+
+/** The id of the section holding `path`. */
+export function groupOf(path: string): string | undefined {
+  return sectionOf(path)?.id;
+}
+
+/** Every page in the model, sections' items and their tabs, flattened. */
+export function allItems(
+  sections: readonly NavSection[] = SECTIONS,
+): NavItem[] {
+  return sections.flatMap((s) =>
+    s.items.flatMap((it) => [it, ...(it.children ?? [])]),
+  );
 }
 
 /** Pages that are reached by path or from a corner of the shell, not listed
- *  in the sidebar, and what to call them. */
+ *  anywhere in the sections, and what to call them. */
 const UNLISTED_TITLES: Readonly<Record<string, string>> = {
-  "/notifications": "Notifications",
+  "/welcome": "Get started",
+  "/settings": "Settings",
+  "/devices/add": "Add devices",
+  "/my-activity": "My activity",
   "/workspaces": "Workspaces",
   "/signup": "Create a workspace",
   "/status": "Status",
 };
 
 /**
- * The browser tab's title for `path`: "Incidents · DSS ONE".
- *
- * Every page had the same title, so a window holding several tabs, a history
- * list and a screen reader announcing a route change could not tell them
- * apart. The page name is the sidebar's own label for it; the dashboard is
- * just the product name.
+ * The browser tab's title for `path`: "Incidents · DSS ONE". Home is just
+ * the product name.
  */
 export function pageTitle(path: string): string {
   const brand = "DSS ONE";
   if (path === "/" || path === "") return brand;
-  const items = [...PINNED, ...GROUPS.flatMap((g) => g.items)];
-  const hit = items.find((it) => it.to !== "/" && matches(it, path));
-  const name =
-    hit?.label ??
-    Object.entries(UNLISTED_TITLES).find(
-      ([to]) => path === to || path.startsWith(to + "/"),
-    )?.[1];
+  const exact = UNLISTED_TITLES[path];
+  if (exact) return `${exact} · ${brand}`;
+  const section = sectionOf(path);
+  let name: string | undefined;
+  if (section) {
+    const item = itemFor(section.items, path);
+    const child = item?.children ? itemFor(item.children, path) : undefined;
+    name =
+      child && child.to !== item?.to
+        ? `${child.label} · ${item!.label}`
+        : (item?.title ?? item?.label);
+  }
+  name ??= Object.entries(UNLISTED_TITLES).find(([to]) =>
+    path.startsWith(to + "/"),
+  )?.[1];
   return name ? `${name} · ${brand}` : brand;
 }

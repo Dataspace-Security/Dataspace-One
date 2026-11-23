@@ -625,7 +625,7 @@ function RecoveryTab({
           type="button"
           onClick={() => {
             onSignedIn(session);
-            navigate("/settings");
+            navigate("/settings/sign-in");
           }}
         >
           Open Sign-in settings to fix the certificate

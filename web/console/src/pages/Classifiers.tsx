@@ -24,9 +24,12 @@ export const KIND_INFO: Record<
   ClassifierEntry["kind"],
   { label: string; manage?: string }
 > = {
-  custom_detector: { label: "Custom detector", manage: "/detectors" },
-  fingerprint: { label: "Fingerprint", manage: "/fingerprints" },
-  dataset: { label: "Exact-match dataset", manage: "/datasets" },
+  custom_detector: {
+    label: "Custom detector",
+    manage: "/data-types/detectors",
+  },
+  fingerprint: { label: "Fingerprint", manage: "/data-types/fingerprints" },
+  dataset: { label: "Exact-match dataset", manage: "/data-types/datasets" },
   label: { label: "Label", manage: "/inventory" },
   detector: { label: "Built-in detector" },
 };
@@ -105,8 +108,8 @@ export function Classifiers({
   return (
     <>
       <PageHead
-        title="Classifiers"
-        subtitle="Everything a policy can recognise data by, which policies use it, and whether devices have it."
+        title="Data types"
+        subtitle="Everything a policy can recognise: built-in identifiers, your patterns, your records and your documents. Which policies use each, and whether devices have it."
       />
 
       {pending > 0 ? (

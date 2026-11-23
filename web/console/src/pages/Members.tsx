@@ -521,7 +521,10 @@ export function Members({
                   ? " Your identity provider creates and suspends accounts; a change made here to a synced person may be undone at its next sync, so make it there."
                   : " Nothing syncs from a directory; removals here are the only removals."}
               </p>
-              <Link to="/settings" style={{ fontSize: 12.5, fontWeight: 600 }}>
+              <Link
+                to="/settings/sign-in"
+                style={{ fontSize: 12.5, fontWeight: 600 }}
+              >
                 Sign-in settings →
               </Link>
             </section>

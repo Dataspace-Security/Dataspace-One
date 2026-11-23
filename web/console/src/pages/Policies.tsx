@@ -12,6 +12,7 @@ import {
 } from "../lib/api";
 import { absoluteTime } from "../lib/format";
 import { policyStatus } from "../lib/protection";
+import { rolloutSummary, type RolloutLine } from "../lib/rolloutSummary";
 import { evidenceLine, STAGE_INFO, STAGES, stageBadge } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -20,6 +21,7 @@ import {
   Notice,
   PageHead,
   ConfirmButton,
+  SeverityBadge,
 } from "../components/ui";
 import { downloadPolicies, ImportPoliciesSheet } from "./PolicyCode";
 import {
@@ -112,6 +114,11 @@ export function Policies({
   const bundles = useAsync(() => api.bundles(), [], { onUnauthenticated });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
   // Each policy's stage and what it has done since it got there.
+  // Where the last publish has got to, for the status line under the header.
+  const rollout = useAsync(() => api.rolloutStatus(), [], {
+    onUnauthenticated,
+    refreshMs: 30_000,
+  });
   const evidence = useAsync(() => api.policyEvidence(), [], {
     refreshMs: 120_000,
     onUnauthenticated,
@@ -261,6 +268,8 @@ export function Policies({
 
       {error ? <Notice>{error}</Notice> : null}
 
+      <RolloutLineBar line={rolloutSummary(rollout.data)} />
+
       <PendingBar
         pending={pending.data}
         error={pending.error}
@@ -393,7 +402,9 @@ export function Policies({
                     <tr>
                       <td className="num">{policy.EvalOrder}</td>
                       <td className="cell-text">{policy.Name}</td>
-                      <td className="muted">{policy.Severity}</td>
+                      <td>
+                        <SeverityBadge severity={policy.Severity} />
+                      </td>
                       <td>
                         <PolicyStatusBadge
                           status={pending.data?.policies[policy.ID]}
@@ -561,5 +572,20 @@ function PolicyStatusBadge({
       <span className="badge-dot" aria-hidden="true" />
       {b.label}
     </span>
+  );
+}
+
+/** Where the last publish is, in one line, with the way to the detail. */
+function RolloutLineBar({ line }: { line: RolloutLine | undefined }) {
+  if (!line) return null;
+  return (
+    <div className="rollout-line" data-tone={line.tone}>
+      <span className="badge" data-tone={line.tone}>
+        <span className="badge-dot" aria-hidden="true" />
+        {line.label}
+      </span>
+      <span className="rollout-line-text">{line.text}</span>
+      <Link to="/rollout">Publish &amp; rollout →</Link>
+    </div>
   );
 }

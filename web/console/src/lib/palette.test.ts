@@ -93,23 +93,37 @@ describe("matchScore", () => {
 });
 
 describe("pages", () => {
-  it("lists what the sidebar lists for the role, pinned first", () => {
+  it("lists every page and tab the role is listed, in section order", () => {
     const owner = pagesFor("owner").map((p) => p.to);
-    expect(owner.slice(0, 3)).toEqual(["/", "/incidents", "/approvals"]);
+    expect(owner.slice(0, 4)).toEqual([
+      "/",
+      "/incidents",
+      "/events",
+      "/approvals",
+    ]);
+    expect(owner).toContain("/settings/sign-in");
+    expect(owner).toContain("/data-types/fingerprints");
     expect(owner).toContain("/settings");
-    expect(pagesFor("analyst").map((p) => p.to)).not.toContain("/settings");
-    expect(pagesFor("auditor").map((p) => p.to)).not.toContain("/settings");
+    expect(new Set(owner).size).toBe(owner.length);
+    for (const role of ["analyst", "auditor"]) {
+      const to = pagesFor(role).map((p) => p.to);
+      expect(to).not.toContain("/settings/sign-in");
+      expect(to).not.toContain("/members");
+      // Settings itself is everyone's: it holds integrations and approvals.
+      expect(to).toContain("/settings");
+    }
   });
 
   it("filters by label and ranks prefixes first", () => {
     const titles = pageItems("owner", "d").map((i) => i.title);
-    expect(titles[0]).toBe("Dashboard");
+    expect(titles[0]).toBe("Data types");
     expect(titles).toContain("Devices");
     expect(titles).toContain("Data at rest");
+    expect(titles).toContain("Your documents");
     // "Audit log" contains no "d" at a word start but does inside; it still
     // appears, after the prefix matches.
     expect(titles.indexOf("Audit log")).toBeGreaterThan(
-      titles.indexOf("Datasets"),
+      titles.indexOf("Data types"),
     );
     expect(pageItems("owner", "rollout")).toHaveLength(1);
     expect(pageItems("owner", "rollout")[0]!.to).toBe("/rollout");

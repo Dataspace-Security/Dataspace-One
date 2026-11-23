@@ -95,8 +95,8 @@ export function Fingerprints({
   return (
     <>
       <PageHead
-        title="Document fingerprints"
-        subtitle="Recognise a specific document, or an excerpt of one, by its own content."
+        title="Your documents"
+        subtitle="Document fingerprints: recognise a specific document, or an excerpt of one, by its own content."
       />
 
       {error ? <Notice>{error}</Notice> : null}

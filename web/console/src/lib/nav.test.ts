@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
-  GROUPS,
-  PINNED,
+  SECTIONS,
+  allItems,
   groupOf,
   groupsFor,
   holdsRequirement,
-  isGroupOpen,
+  itemFor,
+  itemState,
   matches,
   pageTitle,
+  sectionOf,
   showsGroup,
   showsItem,
   visibleItems,
@@ -15,153 +17,167 @@ import {
 } from "./nav";
 
 /**
- * The sidebar's rules, without the sidebar. Who sees which group, which
- * group a path lights up, and when a group shows its pages are the three
- * decisions that make the navigation feel right or wrong, and all three are
- * plain functions here.
+ * The navigation's rules, without the sidebar: six sections, who sees which
+ * page, which section and tab a path lights, and what a plan that does not
+ * include a page shows instead of it.
  */
 
-const byId = (id: string) => GROUPS.find((g) => g.id === id)!;
+const section = (id: string) => SECTIONS.find((s) => s.id === id)!;
+const item = (to: string) => allItems().find((i) => i.to === to)!;
 
-describe("groupsFor", () => {
-  it("hides Organization from analysts and auditors", () => {
-    for (const role of ["analyst", "auditor", "viewer"]) {
-      expect(groupsFor(role).map((g) => g.id)).not.toContain("organization");
+describe("the six jobs", () => {
+  it("are Home, Incidents, Protect, Devices, Reports and Settings", () => {
+    expect(SECTIONS.map((s) => s.label)).toEqual([
+      "Home",
+      "Incidents",
+      "Protect",
+      "Devices",
+      "Reports",
+      "Settings",
+    ]);
+  });
+
+  it("have no 'More' anywhere", () => {
+    for (const s of SECTIONS) {
+      expect(s.label).not.toMatch(/more/i);
+      for (const i of s.items) expect(i.label).not.toMatch(/^more$/i);
     }
   });
 
-  it("shows every group to owners and admins, in sidebar order", () => {
-    const all = GROUPS.map((g) => g.id);
-    expect(groupsFor("owner").map((g) => g.id)).toEqual(all);
-    expect(groupsFor("admin").map((g) => g.id)).toEqual(all);
-  });
-
-  it("lists every console route exactly once across pinned and groups", () => {
-    const paths = [
-      ...PINNED.map((i) => i.to),
-      ...GROUPS.flatMap((g) => g.items.map((i) => i.to)),
-    ];
+  it("list every page once, so each is two clicks from anywhere", () => {
+    // A section is one click; its tab is the second. Tabs inside a page
+    // (Data types, Patches) are the same page's own content.
+    const paths = SECTIONS.flatMap((s) => s.items.map((i) => i.to));
     expect(new Set(paths).size).toBe(paths.length);
-    for (const expected of [
+    for (const to of [
       "/",
       "/incidents",
-      "/approvals",
-      "/devices",
-      "/enrollment",
       "/events",
-      "/inventory",
+      "/approvals",
       "/policies",
       "/rollout",
-      "/classifiers",
-      "/fingerprints",
+      "/data-types",
+      "/device-control",
+      "/devices",
+      "/patches/needed",
+      "/software",
+      "/inventory",
       "/compliance",
       "/audit",
+      "/data-flow",
+      "/members",
+      "/roles",
+      "/settings/sign-in",
+      "/scim-groups",
       "/siem",
       "/ticketing",
-      "/settings",
-      "/software",
-      "/datasets",
-      "/data-flow",
-      "/my-activity",
+      "/notifications",
+      "/change-approvals",
+      "/break-glass",
+      "/developers",
+      "/billing",
+      "/usage",
     ]) {
-      expect(paths).toContain(expected);
+      expect(paths).toContain(to);
+    }
+  });
+
+  it("keep every old address on the page that replaced it", () => {
+    const moved: Record<string, string> = {
+      "/enrollment": "/devices",
+      "/classifiers": "/data-types",
+      "/fingerprints": "/data-types",
+      "/detectors": "/data-types",
+      "/datasets": "/data-types",
+      "/bundles": "/policies",
+      "/welcome": "/",
+    };
+    for (const [old, now] of Object.entries(moved)) {
+      const s = sectionOf(old)!;
+      expect(itemFor(s.items, old)?.to).toBe(now);
+    }
+  });
+
+  it("put the four data-type pages under one Data types page", () => {
+    expect(item("/data-types").children!.map((c) => c.to)).toEqual([
+      "/data-types",
+      "/data-types/fingerprints",
+      "/data-types/detectors",
+      "/data-types/datasets",
+    ]);
+  });
+
+  it("put exception requests with incidents and change approvals in Settings", () => {
+    expect(groupOf("/approvals")).toBe("incidents");
+    expect(groupOf("/events")).toBe("incidents");
+    expect(groupOf("/change-approvals")).toBe("settings");
+    expect(groupOf("/break-glass")).toBe("settings");
+  });
+});
+
+describe("groupsFor", () => {
+  it("keeps admin-only settings from analysts and auditors", () => {
+    for (const role of ["analyst", "auditor", "viewer"]) {
+      const settings = groupsFor(role).find((s) => s.id === "settings")!;
+      const to = settings.items.map((i) => i.to);
+      expect(to).not.toContain("/members");
+      expect(to).not.toContain("/settings/sign-in");
+      expect(to).not.toContain("/billing");
+      // ...but leaves them what they can use.
+      expect(to).toContain("/change-approvals");
+      expect(to).toContain("/break-glass");
+    }
+  });
+
+  it("shows owners and admins every section and page", () => {
+    for (const role of ["owner", "admin"]) {
+      expect(groupsFor(role).map((s) => s.id)).toEqual(
+        SECTIONS.map((s) => s.id),
+      );
+      expect(groupsFor(role).flatMap((s) => s.items)).toHaveLength(
+        SECTIONS.flatMap((s) => s.items).length,
+      );
     }
   });
 });
 
-describe("showsItem", () => {
-  const organization = byId("organization");
-  const welcome = organization.items.find((i) => i.to === "/welcome")!;
-  const members = organization.items.find((i) => i.to === "/members")!;
-
-  it("keeps Get started only while the checklist is open", () => {
-    expect(
-      showsItem(welcome, { onboarding: { complete: false, dismissed: false } }),
-    ).toBe(true);
-    expect(
-      showsItem(welcome, { onboarding: { complete: true, dismissed: false } }),
-    ).toBe(false);
-    expect(
-      showsItem(welcome, { onboarding: { complete: false, dismissed: true } }),
-    ).toBe(false);
-  });
-
-  it("holds Get started back until the server has answered", () => {
-    expect(showsItem(welcome, {})).toBe(false);
-  });
-
-  it("never touches any other page", () => {
-    expect(showsItem(members, {})).toBe(true);
-    expect(
-      showsItem(members, { onboarding: { complete: true, dismissed: true } }),
-    ).toBe(true);
-  });
-
-  it("filters a group in place, keeping the order", () => {
-    const kept = visibleItems(organization, {
-      onboarding: { complete: true, dismissed: false },
-    }).map((i) => i.to);
-    expect(kept).toEqual(
-      organization.items.map((i) => i.to).filter((to) => to !== "/welcome"),
-    );
-  });
-});
-
-describe("product and feature gating", () => {
-  const patches = byId("patches");
-  const siem = byId("integrations").items.find((i) => i.to === "/siem")!;
-  const ticketing = byId("integrations").items.find(
-    (i) => i.to === "/ticketing",
-  )!;
-
-  // A DLP tenant that holds Patcher too.
+describe("entitlements", () => {
   const both: NavContext = {
     products: {
       dlp: { core: true, siem: true, ticketing: false },
-      patcher: { inventory: true, staged_rollout: true },
+      patcher: { inventory: true },
     },
   };
-  // A DLP-only tenant: no patcher key, and one DLP feature it does not hold.
   const dlpOnly: NavContext = {
     products: { dlp: { core: true, siem: true, ticketing: false } },
   };
 
-  it("hides the Patcher pillar without the Patcher product", () => {
-    expect(showsGroup(patches, dlpOnly)).toBe(false);
-    // ...and with no product data at all (account not yet loaded).
-    expect(showsGroup(patches, {})).toBe(false);
+  it("shows a module the plan lacks greyed, with the plan that has it", () => {
+    expect(itemState(item("/patches/needed"), dlpOnly)).toBe("locked");
+    expect(item("/patches/needed").locked).toBe("Available with Patcher");
+    expect(itemState(item("/ticketing"), dlpOnly)).toBe("locked");
+    expect(item("/ticketing").locked).toBe("Available on Team");
+    // Greyed is still listed.
+    expect(showsItem(item("/ticketing"), dlpOnly)).toBe(true);
   });
 
-  // DSSONE-4: Integrations holds only SIEM and Ticketing, so on a plan with
-  // neither (Starter, the default for a new sign-up) the heading opened onto
-  // nothing.
-  it("hides a group none of whose items the tenant may see", () => {
-    const integrations = byId("integrations");
-    const starter: NavContext = {
-      products: { dlp: { core: true, siem: false, ticketing: false } },
-    };
-    expect(showsGroup(integrations, starter)).toBe(false);
-    expect(showsGroup(integrations, {})).toBe(false);
+  it("opens the module once the tenant holds it", () => {
+    expect(itemState(item("/patches/needed"), both)).toBe("open");
+    expect(itemState(item("/siem"), dlpOnly)).toBe("open");
   });
 
-  it("shows that group as soon as one of its items is allowed", () => {
-    const integrations = byId("integrations");
-    expect(showsGroup(integrations, dlpOnly)).toBe(true);
-    expect(
-      showsGroup(integrations, {
-        products: { dlp: { core: true, siem: false, ticketing: true } },
-      }),
-    ).toBe(true);
+  it("shows nothing for a gated page until the account has loaded", () => {
+    expect(itemState(item("/patches/needed"), {})).toBe("hidden");
+    expect(visibleItems(section("devices"), {}).map((i) => i.to)).toEqual([
+      "/devices",
+      "/software",
+      "/inventory",
+    ]);
   });
 
-  it("shows the Patcher pillar when the tenant holds Patcher", () => {
-    expect(showsGroup(patches, both)).toBe(true);
-  });
-
-  it("hides a DLP paid item the tenant is not entitled to", () => {
-    // siem is on for this tenant, ticketing is off: one shows, one hides.
-    expect(showsItem(siem, dlpOnly)).toBe(true);
-    expect(showsItem(ticketing, dlpOnly)).toBe(false);
+  it("never gates an ungated page", () => {
+    expect(itemState(item("/devices"), {})).toBe("open");
+    expect(showsGroup(section("home"), {})).toBe(true);
   });
 
   it("holdsRequirement needs the product, then the feature", () => {
@@ -173,83 +189,69 @@ describe("product and feature gating", () => {
     expect(
       holdsRequirement({ product: "dlp", feature: "ticketing" }, dlpOnly),
     ).toBe(false);
-    // No gate: always holds.
     expect(holdsRequirement(undefined, {})).toBe(true);
-  });
-
-  it("drops a gated group's items only when the gate holds", () => {
-    // The pillar's items all share the group gate via the group, but each
-    // item also passes showsItem on its own (no per-item requires), so with
-    // the product held every page is listed.
-    expect(visibleItems(patches, both).map((i) => i.to)).toEqual(
-      patches.items.map((i) => i.to),
-    );
   });
 });
 
-describe("matches and groupOf", () => {
-  it("treats the dashboard as exact so it does not light for every page", () => {
-    const dash = PINNED[0]!;
-    expect(matches(dash, "/")).toBe(true);
-    expect(matches(dash, "/devices")).toBe(false);
+describe("matches, itemFor and sectionOf", () => {
+  it("treats Home as exact so it does not light for every page", () => {
+    const home = item("/");
+    expect(matches(home, "/")).toBe(true);
+    expect(matches(home, "/devices")).toBe(false);
+    expect(sectionOf("/")?.id).toBe("home");
   });
 
-  it("lights a section for routes nested under it, not for look-alikes", () => {
-    const devices = byId("fleet").items[0]!;
+  it("lights a page for routes nested under it, not for look-alikes", () => {
+    const devices = item("/devices");
     expect(matches(devices, "/devices")).toBe(true);
-    expect(matches(devices, "/devices/abc")).toBe(true);
+    expect(matches(devices, "/devices/add")).toBe(true);
     expect(matches(devices, "/devices-old")).toBe(false);
   });
 
-  it("finds the group a path belongs to, and none for pinned pages", () => {
-    expect(groupOf("/audit")).toBe("governance");
-    expect(groupOf("/settings")).toBe("organization");
-    expect(groupOf("/my-activity")).toBe("more");
-    expect(groupOf("/incidents")).toBeUndefined();
+  it("picks the most specific tab", () => {
+    const dt = item("/data-types");
+    expect(itemFor(dt.children!, "/data-types")?.label).toBe("All data types");
+    expect(itemFor(dt.children!, "/data-types/fingerprints")?.label).toBe(
+      "Your documents",
+    );
+    expect(itemFor(dt.children!, "/fingerprints")?.label).toBe(
+      "Your documents",
+    );
+  });
+
+  it("finds the section a path belongs to", () => {
+    expect(groupOf("/audit")).toBe("reports");
+    expect(groupOf("/settings")).toBe("settings");
+    expect(groupOf("/settings/sign-in")).toBe("settings");
+    expect(groupOf("/patches/deploy")).toBe("devices");
+    expect(groupOf("/data-types/datasets")).toBe("protect");
     expect(groupOf("/nowhere")).toBeUndefined();
-  });
-});
-
-describe("isGroupOpen", () => {
-  it("starts from the group's default when nothing was chosen", () => {
-    expect(isGroupOpen(byId("fleet"), {}, "/")).toBe(true);
-    expect(isGroupOpen(byId("governance"), {}, "/")).toBe(false);
-  });
-
-  it("honours an explicit fold or unfold", () => {
-    expect(isGroupOpen(byId("fleet"), { fleet: true }, "/")).toBe(false);
-    expect(isGroupOpen(byId("governance"), { governance: false }, "/")).toBe(
-      true,
-    );
-  });
-
-  it("never folds the group that holds the current page", () => {
-    expect(
-      isGroupOpen(byId("governance"), { governance: true }, "/audit"),
-    ).toBe(true);
-    expect(isGroupOpen(byId("fleet"), { fleet: true }, "/devices/x")).toBe(
-      true,
-    );
-    // ...but leaves the other groups alone.
-    expect(isGroupOpen(byId("fleet"), { fleet: true }, "/audit")).toBe(false);
   });
 });
 
 // Regression: document.title was "DSS ONE" on every route.
 describe("pageTitle", () => {
-  it("is the product name on the dashboard", () => {
+  it("is the product name on Home", () => {
     expect(pageTitle("/")).toBe("DSS ONE");
   });
-  it("names a listed page by its sidebar label", () => {
+  it("names a page by its label, or its title where the tab is short", () => {
     expect(pageTitle("/incidents")).toBe("Incidents · DSS ONE");
+    expect(pageTitle("/events")).toBe("All events · DSS ONE");
     expect(pageTitle("/inventory")).toBe("Data at rest · DSS ONE");
-    expect(pageTitle("/patches/deploy")).toBe("Deploy · DSS ONE");
+  });
+  it("names a tab inside a page with the page", () => {
+    expect(pageTitle("/patches/deploy")).toBe("Deploy · Patches · DSS ONE");
+    expect(pageTitle("/data-types/datasets")).toBe(
+      "Your records · Data types · DSS ONE",
+    );
+    expect(pageTitle("/data-types")).toBe("Data types · DSS ONE");
   });
   it("covers a detail path under a listed page", () => {
     expect(pageTitle("/devices/abc")).toBe("Devices · DSS ONE");
   });
-  it("covers the pages the sidebar does not list", () => {
-    expect(pageTitle("/notifications")).toBe("Notifications · DSS ONE");
+  it("covers the pages no section lists", () => {
+    expect(pageTitle("/settings")).toBe("Settings · DSS ONE");
+    expect(pageTitle("/devices/add")).toBe("Add devices · DSS ONE");
     expect(pageTitle("/status")).toBe("Status · DSS ONE");
   });
   it("falls back to the product name for a path it does not know", () => {

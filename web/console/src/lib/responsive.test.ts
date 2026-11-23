@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GROUPS, PINNED, groupsFor, type NavContext } from "./nav";
+import { SECTIONS } from "./nav";
 import {
-  MORE_TAB,
   PHONE_BELOW,
   PHONE_QUERY,
   PHONE_TABS,
@@ -9,7 +8,7 @@ import {
   TABLET_QUERY,
   activeTab,
   layoutFor,
-  moreSheetGroups,
+  phoneTabsFor,
 } from "./responsive";
 
 /**
@@ -45,100 +44,48 @@ describe("layoutFor", () => {
 });
 
 describe("PHONE_TABS", () => {
-  it("are the pinned pages and the fleet, under the board's labels", () => {
-    expect(PHONE_TABS.map((t) => t.to)).toEqual([
-      "/",
-      "/incidents",
-      "/approvals",
-      "/devices",
-    ]);
+  it("are the six sections, the same as the sidebar", () => {
     expect(PHONE_TABS.map((t) => t.label)).toEqual([
-      "Overview",
+      "Home",
       "Incidents",
-      "Approvals",
-      "Fleet",
+      "Protect",
+      "Devices",
+      "Reports",
+      "Settings",
     ]);
-  });
-
-  it("borrow the sidebar's own icons for the pinned pages", () => {
-    for (const item of PINNED) {
-      expect(PHONE_TABS.find((t) => t.to === item.to)?.icon).toBe(item.icon);
+    for (const s of SECTIONS) {
+      expect(PHONE_TABS.find((t) => t.id === s.id)?.icon).toBe(s.icon);
     }
   });
 
-  it("keep the dashboard exact so it does not light on every page", () => {
+  it("keep Home exact so it does not light on every page", () => {
     expect(PHONE_TABS[0]!.end).toBe(true);
+  });
+
+  it("are the same six for every role, with no More sheet", () => {
+    for (const role of ["owner", "analyst", "auditor"]) {
+      expect(phoneTabsFor(role).map((t) => t.id)).toEqual(
+        SECTIONS.map((s) => s.id),
+      );
+    }
   });
 });
 
 describe("activeTab", () => {
-  it("lights a tab for its own page and its nested routes", () => {
-    expect(activeTab("/")).toBe("/");
-    expect(activeTab("/incidents")).toBe("/incidents");
-    expect(activeTab("/approvals")).toBe("/approvals");
-    expect(activeTab("/devices")).toBe("/devices");
-    expect(activeTab("/devices/abc")).toBe("/devices");
+  it("lights the section a page belongs to", () => {
+    expect(activeTab("/")).toBe("home");
+    expect(activeTab("/welcome")).toBe("home");
+    expect(activeTab("/approvals")).toBe("incidents");
+    expect(activeTab("/data-types/fingerprints")).toBe("protect");
+    expect(activeTab("/enrollment")).toBe("devices");
+    expect(activeTab("/devices/abc")).toBe("devices");
+    expect(activeTab("/audit")).toBe("reports");
+    expect(activeTab("/settings")).toBe("settings");
+    expect(activeTab("/siem")).toBe("settings");
   });
 
-  it("lights Fleet for every page in the Fleet group", () => {
-    expect(activeTab("/events")).toBe("/devices");
-    expect(activeTab("/enrollment")).toBe("/devices");
-    expect(activeTab("/inventory")).toBe("/devices");
-  });
-
-  it("lights More for pages the sheet lists, and nothing for strangers", () => {
-    expect(activeTab("/policies")).toBe(MORE_TAB);
-    expect(activeTab("/audit")).toBe(MORE_TAB);
-    expect(activeTab("/settings")).toBe(MORE_TAB);
-    expect(activeTab("/my-activity")).toBe(MORE_TAB);
+  it("lights nothing for a path no section holds", () => {
     expect(activeTab("/nowhere")).toBeUndefined();
-  });
-});
-
-// Stage 4 product-gated the Patches nav group on the tenant's per-product
-// entitlement (account.products). These invariants are about role and layout,
-// not purchase state, so they run against a tenant that holds the patcher
-// product and the DLP paid features -- one that sees every group the sidebar can
-// show (a group with no visible item is not shown at all).
-const patcher: NavContext = {
-  products: { dlp: { siem: true, ticketing: true }, patcher: {} },
-};
-
-describe("moreSheetGroups", () => {
-  it("lists every page the sidebar would, minus the ones with a tab", () => {
-    const tabbed = new Set(PHONE_TABS.map((t) => t.to));
-    for (const role of ["owner", "admin", "analyst", "auditor"]) {
-      const listed = moreSheetGroups(role, patcher).flatMap((g) =>
-        g.items.map((i) => i.to),
-      );
-      const expected = groupsFor(role)
-        .flatMap((g) => g.items.map((i) => i.to))
-        .filter((to) => !tabbed.has(to));
-      expect(listed).toEqual(expected);
-      for (const to of tabbed) expect(listed).not.toContain(to);
-    }
-  });
-
-  it("keeps sidebar order and group labels", () => {
-    const ids = moreSheetGroups("owner", patcher).map((g) => g.id);
-    expect(ids).toEqual(GROUPS.map((g) => g.id));
-    expect(moreSheetGroups("owner", patcher).map((g) => g.label)).toEqual(
-      GROUPS.map((g) => g.label),
-    );
-  });
-
-  it("hides Organization from analysts and auditors, like the sidebar", () => {
-    for (const role of ["analyst", "auditor"]) {
-      expect(moreSheetGroups(role).map((g) => g.id)).not.toContain(
-        "organization",
-      );
-    }
-    expect(moreSheetGroups("admin").map((g) => g.id)).toContain("organization");
-  });
-
-  it("never shows an empty group heading", () => {
-    for (const g of moreSheetGroups("owner")) {
-      expect(g.items.length).toBeGreaterThan(0);
-    }
+    expect(activeTab("/my-activity")).toBeUndefined();
   });
 });

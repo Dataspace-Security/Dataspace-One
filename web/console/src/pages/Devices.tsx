@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Copy, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
 import {
@@ -406,15 +406,20 @@ export function Devices({
         // that makes coverage look worse every year for no reason.
         subtitle={`${active} enrolled${quarantinedCount > 0 ? ` · ${quarantinedCount} quarantined` : ""}${retiredCount > 0 ? ` · ${retiredCount} retired` : ""}`}
         actions={
-          <button
-            className="button button-small"
-            onClick={() => {
-              devices.reload();
-              quarantined.reload();
-            }}
-          >
-            Refresh
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              className="button"
+              onClick={() => {
+                devices.reload();
+                quarantined.reload();
+              }}
+            >
+              Refresh
+            </button>
+            <Link className="button button-primary" to="/devices/add">
+              Add devices
+            </Link>
+          </div>
         }
       />
 
@@ -549,7 +554,9 @@ export function Devices({
         <div className="table-wrap">
           {all.length === 0 ? (
             <EmptyState>
-              No devices yet. Create an enrollment token to add one.
+              No devices yet. <Link to="/devices/add">Add devices</Link>: run
+              the installer on your own laptop first and it appears here within
+              a minute.
             </EmptyState>
           ) : rows.length === 0 ? (
             <EmptyState>No devices match. Clear a filter.</EmptyState>

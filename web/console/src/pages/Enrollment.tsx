@@ -98,8 +98,8 @@ export function Enrollment({
   return (
     <>
       <PageHead
-        title="Enrollment"
-        subtitle="Tokens an installer presents to enrol a device. Shown once, then only ever as a hash."
+        title="Add devices"
+        subtitle="Download the installer for each system, or hand out an enrolment token for silent installs. A token is shown once, then only ever as a hash."
       />
 
       {error ? <Notice>{error}</Notice> : null}
