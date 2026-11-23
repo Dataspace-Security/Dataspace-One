@@ -1,15 +1,17 @@
 /*
- * SCAFFOLDING -- NOT FUNCTIONAL, NOT SIGNED, NEVER BUILT OR LOADED.
- * Contains no kernel or system-extension code.
+ * NOT FUNCTIONAL -- the driver and extension that use this header are source
+ * that has never been compiled with the WDK or Xcode, signed or loaded.
  *
  * dssone_verdict.h -- C mirror of the verdict wire protocol implemented in
- * internal/agent/verdict/protocol.go. UNVERIFIED: never compiled.
+ * internal/agent/verdict/protocol.go. Compiled only by the host-C test of
+ * ../windows/minifilter/dsvr_frame.c (deploy/shims/shims_test.go).
  *
  * internal/agent/verdict/header_test.go parses the #define lines below and
  * fails when they drift from protocol.go. Edit both together.
  *
- * All integers are little-endian. Frames are request/response pairs on a
- * local stream (Windows named pipe, macOS Unix socket).
+ * All integers are little-endian. Frames are request/response pairs: the
+ * body of a filter communication port message on Windows
+ * (../windows/minifilter/dssone_port.h), a stream on the macOS Unix socket.
  *
  * Request  = fixed header (DSVR_REQUEST_HEADER_BYTES), then nstrings strings,
  *            each a uint32 byte length followed by that many bytes (no NUL).
