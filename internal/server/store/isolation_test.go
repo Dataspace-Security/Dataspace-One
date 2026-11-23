@@ -69,6 +69,8 @@ var tenantScopedTables = []string{
 	"coverage_settings", "device_coverage_alerts",
 	// Tamper protection, uninstall codes and agent secret rotation (0097).
 	"agent_security_settings", "device_agent_state", "device_tamper_reports",
+	// Corporate email domains for destination.account (0101).
+	"tenant_account_settings",
 }
 
 func pgCode(err error) string {

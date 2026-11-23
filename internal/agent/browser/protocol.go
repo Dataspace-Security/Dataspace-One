@@ -92,6 +92,14 @@ const (
 	// See docs/features/03-ai-native-dlp.md for why this is scoped as
 	// detective rather than preventive.
 	KindResponse = "response"
+
+	// KindException is the person who was just stopped asking for an
+	// exception to the policy that stopped them: one click on the prompt,
+	// a reason, and how long they need it for. It carries no content. It
+	// quotes the ExceptionToken from the response that offered it, which is
+	// how the agent knows which policy and which destination it is about
+	// without believing the extension's word for either. See exceptions.go.
+	KindException = "exception"
 )
 
 // Request is one question from the extension.
@@ -137,6 +145,23 @@ type Request struct {
 	Justification string `json:"justification,omitempty"`
 	// Declined says the user was asked for a reason and refused to give one.
 	Declined bool `json:"declined,omitempty"`
+
+	// AccountDomain is the email domain of the account signed in to the
+	// page, when the page shows one (see web/extension/account.js); never
+	// the address. AccountConsumer says the site itself only hosts personal
+	// accounts (outlook.live.com, onedrive.live.com). Both are hints the
+	// page gave the extension: the agent classifies them against the
+	// tenant's corporate domains, and an absent or malformed hint is an
+	// unknown account, which no account condition matches.
+	AccountDomain   string `json:"account_domain,omitempty"`
+	AccountConsumer bool   `json:"account_consumer,omitempty"`
+
+	// ExceptionToken, Reason and Duration make up a KindException request:
+	// the token from the response that offered it, why the person needs
+	// the exception, and for how long (ExceptionDurations).
+	ExceptionToken string `json:"exception_token,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	Duration       string `json:"duration,omitempty"`
 }
 
 // Response is the agent's answer.
@@ -166,6 +191,24 @@ type Response struct {
 	// SanitizedContent is base64 of the disarmed file to use in place of
 	// what the extension sent, present only when Reason is ReasonSanitized.
 	SanitizedContent string `json:"sanitized_content,omitempty"`
+
+	// What the person is told about the policy that decided, on a block,
+	// warn, justify, redact or approval prompt: its name, the kinds of data
+	// it was about in plain words, and the administrator's "do this
+	// instead" line. Empty when no policy decided, or the kill switch is
+	// thrown.
+	PolicyName string   `json:"policy_name,omitempty"`
+	DataTypes  []string `json:"data_types,omitempty"`
+	Instead    string   `json:"instead,omitempty"`
+	// ApprovedToolURL and ApprovedToolName are the AI assistant the
+	// organisation sanctions, for an AI prompt the policy stopped or
+	// redacted: "Use <name> instead".
+	ApprovedToolURL  string `json:"approved_tool_url,omitempty"`
+	ApprovedToolName string `json:"approved_tool_name,omitempty"`
+	// ExceptionToken, when set, means the prompt may offer "Ask for an
+	// exception": a KindException request quoting it files one. Opaque,
+	// single-use, and good for ExceptionOfferTTL.
+	ExceptionToken string `json:"exception_token,omitempty"`
 }
 
 // Reason codes.
@@ -224,6 +267,13 @@ const (
 	// opened; this code only tells the extension there is something to show
 	// the user, not that anything was stopped.
 	ReasonFlagged = "flagged"
+
+	// ReasonExceptionRequested answers a KindException request that was
+	// queued for the control plane; Message says what happens next.
+	ReasonExceptionRequested = "exception_requested"
+	// ReasonExceptionUnavailable answers one that could not be: the offer
+	// expired or was already used, or the queue is full. Message says which.
+	ReasonExceptionUnavailable = "exception_unavailable"
 )
 
 var (

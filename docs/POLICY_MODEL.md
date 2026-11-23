@@ -433,3 +433,120 @@ action:
   create_incident: true
   message: "This assistant's response contained data your organisation restricts."
 ```
+
+## 10. On the device: explaining a stop, asking for an exception, accounts and origins
+
+### Every browser stop explains itself and offers a request
+
+When a rule blocks, warns about, redacts, asks a reason for, or holds for approval
+something in the browser (`browser_upload`, `ai_prompt`), the browser host's answer
+carries what the person needs to understand it, and the extension shows a panel with
+three things on it:
+
+- **Why**: the policy's name and the kinds of data it was about in plain words
+  ("This contains Aadhaar number and PAN, which “No customer data to personal webmail”
+  does not allow here"). The data types are the detectors the deciding policy names that
+  were actually found; a rule that names none (a label rule) falls back to what was found,
+  most frequent first, at most three.
+- **What to do instead**: `action.instead`, one line the administrator writes ("Use the
+  approved file share"). On `ai_prompt`, `action.approved_ai_tool` adds a "Use
+  &lt;tool&gt; instead" link.
+- **Ask for an exception**: one click, a reason (8 characters or more), and a time box —
+  1 hour, 1 day or 1 week. The request lands in the console's **Exception requests**
+  queue (`/approvals`) beside the `approve` verdict's requests, with the reason, the time
+  box and the policy it is about.
+
+```yaml
+action:
+  verdict: block
+  message: "Customer data stays inside the bank."
+  instead: "Use the approved file share"
+  approved_ai_tool: "https://ai.bank.example"   # https only; refused unless the rule can reach ai_prompt
+```
+
+The agent never believes the extension about which policy an exception is for: each
+explained answer carries a single-use `exception_token` (good for 15 minutes) that maps,
+inside the agent, to the deciding policy, the channel and the destination. The request is
+filed through the same queue and background loop an `approve` verdict uses, so nothing in
+the browser's request path waits on the network. Repeats of the same policy, channel and
+destination from one device file one request.
+
+**What is not built.** Approving an exception request records the decision and nothing
+else: nothing pushes a time-boxed exception back to the device, and the device is not told.
+That is the exception system proper (offline one-time codes, a time-boxed exception the
+approval creates), and the console says so beside the queue. An AI response (`ai_response`)
+is never offered a request: it has already rendered. USB and file operations have **no
+prompt on the device** — on Linux there is no tray or notification surface the agent
+draws on — so they cannot explain themselves or offer a request; nothing pretends
+otherwise.
+
+### Typed placeholders in AI prompts
+
+`redact_content` on `ai_prompt` replaces each match with a typed, numbered placeholder —
+`[AADHAAR-1]`, `[CARD-2]`, `[PAN-1]` — instead of a mask. The same value twice in one
+prompt gets the same number, so the assistant's answer can still refer to it. A tenant's
+own detector is named from its id (`custom_customer_id` → `[CUSTOMER-ID-1]`). A paste on
+`browser_upload` keeps the detector's mask (`XXXX-XXXX-1234`), which reads better to a
+person.
+
+### `destination.account`: personal or corporate
+
+```yaml
+match:
+  all:
+    - channel: [browser_upload]
+    - destination: {domains: ["drive.google.com"], account: personal}
+```
+
+`account` is `personal` or `corporate`. Beside other destination selectors it **narrows**
+them ("Drive, signed in with a personal account"); on its own it matches any site with
+that kind of account. The extension reports only what the page itself shows — the
+**domain** of the signed-in account, never the address, and only when the data is going to
+the page's own site — and the agent classifies it against the tenant's corporate domains
+(console: Settings → *Your organisation's email domains*; compiled into every bundle as
+`corporate_domains`). A domain in that list (or a subdomain of one) is corporate; any other
+identified account is personal, which includes another organisation's work account.
+Consumer mail domains (gmail.com, outlook.com, …) are personal even with no list
+configured; with no list, a work domain is unknown. **Unknown never matches either
+value.**
+
+| Site | How the account is read | Reliability |
+| --- | --- | --- |
+| Gmail (`mail.google.com`) | The Google account button's `aria-label` (links to `accounts.google.com/SignOutOptions`), then the tab title (`… - name@domain - Gmail`) | Good while Google keeps that markup; unknown when it is missing |
+| Google Drive, Docs, Sheets, Slides | The same account button | As above; no title fallback |
+| OneDrive personal, Outlook.com (`onedrive.live.com`, `outlook.live.com`, `photos.onedrive.com`) | The host: these serve only personal Microsoft accounts | Reliable: personal by definition |
+| OneDrive for Business, SharePoint (`{tenant}-my.sharepoint.com`, `{tenant}.sharepoint.com`) | The tenant in the host, reported as `{tenant}.onmicrosoft.com` | Reliable; list your `*.onmicrosoft.com` domain as corporate |
+| Outlook on the web for work, Microsoft 365 (`outlook.office.com`, `outlook.office365.com`, `outlook.cloud.microsoft`, `www.office.com`, `m365.cloud.microsoft`) | `login_hint` in the URL, then the account manager element `#mectrl_currentAccount_secondary` | Partial: often neither is on the page, and then it is unknown |
+| Everything else | — | Unknown |
+
+The `X-GoogleApps-Allowed-Domains` mechanism is not used: it is a network control that
+stops personal accounts signing in to Google at all (it needs a proxy or header rewriting),
+not a way to tell which account a page has. A page in a cross-origin frame reads only its
+own document. The simulator replays stored events, which do not record the account kind, so
+an account condition matches nothing in a simulation.
+
+### `data.source_domains`: where a file came from
+
+```yaml
+match:
+  all:
+    - channel: [usb]
+    - data: {source_domains: ["*.crm.example"]}
+```
+
+Matched against the hosts the operating system recorded when the file was downloaded,
+read by the agent when it evaluates a file on disk (`internal/agent/origin`):
+
+- **Windows**: the `Zone.Identifier` alternate data stream (Mark of the Web) — `HostUrl`
+  and `ReferrerUrl`. Present on NTFS/ReFS for what Chrome, Edge, Firefox, Outlook and
+  Teams save; lost when a file is copied through FAT32/exFAT or a share without streams.
+- **macOS**: the `com.apple.metadata:kMDItemWhereFroms` extended attribute, a binary plist
+  of the download URL and the page.
+- **Linux**: no standard source. Browsers there do not mark downloads, so the condition
+  never matches on Linux.
+
+Only hostnames are kept, never the URL (a download URL often carries a signed token). A
+file with no mark has no known origin and does not match. Browser uploads, pastes and
+prompts have no file on disk and no origin. The parsers are pure and tested on every
+platform; the readers live in `origin_windows.go` and `origin_darwin.go`. Like the account
+kind, the origin is not stored on the event, so the simulator cannot replay it.

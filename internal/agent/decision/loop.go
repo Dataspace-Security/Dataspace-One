@@ -174,6 +174,24 @@ type Result struct {
 	// including on any channel but browser_upload, the same restriction
 	// RedactedContent is already under and for the same reason.
 	SanitizedContent []byte
+
+	// Explain is what the person at the keyboard is told about the policy
+	// that decided, when one did: see Explanation. Zero when no policy
+	// matched.
+	Explain Explanation
+}
+
+// Explanation is "why was I stopped, and what now" for the deciding policy
+// -- the policy's name, the kinds of data it was about in plain words, the
+// administrator's "do this instead" line, and the sanctioned AI tool if the
+// rule names one. Only the browser channel has anywhere to show it today;
+// USB and file operations on Linux have no prompt on the device at all.
+type Explanation struct {
+	PolicyID       string
+	PolicyName     string
+	DataTypes      []string
+	Instead        string
+	ApprovedAITool string
 }
 
 // Evaluate runs the full pipeline for one observation.
@@ -198,6 +216,8 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		return l.result(obs, detection.Result{Label: detection.Internal},
 			policy.Decision{Verdict: policy.Allow}, "", false, nil, nil, false), nil
 	}
+
+	obs = enrich(bundle, obs)
 
 	// FIM reports that a watched file changed, never what it now contains --
 	// the signal is the change itself, on a small set of security-critical
@@ -448,11 +468,13 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 			// Without these two, a policy naming approved USB vendors or products
 			// evaluates against empty strings and never matches -- which is what
 			// it did, silently, from the day the selector was added.
-			USBVID: obs.Destination.USBVID,
-			USBPID: obs.Destination.USBPID,
+			USBVID:  obs.Destination.USBVID,
+			USBPID:  obs.Destination.USBPID,
+			Account: obs.Destination.Account,
 		},
-		Datasets:     datasets,
-		Fingerprints: fingerprints,
+		Datasets:      datasets,
+		Fingerprints:  fingerprints,
+		SourceDomains: obs.Object.SourceDomains,
 	}
 }
 
@@ -513,7 +535,12 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	// Not for a document or an archive: the match positions are in its
 	// extracted text, and a plain-text "redaction" would replace the file.
 	if verdict.RedactContent && len(obs.Inline) > 0 && len(found.Matches) > 0 && !extract.IsContainer(obs.Inline) {
-		redactedContent = redactContent(string(obs.Inline), found.Matches)
+		if obs.Channel == collector.ChannelAIPrompt {
+			// A prompt gets typed placeholders, not masks: see redactTyped.
+			redactedContent = redactTyped(string(obs.Inline), found.Matches)
+		} else {
+			redactedContent = redactContent(string(obs.Inline), found.Matches)
+		}
 	}
 
 	// stripped, not len(found.Matches) > 0, is the gate: cdr.Sanitize's own
@@ -538,6 +565,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		NotifyUser:       verdict.NotifyUser,
 		RedactedContent:  redactedContent,
 		SanitizedContent: sanitizedContent,
+		Explain:          explain(verdict, found, datasets, fingerprints),
 		Event: protocol.Event{
 			Schema:     protocol.Schema,
 			EventID:    newEventID(),
