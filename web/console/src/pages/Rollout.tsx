@@ -2,12 +2,22 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   api,
+  type DeviceGroup,
+  type RollingRollout,
+  type RolloutImpact,
   type RolloutRow,
   type RolloutStatus,
   type SessionInfo,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { emergencyStop } from "../lib/protection";
+import {
+  impactComparison,
+  METRIC_LABEL,
+  perDeviceDay,
+  rolloutState,
+  SPEED_INFO,
+} from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import {
   ConfirmReason,
@@ -43,9 +53,15 @@ export function Rollout({
   const [error, setError] = useState<string | undefined>();
   const [notice, setNotice] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
+  const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const data = status.data;
+  // Every scope rolls on its own; a server from before that sends only the
+  // newest as "active".
+  const rolling: RollingRollout[] =
+    data?.rolling ??
+    (data?.active ? [{ ...data.active, assessment: data.assessment }] : []);
 
   const rollBack = (row: RolloutRow, note: string) =>
     act("rollback", async () => {
@@ -54,11 +70,12 @@ export function Rollout({
     });
   // A halted rollout is no longer "active", but it is the one most likely to
   // need rolling back: offer it while nothing newer has been published.
-  const halted = data?.active
-    ? undefined
-    : (data?.recent ?? []).find(
-        (r) => r.status === "halted" && r.rollback_to !== undefined,
-      );
+  const halted =
+    rolling.length > 0
+      ? undefined
+      : (data?.recent ?? []).find(
+          (r) => r.status === "halted" && r.rollback_to !== undefined,
+        );
 
   const act = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
@@ -90,29 +107,28 @@ export function Rollout({
 
       <div className="split-layout">
         <div className="split-main">
-          {data.active ? (
+          {rolling.map((row) => (
             <ActiveRollout
-              data={data}
+              key={row.id}
+              row={row}
+              scope={scopeLabel(groups.data ?? [], row.device_group_id)}
               isAdmin={isAdmin}
               busy={busy}
               onPromote={(force) =>
                 act("promote", async () => {
-                  const result = await api.promoteRollout(
-                    data.active!.id,
-                    force,
-                  );
-                  return `Bundle v${data.active!.bundle_version} is now at the ${result.ring_name} ring.`;
+                  const result = await api.promoteRollout(row.id, force);
+                  return `Bundle v${row.bundle_version} is now at the ${result.ring_name} ring.`;
                 })
               }
               onHalt={(reason) =>
                 act("halt", async () => {
-                  await api.haltRollout(data.active!.id, reason);
-                  return `Rollout halted. Rings that already have v${data.active!.bundle_version} keep it until you roll back or publish again.`;
+                  await api.haltRollout(row.id, reason);
+                  return `Rollout halted. Rings that already have v${row.bundle_version} keep it until you roll back or publish again.`;
                 })
               }
-              onRollBack={(note) => rollBack(data.active!, note)}
+              onRollBack={(note) => rollBack(row, note)}
             />
-          ) : null}
+          ))}
           {halted ? (
             <HaltedRollout
               row={halted}
@@ -320,51 +336,62 @@ function RingLadder({ data }: { data: RolloutStatus }) {
 
 /* --- The active rollout --------------------------------------------------- */
 
+function scopeLabel(groups: readonly DeviceGroup[], id?: string): string {
+  if (!id) return "All devices";
+  return groups.find((g) => g.ID === id)?.Name ?? "a device group";
+}
+
 function ActiveRollout({
-  data,
+  row,
+  scope,
   isAdmin,
   busy,
   onPromote,
   onHalt,
   onRollBack,
 }: {
-  data: RolloutStatus;
+  row: RollingRollout;
+  scope: string;
   isAdmin: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
   onHalt: (reason: string) => void;
   onRollBack: (note: string) => void;
 }) {
-  const active = data.active!;
-  const assessment = data.assessment;
+  const assessment = row.assessment;
   const health = assessment?.health;
+  const state = rolloutState(row);
+  const speed = row.speed ?? "standard";
 
   return (
     <div className="card">
       <h2 className="card-title">
-        Bundle v{active.bundle_version} · {active.ring_name}
+        Bundle v{row.bundle_version} · {scope} · {row.ring_name}
+        {speed !== "standard" ? (
+          <span
+            className="badge"
+            data-tone={speed === "emergency" ? "critical" : "info"}
+            title={SPEED_INFO[speed].description}
+            style={{ marginLeft: 8 }}
+          >
+            <span className="badge-dot" aria-hidden="true" />
+            {SPEED_INFO[speed].label}
+          </span>
+        ) : null}
       </h2>
       <p className="tile-note" style={{ marginTop: -6 }}>
         In this ring since{" "}
-        <span title={absoluteTime(active.ring_entered_at)}>
-          {relativeTime(active.ring_entered_at)}
+        <span title={absoluteTime(row.ring_entered_at)}>
+          {relativeTime(row.ring_entered_at)}
         </span>
         . Started{" "}
-        <span title={absoluteTime(active.started_at)}>
-          {relativeTime(active.started_at)}
+        <span title={absoluteTime(row.started_at)}>
+          {relativeTime(row.started_at)}
         </span>
         .
       </p>
 
-      {assessment ? (
-        <Notice tone={assessment.promote ? "success" : "warning"}>
-          {assessment.promote
-            ? `Ready to widen: ${assessment.reason}.`
-            : assessment.soaked
-              ? `Held back: ${assessment.reason}.`
-              : `Waiting: ${assessment.reason}.`}
-        </Notice>
-      ) : null}
+      {assessment ? <Notice tone={state.tone}>{state.text}</Notice> : null}
 
       {health ? (
         <div className="tile-row" style={{ marginBottom: 0 }}>
@@ -392,22 +419,49 @@ function ActiveRollout({
             <div className="tile-note">a timeout fails open</div>
           </div>
           <div className="tile">
+            <div className="tile-label">Able to block</div>
+            <div className="tile-value">
+              {health.enforcing
+                ? `${health.blocking ?? 0}/${health.enforcing}`
+                : "—"}
+            </div>
+            <div
+              className={
+                health.enforcing &&
+                (health.blocking ?? 0) < health.enforcing * 0.8
+                  ? "tile-note attention"
+                  : "tile-note"
+              }
+            >
+              {health.enforcing
+                ? "enforcing devices with the hook attached"
+                : "no device here is set to enforce"}
+            </div>
+          </div>
+          <div className="tile">
             <div className="tile-label">Peak memory</div>
             <div className="tile-value">
-              {Math.round(health.max_rss_bytes / (1 << 20))} MB
+              {health.on_version > 0
+                ? `${Math.round(health.max_rss_bytes / (1 << 20))} MB`
+                : "—"}
             </div>
             <div className="tile-note">
-              {health.avg_cpu_percent.toFixed(1)}% CPU average
+              {health.on_version > 0
+                ? `${health.avg_cpu_percent.toFixed(1)}% CPU average`
+                : "no device has taken this bundle yet"}
             </div>
           </div>
         </div>
       ) : null}
 
+      {assessment?.impact ? <ImpactTable impact={assessment.impact} /> : null}
+
       {isAdmin ? (
         <RolloutControls
-          row={active}
+          row={row}
           canPromoteCleanly={assessment?.promote !== false}
           soaked={assessment?.soaked ?? false}
+          held={assessment?.hold ?? false}
           busy={busy}
           onPromote={onPromote}
           onHalt={onHalt}
@@ -422,10 +476,71 @@ function ActiveRollout({
   );
 }
 
+/** What devices on this bundle do, against the same ring on the versions
+ *  before it: the policy-impact gate's reading. */
+function ImpactTable({ impact }: { impact: RolloutImpact }) {
+  if (!impact.checked)
+    return (
+      <p className="tile-note" style={{ marginTop: 12 }}>
+        Policy impact not checked: {impact.skipped}.
+      </p>
+    );
+  return (
+    <div className="impact-gate">
+      <h3 className="card-title">Policy impact in this ring</h3>
+      <table className="table-cards">
+        <thead>
+          <tr>
+            <th>Measure</th>
+            <th className="num">Count</th>
+            <th className="num">Per device / day</th>
+            <th className="num">Before</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(impact.metrics ?? []).map((m) => (
+            <tr key={m.name} data-tripped={m.tripped || undefined}>
+              <td data-label="Measure" data-wide>
+                <div>{METRIC_LABEL[m.name] ?? m.name}</div>
+                {m.tripped ? (
+                  <span className="badge" data-tone="warning">
+                    <span className="badge-dot" aria-hidden="true" />
+                    {impactComparison(m)}
+                  </span>
+                ) : (
+                  <span className="tile-note" style={{ margin: 0 }}>
+                    {impactComparison(m)}
+                  </span>
+                )}
+              </td>
+              <td data-label="Count" className="num">
+                {m.count.toLocaleString()}
+              </td>
+              <td data-label="Per device / day" className="num">
+                {perDeviceDay(m.rate)}
+              </td>
+              <td data-label="Before (7 days)" className="num">
+                {perDeviceDay(m.baseline_rate)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="tile-note">
+        "Before" is the same ring on earlier versions over the 7 days before
+        this rollout started. A measure more than three times that rate, and
+        above a small floor, holds the rollout for review instead of widening
+        it.
+      </p>
+    </div>
+  );
+}
+
 function RolloutControls({
   row,
   canPromoteCleanly,
   soaked,
+  held,
   busy,
   onPromote,
   onHalt,
@@ -434,6 +549,7 @@ function RolloutControls({
   row: RolloutRow;
   canPromoteCleanly: boolean;
   soaked: boolean;
+  held: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
   onHalt: (reason: string) => void;
@@ -467,8 +583,9 @@ function RolloutControls({
 
       {needsForce ? (
         <p className="tile-note attention" style={{ marginTop: 8 }}>
-          The fleet's health is over a threshold. Promoting anyway is recorded
-          as an override in the audit log.{" "}
+          {held
+            ? "Policy impact is well above earlier versions. If that is what this change was meant to do, promote it anyway; it is recorded as an override in the audit log."
+            : "The fleet's health is over a threshold. Promoting anyway is recorded as an override in the audit log."}{" "}
           <button
             className="button button-small button-danger"
             onClick={() => onPromote(true)}

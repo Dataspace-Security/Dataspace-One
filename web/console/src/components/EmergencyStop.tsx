@@ -25,9 +25,12 @@ import { ConfirmReason, Notice } from "./ui";
 export function EmergencyStop({
   isAdmin,
   onUnauthenticated,
+  onChanged,
 }: {
   isAdmin: boolean;
   onUnauthenticated: () => void;
+  /** Called after the switch moved, so the rest of the page re-reads it. */
+  onChanged?: () => void;
 }) {
   const state = useAsync(() => api.enforcement(), [], {
     refreshMs: 30_000,
@@ -57,6 +60,7 @@ export function EmergencyStop({
       }
       setConfirming(false);
       state.reload();
+      onChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -190,11 +194,14 @@ export function EmergencyBanner({
 }: {
   onUnauthenticated: () => void;
 }) {
-  const state = useAsync(() => api.enforcement(), [], {
+  const location = useLocation();
+  // Re-read on every page change as well as on the timer: someone who has
+  // just engaged the stop on the Overview and moves on must see it here at
+  // once, not up to a minute later.
+  const state = useAsync(() => api.enforcement(), [location.pathname], {
     refreshMs: 60_000,
     onUnauthenticated,
   });
-  const location = useLocation();
   if (!state.data?.disabled || location.pathname === "/") return null;
   return (
     <div className="notice notice-error emergency-banner" role="alert">

@@ -4,8 +4,10 @@ import {
   api,
   DESTINATION_KINDS,
   policyApi,
+  type PolicyStage,
   type SimulationResult,
 } from "../lib/api";
+import { STAGE_INFO, STAGES } from "../lib/stages";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Notice, Segmented } from "../components/ui";
@@ -188,6 +190,10 @@ export function PolicyEditor({
   const [simStale, setSimStale] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState<"simulate" | "save" | undefined>();
+  // Where a new policy starts. Simulate by default: a rule written against
+  // real data almost always matches more than its author expected, and the
+  // evidence on the Policies page is what says when it is safe to move on.
+  const [startStage, setStartStage] = useState<PolicyStage>("simulate");
 
   const edit = (fn: (s: EditorState) => EditorState) => {
     setState(fn);
@@ -277,7 +283,10 @@ export function PolicyEditor({
       if (policyId) {
         await policyApi.update(policyId, toInput(state));
       } else {
-        await policyApi.create(toInput(state));
+        const created = await policyApi.create(toInput(state));
+        if (startStage !== "enforce") {
+          await api.setPolicyStage(created.ID, startStage, "new policy");
+        }
       }
       onSaved();
     } catch (err) {
@@ -963,7 +972,9 @@ export function PolicyEditor({
               Enabled — included in the next published bundle
             </label>
 
-            {blocking && state.enabled ? (
+            {blocking &&
+            state.enabled &&
+            (policyId || startStage === "enforce") ? (
               <Notice tone="warning">
                 Block or quarantine on an enabled policy will stop people
                 working once enforcement is on. Simulate it first.
@@ -979,6 +990,25 @@ export function PolicyEditor({
                 ))}
               </ul>
             </Notice>
+          ) : null}
+
+          {!policyId ? (
+            <div className="field" style={{ marginTop: 16, marginBottom: 0 }}>
+              <span className="field-heading">Start in</span>
+              <Segmented
+                label="Start in"
+                value={startStage}
+                onChange={setStartStage}
+                options={STAGES.map((s) => ({
+                  value: s,
+                  label: STAGE_INFO[s].label,
+                }))}
+              />
+              <p className="tile-note" style={{ margin: "6px 0 0" }}>
+                {STAGE_INFO[startStage].short} You can move it on from the
+                Policies page once its evidence looks right.
+              </p>
+            </div>
           ) : null}
 
           <div className="filters" style={{ marginTop: 16, marginBottom: 0 }}>

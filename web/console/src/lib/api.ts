@@ -590,7 +590,10 @@ export interface RbacUserRoles {
 /* --- Two-person change approval (Stage 5 FEAT-004) ------------------------ */
 
 export type ChangeAction =
-  "enforcement.disable" | "retention.change" | "billing.change";
+  | "enforcement.disable"
+  | "retention.change"
+  | "billing.change"
+  | "bundle.publish";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 
@@ -760,6 +763,10 @@ export interface RingHealth {
   verdict_timeouts: number;
   max_rss_bytes: number;
   avg_cpu_percent: number;
+  /** Devices on this version set to enforce, and how many of those report
+   *  their enforcement hook (the kernel shim) attached. */
+  enforcing?: number;
+  blocking?: number;
 }
 
 export interface RolloutRow {
@@ -778,6 +785,33 @@ export interface RolloutRow {
   ring_entered_at: string;
   completed_at?: string;
   auto_promote: boolean;
+  /** How the rollout was asked to move; absent from servers before speeds. */
+  speed?: PublishSpeed;
+  /** Seconds each ring soaks; absent means the default half hour. */
+  soak_seconds?: number;
+  /** Set while the impact gate is holding the rollout for a person. */
+  held_at?: string;
+  held_reason?: string;
+}
+
+/** One measure the policy-impact gate compares with earlier versions. */
+export interface ImpactMetric {
+  name: string;
+  count: number;
+  baseline_count: number;
+  /** Per device-hour. */
+  rate: number;
+  baseline_rate: number;
+  floor: number;
+  tripped: boolean;
+}
+
+export interface RolloutImpact {
+  checked: boolean;
+  skipped?: string;
+  hours: number;
+  baseline_hours: number;
+  metrics?: ImpactMetric[];
 }
 
 export interface RolloutAssessment {
@@ -786,7 +820,15 @@ export interface RolloutAssessment {
   promote: boolean;
   reason: string;
   soaked: boolean;
+  /** Health passed but the impact gate did not: waiting for a person. */
+  hold?: boolean;
+  /** A cautious rollout that passed every gate and waits to be widened. */
+  awaiting_approval?: boolean;
+  soak_ends_at?: string;
+  impact?: RolloutImpact;
 }
+
+export type RollingRollout = RolloutRow & { assessment?: RolloutAssessment };
 
 export interface EnforcementState {
   disabled: boolean;
@@ -797,6 +839,8 @@ export interface EnforcementState {
 export interface RolloutStatus {
   active?: RolloutRow;
   assessment?: RolloutAssessment;
+  /** Every rollout still moving, newest first, one per scope at most. */
+  rolling?: RollingRollout[];
   rings: RingSummary[];
   recent: RolloutRow[] | null;
   enforcement: EnforcementState;
@@ -1027,6 +1071,47 @@ export interface PublishResult {
   restored_from?: number;
   /** The version whose rollout this publish closed early. */
   superseded?: number;
+  speed?: PublishSpeed;
+}
+
+/** standard: half an hour per ring, widened automatically while the gates
+ *  pass. cautious: the same gates, and a person widens every ring.
+ *  emergency: no soak and no impact gate; needs a second person. */
+export type PublishSpeed = "standard" | "cautious" | "emergency";
+
+/** A publish that is waiting for a second person (202). */
+export interface PendingPublish {
+  approval_id: string;
+  status: "pending";
+  action: "bundle.publish";
+  expires_at: string;
+  /** Absent for a restore waiting for approval. */
+  speed?: PublishSpeed;
+  message: string;
+}
+
+export type PublishOutcome = PublishResult | PendingPublish;
+
+export const isPendingPublish = (r: PublishOutcome): r is PendingPublish =>
+  "approval_id" in r;
+
+/** How far a policy has got from trial to enforcement. */
+export type PolicyStage = "simulate" | "notify" | "enforce";
+
+/** What a policy has done on devices since it reached its stage. */
+export interface PolicyEvidence {
+  policy_id: string;
+  stage: PolicyStage;
+  changed_at?: string;
+  /** When the first bundle after the change was published; absent until then. */
+  live_since?: string;
+  matched: number;
+  devices: number;
+  users: number;
+  overrides: number;
+  declined: number;
+  incidents: number;
+  last_matched?: string;
 }
 
 /** GET /api/v1/signup/availability: whether a workspace address is free,
@@ -1828,14 +1913,35 @@ export const api = {
       (r) => r.bundles ?? [],
     ),
 
-  publishBundle: (deviceGroupId?: string, note?: string) =>
-    request<PublishResult>("/api/v1/bundles/publish", {
+  publishBundle: (
+    deviceGroupId?: string,
+    note?: string,
+    speed: PublishSpeed = "standard",
+  ) =>
+    request<PublishOutcome>("/api/v1/bundles/publish", {
       method: "POST",
       body: JSON.stringify({
         ...(deviceGroupId ? { device_group_id: deviceGroupId } : {}),
         ...(note ? { note } : {}),
+        speed,
       }),
     }),
+
+  /** Every policy's stage and the evidence gathered since it got there. */
+  policyEvidence: () =>
+    request<{ policies: PolicyEvidence[] | null }>(
+      "/api/v1/policies/evidence",
+    ).then((r) => r.policies ?? []),
+
+  /** Move a policy to a stage; it reaches devices with the next publish. */
+  setPolicyStage: (id: string, stage: PolicyStage, note?: string) =>
+    request<{ stage: PolicyStage; previous: PolicyStage }>(
+      `/api/v1/policies/${id}/stage`,
+      {
+        method: "POST",
+        body: JSON.stringify({ stage, ...(note ? { note } : {}) }),
+      },
+    ),
 
   /** What is live in each scope and what a publish to one would change. */
   bundlePending: (deviceGroupId?: string) =>
@@ -1848,7 +1954,7 @@ export const api = {
 
   /** Republish an earlier version's content as a new version. */
   restoreBundle: (version: number, note: string) =>
-    request<PublishResult>(`/api/v1/bundles/${version}/restore`, {
+    request<PublishOutcome>(`/api/v1/bundles/${version}/restore`, {
       method: "POST",
       body: JSON.stringify({ note }),
     }),
