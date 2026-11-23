@@ -89,6 +89,28 @@ describe("paste into a page", () => {
     );
   });
 
+  it("asks for a reason, with the policy's choices, before inserting anything", async () => {
+    // The dialog's controls live in a closed shadow root on purpose (see
+    // README.md), so this asserts what is observable from the page: the
+    // prompt opened, the paste was held, and nothing was answered yet.
+    reset({
+      allow: false,
+      reason: "justify",
+      message: "Customer data needs a reason.",
+      reasons: ["Business need, approved by manager", "Other (explain)"],
+    });
+    const box = document.createElement("textarea");
+    document.body.appendChild(box);
+
+    paste(box, CUSTOMERS);
+    await flush();
+
+    expect(document.getElementById("dlp-justify")).not.toBeNull();
+    expect(box.value).toBe("");
+    expect(sent).toHaveLength(1);
+    document.getElementById("dlp-justify")?.remove();
+  });
+
   it("inserts text the agent permitted", async () => {
     reset({ allow: true, reason: "allowed" });
     const box = document.createElement("textarea");
