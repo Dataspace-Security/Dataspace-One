@@ -1,0 +1,25 @@
+# Shipped by the dssone-agent deb and rpm at /usr/lib/systemd/system/.
+#
+# The package does not enable it. `dssone-agent install`, which the package's
+# postinstall runs once it has a TOKEN, writes this same text to
+# /etc/systemd/system/, enables it and starts it. Everything below these
+# comments must equal what internal/agent/service/service.go renders for
+# /usr/bin/dssone-agent and /var/lib/dataspace-dlp, and
+# deploy/linux_package_test.go fails the build if the two drift apart.
+#
+# The agent logs to stderr, so read its log with: journalctl -u DataspaceDLPAgent
+[Unit]
+Description=Dataspace One endpoint agent. Watches for sensitive data leaving this device and reports to the control plane. Stopping it removes data-loss protection from this machine.
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/dssone-agent run -data-dir /var/lib/dataspace-dlp
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dataspace-dlp
+
+[Install]
+WantedBy=multi-user.target
