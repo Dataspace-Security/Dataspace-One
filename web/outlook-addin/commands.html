@@ -1,0 +1,15 @@
+<!doctype html>
+<!--
+  The add-in's event runtime for Outlook on the web and the new Outlook: no
+  visible page, only the on-send handler. The server fills {{K}} with the
+  token this page was asked for under.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>DSS ONE</title>
+    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+    <script src="launchevent.js?k={{K}}"></script>
+  </head>
+  <body></body>
+</html>

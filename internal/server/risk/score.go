@@ -107,7 +107,10 @@ var channelPoints = map[string]int{
 	// organisation's control the moment it rendered in the user's browser,
 	// same as a prompt leaving it the moment it was sent, even though
 	// nothing here could have stopped either one after the fact.
-	"ai_response":   16,
+	"ai_response": 16,
+	// code_push weighs like an upload: source code published to a remote is
+	// as hard to call back as a file sent to a website.
+	"code_push":     16,
 	"print":         12,
 	"archive":       10,
 	"network_share": 8,

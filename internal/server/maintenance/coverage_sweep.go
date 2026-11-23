@@ -99,7 +99,8 @@ func SweepTenantCoverage(ctx context.Context, db *store.DB, notifier *notify.Ser
 	var candidates []uuid.UUID
 	for _, d := range devices {
 		byID[d.ID] = d
-		gaps := coverage.Derive(d, now, opt)
+		// Informational gaps (OCR unavailable) are shown, never alerted on.
+		gaps := coverage.Actionable(coverage.Derive(d, now, opt))
 		gapsOf[d.ID] = gaps
 		kinds := coverage.KindsOf(gaps)
 		slices.Sort(kinds)
