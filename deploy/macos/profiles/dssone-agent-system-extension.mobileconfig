@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  System extension approval for the Dataspace One Endpoint Security
+  extension.
+
+  PLACEHOLDER FOR PHASE 5. THE EXTENSION DOES NOT EXIST YET. DO NOT DEPLOY.
+
+  macOS is monitor-only today: the agent runs the portable polling collectors
+  and has no Endpoint Security client, so there is nothing for this profile to
+  approve. It is here so the shape is agreed before the extension is built:
+
+    - the extension's bundle identifier, proposed:
+        com.dataspace.dlp.agent.endpoint-security
+    - its type: EndpointSecurityExtension
+    - the Team ID: REPLACE_WITH_TEAM_ID, from the Apple Developer ID still
+      being procured
+
+  When the extension ships it will also need Full Disk Access for its own
+  bundle identifier (an Endpoint Security client must have it), which means a
+  second entry in dssone-agent-pppc.mobileconfig, with IdentifierType
+  bundleID.
+
+  Checked: parses with Python's plistlib (deploy/macos_profiles_test.go).
+  Nothing else.
+-->
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<false/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>REPLACE_WITH_TEAM_ID</key>
+				<array>
+					<string>EndpointSecurityExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>REPLACE_WITH_TEAM_ID</key>
+				<array>
+					<string>com.dataspace.dlp.agent.endpoint-security</string>
+				</array>
+			</dict>
+			<key>PayloadDescription</key>
+			<string>PLACEHOLDER for Phase 5: approves the Dataspace One Endpoint Security extension, which is not built yet.</string>
+			<key>PayloadDisplayName</key>
+			<string>Dataspace One: system extension (placeholder)</string>
+			<key>PayloadIdentifier</key>
+			<string>com.dataspace.dlp.agent.sysext.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>7FE03363-98BF-44CD-991A-2ADED8F111BA</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>PLACEHOLDER for Phase 5. Approves the Dataspace One Endpoint Security extension, which does not exist yet. Do not deploy.</string>
+	<key>PayloadDisplayName</key>
+	<string>Dataspace One: system extension approval (placeholder)</string>
+	<key>PayloadIdentifier</key>
+	<string>com.dataspace.dlp.agent.sysext</string>
+	<key>PayloadOrganization</key>
+	<string>Dataspace</string>
+	<key>PayloadRemovalDisallowed</key>
+	<true/>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>88F5DB66-21F0-488A-B259-183577125093</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

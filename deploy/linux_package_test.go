@@ -1,0 +1,357 @@
+package deploy_test
+
+// Checks on the Linux and macOS packaging (deploy/linux, deploy/unix,
+// deploy/macos/scripts) that do not need a package manager.
+//
+// The packaged systemd unit is a second copy of text the agent also writes
+// itself (`install` -> service.SystemdUnit), so it is compared against what
+// the agent renders: the copy that drifts is the one nobody looks at.
+//
+// The maintainer scripts are run here with a stand-in agent that records how
+// it was called. That covers their decisions (when to enrol, with which
+// flags, where the token goes, when to keep out of the way) on any machine
+// with a POSIX shell. Installing the real packages is
+// scripts/test-linux-package.sh and scripts/test-linux-package-systemd.sh,
+// which need docker and run in .github/workflows/install-matrix.yml.
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/service"
+)
+
+const (
+	packagedBinary = "/usr/bin/dssone-agent"
+	packagedUnit   = "linux/DataspaceDLPAgent.service"
+)
+
+func TestPackagedUnitIsWhatTheAgentWrites(t *testing.T) {
+	raw, err := os.ReadFile(packagedUnit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body []string
+	for _, line := range strings.SplitAfter(string(raw), "\n") {
+		if strings.HasPrefix(line, "#") && len(body) == 0 {
+			continue // the explanatory header
+		}
+		body = append(body, line)
+	}
+
+	// /var/lib/dataspace-dlp is config.SystemDataDir() on Linux; spelled out
+	// because this test also runs on a developer's Mac or Windows machine.
+	want, err := service.Definition{Executable: packagedBinary, DataDir: "/var/lib/dataspace-dlp"}.SystemdUnit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(body, ""); got != want {
+		t.Errorf("%s has drifted from internal/agent/service.SystemdUnit.\n--- packaged\n%s\n--- agent renders\n%s",
+			packagedUnit, got, want)
+	}
+	if runtime.GOOS == "linux" && config.SystemDataDir() != "/var/lib/dataspace-dlp" {
+		t.Errorf("the system data directory moved to %s; update the packaged unit and docs/deploy/linux.md",
+			config.SystemDataDir())
+	}
+	if !strings.Contains(packagedUnit, service.Name+".service") {
+		t.Errorf("the packaged unit is not named after the service (%s)", service.Name)
+	}
+}
+
+func TestNfpmConfigNamesRealFiles(t *testing.T) {
+	raw, err := os.ReadFile("linux/nfpm.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := string(raw)
+	for _, want := range []string{
+		"dst: " + packagedBinary,
+		"dst: /usr/lib/systemd/system/" + service.Name + ".service",
+		"src: deploy/linux/DataspaceDLPAgent.service",
+		"postinstall: deploy/unix/postinstall.sh",
+		"preremove: deploy/linux/preremove.sh",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf("deploy/linux/nfpm.yaml has no %q", want)
+		}
+	}
+	// nfpm resolves sources from the repository root; these are relative to
+	// this directory.
+	for _, f := range []string{"linux/DataspaceDLPAgent.service", "unix/postinstall.sh", "linux/preremove.sh", "unix/agent.env.example"} {
+		info, err := os.Stat(f)
+		if err != nil {
+			t.Errorf("nfpm.yaml names deploy/%s: %v", f, err)
+			continue
+		}
+		if strings.HasSuffix(f, ".sh") && runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+			t.Errorf("deploy/%s is not executable", f)
+		}
+	}
+	// The env file the scripts read must not be one the package owns, or dpkg
+	// stops at a conffile prompt on an unattended install.
+	if strings.Contains(cfg, "dst: /etc/dssone/agent.env\n") {
+		t.Error("the package must not own /etc/dssone/agent.env")
+	}
+}
+
+func TestPostinstallHandsTheTokenOverInTheEnvironment(t *testing.T) {
+	// The agent reads this variable when -token is absent; if it were renamed
+	// the package would enrol nothing, with an error about a missing token.
+	src, err := os.ReadFile("../cmd/dssone-agent/main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), `os.Getenv("DLP_ENROLLMENT_TOKEN")`) {
+		t.Fatal("dssone-agent no longer reads DLP_ENROLLMENT_TOKEN, which the package scripts use")
+	}
+	for _, f := range []string{"unix/postinstall.sh", "macos/jamf/install-agent.sh"} {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), `-token "$TOKEN"`) {
+			t.Errorf("deploy/%s passes the token on the command line, where ps shows it", f)
+		}
+	}
+}
+
+// fakeAgent writes a stand-in dssone-agent that appends each call's argv and
+// DLP_ENROLLMENT_TOKEN to calls, reports enrolment when enrolled is true, and
+// exits with installRC from install.
+func fakeAgent(t *testing.T, dir string, enrolled bool, installRC string) (agent, calls string) {
+	t.Helper()
+	agent = filepath.Join(dir, "dssone-agent")
+	calls = filepath.Join(dir, "calls")
+	status := `echo "not enrolled"`
+	if enrolled {
+		status = `echo "device_id:   d-1"`
+	}
+	script := `#!/bin/sh
+{ printf 'argv:'; for a in "$@"; do printf ' [%s]' "$a"; done; printf '\n'; printf 'env-token: [%s]\n' "${DLP_ENROLLMENT_TOKEN:-}"; } >>"` + calls + `"
+case "$1" in
+  status) ` + status + ` ;;
+  install) echo "fake install"; exit ` + installRC + ` ;;
+  uninstall) echo "fake uninstall" ;;
+esac
+`
+	if err := os.WriteFile(agent, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return agent, calls
+}
+
+type scriptRun struct {
+	out   string
+	calls string
+	err   error
+}
+
+func runScript(t *testing.T, script string, env map[string]string, args ...string) scriptRun {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the package scripts are POSIX shell")
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	cmd := exec.Command(sh, append([]string{script}, args...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	out, err := cmd.CombinedOutput()
+	calls, _ := os.ReadFile(env["CALLS_FILE"])
+	return scriptRun{out: string(out), calls: string(calls), err: err}
+}
+
+func TestPostinstallDecisions(t *testing.T) {
+	const secret = "dsdlp_ent_unit_test_secret"
+	cases := []struct {
+		name       string
+		envFile    string // contents; "" means no file
+		envMode    os.FileMode
+		enrolled   bool
+		systemd    bool
+		installRC  string
+		args       []string
+		wantCall   string // substring of the recorded install argv; "" means install must not run
+		wantToken  bool   // DLP_ENROLLMENT_TOKEN carried the secret to install
+		wantOutput string
+	}{
+		{
+			name: "no env file", systemd: true, args: []string{"configure"},
+			wantOutput: "installed, not enrolled",
+		},
+		{
+			name: "token, server and proxy", systemd: true, args: []string{"configure"},
+			envFile:  "TOKEN=" + secret + "\nSERVER=https://dlp.example:8443\nPROXY=proxy.corp:3128\n",
+			wantCall: "argv: [install] [-server] [https://dlp.example:8443] [-proxy] [proxy.corp:3128]", wantToken: true,
+			wantOutput: "enrolled and running",
+		},
+		{
+			name: "enrolment code alone, quoted, CRLF, export", systemd: true, args: []string{"1"},
+			envFile:  "# comment\r\nexport TOKEN=\"" + secret + "\"\r\n  SERVER=\r\n",
+			wantCall: "argv: [install]\n", wantToken: true,
+		},
+		{
+			name: "token but no systemd (image build)", systemd: false, args: []string{"configure"},
+			envFile:    "TOKEN=" + secret + "\n",
+			wantOutput: "systemd is not running here",
+		},
+		{
+			name: "env file writable by others is ignored", systemd: true, args: []string{"configure"},
+			envFile: "TOKEN=" + secret + "\n", envMode: 0o666,
+			wantOutput: "ignoring",
+		},
+		{
+			name: "readable by others: used, with a warning", systemd: true, args: []string{"configure"},
+			envFile: "TOKEN=" + secret + "\n", envMode: 0o644,
+			wantCall: "argv: [install]", wantToken: true, wantOutput: "readable by other users",
+		},
+		{
+			name: "already enrolled: re-register without a token", systemd: true, enrolled: true, args: []string{"configure", "0.0.1"},
+			envFile:  "TOKEN=" + secret + "\nPROXY=none\n",
+			wantCall: "argv: [install] [-proxy] [none]", wantOutput: "already enrolled",
+		},
+		{
+			name: "enrolment fails: package install still succeeds", systemd: true, installRC: "1", args: []string{"configure"},
+			envFile:  "TOKEN=" + secret + "\n",
+			wantCall: "argv: [install]", wantToken: true, wantOutput: "enrolment FAILED",
+		},
+		{
+			name: "deb abort-upgrade does nothing", systemd: true, args: []string{"abort-upgrade", "0.0.2"},
+			envFile: "TOKEN=" + secret + "\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			rc := tc.installRC
+			if rc == "" {
+				rc = "0"
+			}
+			agent, calls := fakeAgent(t, dir, tc.enrolled, rc)
+			envPath := filepath.Join(dir, "agent.env")
+			if tc.envFile != "" {
+				mode := tc.envMode
+				if mode == 0 {
+					mode = 0o600
+				}
+				if err := os.WriteFile(envPath, []byte(tc.envFile), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(envPath, mode); err != nil { // WriteFile's mode is masked by umask
+					t.Fatal(err)
+				}
+			}
+			systemdDir := filepath.Join(dir, "no-systemd")
+			if tc.systemd {
+				systemdDir = dir
+			}
+			r := runScript(t, "unix/postinstall.sh", map[string]string{
+				"DSSONE_AGENT":       agent,
+				"DSSONE_ENV_FILE":    envPath,
+				"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
+				"DSSONE_SYSTEMD_DIR": systemdDir,
+				"DSSONE_SYSTEMCTL":   "true",
+				"CALLS_FILE":         calls,
+			}, tc.args...)
+			if r.err != nil {
+				t.Fatalf("postinstall exited non-zero (%v); it must never fail the package:\n%s", r.err, r.out)
+			}
+			installed := strings.Contains(r.calls, "argv: [install]")
+			switch {
+			case tc.wantCall == "" && installed:
+				t.Errorf("install ran but should not have:\n%s", r.calls)
+			case tc.wantCall != "" && !strings.Contains(r.calls, tc.wantCall):
+				t.Errorf("want a call containing %q, got:\n%s", tc.wantCall, r.calls)
+			}
+			if got := strings.Contains(r.calls, "env-token: ["+secret+"]"); got != tc.wantToken {
+				t.Errorf("token in DLP_ENROLLMENT_TOKEN = %v, want %v:\n%s", got, tc.wantToken, r.calls)
+			}
+			if strings.Contains(r.calls, "] ["+secret+"]") || strings.Contains(r.calls, "[-token]") {
+				t.Errorf("the token was passed on the command line:\n%s", r.calls)
+			}
+			if strings.Contains(r.out, secret) {
+				t.Errorf("the token appears in the script's output:\n%s", r.out)
+			}
+			if log, _ := os.ReadFile(filepath.Join(dir, "install.log")); strings.Contains(string(log), secret) {
+				t.Errorf("the token appears in the install log")
+			}
+			if tc.wantOutput != "" && !strings.Contains(r.out, tc.wantOutput) {
+				t.Errorf("output lacks %q:\n%s", tc.wantOutput, r.out)
+			}
+		})
+	}
+}
+
+func TestPreremoveOnlyUninstallsOnRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		arg       string
+		uninstall bool
+	}{
+		{"remove", true},
+		{"purge", true},
+		{"0", true}, // rpm: erase
+		{"upgrade", false},
+		{"1", false}, // rpm: upgrade, runs after the new package's %post
+		{"failed-upgrade", false},
+		{"deconfigure", false},
+	} {
+		t.Run(tc.arg, func(t *testing.T) {
+			dir := t.TempDir()
+			agent, calls := fakeAgent(t, dir, true, "0")
+			r := runScript(t, "linux/preremove.sh", map[string]string{
+				"DSSONE_AGENT":       agent,
+				"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
+				"CALLS_FILE":         calls,
+			}, tc.arg)
+			if r.err != nil {
+				t.Fatalf("preremove exited non-zero (%v):\n%s", r.err, r.out)
+			}
+			if got := strings.Contains(r.calls, "argv: [uninstall]\n"); got != tc.uninstall {
+				t.Errorf("uninstall ran = %v, want %v:\n%s", got, tc.uninstall, r.calls)
+			}
+			if strings.Contains(r.calls, "-purge") {
+				t.Error("preremove purged the identity; removal must keep it")
+			}
+		})
+	}
+}
+
+func TestMacOSPreinstallSkipsOtherVolumes(t *testing.T) {
+	raw, err := os.ReadFile("macos/scripts/preinstall")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(raw)
+	// installer(8) passes the target volume as $3; the scripts must act only
+	// on the running system.
+	if !strings.Contains(s, `[ "${3:-/}" = / ] || exit 0`) {
+		t.Error("macos preinstall does not skip a non-boot target volume")
+	}
+	post, err := os.ReadFile("unix/postinstall.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(post), `if [ "${3:-/}" != / ]; then`) {
+		t.Error("postinstall does not skip a non-boot target volume on macOS")
+	}
+	// The pkg, the one-line installer and the PPPC profile must agree on
+	// where the binary lives.
+	for _, f := range []string{"../scripts/build-macos-pkg.sh", "macos/scripts/preinstall", "macos/jamf/install-agent.sh", "macos/profiles/dssone-agent-pppc.mobileconfig"} {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "usr/local/bin/dssone-agent") {
+			t.Errorf("%s does not use /usr/local/bin/dssone-agent", f)
+		}
+	}
+}
