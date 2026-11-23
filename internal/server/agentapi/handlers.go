@@ -193,6 +193,9 @@ type heartbeatResponse struct {
 	// AgentUpdate is the agent version this device's ring has been offered,
 	// when it is not the one the device runs; see agentupdate.go.
 	AgentUpdate *protocol.AgentUpdate `json:"agent_update,omitempty"`
+	// Settings is a new signed agent settings document, sent only when the
+	// one the agent reported holding is out of date (tamper.go).
+	Settings *protocol.SignedAgentSettings `json:"settings,omitempty"`
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -264,6 +267,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("could not read the enforcement switch", "err", err)
 	}
 	response.AgentUpdate = s.agentUpdateFor(r.Context(), device, hb)
+	s.answerTamper(r.Context(), device, hb, &response)
 
 	writeJSON(w, http.StatusOK, response)
 }

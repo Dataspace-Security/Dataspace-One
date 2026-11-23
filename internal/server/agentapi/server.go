@@ -23,6 +23,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 )
@@ -99,6 +100,9 @@ type Server struct {
 	// releases serves agent update binaries; nil until SetAgentReleases.
 	// Atomic so it may be set while the listener is already serving.
 	releases atomic.Pointer[agentupdate.Catalog]
+	// tamper signs agent settings and records tamper reports; nil leaves the
+	// heartbeat as it was and the report route unconfigured. See SetTamper.
+	tamper *tamper.Service
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -192,6 +196,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
 		{Pattern: "GET " + agentUpdateFilePath, Handler: s.handleAgentUpdateFile},
+		{Pattern: "POST " + tamperPath, Handler: s.handleTamperReport},
 	}
 }
 

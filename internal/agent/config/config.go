@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // Mode decides whether verdicts are applied or only recorded.
@@ -127,6 +129,14 @@ type Config struct {
 	// Empty means the standard environment (HTTPS_PROXY, NO_PROXY) and then
 	// the system setting (WinHTTP on Windows) decide. See client.ProxyFunc.
 	Proxy string `json:"proxy,omitempty"`
+
+	// SignedSettings is the control plane's signed settings document for this
+	// device (protocol.AgentSettings), exactly as received. It is what makes
+	// the fields above tamper-evident: while it says tamper protection is on,
+	// a server_url or mode on disk that differs from the signed one is
+	// refused and reported. Written only by the agent; see
+	// internal/agent/tamper.
+	SignedSettings *protocol.SignedAgentSettings `json:"signed_settings,omitempty"`
 }
 
 func Default() Config {

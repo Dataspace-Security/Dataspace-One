@@ -22,3 +22,7 @@ func runService(ctx context.Context, _ *slog.Logger) (context.Context, func()) {
 func supervised() bool {
 	return os.Getenv("INVOCATION_ID") != "" || os.Getppid() == 1
 }
+
+// runningAsService is false off Windows: there is no service descriptor to
+// harden, and systemd and launchd restart the agent on their own.
+func runningAsService() bool { return false }

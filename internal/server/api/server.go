@@ -41,6 +41,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/simulate"
 	"github.com/dataspace-security/dssone/internal/server/status"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
@@ -99,6 +100,9 @@ type Server struct {
 	// workspace routes. Never nil: New builds one from the store and the
 	// mailer when none is given, so handlers call it unguarded.
 	notify *notify.Service
+	// tamper is tamper protection and the uninstall codes (tamper.go). Nil on
+	// a deployment with no key encryption key; its Ready is nil-safe.
+	tamper *tamper.Service
 	// rollouts is nil when staged rollout is not configured; the status endpoint
 	// then reports rings and history without a promotion assessment.
 	rollouts *rollout.Service
@@ -327,6 +331,10 @@ type Options struct {
 	// Empty trusts nothing, which is right for a process exposed directly.
 	// Never used for authorisation; see clientip.go.
 	TrustedProxies []netip.Prefix
+
+	// Tamper is the tamper-protection service the agent listener also uses.
+	// Nil builds one from Sealer and Bundles, which is what tests get.
+	Tamper *tamper.Service
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -376,6 +384,7 @@ func New(db *store.DB, opt Options) *Server {
 	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
 	s.registerChangeExecutors()
 	s.registerPublishExecutor()
+	s.setupTamper(opt.Tamper)
 	s.breakglass = opt.BreakGlass
 	if s.breakglass == nil {
 		s.breakglass = breakglass.New(db, breakglass.Options{
@@ -885,6 +894,9 @@ func (s *Server) routes() {
 	// The console's command palette: one lookup across devices, users,
 	// incidents, policies and datasets. Every role, scoped inside the handler.
 	s.mux.Handle("GET /api/v1/search", s.authenticated(s.handleSearch))
+
+	// Security controls: tamper protection, uninstall codes, rotate-all.
+	s.tamperRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

@@ -130,6 +130,28 @@ var sealedColumns = []struct {
 		reseal: `update tenant_oidc set client_secret = $2 where tenant_id = $1`,
 	},
 	{
+		kind: "agent uninstall key",
+		// One per tenant (0097). Codes are derived from it, so a KEK rotation
+		// that left it behind would make every uninstall code unrevealable.
+		list: `
+			select tenant_id, 'generation ' || code_generation, uninstall_key_sealed, false, tenant_id
+			from agent_security_settings
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update agent_security_settings set uninstall_key_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "agent previous uninstall key",
+		// Kept one rotation back so a device that has not checked in since can
+		// still be removed with the code it accepts. Retired: nothing but a
+		// reveal for such a device opens it, and a failure must not block a
+		// rekey.
+		list: `
+			select tenant_id, 'generation ' || (code_generation - 1), previous_key_sealed, true, tenant_id
+			from agent_security_settings
+			where previous_key_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update agent_security_settings set previous_key_sealed = $2 where tenant_id = $1`,
+	},
+	{
 		kind: "webhook signing secret",
 		list: `
 			select tenant_id, url, secret_sealed, false, id from webhook_endpoints
