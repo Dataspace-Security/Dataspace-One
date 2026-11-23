@@ -1,15 +1,30 @@
 import { useState } from "react";
-import { api, type RolloutStatus, type SessionInfo } from "../lib/api";
+import { Link } from "react-router-dom";
+import {
+  api,
+  type RolloutRow,
+  type RolloutStatus,
+  type SessionInfo,
+} from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
+import { emergencyStop } from "../lib/protection";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import {
+  ConfirmReason,
+  EmptyState,
+  Loading,
+  Notice,
+  PageHead,
+} from "../components/ui";
 
 /**
- * Staged rollout and the kill switch (ADR-0004 §3, §4).
+ * Staged rollout (ADR-0004 §3).
  *
- * The page answers two questions an operator asks in an incident, in the order
- * they ask them: is enforcement on, and how far has the current policy spread.
- * Both come from one request, so the two halves cannot disagree.
+ * How far the current policy bundle has spread, whether it may widen, and the
+ * three things an operator can do about it: promote it, halt it, or roll it
+ * back to the version before. The emergency stop is not here any more -- it
+ * is one control, on the Overview -- but its state is, because it is the
+ * first thing to rule out when a rollout looks wrong.
  */
 export function Rollout({
   session,
@@ -31,6 +46,19 @@ export function Rollout({
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const data = status.data;
+
+  const rollBack = (row: RolloutRow, note: string) =>
+    act("rollback", async () => {
+      const result = await api.rollbackRollout(row.id, note);
+      return `Rolled back: v${result.version} carries v${result.restored_from}'s content and starts at the pilot ring. v${row.bundle_version} is no longer offered to devices that have not taken it.`;
+    });
+  // A halted rollout is no longer "active", but it is the one most likely to
+  // need rolling back: offer it while nothing newer has been published.
+  const halted = data?.active
+    ? undefined
+    : (data?.recent ?? []).find(
+        (r) => r.status === "halted" && r.rollback_to !== undefined,
+      );
 
   const act = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
@@ -79,27 +107,24 @@ export function Rollout({
               onHalt={(reason) =>
                 act("halt", async () => {
                   await api.haltRollout(data.active!.id, reason);
-                  return `Rollout halted. Rings that already have v${data.active!.bundle_version} keep it.`;
+                  return `Rollout halted. Rings that already have v${data.active!.bundle_version} keep it until you roll back or publish again.`;
                 })
               }
+              onRollBack={(note) => rollBack(data.active!, note)}
+            />
+          ) : null}
+          {halted ? (
+            <HaltedRollout
+              row={halted}
+              isAdmin={isAdmin}
+              busy={busy}
+              onRollBack={(note) => rollBack(halted, note)}
             />
           ) : null}
           <RingLadder data={data} />
         </div>
         <div className="split-aside">
-          <KillSwitch
-            state={data.enforcement}
-            isAdmin={isAdmin}
-            busy={busy === "enforcement"}
-            onChange={(disabled, reason) =>
-              act("enforcement", async () => {
-                await api.setEnforcement(disabled, reason);
-                return disabled
-                  ? "Enforcement is off across this tenant. Agents keep inspecting and reporting."
-                  : "Enforcement is back on. Agents apply verdicts again from their next heartbeat.";
-              })
-            }
-          />
+          <StopState state={data.enforcement} />
         </div>
       </div>
 
@@ -108,99 +133,108 @@ export function Rollout({
   );
 }
 
-/* --- The kill switch ----------------------------------------------------- */
+/* --- The emergency stop, read-only here ---------------------------------- */
 
-function KillSwitch({
-  state,
-  isAdmin,
+function StopState({ state }: { state: RolloutStatus["enforcement"] }) {
+  const badge = emergencyStop(state)!;
+  return (
+    <div className={state.disabled ? "card card-alarm" : "card"}>
+      <h2 className="card-title">Emergency stop</h2>
+      <p style={{ margin: 0 }}>
+        <span className="badge" data-tone={badge.tone}>
+          <span className="badge-dot" aria-hidden="true" />
+          {badge.label}
+        </span>
+      </p>
+      <p className="tile-note">
+        {state.disabled
+          ? `Nothing is being blocked anywhere, whatever this rollout delivers${state.reason ? `. Reason given: ${state.reason}` : ""}.`
+          : "When engaged, it stops all blocking across the fleet within one heartbeat. Use it when enforcement itself is the incident; to undo one bundle, roll it back instead."}{" "}
+        <Link to="/#emergency">
+          {state.disabled
+            ? "Release it on the Overview"
+            : "It is on the Overview"}
+        </Link>
+        .
+      </p>
+    </div>
+  );
+}
+
+/* --- Roll back ------------------------------------------------------------- */
+
+function RollBackControl({
+  row,
   busy,
-  onChange,
+  onRollBack,
 }: {
-  state: RolloutStatus["enforcement"];
-  isAdmin: boolean;
-  busy: boolean;
-  onChange: (disabled: boolean, reason: string) => void;
+  row: RolloutRow;
+  busy: string | undefined;
+  onRollBack: (note: string) => void;
 }) {
-  const [reason, setReason] = useState("");
-
-  if (state.disabled) {
+  const [open, setOpen] = useState(false);
+  if (row.rollback_to === undefined) {
     return (
-      <div className="card card-alarm">
-        <h2 className="card-title">Enforcement is off</h2>
-        <p>
-          Agents are still inspecting, classifying, and reporting. Nothing is
-          being blocked.
-          {state.reason ? (
-            <>
-              {" "}
-              Reason given: <strong>{state.reason}</strong>.
-            </>
-          ) : null}
-          {state.disabled_at ? (
-            <>
-              {" "}
-              <span className="muted" title={absoluteTime(state.disabled_at)}>
-                Switched {relativeTime(state.disabled_at)}.
-              </span>
-            </>
-          ) : null}
-        </p>
-        {isAdmin ? (
-          <button
-            className="button button-primary"
-            onClick={() => onChange(false, "")}
-            disabled={busy}
-          >
-            {busy ? "Re-enabling…" : "Turn enforcement back on"}
-          </button>
-        ) : (
-          <p className="tile-note">Re-enabling requires an admin role.</p>
-        )}
-      </div>
+      <p className="tile-note">
+        v{row.bundle_version} is the first bundle published for this scope, so
+        there is no earlier version to roll back to. Halt it, or disable the
+        policy and publish.
+      </p>
     );
   }
-
   return (
-    <div className="card">
-      <h2 className="card-title">Enforcement</h2>
+    <>
+      {!open ? (
+        <button
+          type="button"
+          className="button button-danger"
+          onClick={() => setOpen(true)}
+          disabled={busy !== undefined}
+        >
+          Roll back to v{row.rollback_to}
+        </button>
+      ) : (
+        <ConfirmReason
+          title={`Roll back v${row.bundle_version}?`}
+          body={`v${row.bundle_version}'s rollout stops and it is offered to no more devices. v${row.rollback_to}'s content is published as a new version and starts at the pilot ring, then canary, like any publish: agents only accept a newer version, so devices that already took v${row.bundle_version} move off it as the new one reaches their ring.`}
+          confirmLabel={`Roll back to v${row.rollback_to}`}
+          busy={busy === "rollback"}
+          onConfirm={(note) => {
+            onRollBack(note);
+            setOpen(false);
+          }}
+          onCancel={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function HaltedRollout({
+  row,
+  isAdmin,
+  busy,
+  onRollBack,
+}: {
+  row: RolloutRow;
+  isAdmin: boolean;
+  busy: string | undefined;
+  onRollBack: (note: string) => void;
+}) {
+  return (
+    <div className="card card-alarm">
+      <h2 className="card-title">
+        Bundle v{row.bundle_version} · halted at the {row.ring_name} ring
+      </h2>
       <p className="tile-note" style={{ marginTop: -6 }}>
-        On. Agents in enforce mode apply verdicts. Turning this off stops
-        blocking across the whole tenant within one heartbeat and leaves every
-        agent reporting, so an incident stays visible while it is dealt with.
+        {row.halt_reason ? `${row.halt_reason}. ` : ""}Rings it already reached
+        keep it until it is rolled back or something newer is published.
       </p>
       {isAdmin ? (
-        <form
-          className="inline-form"
-          style={{ flexDirection: "column", alignItems: "stretch" }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (reason.trim()) onChange(true, reason.trim());
-          }}
-        >
-          <div className="field" style={{ margin: 0, flex: 1 }}>
-            <label htmlFor="disable-reason">
-              Why are you disabling enforcement?
-            </label>
-            <input
-              id="disable-reason"
-              className="input"
-              type="text"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="e.g. agents blocking the payroll run"
-              required
-            />
-          </div>
-          <button
-            className="button button-danger"
-            style={{ alignSelf: "flex-start" }}
-            type="submit"
-            disabled={busy || !reason.trim()}
-          >
-            {busy ? "Disabling…" : "Disable enforcement"}
-          </button>
-        </form>
-      ) : null}
+        <RollBackControl row={row} busy={busy} onRollBack={onRollBack} />
+      ) : (
+        <p className="tile-note">Rolling back requires an admin role.</p>
+      )}
     </div>
   );
 }
@@ -292,12 +326,14 @@ function ActiveRollout({
   busy,
   onPromote,
   onHalt,
+  onRollBack,
 }: {
   data: RolloutStatus;
   isAdmin: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
   onHalt: (reason: string) => void;
+  onRollBack: (note: string) => void;
 }) {
   const active = data.active!;
   const assessment = data.assessment;
@@ -369,15 +405,17 @@ function ActiveRollout({
 
       {isAdmin ? (
         <RolloutControls
+          row={active}
           canPromoteCleanly={assessment?.promote !== false}
           soaked={assessment?.soaked ?? false}
           busy={busy}
           onPromote={onPromote}
           onHalt={onHalt}
+          onRollBack={onRollBack}
         />
       ) : (
         <p className="tile-note">
-          Promoting or halting a rollout requires an admin role.
+          Promoting, halting or rolling back a rollout requires an admin role.
         </p>
       )}
     </div>
@@ -385,17 +423,21 @@ function ActiveRollout({
 }
 
 function RolloutControls({
+  row,
   canPromoteCleanly,
   soaked,
   busy,
   onPromote,
   onHalt,
+  onRollBack,
 }: {
+  row: RolloutRow;
   canPromoteCleanly: boolean;
   soaked: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
   onHalt: (reason: string) => void;
+  onRollBack: (note: string) => void;
 }) {
   const [halting, setHalting] = useState(false);
   const [reason, setReason] = useState("");
@@ -466,10 +508,13 @@ function RolloutControls({
       ) : null}
 
       <p className="tile-note" style={{ marginTop: 12 }}>
-        Halting stops the bundle spreading further. Rings that already received
-        it keep it — pulling it back would mean pushing another change to
-        machines that are, so far as anyone knows, fine.
+        Halting stops the bundle spreading further; rings that already received
+        it keep it. Rolling back also stops it, and publishes the version before
+        it again as a new version.
       </p>
+      <div style={{ marginTop: 12 }}>
+        <RollBackControl row={row} busy={busy} onRollBack={onRollBack} />
+      </div>
     </div>
   );
 }
@@ -522,7 +567,9 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                     <span className="badge-dot" aria-hidden="true" />
                     {row.status === "superseded"
                       ? "superseded by a newer bundle"
-                      : row.status}
+                      : row.status === "rolled_back"
+                        ? "rolled back"
+                        : row.status}
                   </span>
                 </td>
                 <td data-label="Reached" className="muted">

@@ -641,6 +641,92 @@ export interface BundleSummary {
   device_group_id?: string;
   policy_count: number;
   compiled_at: string;
+  /** The publisher's reason. Absent on bundles published without one. */
+  note?: string;
+  /** The version whose content this bundle republished (restore/rollback). */
+  restored_from?: number;
+  /** Email of who published it; absent for a deleted user or an API key. */
+  published_by?: string;
+}
+
+/** What kind of thing a publish changes. */
+export type BundleChangeKind =
+  "policy" | "detector" | "fingerprint" | "dataset" | "label";
+
+/**
+ * One difference between two bundles (or between the live bundle and what a
+ * publish would ship), from internal/server/bundle/manifest.go Change.
+ * A policy entering a bundle is "added" or "enabled" (it existed and was
+ * turned back on); one leaving is "disabled" or "deleted". A comparison of
+ * two published versions says only added/changed/removed.
+ */
+export interface BundleChange {
+  kind: BundleChangeKind;
+  id: string;
+  name: string;
+  change: "added" | "enabled" | "changed" | "disabled" | "deleted" | "removed";
+  from_version?: number;
+  to_version?: number;
+  /** The compiled rule before and after, for a policy. */
+  before?: unknown;
+  after?: unknown;
+  summary?: string;
+}
+
+/** A rollout still moving in a scope; a publish there supersedes it. */
+export interface RollingInfo {
+  rollout_id: string;
+  version: number;
+  ring: number;
+  ring_name: string;
+}
+
+/** One distribution scope: all devices, or a device group with its own bundle. */
+export interface BundleScope {
+  device_group_id?: string;
+  name: string;
+  live?: BundleSummary;
+  /** A group with no bundle of its own: its devices run the tenant-wide one. */
+  inherited?: boolean;
+  contents_recorded: boolean;
+  /** Null when the live bundle's contents could not be read. */
+  pending: number | null;
+  rolling?: RollingInfo;
+}
+
+/** live | changed | unpublished | disabled_pending | disabled | unknown */
+export type PolicyLiveState =
+  | "live"
+  | "changed"
+  | "unpublished"
+  | "disabled_pending"
+  | "disabled"
+  | "unknown";
+
+export interface PolicyLiveStatus {
+  state: PolicyLiveState;
+  live_version?: number;
+  /** The policy version the live bundle carries. */
+  in_bundle?: number;
+}
+
+/** GET /api/v1/bundles/pending */
+export interface BundlePending {
+  scope: BundleScope;
+  scopes: BundleScope[];
+  changes: BundleChange[];
+  policy_count: number;
+  classifier_count: number;
+  policies: Record<string, PolicyLiveStatus>;
+  can_publish: boolean;
+}
+
+/** GET /api/v1/bundles/compare */
+export interface BundleComparison {
+  from: BundleSummary;
+  to: BundleSummary;
+  contents_recorded: boolean;
+  changes: BundleChange[];
 }
 
 /** Scopes an enrollment token, and a bundle publish, to less than the whole
@@ -683,6 +769,10 @@ export interface RolloutRow {
   ring: number;
   ring_name: string;
   status: "rolling" | "complete" | "halted" | "rolled_back" | "superseded";
+  /** The bundle's scope; absent for the tenant-wide bundle. */
+  device_group_id?: string;
+  /** The version a Roll back would restore, when there is one. */
+  rollback_to?: number;
   halt_reason?: string;
   started_at: string;
   ring_entered_at: string;
@@ -933,6 +1023,10 @@ export interface PublishResult {
   policy_count: number;
   compiled_at: string;
   size_bytes: number;
+  note?: string;
+  restored_from?: number;
+  /** The version whose rollout this publish closed early. */
+  superseded?: number;
 }
 
 /** GET /api/v1/signup/availability: whether a workspace address is free,
@@ -1734,12 +1828,29 @@ export const api = {
       (r) => r.bundles ?? [],
     ),
 
-  publishBundle: (deviceGroupId?: string) =>
+  publishBundle: (deviceGroupId?: string, note?: string) =>
     request<PublishResult>("/api/v1/bundles/publish", {
       method: "POST",
-      body: JSON.stringify(
-        deviceGroupId ? { device_group_id: deviceGroupId } : {},
-      ),
+      body: JSON.stringify({
+        ...(deviceGroupId ? { device_group_id: deviceGroupId } : {}),
+        ...(note ? { note } : {}),
+      }),
+    }),
+
+  /** What is live in each scope and what a publish to one would change. */
+  bundlePending: (deviceGroupId?: string) =>
+    request<BundlePending>(
+      `/api/v1/bundles/pending${deviceGroupId ? `?device_group_id=${encodeURIComponent(deviceGroupId)}` : ""}`,
+    ),
+
+  compareBundles: (from: number, to: number) =>
+    request<BundleComparison>(`/api/v1/bundles/compare?from=${from}&to=${to}`),
+
+  /** Republish an earlier version's content as a new version. */
+  restoreBundle: (version: number, note: string) =>
+    request<PublishResult>(`/api/v1/bundles/${version}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
     }),
 
   /**
@@ -1770,6 +1881,13 @@ export const api = {
     request<{ status: string; reason: string }>(`/api/v1/rollouts/${id}/halt`, {
       method: "POST",
       body: JSON.stringify({ reason }),
+    }),
+
+  /** Close a moving or halted rollout and restore the version before it. */
+  rollbackRollout: (id: string, note: string) =>
+    request<PublishResult>(`/api/v1/rollouts/${id}/rollback`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
     }),
 
   patchPackages: (state?: string) =>
@@ -1821,11 +1939,16 @@ export const api = {
 
   enforcement: () => request<EnforcementState>("/api/v1/enforcement"),
 
+  /** The emergency stop. Engaging it may need a second approver, in which
+   *  case the answer is the pending request (202), not the new state. */
   setEnforcement: (disabled: boolean, reason: string) =>
-    request<EnforcementState>("/api/v1/enforcement", {
-      method: "PUT",
-      body: JSON.stringify({ disabled, reason }),
-    }),
+    request<EnforcementState & { approval_id?: string; message?: string }>(
+      "/api/v1/enforcement",
+      {
+        method: "PUT",
+        body: JSON.stringify({ disabled, reason }),
+      },
+    ),
 
   pinDeviceRing: (deviceID: string, ring: number) =>
     request<{ ring: number; ring_name: string; pinned: boolean }>(
@@ -3397,7 +3520,10 @@ export interface WorkspaceRow {
   reporting: number;
   open_incidents: number;
   overdue_incidents: number;
+  /** Fleet mode: what devices are set to do ("off" = none reporting). */
   enforcement: "enforce" | "monitor" | "off";
+  /** The tenant's emergency stop (kill switch) is engaged. */
+  emergency_stop?: boolean;
   current: boolean;
 }
 

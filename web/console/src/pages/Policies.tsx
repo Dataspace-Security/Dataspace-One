@@ -1,6 +1,14 @@
-import { Fragment, useState } from "react";
-import { api, policyApi, type Policy, type SessionInfo } from "../lib/api";
+import { Fragment, useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import {
+  api,
+  policyApi,
+  type Policy,
+  type PublishResult,
+  type SessionInfo,
+} from "../lib/api";
 import { absoluteTime } from "../lib/format";
+import { policyStatus } from "../lib/protection";
 import { useAsync } from "../lib/useAsync";
 import {
   EmptyState,
@@ -15,6 +23,13 @@ import {
   stateFromDetail,
   type EditorState,
 } from "./PolicyEditor";
+import {
+  ImpactPreview,
+  PendingBar,
+  PublishedVersions,
+  ReviewPublishSheet,
+  useImpactPreview,
+} from "./PolicyPublish";
 
 /**
  * Every version a policy has ever published, newest first.
@@ -82,11 +97,50 @@ export function Policies({
   onUnauthenticated: () => void;
 }) {
   const policies = useAsync(() => api.policies(), [], { onUnauthenticated });
+  // What is live and what is not yet. Refreshed with every change made here,
+  // and on a timer for changes made elsewhere (a colleague's publish, a
+  // detector saved on its own page).
+  const pending = useAsync(() => api.bundlePending(), [], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
+  const bundles = useAsync(() => api.bundles(), [], { onUnauthenticated });
+  const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  const impact = useImpactPreview();
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [error, setError] = useState<string | undefined>();
   const [historyFor, setHistoryFor] = useState<string | undefined>();
+  const [reviewing, setReviewing] = useState(false);
+  const [published, setPublished] = useState<
+    { result: PublishResult; scope: string } | undefined
+  >();
+  const location = useLocation();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
+  const canPublish = pending.data?.can_publish ?? false;
+
+  // Every edit here changes what is pending.
+  const changed = () => {
+    policies.reload();
+    pending.reload();
+  };
+
+  const onPublished = (result: PublishResult, scope: string) => {
+    setReviewing(false);
+    setPublished({ result, scope });
+    impact.clear();
+    pending.reload();
+    bundles.reload();
+  };
+
+  // /bundles now lands on this page's history (App.tsx); scroll there once
+  // it has rendered.
+  const versionsReady = bundles.data !== undefined;
+  useEffect(() => {
+    if (location.hash === "#versions" && versionsReady) {
+      document.getElementById("versions")?.scrollIntoView({ block: "start" });
+    }
+  }, [location.hash, versionsReady]);
 
   const openEdit = async (policy: Policy) => {
     setError(undefined);
@@ -117,7 +171,7 @@ export function Policies({
     setError(undefined);
     try {
       await policyApi.setEnabled(policy.ID, enabled);
-      policies.reload();
+      changed();
     } catch (err) {
       setError(
         err instanceof Error
@@ -131,7 +185,7 @@ export function Policies({
     setError(undefined);
     try {
       await policyApi.remove(policy.ID);
-      policies.reload();
+      changed();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete");
     }
@@ -144,7 +198,7 @@ export function Policies({
     <>
       <PageHead
         title="Policies"
-        subtitle={`${rows.length} defined · ${enabled} enabled and included in the next bundle`}
+        subtitle={`${rows.length} defined · ${enabled} enabled. Changes reach endpoints when you publish.`}
         actions={
           isAdmin && editing.mode === "closed" ? (
             <button
@@ -159,6 +213,54 @@ export function Policies({
 
       {error ? <Notice>{error}</Notice> : null}
 
+      <PendingBar
+        pending={pending.data}
+        error={pending.error}
+        preview={impact.preview}
+        previewBusy={impact.busy}
+        onPreview={impact.run}
+        onReview={() => setReviewing(true)}
+      />
+
+      {published ? (
+        <Notice tone="success">
+          Published <strong>v{published.result.version}</strong>
+          {published.result.restored_from
+            ? ` (v${published.result.restored_from}'s content)`
+            : ""}{" "}
+          to <strong>{published.scope}</strong> with{" "}
+          {published.result.policy_count}{" "}
+          {published.result.policy_count === 1 ? "policy" : "policies"}. It is
+          at the pilot ring now and widens while the fleet stays healthy —{" "}
+          <Link to="/rollout">follow the rollout</Link>.
+          {published.result.superseded
+            ? ` v${published.result.superseded}'s rollout stopped where it was.`
+            : ""}
+        </Notice>
+      ) : null}
+
+      {impact.error && !reviewing ? <Notice>{impact.error}</Notice> : null}
+      {impact.preview && !reviewing ? (
+        <div className="card" style={{ marginBottom: 20 }}>
+          <h2 className="card-title">If every enabled policy were in force</h2>
+          <ImpactPreview preview={impact.preview} />
+        </div>
+      ) : null}
+
+      {reviewing ? (
+        <ReviewPublishSheet
+          groups={groups.data ?? []}
+          bundles={bundles.data ?? []}
+          preview={impact.preview}
+          previewBusy={impact.busy}
+          previewError={impact.error}
+          onPreview={impact.run}
+          onClose={() => setReviewing(false)}
+          onPublished={onPublished}
+          onUnauthenticated={onUnauthenticated}
+        />
+      ) : null}
+
       {!isAdmin ? (
         <Notice tone="warning">
           Editing policies requires an admin role. What is enabled here decides
@@ -171,7 +273,7 @@ export function Policies({
           initial={emptyEditorState()}
           onSaved={() => {
             setEditing({ mode: "closed" });
-            policies.reload();
+            changed();
           }}
           onCancel={() => setEditing({ mode: "closed" })}
         />
@@ -183,7 +285,7 @@ export function Policies({
           policyId={editing.id}
           onSaved={() => {
             setEditing({ mode: "closed" });
-            policies.reload();
+            changed();
           }}
           onCancel={() => setEditing({ mode: "closed" })}
         />
@@ -207,7 +309,7 @@ export function Policies({
                   <th className="num">Order</th>
                   <th>Name</th>
                   <th>Severity</th>
-                  <th>State</th>
+                  <th>Status</th>
                   <th className="num">Version</th>
                   {isAdmin ? <th /> : null}
                 </tr>
@@ -220,11 +322,10 @@ export function Policies({
                       <td className="cell-text">{policy.Name}</td>
                       <td className="muted">{policy.Severity}</td>
                       <td>
-                        {policy.Enabled ? (
-                          "enabled"
-                        ) : (
-                          <span className="muted">disabled</span>
-                        )}
+                        <PolicyStatusBadge
+                          status={pending.data?.policies[policy.ID]}
+                          enabled={policy.Enabled}
+                        />
                       </td>
                       <td className="num">
                         {policy.CurrentVersion > 0 ? (
@@ -256,7 +357,7 @@ export function Policies({
                               title={
                                 policy.Enabled
                                   ? "Stop this rule firing. The rule text is not changed and no new version is published."
-                                  : "Include this rule in the next published bundle."
+                                  : "Turn this rule on. It reaches endpoints when you publish."
                               }
                             >
                               {policy.Enabled ? "Disable" : "Enable"}
@@ -299,10 +400,44 @@ export function Policies({
       )}
 
       <p className="tile-note" style={{ marginTop: 16 }}>
-        Enabling a policy does not change anything on an endpoint by itself —
-        publish a bundle to distribute it. Agents refuse any bundle older than
-        the one they hold.
+        Enabling, editing or disabling a policy — or saving a custom detector,
+        fingerprint, dataset or label — changes nothing on an endpoint until it
+        is published. Each publish starts at the pilot ring and widens ring by
+        ring on the <Link to="/rollout">Rollout</Link> page.
       </p>
+
+      <PublishedVersions
+        bundles={bundles}
+        groups={groups.data ?? []}
+        pending={pending.data}
+        canRestore={canPublish}
+        onRestored={onPublished}
+        onUnauthenticated={onUnauthenticated}
+      />
     </>
+  );
+}
+
+/** A policy's place in the publish lifecycle. Until the pending read lands,
+ *  the plain enabled flag, so the column is never empty. */
+function PolicyStatusBadge({
+  status,
+  enabled,
+}: {
+  status: Parameters<typeof policyStatus>[0];
+  enabled: boolean;
+}) {
+  if (!status)
+    return enabled ? (
+      <span>enabled</span>
+    ) : (
+      <span className="muted">disabled</span>
+    );
+  const b = policyStatus(status);
+  return (
+    <span className="badge" data-tone={b.tone} title={b.title}>
+      <span className="badge-dot" aria-hidden="true" />
+      {b.label}
+    </span>
   );
 }

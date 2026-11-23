@@ -1,0 +1,338 @@
+import type {
+  BundleChange,
+  BundleChangeKind,
+  BundleScope,
+  BundleSummary,
+  EnforcementCapability,
+  EnforcementState,
+  PolicyLiveStatus,
+  RollingInfo,
+  WorkspaceRow,
+} from "./api";
+import type { BadgeTone } from "./workspaces";
+
+/**
+ * The Protection pages' words, as plain functions.
+ *
+ * Two vocabularies the console used to mix up, kept apart here so every page
+ * says the same thing:
+ *
+ * - **Fleet mode** is what devices are set to do: Enforcing (some device
+ *   applies verdicts), Monitoring (devices only record), or No devices
+ *   reporting. It comes from the fleet's own capability counts.
+ * - **Emergency stop** is the tenant-wide kill switch: Engaged (nothing is
+ *   blocked anywhere, whatever the fleet mode) or Not engaged.
+ *
+ * And one lifecycle for policies and classifiers: an edit is not on any
+ * endpoint until it is published, so every policy says whether it is Live,
+ * Changed since vN, Not yet published, or Disabled since vN.
+ */
+
+export interface Badge {
+  label: string;
+  tone: BadgeTone;
+  title?: string;
+}
+
+/* --- Fleet mode and the emergency stop ----------------------------------- */
+
+export function fleetMode(cap?: EnforcementCapability): Badge | undefined {
+  if (!cap) return undefined;
+  if (cap.in_enforce > 0)
+    return {
+      label: "Enforcing",
+      tone: "good",
+      title: `${cap.in_enforce} ${cap.in_enforce === 1 ? "device applies" : "devices apply"} verdicts; the rest only record.`,
+    };
+  if (cap.monitoring > 0)
+    return {
+      label: "Monitoring",
+      tone: "warning",
+      title:
+        "Every device records what a policy would do and blocks nothing. Set devices to enforce on the Devices page.",
+    };
+  return {
+    label: "No devices reporting",
+    tone: "neutral",
+    title: "No device has checked in recently.",
+  };
+}
+
+/** The same fleet mode from a workspace row, with the emergency stop first:
+ *  an engaged stop outranks whatever the devices are set to. */
+export function workspaceProtection(w: WorkspaceRow): Badge {
+  if (w.emergency_stop)
+    return {
+      label: "Emergency stop",
+      tone: "critical",
+      title: "The emergency stop is engaged: nothing is blocked anywhere.",
+    };
+  switch (w.enforcement) {
+    case "enforce":
+      return { label: "Enforcing", tone: "good" };
+    case "monitor":
+      return { label: "Monitoring", tone: "warning" };
+    default:
+      return { label: "No devices reporting", tone: "neutral" };
+  }
+}
+
+export function emergencyStop(state?: EnforcementState): Badge | undefined {
+  if (!state) return undefined;
+  return state.disabled
+    ? {
+        label: "Engaged",
+        tone: "critical",
+        title: "Blocking is off for the whole fleet. Agents keep reporting.",
+      }
+    : {
+        label: "Not engaged",
+        tone: "good",
+        title: "Devices apply verdicts according to the fleet mode.",
+      };
+}
+
+/* --- Policy status against the live bundle ------------------------------- */
+
+export function policyStatus(st?: PolicyLiveStatus): Badge {
+  if (!st) return { label: "—", tone: "neutral" };
+  const v = st.live_version ? `v${st.live_version}` : "";
+  switch (st.state) {
+    case "live":
+      return {
+        label: "Live",
+        tone: "good",
+        title: `On endpoints in ${v} exactly as it is now.`,
+      };
+    case "changed":
+      return {
+        label: `Changed since ${v}`,
+        tone: "warning",
+        title: `${v} carries version ${st.in_bundle ?? "?"} of this policy. The edits since are not on any endpoint until you publish.`,
+      };
+    case "unpublished":
+      return {
+        label: "Not yet published",
+        tone: "info",
+        title:
+          "Enabled, but in no published bundle. Publish to put it on endpoints.",
+      };
+    case "disabled_pending":
+      return {
+        label: `Disabled since ${v}`,
+        tone: "warning",
+        title: `Turned off after ${v} was published, so endpoints still enforce it until you publish again.`,
+      };
+    case "disabled":
+      return { label: "Disabled", tone: "neutral" };
+    default:
+      return {
+        label: "Unknown",
+        tone: "neutral",
+        title:
+          "The live bundle's contents were not recorded, so this cannot be compared with it.",
+      };
+  }
+}
+
+/* --- The pending-changes bar --------------------------------------------- */
+
+/** "All devices: v2 · branch-laptops: v1" */
+export function scopesLine(scopes: readonly BundleScope[]): string {
+  return scopes
+    .map(
+      (s) =>
+        `${s.name}: ${s.live ? `v${s.live.version}` : "nothing published"}`,
+    )
+    .join(" · ");
+}
+
+export function pendingHeadline(scope: BundleScope): string {
+  if (scope.pending === null) {
+    return `What changed since v${scope.live?.version ?? "?"} is unknown: its contents were not recorded`;
+  }
+  if (scope.pending === 0) {
+    return scope.live ? "Everything is live" : "Nothing to publish yet";
+  }
+  return `${scope.pending} ${scope.pending === 1 ? "change" : "changes"} not published`;
+}
+
+export function canPublish(scope: BundleScope): boolean {
+  // Unknown contents: publishing is how they get recorded, so it is allowed.
+  return scope.pending === null || scope.pending > 0;
+}
+
+export const KIND_LABEL: Record<BundleChangeKind, string> = {
+  policy: "Policy",
+  detector: "Custom detector",
+  fingerprint: "Fingerprint",
+  dataset: "Dataset",
+  label: "Label",
+};
+
+/** "2 policies, 1 classifier" */
+export function changeBreakdown(changes: readonly BundleChange[]): string {
+  const policies = changes.filter((c) => c.kind === "policy").length;
+  const classifiers = changes.length - policies;
+  const parts: string[] = [];
+  if (policies > 0)
+    parts.push(`${policies} ${policies === 1 ? "policy" : "policies"}`);
+  if (classifiers > 0)
+    parts.push(
+      `${classifiers} ${classifiers === 1 ? "classifier" : "classifiers"}`,
+    );
+  return parts.join(", ") || "no changes";
+}
+
+export function changeLabel(c: BundleChange): Badge {
+  switch (c.change) {
+    case "added":
+      return { label: "Added", tone: "good" };
+    case "enabled":
+      return { label: "Enabled", tone: "good" };
+    case "changed":
+      return {
+        label:
+          c.kind === "policy" && c.from_version && c.to_version
+            ? c.from_version === c.to_version
+              ? `Changed (v${c.to_version})`
+              : `Changed v${c.from_version} → v${c.to_version}`
+            : "Changed",
+        tone: "warning",
+      };
+    case "disabled":
+      return { label: "Disabled", tone: "serious" };
+    case "deleted":
+      return { label: "Deleted", tone: "serious" };
+    default:
+      return { label: "Removed", tone: "serious" };
+  }
+}
+
+/** The version the next publish will get. Versions count per tenant, across
+ *  every scope, so it is one past the newest of any. A guess only in that a
+ *  colleague may publish first; the server allocates the real one. */
+export function nextVersion(bundles: readonly BundleSummary[]): number {
+  return bundles.reduce((max, b) => Math.max(max, b.version), 0) + 1;
+}
+
+/** The final confirmation: what pressing Publish will do. */
+export function publishSentence(opts: {
+  version: number;
+  policyCount: number;
+  scopeName: string;
+  restoredFrom?: number;
+}): string {
+  const what = opts.restoredFrom
+    ? `v${opts.version} with v${opts.restoredFrom}'s content`
+    : `v${opts.version} with ${opts.policyCount} ${opts.policyCount === 1 ? "policy" : "policies"}`;
+  return `Publish ${what} to ${opts.scopeName}. It starts at the pilot (internal) ring, then canary, and widens ring by ring while the fleet stays healthy.`;
+}
+
+export function supersedeWarning(
+  rolling: RollingInfo | undefined,
+  version: number,
+): string | undefined {
+  if (!rolling) return undefined;
+  return `v${rolling.version} is still rolling out (at the ${rolling.ring_name} ring). Publishing stops that rollout where it is; devices then move to v${version} as it reaches their ring.`;
+}
+
+/* --- Rule diff ------------------------------------------------------------ */
+
+/** Keys sorted at every level. A recorded rule comes back from the
+ *  database's jsonb with its keys reordered, and today's straight from the
+ *  compiler: diffing them unsorted would mark every moved key as a change. */
+function sortKeys(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(o)
+        .sort()
+        .map((k) => [k, sortKeys(o[k])]),
+    );
+  }
+  return v;
+}
+
+export function ruleText(rule: unknown): string {
+  return rule === undefined ? "" : JSON.stringify(sortKeys(rule), null, 2);
+}
+
+export interface DiffLine {
+  op: " " | "+" | "-";
+  text: string;
+}
+
+/**
+ * A line diff (longest common subsequence) of two texts. Rules are a few
+ * dozen lines of pretty JSON, so the quadratic table is nothing.
+ */
+export function lineDiff(before: string, after: string): DiffLine[] {
+  const a = before === "" ? [] : before.split("\n");
+  const b = after === "" ? [] : after.split("\n");
+  const n = a.length;
+  const m = b.length;
+  // lcs[i * (m + 1) + j] is the common length of a[i:] and b[j:].
+  const width = m + 1;
+  const lcs = new Array<number>((n + 1) * width).fill(0);
+  const at = (i: number, j: number) => lcs[i * width + j] ?? 0;
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i * width + j] =
+        a[i] === b[j]
+          ? at(i + 1, j + 1) + 1
+          : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+  const out: DiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    const x = a[i] ?? "";
+    const y = b[j] ?? "";
+    if (x === y) {
+      out.push({ op: " ", text: x });
+      i++;
+      j++;
+    } else if (at(i + 1, j) >= at(i, j + 1)) {
+      out.push({ op: "-", text: x });
+      i++;
+    } else {
+      out.push({ op: "+", text: y });
+      j++;
+    }
+  }
+  for (; i < n; i++) out.push({ op: "-", text: a[i] ?? "" });
+  for (; j < m; j++) out.push({ op: "+", text: b[j] ?? "" });
+  return out;
+}
+
+/** Only the changed lines and `context` lines around each, with a gap
+ *  marker between runs, so a one-line verdict change reads as one line. */
+export function compactDiff(lines: DiffLine[], context = 2): DiffLine[] {
+  const keep = new Array<boolean>(lines.length).fill(false);
+  lines.forEach((l, idx) => {
+    if (l.op === " ") return;
+    for (
+      let k = Math.max(0, idx - context);
+      k <= Math.min(lines.length - 1, idx + context);
+      k++
+    )
+      keep[k] = true;
+  });
+  const out: DiffLine[] = [];
+  let skipped = false;
+  const gap: DiffLine = { op: " ", text: "…" };
+  lines.forEach((l, idx) => {
+    if (keep[idx]) {
+      if (skipped) out.push(gap);
+      skipped = false;
+      out.push(l);
+    } else {
+      skipped = true;
+    }
+  });
+  if (skipped && out.length > 0) out.push(gap);
+  return out;
+}

@@ -1,3 +1,4 @@
+import { workspaceProtection } from "./protection";
 import type { WorkspaceRow } from "./api";
 import { NEAR_CAP_SEATS } from "./workspace";
 
@@ -134,7 +135,8 @@ export function totals(rows: readonly WorkspaceRow[]): WorkspaceTotals {
   return t;
 }
 
-export type BadgeTone = "good" | "warning" | "critical" | "neutral" | "info";
+export type BadgeTone =
+  "good" | "warning" | "serious" | "critical" | "neutral" | "info";
 
 /** The open-incidents badge: none, a count, or a count with the overdue part
  *  in red. */
@@ -152,18 +154,14 @@ export function incidentBadge(w: WorkspaceRow): {
   return { tone: "info", label: String(w.open_incidents) };
 }
 
+/** The Fleet mode column: lib/protection.ts's words, so the list and the
+ *  Overview never disagree. */
 export function enforcementBadge(w: WorkspaceRow): {
   tone: BadgeTone;
   label: string;
+  title?: string;
 } {
-  switch (w.enforcement) {
-    case "enforce":
-      return { tone: "good", label: "Enforce" };
-    case "monitor":
-      return { tone: "warning", label: "Monitor" };
-    default:
-      return { tone: "neutral", label: "Off" };
-  }
+  return workspaceProtection(w);
 }
 
 /** The seat bar's fill. Null when there is no cap to fill towards. */
