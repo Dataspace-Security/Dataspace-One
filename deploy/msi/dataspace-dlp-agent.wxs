@@ -59,6 +59,25 @@
         SERVER=https://dlp.bank.example:8443 ^
         TOKEN=dsdlp_ent_... /quiet
 
+    EXTENSION_UPDATE_URL  optional  https://one.example.com/downloads/extension/update.xml:
+                        the DSS ONE extension's update manifest on your
+                        console. Written into Chrome and Edge's
+                        ExtensionInstallForcelist (HKLM\SOFTWARE\Policies), so
+                        the browsers install the extension. Remembered: an
+                        upgrade without it keeps the one given before. Chrome
+                        and Edge honour it only on machines joined to a domain
+                        or Entra ID, enrolled in MDM, or (Chrome) in Chrome
+                        Browser Cloud Management; see docs/deploy/browser-extension.md.
+
+      msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… ^
+        EXTENSION_UPDATE_URL=https://one.example.com/downloads/extension/update.xml /quiet
+
+    The browser extension's native host is registered either way: the
+    install action writes com.dataspace.dlp.json beside the agent (naming the
+    extension's real ID) and points Chrome, Edge, Chromium and Brave at it
+    under HKLM. Removal takes both away again, before the files go, so the
+    folder is left empty; an upgrade leaves them for the new version.
+
     UNINSTALLCODE  removal only, and only while tamper protection is on: the
                    device's uninstall code from the console. Without the right
                    one the removal fails and rolls back, and the attempt is
@@ -95,6 +114,7 @@
     <Property Id="TOKEN" Secure="yes" />
     <Property Id="PROXY" Secure="yes" />
     <Property Id="UNINSTALLCODE" Secure="yes" />
+    <Property Id="EXTENSION_UPDATE_URL" Secure="yes" />
 
     <!-- Keep the token out of the installer log.
          %WINDIR%\Installer logs are world-readable by default, and an enrollment
@@ -139,7 +159,10 @@
           <!-- The browser extension's native host. Shipped alongside because
                the browser spawns it, and an agent without it is blind to
                uploads and pastes, which is the channel most people actually
-               exfiltrate through. -->
+               exfiltrate through. Its manifest (com.dataspace.dlp.json) is
+               not a file in this package: `install` writes it with the
+               extension's ID and this folder's path, and `uninstall` removes
+               it (internal/agent/browserinstall). -->
           <Component Id="BrowserHostExe" Guid="*">
             <File Id="dssone_browser_host.exe" Source="dssone-browser-host.exe" KeyPath="yes" />
           </Component>
@@ -173,7 +196,7 @@
          way round for an untested assumption. -->
     <CustomAction Id="RunAgentInstall"
                   FileKey="dssone_agent.exe"
-                  ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot; -proxy &quot;[PROXY]&quot;"
+                  ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot; -proxy &quot;[PROXY]&quot; -extension-update-url &quot;[EXTENSION_UPDATE_URL]&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="check" />

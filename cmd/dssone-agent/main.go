@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent"
+	"github.com/dataspace-security/dssone/internal/agent/browserinstall"
 	"github.com/dataspace-security/dssone/internal/agent/client"
 	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
@@ -92,9 +93,9 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dssone-agent - Dataspace One endpoint agent
 
 Usage:
-  dssone-agent install <enrolment-code> [-user] [-data-dir <path>]
+  dssone-agent install <enrolment-code> [-user] [-data-dir <path>] [-extension-update-url <url>]
   dssone-agent install -server <url> -token <enrollment-token> [-user] [-data-dir <path>]
-  dssone-agent uninstall [-code <uninstall-code>] [-user] [-purge]
+  dssone-agent uninstall [-code <uninstall-code>] [-user] [-purge] [-keep-browser]
   dssone-agent enroll <enrolment-code> [-data-dir <path>]
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
@@ -109,6 +110,15 @@ terminal; nothing here needs PowerShell.
 install is the one an installer calls: it enrols, remembers where, registers
 the agent as a system service and starts it. enroll and run are the same thing
 in two steps, for a person debugging.
+
+install also sets up the DSS ONE browser extension: it registers the native
+host the extension talks to (dssone-browser-host, beside this binary) with
+Chrome, Edge, Chromium and Brave, and with -extension-update-url
+https://<console>/downloads/extension/update.xml writes Chrome and Edge's
+force-install policy. On Windows, Chrome and Edge honour that policy only on a
+machine joined to a domain or Entra ID, enrolled in MDM, or in Chrome Browser
+Cloud Management; on macOS it has to come from an MDM profile instead.
+uninstall removes both.
 
 install -user is for a machine where you cannot get administrator rights. The
 agent is registered for you alone and starts when you sign in. It runs only
@@ -482,6 +492,7 @@ func runInstall(args []string, log *slog.Logger) error {
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
 	userMode := fs.Bool("user", false, "install for the signed-in user only, without administrator rights")
 	proxy := fs.String("proxy", "", proxyUsage)
+	extUpdate := fs.String("extension-update-url", "", extensionUpdateURLUsage)
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -552,6 +563,7 @@ func runInstall(args []string, log *slog.Logger) error {
 	if err := service.Install(def); err != nil {
 		return err
 	}
+	installBrowsers(browserinstall.DefaultEnv(), exe, absData, *userMode, *extUpdate, log)
 	if *userMode {
 		log.Info("installed for this user", "executable", exe, "data_dir", absData,
 			"limits", "runs only while you are signed in, sees only your files, and you can stop it")
@@ -648,6 +660,7 @@ func runUninstall(args []string, log *slog.Logger) error {
 	userMode := fs.Bool("user", false, "remove a per-user install (install -user)")
 	code := fs.String("code", "", "this device's uninstall code, needed while tamper protection is on")
 	upgrade := fs.Bool("upgrade", false, "called by the MSI during an upgrade: keep a protected service registered for the new version to adopt")
+	keepBrowser := fs.Bool("keep-browser", false, "leave the browser extension's policy and native host in place (an installer replacing the agent)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -681,6 +694,23 @@ func runUninstall(args []string, log *slog.Logger) error {
 			return err
 		}
 		log.Info("service removed", "service", service.Name)
+	}
+	// An upgrade or a re-run installer puts the agent straight back. Taking
+	// the force-install policy away in between makes the browser uninstall
+	// the extension, and its local state with it, only to install it again.
+	//
+	// DSSONE_KEEP_BROWSER=1 says the same as -keep-browser. The installers use
+	// it because the binary they call is the one already installed, which may
+	// predate the flag: an agent that does not know a flag refuses the whole
+	// command, and the old service would then never be stopped. An unknown
+	// environment variable is simply ignored.
+	if os.Getenv("DSSONE_KEEP_BROWSER") == "1" {
+		*keepBrowser = true
+	}
+	if !*keepBrowser && !*upgrade {
+		if exe, err := os.Executable(); err == nil {
+			uninstallBrowsers(browserinstall.DefaultEnv(), exe, *userMode, log)
+		}
 	}
 
 	if *purge {

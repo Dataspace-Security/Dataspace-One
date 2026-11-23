@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,6 +125,48 @@ func TestDeviceProtectionSaysWhatAppliesAndWhatToFix(t *testing.T) {
 	}
 	if p := policies["Only the CFO's laptop"]; p == nil || p["applies"] != "no" {
 		t.Errorf("a policy narrowed to another device = %v", p)
+	}
+}
+
+// What the agent found set up for the browser extension reaches the device
+// page, and turns the extension gap's fix into the reason: on an unmanaged
+// Windows machine Chrome ignores the force-install policy.
+func TestDeviceProtectionShowsTheExtensionInstallState(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	device := f.deviceOf(t, f.tenantA)
+
+	if err := f.env.DB.Heartbeat(ctx, f.tenantA.ID, device.ID, time.Now(), 0, store.DeviceHealth{
+		Mode: "monitor", ExtensionOK: false,
+		BrowserInstall: &store.BrowserInstall{
+			Policy: []string{"chrome", "edge"}, NativeHost: []string{"brave", "chrome", "chromium", "edge"}, Managed: "no",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := f.protection(t, "token-a", device.ID.String())
+	install, ok := body["extension"].(map[string]any)["install"].(map[string]any)
+	if !ok || install["managed"] != "no" || len(install["policy"].([]any)) != 2 || len(install["native_host"].([]any)) != 4 {
+		t.Fatalf("extension.install = %v", body["extension"])
+	}
+	var fix string
+	for _, g := range body["gaps"].([]any) {
+		if g.(map[string]any)["kind"] == "extension_missing" {
+			fix, _ = g.(map[string]any)["fix"].(string)
+		}
+	}
+	if !strings.HasPrefix(fix, "Not domain/MDM-managed: Chrome ignores off-store force-install") {
+		t.Errorf("extension gap fix = %q", fix)
+	}
+
+	// An agent that does not report it clears it rather than leaving the last
+	// one's word standing.
+	if err := f.env.DB.Heartbeat(ctx, f.tenantA.ID, device.ID, time.Now(), 0, store.DeviceHealth{Mode: "monitor"}); err != nil {
+		t.Fatal(err)
+	}
+	body = f.protection(t, "token-a", device.ID.String())
+	if _, present := body["extension"].(map[string]any)["install"]; present {
+		t.Errorf("extension.install after an agent without it = %v", body["extension"])
 	}
 }
 

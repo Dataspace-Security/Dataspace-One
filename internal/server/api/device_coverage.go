@@ -74,6 +74,10 @@ type protectionExtension struct {
 	// there is an inventory to have listed them.
 	Browsers          []string `json:"browsers"`
 	InventoryReported bool     `json:"inventory_reported"`
+	// Install is what the agent found set up for the extension: browsers
+	// with a force-install policy and with the native host registered.
+	// Absent when the agent has not reported it.
+	Install *store.BrowserInstall `json:"install,omitempty"`
 }
 
 type protectionContent struct {
@@ -184,6 +188,7 @@ func (s *Server) handleDeviceProtection(w http.ResponseWriter, r *http.Request) 
 		Extension: protectionExtension{
 			Reporting: d.ExtensionOK, Browsers: coverage.Browsers(d.Browsers),
 			InventoryReported: d.SoftwareReportedAt != nil,
+			Install:           d.BrowserInstall,
 		},
 		Content: protectionContent{
 			Running: d.ContentVersion, Distributing: s.content.Version, Rejected: d.ContentRejected,

@@ -82,6 +82,15 @@ export interface DeviceProtection {
     reporting: boolean;
     browsers: string[];
     inventory_reported: boolean;
+    /** What the agent found set up for the extension; absent from older
+     *  agents. Browsers are "chrome", "edge", "chromium", "brave". */
+    install?: {
+      policy?: string[];
+      native_host?: string[];
+      /** Windows: "yes" or "no" for domain/Entra/MDM/CBCM-managed. */
+      managed?: string;
+      user_scope?: boolean;
+    };
   };
   content: { running: number; distributing: number; rejected: boolean };
   health: {
@@ -216,8 +225,7 @@ function gapFix(p: DeviceProtection, kind: GapKind): string | undefined {
 }
 
 function policyItem(p: DeviceProtection): ProtectionItem {
-  const { running, due, latest, waiting_on_ring, ring_name, scope } =
-    p.policy;
+  const { running, due, latest, waiting_on_ring, ring_name, scope } = p.policy;
   const label = "Policy version";
   const scopeWords = p.policy.inherited
     ? `${scope}, inherited by ${p.device.device_group_name ?? "its group"}`
@@ -323,15 +331,44 @@ function enforcementItem(p: DeviceProtection): ProtectionItem {
   };
 }
 
+const BROWSER_NAMES: Record<string, string> = {
+  chrome: "Chrome",
+  edge: "Edge",
+  chromium: "Chromium",
+  brave: "Brave",
+};
+
+function browserList(names: string[] | undefined): string {
+  const words = (names ?? []).map((n) => BROWSER_NAMES[n] ?? n);
+  if (words.length === 0) return "none";
+  if (words.length === 1) return words[0]!;
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/**
+ * "Install policy: Chrome and Edge. Native host: Brave, Chrome, Chromium and
+ * Edge." What the agent found set up, or undefined when it has not said.
+ */
+export function extensionInstallWords(p: DeviceProtection): string | undefined {
+  const i = p.extension.install;
+  if (!i) return undefined;
+  const policy = i.user_scope
+    ? "none (a per-user install cannot write it)"
+    : browserList(i.policy);
+  return `Install policy: ${policy}. Native host: ${browserList(i.native_host)}.`;
+}
+
 function extensionItem(p: DeviceProtection): ProtectionItem {
   const x = p.extension;
   const label = "Browser extension";
+  const setup = extensionInstallWords(p);
   if (x.reporting)
     return {
       key: "extension",
       label,
       value: "Reporting",
       tone: "good",
+      note: setup,
     };
   const fix = gapFix(p, "extension_missing");
   if (!fix && x.inventory_reported && x.browsers.length === 0)
@@ -347,7 +384,12 @@ function extensionItem(p: DeviceProtection): ProtectionItem {
     label,
     value: "Not reporting",
     tone: "warning",
-    note: "Uploads and pastes in the browser are not inspected on this machine.",
+    note: [
+      "Uploads and pastes in the browser are not inspected on this machine.",
+      setup,
+    ]
+      .filter(Boolean)
+      .join(" "),
     fix:
       fix ??
       "Install the DSS ONE extension in every browser on the machine, by group policy or MDM.",

@@ -3,10 +3,20 @@
 # IMPLEMENTATION.md 5.2 -- force-install the Dataspace DLP browser extension
 # and register the native messaging host so the browser can talk to the agent.
 #
+# An alternative, not a requirement. `dssone-agent install` (the MSI's install
+# action, or the one-line installer run as administrator) now writes the same
+# registry values itself, with the extension's real ID
+# (kjmlincpmmlchhfolkpeodjfbdbfedah) and the server's update URL; see
+# docs/deploy/browser-extension.md. Use this where policy is meant to come from
+# a GPO instead -- and then install the agent with
+# EXTENSION_UPDATE_URL=none (MSI) so the two do not both manage the list.
+#
 # Three pieces, all in one GPO "DSSOne-ExtensionDeploy":
 #
-#  1. Chrome + Edge force-install. The ExtensionInstallForcelist /
-#     ExtensionUpdate URL values (REG_SZ, "id;update.xml URL").
+#  1. Chrome + Edge force-install: a numbered REG_SZ value ("id;update.xml
+#     URL") under ...\ExtensionInstallForcelist, which is a key, not a value.
+#     Chrome reads values 1, 2, ... and stops at the first gap, so -Slot must
+#     be the next number after any other GPO's entries in the same list.
 #
 #  2. Native messaging host registration. The repo ships
 #     web/extension/native-host-manifest.json with a placeholder in
@@ -17,30 +27,30 @@
 #        HKLM\SOFTWARE\Google\Chrome\NativeMessagingHosts\com.dataspace.dlp
 #        HKLM\SOFTWARE\Microsoft\Edge\NativeMessagingHosts\com.dataspace.dlp
 #
-#     with the default (REG_SZ) value pointing at the manifest file the
-#     operator lays down per machine. Note: the current MSI
-#     (deploy/msi/dataspace-dlp-agent.wxs) ships only the two .exe files,
-#     not the JSON manifest; see deploy/gpo/README.md before relying on
-#     the native host at all.
+#     with the default (REG_SZ) value pointing at the manifest file. The
+#     agent's install writes that file, com.dataspace.dlp.json beside the
+#     agent, with allowed_origins set to the extension's real ID.
 #
 #  3. Update URL. Parameter -UpdateXmlUrl; a value the extension-update
 #     infrastructure serves -- the GPO value is just the URL the browser
-#     polls.
+#     polls: https://<console>/downloads/extension/update.xml on a DSS ONE
+#     server whose -agent-dist-dir holds dssone.crx.
+#
+# Chrome and Edge honour an off-store force-install only on machines joined
+# to the domain (or Entra ID / MDM-enrolled), which every machine this GPO
+# reaches is.
 #
 # Where to run: a domain-joined admin workstation with the RSAT Group Policy
 # module or a domain controller. No secrets in this file.
 #
 # Still an AD admin's job after this:
 #   * Link DSSOne-ExtensionDeploy to the studio OUs.
-#   * Make sure the MSI (deploy/msi/dataspace-dlp-agent.wxs) writes
-#     com.dataspace.dlp.json with its allowed_origins filled with the real
-#     extension ID -- the .wxs currently ships no manifest file; the
-#     native-host-registration is in a second GPO, so it works regardless.
 
 param(
     [string]$GpoName = 'DSSOne-ExtensionDeploy',
-    [Parameter(Mandatory)][string]$ExtensionId,     # the Chrome/Edge extension ID
-    [Parameter(Mandatory)][string]$UpdateXmlUrl,     # e.g. https://dlp.internal.company.in/extension/update.xml
+    [string]$ExtensionId = 'kjmlincpmmlchhfolkpeodjfbdbfedah',  # fixed by web/extension/manifest.json's key
+    [Parameter(Mandatory)][string]$UpdateXmlUrl,     # e.g. https://one.example.com/downloads/extension/update.xml
+    [string]$Slot = '1',                             # numbered value in ExtensionInstallForcelist
     [string]$NativeHostManifestPath = 'C:\Program Files\Dataspace One\com.dataspace.dlp.json',
     [string]$NativeHostName = 'com.dataspace.dlp'
 )
@@ -60,8 +70,8 @@ $edgeNmh      = 'HKLM\SOFTWARE\Microsoft\Edge\NativeMessagingHosts'
 
 $items = @(
     # Force-install: one string with "<id>;update.xml" for Chrome and Edge.
-    @{ Scope = 'Chrome'; Item = $chromePolicy; Value = 'ExtensionInstallForcelist'; Data = $extensionEntry; Note = 'force-installed extension ID + update.xml URL' },
-    @{ Scope = 'Edge';   Item = $edgePolicy;   Value = 'ExtensionInstallForcelist'; Data = $extensionEntry; Note = 'force-installed extension ID + update.xml URL' },
+    @{ Scope = 'Chrome'; Item = "$chromePolicy\ExtensionInstallForcelist"; Value = $Slot; Data = $extensionEntry; Note = 'force-installed extension ID + update.xml URL' },
+    @{ Scope = 'Edge';   Item = "$edgePolicy\ExtensionInstallForcelist";   Value = $Slot; Data = $extensionEntry; Note = 'force-installed extension ID + update.xml URL' },
 
     # Native messaging host registration: Chrome + Edge.
     @{ Scope = 'Chrome'; Item = "$chromeNmh\$NativeHostName"; Value = 'default'; Data = $hostKeyValue; Note = 'native messaging host manifest path' },
@@ -110,5 +120,5 @@ if ($haveNewGPORegistryValue) {
 Write-Host ""
 Write-Host "Link $GpoName to the studio OUs, gpupdate /force on a test machine, and"
 Write-Host "open Chrome: chrome://policy should show ExtensionInstallForcelist = $extensionEntry."
-Write-Host "The native-host key only works once the MSI has written com.dataspace.dlp.json."
+Write-Host "The native-host key needs com.dataspace.dlp.json, which the agent's install writes."
 Write-Host "See deploy/gpo/README.md."
