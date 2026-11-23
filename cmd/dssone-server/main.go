@@ -69,6 +69,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/simulate"
 	"github.com/dataspace-security/dssone/internal/server/status"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -662,6 +663,15 @@ func run(cfg config, log *slog.Logger) error {
 		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: consoleURL, Log: log,
 	})
 
+	// Tamper protection: shared by the console (Security controls, uninstall
+	// codes) and the agent listener (signed settings, tamper reports), so a
+	// key opened by one is cached for both. Nothing to sign with and nothing
+	// to seal under without a key encryption key.
+	var tamperSvc *tamper.Service
+	if sealer != nil && bundleSvc != nil {
+		tamperSvc = tamper.New(db, sealer, bundleSvc, notifySvc, log)
+	}
+
 	// Break-glass elevation: shared by the console API (which asks it whether a
 	// caller holds a live grant on every request) and the expiry sweep below.
 	breakGlassSvc := breakglass.New(db, breakglass.Options{
@@ -1020,6 +1030,7 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		// Set outside the literal so the aligned block above stays as it was.
 		consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+		consoleOpts.Tamper = tamperSvc
 		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")
 		// Licence governance is on-prem (single-tenant) only. There the signed
 		// licence is the authority on entitlement and prices, not a live catalogue:
@@ -1133,7 +1144,7 @@ func run(cfg config, log *slog.Logger) error {
 			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
 		}
 
-		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc)
+		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc)
 		if err != nil {
 			return err
 		}
@@ -1564,7 +1575,8 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
-	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service) (*http.Server, error) {
+	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service,
+	tamperSvc *tamper.Service) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -1584,6 +1596,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
 	handler.SetWebhooks(hooks)
 	handler.SetNotifier(notifier)
+	handler.SetTamper(tamperSvc)
 	// A nil *Service must not become a non-nil interface: the patch routes
 	// answer 503 only while the interface itself is nil.
 	if patch != nil {

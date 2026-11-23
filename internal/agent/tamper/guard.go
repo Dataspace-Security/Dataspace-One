@@ -1,0 +1,406 @@
+// Package tamper is the agent half of tamper protection: it holds the signed
+// settings document the control plane sent, refuses unsigned changes to the
+// fields it pins, checks uninstall codes offline, keeps the service hardened,
+// and reports what it finds.
+//
+// The document is trusted only after it verifies under the bundle signing key
+// pinned at enrolment, names this device, and is newer than the one held.
+// Everything else on disk -- config.json itself -- is the local administrator's
+// to edit, which is exactly why the protected fields are checked against the
+// signed copy rather than read from it.
+//
+// Limits, stated once: a local administrator can rewrite identity.json and pin
+// a key of their own, replace the binary, or remove it offline. This package
+// makes tampering through the agent's own files and commands refused and
+// visible; service hardening (internal/agent/service) makes stopping it
+// deliberate on Windows. Neither is a defence against a determined
+// administrator without a kernel component. See docs/TAMPER_PROTECTION.md.
+package tamper
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+
+	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/protocol"
+)
+
+// ErrCodeRequired means tamper protection is on and no code was given; ErrBadCode
+// that the code given is not this device's.
+var (
+	ErrCodeRequired = errors.New("tamper protection is on: uninstalling needs this device's uninstall code")
+	ErrBadCode      = errors.New("that is not this device's uninstall code")
+	// ErrUnverifiable means the signed settings on disk do not verify, so no
+	// code can be checked. The running agent, which holds them in memory, can
+	// still check one; see service.RequestRelease.
+	ErrUnverifiable = errors.New("the agent's signed settings do not verify, so no uninstall code can be checked")
+)
+
+// Options assemble a Guard.
+type Options struct {
+	Identity config.Identity
+	Log      *slog.Logger
+	// Harden applies or lifts service hardening; Hardened reads it back. Nil
+	// means this agent cannot be hardened (a per-user install, Linux, macOS).
+	Harden   func(on bool) error
+	Hardened func() (bool, error)
+}
+
+// Guard is the agent's tamper protection while it runs.
+type Guard struct {
+	dataDir  string
+	deviceID string
+	pinned   ed25519.PublicKey
+	log      *slog.Logger
+	harden   func(bool) error
+	hardened func() (bool, error)
+
+	mu       sync.Mutex
+	signed   *protocol.SignedAgentSettings
+	settings *protocol.AgentSettings
+	// effective is the configuration the agent actually runs with, after the
+	// pinned fields were enforced.
+	effective config.Config
+	// applied is set once hardening has been put on successfully; after that a
+	// descriptor found without it was changed by someone else.
+	applied bool
+	// released is set once a valid code has lifted the hardening for an
+	// uninstall; the guard then stops putting it back.
+	released bool
+
+	detected bool
+	kind     string
+	reason   string
+	// events counts detections, so clearing after a heartbeat cannot swallow
+	// one that happened while the beat was in flight.
+	events int64
+}
+
+// Open verifies the signed settings config.json carries and enforces the
+// pinned fields on cfg, returning the guard and the configuration to run with.
+//
+// A pinned field that differs is refused -- the signed value is used -- and
+// reported, and config.json is put back. Signed settings that do not verify
+// are ignored and reported; the control plane sends fresh ones on the next
+// heartbeat, because the agent then reports holding none.
+func Open(cfg config.Config, opt Options) (*Guard, config.Config) {
+	g := &Guard{
+		dataDir:  cfg.DataDir,
+		deviceID: opt.Identity.DeviceID,
+		pinned:   ed25519.PublicKey(opt.Identity.BundleSigningKey),
+		log:      opt.Log,
+		harden:   opt.Harden,
+		hardened: opt.Hardened,
+	}
+	if g.log == nil {
+		g.log = slog.Default()
+	}
+
+	// The data directory's config.json is where settings are kept, even when
+	// `run -config` pointed somewhere else for everything else.
+	signed := cfg.SignedSettings
+	if disk, err := config.LoadFromDataDir(cfg.DataDir); err == nil {
+		signed = disk.SignedSettings
+	}
+	if signed != nil {
+		s, err := signed.Open(g.pinned, g.deviceID)
+		if err != nil {
+			g.detect(protocol.TamperConfigChanged, "the signed settings in config.json do not verify and were ignored")
+		} else {
+			g.signed, g.settings = signed, &s
+		}
+	}
+	cfg.SignedSettings = g.signed
+
+	var changed []string
+	cfg, changed = Enforce(cfg, g.settings)
+	if len(changed) > 0 {
+		g.detect(protocol.TamperConfigChanged, "unsigned change to "+strings.Join(changed, ", ")+" refused")
+		g.heal(cfg)
+	}
+	g.effective = cfg
+	return g, cfg
+}
+
+// Enforce puts the pinned fields of a protected settings document back onto
+// cfg, and names the ones it had to change. With protection off, or no
+// document, cfg is returned as it is.
+func Enforce(cfg config.Config, s *protocol.AgentSettings) (config.Config, []string) {
+	if s == nil || !s.TamperProtection {
+		return cfg, nil
+	}
+	var changed []string
+	if p := s.Pinned.ServerURL; p != "" && cfg.ServerURL != p {
+		cfg.ServerURL = p
+		changed = append(changed, "server_url")
+	}
+	if p := config.Mode(s.Pinned.Mode); p != "" && cfg.Mode != p {
+		cfg.Mode = p
+		changed = append(changed, "mode")
+	}
+	return cfg, changed
+}
+
+// heal writes the enforced values and the signed document back to
+// config.json, keeping everything else -- the proxy included -- as it is on
+// disk. Only an existing file is rewritten: an agent run from -config with no
+// enrolled config.json has nothing there to heal.
+func (g *Guard) heal(effective config.Config) {
+	disk, err := config.LoadFromDataDir(g.dataDir)
+	if err != nil {
+		return
+	}
+	disk.ServerURL, disk.Mode, disk.SignedSettings = effective.ServerURL, effective.Mode, g.signed
+	if err := config.Save(g.dataDir, disk); err != nil {
+		g.log.Warn("could not restore config.json", "err", err)
+	}
+}
+
+func (g *Guard) detect(kind, reason string) {
+	g.detected, g.kind, g.reason = true, kind, reason
+	g.events++
+	if g.log != nil {
+		g.log.Warn("tamper detected", "kind", kind, "reason", reason)
+	}
+}
+
+// Detect records a detection made outside the guard.
+func (g *Guard) Detect(kind, reason string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.detect(kind, reason)
+}
+
+// Settings returns the verified settings held, or nil.
+func (g *Guard) Settings() *protocol.AgentSettings {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.settings == nil {
+		return nil
+	}
+	s := *g.settings
+	return &s
+}
+
+// Protected reports whether tamper protection is on for this device.
+func (g *Guard) Protected() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.settings != nil && g.settings.TamperProtection
+}
+
+// State is what the heartbeat reports about the settings held.
+func (g *Guard) State() protocol.SettingsState {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	st := protocol.SettingsState{Pinned: protocol.PinnedSettings{
+		ServerURL: g.effective.ServerURL, Mode: string(g.effective.Mode),
+	}}
+	if g.settings != nil {
+		st.Seq = g.settings.Seq
+		if g.settings.Uninstall != nil {
+			st.Generation = g.settings.Uninstall.Generation
+		}
+	}
+	return st
+}
+
+// Health fills the tamper fields of a heartbeat and returns the detection
+// count to pass to Acknowledge once the heartbeat has been answered.
+func (g *Guard) Health(h *protocol.Health) int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	h.TamperDetected, h.TamperKind, h.TamperReason = g.detected, g.kind, g.reason
+	h.TamperProtected = g.settings != nil && g.settings.TamperProtection && g.applied && !g.released
+	return g.events
+}
+
+// Acknowledge clears the detection once a heartbeat carrying it has been
+// answered, unless something new was detected meanwhile.
+func (g *Guard) Acknowledge(events int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.events == events {
+		g.detected, g.kind, g.reason = false, "", ""
+	}
+}
+
+// Apply installs a settings document the control plane sent: verified,
+// newer than the one held, written to config.json, then used. Hardening
+// follows the document's tamper-protection switch.
+func (g *Guard) Apply(signed protocol.SignedAgentSettings) error {
+	s, err := signed.Open(g.pinned, g.deviceID)
+	if err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.settings != nil && s.Seq <= g.settings.Seq {
+		return fmt.Errorf("tamper: settings %d are not newer than %d", s.Seq, g.settings.Seq)
+	}
+	// Written before it is used, like a renewed certificate: an agent that
+	// restarts must come back holding what it last acted on.
+	disk, err := config.LoadFromDataDir(g.dataDir)
+	if errors.Is(err, os.ErrNotExist) {
+		disk = g.effective
+	} else if err != nil {
+		return fmt.Errorf("tamper: read config.json: %w", err)
+	}
+	disk.SignedSettings = &signed
+	if err := config.Save(g.dataDir, disk); err != nil {
+		return fmt.Errorf("tamper: write config.json: %w", err)
+	}
+	g.signed, g.settings = &signed, &s
+	g.effective.SignedSettings = &signed
+	g.log.Info("applied signed agent settings", "seq", s.Seq,
+		"tamper_protection", s.TamperProtection, "code_generation", generation(&s))
+	g.syncHardening()
+	return nil
+}
+
+// Check is the periodic integrity check, run before each heartbeat: the
+// config.json on disk against the signed copy, and the service hardening
+// against what tamper protection says. Anything found is put back and
+// reported.
+func (g *Guard) Check() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.settings != nil && g.settings.TamperProtection {
+		disk, err := config.LoadFromDataDir(g.dataDir)
+		if err == nil {
+			var why []string
+			if disk.SignedSettings == nil || string(disk.SignedSettings.Payload) != string(g.signed.Payload) ||
+				string(disk.SignedSettings.Signature) != string(g.signed.Signature) {
+				why = append(why, "signed_settings")
+			}
+			_, changed := Enforce(disk, g.settings)
+			why = append(why, changed...)
+			if len(why) > 0 {
+				g.detect(protocol.TamperConfigChanged, "unsigned change to "+strings.Join(why, ", ")+" refused")
+				g.heal(g.effective)
+			}
+		}
+	}
+	g.syncHardening()
+}
+
+// syncHardening makes the service's hardening match the settings. Called with
+// g.mu held.
+func (g *Guard) syncHardening() {
+	if g.harden == nil || g.released {
+		return
+	}
+	want := g.settings != nil && g.settings.TamperProtection
+	if !want {
+		if g.applied {
+			if err := g.harden(false); err != nil {
+				g.log.Warn("could not lift service hardening", "err", err)
+				return
+			}
+			g.applied = false
+		}
+		return
+	}
+	if g.applied && g.hardened != nil {
+		if on, err := g.hardened(); err == nil && on {
+			return
+		} else if err == nil {
+			g.detect(protocol.TamperServiceChanged, "the service's protection was removed and has been put back")
+		}
+	}
+	if err := g.harden(true); err != nil {
+		g.log.Warn("could not harden the agent service", "err", err)
+		return
+	}
+	g.applied = true
+}
+
+// CheckCode reports whether code is this device's current uninstall code.
+// ErrCodeRequired when none is given, nil when protection is off.
+func (g *Guard) CheckCode(code string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return checkCode(g.settings, g.deviceID, code)
+}
+
+// Release lifts the hardening for an uninstall, after a valid code. The guard
+// stops putting it back until the process exits.
+func (g *Guard) Release(code string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := checkCode(g.settings, g.deviceID, code); err != nil {
+		return err
+	}
+	g.released = true
+	if g.harden == nil || !g.applied {
+		return nil
+	}
+	if err := g.harden(false); err != nil {
+		return err
+	}
+	g.applied = false
+	return nil
+}
+
+func checkCode(s *protocol.AgentSettings, deviceID, code string) error {
+	if s == nil || !s.TamperProtection {
+		return nil
+	}
+	if strings.TrimSpace(code) == "" {
+		return ErrCodeRequired
+	}
+	if s.Uninstall == nil || !s.Uninstall.Check(deviceID, code) {
+		return ErrBadCode
+	}
+	return nil
+}
+
+func generation(s *protocol.AgentSettings) int {
+	if s == nil || s.Uninstall == nil {
+		return 0
+	}
+	return s.Uninstall.Generation
+}
+
+// Uninstall is what the uninstall command decides, from disk alone, before it
+// touches the service.
+type Uninstall struct {
+	// Protected is whether tamper protection is on in the settings on disk.
+	Protected bool
+	// Generation is the code generation checked against.
+	Generation int
+	Identity   config.Identity
+	Config     config.Config
+	// Enrolled is false when there is no identity: never protected.
+	Enrolled bool
+}
+
+// CheckUninstall reads the agent's state in dataDir and checks code against
+// it. A device that never enrolled, or whose settings never turned
+// protection on, needs no code: that is the documented escape for a machine
+// that was never protected. A device whose settings no longer verify cannot
+// check a code here (ErrUnverifiable); on Windows the running agent can.
+func CheckUninstall(dataDir, code string) (Uninstall, error) {
+	var u Uninstall
+	id, err := config.LoadIdentity(dataDir)
+	if err != nil {
+		return u, nil
+	}
+	u.Identity, u.Enrolled = id, true
+	cfg, err := config.LoadFromDataDir(dataDir)
+	if err != nil || cfg.SignedSettings == nil {
+		return u, nil
+	}
+	u.Config = cfg
+	s, err := cfg.SignedSettings.Open(ed25519.PublicKey(id.BundleSigningKey), id.DeviceID)
+	if err != nil {
+		return u, ErrUnverifiable
+	}
+	u.Protected, u.Generation = s.TamperProtection, generation(&s)
+	return u, checkCode(&s, id.DeviceID, code)
+}

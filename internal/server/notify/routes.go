@@ -202,7 +202,7 @@ func (s *Service) deliverPagerDuty(ctx context.Context, r store.NotificationRout
 	}
 	severity := "warning"
 	switch kind {
-	case IncidentCritical, EnforcementDisabled:
+	case IncidentCritical, EnforcementDisabled, AgentTamper:
 		severity = "critical"
 	case IncidentHigh, IncidentOverdue, RolloutHalted:
 		severity = "error"

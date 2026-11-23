@@ -21,6 +21,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 )
@@ -93,6 +94,10 @@ type Server struct {
 	// webhooks announces approval requests the fleet files; nil means no
 	// subscribers. See SetWebhooks.
 	webhooks *webhooks.Service
+
+	// tamper signs agent settings and records tamper reports; nil leaves the
+	// heartbeat as it was and the report route unconfigured. See SetTamper.
+	tamper *tamper.Service
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -185,6 +190,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + patchSyncPath, Handler: s.handlePatchSync},
 		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
+		{Pattern: "POST " + tamperPath, Handler: s.handleTamperReport},
 	}
 }
 

@@ -48,6 +48,10 @@ const (
 	// time-boxed elevation began or ended (0084 widens the preference check).
 	BreakglassActivated Kind = "breakglass.activated"
 	BreakglassEnded     Kind = "breakglass.ended"
+	// AgentTamper tells administrators a device reported tampering: its
+	// config edited, its service hardening removed, or an uninstall tried
+	// without the code (0097 widens the preference check).
+	AgentTamper Kind = "agent.tamper"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -97,6 +101,8 @@ var Catalog = []Definition{
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
 	{Kind: BreakglassEnded, Label: "Break-glass access ended", Note: "An elevation was revoked or expired",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: AgentTamper, Label: "Agent tampering", Note: "A device's agent was altered, or someone tried to remove it without the code",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
 }
 
 // Lookup finds a kind's definition.

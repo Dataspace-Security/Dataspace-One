@@ -81,7 +81,7 @@ func usage() {
 Usage:
   dssone-agent install <enrolment-code> [-user] [-data-dir <path>]
   dssone-agent install -server <url> -token <enrollment-token> [-user] [-data-dir <path>]
-  dssone-agent uninstall [-user] [-purge]
+  dssone-agent uninstall [-code <uninstall-code>] [-user] [-purge]
   dssone-agent enroll <enrolment-code> [-data-dir <path>]
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
@@ -101,6 +101,11 @@ agent is registered for you alone and starts when you sign in. It runs only
 while you are signed in, sees only the files you can read, you can stop it, and
 the console marks the device "user mode". Where IT can deploy software, use the
 MSI or run the installer as administrator instead.
+
+With tamper protection on (console: Settings, Security controls), uninstall
+needs this device's uninstall code, shown on the device's page in the console:
+  dssone-agent uninstall -code XXXX-XXXX-XXXX-XXXX
+A device that was never protected needs no code. See docs/TAMPER_PROTECTION.md.
 
 The agent runs in monitor mode: it evaluates policy and reports, and blocks
 nothing. Enforcement arrives with the kernel filter in M2.
@@ -332,12 +337,20 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 	defer lock.Release()
 
-	a, err := agent.New(agent.Options{
+	opts := agent.Options{
 		Config: cfg, Identity: identity, Version: version, Log: log,
-	})
+	}
+	// Service hardening is for the system service only: a per-user agent is
+	// the user's to stop, and an agent run by hand from a console is not the
+	// one the service control manager runs.
+	if !cfg.UserMode && runningAsService() {
+		opts.Harden, opts.Hardened = service.Harden, service.Hardened
+	}
+	a, err := agent.New(opts)
 	if err != nil {
 		return err
 	}
+	releaseProtection = a.ReleaseProtection
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -589,6 +602,8 @@ func runUninstall(args []string, log *slog.Logger) error {
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
 	purge := fs.Bool("purge", false, "also delete the agent's state, including its enrolled identity")
 	userMode := fs.Bool("user", false, "remove a per-user install (install -user)")
+	code := fs.String("code", "", "this device's uninstall code, needed while tamper protection is on")
+	upgrade := fs.Bool("upgrade", false, "called by the MSI during an upgrade: keep a protected service registered for the new version to adopt")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -599,6 +614,17 @@ func runUninstall(args []string, log *slog.Logger) error {
 		if *dataDir = installDataDir(*userMode); *dataDir == "" {
 			return errNoProfile
 		}
+	}
+
+	// Tamper protection: decided before anything is touched, and reported
+	// either way. See uninstall.go.
+	keep, err := authorizeUninstall(*dataDir, *code, *upgrade, *userMode, log)
+	if err != nil {
+		return err
+	}
+	if keep {
+		log.Info("upgrade: tamper protection is on, so the service stays registered for the new version to take over")
+		return nil
 	}
 
 	if *userMode {
