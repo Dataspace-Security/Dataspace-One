@@ -48,7 +48,7 @@ func (s *Service) announceIncident(ctx context.Context, tenantID uuid.UUID, ev s
 	s.notifier.Emit(ctx, tenantID, kind, notify.Payload{
 		Title: title,
 		Body: fmt.Sprintf("%s. Risk %s (%d), %s severity.",
-			notify.DescribeSubject(ev.ActorUser, ev.Channel, host), notify.RiskBand(res.RiskScore), res.RiskScore, severity),
+			notify.DescribeSubject(s.notifier.Who(ctx, tenantID, ev.ActorUser), ev.Channel, host), notify.RiskBand(res.RiskScore), res.RiskScore, severity),
 		Link: incidentLink(res),
 	})
 }

@@ -189,6 +189,8 @@ func (s *Server) explained(req Request, obs collector.Observation, result Result
 		resp.ApprovedToolURL, resp.ApprovedToolName = toolLink(result.ApprovedAITool)
 	}
 	resp.ExceptionToken = s.offerException(obs, result)
+	resp.ReportToken = s.offerReport(result)
+	resp.Coaching = result.Coaching
 	return resp
 }
 

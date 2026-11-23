@@ -106,6 +106,43 @@ func maskAllButLast(n int) func(string) string {
 
 func maskAll(raw string) string { return strings.Repeat("X", len(raw)) }
 
+// MaxVisibleMaskedChars is the most characters any detector's redaction
+// leaves readable (maskAllButLast(6)).
+const MaxVisibleMaskedChars = 6
+
+// EnsureMasked returns a redacted value as it is when it already has the
+// shape every detector's redaction produces -- mask characters with at most
+// MaxVisibleMaskedChars left readable -- and masks it again, keeping the
+// last four, when it does not.
+//
+// For whoever shows evidence a device sent. The device masks before the
+// value leaves it, and that is the rule; but a device is a program on
+// somebody's laptop, an older or altered one can send anything in the
+// "redacted" field, and the console must never be the place a full
+// identifier is finally shown.
+func EnsureMasked(value string) string {
+	visible := 0
+	for _, r := range value {
+		switch r {
+		case 'X', 'x', '*', '•', ' ', '-':
+		default:
+			visible++
+		}
+	}
+	if visible <= MaxVisibleMaskedChars {
+		return value
+	}
+	// maskAllButLast's shape, counted in characters rather than bytes: the
+	// value is untrusted and may not be ASCII.
+	var kept []rune
+	for _, r := range value {
+		if r != ' ' && r != '-' {
+			kept = append(kept, r)
+		}
+	}
+	return strings.Repeat("X", len(kept)-4) + string(kept[len(kept)-4:])
+}
+
 // knownUPIHandles keeps the UPI detector from swallowing every email address.
 // Not exhaustive; extend from the NPCI PSP list.
 // defaultUPIHandles is the shipped set. A content pack adds to it; see

@@ -46,7 +46,12 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"incidents": incidents})
+	rows, err := s.incidentRows(r, incidents)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"incidents": rows})
 }
 
 type resolveRequest struct {
@@ -187,6 +192,14 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, "actor is too long")
 			return
 		}
+		// Filtering by a real name while names are shown as pseudonyms
+		// would answer "is this pseudonym that person": refused rather
+		// than quietly turning the filter into a lookup table.
+		if s.peopleView(r).Pseudonymous() {
+			writeError(w, r, http.StatusBadRequest,
+				"filtering by user is not available while names are shown as pseudonyms")
+			return
+		}
 		filter.Actor = raw
 	}
 	if raw := r.URL.Query().Get("path"); raw != "" {
@@ -252,7 +265,12 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	// next_before is the cursor for the following page, present only when this
 	// page was full. Absent means the client has reached the end, which is a
 	// fact the client cannot otherwise work out without asking for one more.
-	body := map[string]any{"events": events}
+	rows, err := s.eventRows(r, events)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	body := map[string]any{"events": rows}
 	if len(events) == filter.Limit {
 		body["next_before"] = events[len(events)-1].OccurredAt.Format(time.RFC3339Nano)
 	}

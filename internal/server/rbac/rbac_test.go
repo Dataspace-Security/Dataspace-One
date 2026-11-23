@@ -105,7 +105,7 @@ func TestElevationNeverReachesGovernancePermissions(t *testing.T) {
 }
 
 func TestOwnerOnlyPermissions(t *testing.T) {
-	for _, p := range []rbac.Permission{rbac.RBACManage, rbac.BreakglassRevoke, rbac.BillingChange} {
+	for _, p := range []rbac.Permission{rbac.RBACManage, rbac.BreakglassRevoke, rbac.BillingChange, rbac.PeopleIdentify} {
 		if !rbac.BuiltIn("owner").Has(p) {
 			t.Errorf("owner lacks %s", p)
 		}

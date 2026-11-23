@@ -75,6 +75,8 @@ var tenantScopedTables = []string{
 	"adaptive_settings", "adaptive_watchlist", "adaptive_escalations",
 	// Corporate email domains for destination.account (0101).
 	"tenant_account_settings",
+	// Employee false-positive reports, privacy settings and coaching notes (0104).
+	"false_positive_reports", "tenant_privacy_settings", "coaching_overrides",
 }
 
 func pgCode(err error) string {

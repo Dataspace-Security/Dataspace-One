@@ -528,6 +528,14 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store
 		return report, err
 	}
 
+	// An employee's "this was a false positive" report, and its comment,
+	// expire with the events they are about.
+	if _, _, err = s.drain(ctx, "employee_reports", func(limit int) (int64, error) {
+		return s.db.PurgeEmployeeReportsBefore(ctx, tenantID, days(now, settings.EventDays), limit)
+	}); err != nil {
+		return report, err
+	}
+
 	n, capped, err = s.drain(ctx, "incidents", func(limit int) (int64, error) {
 		return s.db.PurgeIncidentsBefore(ctx, tenantID, days(now, settings.IncidentDays), limit)
 	})
