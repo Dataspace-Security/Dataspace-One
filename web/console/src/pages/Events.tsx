@@ -7,7 +7,9 @@ import {
   type EventQuery,
   type EventRow,
   type RiskFactor,
+  type SessionInfo,
 } from "../lib/api";
+import { AllowDeviceLink } from "../components/AllowDevice";
 import {
   absoluteTime,
   channelLabel,
@@ -51,8 +53,11 @@ const WINDOWS: { label: string; short: string; hours: number }[] = [
 ];
 
 export function Events({
+  session,
   onUnauthenticated,
 }: {
+  /** Present in the app; lets an administrator allow a USB device from its row. */
+  session?: SessionInfo;
   onUnauthenticated: () => void;
 }) {
   const [filters, setFilters] = useState<EventQuery>({});
@@ -255,6 +260,7 @@ export function Events({
                               }))
                             }
                           />
+                          <AllowDeviceLink event={event} session={session} />
                         </td>
                         <td data-label="Label">
                           {event.label || "—"}
