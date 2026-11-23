@@ -39,6 +39,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/spool"
 	"github.com/dataspace-security/dssone/internal/agent/tamper"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
+	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -64,6 +65,8 @@ type Agent struct {
 	spool *spool.Spool
 	cache *policycache.Cache
 	loop  *decision.Loop
+	// ocr is whether tesseract was found at start, for the heartbeat.
+	ocr bool
 	// shim answers the kernel enforcement driver. Present on every platform;
 	// only Windows has a driver to talk to it.
 	shim *verdict.Server
@@ -235,12 +238,19 @@ func New(opt Options) (*Agent, error) {
 			collectors.NewFileCollector(opt.Config.WatchPaths, actor),
 			collectors.NewRemovableCollector(actor),
 			collectors.NewNetworkShareCollector(actor),
+			// OneDrive, Google Drive, Dropbox and iCloud Drive folders, read
+			// from each client's own configuration: cloud_sync.
+			collectors.NewCloudSyncCollector(actor),
 			collectors.NewClipboardCollector(actor),
 			collectors.NewPrintCollector(actor),
 			collectors.NewFIMCollector(opt.Config.FIMPaths, opt.Config.DataDir,
 				opt.Config.FIMInterval, actor),
 		}
 	}
+
+	// OCR when tesseract is installed; nothing changes when it is not, and
+	// the heartbeat says so.
+	ocr := extract.NewOCR(extract.FindTesseract())
 
 	grants := agentexc.Open(agentexc.Options{
 		Dir:      opt.Config.DataDir,
@@ -257,6 +267,7 @@ func New(opt Options) (*Agent, error) {
 		user:  user,
 		spool: queue,
 		cache: cache,
+		ocr:   ocr.Available(),
 		// The device's approved exceptions are laid over the verified bundle
 		// on every decision; the cache itself is never changed.
 		loop: decision.New(grantedBundles{Cache: cache, grants: grants}, decision.Options{
@@ -265,6 +276,7 @@ func New(opt Options) (*Agent, error) {
 			AgentVersion:    opt.Version,
 			DefaultUser:     user,
 			DeviceID:        opt.Identity.DeviceID,
+			OCR:             ocr,
 		}),
 		client:     api,
 		collectors: enabled,
@@ -911,6 +923,10 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 	}
 	a.tamperHealth(&hb)
 	hb.Health.BrowserInstall = browserInstallState(a.cfg.UserMode)
+	hb.Health.OCR = protocol.OCRUnavailable
+	if a.ocr {
+		hb.Health.OCR = protocol.OCRAvailable
+	}
 	return hb
 }
 

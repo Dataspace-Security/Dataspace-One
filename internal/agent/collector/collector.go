@@ -42,6 +42,15 @@ const (
 	// destination, because nothing left the machine. The signal is that the
 	// file changed at all, not what it now contains.
 	ChannelFIM = "fim"
+	// ChannelEmail is a message, or an attachment added to one, on its way
+	// out of a webmail page (the browser extension) or Outlook (the add-in,
+	// which reports to the server directly). The destination is the
+	// recipients' domains, never their addresses.
+	ChannelEmail = "email"
+	// ChannelCodePush is the outgoing diff of a `git push`, checked by the
+	// system-wide pre-push hook (internal/agent/githook). The destination is
+	// the remote's host.
+	ChannelCodePush = "code_push"
 )
 
 // Operations an observation can describe.
@@ -92,6 +101,13 @@ const (
 	// once, not on every check that follows, the same way OpIntegrityChanged
 	// is reported once per actual change rather than once per interval.
 	OpIntegrityDeleted = "integrity_deleted"
+
+	// OpAttach is a file attached to an email being written; OpSend is the
+	// message itself being sent (its subject and body).
+	OpAttach = "attach"
+	OpSend   = "send"
+	// OpPush is a `git push`: the commits it would publish, as a diff.
+	OpPush = "push"
 )
 
 type Actor struct {
@@ -138,6 +154,12 @@ type Destination struct {
 	AccountDomain   string
 	AccountConsumer bool
 	Account         string
+
+	// Recipients are an email's recipient domains, as the extension or the
+	// add-in read them -- never the addresses. The decision loop classifies
+	// them against the bundle's corporate domains (policy.ClassifyRecipients)
+	// and sets Kind, Domain and Account from the result.
+	Recipients []string
 }
 
 // Observation is one thing a collector noticed.

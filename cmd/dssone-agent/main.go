@@ -93,7 +93,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dssone-agent - Dataspace One endpoint agent
 
 Usage:
-  dssone-agent install <enrolment-code> [-user] [-data-dir <path>] [-extension-update-url <url>]
+  dssone-agent install <enrolment-code> [-user] [-data-dir <path>] [-extension-update-url <url>] [-no-git-hook]
   dssone-agent install -server <url> -token <enrollment-token> [-user] [-data-dir <path>]
   dssone-agent uninstall [-code <uninstall-code>] [-user] [-purge] [-keep-browser]
   dssone-agent enroll <enrolment-code> [-data-dir <path>]
@@ -400,6 +400,9 @@ func runAgent(args []string, log *slog.Logger) error {
 		return err
 	}
 	releaseProtection = a.ReleaseProtection
+	if !cfg.UserMode {
+		go ensureGitHook(exe, log)
+	}
 
 	return a.Run(ctx)
 }
@@ -493,6 +496,7 @@ func runInstall(args []string, log *slog.Logger) error {
 	userMode := fs.Bool("user", false, "install for the signed-in user only, without administrator rights")
 	proxy := fs.String("proxy", "", proxyUsage)
 	extUpdate := fs.String("extension-update-url", "", extensionUpdateURLUsage)
+	noGitHook := fs.Bool("no-git-hook", false, "do not install the system-wide git pre-push hook (the code_push channel)")
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -564,6 +568,11 @@ func runInstall(args []string, log *slog.Logger) error {
 		return err
 	}
 	installBrowsers(browserinstall.DefaultEnv(), exe, absData, *userMode, *extUpdate, log)
+	// System-wide git configuration is an administrator's to change: not for
+	// a per-user install.
+	if !*userMode && !*noGitHook {
+		installGitHook(exe, log)
+	}
 	if *userMode {
 		log.Info("installed for this user", "executable", exe, "data_dir", absData,
 			"limits", "runs only while you are signed in, sees only your files, and you can stop it")
@@ -710,6 +719,15 @@ func runUninstall(args []string, log *slog.Logger) error {
 	if !*keepBrowser && !*upgrade {
 		if exe, err := os.Executable(); err == nil {
 			uninstallBrowsers(browserinstall.DefaultEnv(), exe, *userMode, log)
+		}
+	}
+	// The hook runs the host binary beside the agent; with the agent gone it
+	// would only ever fail open, but git configuration pointing at a
+	// directory of DSS ONE scripts is not something to leave behind. An
+	// upgrade keeps it: the new agent's start puts it straight back.
+	if !*upgrade && !*userMode {
+		if exe, err := os.Executable(); err == nil {
+			uninstallGitHook(exe, log)
 		}
 	}
 

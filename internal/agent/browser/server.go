@@ -499,14 +499,14 @@ func (s *Server) answer(req Request, dedupeKey string, obs collector.Observation
 		resp.Allow = false
 		resp.Reason = ReasonPolicyDeny
 		resp.Message = messageOr(result.Message,
-			"This upload contains data your organisation does not permit here.")
+			whatIs(req.Kind)+" contains data your organisation does not permit here.")
 	case result.Verdict == policy.Warn && result.NotifyUser:
 		// Warn is nothing but the message. Delivering it is the entire feature,
 		// and until this line existed a warn policy was a log policy with a
 		// different word in the console.
 		resp.Reason = ReasonWarn
 		resp.Message = messageOr(result.Message,
-			"This upload contains sensitive data. Your organisation permits it and has recorded it.")
+			whatIs(req.Kind)+" contains sensitive data. Your organisation permits it and has recorded it.")
 	}
 	return resp
 }
@@ -674,6 +674,11 @@ func (s *Server) observe(req Request) (collector.Observation, bool) {
 			return collector.Observation{}, false
 		}
 		channel, op = collector.ChannelAIResponse, collector.OpResponse
+	case KindMailAttach, KindMailSend:
+		// The email channel only from a webmail page; see mailChannel.
+		channel, op = mailChannel(req)
+	case KindCodePush:
+		return codePushObservation(req, content, s.opt.Now())
 	default:
 		return collector.Observation{}, false
 	}
@@ -723,6 +728,7 @@ func (s *Server) observe(req Request) (collector.Observation, bool) {
 			// classifies them against the bundle's corporate domains.
 			AccountDomain:   accountDomainOf(req.AccountDomain),
 			AccountConsumer: req.AccountConsumer,
+			Recipients:      recipientsOf(channel, req),
 		},
 		Inline: content,
 	}, true
