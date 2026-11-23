@@ -1,0 +1,340 @@
+/**
+ * What the endpoint can actually do on each channel, on each operating
+ * system, today. One table, read by the policy editor (the notes under
+ * "What happens"), the Channels view on Policies and the Device control
+ * page, so they can never promise different things.
+ *
+ * Three facts per channel and system:
+ *
+ * - **sees**: something on that system reports the channel at all. Where
+ *   nothing does, a rule on it is not available there: it never fires.
+ * - **stops**: the endpoint can refuse the operation before it happens.
+ *   Where it sees but cannot stop, a Block is recorded as "would have
+ *   blocked" and the operation goes ahead.
+ * - **asks**: the endpoint can put something in front of the person -- a
+ *   warning, a reason prompt. Where it cannot, a Warn or a Justify is
+ *   recorded and nobody is shown anything.
+ *
+ * The rows follow the agent as built (internal/agent): the browser extension
+ * on every system; on Windows the file, removable-volume, share, clipboard
+ * and print collectors, which record only until the signed driver ships; on
+ * Linux the fanotify enforcer, which blocks opens on removable and network
+ * mounts; no macOS agent. Channels nothing reports yet (email, cloud sync,
+ * archive, screenshot) say so rather than look covered.
+ */
+
+export type OS = "windows" | "macos" | "linux";
+
+export const OSES: readonly OS[] = ["windows", "macos", "linux"];
+
+export const OS_LABELS: Record<OS, string> = {
+  windows: "Windows",
+  macos: "macOS",
+  linux: "Linux",
+};
+
+/** What one system can do on one channel. */
+export interface Reach {
+  sees: boolean;
+  stops: boolean;
+  asks: boolean;
+}
+
+export interface ChannelEnforcement {
+  /** A policy.Channel value. */
+  channel: string;
+  /** How the Device control page names the row. */
+  what: string;
+  windows: Reach;
+  macos: Reach;
+  linux: Reach;
+  /** One line on how, or why not. */
+  note: string;
+}
+
+const NONE: Reach = { sees: false, stops: false, asks: false };
+const RECORDS: Reach = { sees: true, stops: false, asks: false };
+const STOPS: Reach = { sees: true, stops: true, asks: false };
+const EXTENSION: Reach = { sees: true, stops: true, asks: true };
+const FLAGS: Reach = { sees: true, stops: false, asks: true };
+
+export const ENFORCEMENT: readonly ChannelEnforcement[] = [
+  {
+    channel: "browser_upload",
+    what: "Upload or paste in the browser",
+    windows: EXTENSION,
+    macos: EXTENSION,
+    linux: EXTENSION,
+    note: "Through the DSS ONE browser extension: block, warn, ask for a reason, or redact.",
+  },
+  {
+    channel: "ai_prompt",
+    what: "AI assistant prompts",
+    windows: EXTENSION,
+    macos: EXTENSION,
+    linux: EXTENSION,
+    note: "Through the browser extension, in the assistants it watches: block, warn, ask for a reason, or redact.",
+  },
+  {
+    channel: "ai_response",
+    what: "AI assistant replies",
+    windows: FLAGS,
+    macos: FLAGS,
+    linux: FLAGS,
+    note: "The reply has already appeared when it is seen: it can be flagged to the person and recorded, never stopped.",
+  },
+  {
+    channel: "usb",
+    what: "Copy to USB storage",
+    windows: RECORDS,
+    macos: NONE,
+    linux: STOPS,
+    note: "Linux blocks through the kernel's own file-access hook. Windows records the copy; blocking needs the signed file-system driver.",
+  },
+  {
+    channel: "network_share",
+    what: "Copy to a network share",
+    windows: RECORDS,
+    macos: NONE,
+    linux: STOPS,
+    note: "Linux blocks opens on mounted network shares through the same hook as USB. Windows records.",
+  },
+  {
+    channel: "print",
+    what: "Print",
+    windows: RECORDS,
+    macos: NONE,
+    linux: NONE,
+    note: "Windows records each print job with the matched data types.",
+  },
+  {
+    channel: "clipboard",
+    what: "Clipboard",
+    windows: RECORDS,
+    macos: NONE,
+    linux: NONE,
+    note: "Pasting into a web page is covered by the browser extension on every system (Browser upload).",
+  },
+  {
+    channel: "file",
+    what: "Save a file in watched folders",
+    windows: RECORDS,
+    macos: NONE,
+    linux: RECORDS,
+    note: "Files in the watched folders are scanned after they are written, so a rule here records; it cannot stop the write.",
+  },
+  {
+    channel: "fim",
+    what: "Changes to protected system files",
+    windows: RECORDS,
+    macos: NONE,
+    linux: RECORDS,
+    note: "A tripwire on the files you list: the change is recorded after it happens.",
+  },
+  {
+    channel: "email",
+    what: "Email from a desktop client",
+    windows: NONE,
+    macos: NONE,
+    linux: NONE,
+    note: "No mail-client collector yet. Webmail attachments arrive as Browser upload.",
+  },
+  {
+    channel: "cloud_sync",
+    what: "Cloud-sync folders",
+    windows: NONE,
+    macos: NONE,
+    linux: NONE,
+    note: "No cloud-sync collector yet. Uploads through the browser arrive as Browser upload.",
+  },
+  {
+    channel: "archive",
+    what: "Archives",
+    windows: NONE,
+    macos: NONE,
+    linux: NONE,
+    note: "Nothing reports this channel yet.",
+  },
+  {
+    channel: "screenshot",
+    what: "Screenshots",
+    windows: NONE,
+    macos: NONE,
+    linux: NONE,
+    note: "Nothing reports screenshots yet.",
+  },
+];
+
+const BY_CHANNEL = new Map(ENFORCEMENT.map((e) => [e.channel, e]));
+
+export function enforcementFor(
+  channel: string,
+): ChannelEnforcement | undefined {
+  return BY_CHANNEL.get(channel);
+}
+
+/* --- A verdict on a system -------------------------------------------------- */
+
+/**
+ * What a verdict comes to on one system:
+ *
+ * - `enforced`: it does what it says (blocks, warns, asks, or records for a
+ *   recording verdict).
+ * - `recorded`: the event is recorded and the operation goes ahead; nobody
+ *   is stopped or shown anything.
+ * - `none`: nothing on that system reports the channel; the rule never fires.
+ */
+export type Outcome = "enforced" | "recorded" | "none";
+
+/** The verdict families the endpoint treats alike. */
+export type VerdictFamily = "record" | "warn" | "ask" | "stop";
+
+export function verdictFamily(verdict: string): VerdictFamily {
+  switch (verdict) {
+    case "warn":
+      return "warn";
+    case "justify":
+    case "approve":
+      return "ask";
+    case "block":
+    case "quarantine":
+      return "stop";
+    default:
+      return "record";
+  }
+}
+
+export function outcome(reach: Reach, verdict: string): Outcome {
+  if (!reach.sees) return "none";
+  switch (verdictFamily(verdict)) {
+    case "record":
+      return "enforced";
+    case "warn":
+    case "ask":
+      return reach.asks ? "enforced" : "recorded";
+    case "stop":
+      return reach.stops ? "enforced" : "recorded";
+  }
+}
+
+/** The badge for an outcome, worded for the verdict it is about. */
+export function outcomeLabel(o: Outcome, verdict: string): string {
+  if (o === "none") return "Not available";
+  const family = verdictFamily(verdict);
+  if (o === "recorded") return "Recorded only";
+  switch (family) {
+    case "stop":
+      return "Blocks";
+    case "ask":
+      return "Asks";
+    case "warn":
+      return "Warns";
+    default:
+      return "Recorded";
+  }
+}
+
+export function outcomeTone(o: Outcome): "good" | "warning" | "neutral" {
+  return o === "enforced" ? "good" : o === "recorded" ? "warning" : "neutral";
+}
+
+/** One channel's row in the editor's notes. */
+export interface ChannelNote {
+  channel: string;
+  label: string;
+  outcomes: Record<OS, Outcome>;
+  note: string;
+}
+
+/**
+ * The notes for a rule: one row per channel it names, in the table's order.
+ * A rule that names no channel can match on any of them, so it gets every
+ * row. A channel the table does not list (a newer server's) is shown as
+ * unknown rather than dropped.
+ */
+export function enforcementNotes(
+  channels: readonly string[],
+  verdict: string,
+  labels: Record<string, string> = {},
+): ChannelNote[] {
+  const rows =
+    channels.length === 0
+      ? ENFORCEMENT
+      : ENFORCEMENT.filter((e) => channels.includes(e.channel));
+  const known: ChannelNote[] = rows.map((e) => ({
+    channel: e.channel,
+    label: labels[e.channel] ?? e.what,
+    outcomes: {
+      windows: outcome(e.windows, verdict),
+      macos: outcome(e.macos, verdict),
+      linux: outcome(e.linux, verdict),
+    },
+    note: e.note,
+  }));
+  const unknown: ChannelNote[] = channels
+    .filter((c) => !BY_CHANNEL.has(c))
+    .map((c) => ({
+      channel: c,
+      label: labels[c] ?? c,
+      outcomes: { windows: "none", macos: "none", linux: "none" },
+      note: "This console does not know what the endpoint does on this channel.",
+    }));
+  return [...known, ...unknown];
+}
+
+/**
+ * The sentence above the notes: how much of what was chosen the endpoint
+ * carries out, records only, or cannot see.
+ */
+export function enforcementSummary(notes: readonly ChannelNote[]): string {
+  if (notes.length === 0) return "";
+  let enforced = 0;
+  let recorded = 0;
+  let none = 0;
+  for (const n of notes) {
+    for (const os of OSES) {
+      const o = n.outcomes[os];
+      if (o === "enforced") enforced++;
+      else if (o === "recorded") recorded++;
+      else none++;
+    }
+  }
+  const total = enforced + recorded + none;
+  if (enforced === total)
+    return "Carried out on every system, on every channel chosen.";
+  if (none === total)
+    return "Not available on any system yet: nothing reports these channels, so the rule would never fire.";
+  if (recorded === total)
+    return "Recorded only, on every system: the operation goes ahead and nobody is shown anything.";
+  const parts: string[] = [];
+  if (enforced)
+    parts.push(`carried out in ${enforced} of ${total} channel-system pairs`);
+  if (recorded) parts.push(`recorded only in ${recorded}`);
+  if (none) parts.push(`not available in ${none}`);
+  const s = parts.join(", ");
+  return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
+}
+
+/* --- Device control's view of the table ----------------------------------- */
+
+/** Device control's three levels: can the system stop it, record it, or not yet. */
+export type DeviceLevel = "block" | "record" | "none";
+
+export function deviceLevel(reach: Reach): DeviceLevel {
+  if (!reach.sees) return "none";
+  return reach.stops ? "block" : "record";
+}
+
+/** The rows Device control shows, in its order. */
+export const DEVICE_CONTROL_CHANNELS = [
+  "usb",
+  "network_share",
+  "print",
+  "clipboard",
+  "browser_upload",
+  "file",
+] as const;
+
+export function deviceControlRows(): ChannelEnforcement[] {
+  return DEVICE_CONTROL_CHANNELS.map((c) => BY_CHANNEL.get(c)!);
+}
