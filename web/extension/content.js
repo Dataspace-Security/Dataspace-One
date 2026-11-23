@@ -356,8 +356,18 @@ document.addEventListener(
  * blocked in sandboxed frames, suppressed after repeated use, and looks like a
  * phishing attempt. This is the moment the product asks somebody to account for
  * what they are doing; it should not look improvised.
+ *
+ * `reasons` are the choices the policy author listed, if any. They are offered
+ * as a list above the free-text box; picking one is enough on its own, except
+ * an "Other" choice, which needs the box filled in. With no list the prompt is
+ * the free-text one it has always been. Whatever is chosen travels back as one
+ * plain justification string (justificationText), so the agent and the event
+ * record need nothing new.
  */
-function askForJustification(message) {
+function askForJustification(message, reasons) {
+  const choices = Array.isArray(reasons)
+    ? reasons.filter((r) => typeof r === "string" && r.trim()).slice(0, 8)
+    : [];
   return new Promise((resolve) => {
     document.getElementById("dlp-justify")?.remove();
 
@@ -381,6 +391,9 @@ function askForJustification(message) {
           border-radius:10px; padding:20px; box-shadow:0 20px 60px rgba(0,0,0,.35); }
         h2 { margin:0 0 8px; font-size:15px; }
         p { margin:0 0 14px; color:#475569; }
+        fieldset { border:0; margin:0 0 10px; padding:0; }
+        label.choice { display:flex; gap:8px; align-items:flex-start; padding:4px 0;
+          cursor:pointer; }
         textarea { width:100%; min-height:84px; padding:8px; border:1px solid #cbd5e1;
           border-radius:6px; font:inherit; resize:vertical; box-sizing:border-box; }
         .row { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
@@ -393,6 +406,7 @@ function askForJustification(message) {
         <div class="card" role="dialog" aria-modal="true" aria-labelledby="t">
           <h2 id="t">A business reason is required</h2>
           <p id="m"></p>
+          <fieldset id="c" aria-label="Choose a reason"></fieldset>
           <textarea id="r" placeholder="Why do you need to send this?"
                     maxlength="2000" aria-label="Business reason"></textarea>
           <div class="row">
@@ -405,23 +419,68 @@ function askForJustification(message) {
     root.getElementById("m").textContent = message;
     const reason = root.getElementById("r");
     const ok = root.getElementById("ok");
+    const list = root.getElementById("c");
+    let chosen = "";
+
+    if (choices.length === 0) {
+      list.remove();
+    } else {
+      reason.placeholder = "Add detail (optional unless you chose Other)";
+      choices.forEach((text, i) => {
+        const label = document.createElement("label");
+        label.className = "choice";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "dlp-reason";
+        radio.value = String(i);
+        radio.addEventListener("change", () => {
+          chosen = text;
+          update();
+        });
+        const span = document.createElement("span");
+        // textContent, never innerHTML: the reason is the policy author's text.
+        span.textContent = text;
+        label.append(radio, span);
+        list.appendChild(label);
+      });
+    }
 
     // A blank box is not a justification. Requiring something typed is what
-    // separates this from a click-through nobody reads.
-    reason.addEventListener("input", () => {
-      ok.disabled = reason.value.trim().length < 8;
-    });
+    // separates this from a click-through nobody reads -- unless the author
+    // listed the reasons, where choosing one is the answer.
+    const update = () => {
+      ok.disabled = justificationText(chosen, reason.value) === null;
+    };
+    reason.addEventListener("input", update);
 
     const finish = (value) => {
       host.remove();
       resolve(value);
     };
     root.getElementById("cancel").addEventListener("click", () => finish(null));
-    ok.addEventListener("click", () => finish(reason.value.trim()));
+    ok.addEventListener("click", () => {
+      const text = justificationText(chosen, reason.value);
+      if (text !== null) finish(text);
+    });
 
     (document.body || document.documentElement).appendChild(host);
     reason.focus();
   });
+}
+
+/**
+ * The justification a prompt's answer sends, or null while it is not one yet.
+ *
+ * - No choice: at least 8 typed characters, as the free-text prompt always
+ *   required.
+ * - A listed reason: the reason itself, with any typed detail after a colon.
+ * - An "Other" reason: needs the typed explanation, at least 8 characters.
+ */
+function justificationText(choice, typed) {
+  const detail = (typed || "").trim();
+  if (!choice) return detail.length >= 8 ? detail : null;
+  if (/^other\b/i.test(choice.trim()) && detail.length < 8) return null;
+  return detail ? `${choice}: ${detail}` : choice;
 }
 
 /**
@@ -436,6 +495,7 @@ async function resolve(answer) {
 
   const reason = await askForJustification(
     answer.message || "Your organisation requires a business reason.",
+    answer.reasons,
   );
   return check(
     reason === null

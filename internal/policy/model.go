@@ -166,6 +166,15 @@ type Action struct {
 	// error, a panic, overload, the 5 s hard watchdog, monitor mode or the
 	// kill switch, all of which still allow.
 	FailClosed bool `json:"fail_closed,omitempty"`
+
+	// Reasons are the business reasons a Justify prompt offers the user to
+	// choose from, in the order the author listed them. The user may still
+	// write their own, and the one they pick (with anything they add) is what
+	// arrives as the event's justification, so the record reads the same with
+	// or without a list. Empty keeps the free-text prompt every earlier
+	// bundle carried; omitempty keeps those bundles byte-identical. The API
+	// refuses it on any verdict but Justify, where nothing would ask.
+	Reasons []string `json:"reasons,omitempty"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions

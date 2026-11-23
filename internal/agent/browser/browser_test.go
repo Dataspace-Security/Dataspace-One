@@ -1271,3 +1271,48 @@ func TestAFlaggedResponseIsNotCountedAsDenied(t *testing.T) {
 		t.Errorf("Denied = %d, want 0 -- a flagged response was not an actual denial", got)
 	}
 }
+
+// The reasons a policy author listed ride out on the justify ask, so the
+// extension can offer them as choices; the reason picked comes back as an
+// ordinary justification and is recorded exactly as typed ones are.
+func TestJustifyOffersThePolicysReasons(t *testing.T) {
+	reasons := []string{"Business need, approved by manager", "False positive"}
+	d := &stubDecider{result: browser.Result{Verdict: policy.Justify, Applied: true, Reasons: reasons}}
+	s := newServer(d)
+
+	req := uploadRequest("customers.csv", "data", "https://mail.personal.example/send")
+	resp := s.Handle(context.Background(), req)
+	if resp.Reason != browser.ReasonJustify {
+		t.Fatalf("reason = %q, want justify", resp.Reason)
+	}
+	if strings.Join(resp.Reasons, "|") != strings.Join(reasons, "|") {
+		t.Fatalf("the ask offered %q, want the policy's %q in order", resp.Reasons, reasons)
+	}
+
+	answer := browser.Request{ID: req.ID, Kind: browser.KindUpload, Justification: reasons[1]}
+	if got := s.Handle(context.Background(), answer); !got.Allow || len(got.Reasons) != 0 {
+		t.Fatalf("the answer was %+v; want an allow that offers nothing further", got)
+	}
+	recorded := d.recordedObs()
+	if len(recorded) != 1 || recorded[0].Justification != reasons[1] {
+		t.Fatalf("recorded %+v, want one event carrying the chosen reason", recorded)
+	}
+}
+
+// A policy that lists no reasons asks for free text exactly as before: the
+// response carries no reasons field at all.
+func TestJustifyWithoutReasonsOffersNone(t *testing.T) {
+	d := justifyDecider()
+	resp := newServer(d).Handle(context.Background(),
+		uploadRequest("customers.csv", "data", "https://mail.personal.example/send"))
+	if len(resp.Reasons) != 0 {
+		t.Fatalf("a policy with no reasons offered %q", resp.Reasons)
+	}
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "reasons") {
+		t.Fatalf("an older extension's wire format changed: %s", raw)
+	}
+}

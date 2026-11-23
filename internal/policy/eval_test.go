@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -505,5 +507,25 @@ func TestFingerprintConditionWithNoMinSimilarityUsesThePackageDefault(t *testing
 func TestEncryptFailsClosed(t *testing.T) {
 	if !Encrypt.Blocks() {
 		t.Error("Encrypt does not block: an encrypt rule would let the data through unencrypted")
+	}
+}
+
+// A Justify rule's reasons reach the decision, and a bundle compiled before
+// reasons existed marshals exactly as it did: the field is omitted when empty,
+// which is what keeps every signature already in the fleet verifying.
+func TestJustifyReasonsReachTheDecisionAndStayOptional(t *testing.T) {
+	p := aadhaarToUSB()
+	p.Action = Action{Verdict: Justify, Reasons: []string{"Business need", "False positive"}}
+	d := Evaluate(bundle(p), usbInput())
+	if d.Verdict != Justify || len(d.Reasons) != 2 || d.Reasons[1] != "False positive" {
+		t.Fatalf("decision = %+v, want justify carrying both reasons in order", d)
+	}
+
+	raw, err := json.Marshal(Action{Verdict: Justify})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "reasons") {
+		t.Fatalf("an action with no reasons marshals a reasons key: %s", raw)
 	}
 }
