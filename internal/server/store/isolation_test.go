@@ -79,6 +79,9 @@ var tenantScopedTables = []string{
 	"incident_tags", "trusted_activity",
 	// Employee false-positive reports, privacy settings and coaching notes (0104).
 	"false_positive_reports", "tenant_privacy_settings", "coaching_overrides",
+	// Approved exceptions on the device, offline codes, and the per-device
+	// exceptions document sequence (0102).
+	"exception_grants", "exception_code_keys", "device_exception_state",
 }
 
 func pgCode(err error) string {

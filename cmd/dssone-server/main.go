@@ -52,6 +52,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/deploykey"
 	"github.com/dataspace-security/dssone/internal/server/edition"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
 	"github.com/dataspace-security/dssone/internal/server/kms"
@@ -673,6 +674,14 @@ func run(cfg config, log *slog.Logger) error {
 		tamperSvc = tamper.New(db, sealer, bundleSvc, notifySvc, log)
 	}
 
+	// Approved exceptions and offline codes: shared by the console (approve,
+	// revoke, issue a code) and the agent listener (each device's signed
+	// exceptions document), so a key opened by one is cached for both.
+	var exceptionsSvc *exceptions.Service
+	if sealer != nil && bundleSvc != nil {
+		exceptionsSvc = exceptions.New(db, sealer, bundleSvc, log)
+	}
+
 	// Break-glass elevation: shared by the console API (which asks it whether a
 	// caller holds a live grant on every request) and the expiry sweep below.
 	breakGlassSvc := breakglass.New(db, breakglass.Options{
@@ -1058,6 +1067,7 @@ func run(cfg config, log *slog.Logger) error {
 		consoleOpts.ExtensionUpdateURL = api.ExtensionUpdateURLFor(cfg.agentDistDir, installerOrigin)
 		consoleOpts.PlatformAdminToken = cfg.platformAdminToken
 		consoleOpts.Tamper = tamperSvc
+		consoleOpts.Exceptions = exceptionsSvc
 		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")
 		// Licence governance is on-prem (single-tenant) only. There the signed
 		// licence is the authority on entitlement and prices, not a live catalogue:
@@ -1171,7 +1181,7 @@ func run(cfg config, log *slog.Logger) error {
 			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
 		}
 
-		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc)
+		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc, exceptionsSvc)
 		if err != nil {
 			return err
 		}
@@ -1603,7 +1613,7 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
 	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service,
-	tamperSvc *tamper.Service) (*http.Server, error) {
+	tamperSvc *tamper.Service, exceptionsSvc *exceptions.Service) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -1627,6 +1637,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	// serves the installer from. An ingest-only process needs the flag too.
 	handler.SetAgentReleases(agentupdate.NewCatalog(cfg.agentDistDir))
 	handler.SetTamper(tamperSvc)
+	handler.SetExceptions(exceptionsSvc)
 	// A nil *Service must not become a non-nil interface: the patch routes
 	// answer 503 only while the interface itself is nil.
 	if patch != nil {

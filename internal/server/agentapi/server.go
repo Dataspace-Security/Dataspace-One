@@ -15,10 +15,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -108,6 +110,9 @@ type Server struct {
 	// reports when set; see SetFalsePositiveRateLimit.
 	fpWindow time.Duration
 	fpMax    int
+	// exceptions signs each device's exceptions document; nil leaves the
+	// route answering 503. See SetExceptions.
+	exceptions *exceptions.Service
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -203,6 +208,7 @@ func (s *Server) routes() []route {
 		{Pattern: "GET " + agentUpdateFilePath, Handler: s.handleAgentUpdateFile},
 		{Pattern: "POST " + tamperPath, Handler: s.handleTamperReport},
 		{Pattern: "POST " + falsePositivesPath, Handler: s.handleFalsePositive},
+		{Pattern: "GET " + protocol.ExceptionsPath, Handler: s.handleExceptions},
 	}
 }
 

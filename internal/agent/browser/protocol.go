@@ -108,6 +108,12 @@ const (
 	// content; it quotes the ReportToken from the answer that offered it,
 	// which is how the agent knows which event it is about. See fpreport.go.
 	KindFalsePositive = "false_positive"
+	// KindExceptionCode is a person typing an offline one-time exception
+	// code into the block panel. KindNotices is the extension asking, on a
+	// page load, whether there is anything to tell the person about their
+	// exception requests. Neither carries content. See exception_codes.go.
+	KindExceptionCode = "exception_code"
+	KindNotices       = "notices"
 )
 
 // Request is one question from the extension.
@@ -176,6 +182,9 @@ type Request struct {
 	// comment (at most MaxReportCommentChars).
 	ReportToken string `json:"report_token,omitempty"`
 	Comment     string `json:"comment,omitempty"`
+	// ExceptionCode is what the person typed into "Enter an exception code"
+	// (KindExceptionCode).
+	ExceptionCode string `json:"exception_code,omitempty"`
 }
 
 // Response is the agent's answer.
@@ -238,6 +247,10 @@ type Response struct {
 	// the tenant's own wording where it has one. Empty when the tenant
 	// switched coaching off. See internal/coaching.
 	Coaching []coaching.Note `json:"coaching,omitempty"`
+
+	// Notices answers KindNotices: what to tell the person about their
+	// exception requests, each once.
+	Notices []ExceptionNotice `json:"notices,omitempty"`
 }
 
 // Reason codes.
@@ -309,6 +322,13 @@ const (
 	// offer expired or was used, or the queue is full). Message says which.
 	ReasonReported          = "reported"
 	ReasonReportUnavailable = "report_unavailable"
+	// ReasonExceptionGranted answers a KindExceptionCode request whose code
+	// was accepted; Message says for which policy and until when.
+	// ReasonExceptionCodeRefused answers one that was not; Message says why.
+	ReasonExceptionGranted     = "exception_granted"
+	ReasonExceptionCodeRefused = "exception_code_refused"
+	// ReasonNotices answers a KindNotices request.
+	ReasonNotices = "notices"
 )
 
 var (

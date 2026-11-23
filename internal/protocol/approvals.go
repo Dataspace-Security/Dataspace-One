@@ -1,5 +1,7 @@
 package protocol
 
+import "time"
+
 // Approval statuses, mirrored from the server's store package. Duplicated
 // rather than shared because protocol is what draws the line between the two
 // processes: nothing in the agent should import the server's storage layer to
@@ -43,6 +45,9 @@ type ApprovalRequest struct {
 	Reason   string `json:"reason,omitempty"`
 	Duration string `json:"duration,omitempty"`
 	PolicyID string `json:"policy_id,omitempty"`
+	// Destination is the host the stopped operation was going to, so an
+	// approver can narrow the exception to it. A hostname, never a URL.
+	Destination string `json:"destination,omitempty"`
 }
 
 // Request kinds.
@@ -87,3 +92,21 @@ type ApprovalStatusResponse struct {
 	// Status is pending.
 	Note string `json:"note,omitempty"`
 }
+
+// ExceptionDurationOf is the length of a time box, or zero for one that is
+// not offered.
+func ExceptionDurationOf(d string) time.Duration {
+	switch d {
+	case ExceptionDurationHour:
+		return time.Hour
+	case ExceptionDurationDay:
+		return 24 * time.Hour
+	case ExceptionDurationWeek:
+		return 7 * 24 * time.Hour
+	}
+	return 0
+}
+
+// MaxDestinationBytes bounds an exception request's destination: a DNS name
+// is at most 253 characters.
+const MaxDestinationBytes = 253

@@ -15,7 +15,24 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+vi.mock("../lib/exceptions", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/exceptions")>(
+      "../lib/exceptions",
+    );
+  return {
+    ...actual,
+    exceptionsApi: {
+      ...actual.exceptionsApi,
+      active: vi.fn(),
+      revoke: vi.fn(),
+    },
+  };
+});
+
 import { api, type ApprovalRequest } from "../lib/api";
+import { exceptionsApi } from "../lib/exceptions";
+import { fireEvent } from "@testing-library/react";
 import { Approvals } from "./Approvals";
 
 const session = {
@@ -40,6 +57,7 @@ const exceptionRequest: ApprovalRequest = {
   duration: "1d",
   policy_id: "p-1",
   policy_name: "No PII to Drive",
+  destination: "drive.google.com",
 };
 
 const approvalRequest: ApprovalRequest = {
@@ -58,6 +76,27 @@ beforeEach(() => {
     approvalRequest,
   ]);
   vi.mocked(api.decidedApprovals).mockResolvedValue([]);
+  vi.mocked(exceptionsApi.active).mockResolvedValue([
+    {
+      id: "g-1",
+      device_id: "d-1",
+      hostname: "LAPTOP-7",
+      policy_id: "p-1",
+      policy_name: "No PII to Drive",
+      source: "request",
+      actor_user: "priya",
+      destination: "drive.google.com",
+      duration: "1d",
+      starts_at: "2026-11-24T09:00:00Z",
+      expires_at: new Date(Date.now() + 5 * 3600_000).toISOString(),
+      created_by_email: "admin@alpha.example",
+    },
+  ]);
+  vi.mocked(api.decideApproval).mockResolvedValue({
+    id: "a-1",
+    status: "approved",
+  });
+  vi.mocked(exceptionsApi.revoke).mockResolvedValue({} as never);
 });
 
 afterEach(() => {
@@ -84,13 +123,79 @@ describe("Exception requests", () => {
     expect(screen.getAllByText("Approval").length).toBeGreaterThan(0);
   });
 
-  it("says plainly that approving does not yet lift the policy", async () => {
+  it("says what approving does", async () => {
     render(<Approvals session={session} onUnauthenticated={() => {}} />);
     await waitFor(() =>
       expect(screen.getByTestId("exception-scope")).toBeTruthy(),
     );
     expect(screen.getByTestId("exception-scope").textContent).toContain(
-      "does not yet change what the policy does",
+      "lifts that policy for that person on their device",
     );
+  });
+
+  it("grants a shorter time box, kept to the destination by default", async () => {
+    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    const select = (await screen.findByLabelText(
+      "Grant for",
+    )) as HTMLSelectElement;
+    // As long as asked or shorter: a day was asked, so no week.
+    expect(Array.from(select.options).map((o) => o.value)).toEqual([
+      "1h",
+      "1d",
+    ]);
+    expect(select.value).toBe("1d");
+    fireEvent.change(select, { target: { value: "1h" } });
+    expect(screen.getByText(/Only to drive.google.com/)).toBeTruthy();
+
+    const approve = document.querySelector('[data-decision="approve"]');
+    fireEvent.click(approve!);
+    await waitFor(() => expect(api.decideApproval).toHaveBeenCalled());
+    expect(api.decideApproval).toHaveBeenCalledWith("a-1", true, undefined, {
+      duration: "1h",
+    });
+  });
+
+  it("declines with a note", async () => {
+    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    const notes = await screen.findAllByLabelText(
+      "Note for this decision (optional)",
+    );
+    fireEvent.change(notes[0]!, { target: { value: "use the share" } });
+    fireEvent.click(screen.getByText("Decline"));
+    await waitFor(() =>
+      expect(api.decideApproval).toHaveBeenCalledWith(
+        "a-1",
+        false,
+        "use the share",
+        undefined,
+      ),
+    );
+  });
+
+  it("lists exceptions in force with time left, and revokes after a confirm", async () => {
+    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    const list = await screen.findByTestId("active-exceptions");
+    await waitFor(() =>
+      expect(list.textContent).toContain("priya on LAPTOP-7"),
+    );
+    expect(list.textContent).toMatch(/[45] h left/);
+    fireEvent.click(screen.getByText("Revoke"));
+    expect(exceptionsApi.revoke).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Confirm revoke"));
+    await waitFor(() =>
+      expect(exceptionsApi.revoke).toHaveBeenCalledWith("g-1"),
+    );
+  });
+
+  it("lets an auditor read exceptions in force but not revoke them", async () => {
+    render(
+      <Approvals
+        session={{ ...session, role: "auditor" }}
+        onUnauthenticated={() => {}}
+      />,
+    );
+    const list = await screen.findByTestId("active-exceptions");
+    await waitFor(() => expect(list.textContent).toContain("No PII to Drive"));
+    expect(screen.queryByText("Revoke")).toBeNull();
   });
 });

@@ -9,9 +9,10 @@
  * it -- why, what to do instead, and "Ask for an exception" (one click, a
  * reason, and an hour / a day / a week).
  *
- * Asking files a request in the console's Exception requests queue. It does
- * not lift the policy: an approval is recorded, and nothing pushes it back
- * to this device yet. The panel says so rather than implying otherwise.
+ * Asking files a request in the console's Exception requests queue. Nothing
+ * changes until an approver says yes; then the agent lifts the policy for
+ * the time granted and the person is told (exceptions.js), which is also
+ * where the panel's "Enter an exception code" field comes from.
  *
  * The panel lives in a closed shadow root in production, like the
  * justification dialog, so the page can neither restyle it nor read the
@@ -266,6 +267,9 @@
         lang: globalThis.dlpReport.preferredLang(globalThis.navigator),
       });
     }
+    // "Enter an exception code", for a device that cannot reach the
+    // organisation (exceptions.js). Its own file, so it changes on its own.
+    globalThis.dlpExceptions?.attachCodeEntry(root, { ask });
 
     (doc.body || doc.documentElement).appendChild(host);
     return host;

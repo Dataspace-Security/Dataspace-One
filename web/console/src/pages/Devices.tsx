@@ -24,6 +24,7 @@ import {
   DeviceProtection,
   SilentHoursSetting,
 } from "../components/DeviceProtection";
+import { OfflineExceptionCode } from "../components/OfflineExceptionCode";
 import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
 
 const RING_NAMES = [
@@ -774,6 +775,7 @@ export function Devices({
             distributing={content.data?.distributing.version ?? 0}
             onCopy={() => copyId(selected.ID, selected.Hostname)}
             onClose={() => setSelectedId(undefined)}
+            canIssueCode={session.role !== "auditor" && !selected.RetiredAt}
           />
         ) : null}
       </div>
@@ -989,12 +991,15 @@ function DeviceDrawer({
   distributing,
   onCopy,
   onClose,
+  canIssueCode,
 }: {
   device: Device;
   quarantined: boolean;
   distributing: number;
   onCopy: () => void;
   onClose: () => void;
+  /** Whether to offer "Generate offline code" (those who decide exceptions). */
+  canIssueCode?: boolean;
 }) {
   const detail = useAsync(() => api.getDevice(device.ID), [device.ID]);
 
@@ -1145,6 +1150,7 @@ function DeviceDrawer({
           ) : null}
         </dl>
         <DeviceProtection deviceId={device.ID} />
+        {canIssueCode ? <OfflineExceptionCode deviceId={device.ID} /> : null}
         {detail.error ? (
           <p className="tile-note attention" style={{ margin: 0 }}>
             {detail.error}
