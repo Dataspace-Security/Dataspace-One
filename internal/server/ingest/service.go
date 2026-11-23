@@ -104,7 +104,7 @@ var validChannels = map[string]bool{
 	"usb": true, "print": true, "clipboard": true, "browser_upload": true,
 	"email": true, "cloud_sync": true, "network_share": true, "archive": true,
 	"screenshot": true, "ai_prompt": true, "file": true, "removable": true,
-	"fim": true, "ai_response": true,
+	"fim": true, "ai_response": true, "code_push": true,
 }
 
 var validVerdicts = map[string]bool{

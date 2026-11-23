@@ -47,6 +47,7 @@ func TestEachReportedFactIsItsOwnGap(t *testing.T) {
 		"content":        {func(d *store.DeviceCoverage) { d.ContentRejected = true }, GapContentRejected},
 		"no hook":        {func(d *store.DeviceCoverage) { d.ShimHealthy = false }, GapCannotBlock},
 		"macOS enforces": {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSMac, false }, GapPlatformCannotBlock},
+		"no OCR":         {func(d *store.DeviceCoverage) { d.OCR = "unavailable" }, GapOCRUnavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := healthy()
@@ -227,6 +228,31 @@ func TestBrowsersPicksBrowsersOnly(t *testing.T) {
 	want := []string{"Brave", "Chrome", "Edge", "Firefox"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("browsers = %v, want %v", got, want)
+	}
+}
+
+// OCR is optional: a device without tesseract shows it, and is not a device
+// with a problem. An agent that does not report OCR shows nothing.
+func TestOCRUnavailableIsInformationOnly(t *testing.T) {
+	d := healthy()
+	d.OCR = "unavailable"
+	gaps := Derive(d, now, DefaultOptions())
+	if len(gaps) != 1 || gaps[0].Severity != SeverityInfo {
+		t.Fatalf("gaps = %+v", gaps)
+	}
+	if got := Actionable(gaps); len(got) != 0 {
+		t.Errorf("actionable = %v, want none", KindsOf(got))
+	}
+	d.UserMode = true
+	if got := KindsOf(Actionable(Derive(d, now, DefaultOptions()))); !slices.Equal(got, []string{GapUserMode}) {
+		t.Errorf("actionable = %v", got)
+	}
+	for _, v := range []string{"", "available"} {
+		d := healthy()
+		d.OCR = v
+		if got := kinds(d, DefaultOptions()); len(got) != 0 {
+			t.Errorf("OCR %q: gaps = %v", v, got)
+		}
 	}
 }
 

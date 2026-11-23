@@ -29,8 +29,10 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
 	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
+	"github.com/dataspace-security/dssone/internal/server/mailcheck"
 	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -108,6 +110,9 @@ type Server struct {
 	// exceptions grants approved exception requests and issues offline
 	// codes (exception_grants.go). Nil-safe through Ready.
 	exceptions *exceptions.Service
+	// mail answers the Outlook add-in's on-send checks (mail_addin.go). Nil
+	// without a bundle service, when the route answers 503.
+	mail *mailcheck.Service
 	// rollouts is nil when staged rollout is not configured; the status endpoint
 	// then reports rings and history without a promotion assessment.
 	rollouts *rollout.Service
@@ -351,6 +356,11 @@ type Options struct {
 	// Exceptions is the exception-grant service the agent listener also
 	// uses. Nil builds one from Sealer and Bundles.
 	Exceptions *exceptions.Service
+	// MailRecorder records the events the Outlook add-in's checks produce:
+	// the ingest pipeline, wired with the lake where there is one. Nil
+	// builds an ingest service on this process's database, notifier and
+	// webhooks, which is what tests get.
+	MailRecorder mailcheck.Recorder
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -407,6 +417,19 @@ func New(db *store.DB, opt Options) *Server {
 	if s.exceptions == nil && s.sealer != nil && s.bundles != nil {
 		s.exceptions = exceptions.New(s.db, s.sealer, s.bundles, s.log)
 	}
+	if s.bundles != nil {
+		rec := opt.MailRecorder
+		if rec == nil {
+			reg := opt.Metrics
+			if reg == nil {
+				reg = metrics.New()
+			}
+			svc := ingest.New(db, time.Now, reg).WithNotifier(s.notify)
+			svc.SetWebhooks(opt.Webhooks)
+			rec = svc
+		}
+		s.mail = mailcheck.New(s.bundles, rec, time.Now)
+	}
 	s.breakglass = opt.BreakGlass
 	if s.breakglass == nil {
 		s.breakglass = breakglass.New(db, breakglass.Options{
@@ -450,6 +473,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 	s.mux.HandleFunc("POST /api/v1/session", s.handleCreateSession)
 	s.mux.HandleFunc("GET /api/v1/auth/methods", s.handleAuthMethods)
+	// The Outlook add-in: its own token, never a session (mail_addin.go).
+	s.mailRoutes()
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/start", s.handleOIDCStart)
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.handleOIDCCallback)
 	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.handleRequestOTP)

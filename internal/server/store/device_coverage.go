@@ -71,6 +71,9 @@ type DeviceCoverage struct {
 	// when it has not reported it.
 	BrowserInstall *BrowserInstall
 
+	// OCR is "available", "unavailable", or "" when the agent does not say.
+	OCR string
+
 	Quarantined bool
 	Retired     bool
 }
@@ -93,7 +96,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       d.health_extension_ok, d.health_shim_healthy,
 			       d.health_content_version, d.health_content_rejected,
 			       d.health_insecure_transport, d.health_user_mode, d.health_browser_install,
-			       d.health_spool_depth, d.health_spool_bytes, d.health_events_dropped,
+			       coalesce(d.health_ocr, ''), d.health_spool_depth, d.health_spool_bytes, d.health_events_dropped,
 			       d.health_crashes, d.health_verdict_timeouts,
 			       d.last_software_report_at,
 			       array(select distinct s.name from device_software s
@@ -116,7 +119,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.Mode, &c.DeviceGroupID, &c.GroupName, &c.BundleVersion, &c.RolloutRing,
 				&c.RingPinned, &c.EnrolledAt, &c.LastSeenAt, &c.HealthReportedAt,
 				&c.ExtensionOK, &c.ShimHealthy, &c.ContentVersion, &c.ContentRejected,
-				&c.InsecureTransport, &c.UserMode, &browserInstall, &c.SpoolDepth, &c.SpoolBytes,
+				&c.InsecureTransport, &c.UserMode, &browserInstall, &c.OCR, &c.SpoolDepth, &c.SpoolBytes,
 				&c.EventsDropped, &c.Crashes, &c.VerdictTimeouts, &c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired); err != nil {
 				return err

@@ -1109,6 +1109,14 @@ func run(cfg config, log *slog.Logger) error {
 		if len(consoleOpts.TrustedProxies) == 0 {
 			log.Info("-trusted-proxies is not set; X-Forwarded-For is ignored and the peer address is the client")
 		}
+		// The Outlook add-in's checks are recorded through the same ingest
+		// pipeline as an agent's events, lake included.
+		mailIngest := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
+		mailIngest.SetWebhooks(webhooksSvc)
+		if lakeSink != nil {
+			mailIngest.SetLake(lakeSink, cfg.lakeMode)
+		}
+		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
 		if lakeReader != nil {
 			consoleAPI.WithLake(lakeReader, true)
