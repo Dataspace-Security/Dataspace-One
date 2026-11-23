@@ -482,6 +482,11 @@ func (s *Server) routes() {
 
 	s.mux.Handle("POST /api/v1/bundles/publish", s.authenticated(s.handlePublishBundle))
 	s.mux.Handle("GET /api/v1/bundles", s.authenticated(s.handleListBundles))
+	// The publish review (bundle_review.go): what is live and what is not
+	// yet, comparison between versions, and restoring an earlier one.
+	s.mux.Handle("GET /api/v1/bundles/pending", s.authenticated(s.handleBundlePending))
+	s.mux.Handle("GET /api/v1/bundles/compare", s.authenticated(s.handleCompareBundles))
+	s.mux.Handle("POST /api/v1/bundles/{version}/restore", s.authenticated(s.handleRestoreBundle))
 	s.mux.Handle("GET /api/v1/devices/quarantined", s.authenticated(s.handleListQuarantinedDevices))
 
 	// Taking a device out of service. Admin-only and audited: retiring cuts a
@@ -546,6 +551,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/rollouts", s.authenticated(s.handleRolloutStatus))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/promote", s.authenticated(s.handlePromoteRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
+	s.mux.Handle("POST /api/v1/rollouts/{id}/rollback", s.authenticated(s.handleRollbackRollout))
 	s.mux.Handle("GET /api/v1/enforcement", s.authenticated(s.handleGetEnforcement))
 	s.mux.Handle("PUT /api/v1/enforcement", s.authenticated(s.handleSetEnforcement))
 

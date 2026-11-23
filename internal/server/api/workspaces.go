@@ -45,10 +45,15 @@ type workspaceRow struct {
 	Reporting        int            `json:"reporting"`
 	OpenIncidents    int            `json:"open_incidents"`
 	OverdueIncidents int            `json:"overdue_incidents"`
-	// Enforcement is "enforce", "monitor" or "off", from the same fleet
-	// counts handleEnforcementCapability reports.
+	// Enforcement is the fleet mode: "enforce", "monitor" or "off" (no live
+	// devices), from the same fleet counts handleEnforcementCapability
+	// reports. It says what devices are set to do, not whether the
+	// emergency stop is holding them back -- that is EmergencyStop.
 	Enforcement string `json:"enforcement"`
-	Current     bool   `json:"current"`
+	// EmergencyStop is the tenant's kill switch: true while blocking is
+	// switched off for the whole fleet (PUT /api/v1/enforcement).
+	EmergencyStop bool `json:"emergency_stop"`
+	Current       bool `json:"current"`
 }
 
 // handleListWorkspaces lists the caller's workspaces with each one's
@@ -112,6 +117,13 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+		// A tenant whose switch cannot be read is shown as not stopped,
+		// the same way the rollout page tolerates it; it is the list of
+		// workspaces, not the incident page.
+		stopped := false
+		if state, err := s.db.Enforcement(r.Context(), m.TenantID); err == nil {
+			stopped = state.Disabled
+		}
 		rows = append(rows, workspaceRow{
 			ID: m.TenantID.String(), Slug: m.Slug, Name: m.Name,
 			Region: m.Region, Plan: m.Plan, Role: m.Role,
@@ -120,6 +132,7 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
 			OpenIncidents:    counts.OpenIncidents,
 			OverdueIncidents: counts.OverdueIncidents,
 			Enforcement:      enforcementMode(capability.InEnforce, capability.Monitoring),
+			EmergencyStop:    stopped,
 			Current:          m.TenantID == p.TenantID,
 		})
 	}

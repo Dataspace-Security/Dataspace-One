@@ -89,7 +89,7 @@ var Catalog = []Definition{
 		DefaultEmail: true, DefaultTiming: TimingDaily},
 	{Kind: RolloutHalted, Label: "Rollout held or halted", Note: "A ring failed its gate",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
-	{Kind: EnforcementDisabled, Label: "Enforcement turned off", Note: "The tenant-wide kill switch",
+	{Kind: EnforcementDisabled, Label: "Emergency stop engaged", Note: "Blocking switched off for the whole fleet",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
 	{Kind: WeeklySummary, Label: "Weekly summary", Note: "Monday 08:00, counts and trends",
 		DefaultEmail: true, DefaultTiming: TimingDaily},

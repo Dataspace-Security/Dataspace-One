@@ -57,10 +57,13 @@ var ErrNoRollout = errors.New("store: no rollout for that bundle")
 
 // Rollout is one bundle's progress through the rings.
 type Rollout struct {
-	ID            uuid.UUID  `json:"id"`
-	TenantID      uuid.UUID  `json:"tenant_id"`
-	BundleID      uuid.UUID  `json:"bundle_id"`
-	BundleVersion int64      `json:"bundle_version"`
+	ID            uuid.UUID `json:"id"`
+	TenantID      uuid.UUID `json:"tenant_id"`
+	BundleID      uuid.UUID `json:"bundle_id"`
+	BundleVersion int64     `json:"bundle_version"`
+	// DeviceGroupID is the scope of the bundle being rolled out; absent for
+	// the tenant-wide bundle.
+	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
 	Ring          int16      `json:"ring"`
 	Status        string     `json:"status"`
 	HaltReason    *string    `json:"halt_reason,omitempty"`
@@ -81,12 +84,26 @@ type Rollout struct {
 // rolling it kept widening on its own clock where neither the console nor the
 // Halt button could reach it. See migration 0060.
 func (db *DB) CreateRollout(ctx context.Context, tenantID, bundleID uuid.UUID, autoPromote bool) (Rollout, error) {
+	return db.createRollout(ctx, tenantID, bundleID, autoPromote, nil)
+}
+
+func (db *DB) createRollout(ctx context.Context, tenantID, bundleID uuid.UUID, autoPromote bool, rolledBack *uuid.UUID) (Rollout, error) {
 	r := Rollout{
 		ID: NewID(), TenantID: tenantID, BundleID: bundleID,
 		Ring: RingInternal, Status: "rolling", AutoPromote: autoPromote,
 	}
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if rolledBack != nil {
+			// Before the supersede below, which would otherwise close a
+			// still-rolling bad bundle as merely "superseded".
+			if _, err := tx.Exec(ctx, `
+				update policy_rollouts
+				set status = 'rolled_back', completed_at = now()
+				where id = $1 and status in ('rolling', 'halted')`, *rolledBack); err != nil {
+				return fmt.Errorf("close rolled-back rollout: %w", err)
+			}
+		}
 		if _, err := tx.Exec(ctx, `
 			update policy_rollouts r
 			set status = 'superseded', completed_at = now()
@@ -114,13 +131,13 @@ func (db *DB) CreateRollout(ctx context.Context, tenantID, bundleID uuid.UUID, a
 
 const rolloutColumns = `r.id, r.tenant_id, r.bundle_id, b.version, r.ring, r.status,
                         r.halt_reason, r.started_at, r.ring_entered_at, r.completed_at,
-                        r.auto_promote`
+                        r.auto_promote, b.device_group_id`
 
 func scanRollout(row pgx.Row) (Rollout, error) {
 	var r Rollout
 	err := row.Scan(&r.ID, &r.TenantID, &r.BundleID, &r.BundleVersion, &r.Ring,
 		&r.Status, &r.HaltReason, &r.StartedAt, &r.RingEnteredAt, &r.CompletedAt,
-		&r.AutoPromote)
+		&r.AutoPromote, &r.DeviceGroupID)
 	return r, err
 }
 
