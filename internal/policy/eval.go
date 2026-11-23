@@ -144,6 +144,8 @@ func Evaluate(b *Bundle, in Input) Decision {
 		}
 		return ordered[i].ID < ordered[j].ID
 	})
+	// Time-boxed overrides only ever raise a policy's verdict (override.go).
+	ordered = withOverrides(b, ordered, in)
 
 	var (
 		winner     *Policy

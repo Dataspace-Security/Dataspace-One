@@ -897,6 +897,9 @@ func (s *Server) routes() {
 
 	// Security controls: tamper protection, uninstall codes, rotate-all.
 	s.tamperRoutes()
+
+	// Risk-adaptive DLP: watchlist and stricter-on-repeat (adaptive.go).
+	s.adaptiveRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
