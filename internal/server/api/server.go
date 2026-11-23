@@ -709,6 +709,13 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/labels", s.authenticated(s.handlePutLabel))
 	s.mux.Handle("DELETE /api/v1/labels/{name}", s.authenticated(s.handleDeleteLabel))
 
+	// Named destination groups; see destination_groups.go.
+	s.mux.Handle("GET /api/v1/destination-groups", s.authenticated(s.handleListDestinationGroups))
+	s.mux.Handle("PUT /api/v1/destination-groups", s.authenticated(s.handlePutDestinationGroup))
+	s.mux.Handle("DELETE /api/v1/destination-groups/{slug}", s.authenticated(s.handleDeleteDestinationGroup))
+	// The URL tester: which groups match a pasted URL, the endpoint's own matcher.
+	s.mux.Handle("GET /api/v1/destination-groups/test", s.authenticated(s.handleTestDestinationURL))
+
 	// SIEM forwarding. Admin-only except for the read: this is the one setting
 	// that makes the control plane connect outward to a tenant-supplied URL.
 	// Compliance Center. Read-only, and open to the auditor role: reading this
