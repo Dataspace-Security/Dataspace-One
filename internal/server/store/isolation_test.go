@@ -65,6 +65,8 @@ var tenantScopedTables = []string{
 	"rollout_windows",
 	// Agent self-update rollouts (0096).
 	"agent_update_rollouts",
+	// Coverage gaps (0098).
+	"coverage_settings", "device_coverage_alerts",
 }
 
 func pgCode(err error) string {

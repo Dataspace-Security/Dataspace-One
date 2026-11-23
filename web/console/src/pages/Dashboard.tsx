@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { api, type SessionInfo, type SummaryRange } from "../lib/api";
 import { emergencyStop, fleetMode } from "../lib/protection";
+import { coverageApi, gappedIds } from "../lib/coverage";
 import { PlanContext } from "../components/PlanNotice";
 import {
   checklist,
@@ -108,6 +109,12 @@ export function Dashboard({
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // Coverage gaps: a "Needs you" row, and devices with a gap do not count
+  // as protected on the posture card.
+  const coverage = useAsync(() => coverageApi.coverageGaps(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
   const policies = useAsync(() => api.policies(), [], { onUnauthenticated });
   const evidence = useAsync(() => api.policyEvidence(), [], {
     refreshMs: POLL_MS,
@@ -148,6 +155,7 @@ export function Dashboard({
     tokens.reload();
     onboarding.reload();
     devices.reload();
+    coverage.reload();
     evidence.reload();
     exceptions.reload();
     changes.reload();
@@ -184,11 +192,13 @@ export function Dashboard({
     outdated: devices.data
       ? outdatedCount(devices.data, s.bundle_version, new Date(now))
       : undefined,
+    coverage: coverage.data,
     now: new Date(now),
   });
   const cards = posture({
     summary: s,
     devices: devices.data,
+    gapped: coverage.data ? gappedIds(coverage.data) : undefined,
     evidence: evidence.data,
     enabledPolicyIds: policies.data
       ? new Set(policies.data.filter((p) => p.Enabled).map((p) => p.ID))
