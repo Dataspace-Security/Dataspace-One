@@ -444,6 +444,11 @@ type Bundle struct {
 	// package imports no billing package -- this is plain map data, and
 	// internal/server/bundle does the billing resolution that fills it.
 	Features map[string]map[string]bool `json:"features,omitempty"`
+
+	// Overrides are time-boxed tightenings of individual policies (watchlist
+	// and stricter-on-repeat); see override.go. omitempty for the same
+	// byte-identity reason as Features.
+	Overrides []Override `json:"overrides,omitempty"`
 }
 
 // Blocks reports whether a verdict stops the operation.

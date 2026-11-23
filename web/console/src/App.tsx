@@ -54,6 +54,7 @@ import { Settings as SignInSettings } from "./pages/Settings";
 import { SettingsHome } from "./pages/SettingsHome";
 import { DeviceControl } from "./pages/DeviceControl";
 import { Destinations } from "./pages/Destinations";
+import { Adaptive } from "./pages/Adaptive";
 import { SectionTabs } from "./components/SectionTabs";
 import { Onboarding } from "./pages/Onboarding";
 import { Signup } from "./pages/Signup";
@@ -465,6 +466,15 @@ function Shell({
                   }
                 />
                 <Route path="/device-control" element={<DeviceControl />} />
+                <Route
+                  path="/adaptive"
+                  element={
+                    <Adaptive
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/inventory"
                   element={
