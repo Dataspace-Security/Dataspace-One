@@ -108,6 +108,8 @@ type Decision struct {
 	RedactContent bool
 	// SanitizeAttachment mirrors Action.SanitizeAttachment on the policy that matched.
 	SanitizeAttachment bool
+	// Reasons mirrors Action.Reasons: the choices a Justify prompt offers.
+	Reasons []string
 	// Matched is empty when no policy matched and the bundle default applied.
 	Matched bool
 	// ExceptionTicket is set when a policy matched but an exception suppressed it.
@@ -202,6 +204,7 @@ func Evaluate(b *Bundle, in Input) Decision {
 		NotifyUser:         winner.Action.NotifyUser,
 		RedactContent:      winner.Action.RedactContent,
 		SanitizeAttachment: winner.Action.SanitizeAttachment,
+		Reasons:            winner.Action.Reasons,
 		Matched:            true,
 	}
 }

@@ -1,62 +1,21 @@
 import { Link } from "react-router-dom";
 import { Notice, PageHead } from "../components/ui";
-
-type Level = "block" | "record" | "none";
-
-interface Row {
-  what: string;
-  windows: Level;
-  macos: Level;
-  linux: Level;
-  note: string;
-}
+import {
+  OSES,
+  deviceControlRows,
+  deviceLevel,
+  type DeviceLevel,
+} from "../lib/enforcement";
 
 /**
  * What the agent can do to each kind of device and channel today, per
  * operating system. Shown instead of rules the agent could not carry out:
  * a USB "Block" switch that only records on Windows would promise what the
- * product does not do. The rows change when the Windows and macOS
- * enforcement components ship (roadmap phase 5).
+ * product does not do. The rows come from lib/enforcement.ts, the same
+ * table the policy editor's notes read, and change there when the Windows
+ * and macOS enforcement components ship (roadmap phase 5).
  */
-const ROWS: readonly Row[] = [
-  {
-    what: "Copy to USB storage",
-    windows: "record",
-    macos: "none",
-    linux: "block",
-    note: "Linux blocks through the kernel's own file-access hook. Windows records the copy; blocking needs the signed file-system driver.",
-  },
-  {
-    what: "Print",
-    windows: "record",
-    macos: "none",
-    linux: "none",
-    note: "Windows records each print job with the matched data types.",
-  },
-  {
-    what: "Clipboard",
-    windows: "record",
-    macos: "none",
-    linux: "none",
-    note: "Pasting into a web page is covered by the browser extension on every system.",
-  },
-  {
-    what: "Upload or paste in the browser, AI assistants",
-    windows: "block",
-    macos: "block",
-    linux: "block",
-    note: "Through the DSS ONE browser extension: block, warn, ask for a reason, or redact.",
-  },
-  {
-    what: "Save or copy a file on the device",
-    windows: "record",
-    macos: "none",
-    linux: "block",
-    note: "Files in the watched folders are scanned when written.",
-  },
-];
-
-const LEVEL: Record<Level, { label: string; tone: string }> = {
+const LEVEL: Record<DeviceLevel, { label: string; tone: string }> = {
   block: { label: "Can block", tone: "good" },
   record: { label: "Records only", tone: "warning" },
   none: { label: "Not yet", tone: "neutral" },
@@ -90,16 +49,19 @@ export function DeviceControl() {
             </tr>
           </thead>
           <tbody>
-            {ROWS.map((r) => (
-              <tr key={r.what}>
+            {deviceControlRows().map((r) => (
+              <tr key={r.channel}>
                 <th scope="row">{r.what}</th>
-                {([r.windows, r.macos, r.linux] as const).map((l, i) => (
-                  <td key={i}>
-                    <span className="badge" data-tone={LEVEL[l].tone}>
-                      {LEVEL[l].label}
-                    </span>
-                  </td>
-                ))}
+                {OSES.map((os) => {
+                  const l = deviceLevel(r[os]);
+                  return (
+                    <td key={os}>
+                      <span className="badge" data-tone={LEVEL[l].tone}>
+                        {LEVEL[l].label}
+                      </span>
+                    </td>
+                  );
+                })}
                 <td className="muted">{r.note}</td>
               </tr>
             ))}

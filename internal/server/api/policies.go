@@ -122,6 +122,9 @@ func (r policyRequest) validate() error {
 			"overrides never produces a deny, so it is evaluated and has no observable effect. " +
 			"Set a blocking verdict, or turn fail_closed off")
 	}
+	if err := validateJustifyReasons(r.Document.Action); err != nil {
+		return err
+	}
 	if r.Document.Action.RedactContent && r.Document.Action.SanitizeAttachment {
 		// The decision loop checks RedactedContent before SanitizedContent and
 		// returns on the first hit (internal/agent/browser/server.go's Handle),
@@ -138,6 +141,58 @@ func (r policyRequest) validate() error {
 		// Bounded so a pathological rule cannot make evaluation expensive on
 		// every endpoint in the fleet.
 		return errors.New("the match condition is nested too deeply")
+	}
+	return nil
+}
+
+// Bounds on action.reasons: enough for every reason a real policy lists, few
+// and short enough to read in a prompt that is holding someone's upload.
+const (
+	maxJustifyReasons     = 8
+	maxJustifyReasonBytes = 120
+)
+
+// validateJustifyReasons checks the choices a Justify prompt offers.
+//
+// Only Justify asks the user anything, so a list on any other verdict is
+// refused rather than stored to do nothing -- the same stance fail_closed
+// takes off a blocking verdict. Each reason must be a short, distinct line of
+// printable text: it is shown verbatim on the endpoint and comes back as the
+// event's justification, where a blank or a duplicate would read as two
+// different answers that are the same one.
+func validateJustifyReasons(a policy.Action) error {
+	if len(a.Reasons) == 0 {
+		return nil
+	}
+	if a.Verdict != policy.Justify {
+		return errors.New("action.reasons: only a justify verdict asks the user for a reason; " +
+			"set the verdict to justify, or remove the reasons")
+	}
+	if len(a.Reasons) > maxJustifyReasons {
+		return fmt.Errorf("action.reasons: at most %d reasons", maxJustifyReasons)
+	}
+	seen := make(map[string]bool, len(a.Reasons))
+	for _, reason := range a.Reasons {
+		trimmed := strings.TrimSpace(reason)
+		if trimmed == "" {
+			return errors.New("action.reasons: a reason is blank")
+		}
+		if trimmed != reason {
+			return fmt.Errorf("action.reasons: %q has leading or trailing spaces", reason)
+		}
+		if len(reason) > maxJustifyReasonBytes {
+			return fmt.Errorf("action.reasons: %q is longer than %d characters", reason, maxJustifyReasonBytes)
+		}
+		for _, ch := range reason {
+			if ch < 0x20 || ch == 0x7f {
+				return fmt.Errorf("action.reasons: %q contains a control character", reason)
+			}
+		}
+		key := strings.ToLower(reason)
+		if seen[key] {
+			return fmt.Errorf("action.reasons: %q is listed twice", reason)
+		}
+		seen[key] = true
 	}
 	return nil
 }

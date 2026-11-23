@@ -166,6 +166,13 @@ type Response struct {
 	// SanitizedContent is base64 of the disarmed file to use in place of
 	// what the extension sent, present only when Reason is ReasonSanitized.
 	SanitizedContent string `json:"sanitized_content,omitempty"`
+
+	// Reasons are the business reasons the policy author listed, present only
+	// when Reason is ReasonJustify and the policy named some. The extension
+	// offers them as choices beside a free-text box and sends the chosen one
+	// back as Request.Justification, so the agent and the record need nothing
+	// new: an extension that ignores this field still asks for free text.
+	Reasons []string `json:"reasons,omitempty"`
 }
 
 // Reason codes.
