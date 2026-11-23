@@ -18,6 +18,10 @@
 *.test
 *.out
 coverage.*
+# ...except the console's coverage-gap module, whose name starts with the
+# "coverage." prefix this rule is meant for. Without the negation the module
+# is silently ignored and the pages that import it fail to build.
+!web/console/src/lib/coverage.ts
 
 # Never commit these. A detection corpus containing real customer data, or a
 # real identifier pasted into a fixture, is exactly the leak this product exists
@@ -53,3 +57,6 @@ deploy/local-secrets/
 # thing that makes a secret look safe to commit because the repo didn't
 # complain.
 deploy/*/secrets/
+
+# Local vite preview proxy config (dev-only, points at 127.0.0.1)
+web/console/vite.preview.local.ts
