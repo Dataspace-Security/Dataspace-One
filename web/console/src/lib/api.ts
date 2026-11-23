@@ -165,7 +165,7 @@ export interface Summary {
 
 export interface Incident {
   id: string;
-  status: "new" | "investigating" | "resolved";
+  status: "new" | "investigating" | "waiting" | "resolved";
   resolution?: string;
   severity: string;
   risk_score: number;
@@ -202,6 +202,16 @@ export interface Incident {
   // riskBreached. Absent means the incident has not crossed it (or has no
   // threshold configured).
   risk_threshold_breached_at?: string;
+
+  /** The policy's current name, for the preview (lib/inbox.ts). */
+  policy_name?: string;
+  /** Free-form labels, sorted. Absent from an older server. */
+  tags?: string[];
+  /** On a false positive: the detector blamed and why (lib/inbox.ts). */
+  fp_detector?: string;
+  fp_cause?: string;
+  /** When the subject's manager was last emailed about it. */
+  manager_escalated_at?: string;
 }
 
 export interface IncidentNote {
@@ -1731,7 +1741,10 @@ export const api = {
       body: JSON.stringify({ assigned_to: assignedTo }),
     }),
 
-  setIncidentStatus: (id: string, status: "new" | "investigating") =>
+  setIncidentStatus: (
+    id: string,
+    status: "new" | "investigating" | "waiting",
+  ) =>
     request<{ status: string }>(`/api/v1/incidents/${id}/status`, {
       method: "POST",
       body: JSON.stringify({ status }),
