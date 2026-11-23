@@ -119,6 +119,9 @@ type IngestResult struct {
 	// of a burst; a caller wanting "opened or reopened" ors the two rather
 	// than reading a third flag that could disagree with them.
 	NewIncident bool
+	// TrustedActivityID is the trusted-activity entry that kept this event
+	// out of the queue: stored, and no incident opened. Nil otherwise.
+	TrustedActivityID *uuid.UUID
 }
 
 // IngestEvent stores one event and correlates it into an incident.
@@ -194,6 +197,17 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 		res.Accepted = true
 
 		if !ev.CreateIncident {
+			return nil
+		}
+
+		// Trusted activity: the event is stored above, in full, and opens
+		// no incident. See 0103_triage_inbox.sql.
+		trusted, err := keptByTrustedActivity(ctx, tx, ev)
+		if err != nil {
+			return err
+		}
+		if trusted != nil {
+			res.TrustedActivityID = trusted
 			return nil
 		}
 
@@ -285,6 +299,8 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 			    event_count  = incidents.event_count + 1,
 			    status       = case when incidents.status = 'resolved' then 'new' else incidents.status end,
 			    resolution   = case when incidents.status = 'resolved' then null else incidents.resolution end,
+			    fp_detector  = case when incidents.status = 'resolved' then null else incidents.fp_detector end,
+			    fp_cause     = case when incidents.status = 'resolved' then null else incidents.fp_cause end,
 			    sla_due_at   = case when incidents.status = 'resolved' then excluded.sla_due_at else incidents.sla_due_at end,
 			    escalated_at = case when incidents.status = 'resolved' then null else incidents.escalated_at end,
 			    risk_threshold_breached_at = case when incidents.status = 'resolved' then null else incidents.risk_threshold_breached_at end,
@@ -556,6 +572,18 @@ type Incident struct {
 	// MarkRiskThresholdBreached observes this incident's risk score at or
 	// above its tenant's own configured risk_ticket_threshold.
 	RiskThresholdBreachedAt *time.Time `json:"risk_threshold_breached_at,omitempty"`
+
+	// PolicyName is the policy's current name, for the preview; empty when
+	// the policy is gone or the incident has none.
+	PolicyName string `json:"policy_name,omitempty"`
+	// Tags are the analyst's free-form labels, sorted. Never null.
+	Tags []string `json:"tags"`
+	// FPDetector and FPCause say what misfired, on a false positive only.
+	FPDetector string `json:"fp_detector,omitempty"`
+	FPCause    string `json:"fp_cause,omitempty"`
+	// ManagerEscalatedAt is when the subject's manager was last emailed
+	// about this incident.
+	ManagerEscalatedAt *time.Time `json:"manager_escalated_at,omitempty"`
 }
 
 // slaDuration is how long an incident of this severity has before it counts
@@ -589,11 +617,16 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
-			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at
+			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at,
+			       coalesce(pol.name, ''),
+			       array(select t.tag from incident_tags t
+			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
+			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
 			left join devices d on d.id = i.device_id
+			left join policies pol on pol.id = i.policy_id
 			where ($1 = '' or i.status = $1)
 			order by i.risk_score desc, i.last_seen desc
 			limit $2`, status, limit)
@@ -609,7 +642,8 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 				&i.FirstSeen, &i.LastSeen, &i.EventCount,
 				&i.AssignedTo, &i.AssignedEmail,
 				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
-				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt); err != nil {
+				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
+				&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt); err != nil {
 				return err
 			}
 			out = append(out, i)
@@ -632,18 +666,24 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
-			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at
+			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at,
+			       coalesce(pol.name, ''),
+			       array(select t.tag from incident_tags t
+			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
+			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
 			left join devices d on d.id = i.device_id
+			left join policies pol on pol.id = i.policy_id
 			where i.id = $1`, incidentID,
 		).Scan(&i.ID, &i.Status, &i.Resolution, &i.Severity, &i.RiskScore,
 			&i.Channel, &i.DeviceID, &i.Hostname, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
 			&i.FirstSeen, &i.LastSeen, &i.EventCount,
 			&i.AssignedTo, &i.AssignedEmail,
 			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
-			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt)
+			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
+			&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt)
 	})
 	if err != nil {
 		return Incident{}, err
@@ -657,12 +697,31 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 // button meant "who is investigating this" and "who closed it" were the same
 // column, and the first fact was lost the moment the second was written.
 func (db *DB) ResolveIncident(ctx context.Context, tenantID, incidentID uuid.UUID, resolution string, by uuid.UUID) error {
+	return db.ResolveIncidentAs(ctx, tenantID, incidentID, Resolution{Resolution: resolution}, by)
+}
+
+// Resolution is an analyst's verdict and, on a false positive, what misfired.
+type Resolution struct {
+	Resolution string
+	// FPDetector and FPCause are kept only on a false positive; any other
+	// resolution stores them as null whatever the caller passed.
+	FPDetector string
+	FPCause    string
+}
+
+// ResolveIncidentAs is ResolveIncident with the false-positive detail.
+func (db *DB) ResolveIncidentAs(ctx context.Context, tenantID, incidentID uuid.UUID, res Resolution, by uuid.UUID) error {
+	detector, cause := res.FPDetector, res.FPCause
+	if res.Resolution != "false_positive" {
+		detector, cause = "", ""
+	}
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update incidents
 			set status = 'resolved', resolution = $2,
+			    fp_detector = $4, fp_cause = $5,
 			    resolved_by = $3, resolved_at = now(), updated_at = now()
-			where id = $1`, incidentID, resolution, by)
+			where id = $1`, incidentID, res.Resolution, by, nullable(detector), nullable(cause))
 		if err != nil {
 			return err
 		}

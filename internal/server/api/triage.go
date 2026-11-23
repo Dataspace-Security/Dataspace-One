@@ -115,9 +115,9 @@ func (s *Server) handleSetIncidentStatus(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
-	if req.Status != "new" && req.Status != "investigating" {
+	if req.Status != "new" && req.Status != "investigating" && req.Status != "waiting" {
 		writeError(w, r, http.StatusBadRequest,
-			"status must be new or investigating; use /resolve to close an incident")
+			"status must be new, investigating or waiting; use /resolve to close an incident")
 		return
 	}
 
