@@ -63,6 +63,8 @@ var tenantScopedTables = []string{
 	"change_approval_settings", "change_approvals", "break_glass_grants",
 	// Promotion windows (0095).
 	"rollout_windows",
+	// Coverage gaps (0098).
+	"coverage_settings", "device_coverage_alerts",
 }
 
 func pgCode(err error) string {
