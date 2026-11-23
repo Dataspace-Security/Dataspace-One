@@ -68,7 +68,12 @@ type IncomingEvent struct {
 	Sanitized bool
 
 	AgentVersion string
-	Evidence     []byte
+	// BundleVersion is the policy bundle that decided this event, as the
+	// agent reported it. Zero when the agent did not say (older agents);
+	// the insert then falls back to the version the device last reported
+	// holding. Set to the stored value after the insert. See 0093.
+	BundleVersion int64
+	Evidence      []byte
 
 	// Justification is the business reason a user gave when a policy demanded
 	// one, and Declined records that they were asked and refused.
@@ -159,12 +164,14 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence,
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
-				redacted, sanitized)
+				redacted, sanitized, bundle_version)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
-			        $33, $34)
+			        $33, $34,
+			        coalesce(nullif($35::bigint, 0),
+			                 (select nullif(bundle_version, 0) from devices where id = $4)))
 			on conflict (tenant_id, event_id, occurred_at) do nothing
-			returning id`,
+			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
 			nullable(ev.ActorUser), nullable(ev.ActorProcess), nullable(ev.ObjectPath),
 			ev.ObjectSize, nullable(ev.ObjectSHA256), nullable(ev.DetectedType),
@@ -173,8 +180,8 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			ev.PolicyVersion, ev.Enforced, nullable(ev.AgentVersion), ev.Evidence,
 			datasets, nullable(ev.Justification), ev.Declined,
 			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved, ev.UserApplied,
-			fingerprints, ev.Redacted, ev.Sanitized,
-		).Scan(&res.EventUUID)
+			fingerprints, ev.Redacted, ev.Sanitized, ev.BundleVersion,
+		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Already ingested. Idempotent by construction.
@@ -269,8 +276,9 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 		), upserted as (
 			insert into incidents (
 				id, tenant_id, dedupe_key, severity, channel, device_id, user_ref,
-				policy_id, policy_version, first_seen, last_seen, event_count, sla_due_at)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, 1, $11)
+				policy_id, policy_version, first_seen, last_seen, event_count, sla_due_at,
+				opened_bundle_version)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, 1, $11, nullif($12::bigint, 0))
 			on conflict (tenant_id, dedupe_key) do update
 			set last_seen    = greatest(incidents.last_seen, excluded.last_seen),
 			    first_seen   = least(incidents.first_seen, excluded.first_seen),
@@ -288,6 +296,7 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 		from upserted`,
 		NewID(), tenantID, ev.DedupeKey, severity, ev.Channel, ev.DeviceID,
 		nullable(ev.ActorUser), ev.PolicyID, ev.PolicyVersion, ev.OccurredAt, slaDueAt,
+		ev.BundleVersion,
 	).Scan(&id, &count, &reopened)
 	if err != nil {
 		return uuid.Nil, 0, false, fmt.Errorf("correlate incident: %w", err)

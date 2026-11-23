@@ -140,6 +140,32 @@ func TestMonitorModeDecidesButDoesNotApply(t *testing.T) {
 	}
 }
 
+// TestEventsCarryTheBundleVersionThatDecidedThem: the server compares block
+// and warn rates between bundle versions before promoting a rollout, and that
+// comparison is only as good as the version on each event. A device without
+// a bundle has none to report.
+func TestEventsCarryTheBundleVersionThatDecidedThem(t *testing.T) {
+	b := blockRestrictedToUSB()
+	b.Version = 42
+	path, size := writeFile(t, "customers.csv", "aadhaar: "+synthAadhaar(t))
+
+	got, err := newLoop(b).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Event.Agent.BundleVersion != 42 {
+		t.Errorf("bundle version on the event = %d, want 42", got.Event.Agent.BundleVersion)
+	}
+
+	none, err := newLoop(nil).Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none.Event.Agent.BundleVersion != 0 {
+		t.Errorf("bundle version without a bundle = %d, want 0", none.Event.Agent.BundleVersion)
+	}
+}
+
 func TestEnforceModeApplies(t *testing.T) {
 	loop := decision.New(fixedBundle{blockRestrictedToUSB()}, decision.Options{
 		Enforce: true, AgentVersion: "test", DeviceID: "dev-1",

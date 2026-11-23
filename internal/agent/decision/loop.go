@@ -177,9 +177,22 @@ type Result struct {
 }
 
 // Evaluate runs the full pipeline for one observation.
+//
+// The bundle is read once, here, and the event says which version decided
+// it: the server compares block and warn rates between bundle versions to
+// decide whether a rollout is safe to promote, and the device's heartbeat
+// version is only the version it holds now, not the one that judged an
+// event spooled an hour ago.
 func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	bundle := l.bundles.Bundle()
+	r, err := l.evaluateWith(bundle, obs)
+	if bundle != nil {
+		r.Event.Agent.BundleVersion = bundle.Version
+	}
+	return r, err
+}
 
+func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (Result, error) {
 	// 1. Cheap filters, before anything is read from disk.
 	if l.shouldSkip(obs) {
 		return l.result(obs, detection.Result{Label: detection.Internal},
