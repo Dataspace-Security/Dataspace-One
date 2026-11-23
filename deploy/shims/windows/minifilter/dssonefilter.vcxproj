@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  dssonefilter.vcxproj - DSS ONE enforcement minifilter.
+
+  SOURCE WRITTEN, NEVER OPENED IN VISUAL STUDIO, NEVER BUILT, NEVER SIGNED.
+  Written against the layout of the Windows-driver-samples minifilter
+  projects for Visual Studio 2022 + WDK 10.0.22621; expect to fix property
+  names the first time it is opened (README.md, "Before the first build").
+
+  Build:   msbuild dssonefilter.vcxproj /p:Configuration=Release /p:Platform=x64
+  With the WFP callout (off by default):
+           msbuild dssonefilter.vcxproj /p:Configuration=Release /p:Platform=x64 /p:DssOneEnableWfp=true
+-->
+<Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{6D1F3B0E-4C55-4E4A-9B7C-2F1D8E0A5C31}</ProjectGuid>
+    <RootNamespace>dssonefilter</RootNamespace>
+    <MinimumVisualStudioVersion>17.0</MinimumVisualStudioVersion>
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
+    <DssOneEnableWfp Condition="'$(DssOneEnableWfp)' == ''">false</DssOneEnableWfp>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>WDM</DriverType>
+    <DriverTargetPlatform>Universal</DriverTargetPlatform>
+    <!-- Windows 10 1809 (RS5) and later. -->
+    <_NT_TARGET_VERSION>0xA000006</_NT_TARGET_VERSION>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'" Label="Configuration">
+    <UseDebugLibraries>true</UseDebugLibraries>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'" Label="Configuration">
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+
+  <PropertyGroup>
+    <TargetName>dssonefilter</TargetName>
+    <EnableInf2cat>true</EnableInf2cat>
+    <!-- Code analysis with the driver rule set on every build. -->
+    <RunCodeAnalysis>true</RunCodeAnalysis>
+    <CodeAnalysisRuleSet>DriverMinimumRules.ruleset</CodeAnalysisRuleSet>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>..\..\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <ControlFlowGuard>Guard</ControlFlowGuard>
+      <!-- dsvr_frame.c is plain C99 shared with the host-compiled test. -->
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$(DDK_LIB_PATH)fltMgr.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <DriverSign>
+      <FileDigestAlgorithm>sha256</FileDigestAlgorithm>
+    </DriverSign>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(DssOneEnableWfp)' == 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>DSSONE_ENABLE_WFP;NDIS_SUPPORT_NDIS6=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$(DDK_LIB_PATH)fwpkclnt.lib;$(DDK_LIB_PATH)ndis.lib;$(SDK_LIB_PATH)uuid.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClCompile Include="driver.c" />
+    <ClCompile Include="instance.c" />
+    <ClCompile Include="operations.c" />
+    <ClCompile Include="request.c" />
+    <ClCompile Include="dsvr_frame.c" />
+    <ClCompile Include="..\wfp\dssone_wfp.c" Condition="'$(DssOneEnableWfp)' == 'true'" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="dssone_minifilter.h" />
+    <ClInclude Include="dssone_port.h" />
+    <ClInclude Include="dsvr_frame.h" />
+    <ClInclude Include="..\..\include\dssone_verdict.h" />
+    <ClInclude Include="..\wfp\dssone_wfp.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <Inf Include="dssonefilter.inf" />
+  </ItemGroup>
+  <ItemGroup>
+    <FilesToPackage Include="$(TargetPath)" />
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
