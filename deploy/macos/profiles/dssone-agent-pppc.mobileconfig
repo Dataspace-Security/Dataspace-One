@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Privacy Preferences Policy Control (PPPC): Full Disk Access for the
+  Dataspace One agent.
+
+  PLACEHOLDER. DO NOT DEPLOY AS IS.
+
+  The agent is identified by path, /usr/local/bin/dssone-agent, which is where
+  the pkg (scripts/build-macos-pkg.sh) and the one-line installer put it. It is
+  a bare executable, not an app bundle, so there is no bundle identifier to use.
+  The binary is not yet signed with a Developer ID (the Apple Developer ID is
+  still being procured), so it has no stable code requirement: Go's linker
+  gives darwin/arm64 builds an ad-hoc signature whose requirement is a hash of
+  that one build, and would change with every release.
+
+  CodeRequirement below is therefore a template. When the agent is signed:
+
+    codesign -dr - /usr/local/bin/dssone-agent
+
+  prints the real designated requirement. Paste it over the CodeRequirement
+  string. If the binary is signed with identifier com.dataspace.dlp.agent (the
+  launchd label it already uses, proposed here), the only change is the Team
+  ID in place of REPLACE_WITH_TEAM_ID.
+
+  With the placeholder in place the profile installs and grants nothing: macOS
+  checks the requirement, no binary satisfies it, and access stays denied. That
+  is the safe way round.
+
+  It must be delivered by a user-approved MDM (Jamf, Intune or another);
+  macOS ignores PPPC payloads installed by hand.
+
+  Checked: parses with Python's plistlib (deploy/macos_profiles_test.go). Not
+  checked: installed on a Mac, or accepted by Jamf or Intune.
+-->
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadDescription</key>
+			<string>Full Disk Access for the Dataspace One agent. The code requirement is a placeholder until the agent is signed with a Developer ID.</string>
+			<key>PayloadDisplayName</key>
+			<string>Dataspace One agent: Full Disk Access</string>
+			<key>PayloadIdentifier</key>
+			<string>com.dataspace.dlp.agent.pppc.tcc</string>
+			<key>PayloadType</key>
+			<string>com.apple.TCC.configuration-profile-policy</string>
+			<key>PayloadUUID</key>
+			<string>92CDD8AB-A0BB-4D31-B580-3025E36370E8</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>Services</key>
+			<dict>
+				<key>SystemPolicyAllFiles</key>
+				<array>
+					<dict>
+						<key>Authorization</key>
+						<string>Allow</string>
+						<key>CodeRequirement</key>
+						<string>identifier "com.dataspace.dlp.agent" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "REPLACE_WITH_TEAM_ID"</string>
+						<key>Comment</key>
+						<string>Dataspace One agent. Reads files the user can reach to classify them before they leave the device.</string>
+						<key>Identifier</key>
+						<string>/usr/local/bin/dssone-agent</string>
+						<key>IdentifierType</key>
+						<string>path</string>
+						<key>StaticCode</key>
+						<false/>
+					</dict>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Grants the Dataspace One endpoint agent Full Disk Access. PLACEHOLDER: replace REPLACE_WITH_TEAM_ID once the agent is signed with a Developer ID.</string>
+	<key>PayloadDisplayName</key>
+	<string>Dataspace One agent: privacy permissions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.dataspace.dlp.agent.pppc</string>
+	<key>PayloadOrganization</key>
+	<string>Dataspace</string>
+	<key>PayloadRemovalDisallowed</key>
+	<true/>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>D402C73B-C9AB-420E-A8C8-1E1E5F5B927D</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
