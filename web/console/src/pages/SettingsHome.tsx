@@ -16,6 +16,7 @@ import {
 } from "../lib/nav";
 import { PageHead } from "../components/ui";
 import { CorporateDomainsCard } from "../components/CorporateDomains";
+import { PrivacyCard } from "../components/PrivacyCard";
 
 /**
  * Settings, as one page: every setting under its heading (Members & roles,
@@ -71,6 +72,8 @@ export function SettingsHome({
         <CorporateDomainsCard
           canEdit={session.role === "owner" || session.role === "admin"}
         />
+
+        <PrivacyCard role={session.role} />
 
         <section className="card settings-group">
           <h2 className="card-title">You</h2>
