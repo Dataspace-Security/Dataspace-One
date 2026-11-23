@@ -4,10 +4,10 @@ import {
   absoluteTime,
   channelLabel,
   relativeTime,
-  shortPath,
   shortText,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { UserName } from "../components/UserName";
 import { durationWords, isException, kindLabel } from "../lib/exceptions";
 import { useLayout } from "../lib/useMediaQuery";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
@@ -201,9 +201,12 @@ export function Approvals({
                       {channelLabel(request.channel)}
                     </td>
                     <td data-label="User">
-                      <span className="path">
-                        {shortPath(request.actor_user ?? "—", 28)}
-                      </span>
+                      <UserName
+                        className="path"
+                        user={request.actor_user}
+                        pseudonymous={request.user_pseudonymous}
+                        max={28}
+                      />
                     </td>
                     <td data-label="Message" data-wide title={request.message}>
                       {phone ? request.message : shortText(request.message, 60)}
@@ -256,7 +259,12 @@ function ApprovalRow({
         {channelLabel(request.channel)}
       </td>
       <td data-label="User">
-        <span className="path">{shortPath(request.actor_user ?? "—", 28)}</span>
+        <UserName
+          className="path"
+          user={request.actor_user}
+          pseudonymous={request.user_pseudonymous}
+          max={28}
+        />
       </td>
       <td data-label="Message" data-wide title={request.message}>
         {full ? request.message : shortText(request.message, 72)}

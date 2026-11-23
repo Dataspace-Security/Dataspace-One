@@ -9,6 +9,7 @@ import type {
   SummaryRange,
 } from "./api";
 import { gapBreakdown, type CoverageList } from "./coverage";
+import { displayUser, userContext } from "./people";
 
 /* --- Time range ----------------------------------------------------------- */
 
@@ -274,7 +275,7 @@ export function needsYou(input: {
       .slice(0, 2)
       .map(
         (i) =>
-          `${i.user_ref || i.id.slice(0, 8)} (${lateFor(nowMs - new Date(i.sla_due_at!).getTime())})`,
+          `${i.user_ref ? displayUser(i.user_ref, userContext(i, 200)).text : i.id.slice(0, 8)} (${lateFor(nowMs - new Date(i.sla_due_at!).getTime())})`,
       );
     rows.push({
       key: "overdue",
@@ -320,7 +321,11 @@ export function needsYou(input: {
       title: `${plural(exceptions.length, "exception request", "exception requests")} from employees`,
       sub: exceptions
         .slice(0, 2)
-        .map((a) => a.actor_user || a.channel)
+        .map((a) =>
+          a.actor_user
+            ? displayUser(a.actor_user, userContext(a, 200)).text
+            : a.channel,
+        )
         .join(", "),
       href: "/approvals",
       action: "Decide",

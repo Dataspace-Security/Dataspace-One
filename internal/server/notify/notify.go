@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/mailer"
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -185,6 +186,8 @@ type Service struct {
 	log     *slog.Logger
 	now     func() time.Time
 	sync    bool
+	// people names users under the tenant's pseudonym setting; see Who.
+	people *people.Resolver
 }
 
 // New builds a Service.
@@ -192,7 +195,8 @@ func New(db *store.DB, opt Options) *Service {
 	s := &Service{
 		db: db, mail: opt.Mailer, sealer: opt.Sealer, reach: opt.Reach,
 		baseURL: strings.TrimRight(opt.BaseURL, "/"), log: opt.Log, now: opt.Now,
-		sync: opt.SyncDelivery,
+		sync:   opt.SyncDelivery,
+		people: people.NewResolver(db, opt.Sealer),
 	}
 	if s.log == nil {
 		s.log = slog.Default()

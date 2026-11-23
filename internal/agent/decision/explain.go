@@ -5,6 +5,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
 	"github.com/dataspace-security/dssone/internal/agent/origin"
+	"github.com/dataspace-security/dssone/internal/coaching"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/policy"
 )
@@ -57,10 +58,11 @@ func explain(d policy.Decision, found detection.Result,
 	if !d.Matched {
 		return Explanation{}
 	}
-	var types []string
+	var types, used []string
 	for _, id := range d.Detectors {
 		if found.Counts[id] > 0 {
 			types = append(types, detection.PlainName(id))
+			used = append(used, id)
 		}
 	}
 	if len(types) == 0 {
@@ -79,6 +81,7 @@ func explain(d policy.Decision, found detection.Result,
 		for _, id := range ids {
 			types = append(types, detection.PlainName(id))
 		}
+		used = ids
 	}
 	if len(datasets) > 0 {
 		types = append(types, "records from your organisation's own data")
@@ -95,5 +98,32 @@ func explain(d policy.Decision, found detection.Result,
 		DataTypes:      types,
 		Instead:        d.Instead,
 		ApprovedAITool: d.ApprovedAITool,
+		detectors:      used,
 	}
+}
+
+// coachingTopics chooses the coaching notes for an explained decision: one
+// about the data the policy was about, one about where it was going. See
+// internal/coaching. obs is the enriched observation, so the account kind
+// is known.
+func coachingTopics(ex Explanation, obs collector.Observation, ownData bool) []string {
+	if ex.PolicyID == "" {
+		return nil
+	}
+	return coaching.Topics(ex.detectors, ownData, coaching.Situation{
+		Channel:         obs.Channel,
+		PersonalAccount: obs.Destination.Account == policy.AccountPersonal,
+	})
+}
+
+// coachingNotes fills chosen topics in from the bundle's coaching settings:
+// none when the tenant switched coaching off, the tenant's wording where it
+// has its own.
+func coachingNotes(bundle *policy.Bundle, topics []string) []coaching.Note {
+	var off bool
+	var overrides map[string]coaching.Override
+	if bundle != nil && bundle.Coaching != nil {
+		off, overrides = bundle.Coaching.Off, bundle.Coaching.Overrides
+	}
+	return coaching.Resolve(topics, off, overrides)
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/siem"
@@ -116,6 +117,9 @@ type Server struct {
 	// same way a dataset's salt is.
 	fingerprints *fingerprintsvc.Service
 	sealer       pki.Sealer
+	// people decides how user references are shown: as recorded, or as
+	// pseudonyms until a case is opened (privacy.go).
+	people *people.Resolver
 	// compliance evaluates control frameworks against this tenant's live data.
 	compliance *compliance.Service
 	// snapshots files the daily point-in-time record and answers on-demand ones.
@@ -350,6 +354,7 @@ func New(db *store.DB, opt Options) *Server {
 		agentUpdates:    opt.AgentUpdates,
 		fingerprints:    opt.Fingerprints,
 		sealer:          opt.Sealer,
+		people:          people.NewResolver(db, opt.Sealer),
 		compliance:      opt.Compliance,
 		snapshots:       opt.Snapshotter,
 		licensing:       opt.Licensing,
@@ -517,6 +522,15 @@ func (s *Server) routes() {
 	// (corporate_domains.go). Every role reads; policy publishers change it.
 	s.mux.Handle("GET /api/v1/corporate-domains", s.authenticated(s.handleGetCorporateDomains))
 	s.mux.Handle("PUT /api/v1/corporate-domains", s.authenticated(s.handleSetCorporateDomains))
+	// Employee privacy (privacy.go): pseudonyms until a case is opened, the
+	// coaching notes a block or warn message links to, and the tuning count
+	// of employees' "Report as false positive".
+	s.mux.Handle("GET /api/v1/privacy", s.authenticated(s.handleGetPrivacy))
+	s.mux.Handle("PUT /api/v1/privacy", s.authenticated(s.handleSetPrivacy))
+	s.mux.Handle("GET /api/v1/coaching", s.authenticated(s.handleGetCoaching))
+	s.mux.Handle("PUT /api/v1/coaching/{topic}", s.authenticated(s.handleSetCoachingOverride))
+	s.mux.Handle("POST /api/v1/incidents/{id}/reveal", s.authenticated(s.handleRevealIncident))
+	s.mux.Handle("GET /api/v1/false-positive-reports/summary", s.authenticated(s.handleEmployeeReportSummary))
 	s.mux.Handle("GET /api/v1/members/{id}/policies", s.authenticated(s.handleMemberPolicies))
 
 	// Taking a device out of service. Admin-only and audited: retiring cuts a

@@ -309,6 +309,10 @@ func (s *Server) handleListEscalations(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	view := s.peopleView(r)
+	for i := range list {
+		list[i].ActorUser, _ = view.User(list[i].ActorUser, false)
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"escalations": list})
 }
 

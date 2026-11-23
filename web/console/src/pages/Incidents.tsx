@@ -63,7 +63,10 @@ import {
   type InboxTab,
   type ResolutionValue,
 } from "../lib/inbox";
-import { subjectLabel, subjectTitle } from "../lib/userDisplay";
+import { displayUser, userContext } from "../lib/people";
+import { UserName } from "../components/UserName";
+import { RevealButton } from "../components/RevealButton";
+import { EmployeeReportNote } from "../components/EmployeeReport";
 
 type View = "queue" | "tuning" | "trusted";
 
@@ -451,9 +454,12 @@ function IncidentRow({
         ) : null}
       </td>
       <td data-label="User">
-        <span className="path" title={subjectTitle(incident.user_ref)}>
-          {subjectLabel(incident.user_ref)}
-        </span>
+        <UserName
+          className="path"
+          user={incident.user_ref}
+          pseudonymous={incident.user_pseudonymous}
+          max={28}
+        />
         {(incident.tags ?? []).length > 0 ? (
           <div className="inbox-row-tags">
             {(incident.tags ?? []).map((t) => (
@@ -575,7 +581,7 @@ function IncidentPanel({
 
   return (
     <Sheet
-      label={`Incident: ${subjectLabel(incident.user_ref, "case")} on ${channelLabel(incident.channel)}`}
+      label={`Incident: ${displayUser(incident.user_ref, userContext(incident)).text} on ${channelLabel(incident.channel)}`}
       panelClassName="triage-aside"
       onClose={onClose}
     >
@@ -613,13 +619,25 @@ function IncidentPanel({
         <dl className="triage-meta">
           <div>
             <dt>User</dt>
-            <dd
-              className="mono"
-              title={subjectTitle(incident.user_ref, "case")}
-            >
-              {subjectLabel(incident.user_ref, "case")}
+            <dd className="mono">
+              <UserName
+                user={incident.user_ref}
+                pseudonymous={incident.user_pseudonymous}
+                max={32}
+              />
+              <RevealButton incident={incident} />
             </dd>
           </div>
+          {incident.employee_fp_reports ? (
+            <div>
+              <dt>Employee reports</dt>
+              <dd>
+                {incident.employee_fp_reports === 1
+                  ? "1 event reported as a false positive"
+                  : `${incident.employee_fp_reports} events reported as false positives`}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt>Device</dt>
             <dd
@@ -848,6 +866,7 @@ function IncidentTimeline({
                   {shortPath(event.object_path)}
                 </span>
               </div>
+              <EmployeeReportNote report={event.employee_fp_report} />
               <div className="muted timeline-dest">
                 <Destination event={event} />
               </div>

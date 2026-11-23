@@ -98,10 +98,13 @@ func (d browserDecider) Evaluate(obs collector.Observation) (browser.Result, err
 	approveAnswered := obs.Approved || obs.ApprovalDenied
 	pending := (result.Verdict.RequiresJustification() && !justifyAnswered) ||
 		(result.Verdict.RequiresApproval() && !approveAnswered)
+	wrapped := d.wrap(result)
 	if !pending {
 		d.a.record(result, "browser")
+		// Only a recorded event can be reported as a false positive.
+		wrapped.EventID = result.Event.EventID
 	}
-	return d.wrap(result), nil
+	return wrapped, nil
 }
 
 func (d browserDecider) wrap(result decision.Result) browser.Result {
@@ -119,6 +122,7 @@ func (d browserDecider) wrap(result decision.Result) browser.Result {
 		DataTypes:        result.Explain.DataTypes,
 		Instead:          result.Explain.Instead,
 		ApprovedAITool:   result.Explain.ApprovedAITool,
+		Coaching:         result.Explain.Coaching,
 	}
 }
 
