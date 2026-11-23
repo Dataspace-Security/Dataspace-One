@@ -183,11 +183,31 @@ compiled bundle's own signed payload back to confirm the filter is actually embe
 ## Partial
 
 ### OCR / ML classification
-Named as v3+. No code. Needed for scanned documents, photos of screens, and unstructured
-content where regex and checksums genuinely cannot reach (a contract's liability clause,
-free-text customer complaints). Deliberately sequenced last: regex + checksums + EDM reach
-high precision far more cheaply, and ML is worth building once those are saturated, not
-before.
+**OCR: optional, through tesseract.** `internal/extract/ocr.go`, `pdfimage.go`. When
+`tesseract` is installed on the endpoint (found on PATH or where its installers put it),
+the agent's content extraction reads text out of images (PNG, JPEG, TIFF, BMP, GIF, WebP)
+and out of PDFs with almost no text of their own, by handing tesseract the PDF's page
+images (JPEG and JPEG 2000 as they are, CCITT fax wrapped in a TIFF, 8-bit grey or RGB
+as PGM/PPM). The text goes to the same detection engine, exact data matching and
+fingerprints as any other. Bounded: one tesseract at a time, 2 s for a browser upload and
+20 s for a file on disk, images up to 20 MB and ten per PDF, output capped, a minimal
+environment and a private temporary file; tesseract needs no network for any of it.
+Images are no longer skipped by name when OCR is available. A redaction policy never
+rewrites an image as text.
+
+Where tesseract is absent nothing changes, and the agent reports `ocr: unavailable` on
+its heartbeat; the console shows it on the device page and as an informational coverage
+gap (counted, never alerted on). An agent that predates this reports nothing and shows
+nothing. **Packaging tesseract with the agent (binaries and language data, tens of
+megabytes per platform, plus Hindi and other Indic language packs) is a decision for
+later**; today it is the customer's to install. Tested against a stand-in tesseract, not
+the real one; layout analysis and accuracy on real scans are not yet measured. The
+Outlook add-in's server-side check has no OCR.
+
+**ML classification**: not started. Needed for unstructured content where regex and
+checksums genuinely cannot reach (a contract's liability clause, free-text customer
+complaints). Deliberately sequenced last: regex + checksums + EDM reach high precision
+far more cheaply.
 
 ### User-applied classification
 README.md used to state this plainly as pending, and it was: everything else in this
