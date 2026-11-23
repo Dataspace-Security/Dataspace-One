@@ -325,7 +325,7 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	// Somebody who was just stopped asking for an exception. No content and
 	// no evaluation: it is resolved against the offer the earlier answer made.
 	if req.Kind == KindException {
-		return s.requestException(req)
+		return s.requestException(ctx, req)
 	}
 	// Somebody saying the policy got it wrong, against the report offer the
 	// earlier answer made; an offline exception code; and the outcome of
@@ -365,7 +365,7 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	// the attempt that learns it, the same way resolveJustification sets
 	// Justification or Declined before its own call to Evaluate. Computed
 	// before the verdict is known because the dedupe key depends only on the
-	// content, never on what policy makes of it.
+	// content and the person, never on what policy makes of it.
 	dedupeKey := approvalDedupeKey(obs)
 	if state, ok := s.approvalStateFor(dedupeKey); ok {
 		switch state.status {
