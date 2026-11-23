@@ -47,6 +47,10 @@ const (
 		"removes data-loss protection from this machine."
 )
 
+// RuntimeDirectory is the systemd RuntimeDirectory= name, under /run. It must
+// match browser.SystemRuntimeDir on Linux; service_test.go checks they agree.
+const RuntimeDirectory = "dssone"
+
 // Definition is everything an init system needs to run the agent.
 type Definition struct {
 	// Executable is the absolute path to the installed binary.
@@ -165,7 +169,15 @@ func (d Definition) SystemdUnit() (string, error) {
 	// is what lets it see them; these confine what that root can reach.
 	b.WriteString("NoNewPrivileges=true\n")
 	b.WriteString("ProtectSystem=strict\n")
-	b.WriteString("ReadWritePaths=" + d.DataDir + "\n\n")
+	b.WriteString("ReadWritePaths=" + d.DataDir + "\n")
+	// /run/dssone, where a system agent serves the browser channel (see
+	// internal/agent/browser/listener_other.go): the state directory is root's
+	// alone, and the browser's host runs as the signed-in user. Under
+	// ProtectSystem=strict /run is read-only to the unit, so systemd has to
+	// create this for it -- root-owned, 0755, emptied when the agent stops,
+	// which also clears the socket a crash would otherwise leave behind.
+	b.WriteString("RuntimeDirectory=" + RuntimeDirectory + "\n")
+	b.WriteString("RuntimeDirectoryMode=0755\n\n")
 
 	b.WriteString("[Install]\n")
 	b.WriteString("WantedBy=multi-user.target\n")

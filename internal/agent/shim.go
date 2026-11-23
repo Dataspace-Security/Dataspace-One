@@ -222,7 +222,7 @@ func (a *Agent) browserLoop(ctx context.Context) {
 	}
 	defer ln.Close()
 
-	a.log.Info("browser channel open", "endpoint", browser.EndpointFor(a.cfg.DataDir))
+	a.log.Info("browser channel open", "endpoint", ln.Addr().String())
 	if err := a.browser.Serve(ctx, ln); err != nil && ctx.Err() == nil {
 		a.log.Error("browser channel stopped", "err", err)
 	}
