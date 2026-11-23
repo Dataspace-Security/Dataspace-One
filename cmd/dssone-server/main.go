@@ -683,6 +683,9 @@ func run(cfg config, log *slog.Logger) error {
 		go breakGlassSvc.Run(ctx, reg)
 
 		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
+		// Coverage gaps: a notice when a device newly stops being fully
+		// protected. Claims each notice atomically, so safe on every replica.
+		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
 		if cfg.tenancy != "single" {
 			maintenance.TicketingPlanAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
 				return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
