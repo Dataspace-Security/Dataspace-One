@@ -348,6 +348,50 @@ func TestHeartbeatSucceedsWithTheEnrolledCertificate(t *testing.T) {
 	}
 }
 
+// TestHeartbeatRecordsTheAgentsMode: the agent says on every beat whether it is
+// configured to monitor or enforce, and that is the only place the server can
+// learn it. Before this was stored every device read as monitoring forever,
+// which hid the fleet's real stance and left the rollout gate on enforcing
+// devices with nothing to measure.
+func TestHeartbeatRecordsTheAgentsMode(t *testing.T) {
+	f := newFixture(t)
+	cert, _ := f.enroll(t, f.newToken(t, 1), "MACHINE-MODE")
+
+	mode := func() string {
+		t.Helper()
+		devices, err := f.env.DB.ListDevices(context.Background(), f.tenant.ID)
+		if err != nil || len(devices) != 1 {
+			t.Fatalf("list devices: %v (%d)", err, len(devices))
+		}
+		return devices[0].Mode
+	}
+	beat := func(m string) {
+		t.Helper()
+		resp, body := f.post(t, f.client(cert), "/api/agent/v1/heartbeat", protocol.Heartbeat{Mode: m})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("heartbeat(%q) = %d, body %s", m, resp.StatusCode, body)
+		}
+	}
+
+	if got := mode(); got != "monitor" {
+		t.Fatalf("mode after enrolment = %q, want monitor", got)
+	}
+	beat("enforce")
+	if got := mode(); got != "enforce" {
+		t.Fatalf("mode after an enforce heartbeat = %q, want enforce", got)
+	}
+	// An agent too old to say, or one sending nonsense, does not flip it.
+	beat("")
+	beat("block-everything")
+	if got := mode(); got != "enforce" {
+		t.Errorf("mode after empty/unknown heartbeats = %q, want enforce kept", got)
+	}
+	beat("monitor")
+	if got := mode(); got != "monitor" {
+		t.Errorf("mode after a monitor heartbeat = %q, want monitor", got)
+	}
+}
+
 // TestUnknownClientCANeverAuthenticates covers an attacker who runs their own
 // CA and signs a certificate naming a real device.
 //
