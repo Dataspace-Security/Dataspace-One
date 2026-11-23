@@ -516,6 +516,18 @@ describe("buildDocument", () => {
     });
   });
 
+  it("writes named destination lists and reads them back", () => {
+    const state = emptyEditorState();
+    state.channels = ["ai_prompt"];
+    state.destinationGroups = ["genai-services"];
+    expect(buildMatch(state)).toEqual({
+      all: [
+        { channel: ["ai_prompt"] },
+        { destination: { groups: ["genai-services"] } },
+      ],
+    });
+  });
+
   it("writes who-and-where selectors only when they have entries", () => {
     const state = emptyEditorState();
     state.deviceOS = ["windows"];

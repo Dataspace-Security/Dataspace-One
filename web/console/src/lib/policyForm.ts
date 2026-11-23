@@ -251,6 +251,8 @@ export interface EditorState {
   destinationMode: DestinationMode;
   destinationKinds: string[];
   destinationDomains: string[];
+  /** Named destination lists (Protect > Destinations) by slug. */
+  destinationGroups: string[];
   usbVids: string[];
   usbPids: string[];
   serials: string[];
@@ -310,6 +312,7 @@ export function emptyEditorState(): EditorState {
     destinationMode: "deny",
     destinationKinds: [],
     destinationDomains: [],
+    destinationGroups: [],
     usbVids: [],
     usbPids: [],
     serials: [],
@@ -397,6 +400,7 @@ export function parseList(text: string): string[] {
 const DESTINATION_KEYS = [
   "kinds",
   "domains",
+  "groups",
   "usb_vids",
   "usb_pids",
   "serials",
@@ -406,6 +410,7 @@ function destinationSelector(state: EditorState): Raw | undefined {
   const sel: Raw = {};
   if (state.destinationKinds.length) sel.kinds = state.destinationKinds;
   if (state.destinationDomains.length) sel.domains = state.destinationDomains;
+  if (state.destinationGroups.length) sel.groups = state.destinationGroups;
   if (state.usbVids.length) sel.usb_vids = state.usbVids;
   if (state.usbPids.length) sel.usb_pids = state.usbPids;
   if (state.serials.length) sel.serials = state.serials;
@@ -562,19 +567,26 @@ function destinationOf(sel: unknown): Partial<EditorState> | undefined {
   if (setKeys(sel).length === 0) return undefined;
   const kinds = strings(sel.kinds) ?? [];
   const domains = strings(sel.domains) ?? [];
+  const groups = strings(sel.groups) ?? [];
   const vids = strings(sel.usb_vids) ?? [];
   const pids = strings(sel.usb_pids) ?? [];
   const serials = strings(sel.serials) ?? [];
   if (
-    [sel.kinds, sel.domains, sel.usb_vids, sel.usb_pids, sel.serials].some(
-      (v) => isSet(v) && strings(v) === undefined,
-    )
+    [
+      sel.kinds,
+      sel.domains,
+      sel.groups,
+      sel.usb_vids,
+      sel.usb_pids,
+      sel.serials,
+    ].some((v) => isSet(v) && strings(v) === undefined)
   ) {
     return undefined;
   }
   return {
     destinationKinds: kinds,
     destinationDomains: domains,
+    destinationGroups: groups,
     usbVids: vids,
     usbPids: pids,
     serials,
