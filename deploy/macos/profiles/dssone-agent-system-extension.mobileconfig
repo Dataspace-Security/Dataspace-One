@@ -4,14 +4,19 @@
   System extension approval for the Dataspace One Endpoint Security
   extension.
 
-  PLACEHOLDER FOR PHASE 5. THE EXTENSION DOES NOT EXIST YET. DO NOT DEPLOY.
+  PLACEHOLDER FOR PHASE 5. THE EXTENSION'S SOURCE EXISTS BUT HAS NEVER BEEN
+  BUILT, SIGNED OR LOADED. DO NOT DEPLOY.
 
-  macOS is monitor-only today: the agent runs the portable polling collectors
-  and has no Endpoint Security client, so there is nothing for this profile to
-  approve. It is here so the shape is agreed before the extension is built:
+  macOS is monitor-only today. The Endpoint Security extension is source in
+  deploy/shims/macos (never compiled; the ES entitlement has not been
+  granted), so there is nothing signed for this profile to approve. What it
+  approves is fixed:
 
-    - the extension's bundle identifier, proposed:
+    - the extension's bundle identifier:
         com.dataspace.dlp.agent.endpoint-security
+      (PRODUCT_BUNDLE_IDENTIFIER in deploy/shims/macos/project.yml, the
+      identifier HostApp/ShimActivation.swift activates;
+      deploy/shims/shims_test.go checks all three agree)
     - its type: EndpointSecurityExtension
     - the Team ID: REPLACE_WITH_TEAM_ID, from the Apple Developer ID still
       being procured
@@ -60,7 +65,7 @@
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
-	<string>PLACEHOLDER for Phase 5. Approves the Dataspace One Endpoint Security extension, which does not exist yet. Do not deploy.</string>
+	<string>PLACEHOLDER for Phase 5. Approves the Dataspace One Endpoint Security extension (com.dataspace.dlp.agent.endpoint-security), whose source has never been built or signed. Do not deploy.</string>
 	<key>PayloadDisplayName</key>
 	<string>Dataspace One: system extension approval (placeholder)</string>
 	<key>PayloadIdentifier</key>
