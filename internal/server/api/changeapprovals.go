@@ -206,6 +206,12 @@ func (s *Server) registerPublishExecutor() {
 			if err := json.Unmarshal(raw, &pp); err != nil {
 				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
 			}
+			if pp.RestoreFrom != nil {
+				if *pp.RestoreFrom <= 0 {
+					return fmt.Errorf("%w: a positive version to restore is required", changeapproval.ErrInvalidParams)
+				}
+				return nil
+			}
 			if !rollout.ValidSpeed(pp.Speed) || pp.Draft == "" {
 				return fmt.Errorf("%w: a speed and a draft digest are required", changeapproval.ErrInvalidParams)
 			}
@@ -220,6 +226,31 @@ func (s *Server) registerPublishExecutor() {
 			}
 			if s.bundles == nil {
 				return errors.New("policy distribution is not configured")
+			}
+			if pp.RestoreFrom != nil {
+				// The content is fixed by the version; what can have changed
+				// is the plan.
+				source, err := s.db.BundleByVersion(ctx, a.TenantID, *pp.RestoreFrom)
+				if err != nil {
+					return err
+				}
+				old, err := bundle.DecodePolicies(source)
+				if err != nil {
+					return err
+				}
+				rules := make([]planRule, 0, len(old))
+				for _, pol := range old {
+					rules = append(rules, planRule{Name: pol.Name, Match: pol.Match})
+				}
+				_, beyond, err := s.rulesBeyondPlanIn(ctx, a.TenantID, rules)
+				if err != nil {
+					return err
+				}
+				if len(beyond) > 0 {
+					return fmt.Errorf("%w: %s use features this plan does not include",
+						changeapproval.ErrInvalidParams, strings.Join(beyond, ", "))
+				}
+				return nil
 			}
 			draft, err := s.bundles.Draft(ctx, a.TenantID)
 			if err != nil {
@@ -243,22 +274,41 @@ func (s *Server) registerPublishExecutor() {
 			if err := json.Unmarshal(a.Params, &pp); err != nil {
 				return err
 			}
-			superseded := s.supersedable(ctx, a.TenantID, pp.DeviceGroupID)
 			requester := a.RequestedBy
-			record, err := s.bundles.PublishWith(ctx, a.TenantID, pp.DeviceGroupID, &requester, pp.Note,
-				rollout.RolloutOptionsFor(pp.Speed))
-			if err != nil {
-				return err
+			var (
+				record store.Bundle
+				detail map[string]any
+				action = "bundle.publish"
+			)
+			if pp.RestoreFrom != nil {
+				restored, source, err := s.bundles.Restore(ctx, a.TenantID, *pp.RestoreFrom, &requester, pp.Note, nil)
+				if err != nil {
+					return err
+				}
+				record, action = restored, "bundle.restore"
+				detail = scopeDetail(map[string]any{
+					"version": record.Version, "restored_from": *pp.RestoreFrom,
+					"policy_count": record.PolicyCount, "size_bytes": len(record.Payload),
+					"note": pp.Note,
+				}, source.DeviceGroupID)
+			} else {
+				superseded := s.supersedable(ctx, a.TenantID, pp.DeviceGroupID)
+				published, err := s.bundles.PublishWith(ctx, a.TenantID, pp.DeviceGroupID, &requester, pp.Note,
+					rollout.RolloutOptionsFor(pp.Speed))
+				if err != nil {
+					return err
+				}
+				record = published
+				detail = publishDetail(record, pp.DeviceGroupID, pp.Note, pp.Speed, superseded)
 			}
-			detail := publishDetail(record, pp.DeviceGroupID, pp.Note, pp.Speed, superseded)
 			detail["change_approval"] = a.ID.String()
 			detail["requested_by"] = a.RequestedByEmail
 			detail["approved_by"] = approver.Email
 			body, _ := json.Marshal(detail)
 			uid := approver.UserID
-			_, err = s.db.AppendAudit(ctx, store.AuditEntry{
+			_, err := s.db.AppendAudit(ctx, store.AuditEntry{
 				TenantID: a.TenantID, ActorID: &uid, ActorEmail: approver.Email,
-				Action: "bundle.publish", TargetType: "policy_bundle", TargetID: record.ID.String(),
+				Action: action, TargetType: "policy_bundle", TargetID: record.ID.String(),
 				Detail: body,
 			})
 			if err != nil {

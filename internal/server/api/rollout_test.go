@@ -137,7 +137,7 @@ func TestRolloutStatusReportsEveryRing(t *testing.T) {
 		t.Fatalf("rings = %v, want %d entries", body["rings"], store.MaxRing+1)
 	}
 	first, _ := rings[0].(map[string]any)
-	if first["name"] != "internal" {
+	if first["name"] != "pilot" {
 		t.Errorf("ring 0 is named %v, want a name an operator can read", first["name"])
 	}
 	if body["active"] != nil {

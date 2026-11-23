@@ -311,6 +311,19 @@ func TestBundleSimulationUsesTheStrictestMatch(t *testing.T) {
 		t.Errorf("allow count = %d, want 0", result.ByVerdict["allow"])
 	}
 
+	// Put in simulate, the same rule blocks nothing in the preview, because
+	// it will block nothing on devices.
+	if _, err := h.env.DB.SetPolicyStage(ctx, h.tenant.ID, block.ID, "simulate", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := h.svc.RunBundle(ctx, h.tenant.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staged.ByVerdict["block"] != 0 || staged.ByVerdict["log"] != 5 {
+		t.Errorf("in simulate: block %d log %d, want 0 and 5", staged.ByVerdict["block"], staged.ByVerdict["log"])
+	}
+
 	// The same block rule on its own matches the same five.
 	alone, err := h.svc.Run(ctx, h.tenant.ID, blockAadhaar(), 0)
 	if err != nil {

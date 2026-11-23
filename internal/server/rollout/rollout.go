@@ -524,7 +524,9 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 func RingName(ring int16) string {
 	switch ring {
 	case store.RingInternal:
-		return "internal"
+		// "pilot", the word the console and the Devices page use for the
+		// hand-picked first ring; the constant keeps its older name.
+		return "pilot"
 	case store.RingCanary:
 		return "canary (1%)"
 	case store.RingEarly:
