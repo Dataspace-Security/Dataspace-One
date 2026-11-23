@@ -39,6 +39,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/license"
 	"github.com/dataspace-security/dssone/internal/server/accuracy"
 	"github.com/dataspace-security/dssone/internal/server/agentapi"
+	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/auth"
 	"github.com/dataspace-security/dssone/internal/server/billing"
@@ -760,6 +761,20 @@ func run(cfg config, log *slog.Logger) error {
 		go rolloutSvc.Run(ctx, log)
 	}
 
+	// Agent self-update through the same rings. The releases are the
+	// agent-dist directory the installer is served from; offers are signed
+	// with the tenant's bundle signing key, so without key management
+	// (bundleSvc nil) the fleet's versions are shown and nothing can start.
+	var agentSigner agentupdate.Signer
+	if bundleSvc != nil {
+		agentSigner = bundleSvc
+	}
+	agentUpdateSvc := agentupdate.New(db, agentupdate.NewCatalog(cfg.agentDistDir), agentSigner, time.Now).
+		WithNotifier(notifySvc)
+	if r.ServesConsole() {
+		go agentUpdateSvc.Run(ctx, log)
+	}
+
 	var oidcSvc *oidc.Service
 	switch {
 	case sealer == nil:
@@ -989,6 +1004,7 @@ func run(cfg config, log *slog.Logger) error {
 			Notify:          notifySvc,
 			Simulate:        simulateSvc,
 			Rollouts:        rolloutSvc,
+			AgentUpdates:    agentUpdateSvc,
 			Datasets:        datasetSvc,
 			Fingerprints:    fingerprintSvc,
 			Patch:           patchSvc,
@@ -1584,6 +1600,9 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
 	handler.SetWebhooks(hooks)
 	handler.SetNotifier(notifier)
+	// Agent update binaries, from the same agent-dist directory the console
+	// serves the installer from. An ingest-only process needs the flag too.
+	handler.SetAgentReleases(agentupdate.NewCatalog(cfg.agentDistDir))
 	// A nil *Service must not become a non-nil interface: the patch routes
 	// answer 503 only while the interface itself is nil.
 	if patch != nil {

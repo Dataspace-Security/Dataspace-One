@@ -15,6 +15,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"os"
@@ -32,6 +33,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/discovery"
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
+	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
@@ -89,6 +91,15 @@ type Agent struct {
 	patchMgr  *patchengine.Manager
 	patchHook func(ctx context.Context)
 
+	// updater replaces this binary when the control plane offers a new
+	// agent version (internal/agent/selfupdate). Nil when the agent was not
+	// told its own path, which only tests do.
+	updater *selfupdate.Updater
+	// stopRun ends Run early, and restarting says it was to be restarted
+	// into a new binary.
+	stopRun    context.CancelFunc
+	restarting atomic.Bool
+
 	// client is replaced on certificate renewal, so it is guarded.
 	clientMu sync.RWMutex
 	client   *client.Client
@@ -127,6 +138,12 @@ type Options struct {
 	// test prove that a failing or panicking patch path leaves the DLP loops
 	// running. Production leaves it nil.
 	PatchRun func(ctx context.Context)
+
+	// Executable is this binary's path, which self-update replaces; empty
+	// leaves self-update off. Supervised says a service manager restarts the
+	// agent when it exits, without which it will not update itself.
+	Executable string
+	Supervised bool
 }
 
 func New(opt Options) (*Agent, error) {
@@ -288,11 +305,48 @@ func New(opt Options) (*Agent, error) {
 			a.patch.SetManager(mgr)
 		}
 	}
+
+	if opt.Executable != "" {
+		u, err := selfupdate.New(selfupdate.Options{
+			DataDir: opt.Config.DataDir, Exe: opt.Executable, Running: opt.Version,
+			Key:        ed25519.PublicKey(opt.Identity.BundleSigningKey),
+			UserMode:   opt.Config.UserMode,
+			Insecure:   opt.Config.InsecureSkipVerify,
+			Supervised: opt.Supervised,
+			Download: func(ctx context.Context, version, file string) (io.ReadCloser, error) {
+				return a.api().AgentUpdateFile(ctx, version, file)
+			},
+			Restart: a.restartForUpdate,
+			Log:     opt.Log,
+		})
+		if err != nil {
+			opt.Log.Warn("agent self-update unavailable", "err", err)
+		} else {
+			a.updater = u
+		}
+	}
 	return a, nil
+}
+
+// restartForUpdate runs once a new binary is in place: one more heartbeat,
+// so the console hears "restarting" from this binary rather than silence,
+// then Run winds down and returns selfupdate.ErrRestart.
+func (a *Agent) restartForUpdate() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := a.api().Heartbeat(ctx, a.heartbeat()); err != nil {
+		a.log.Debug("could not report the restart", "err", err)
+	}
+	a.restarting.Store(true)
+	if a.stopRun != nil {
+		a.stopRun()
+	}
 }
 
 // Run starts every loop and returns when ctx ends.
 func (a *Agent) Run(ctx context.Context) error {
+	ctx, a.stopRun = context.WithCancel(ctx)
+	defer a.stopRun()
 	a.started = time.Now()
 	a.log.Info("agent starting",
 		"device_id", a.id.DeviceID,
@@ -369,6 +423,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	// driving that same browser.Server. A deployment with the channel
 	// disabled just never has anything to drain or poll.
 	start("approvals", func() { a.approvalLoop(ctx) })
+	if a.updater != nil {
+		start("selfupdate", func() { a.updater.Run(ctx) })
+	}
 
 	<-ctx.Done()
 	a.log.Info("agent stopping")
@@ -378,7 +435,14 @@ func (a *Agent) Run(ctx context.Context) error {
 	wg.Wait()
 	a.drain(observations)
 
-	return a.spool.Close()
+	err := a.spool.Close()
+	if a.restarting.Load() {
+		if err != nil {
+			a.log.Warn("spool did not close cleanly before the restart", "err", err)
+		}
+		return selfupdate.ErrRestart
+	}
+	return err
 }
 
 // recoverLoop keeps one failing loop from taking the process down.
@@ -699,6 +763,13 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 
 		a.setEnforcementSuppressed(resp.EnforcementDisabled, resp.EnforcementReason)
 
+		if a.updater != nil {
+			a.updater.CheckedIn()
+			if resp.AgentUpdate != nil {
+				a.updater.Offer(*resp.AgentUpdate)
+			}
+		}
+
 		timer.Reset(jitter(a.cfg.HeartbeatInterval))
 	}
 }
@@ -732,7 +803,13 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 
+	var update *protocol.AgentUpdateStatus
+	if a.updater != nil {
+		update = a.updater.Status()
+	}
+
 	return protocol.Heartbeat{
+		Update:        update,
 		DeviceID:      a.id.DeviceID,
 		SentAt:        time.Now().UTC(),
 		AgentVersion:  a.loop.Version(),
