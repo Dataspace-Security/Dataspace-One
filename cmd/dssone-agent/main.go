@@ -29,6 +29,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/instance"
+	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/service"
 	"github.com/dataspace-security/dssone/internal/enrolcode"
 )
@@ -60,6 +61,11 @@ func main() {
 		err = runInstall(os.Args[2:], log)
 	case "uninstall":
 		err = runUninstall(os.Args[2:], log)
+	case "version":
+		// Exactly the version and nothing else: self-update runs a new
+		// binary with this to prove it runs here and is what it claims.
+		fmt.Println(version)
+		return
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -69,6 +75,13 @@ func main() {
 		os.Exit(2)
 	}
 
+	if errors.Is(err, selfupdate.ErrRestart) {
+		// A new binary is in place (or the previous one was put back): exit
+		// so the service manager starts it. Non-zero, which is what makes
+		// Windows service recovery act.
+		log.Info("exiting to restart into the updated agent")
+		os.Exit(selfupdate.RestartExitCode)
+	}
 	if err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
@@ -86,6 +99,7 @@ Usage:
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
   dssone-agent status [-data-dir <path>]
+  dssone-agent version
 
 An enrolment code (dsone1.…, shown in the console beside the token) carries the
 control plane address, so the code alone is enough, right after the command.
@@ -332,13 +346,6 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 	defer lock.Release()
 
-	a, err := agent.New(agent.Options{
-		Config: cfg, Identity: identity, Version: version, Log: log,
-	})
-	if err != nil {
-		return err
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -348,7 +355,44 @@ func runAgent(args []string, log *slog.Logger) error {
 	ctx, done := runService(ctx, log)
 	defer done()
 
+	// A binary swapped in by self-update counts its own starts until it has
+	// proved itself, and puts the previous one back if it keeps failing.
+	// After the service has started, so that the exit which follows a
+	// restore is a failure the service manager answers by starting again.
+	exe := selfExecutable()
+	if exe != "" {
+		res, err := selfupdate.OnStart(cfg.DataDir, exe, version, runtime.GOOS == "windows", time.Now(), log)
+		if err != nil {
+			log.Warn("could not check for a pending agent update", "err", err)
+		}
+		if res == selfupdate.StartRestored {
+			return selfupdate.ErrRestart
+		}
+	}
+
+	a, err := agent.New(agent.Options{
+		Config: cfg, Identity: identity, Version: version, Log: log,
+		Executable: exe, Supervised: supervised(),
+	})
+	if err != nil {
+		return err
+	}
+
 	return a.Run(ctx)
+}
+
+// selfExecutable is the path the service manager starts, with symlinks
+// resolved so a swap replaces the file and not a link to it. "" when it
+// cannot be found, which leaves self-update off.
+func selfExecutable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return exe
 }
 
 func runStatus(args []string) error {

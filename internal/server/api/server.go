@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
@@ -101,6 +102,9 @@ type Server struct {
 	// rollouts is nil when staged rollout is not configured; the status endpoint
 	// then reports rings and history without a promotion assessment.
 	rollouts *rollout.Service
+	// agentUpdates is nil when agent self-update is not wired; the console
+	// then shows the fleet's versions and no way to start an update.
+	agentUpdates *agentupdate.Service
 	// datasets is nil when exact data matching is not configured.
 	datasets *dataset.Service
 	// fingerprints is nil when key management is not configured, the same
@@ -230,7 +234,9 @@ type Options struct {
 	// passes the one the sweeps and ingest also use.
 	Notify   *notify.Service
 	Rollouts *rollout.Service
-	Datasets *dataset.Service
+	// AgentUpdates runs agent self-update rollouts; nil leaves it off.
+	AgentUpdates *agentupdate.Service
+	Datasets     *dataset.Service
 	// PlatformAdminToken is the shared secret behind the platform operations
 	// on an account -- suspend, unsuspend, record a failed charge. Empty on
 	// a deployment that has none, where those endpoints answer 503.
@@ -333,6 +339,7 @@ func New(db *store.DB, opt Options) *Server {
 		commands: opt.Commands,
 		oidc:     opt.OIDC, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
 		datasets:        opt.Datasets,
+		agentUpdates:    opt.AgentUpdates,
 		fingerprints:    opt.Fingerprints,
 		sealer:          opt.Sealer,
 		compliance:      opt.Compliance,
@@ -560,6 +567,13 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/rollouts/{id}/promote", s.authenticated(s.handlePromoteRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/rollback", s.authenticated(s.handleRollbackRollout))
+	// Agent self-update through the same rings (agentupdate.go).
+	s.mux.Handle("GET /api/v1/agent-update", s.authenticated(s.handleAgentUpdateStatus))
+	s.mux.Handle("POST /api/v1/agent-update", s.authenticated(s.handleStartAgentUpdate))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/promote", s.authenticated(s.handlePromoteAgentUpdate))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/halt", s.authenticated(s.handleHaltAgentUpdate))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/rollback", s.authenticated(s.handleRollbackAgentUpdate))
+	s.mux.Handle("GET /api/v1/devices/{id}/agent-update", s.authenticated(s.handleDeviceAgentUpdate))
 	s.mux.Handle("GET /api/v1/enforcement", s.authenticated(s.handleGetEnforcement))
 	s.mux.Handle("PUT /api/v1/enforcement", s.authenticated(s.handleSetEnforcement))
 

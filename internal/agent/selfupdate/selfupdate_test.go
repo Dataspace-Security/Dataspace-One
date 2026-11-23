@@ -1,0 +1,598 @@
+package selfupdate
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/protocol"
+)
+
+var quiet = slog.New(slog.DiscardHandler)
+
+func sum(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+type signer struct {
+	pub  ed25519.PublicKey
+	priv ed25519.PrivateKey
+}
+
+func newSigner(t *testing.T) signer {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer{pub, priv}
+}
+
+func (s signer) offer(t *testing.T, version string, rollback bool, files map[string]string) protocol.AgentUpdate {
+	t.Helper()
+	d, err := json.Marshal(protocol.AgentUpdateDescriptor{
+		Purpose: protocol.AgentUpdatePurpose, TenantID: "t", Version: version,
+		Rollback: rollback, IssuedAt: time.Now().UTC(), Files: files,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return protocol.AgentUpdate{Version: version, Rollback: rollback, Descriptor: d,
+		Signature: ed25519.Sign(s.priv, d)}
+}
+
+// --- Verify ----------------------------------------------------------------
+
+func TestVerifyOfferAcceptsASignedOfferAndPicksThisPlatform(t *testing.T) {
+	s := newSigner(t)
+	files := map[string]string{"dssone-agent-linux-amd64": strings.Repeat("ab", 32),
+		"dssone-agent-windows-amd64.exe": strings.Repeat("cd", 32)}
+	o, err := VerifyOffer(s.offer(t, "1.2.0", false, files), s.pub, "dssone-agent-windows-amd64.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Version != "1.2.0" || o.SHA256 != strings.Repeat("cd", 32) || o.Rollback {
+		t.Errorf("offer = %+v", o)
+	}
+	o, err = VerifyOffer(s.offer(t, "1.2.0", false, files), s.pub, "dssone-agent-darwin-arm64")
+	if err != nil || o.SHA256 != "" {
+		t.Errorf("a platform the release lacks: %+v, %v", o, err)
+	}
+}
+
+func TestVerifyOfferRefusesAnythingNotSignedAsAnAgentUpdate(t *testing.T) {
+	s := newSigner(t)
+	other := newSigner(t)
+	good := s.offer(t, "1.2.0", false, map[string]string{"dssone-agent-linux-amd64": strings.Repeat("ab", 32)})
+
+	cases := map[string]func() (protocol.AgentUpdate, ed25519.PublicKey){
+		"another key": func() (protocol.AgentUpdate, ed25519.PublicKey) { return good, other.pub },
+		"no key":      func() (protocol.AgentUpdate, ed25519.PublicKey) { return good, nil },
+		"tampered descriptor": func() (protocol.AgentUpdate, ed25519.PublicKey) {
+			u := good
+			u.Descriptor = bytes.Replace(u.Descriptor, []byte("1.2.0"), []byte("9.9.9"), 1)
+			return u, s.pub
+		},
+		"unsigned version differs": func() (protocol.AgentUpdate, ed25519.PublicKey) {
+			u := good
+			u.Version = "9.9.9"
+			return u, s.pub
+		},
+		"rollback flag added in transit": func() (protocol.AgentUpdate, ed25519.PublicKey) {
+			u := good
+			u.Rollback = true
+			return u, s.pub
+		},
+		"a signed policy, not an update": func() (protocol.AgentUpdate, ed25519.PublicKey) {
+			d := []byte(`{"purpose":"policy","version":"1.2.0"}`)
+			return protocol.AgentUpdate{Version: "1.2.0", Descriptor: d, Signature: ed25519.Sign(s.priv, d)}, s.pub
+		},
+	}
+	for name, mk := range cases {
+		u, key := mk()
+		if _, err := VerifyOffer(u, key, "dssone-agent-linux-amd64"); !errors.Is(err, ErrBadOffer) {
+			t.Errorf("%s: err = %v, want ErrBadOffer", name, err)
+		}
+	}
+}
+
+// --- Decide ----------------------------------------------------------------
+
+func TestDecide(t *testing.T) {
+	sha := strings.Repeat("ab", 32)
+	ok := Env{Running: "1.1.0", Supervised: true}
+	for _, c := range []struct {
+		name  string
+		offer Offer
+		env   Env
+		want  Action
+	}{
+		{"newer version", Offer{Version: "1.2.0", SHA256: sha}, ok, Download},
+		{"same version", Offer{Version: "1.1.0", SHA256: sha}, ok, Nothing},
+		{"unordered commit builds", Offer{Version: "0.0.0-bbb", SHA256: sha},
+			Env{Running: "0.0.0-aaa", Supervised: true}, Download},
+		{"older, not a rollback", Offer{Version: "1.0.0", SHA256: sha}, ok, Refuse},
+		{"older, as a rollback", Offer{Version: "1.0.0", Rollback: true, SHA256: sha}, ok, Download},
+		{"per-user install", Offer{Version: "1.2.0", SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, UserMode: true}, Refuse},
+		{"insecure agent", Offer{Version: "1.2.0", SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, Insecure: true}, Refuse},
+		{"run by hand", Offer{Version: "1.2.0", SHA256: sha}, Env{Running: "1.1.0"}, Refuse},
+		{"still confirming the last one", Offer{Version: "1.3.0", SHA256: sha},
+			Env{Running: "1.2.0", Supervised: true, State: State{Phase: phasePending, Target: "1.2.0"}}, Nothing},
+		{"no binary for this platform", Offer{Version: "1.2.0"}, ok, Unavailable},
+		{"already failed here", Offer{Version: "1.2.0", SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, State: State{Abandoned: []string{"1.2.0@" + sha}}}, Nothing},
+		{"rollback to the binary kept on disk", Offer{Version: "1.0.0", Rollback: true},
+			Env{Running: "1.1.0", Supervised: true, HavePrevious: true,
+				State: State{Phase: phaseDone, Previous: "1.0.0"}}, RestorePrevious},
+		{"rollback, kept binary has other bytes", Offer{Version: "1.0.0", Rollback: true, SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, HavePrevious: true,
+				State: State{Phase: phaseDone, Previous: "1.0.0", PreviousSHA256: strings.Repeat("ff", 32)}}, Download},
+		{"rollback, nothing kept and nothing served", Offer{Version: "1.0.0", Rollback: true},
+			Env{Running: "1.1.0", Supervised: true}, Unavailable},
+	} {
+		if got := Decide(c.offer, c.env); got.Action != c.want {
+			t.Errorf("%s: action = %v (%s), want %v", c.name, got.Action, got.Reason, c.want)
+		}
+	}
+}
+
+// --- Swap ------------------------------------------------------------------
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestInstallAndRestoreBothWays(t *testing.T) {
+	for _, aside := range []bool{false, true} {
+		dir := t.TempDir()
+		p := Paths{Exe: filepath.Join(dir, "dssone-agent")}
+		writeFile(t, p.Exe, "old")
+		writeFile(t, p.Staged(), "new")
+
+		if err := Install(p.Exe, p.Staged(), p.Previous(), aside); err != nil {
+			t.Fatalf("aside=%v install: %v", aside, err)
+		}
+		if got := readFile(t, p.Exe); got != "new" {
+			t.Errorf("aside=%v: exe = %q after install", aside, got)
+		}
+		if got := readFile(t, p.Previous()); got != "old" {
+			t.Errorf("aside=%v: previous = %q", aside, got)
+		}
+		if _, err := os.Stat(p.Staged()); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("aside=%v: staged file left behind", aside)
+		}
+
+		if err := Restore(p.Exe, p.Previous(), p.Failed(), aside); err != nil {
+			t.Fatalf("aside=%v restore: %v", aside, err)
+		}
+		if got := readFile(t, p.Exe); got != "old" {
+			t.Errorf("aside=%v: exe = %q after restore", aside, got)
+		}
+		if got := readFile(t, p.Failed()); got != "new" {
+			t.Errorf("aside=%v: the failing binary was not kept: %q", aside, got)
+		}
+	}
+}
+
+func TestInstallLeavesTheRunningBinaryWhenThereIsNothingStaged(t *testing.T) {
+	dir := t.TempDir()
+	p := Paths{Exe: filepath.Join(dir, "dssone-agent")}
+	writeFile(t, p.Exe, "old")
+	for _, aside := range []bool{false, true} {
+		if err := Install(p.Exe, p.Staged(), p.Previous(), aside); err == nil {
+			t.Errorf("aside=%v: install with nothing staged succeeded", aside)
+		}
+		if got := readFile(t, p.Exe); got != "old" {
+			t.Errorf("aside=%v: exe = %q", aside, got)
+		}
+	}
+	if err := Restore(p.Exe, p.Previous(), p.Failed(), false); err == nil {
+		t.Error("restore with nothing kept succeeded")
+	}
+}
+
+func TestStagedNameKeepsTheWindowsExtensionLast(t *testing.T) {
+	if got := (Paths{Exe: `C:\Program Files\Dataspace One\dssone-agent.exe`}).Staged(); got != `C:\Program Files\Dataspace One\dssone-agent.new.exe` {
+		t.Errorf("staged = %q", got)
+	}
+	if got := (Paths{Exe: "/usr/local/bin/dssone-agent"}).Staged(); got != "/usr/local/bin/dssone-agent.new" {
+		t.Errorf("staged = %q", got)
+	}
+}
+
+// --- Start counting and fallback --------------------------------------------
+
+func TestOnStartCountsThenRestoresAndAbandons(t *testing.T) {
+	data, bin := t.TempDir(), t.TempDir()
+	p := Paths{Exe: filepath.Join(bin, "dssone-agent")}
+	writeFile(t, p.Exe, "new")
+	writeFile(t, p.Previous(), "old")
+	if err := SaveState(data, State{Phase: phasePending, Target: "1.2.0", TargetSHA256: "aa", Previous: "1.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := 1; i <= MaxStarts; i++ {
+		res, err := OnStart(data, p.Exe, "1.2.0", false, now, quiet)
+		if err != nil || res != StartNormal {
+			t.Fatalf("start %d: %v, %v", i, res, err)
+		}
+		st, _ := LoadState(data)
+		if st.Starts != i || st.Status.State != protocol.UpdateConfirming {
+			t.Fatalf("start %d: state %+v", i, st)
+		}
+	}
+	res, err := OnStart(data, p.Exe, "1.2.0", false, now, quiet)
+	if err != nil || res != StartRestored {
+		t.Fatalf("start %d: %v, %v; want the previous binary restored", MaxStarts+1, res, err)
+	}
+	if got := readFile(t, p.Exe); got != "old" {
+		t.Errorf("exe = %q after the fallback", got)
+	}
+	st, _ := LoadState(data)
+	if st.Phase != phaseFailed || st.Status.State != protocol.UpdateFailed || !st.abandoned("1.2.0", "aa") {
+		t.Errorf("state after fallback = %+v", st)
+	}
+	if !strings.Contains(st.Status.Detail, "did not stay up") {
+		t.Errorf("detail = %q", st.Status.Detail)
+	}
+
+	// The restored binary starts normally and leaves it be.
+	if res, err := OnStart(data, p.Exe, "1.1.0", false, now, quiet); err != nil || res != StartNormal {
+		t.Errorf("restored binary's start: %v, %v", res, err)
+	}
+}
+
+func TestOnStartForgetsAPendingUpdateWhenAnotherVersionStarts(t *testing.T) {
+	data := t.TempDir()
+	_ = SaveState(data, State{Phase: phasePending, Target: "1.2.0", Previous: "1.1.0",
+		Status: protocol.AgentUpdateStatus{State: protocol.UpdateRestarting}})
+	if res, err := OnStart(data, "/nonexistent", "1.3.0", false, time.Now(), quiet); err != nil || res != StartNormal {
+		t.Fatalf("%v, %v", res, err)
+	}
+	st, _ := LoadState(data)
+	if st.Phase != phaseNone || st.Status.State != "" {
+		t.Errorf("state = %+v", st)
+	}
+}
+
+// --- The updater, end to end on temp directories ---------------------------
+
+type fakeServer struct {
+	files map[string][]byte // version/file -> bytes
+	calls int
+}
+
+func (f *fakeServer) download(_ context.Context, version, file string) (io.ReadCloser, error) {
+	f.calls++
+	b, ok := f.files[version+"/"+file]
+	if !ok {
+		return nil, errors.New("404")
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
+}
+
+type rig struct {
+	t         *testing.T
+	data      string
+	paths     Paths
+	srv       *fakeServer
+	signer    signer
+	restarted int
+	now       time.Time
+}
+
+const file = "dssone-agent-linux-amd64"
+
+func newRig(t *testing.T) *rig {
+	r := &rig{t: t, data: t.TempDir(), srv: &fakeServer{files: map[string][]byte{}},
+		signer: newSigner(t), now: time.Now()}
+	r.paths = Paths{Exe: filepath.Join(t.TempDir(), "dssone-agent")}
+	writeFile(t, r.paths.Exe, "binary 1.1.0")
+	return r
+}
+
+func (r *rig) updater(running string, mod func(*Options)) *Updater {
+	r.t.Helper()
+	aside := false
+	opt := Options{
+		DataDir: r.data, Exe: r.paths.Exe, Running: running, GOOS: "linux", GOARCH: "amd64",
+		Key: r.signer.pub, Supervised: true, RenameAside: &aside,
+		Download: r.srv.download,
+		CheckBinary: func(_ context.Context, path, version string, _ bool) error {
+			if got := readFile(r.t, path); got != "binary "+version {
+				return errors.New("the new binary says it is something else")
+			}
+			return nil
+		},
+		Restart: func() { r.restarted++ },
+		Log:     quiet,
+		Now:     func() time.Time { return r.now },
+	}
+	if mod != nil {
+		mod(&opt)
+	}
+	u, err := New(opt)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return u
+}
+
+func (r *rig) publish(version string) protocol.AgentUpdate {
+	body := []byte("binary " + version)
+	r.srv.files[version+"/"+file] = body
+	return r.signer.offer(r.t, version, false, map[string]string{file: sum(body)})
+}
+
+func TestUpdaterTakesANewVersionAndConfirmsIt(t *testing.T) {
+	r := newRig(t)
+	offer := r.publish("1.2.0")
+
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	if r.restarted != 1 {
+		t.Fatalf("restart called %d times", r.restarted)
+	}
+	if got := readFile(t, r.paths.Exe); got != "binary 1.2.0" {
+		t.Errorf("exe = %q", got)
+	}
+	if got := readFile(t, r.paths.Previous()); got != "binary 1.1.0" {
+		t.Errorf("previous = %q", got)
+	}
+	if s := u.Status(); s == nil || s.State != protocol.UpdateRestarting || s.Target != "1.2.0" {
+		t.Errorf("status before restart = %+v", s)
+	}
+	if entries, _ := os.ReadDir(Dir(r.data)); len(entries) != 1 {
+		t.Errorf("downloads left in the data dir: %v", entries)
+	}
+
+	// The service manager starts the new binary.
+	if res, err := OnStart(r.data, r.paths.Exe, "1.2.0", false, r.now, quiet); err != nil || res != StartNormal {
+		t.Fatalf("start: %v, %v", res, err)
+	}
+	u = r.updater("1.2.0", nil)
+	if s := u.Status(); s.State != protocol.UpdateConfirming {
+		t.Errorf("status after start = %+v", s)
+	}
+	// Offered again before it is confirmed: nothing happens.
+	if err := u.Handle(context.Background(), offer); err != nil || r.restarted != 1 {
+		t.Errorf("re-offer: %v, restarted %d", err, r.restarted)
+	}
+	u.CheckedIn()
+	if s := u.Status(); s.State != protocol.UpdateConfirming {
+		t.Errorf("confirmed before ConfirmAfter: %+v", s)
+	}
+	r.now = r.now.Add(ConfirmAfter)
+	u.CheckedIn()
+	if s := u.Status(); s.State != protocol.UpdateUpdated || s.Previous != "1.1.0" {
+		t.Errorf("status after confirm = %+v", s)
+	}
+}
+
+func TestUpdaterRefusesAWrongDownloadAndRetriesLater(t *testing.T) {
+	r := newRig(t)
+	offer := r.publish("1.2.0")
+	r.srv.files["1.2.0/"+file] = []byte("something else")
+
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(context.Background(), offer); err == nil {
+		t.Fatal("a download that does not match the signed hash was accepted")
+	}
+	if r.restarted != 0 || readFile(t, r.paths.Exe) != "binary 1.1.0" {
+		t.Fatal("the running binary was touched")
+	}
+	if s := u.Status(); s.State != protocol.UpdateFailed || !strings.Contains(s.Detail, "SHA-256") {
+		t.Errorf("status = %+v", s)
+	}
+	if _, err := os.Stat(r.paths.Staged()); !errors.Is(err, os.ErrNotExist) {
+		t.Error("an unverified binary was staged beside the executable")
+	}
+
+	calls := r.srv.calls
+	_ = u.Handle(context.Background(), offer)
+	if r.srv.calls != calls {
+		t.Error("a failed offer was retried at once instead of after a pause")
+	}
+	r.srv.files["1.2.0/"+file] = []byte("binary 1.2.0")
+	r.now = r.now.Add(retryAfterFailure)
+	if err := u.Handle(context.Background(), offer); err != nil || r.restarted != 1 {
+		t.Errorf("retry after the pause: %v, restarted %d", err, r.restarted)
+	}
+}
+
+func TestUpdaterRefusesABinaryThatSaysAnotherVersion(t *testing.T) {
+	r := newRig(t)
+	body := []byte("binary 0.9.0")
+	r.srv.files["1.2.0/"+file] = body
+	offer := r.signer.offer(t, "1.2.0", false, map[string]string{file: sum(body)})
+
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(context.Background(), offer); err == nil || r.restarted != 0 {
+		t.Fatalf("err %v, restarted %d", err, r.restarted)
+	}
+	if _, err := os.Stat(r.paths.Staged()); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the rejected binary was left staged")
+	}
+}
+
+func TestUpdaterRefusalsAreReportedAndTouchNothing(t *testing.T) {
+	for name, mod := range map[string]func(*Options){
+		"per-user":     func(o *Options) { o.UserMode = true },
+		"insecure":     func(o *Options) { o.Insecure = true },
+		"unsupervised": func(o *Options) { o.Supervised = false },
+	} {
+		r := newRig(t)
+		offer := r.publish("1.2.0")
+		u := r.updater("1.1.0", mod)
+		if err := u.Handle(context.Background(), offer); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if s := u.Status(); s == nil || s.State != protocol.UpdateRefused {
+			t.Errorf("%s: status = %+v", name, s)
+		}
+		if r.srv.calls != 0 || r.restarted != 0 {
+			t.Errorf("%s: downloaded %d, restarted %d", name, r.srv.calls, r.restarted)
+		}
+	}
+}
+
+func TestUpdaterRefusesADowngradeButTakesASignedRollback(t *testing.T) {
+	r := newRig(t)
+	writeFile(t, r.paths.Exe, "binary 1.2.0")
+	down := r.publish("1.1.0")
+
+	u := r.updater("1.2.0", nil)
+	if err := u.Handle(context.Background(), down); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.Status(); s.State != protocol.UpdateRefused || r.restarted != 0 {
+		t.Fatalf("a downgrade was not refused: %+v", s)
+	}
+
+	back := r.signer.offer(t, "1.1.0", true, map[string]string{file: sum([]byte("binary 1.1.0"))})
+	if err := u.Handle(context.Background(), back); err != nil {
+		t.Fatal(err)
+	}
+	if r.restarted != 1 || readFile(t, r.paths.Exe) != "binary 1.1.0" {
+		t.Errorf("rollback not applied: restarted %d, exe %q", r.restarted, readFile(t, r.paths.Exe))
+	}
+}
+
+func TestUpdaterRollsBackToTheBinaryItKeptWithoutDownloading(t *testing.T) {
+	r := newRig(t)
+	offer := r.publish("1.2.0")
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = OnStart(r.data, r.paths.Exe, "1.2.0", false, r.now, quiet)
+	u = r.updater("1.2.0", nil)
+	r.now = r.now.Add(ConfirmAfter)
+	u.CheckedIn()
+
+	// The server no longer has 1.1.0: the rollback carries no files.
+	delete(r.srv.files, "1.1.0/"+file)
+	calls := r.srv.calls
+	back := r.signer.offer(t, "1.1.0", true, map[string]string{})
+	if err := u.Handle(context.Background(), back); err != nil {
+		t.Fatal(err)
+	}
+	if r.srv.calls != calls {
+		t.Error("the rollback downloaded instead of restoring the kept binary")
+	}
+	if got := readFile(t, r.paths.Exe); got != "binary 1.1.0" {
+		t.Errorf("exe = %q after rollback", got)
+	}
+	st, _ := LoadState(r.data)
+	if st.Phase != phasePending || st.Target != "1.1.0" || st.Previous != "1.2.0" {
+		t.Errorf("state after rollback = %+v", st)
+	}
+}
+
+func TestUpdaterAfterAFallbackDoesNotTryTheSameBytesAgain(t *testing.T) {
+	r := newRig(t)
+	offer := r.publish("1.2.0")
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	// The new binary crashes on every start.
+	for i := 0; i <= MaxStarts; i++ {
+		_, _ = OnStart(r.data, r.paths.Exe, "1.2.0", false, r.now, quiet)
+	}
+	if got := readFile(t, r.paths.Exe); got != "binary 1.1.0" {
+		t.Fatalf("exe = %q; the fallback did not restore", got)
+	}
+	u = r.updater("1.1.0", nil)
+	if s := u.Status(); s.State != protocol.UpdateFailed {
+		t.Errorf("status after fallback = %+v", s)
+	}
+	calls := r.srv.calls
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	if r.srv.calls != calls || r.restarted != 1 {
+		t.Error("an update that did not stay up was downloaded again")
+	}
+}
+
+func TestUpdaterReportsAnOfferThatDoesNotVerify(t *testing.T) {
+	r := newRig(t)
+	offer := r.publish("1.2.0")
+	offer.Signature[0] ^= 0xff
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(context.Background(), offer); !errors.Is(err, ErrBadOffer) {
+		t.Fatalf("err = %v", err)
+	}
+	if s := u.Status(); s.State != protocol.UpdateFailed || r.srv.calls != 0 {
+		t.Errorf("status = %+v, downloads %d", s, r.srv.calls)
+	}
+}
+
+func TestRunVersion(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("needs /bin/sh")
+	}
+	dir := t.TempDir()
+	script := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		writeFile(t, p, "#!/bin/sh\n"+body+"\n")
+		return p
+	}
+	good := script("good", `echo 1.2.0`)
+	if err := RunVersion(context.Background(), good, "1.2.0", false); err != nil {
+		t.Errorf("good binary: %v", err)
+	}
+	if err := RunVersion(context.Background(), good, "1.3.0", false); err == nil {
+		t.Error("a binary printing another version was accepted")
+	}
+	old := script("old", `echo 'dssone-agent: unknown command "version"' >&2; exit 2`)
+	if err := RunVersion(context.Background(), old, "1.0.0", false); err == nil {
+		t.Error("an agent without the version command was accepted for an upgrade")
+	}
+	if err := RunVersion(context.Background(), old, "1.0.0", true); err != nil {
+		t.Errorf("an agent without the version command was refused for a rollback: %v", err)
+	}
+	if err := RunVersion(context.Background(), filepath.Join(dir, "missing"), "1.0.0", true); err == nil {
+		t.Error("a binary that does not run was accepted")
+	}
+}
+
+func TestOfferNeverBlocksAndKeepsTheNewest(t *testing.T) {
+	r := newRig(t)
+	u := r.updater("1.1.0", nil)
+	u.Offer(protocol.AgentUpdate{Version: "1.2.0"})
+	u.Offer(protocol.AgentUpdate{Version: "1.3.0"})
+	if got := <-u.offers; got.Version != "1.3.0" {
+		t.Errorf("kept %s", got.Version)
+	}
+}
