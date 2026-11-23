@@ -482,6 +482,7 @@ const CHANNEL_NAMES: Record<string, string> = {
   browser_upload: "Browser upload",
   clipboard: "Clipboard",
   cloud_sync: "Cloud sync",
+  code_push: "Code push",
   email: "Email",
   file: "File write",
   fim: "File integrity",

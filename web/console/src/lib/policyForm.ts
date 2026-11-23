@@ -48,6 +48,7 @@ export const POLICY_CHANNELS = [
   "ai_response",
   "fim",
   "file",
+  "code_push",
 ] as const;
 
 export const CHANNEL_LABELS: Record<string, string> = {
@@ -64,6 +65,7 @@ export const CHANNEL_LABELS: Record<string, string> = {
   ai_response: "AI response",
   fim: "File integrity",
   file: "File write",
+  code_push: "Code push",
 };
 
 /**

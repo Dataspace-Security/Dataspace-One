@@ -57,8 +57,20 @@ describe("the enforcement table", () => {
     }
   });
 
-  it("says nothing reports email, cloud sync, archives or screenshots yet", () => {
-    for (const ch of ["email", "cloud_sync", "archive", "screenshot"]) {
+  it("says email is enforced, cloud sync recorded, and git push stopped", () => {
+    for (const os of OSES) {
+      expect(outcome(enforcementFor("email")![os], "justify")).toBe("enforced");
+      expect(outcome(enforcementFor("cloud_sync")![os], "block")).toBe(
+        "recorded",
+      );
+      expect(outcome(enforcementFor("code_push")![os], "block")).toBe(
+        "enforced",
+      );
+    }
+  });
+
+  it("says nothing reports archives or screenshots yet", () => {
+    for (const ch of ["archive", "screenshot"]) {
       const e = enforcementFor(ch)!;
       for (const os of OSES) expect(outcome(e[os], "log")).toBe("none");
     }
@@ -113,7 +125,7 @@ describe("enforcementNotes", () => {
     expect(
       enforcementSummary(enforcementNotes(["browser_upload"], "block")),
     ).toBe("Carried out on every system, on every channel chosen.");
-    expect(enforcementSummary(enforcementNotes(["email"], "block"))).toMatch(
+    expect(enforcementSummary(enforcementNotes(["archive"], "block"))).toMatch(
       /^Not available on any system yet/,
     );
     expect(enforcementSummary(enforcementNotes(["file"], "block"))).toBe(
