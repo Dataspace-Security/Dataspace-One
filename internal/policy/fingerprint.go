@@ -67,6 +67,7 @@ func (in Input) CacheFingerprint() string {
 	write(in.Destination.USBPID)
 	write(in.Destination.Serial)
 	write(in.Destination.Account)
+	writeAll(in.Destination.Recipients)
 	writeAll(in.SourceDomains)
 
 	write(in.Process)

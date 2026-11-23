@@ -1,0 +1,14 @@
+{
+  "Personal": {
+    "UserFolder": "C:\\Users\\asha\\OneDrive",
+    "UserEmail": "asha.rao@outlook.com"
+  },
+  "Business1": {
+    "UserFolder": "C:\\Users\\asha\\OneDrive - Bank Ltd",
+    "UserEmail": "Asha.Rao@Bank.example",
+    "ServiceEndpointUri": "https://bankltd-my.sharepoint.com/personal/asha_rao_bank_example/_api"
+  },
+  "Business2": {
+    "UserEmail": "asha@contractor.example"
+  }
+}

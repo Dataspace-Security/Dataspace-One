@@ -114,6 +114,21 @@ const (
 	// exception requests. Neither carries content. See exception_codes.go.
 	KindExceptionCode = "exception_code"
 	KindNotices       = "notices"
+
+	// KindMailAttach is a file attached to a message in a webmail page, and
+	// KindMailSend is the message itself being sent: its subject and body as
+	// Content. Both carry RecipientDomains and are the email channel -- but
+	// only from a page on a webmail host (WebmailHosts). From anywhere else
+	// they are read as the upload and paste they would otherwise be, so a
+	// page cannot move its own traffic off the browser_upload channel by
+	// naming a different kind. See mail.go.
+	KindMailAttach = "mail_attach"
+	KindMailSend   = "mail_send"
+
+	// KindCodePush is the outgoing diff of a `git push`, sent by the
+	// pre-push hook (dssone-browser-host git-pre-push) rather than by the
+	// extension. RemoteURL is where it is going. See codepush.go.
+	KindCodePush = "code_push"
 )
 
 // Request is one question from the extension.
@@ -185,6 +200,15 @@ type Request struct {
 	// ExceptionCode is what the person typed into "Enter an exception code"
 	// (KindExceptionCode).
 	ExceptionCode string `json:"exception_code,omitempty"`
+
+	// RecipientDomains are the domains a webmail message is addressed to
+	// (KindMailAttach, KindMailSend): domains only, which the extension cuts
+	// the addresses down to before sending, and which the agent normalises
+	// again on arrival (policy.NormaliseRecipientDomains).
+	RecipientDomains []string `json:"recipient_domains,omitempty"`
+	// RemoteURL is the git remote a KindCodePush is going to, as `git push`
+	// named it to the hook: https, ssh or scp-style.
+	RemoteURL string `json:"remote_url,omitempty"`
 }
 
 // Response is the agent's answer.

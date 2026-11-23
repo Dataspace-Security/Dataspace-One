@@ -31,8 +31,28 @@ func enrich(bundle *policy.Bundle, obs collector.Observation) collector.Observat
 	if bundle != nil {
 		corporate = bundle.CorporateDomains
 	}
-	obs.Destination.Account = policy.ClassifyAccount(
-		obs.Destination.AccountDomain, obs.Destination.AccountConsumer, corporate)
+	// A collector may already know the account kind from the client's own
+	// configuration (a OneDrive "Business1" or "Personal" account); what the
+	// corporate domains say about the account's domain, when they can say
+	// anything, takes precedence over it.
+	if account := policy.ClassifyAccount(
+		obs.Destination.AccountDomain, obs.Destination.AccountConsumer, corporate); account != "" ||
+		obs.Destination.AccountDomain != "" || obs.Destination.AccountConsumer {
+		obs.Destination.Account = account
+	}
+
+	// An email's destination is its recipients: internal when every one of
+	// them is the organisation's own, external otherwise. The sending
+	// mailbox's domain stands in for the organisation's while none are
+	// configured.
+	if obs.Channel == collector.ChannelEmail {
+		r := policy.ClassifyRecipients(obs.Destination.Recipients, obs.Destination.AccountDomain, corporate)
+		obs.Destination.Kind = r.Kind
+		obs.Destination.Recipients, obs.Destination.Account = r.Domains, r.Account
+		if r.First != "" {
+			obs.Destination.Domain = r.First
+		}
+	}
 
 	if len(obs.Object.SourceDomains) == 0 && len(obs.Inline) == 0 && obs.Object.Path != "" &&
 		obs.Channel != collector.ChannelFIM {

@@ -18,15 +18,19 @@
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/browser"
 	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/githook"
 )
 
 // Stamped at link time by scripts/build-release.sh.
@@ -46,6 +50,12 @@ const (
 )
 
 func main() {
+	// The git pre-push hook's check (internal/agent/githook): a different
+	// caller on the same channel, with its own exit status.
+	if len(os.Args) > 1 && os.Args[1] == "git-pre-push" {
+		os.Exit(runGitPrePush(os.Args[2:]))
+	}
+
 	var dataDir string
 	var showVersion bool
 	flag.StringVar(&dataDir, "data-dir", "", "agent data directory (defaults to the installed location)")
@@ -124,6 +134,49 @@ func ask(dataDir string, req browser.Request) (browser.Response, error) {
 		return browser.Response{}, fmt.Errorf("agent answered id %d for request %d", resp.ID, req.ID)
 	}
 	return resp, nil
+}
+
+// runGitPrePush is `dssone-browser-host git-pre-push <remote> <url>`, run by
+// the hook with git's ref lines on standard input. 0 lets the push go, 1
+// refuses it; everything that is not the agent refusing is 0.
+func runGitPrePush(args []string) (code int) {
+	defer func() {
+		if recover() != nil {
+			code = 0
+		}
+	}()
+	var remoteName, remoteURL string
+	if len(args) > 0 {
+		remoteName = args[0]
+	}
+	if len(args) > 1 {
+		remoteURL = args[1]
+	}
+	dataDir := config.DefaultDataDir()
+	return githook.PrePush(remoteName, remoteURL, os.Stdin, os.Stderr, githook.SystemGit,
+		func(req browser.Request) (browser.Response, error) { return ask(dataDir, req) },
+		pushReason)
+}
+
+// pushReason is the business reason for a push: DSSONE_PUSH_REASON, or typed
+// at the terminal when there is one. Standard input is git's ref list, so
+// the terminal is opened directly.
+func pushReason(prompt string) string {
+	if r := strings.TrimSpace(os.Getenv(githook.ReasonEnv)); r != "" {
+		return r
+	}
+	name := "/dev/tty"
+	if runtime.GOOS == "windows" {
+		name = "CONIN$"
+	}
+	tty, err := os.Open(name)
+	if err != nil {
+		return ""
+	}
+	defer tty.Close()
+	fmt.Fprint(os.Stderr, prompt)
+	line, _ := bufio.NewReader(tty).ReadString('\n')
+	return strings.TrimSpace(line)
 }
 
 func dial(dataDir string) (net.Conn, error) {

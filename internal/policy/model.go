@@ -68,6 +68,10 @@ const (
 	// not be", not "where is it going". Distinct from FIM, which is a change to
 	// one tripwired system file with no content.
 	File Channel = "file"
+	// CodePush is source code leaving through `git push`: the outgoing diff,
+	// checked by the system-wide pre-push hook the agent installs. The
+	// destination is the remote's host. See internal/agent/githook.
+	CodePush Channel = "code_push"
 )
 
 // EvidenceMode controls how much of a match leaves the endpoint. Tenant-gated,
