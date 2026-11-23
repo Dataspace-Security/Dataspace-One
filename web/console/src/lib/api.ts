@@ -202,6 +202,23 @@ export interface Incident {
   // riskBreached. Absent means the incident has not crossed it (or has no
   // threshold configured).
   risk_threshold_breached_at?: string;
+
+  /** user_ref is a pseudonym ("User 7F3A2C"), not the recorded user: the
+   *  workspace shows pseudonyms until a case is opened. Show it with
+   *  displayUser (lib/people.ts). */
+  user_pseudonymous?: boolean;
+  /** Someone opened or assigned the case, so its user is shown as recorded. */
+  identity_revealed?: boolean;
+  /** Events in this incident the employee reported as a false positive from
+   *  the block or warn message. Counts towards tuning. */
+  employee_fp_reports?: number;
+}
+
+/** An employee's "Report as false positive" on the message an event showed
+ *  them. The comment is their own words, optional. */
+export interface EmployeeReport {
+  reported_at: string;
+  comment?: string;
 }
 
 export interface IncidentNote {
@@ -282,6 +299,10 @@ export interface EventRow {
    *  the fact that answers "why is this Restricted" when the evidence
    *  panel below shows nothing that would explain it on its own. */
   user_applied?: boolean;
+  /** actor_user is a pseudonym (lib/people.ts). */
+  user_pseudonymous?: boolean;
+  /** The employee reported this event as a false positive. */
+  employee_fp_report?: EmployeeReport;
 }
 
 export interface ApprovalRequest {
@@ -312,6 +333,8 @@ export interface ApprovalRequest {
   // always absent, so there is nothing to resolve there.
   decided_by_email?: string;
   note?: string;
+  /** actor_user is a pseudonym (lib/people.ts). */
+  user_pseudonymous?: boolean;
 }
 
 export interface RiskFactor {

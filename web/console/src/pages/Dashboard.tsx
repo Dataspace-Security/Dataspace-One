@@ -20,12 +20,7 @@ import {
   type PostureCard,
 } from "../lib/home";
 import { EmergencyStop } from "../components/EmergencyStop";
-import {
-  absoluteTime,
-  pluralize,
-  relativeTime,
-  shortPath,
-} from "../lib/format";
+import { absoluteTime, pluralize, relativeTime } from "../lib/format";
 import {
   RANGES,
   blockTileLabel,
@@ -39,6 +34,7 @@ import {
   updatedLabel,
 } from "../lib/dashboard";
 import { useAsync } from "../lib/useAsync";
+import { UserName } from "../components/UserName";
 import {
   EmptyState,
   LoadError,
@@ -398,9 +394,12 @@ export function Dashboard({
                     <RiskBadge score={incident.risk_score} />
                   </td>
                   <td data-label="User">
-                    <span className="path">
-                      {shortPath(incident.user_ref, 28)}
-                    </span>
+                    <UserName
+                      className="path"
+                      user={incident.user_ref}
+                      pseudonymous={incident.user_pseudonymous}
+                      max={28}
+                    />
                   </td>
                   <td data-label="Channel" className="muted">
                     <ChannelTag channel={incident.channel} />

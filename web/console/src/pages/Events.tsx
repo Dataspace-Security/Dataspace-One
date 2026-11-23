@@ -18,6 +18,7 @@ import {
   shortPath,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
 import {
   Chip,
@@ -305,6 +306,9 @@ export function Events({
                             </div>
                           ) : null}
                           <Justification event={event} />
+                          <EmployeeReportNote
+                            report={event.employee_fp_report}
+                          />
                           <Approval event={event} />
                         </td>
                         <td data-label="Risk" data-wide>
