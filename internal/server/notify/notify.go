@@ -56,6 +56,10 @@ const (
 	// config edited, its service hardening removed, or an uninstall tried
 	// without the code (0097 widens the preference check).
 	AgentTamper Kind = "agent.tamper"
+	// AdaptiveStrictRepeat is stricter-on-repeat engaging: one user's
+	// justified overrides of one rule reached the threshold, and the rule now
+	// blocks for them for a day (0100). Sent to admins only.
+	AdaptiveStrictRepeat Kind = "adaptive.strict_repeat"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -113,6 +117,11 @@ var Catalog = []Definition{
 	// Critical: someone interfering with the agent is a security event.
 	{Kind: AgentTamper, Label: "Agent tampering", Note: "A device's agent was altered, or someone tried to remove it without the code",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	// Hourly: an admin wants to know the same morning that a rule now blocks
+	// someone, and may lift it; one email an hour rolls up a busy day.
+	{Kind: AdaptiveStrictRepeat, Label: "Stricter-on-repeat engaged",
+		Note:         "A rule now blocks one user for a day after repeated justified overrides",
+		DefaultEmail: true, DefaultTiming: TimingHourly},
 }
 
 // Lookup finds a kind's definition.

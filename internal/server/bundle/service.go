@@ -316,6 +316,11 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	}
 	b.Content = s.content
 	b.Features = features
+	// Like the features, the overrides are today's, whatever the content:
+	// a publish or a restore must not drop a watch or a block in force.
+	if b.Overrides, err = s.overridesFor(ctx, tenantID, groupID); err != nil {
+		return store.Bundle{}, err
+	}
 
 	manifest, err := json.Marshal(ManifestOf(b))
 	if err != nil {
