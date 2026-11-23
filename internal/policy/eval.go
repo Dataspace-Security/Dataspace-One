@@ -435,6 +435,20 @@ func (a ApplicationSel) matches(in Input) bool {
 	return containsFold(a.Processes, in.Process) || containsFold(a.Publishers, in.Publisher)
 }
 
+// DomainMatches is the endpoint's host-pattern matcher, exported for the
+// server: the URL tester answers "does this group cover this URL" with the
+// exact rule the evaluator applies, and a tester that used a looser rule
+// would tell an administrator a group catches a destination the endpoint
+// would let through.
+//
+// A single leading "*." wildcard is supported. "*.example.com" matches
+// sub.example.com and example.com itself, which is what admins expect;
+// "*.example.com" does not match e.example.com, the way a host pattern never
+// does. An empty pattern or host matches nothing.
+func DomainMatches(pattern, host string) bool {
+	return domainMatch(pattern, host)
+}
+
 // domainMatch supports a single leading "*." wildcard. "*.example.com" matches
 // sub.example.com and example.com itself, which is what admins expect.
 func domainMatch(pattern, host string) bool {

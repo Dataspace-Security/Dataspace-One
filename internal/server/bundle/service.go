@@ -203,6 +203,15 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	if err != nil {
 		return store.Bundle{}, err
 	}
+	// Destination groups the same way: a policy written against a group
+	// expands to the group's concrete selectors here, so the rule that ships
+	// is the rule the endpoint can match, and the group travels in the map
+	// for the manifest and the URL tester. This mutates compiled in place,
+	// before it is signed.
+	groups, err := s.groupsFor(ctx, tenantID, compiled)
+	if err != nil {
+		return store.Bundle{}, err
+	}
 	fingerprints, err := s.fingerprintsFor(ctx, tenantID)
 	if err != nil {
 		return store.Bundle{}, err
@@ -226,11 +235,12 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 		DefaultVerdict: policy.Log,
 		// Fail open unless the tenant has explicitly chosen otherwise;
 		// see docs/adr/0004-agent-safety.md.
-		FailOpen:        true,
-		Datasets:        indexes,
-		Fingerprints:    fingerprints,
-		Labels:          labels,
-		CustomDetectors: specs,
+		FailOpen:          true,
+		Datasets:          indexes,
+		Fingerprints:      fingerprints,
+		Labels:            labels,
+		CustomDetectors:   specs,
+		DestinationGroups: groups,
 	}, store.BundleMeta{Note: note}, roll)
 }
 
@@ -265,13 +275,14 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 
 	from := source.Version
 	restored, err = s.signAndRoll(ctx, tenantID, source.DeviceGroupID, author, policy.Bundle{
-		Policies:        old.Policies,
-		DefaultVerdict:  old.DefaultVerdict,
-		FailOpen:        old.FailOpen,
-		Datasets:        old.Datasets,
-		Fingerprints:    old.Fingerprints,
-		Labels:          old.Labels,
-		CustomDetectors: old.CustomDetectors,
+		Policies:          old.Policies,
+		DefaultVerdict:    old.DefaultVerdict,
+		FailOpen:          old.FailOpen,
+		Datasets:          old.Datasets,
+		Fingerprints:      old.Fingerprints,
+		Labels:            old.Labels,
+		CustomDetectors:   old.CustomDetectors,
+		DestinationGroups: old.DestinationGroups,
 	}, store.BundleMeta{Note: note, RestoredFrom: &from},
 		store.RolloutOptions{AutoPromote: true, RolledBack: rolledBack})
 	return restored, source, err

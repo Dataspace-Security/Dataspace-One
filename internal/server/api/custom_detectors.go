@@ -227,8 +227,8 @@ func (s *Server) enabledPoliciesNamingDetector(ctx context.Context, tenantID uui
 		if err := json.Unmarshal(p.Document, &doc); err != nil {
 			return nil, fmt.Errorf("policy %s: %w", p.ID, err)
 		}
-		var detectors, datasets, fingerprints []string
-		collectReferences(doc.Match, &detectors, &datasets, &fingerprints)
+		var detectors, datasets, fingerprints, groups []string
+		collectReferences(doc.Match, &detectors, &datasets, &fingerprints, &groups)
 		if slices.Contains(detectors, id) {
 			names = append(names, fmt.Sprintf("%q", p.Name))
 		}
