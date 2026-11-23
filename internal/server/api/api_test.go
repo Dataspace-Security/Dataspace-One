@@ -23,6 +23,7 @@ import (
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/storetest"
@@ -179,6 +180,7 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 		Auth:            verifier,
 		Enrollment:      enroll,
 		Bundles:         bundles,
+		Rollouts:        rollout.New(env.DB, nil),
 		Commands:        cmds,
 		Datasets:        datasets,
 		Fingerprints:    fingerprints,

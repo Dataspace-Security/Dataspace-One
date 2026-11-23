@@ -422,6 +422,70 @@ func TestDevicesOnTheOldBundleDoNotCountAsEvidence(t *testing.T) {
 	}
 }
 
+// TestAGroupsDevicesAreNotEvidenceForTheTenantWideRollout. Versions are
+// numbered tenant-wide, so a device group's own bundle can carry a higher
+// number than the tenant-wide one. Its devices never receive the tenant-wide
+// bundle, and their health must not decide that rollout -- nor may the
+// tenant-wide fleet's health hide a crashing group bundle.
+func TestAGroupsDevicesAreNotEvidenceForTheTenantWideRollout(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	tenantWide := h.publish(t)
+
+	group, err := h.db.CreateDeviceGroup(ctx, h.tenant.ID, "branch-laptops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	groupBundle, err := h.bundle.Publish(ctx, h.tenant.ID, &group.ID, nil)
+	if err != nil {
+		t.Fatalf("publish for the group: %v", err)
+	}
+
+	// The group's pilot devices run the group bundle, and all of them crash.
+	for i := 0; i < 5; i++ {
+		d, err := h.db.EnrollDevice(ctx, store.Device{
+			TenantID: h.tenant.ID, DeviceGroupID: &group.ID,
+			MachineID: fmt.Sprintf("branch-%d", i), Hostname: fmt.Sprintf("branch-%d", i), OS: "windows",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.db.PinDeviceRing(ctx, h.tenant.ID, d.ID, store.RingInternal); err != nil {
+			t.Fatal(err)
+		}
+		h.heartbeat(t, d, groupBundle.Version, store.DeviceHealth{Crashes: 2})
+	}
+	// The tenant-wide pilots are healthy.
+	for i := 0; i < 4; i++ {
+		d := h.device(t, fmt.Sprintf("hq-%d", i), store.RingInternal)
+		h.heartbeat(t, d, tenantWide.Version, store.DeviceHealth{})
+	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	rolling, err := h.db.ActiveRollouts(ctx, h.tenant.ID)
+	if err != nil || len(rolling) != 2 {
+		t.Fatalf("active rollouts = %d (%v), want the tenant-wide one and the group's", len(rolling), err)
+	}
+	for _, rl := range rolling {
+		a, err := h.svc.Assess(ctx, rl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case rl.DeviceGroupID == nil:
+			if !a.Promote || a.Health.OnVersion != 4 {
+				t.Errorf("tenant-wide rollout: promote=%v on_version=%d (%s); want promote on 4 healthy devices",
+					a.Promote, a.Health.OnVersion, a.Reason)
+			}
+		default:
+			if a.Promote || a.Health.OnVersion != 5 {
+				t.Errorf("group rollout: promote=%v on_version=%d (%s); want a halt on 5 crashing devices",
+					a.Promote, a.Health.OnVersion, a.Reason)
+			}
+		}
+	}
+}
+
 // --- The kill switch ------------------------------------------------------
 
 // TestKillSwitchIsOffByDefaultAndReversible. The recovery path has to be as

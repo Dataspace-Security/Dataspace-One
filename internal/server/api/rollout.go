@@ -39,11 +39,21 @@ type rolloutStatusResponse struct {
 	// Assessment is why the active rollout is or is not about to widen. Absent
 	// when nothing is rolling.
 	Assessment *rollout.Assessment `json:"assessment,omitempty"`
+	// Rolling is every rollout still moving, newest first, each with its own
+	// assessment. The tenant-wide bundle and each device group roll
+	// independently; Active and Assessment are the first of these, kept for
+	// API clients written before groups rolled on their own.
+	Rolling []activeRollout `json:"rolling"`
 	Rings      []ringSummary       `json:"rings"`
 	Recent     []rolloutSummary    `json:"recent"`
 	// Enforcement is the kill switch, returned here so the console can render
 	// the rollout page as one picture of what the fleet is currently doing.
 	Enforcement store.EnforcementState `json:"enforcement"`
+}
+
+type activeRollout struct {
+	rolloutSummary
+	Assessment *rollout.Assessment `json:"assessment,omitempty"`
 }
 
 // handleRolloutStatus is the one read the rollout page needs.
@@ -92,25 +102,29 @@ func (s *Server) handleRolloutStatus(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("could not read the enforcement switch", "err", err)
 	}
 
-	active, err := s.db.ActiveRollout(r.Context(), tenantID)
-	switch {
-	case errors.Is(err, store.ErrNoRollout):
-		writeJSON(w, r, http.StatusOK, out)
-		return
-	case err != nil:
+	rolling, err := s.db.ActiveRollouts(r.Context(), tenantID)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-
-	out.Active = &rolloutSummary{Rollout: active, RingName: rollout.RingName(active.Ring),
-		RollbackTo: s.rollbackTarget(r, tenantID, active)}
-	if s.rollouts != nil {
-		assessment, err := s.rollouts.Assess(r.Context(), active)
-		if err != nil {
-			s.log.Warn("could not assess the active rollout", "err", err)
-		} else {
-			out.Assessment = &assessment
+	out.Rolling = make([]activeRollout, 0, len(rolling))
+	for _, active := range rolling {
+		a := activeRollout{rolloutSummary: rolloutSummary{Rollout: active,
+			RingName: rollout.RingName(active.Ring), RollbackTo: s.rollbackTarget(r, tenantID, active)}}
+		if s.rollouts != nil {
+			assessment, err := s.rollouts.Assess(r.Context(), active)
+			if err != nil {
+				s.log.Warn("could not assess a rollout", "err", err, "rollout_id", active.ID)
+			} else {
+				a.Assessment = &assessment
+			}
 		}
+		out.Rolling = append(out.Rolling, a)
+	}
+	if len(out.Rolling) > 0 {
+		first := out.Rolling[0]
+		out.Active = &first.rolloutSummary
+		out.Assessment = first.Assessment
 	}
 
 	writeJSON(w, r, http.StatusOK, out)
@@ -151,8 +165,10 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	active, err := s.db.ActiveRollout(r.Context(), p.TenantID)
-	if err != nil || active.ID != id {
+	// By id, not "the active rollout": a device group's rollout moves on its
+	// own and must be promotable while the tenant-wide one is also rolling.
+	active, err := s.db.RolloutByID(r.Context(), p.TenantID, id)
+	if err != nil || active.Status != "rolling" {
 		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
 		return
 	}

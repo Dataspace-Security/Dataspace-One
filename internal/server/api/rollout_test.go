@@ -167,6 +167,53 @@ func TestPromoteAndHaltRequireAdmin(t *testing.T) {
 	}
 }
 
+// TestAGroupRolloutIsPromotableWhileTheTenantWideOneRolls. Each scope rolls
+// on its own. The status read lists both, and Promote finds a rollout by its
+// id rather than by being the newest one rolling -- which, with versions
+// numbered tenant-wide, made whichever scope published last the only one
+// that could be promoted.
+func TestAGroupRolloutIsPromotableWhileTheTenantWideOneRolls(t *testing.T) {
+	f := newFixture(t)
+	f.policy(t, "Block USB", true)
+	group := createGroup(t, f, "token-a", "branch-laptops")
+	groupID := group["ID"].(string)
+
+	f.publish(t, map[string]any{"device_group_id": groupID, "note": "branch first"})
+	f.publish(t, map[string]any{"note": "then everyone"})
+
+	rec := f.do(t, http.MethodGet, "/api/v1/rollouts", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d %s", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	rolling, _ := body["rolling"].([]any)
+	if len(rolling) != 2 {
+		t.Fatalf("rolling = %v, want the group's rollout and the tenant-wide one", body["rolling"])
+	}
+	var groupRollout map[string]any
+	for _, r := range rolling {
+		r := r.(map[string]any)
+		if r["device_group_id"] == groupID {
+			groupRollout = r
+		}
+		if r["assessment"] == nil {
+			t.Errorf("rollout %v has no assessment", r["id"])
+		}
+	}
+	if groupRollout == nil {
+		t.Fatalf("no rolling entry for the group: %v", rolling)
+	}
+	active := body["active"].(map[string]any)
+	if active["device_group_id"] != nil {
+		t.Errorf("active = %v, want the newest (tenant-wide) rollout kept for older clients", active)
+	}
+
+	rec = f.postJSON(t, "/api/v1/rollouts/"+groupRollout["id"].(string)+"/promote", "token-a", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("promote the group's rollout = %d %s", rec.Code, rec.Body)
+	}
+}
+
 // TestHaltingAnUnknownRolloutIs404, rather than a 500 or a silent success.
 func TestHaltingAnUnknownRolloutIs404(t *testing.T) {
 	f := newFixture(t)
