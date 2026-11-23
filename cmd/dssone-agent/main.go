@@ -152,6 +152,7 @@ func runEnroll(args []string, log *slog.Logger) error {
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
 	userMode := fs.Bool("user", false, "enrol for a per-user install (see install -user)")
+	proxy := fs.String("proxy", "", proxyUsage)
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -180,6 +181,9 @@ func runEnroll(args []string, log *slog.Logger) error {
 	}
 	if err := refuseInsecureRelease(*insecure); err != nil {
 		return err
+	}
+	if err := client.SetProxy(proxyOr(*proxy)); err != nil {
+		return fmt.Errorf("enroll: %w", err)
 	}
 
 	// Refuse to overwrite a working identity. Re-enrolling supersedes the
@@ -223,6 +227,7 @@ func runEnroll(args []string, log *slog.Logger) error {
 	settings.ServerURL = *server
 	settings.InsecureSkipVerify = *insecure
 	settings.UserMode = *userMode
+	settings.Proxy = strings.TrimSpace(*proxy)
 	if err := config.Save(*dataDir, settings); err != nil {
 		return err
 	}
@@ -247,6 +252,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	server := fs.String("server", "", "override the control plane URL")
 	watch := fs.String("watch", "", "comma-separated directories to watch (default: user profile folders)")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
+	proxy := fs.String("proxy", "", proxyUsage)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -282,6 +288,12 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 	if err := refuseInsecureRelease(cfg.InsecureSkipVerify); err != nil {
 		return err
+	}
+	if *proxy != "" {
+		cfg.Proxy = *proxy
+	}
+	if err := client.SetProxy(proxyOr(cfg.Proxy)); err != nil {
+		return fmt.Errorf("run: %w", err)
 	}
 	if cfg.UserMode && runtime.GOOS == "windows" {
 		// The per-user agent on Windows is the windowed build, started at
@@ -412,6 +424,7 @@ func runInstall(args []string, log *slog.Logger) error {
 	dataDir := fs.String("data-dir", "", "agent state directory (default: the system location, or the user's own with -user)")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
 	userMode := fs.Bool("user", false, "install for the signed-in user only, without administrator rights")
+	proxy := fs.String("proxy", "", proxyUsage)
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -463,12 +476,16 @@ func runInstall(args []string, log *slog.Logger) error {
 		if err := recordUserMode(absData, *userMode); err != nil {
 			return err
 		}
+		if err := recordProxy(absData, *proxy); err != nil {
+			return err
+		}
 	case *server == "" || *token == "":
 		return errors.New("install: an enrolment code, or -server and -token, is required for a first install")
 	default:
 		if err := runEnroll([]string{
 			"-server", *server, "-token", *token, "-data-dir", absData,
 			fmt.Sprintf("-insecure=%t", *insecure), fmt.Sprintf("-user=%t", *userMode),
+			"-proxy", *proxy,
 		}, log); err != nil {
 			return err
 		}
@@ -524,6 +541,37 @@ func recordUserMode(dataDir string, user bool) error {
 	cfg.UserMode = user
 	if err := config.Save(dataDir, cfg); err != nil {
 		return fmt.Errorf("install: record the install mode: %w", err)
+	}
+	return nil
+}
+
+const proxyUsage = `HTTP(S) proxy to the control plane, "host:port" or a URL; "none" to connect directly (default: DSSONE_PROXY, then HTTPS_PROXY, then the system proxy)`
+
+// proxyOr is the explicit proxy: the flag or saved setting, else DSSONE_PROXY.
+func proxyOr(s string) string {
+	if s = strings.TrimSpace(s); s != "" {
+		return s
+	}
+	return strings.TrimSpace(os.Getenv("DSSONE_PROXY"))
+}
+
+// recordProxy saves a proxy given to a re-run install, so an agent already
+// enrolled picks it up on its next start. An empty flag changes nothing.
+func recordProxy(dataDir, proxy string) error {
+	proxy = strings.TrimSpace(proxy)
+	if proxy == "" {
+		return nil
+	}
+	if err := client.ValidateProxy(proxy); err != nil {
+		return fmt.Errorf("install: %w", err)
+	}
+	cfg, err := config.LoadFromDataDir(dataDir)
+	if err != nil || cfg.Proxy == proxy {
+		return nil
+	}
+	cfg.Proxy = proxy
+	if err := config.Save(dataDir, cfg); err != nil {
+		return fmt.Errorf("install: record the proxy: %w", err)
 	}
 	return nil
 }

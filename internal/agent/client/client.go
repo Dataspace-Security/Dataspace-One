@@ -147,6 +147,7 @@ func New(serverURL string, id config.Identity, insecure bool) (*Client, error) {
 	}
 
 	transport := &http.Transport{
+		Proxy:               ProxyFunc,
 		TLSClientConfig:     tlsCfg,
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     90 * time.Second,
@@ -212,6 +213,7 @@ func Enroll(ctx context.Context, serverURL, token string, info MachineInfo, inse
 	httpClient := &http.Client{
 		Timeout: shortTimeout,
 		Transport: &http.Transport{
+			Proxy:           ProxyFunc,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure},
 		},
 	}
@@ -330,6 +332,7 @@ func RecoverCertificate(ctx context.Context, serverURL string, current config.Id
 	// a keep-alive connection left idle in each would pile up for as long as the
 	// device keeps retrying.
 	transport := &http.Transport{
+		Proxy:           ProxyFunc,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure},
 	}
 	defer transport.CloseIdleConnections()

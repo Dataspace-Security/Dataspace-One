@@ -45,8 +45,15 @@
     SERVER   optional   https://dlp.bank.example:8443; needed only when TOKEN
                         is a plain token (dsdlp_ent_…), and overrides the
                         address inside a code
+    PROXY    optional   http://proxy.corp:3128 (or host:port) for a site whose
+                        machines reach the internet only through a proxy;
+                        "none" to connect directly. Unset, the agent uses
+                        HTTPS_PROXY, then the WinHTTP proxy
+                        (netsh winhttp set proxy).
 
       msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… /quiet
+
+      msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… PROXY=proxy.corp:3128 /quiet
 
       msiexec /i DataspaceOneAgent.msi ^
         SERVER=https://dlp.bank.example:8443 ^
@@ -79,6 +86,7 @@
 
     <Property Id="SERVER" Secure="yes" />
     <Property Id="TOKEN" Secure="yes" />
+    <Property Id="PROXY" Secure="yes" />
 
     <!-- Keep the token out of the installer log.
          %WINDIR%\Installer logs are world-readable by default, and an enrollment
@@ -89,7 +97,8 @@
          attribute, which compiles to exactly this. The attribute is the nicer
          spelling and is what WiX documents; the table is what MSI reads, and
          every toolchain understands it rather than one. -->
-    <Property Id="MsiHiddenProperties" Value="TOKEN" />
+    <!-- PROXY too: a proxy URL can carry a service account's password. -->
+    <Property Id="MsiHiddenProperties" Value="TOKEN;PROXY" />
 
     <!-- No launch conditions on SERVER and TOKEN.
          The agent already refuses an install without them, with a message
@@ -155,7 +164,7 @@
          way round for an untested assumption. -->
     <CustomAction Id="RunAgentInstall"
                   FileKey="dssone_agent.exe"
-                  ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot;"
+                  ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot; -proxy &quot;[PROXY]&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="check" />
