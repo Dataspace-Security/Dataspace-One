@@ -269,6 +269,8 @@ type CompilablePolicy struct {
 	Order    int
 	Version  int
 	Document []byte
+	// Stage is simulate, notify or enforce (0094).
+	Stage string
 }
 
 // EnabledPolicies returns the enabled policies and the exact document version
@@ -277,7 +279,7 @@ func (db *DB) EnabledPolicies(ctx context.Context, tenantID uuid.UUID) ([]Compil
 	var out []CompilablePolicy
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select p.id, p.name, p.severity, p.eval_order, pv.version, pv.document
+			select p.id, p.name, p.severity, p.eval_order, pv.version, pv.document, p.stage
 			from policies p
 			join policy_versions pv
 			  on pv.policy_id = p.id and pv.version = p.current_version
@@ -291,7 +293,7 @@ func (db *DB) EnabledPolicies(ctx context.Context, tenantID uuid.UUID) ([]Compil
 		for rows.Next() {
 			var p CompilablePolicy
 			if err := rows.Scan(&p.ID, &p.Name, &p.Severity, &p.Order,
-				&p.Version, &p.Document); err != nil {
+				&p.Version, &p.Document, &p.Stage); err != nil {
 				return err
 			}
 			out = append(out, p)

@@ -93,6 +93,15 @@ type Policy struct {
 	Match      Condition   `json:"match"`
 	Action     Action      `json:"action"`
 	Exceptions []Exception `json:"exceptions,omitempty"`
+
+	// Stage is how far this policy has got from trial to enforcement:
+	// StageSimulate or StageNotify, or empty for enforcing. The server has
+	// already applied it to Action when compiling (see ApplyStage), so an
+	// agent that predates stages behaves safely: it sees a log or warn
+	// verdict and nothing else. IntendedVerdict is the policy's own verdict,
+	// kept so a reader can say what an event "would have" done.
+	Stage           Stage   `json:"stage,omitempty"`
+	IntendedVerdict Verdict `json:"intended_verdict,omitempty"`
 }
 
 // Action is what happens when Match is satisfied.

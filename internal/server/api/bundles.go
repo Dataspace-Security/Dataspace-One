@@ -12,6 +12,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -26,6 +27,10 @@ type publishRequest struct {
 	// optional so existing API-key automation that publishes without one
 	// goes on working.
 	Note string `json:"note,omitempty"`
+	// Speed is how the rollout moves: standard (the default), cautious or
+	// emergency. An emergency publish always waits for a second person;
+	// see publishParams.
+	Speed string `json:"speed,omitempty"`
 }
 
 // maxBundleNote matches the policy_bundles_note_length constraint (0092).
@@ -42,6 +47,7 @@ type publishResponse struct {
 	// Superseded is the version whose rollout this publish closed early, if
 	// one was still moving through the rings in the same scope.
 	Superseded *int64 `json:"superseded,omitempty"`
+	Speed      string `json:"speed,omitempty"`
 }
 
 // bundleNote trims a note and enforces its length. ok is false after an
@@ -121,8 +127,68 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	speed := req.Speed
+	if speed == "" {
+		speed = rollout.SpeedStandard
+	}
+	if !rollout.ValidSpeed(speed) {
+		writeError(w, r, http.StatusBadRequest, "speed must be standard, cautious or emergency")
+		return
+	}
+	if req.DeviceGroupID != nil {
+		groups, err := s.db.ListDeviceGroups(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		found := false
+		for _, g := range groups {
+			found = found || g.ID == *req.DeviceGroupID
+		}
+		if !found {
+			writeError(w, r, http.StatusNotFound, "no such device group")
+			return
+		}
+	}
+
+	// A second person: always for an emergency publish, which skips the
+	// soak and the impact gate; for any publish when the tenant has put
+	// publishing behind two people. The request pins what is in the draft
+	// now, so the approver approves exactly what was reviewed.
+	needsApproval := speed == rollout.SpeedEmergency
+	if !needsApproval {
+		mode, err := s.changes.Mode(r.Context(), p.TenantID, store.ChangeActionBundlePublish)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		needsApproval = mode == store.ChangeModeTwoPerson
+	}
+	if needsApproval {
+		draft, err := s.bundles.Draft(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish, publishParams{
+			DeviceGroupID: req.DeviceGroupID, Note: note, Speed: speed,
+			Draft: bundle.Digest(draft), Policies: len(draft.Policies),
+		}, note)
+		if err != nil {
+			s.changeError(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusAccepted, map[string]any{
+			"approval_id": a.ID, "status": a.Status, "action": a.Action, "expires_at": a.ExpiresAt,
+			"speed":   speed,
+			"message": "This publish needs a second person to approve it before it starts.",
+		})
+		return
+	}
+
 	superseded := s.supersedable(r.Context(), p.TenantID, req.DeviceGroupID)
-	record, err := s.bundles.PublishWithNote(r.Context(), p.TenantID, req.DeviceGroupID, &p.UserID, note)
+	record, err := s.bundles.PublishWith(r.Context(), p.TenantID, req.DeviceGroupID, &p.UserID, note,
+		rollout.RolloutOptionsFor(speed))
 	if err != nil {
 		if errors.Is(err, bundle.ErrBundleTooLarge) {
 			writeError(w, r, http.StatusUnprocessableEntity, err.Error())
@@ -135,18 +201,8 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 	// Publishing changes what every agent in scope evaluates, so it is on the
 	// hash chain like the policy edits that feed it: who shipped which version,
 	// to which group, carrying how many rules, and in their words why.
-	detail := scopeDetail(map[string]any{
-		"version":      record.Version,
-		"policy_count": record.PolicyCount,
-		"size_bytes":   len(record.Payload),
-	}, req.DeviceGroupID)
-	if note != "" {
-		detail["note"] = note
-	}
-	if superseded != nil {
-		detail["superseded_version"] = *superseded
-	}
-	s.auditOn(r, p, "bundle.publish", "policy_bundle", record.ID.String(), detail)
+	s.auditOn(r, p, "bundle.publish", "policy_bundle", record.ID.String(),
+		publishDetail(record, req.DeviceGroupID, note, speed, superseded))
 
 	writeJSON(w, r, http.StatusCreated, publishResponse{
 		BundleID:    record.ID,
@@ -156,7 +212,37 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 		SizeBytes:   len(record.Payload),
 		Note:        note,
 		Superseded:  superseded,
+		Speed:       speed,
 	})
+}
+
+// publishDetail is the bundle.publish audit entry's detail.
+func publishDetail(record store.Bundle, groupID *uuid.UUID, note, speed string, superseded *int64) map[string]any {
+	detail := scopeDetail(map[string]any{
+		"version":      record.Version,
+		"policy_count": record.PolicyCount,
+		"size_bytes":   len(record.Payload),
+		"speed":        speed,
+	}, groupID)
+	if note != "" {
+		detail["note"] = note
+	}
+	if superseded != nil {
+		detail["superseded_version"] = *superseded
+	}
+	return detail
+}
+
+// publishParams is what an approved bundle.publish applies.
+type publishParams struct {
+	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
+	Note          string     `json:"note"`
+	Speed         string     `json:"speed"`
+	// Draft is bundle.Digest of what would have been published when this
+	// was requested; Policies is how many policies that was, for the
+	// approver's list.
+	Draft    string `json:"draft"`
+	Policies int    `json:"policies"`
 }
 
 type bundleSummary struct {

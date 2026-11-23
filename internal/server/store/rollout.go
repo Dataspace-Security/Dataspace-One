@@ -71,6 +71,28 @@ type Rollout struct {
 	RingEnteredAt time.Time  `json:"ring_entered_at"`
 	CompletedAt   *time.Time `json:"completed_at,omitempty"`
 	AutoPromote   bool       `json:"auto_promote"`
+	// Speed is how the rollout was asked to move: standard, cautious or
+	// emergency (0094). SoakSeconds overrides the default soak; nil means
+	// the default.
+	Speed       string `json:"speed"`
+	SoakSeconds *int   `json:"soak_seconds,omitempty"`
+	// HeldAt and HeldReason are set when the impact gate stopped the
+	// rollout from widening and is waiting for a person. Cleared when it
+	// widens.
+	HeldAt     *time.Time `json:"held_at,omitempty"`
+	HeldReason *string    `json:"held_reason,omitempty"`
+}
+
+// RolloutOptions are how a new rollout moves. The zero value is today's
+// standard rollout except for AutoPromote, which callers state explicitly.
+type RolloutOptions struct {
+	AutoPromote bool
+	// Speed is one of standard, cautious, emergency; empty is standard.
+	Speed       string
+	SoakSeconds *int
+	// RolledBack, when set, is the rollout this one rolls back; it is closed
+	// as rolled_back in the same transaction.
+	RolledBack *uuid.UUID
 }
 
 // CreateRollout starts a bundle at the internal ring.
@@ -84,13 +106,21 @@ type Rollout struct {
 // rolling it kept widening on its own clock where neither the console nor the
 // Halt button could reach it. See migration 0060.
 func (db *DB) CreateRollout(ctx context.Context, tenantID, bundleID uuid.UUID, autoPromote bool) (Rollout, error) {
-	return db.createRollout(ctx, tenantID, bundleID, autoPromote, nil)
+	return db.CreateRolloutWith(ctx, tenantID, bundleID, RolloutOptions{AutoPromote: autoPromote})
 }
 
-func (db *DB) createRollout(ctx context.Context, tenantID, bundleID uuid.UUID, autoPromote bool, rolledBack *uuid.UUID) (Rollout, error) {
+// CreateRolloutWith is CreateRollout with a speed, a soak and, for a
+// rollback, the rollout being rolled back.
+func (db *DB) CreateRolloutWith(ctx context.Context, tenantID, bundleID uuid.UUID, opt RolloutOptions) (Rollout, error) {
+	speed := opt.Speed
+	if speed == "" {
+		speed = "standard"
+	}
+	rolledBack := opt.RolledBack
 	r := Rollout{
 		ID: NewID(), TenantID: tenantID, BundleID: bundleID,
-		Ring: RingInternal, Status: "rolling", AutoPromote: autoPromote,
+		Ring: RingInternal, Status: "rolling", AutoPromote: opt.AutoPromote,
+		Speed: speed, SoakSeconds: opt.SoakSeconds,
 	}
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -117,10 +147,10 @@ func (db *DB) createRollout(ctx context.Context, tenantID, bundleID uuid.UUID, a
 			return fmt.Errorf("supersede older rollouts: %w", err)
 		}
 		return tx.QueryRow(ctx, `
-			insert into policy_rollouts (id, tenant_id, bundle_id, ring, auto_promote)
-			values ($1, $2, $3, $4, $5)
+			insert into policy_rollouts (id, tenant_id, bundle_id, ring, auto_promote, speed, soak_seconds)
+			values ($1, $2, $3, $4, $5, $6, $7)
 			returning started_at, ring_entered_at`,
-			r.ID, r.TenantID, r.BundleID, r.Ring, r.AutoPromote,
+			r.ID, r.TenantID, r.BundleID, r.Ring, r.AutoPromote, r.Speed, r.SoakSeconds,
 		).Scan(&r.StartedAt, &r.RingEnteredAt)
 	})
 	if err != nil {
@@ -131,14 +161,35 @@ func (db *DB) createRollout(ctx context.Context, tenantID, bundleID uuid.UUID, a
 
 const rolloutColumns = `r.id, r.tenant_id, r.bundle_id, b.version, r.ring, r.status,
                         r.halt_reason, r.started_at, r.ring_entered_at, r.completed_at,
-                        r.auto_promote, b.device_group_id`
+                        r.auto_promote, b.device_group_id, r.speed, r.soak_seconds,
+                        r.held_at, r.held_reason`
 
 func scanRollout(row pgx.Row) (Rollout, error) {
 	var r Rollout
 	err := row.Scan(&r.ID, &r.TenantID, &r.BundleID, &r.BundleVersion, &r.Ring,
 		&r.Status, &r.HaltReason, &r.StartedAt, &r.RingEnteredAt, &r.CompletedAt,
-		&r.AutoPromote, &r.DeviceGroupID)
+		&r.AutoPromote, &r.DeviceGroupID, &r.Speed, &r.SoakSeconds,
+		&r.HeldAt, &r.HeldReason)
 	return r, err
+}
+
+// HoldRollout records that the impact gate is holding a rollout for a
+// person. Returns true only the first time, so the caller notifies once per
+// hold rather than once a minute.
+func (db *DB) HoldRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, reason string, at time.Time) (bool, error) {
+	var held bool
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update policy_rollouts set held_at = $2, held_reason = $3
+			where id = $1 and status = 'rolling' and held_at is null`,
+			rolloutID, at, reason)
+		if err != nil {
+			return err
+		}
+		held = tag.RowsAffected() == 1
+		return nil
+	})
+	return held, err
 }
 
 // ActiveRollout returns the rollout still making its way through the rings.
@@ -256,7 +307,7 @@ func (db *DB) AdvanceRollout(ctx context.Context, tenantID, rolloutID uuid.UUID,
 		ring++
 		_, err := tx.Exec(ctx, `
 			update policy_rollouts
-			set ring = $2, ring_entered_at = $3
+			set ring = $2, ring_entered_at = $3, held_at = null, held_reason = null
 			where id = $1`, rolloutID, ring, now)
 		return err
 	})
@@ -302,8 +353,10 @@ func (db *DB) RolloutsReadyToPromote(ctx context.Context, soakedBefore time.Time
 			select `+rolloutColumns+`
 			from policy_rollouts r
 			join policy_bundles b on b.id = r.bundle_id
+			-- Not only auto_promote rollouts: a cautious rollout is never
+			-- widened by the promoter, but it is still halted on bad health
+			-- and held on a spike, so it is still assessed.
 			where r.status = 'rolling'
-			  and r.auto_promote
 			  and r.ring_entered_at < $1`, soakedBefore)
 		if err != nil {
 			return err

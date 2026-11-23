@@ -163,7 +163,7 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 			return nil, fmt.Errorf("bundle: policy %s version %d is not decodable: %w",
 				p.ID, p.Version, err)
 		}
-		compiled = append(compiled, policy.Policy{
+		compiled = append(compiled, policy.ApplyStage(policy.Policy{
 			ID:         p.ID.String(),
 			Version:    p.Version,
 			Name:       p.Name,
@@ -173,7 +173,7 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 			Match:      doc.Match,
 			Action:     doc.Action,
 			Exceptions: doc.Exceptions,
-		})
+		}, policy.Stage(p.Stage)))
 	}
 	return compiled, nil
 }
@@ -183,6 +183,13 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 // manifest and the publisher's note beside it, and starts its rollout.
 func (s *Service) PublishWithNote(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID,
 	author *uuid.UUID, note string) (store.Bundle, error) {
+	return s.PublishWith(ctx, tenantID, groupID, author, note, store.RolloutOptions{AutoPromote: true})
+}
+
+// PublishWith is PublishWithNote with how the rollout moves: its speed,
+// soak and whether it widens on its own (rollout.RolloutOptionsFor).
+func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID,
+	author *uuid.UUID, note string, roll store.RolloutOptions) (store.Bundle, error) {
 
 	compiled, err := s.compiledPolicies(ctx, tenantID)
 	if err != nil {
@@ -224,7 +231,7 @@ func (s *Service) PublishWithNote(ctx context.Context, tenantID uuid.UUID, group
 		Fingerprints:    fingerprints,
 		Labels:          labels,
 		CustomDetectors: specs,
-	}, store.BundleMeta{Note: note}, nil)
+	}, store.BundleMeta{Note: note}, roll)
 }
 
 // Restore republishes the content of an earlier bundle as a new version in
@@ -265,7 +272,8 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 		Fingerprints:    old.Fingerprints,
 		Labels:          old.Labels,
 		CustomDetectors: old.CustomDetectors,
-	}, store.BundleMeta{Note: note, RestoredFrom: &from}, rolledBack)
+	}, store.BundleMeta{Note: note, RestoredFrom: &from},
+		store.RolloutOptions{AutoPromote: true, RolledBack: rolledBack})
 	return restored, source, err
 }
 
@@ -283,7 +291,7 @@ func DecodePolicies(b store.Bundle) ([]policy.Policy, error) {
 // it adds the content pack and the group's features, signs it under a newly
 // allocated version, records its manifest, and starts its rollout.
 func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
-	b policy.Bundle, meta store.BundleMeta, rolledBack *uuid.UUID) (store.Bundle, error) {
+	b policy.Bundle, meta store.BundleMeta, roll store.RolloutOptions) (store.Bundle, error) {
 
 	key, err := s.EnsureSigningKey(ctx, tenantID)
 	if err != nil {
@@ -324,12 +332,7 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	// path that reaches a whole fleet in a single step -- ADR-0004 §3. A
 	// rollback is no exception: its content is older, but to every device
 	// it is a new bundle like any other.
-	if rolledBack != nil {
-		_, err = s.db.CreateRolloutReplacing(ctx, tenantID, record.ID, *rolledBack)
-	} else {
-		_, err = s.db.CreateRollout(ctx, tenantID, record.ID, true)
-	}
-	if err != nil {
+	if _, err = s.db.CreateRolloutWith(ctx, tenantID, record.ID, roll); err != nil {
 		return store.Bundle{}, fmt.Errorf("bundle: start rollout: %w", err)
 	}
 

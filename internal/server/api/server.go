@@ -368,6 +368,7 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
 	s.registerChangeExecutors()
+	s.registerPublishExecutor()
 	s.breakglass = opt.BreakGlass
 	if s.breakglass == nil {
 		s.breakglass = breakglass.New(db, breakglass.Options{
@@ -540,6 +541,8 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/policies/{id}", s.authenticated(s.handleUpdatePolicy))
 	s.mux.Handle("DELETE /api/v1/policies/{id}", s.authenticated(s.handleDeletePolicy))
 	s.mux.Handle("POST /api/v1/policies/{id}/enabled", s.authenticated(s.handleSetPolicyEnabled))
+	s.mux.Handle("POST /api/v1/policies/{id}/stage", s.authenticated(s.handleSetPolicyStage))
+	s.mux.Handle("GET /api/v1/policies/evidence", s.authenticated(s.handlePolicyEvidence))
 	s.mux.Handle("GET /api/v1/policies/{id}/versions", s.authenticated(s.handleListPolicyVersions))
 
 	// Simulation is deliberately its own route rather than a flag on save: the

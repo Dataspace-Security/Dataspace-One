@@ -22,6 +22,10 @@ const (
 	ChangeActionEnforcementDisable = "enforcement.disable"
 	ChangeActionRetention          = "retention.change"
 	ChangeActionBilling            = "billing.change"
+	// ChangeActionBundlePublish is publishing a policy bundle (0094). An
+	// emergency-speed publish always needs a second person; a tenant can put
+	// every publish behind one.
+	ChangeActionBundlePublish = "bundle.publish"
 )
 
 // Approval modes.
@@ -43,7 +47,8 @@ const (
 // ChangeAction reports whether a string is an action 0083 accepts.
 func ChangeAction(a string) bool {
 	switch a {
-	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling:
+	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
+		ChangeActionBundlePublish:
 		return true
 	}
 	return false
@@ -125,6 +130,7 @@ func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (m
 		ChangeActionEnforcementDisable: ChangeModeDirect,
 		ChangeActionRetention:          ChangeModeDirect,
 		ChangeActionBilling:            ChangeModeDirect,
+		ChangeActionBundlePublish:      ChangeModeDirect,
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select action, mode from change_approval_settings`)
