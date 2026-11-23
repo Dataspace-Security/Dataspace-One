@@ -697,6 +697,13 @@ func run(cfg config, log *slog.Logger) error {
 		// Coverage gaps: a notice when a device newly stops being fully
 		// protected. Claims each notice atomically, so safe on every replica.
 		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
+		// Stricter-on-repeat: opens a 24-hour block when one user's justified
+		// overrides of one rule reach the tenant's threshold. Off for every
+		// tenant until an owner switches it on; each block is claimed by an
+		// atomic upsert, so safe on every replica.
+		if bundleSvc != nil {
+			go maintenance.RunStrictRepeatSweep(ctx, db, bundleSvc, notifySvc, log, reg)
+		}
 		if cfg.tenancy != "single" {
 			maintenance.TicketingPlanAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
 				return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
