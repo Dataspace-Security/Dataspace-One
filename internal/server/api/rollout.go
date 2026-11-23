@@ -28,6 +28,9 @@ type ringSummary struct {
 type rolloutSummary struct {
 	store.Rollout
 	RingName string `json:"ring_name"`
+	// RollbackTo is the version a Roll back would restore, for a rollout
+	// that is moving or halted and has an earlier version to go back to.
+	RollbackTo *int64 `json:"rollback_to,omitempty"`
 }
 
 type rolloutStatusResponse struct {
@@ -76,7 +79,8 @@ func (s *Server) handleRolloutStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	out := rolloutStatusResponse{Rings: rings, Recent: make([]rolloutSummary, 0, len(recent))}
 	for _, rec := range recent {
-		out.Recent = append(out.Recent, rolloutSummary{Rollout: rec, RingName: rollout.RingName(rec.Ring)})
+		out.Recent = append(out.Recent, rolloutSummary{Rollout: rec, RingName: rollout.RingName(rec.Ring),
+			RollbackTo: s.rollbackTarget(r, tenantID, rec)})
 	}
 
 	// A missing enforcement row would be a broken tenant, but the rollout page
@@ -98,7 +102,8 @@ func (s *Server) handleRolloutStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out.Active = &rolloutSummary{Rollout: active, RingName: rollout.RingName(active.Ring)}
+	out.Active = &rolloutSummary{Rollout: active, RingName: rollout.RingName(active.Ring),
+		RollbackTo: s.rollbackTarget(r, tenantID, active)}
 	if s.rollouts != nil {
 		assessment, err := s.rollouts.Assess(r.Context(), active)
 		if err != nil {
@@ -313,10 +318,10 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 
 	if req.Disabled {
 		s.notify.Emit(r.Context(), p.TenantID, notify.EnforcementDisabled, notify.Payload{
-			Title: "Enforcement turned off",
-			Body: p.Email + " turned the tenant-wide kill switch off: " + req.Reason +
-				". Agents stop blocking on their next heartbeat.",
-			Link: "/rollout",
+			Title: "Emergency stop engaged",
+			Body: p.Email + " engaged the emergency stop: " + req.Reason +
+				". Agents stop blocking on their next heartbeat and keep reporting.",
+			Link: "/",
 		})
 	}
 
@@ -332,7 +337,7 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 		// Turning it back on is not announced: the notice is for the state
 		// somebody outside the console needs to know about at once.
 		s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventEnforcementDisabled, map[string]any{
-			"reason": req.Reason, "disabled_by": p.Email, "link": s.webhooks.Link("/rollout"),
+			"reason": req.Reason, "disabled_by": p.Email, "link": s.webhooks.Link("/"),
 		})
 	}
 

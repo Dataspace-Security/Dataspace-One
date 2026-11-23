@@ -134,15 +134,15 @@ func (s *Server) registerChangeExecutors() {
 			var ep enforcementParams
 			_ = json.Unmarshal(a.Params, &ep)
 			s.notify.Emit(ctx, a.TenantID, notify.EnforcementDisabled, notify.Payload{
-				Title: "Enforcement turned off",
+				Title: "Emergency stop engaged",
 				Body: a.RequestedByEmail + " asked and " + approver.Email +
-					" approved turning the tenant-wide kill switch off: " + ep.Reason +
-					". Agents stop blocking on their next heartbeat.",
-				Link: "/rollout",
+					" approved engaging the emergency stop: " + ep.Reason +
+					". Agents stop blocking on their next heartbeat and keep reporting.",
+				Link: "/",
 			})
 			s.webhooks.Emit(ctx, a.TenantID, webhooks.EventEnforcementDisabled, map[string]any{
 				"reason": ep.Reason, "disabled_by": a.RequestedByEmail, "approved_by": approver.Email,
-				"link": s.webhooks.Link("/rollout"),
+				"link": s.webhooks.Link("/"),
 			})
 			s.log.Warn("enforcement switch changed",
 				"tenant", a.TenantID, "disabled", true, "by", a.RequestedByEmail,

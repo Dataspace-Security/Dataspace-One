@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 )
@@ -19,14 +21,62 @@ type publishRequest struct {
 	// DeviceGroupID selects which group the bundle is for. Null publishes the
 	// tenant-wide bundle, which devices in no group receive.
 	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
+	// Note is why this is being published. Recorded on the bundle and in the
+	// bundle.publish audit entry. The console requires one; the API keeps it
+	// optional so existing API-key automation that publishes without one
+	// goes on working.
+	Note string `json:"note,omitempty"`
 }
 
+// maxBundleNote matches the policy_bundles_note_length constraint (0092).
+const maxBundleNote = 2000
+
 type publishResponse struct {
-	BundleID    uuid.UUID `json:"bundle_id"`
-	Version     int64     `json:"version"`
-	PolicyCount int       `json:"policy_count"`
-	CompiledAt  time.Time `json:"compiled_at"`
-	SizeBytes   int       `json:"size_bytes"`
+	BundleID     uuid.UUID `json:"bundle_id"`
+	Version      int64     `json:"version"`
+	PolicyCount  int       `json:"policy_count"`
+	CompiledAt   time.Time `json:"compiled_at"`
+	SizeBytes    int       `json:"size_bytes"`
+	Note         string    `json:"note,omitempty"`
+	RestoredFrom *int64    `json:"restored_from,omitempty"`
+	// Superseded is the version whose rollout this publish closed early, if
+	// one was still moving through the rings in the same scope.
+	Superseded *int64 `json:"superseded,omitempty"`
+}
+
+// bundleNote trims a note and enforces its length. ok is false after an
+// error has been written.
+func bundleNote(w http.ResponseWriter, r *http.Request, note string, required bool) (string, bool) {
+	note = strings.TrimSpace(note)
+	if required && note == "" {
+		writeError(w, r, http.StatusBadRequest, "a note is required: say why, for whoever reads the history next")
+		return "", false
+	}
+	if len([]rune(note)) > maxBundleNote {
+		writeError(w, r, http.StatusBadRequest, fmt.Sprintf("the note is longer than %d characters", maxBundleNote))
+		return "", false
+	}
+	return note, true
+}
+
+// supersedable is the version still rolling in a scope, which a publish to
+// that scope will close as superseded. Nil when nothing is rolling.
+func (s *Server) supersedable(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID) *int64 {
+	r, err := s.db.RollingInScope(ctx, tenantID, groupID)
+	if err != nil {
+		return nil
+	}
+	v := r.BundleVersion
+	return &v
+}
+
+func scopeDetail(detail map[string]any, groupID *uuid.UUID) map[string]any {
+	detail["scope"] = "tenant"
+	if groupID != nil {
+		detail["scope"] = "device_group"
+		detail["device_group_id"] = groupID.String()
+	}
+	return detail
 }
 
 // handlePublishBundle compiles the tenant's enabled policies and distributes
@@ -52,6 +102,10 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	note, ok := bundleNote(w, r, req.Note, false)
+	if !ok {
+		return
+	}
 
 	// Rules a trial or a higher plan left enabled would ship again; say which,
 	// so the admin turns them off or upgrades knowingly.
@@ -67,7 +121,8 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	record, err := s.bundles.Publish(r.Context(), p.TenantID, req.DeviceGroupID, &p.UserID)
+	superseded := s.supersedable(r.Context(), p.TenantID, req.DeviceGroupID)
+	record, err := s.bundles.PublishWithNote(r.Context(), p.TenantID, req.DeviceGroupID, &p.UserID, note)
 	if err != nil {
 		if errors.Is(err, bundle.ErrBundleTooLarge) {
 			writeError(w, r, http.StatusUnprocessableEntity, err.Error())
@@ -79,16 +134,17 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 
 	// Publishing changes what every agent in scope evaluates, so it is on the
 	// hash chain like the policy edits that feed it: who shipped which version,
-	// to which group, carrying how many rules.
-	detail := map[string]any{
+	// to which group, carrying how many rules, and in their words why.
+	detail := scopeDetail(map[string]any{
 		"version":      record.Version,
 		"policy_count": record.PolicyCount,
 		"size_bytes":   len(record.Payload),
-		"scope":        "tenant",
+	}, req.DeviceGroupID)
+	if note != "" {
+		detail["note"] = note
 	}
-	if req.DeviceGroupID != nil {
-		detail["scope"] = "device_group"
-		detail["device_group_id"] = req.DeviceGroupID.String()
+	if superseded != nil {
+		detail["superseded_version"] = *superseded
 	}
 	s.auditOn(r, p, "bundle.publish", "policy_bundle", record.ID.String(), detail)
 
@@ -98,15 +154,28 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 		PolicyCount: record.PolicyCount,
 		CompiledAt:  record.CompiledAt,
 		SizeBytes:   len(record.Payload),
+		Note:        note,
+		Superseded:  superseded,
 	})
 }
 
 type bundleSummary struct {
-	ID          uuid.UUID  `json:"id"`
-	Version     int64      `json:"version"`
-	GroupID     *uuid.UUID `json:"device_group_id,omitempty"`
-	PolicyCount int        `json:"policy_count"`
-	CompiledAt  time.Time  `json:"compiled_at"`
+	ID           uuid.UUID  `json:"id"`
+	Version      int64      `json:"version"`
+	GroupID      *uuid.UUID `json:"device_group_id,omitempty"`
+	PolicyCount  int        `json:"policy_count"`
+	CompiledAt   time.Time  `json:"compiled_at"`
+	Note         string     `json:"note,omitempty"`
+	RestoredFrom *int64     `json:"restored_from,omitempty"`
+	PublishedBy  string     `json:"published_by,omitempty"`
+}
+
+func summarize(b store.Bundle) bundleSummary {
+	return bundleSummary{
+		ID: b.ID, Version: b.Version, GroupID: b.DeviceGroupID,
+		PolicyCount: b.PolicyCount, CompiledAt: b.CompiledAt,
+		Note: b.Note, RestoredFrom: b.RestoredFrom, PublishedBy: b.CompiledByEmail,
+	}
 }
 
 func (s *Server) handleListBundles(w http.ResponseWriter, r *http.Request) {
@@ -124,10 +193,7 @@ func (s *Server) handleListBundles(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]bundleSummary, 0, len(records))
 	for _, b := range records {
-		out = append(out, bundleSummary{
-			ID: b.ID, Version: b.Version, GroupID: b.DeviceGroupID,
-			PolicyCount: b.PolicyCount, CompiledAt: b.CompiledAt,
-		})
+		out = append(out, summarize(b))
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"bundles": out})
 }

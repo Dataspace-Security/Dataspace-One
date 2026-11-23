@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/detection"
-	"github.com/dataspace-security/dssone/internal/edm"
-	"github.com/dataspace-security/dssone/internal/fingerprint"
 	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -139,25 +137,30 @@ func (s *Service) PublicKey(ctx context.Context, tenantID uuid.UUID) ([]byte, er
 }
 
 // Publish compiles the tenant's enabled policies into a bundle for one device
-// group, signs it, and stores it.
+// group, signs it, and stores it. It is PublishWithNote with no note.
+func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID,
+	author *uuid.UUID) (store.Bundle, error) {
+	return s.PublishWithNote(ctx, tenantID, groupID, author, "")
+}
+
+// compiledPolicies reads the enabled policies at their current versions in
+// the form a bundle carries them.
 //
 // Compilation reads each policy at its current published version and embeds
 // that version number. An incident can then cite exactly what was in force,
 // and a policy edited after a bundle was cut does not retroactively change what
 // the fleet was enforcing.
-func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID,
-	author *uuid.UUID) (store.Bundle, error) {
-
+func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]policy.Policy, error) {
 	policies, err := s.db.EnabledPolicies(ctx, tenantID)
 	if err != nil {
-		return store.Bundle{}, fmt.Errorf("bundle: read policies: %w", err)
+		return nil, fmt.Errorf("bundle: read policies: %w", err)
 	}
 
 	compiled := make([]policy.Policy, 0, len(policies))
 	for _, p := range policies {
 		var doc policy.PolicyDocument
 		if err := json.Unmarshal(p.Document, &doc); err != nil {
-			return store.Bundle{}, fmt.Errorf("bundle: policy %s version %d is not decodable: %w",
+			return nil, fmt.Errorf("bundle: policy %s version %d is not decodable: %w",
 				p.ID, p.Version, err)
 		}
 		compiled = append(compiled, policy.Policy{
@@ -172,14 +175,18 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 			Exceptions: doc.Exceptions,
 		})
 	}
+	return compiled, nil
+}
 
-	key, err := s.EnsureSigningKey(ctx, tenantID)
+// PublishWithNote compiles the tenant's enabled policies and every
+// classifier into a bundle for one device group, signs it, records its
+// manifest and the publisher's note beside it, and starts its rollout.
+func (s *Service) PublishWithNote(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID,
+	author *uuid.UUID, note string) (store.Bundle, error) {
+
+	compiled, err := s.compiledPolicies(ctx, tenantID)
 	if err != nil {
 		return store.Bundle{}, err
-	}
-	signer, err := pki.LoadSigningKey(ctx, key.PublicKey, key.PrivateKey, s.sealer)
-	if err != nil {
-		return store.Bundle{}, fmt.Errorf("bundle: load signing key: %w", err)
 	}
 
 	// Indexes are loaded before signing so the bundle a device verifies is the
@@ -207,6 +214,86 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 		specs = append(specs, c.Spec())
 	}
 
+	return s.signAndRoll(ctx, tenantID, groupID, author, policy.Bundle{
+		Policies:       compiled,
+		DefaultVerdict: policy.Log,
+		// Fail open unless the tenant has explicitly chosen otherwise;
+		// see docs/adr/0004-agent-safety.md.
+		FailOpen:        true,
+		Datasets:        indexes,
+		Fingerprints:    fingerprints,
+		Labels:          labels,
+		CustomDetectors: specs,
+	}, store.BundleMeta{Note: note}, nil)
+}
+
+// Restore republishes the content of an earlier bundle as a new version in
+// the same scope, and starts its rollout.
+//
+// Never the old version number: every agent refuses a bundle that is not
+// newer than the one it holds -- the anti-rollback check that stops a stale
+// bundle being replayed at a fleet -- so going back means going forward with
+// old content. The policies, their rules and versions, the custom detectors,
+// fingerprints, datasets and labels are exactly the old bundle's. Two things
+// are not, on purpose: the vendor's detector content pack and the group's
+// feature entitlements are today's, because neither is something the tenant
+// authored or something a restore should be able to wind back.
+//
+// The policy table is not touched. Edits made since stay where they are and
+// show as unpublished changes against the restored bundle.
+//
+// rolledBack, when set, is the rollout this restore replaces: it is closed as
+// rolled_back in the same transaction the new rollout starts in.
+func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64,
+	author *uuid.UUID, note string, rolledBack *uuid.UUID) (restored, source store.Bundle, err error) {
+
+	source, err = s.db.BundleByVersion(ctx, tenantID, version)
+	if err != nil {
+		return store.Bundle{}, store.Bundle{}, err
+	}
+	var old policy.Bundle
+	if err := json.Unmarshal(source.Payload, &old); err != nil {
+		return store.Bundle{}, source, fmt.Errorf("bundle: v%d does not decode: %w", version, err)
+	}
+
+	from := source.Version
+	restored, err = s.signAndRoll(ctx, tenantID, source.DeviceGroupID, author, policy.Bundle{
+		Policies:        old.Policies,
+		DefaultVerdict:  old.DefaultVerdict,
+		FailOpen:        old.FailOpen,
+		Datasets:        old.Datasets,
+		Fingerprints:    old.Fingerprints,
+		Labels:          old.Labels,
+		CustomDetectors: old.CustomDetectors,
+	}, store.BundleMeta{Note: note, RestoredFrom: &from}, rolledBack)
+	return restored, source, err
+}
+
+// DecodePolicies reads the compiled policies out of a stored bundle's
+// payload, for a check that has to look at what a restore would ship.
+func DecodePolicies(b store.Bundle) ([]policy.Policy, error) {
+	var decoded policy.Bundle
+	if err := json.Unmarshal(b.Payload, &decoded); err != nil {
+		return nil, err
+	}
+	return decoded.Policies, nil
+}
+
+// signAndRoll finishes a bundle whose tenant content is already decided:
+// it adds the content pack and the group's features, signs it under a newly
+// allocated version, records its manifest, and starts its rollout.
+func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
+	b policy.Bundle, meta store.BundleMeta, rolledBack *uuid.UUID) (store.Bundle, error) {
+
+	key, err := s.EnsureSigningKey(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, err
+	}
+	signer, err := pki.LoadSigningKey(ctx, key.PublicKey, key.PrivateKey, s.sealer)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: load signing key: %w", err)
+	}
+
 	// The group's effective feature set rides inside the same signed payload,
 	// resolved before signing for the same reason the indexes are: a device
 	// that verifies the bundle holds its entitlements too (see features.go).
@@ -214,15 +301,35 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 	if err != nil {
 		return store.Bundle{}, err
 	}
+	b.TenantID = tenantID.String()
+	b.DeviceGroupID = ""
+	if groupID != nil {
+		b.DeviceGroupID = groupID.String()
+	}
+	b.Content = s.content
+	b.Features = features
 
-	record, err := s.insertSigned(ctx, tenantID, groupID, author, compiled, indexes, fingerprints, labels, specs, features, key.ID, signer)
+	manifest, err := json.Marshal(ManifestOf(b))
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: manifest: %w", err)
+	}
+	meta.Manifest = manifest
+
+	record, err := s.insertSigned(ctx, tenantID, groupID, author, b, meta, key.ID, signer)
 	if err != nil {
 		return store.Bundle{}, err
 	}
 
 	// Every bundle enters the rings at the internal one. There is no publish
-	// path that reaches a whole fleet in a single step -- ADR-0004 §3.
-	if _, err := s.db.CreateRollout(ctx, tenantID, record.ID, true); err != nil {
+	// path that reaches a whole fleet in a single step -- ADR-0004 §3. A
+	// rollback is no exception: its content is older, but to every device
+	// it is a new bundle like any other.
+	if rolledBack != nil {
+		_, err = s.db.CreateRolloutReplacing(ctx, tenantID, record.ID, *rolledBack)
+	} else {
+		_, err = s.db.CreateRollout(ctx, tenantID, record.ID, true)
+	}
+	if err != nil {
 		return store.Bundle{}, fmt.Errorf("bundle: start rollout: %w", err)
 	}
 
@@ -230,8 +337,8 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 	return record, nil
 }
 
-// insertSigned allocates a version, builds and signs the payload for it, and
-// stores the result.
+// insertSigned allocates a version, stamps it and the compile time into the
+// bundle, signs the result, and stores it.
 //
 // Two-step by necessity: the version must be inside the signed payload, and the
 // version is only known once the database has allocated it. The store call
@@ -239,37 +346,17 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // same transaction -- a bundle row can never exist with a signature over a
 // different version.
 func (s *Service) insertSigned(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
-	policies []policy.Policy, indexes []edm.Index, fingerprints []fingerprint.Index,
-	labels []detection.Label, customs []detection.PatternSpec, features map[string]map[string]bool,
-	keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
+	b policy.Bundle, meta store.BundleMeta, keyID uuid.UUID, signer *pki.SigningKey) (store.Bundle, error) {
 
 	var built []byte
-	record, err := s.db.InsertBundleFunc(ctx, tenantID, groupID, author, keyID, len(policies),
+	record, err := s.db.InsertBundleWithMeta(ctx, tenantID, groupID, author, keyID, len(b.Policies), meta,
 		func(version int64) (payload, signature []byte, err error) {
-			b := policy.Bundle{
-				TenantID:       tenantID.String(),
-				Version:        version,
-				CompiledAt:     s.now().UTC(),
-				Policies:       policies,
-				DefaultVerdict: policy.Log,
-				// Fail open unless the tenant has explicitly chosen otherwise;
-				// see docs/adr/0004-agent-safety.md.
-				FailOpen:        true,
-				Datasets:        indexes,
-				Fingerprints:    fingerprints,
-				Labels:          labels,
-				Content:         s.content,
-				CustomDetectors: customs,
-				// Features is part of this single json.Marshal, so it is inside
-				// the exact bytes signer.Sign covers -- no new signature or
-				// channel. MaxBundleBytes still applies below (the feature maps
-				// are tiny).
-				Features: features,
-			}
-			if groupID != nil {
-				b.DeviceGroupID = groupID.String()
-			}
-
+			b.Version = version
+			b.CompiledAt = s.now().UTC()
+			// Features is part of this single json.Marshal, so it is inside
+			// the exact bytes signer.Sign covers -- no new signature or
+			// channel. MaxBundleBytes still applies below (the feature maps
+			// are tiny).
 			payload, err = json.Marshal(b)
 			if err != nil {
 				return nil, nil, fmt.Errorf("bundle: marshal: %w", err)

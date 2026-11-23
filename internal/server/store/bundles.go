@@ -64,6 +64,26 @@ type Bundle struct {
 	SigningKeyID  uuid.UUID
 	PolicyCount   int
 	CompiledAt    time.Time
+
+	// Manifest is what the bundle contains, recorded at publish time
+	// (internal/server/bundle/manifest.go). Nil for a bundle published before
+	// migration 0092; the bundle package derives it from Payload instead.
+	Manifest []byte
+	// Note is the publisher's reason, empty when none was given.
+	Note string
+	// RestoredFrom is the version whose content this bundle republished.
+	RestoredFrom *int64
+	// CompiledBy is who published it, and CompiledByEmail their address at
+	// read time (empty for a deleted user or an API-key publish).
+	CompiledBy      *uuid.UUID
+	CompiledByEmail string
+}
+
+// BundleMeta is what a publish records beside the signed payload.
+type BundleMeta struct {
+	Manifest     []byte
+	Note         string
+	RestoredFrom *int64
 }
 
 // BuildPayload produces the bytes to store and the signature over them, for a
@@ -86,10 +106,25 @@ type BuildPayload func(version int64) (payload, signature []byte, err error)
 // agent's own anti-rollback check would then refuse everything that follows.
 func (db *DB) InsertBundleFunc(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
 	signingKeyID uuid.UUID, policyCount int, build BuildPayload) (Bundle, error) {
+	return db.InsertBundleWithMeta(ctx, tenantID, groupID, author, signingKeyID, policyCount, BundleMeta{}, build)
+}
+
+// InsertBundleWithMeta is InsertBundleFunc that also records the bundle's
+// manifest, the publisher's note and, for a restore, the version restored.
+func (db *DB) InsertBundleWithMeta(ctx context.Context, tenantID uuid.UUID, groupID, author *uuid.UUID,
+	signingKeyID uuid.UUID, policyCount int, meta BundleMeta, build BuildPayload) (Bundle, error) {
 
 	b := Bundle{
 		ID: NewID(), TenantID: tenantID, DeviceGroupID: groupID,
 		SigningKeyID: signingKeyID, PolicyCount: policyCount,
+		Manifest: meta.Manifest, Note: meta.Note, RestoredFrom: meta.RestoredFrom,
+		CompiledBy: author,
+	}
+	// A nil slice must reach the column as NULL ("not recorded"), never as an
+	// empty JSON document.
+	var manifest any
+	if len(meta.Manifest) > 0 {
+		manifest = string(meta.Manifest)
 	}
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -113,11 +148,14 @@ func (db *DB) InsertBundleFunc(ctx context.Context, tenantID uuid.UUID, groupID,
 		return tx.QueryRow(ctx, `
 			insert into policy_bundles
 			    (id, tenant_id, device_group_id, version, payload, signature,
-			     signing_key_id, policy_count, compiled_by)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			     signing_key_id, policy_count, compiled_by,
+			     manifest, note, restored_from)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+			        $10::jsonb, nullif($11, ''), $12)
 			returning compiled_at`,
 			b.ID, b.TenantID, b.DeviceGroupID, b.Version, b.Payload, b.Signature,
 			b.SigningKeyID, b.PolicyCount, author,
+			manifest, meta.Note, meta.RestoredFrom,
 		).Scan(&b.CompiledAt)
 	})
 	if err != nil {
@@ -155,10 +193,12 @@ func (db *DB) ListBundles(ctx context.Context, tenantID uuid.UUID, limit int) ([
 	var out []Bundle
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select id, tenant_id, device_group_id, version, signing_key_id,
-			       policy_count, compiled_at
-			from policy_bundles
-			order by version desc
+			select b.id, b.tenant_id, b.device_group_id, b.version, b.signing_key_id,
+			       b.policy_count, b.compiled_at, coalesce(b.note, ''), b.restored_from,
+			       b.compiled_by, coalesce(u.email, '')
+			from policy_bundles b
+			left join users u on u.id = b.compiled_by
+			order by b.version desc
 			limit $1`, limit)
 		if err != nil {
 			return err
@@ -168,7 +208,8 @@ func (db *DB) ListBundles(ctx context.Context, tenantID uuid.UUID, limit int) ([
 		for rows.Next() {
 			var b Bundle
 			if err := rows.Scan(&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version,
-				&b.SigningKeyID, &b.PolicyCount, &b.CompiledAt); err != nil {
+				&b.SigningKeyID, &b.PolicyCount, &b.CompiledAt, &b.Note, &b.RestoredFrom,
+				&b.CompiledBy, &b.CompiledByEmail); err != nil {
 				return err
 			}
 			out = append(out, b)

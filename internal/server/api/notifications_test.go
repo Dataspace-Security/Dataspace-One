@@ -255,7 +255,7 @@ func TestTurningEnforcementOffReachesTheWholeTenant(t *testing.T) {
 			t.Fatalf("%s: feed = %v", token, feed)
 		}
 		row := feed["notifications"].([]any)[0].(map[string]any)
-		if row["title"] != "Enforcement turned off" || !strings.Contains(row["body"].(string), "kernel shim regression") {
+		if row["title"] != "Emergency stop engaged" || !strings.Contains(row["body"].(string), "kernel shim regression") {
 			t.Fatalf("%s: row = %v", token, row)
 		}
 	}
@@ -373,7 +373,7 @@ func TestNotificationRouteLifecycle(t *testing.T) {
 	disable()
 	select {
 	case p := <-got:
-		if !strings.Contains(p["text"].(string), "Enforcement turned off") {
+		if !strings.Contains(p["text"].(string), "Emergency stop engaged") {
 			t.Fatalf("delivery = %v", p)
 		}
 	case <-time.After(2 * time.Second):
