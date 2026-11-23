@@ -19,8 +19,10 @@
  * on every system; on Windows the file, removable-volume, share, clipboard
  * and print collectors, which record only until the signed driver ships; on
  * Linux the fanotify enforcer, which blocks opens on removable and network
- * mounts; no macOS agent. Channels nothing reports yet (email, cloud sync,
- * archive, screenshot) say so rather than look covered.
+ * mounts; no macOS agent. Email is the extension in webmail plus the
+ * Outlook add-in; cloud sync is the file watcher on the sync clients'
+ * folders; code push is the git pre-push hook. Channels nothing reports yet
+ * (archive, screenshot) say so rather than look covered.
  */
 
 export type OS = "windows" | "macos" | "linux";
@@ -57,6 +59,7 @@ const RECORDS: Reach = { sees: true, stops: false, asks: false };
 const STOPS: Reach = { sees: true, stops: true, asks: false };
 const EXTENSION: Reach = { sees: true, stops: true, asks: true };
 const FLAGS: Reach = { sees: true, stops: false, asks: true };
+const HOOK: Reach = { sees: true, stops: true, asks: true };
 
 export const ENFORCEMENT: readonly ChannelEnforcement[] = [
   {
@@ -133,19 +136,27 @@ export const ENFORCEMENT: readonly ChannelEnforcement[] = [
   },
   {
     channel: "email",
-    what: "Email from a desktop client",
-    windows: NONE,
-    macos: NONE,
-    linux: NONE,
-    note: "No mail-client collector yet. Webmail attachments arrive as Browser upload.",
+    what: "Email: webmail and Outlook",
+    windows: EXTENSION,
+    macos: EXTENSION,
+    linux: EXTENSION,
+    note: "Gmail and Outlook on the web through the browser extension, desktop Outlook through the DSS ONE Outlook add-in: block, warn, or ask for a reason before it sends. Other mail clients are not seen.",
   },
   {
     channel: "cloud_sync",
     what: "Cloud-sync folders",
-    windows: NONE,
-    macos: NONE,
-    linux: NONE,
-    note: "No cloud-sync collector yet. Uploads through the browser arrive as Browser upload.",
+    windows: RECORDS,
+    macos: RECORDS,
+    linux: RECORDS,
+    note: "Files saved into OneDrive, Google Drive, Dropbox or iCloud Drive folders are scanned after they are written, before the sync client uploads them: a rule here records, it cannot stop the write. Linux has Dropbox only.",
+  },
+  {
+    channel: "code_push",
+    what: "git push",
+    windows: HOOK,
+    macos: HOOK,
+    linux: HOOK,
+    note: "Through a system-wide git pre-push hook: block, warn in the terminal, or ask for a reason. A push with --no-verify, or from a repository that sets its own core.hooksPath, is not seen; nor is code sent to an AI tool outside the browser.",
   },
   {
     channel: "archive",
