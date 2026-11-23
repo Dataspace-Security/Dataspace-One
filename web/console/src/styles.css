@@ -4571,6 +4571,54 @@ table[data-compact="true"] .col-opt {
 .device-fields .full {
   grid-column: 1 / -1;
 }
+/* "Protection on this device" and "What applies here": one line per thing an
+   admin can check, its state as a badge, and how to fix it beneath. */
+.protection-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.protection-list,
+.applies-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.protection-item,
+.applies-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.protection-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.protection-item-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.protection-fix {
+  font-size: 12px;
+}
+.applies-item[data-applies="no"] {
+  color: var(--text-muted);
+}
+.applies-not-here {
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+.applies-not-here summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
 /* With the drawer open the list narrows; the drawer shows the enrolment
    date, so that column goes rather than the actions scrolling off-screen. */
 .devices-layout[data-open="true"] .col-aside {

@@ -20,6 +20,11 @@ import {
   PageHead,
 } from "../components/ui";
 import { RowMenu } from "../components/RowMenu";
+import {
+  DeviceProtection,
+  SilentHoursSetting,
+} from "../components/DeviceProtection";
+import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
 
 const RING_NAMES = [
   "internal",
@@ -55,6 +60,12 @@ export function Devices({
   const enforcement = useAsync(() => api.enforcementCapability(), [], {
     onUnauthenticated,
   });
+  // Coverage gaps, derived on the server so this filter, Home and the alert
+  // sweep agree on which devices have one.
+  const coverage = useAsync(() => coverageApi.coverageGaps(), [], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
   const [pinning, setPinning] = useState<string | undefined>();
@@ -74,6 +85,7 @@ export function Devices({
   const [query_, setQuery] = useState("");
   const [activeOnly, setActiveOnly] = useState(false);
   const [attentionOnly, setAttentionOnly] = useState(false);
+  const [gapsOnly, setGapsOnly] = useState(false);
 
   // ?q= pre-fills the filter -- how the command palette lands on one
   // hostname. An effect, not initial state: the page does not remount for a
@@ -83,6 +95,16 @@ export function Devices({
   useEffect(() => {
     if (linkedQuery !== null) setQuery(linkedQuery);
   }, [linkedQuery]);
+  // ?coverage=gaps and ?device=<id>: where Home's "Needs you" row and a
+  // coverage-gap notification land.
+  const linkedCoverage = params.get("coverage");
+  const linkedDevice = params.get("device");
+  useEffect(() => {
+    if (linkedCoverage === "gaps") setGapsOnly(true);
+  }, [linkedCoverage]);
+  useEffect(() => {
+    if (linkedDevice) setSelectedId(linkedDevice);
+  }, [linkedDevice]);
   // Agent version and bundle are the two columns an operator working the
   // exceptions rarely reads; hidden by default so the row's health badges
   // fit a laptop screen, one chip away when a rollout question comes up.
@@ -326,6 +348,7 @@ export function Devices({
       d.InsecureTransport ||
       (d.Mode === "enforce" && !d.ShimHealthy) ||
       quarantinedIds.has(d.ID));
+  const gapped = gappedIds(coverage.data);
   const needle = query_.trim().toLowerCase();
   const rows = all.filter(
     (d) =>
@@ -333,9 +356,11 @@ export function Devices({
         d.Hostname.toLowerCase().includes(needle) ||
         `${d.OS} ${d.OSVersion ?? ""}`.toLowerCase().includes(needle)) &&
       (!activeOnly || !d.RetiredAt) &&
-      (!attentionOnly || needsAttention(d)),
+      (!attentionOnly || needsAttention(d)) &&
+      (!gapsOnly || gapped.has(d.ID)),
   );
-  const anyFilter = needle.length > 0 || activeOnly || attentionOnly;
+  const anyFilter =
+    needle.length > 0 || activeOnly || attentionOnly || gapsOnly;
 
   // Nominating a machine for the pilot ring is the one place a human overrides
   // the hash. Everything else about a ring is derived, so this is deliberately
@@ -526,6 +551,18 @@ export function Devices({
           Needs attention
         </Chip>
         <Chip
+          on={gapsOnly}
+          onClick={() => setGapsOnly(!gapsOnly)}
+          title={
+            coverage.data && coverage.data.with_gaps > 0
+              ? gapBreakdown(coverage.data)
+              : "Extension missing, silent, user-mode install, insecure transport, refused content, or set to enforce and cannot block"
+          }
+        >
+          Coverage gaps
+          {coverage.data ? ` (${coverage.data.with_gaps})` : ""}
+        </Chip>
+        <Chip
           on={allCols}
           onClick={() => setAllCols(!allCols)}
           title="Agent version and bundle"
@@ -540,6 +577,7 @@ export function Devices({
               setQuery("");
               setActiveOnly(false);
               setAttentionOnly(false);
+              setGapsOnly(false);
             }}
           >
             clear
@@ -559,7 +597,11 @@ export function Devices({
               a minute.
             </EmptyState>
           ) : rows.length === 0 ? (
-            <EmptyState>No devices match. Clear a filter.</EmptyState>
+            <EmptyState>
+              {gapsOnly && gapped.size === 0
+                ? "No device has a coverage gap. Clear the filter to see the fleet."
+                : "No devices match. Clear a filter."}
+            </EmptyState>
           ) : (
             <table
               className="table-cards"
@@ -742,6 +784,10 @@ export function Devices({
         releases, so the same machines carry the canary every time. Pinning a
         machine to the pilot ring survives a reinstall.
       </p>
+      <SilentHoursSetting
+        canEdit={session.role === "owner" || session.role === "admin"}
+        onSaved={coverage.reload}
+      />
     </>
   );
 }
@@ -1098,6 +1144,7 @@ function DeviceDrawer({
             </div>
           ) : null}
         </dl>
+        <DeviceProtection deviceId={device.ID} />
         {detail.error ? (
           <p className="tile-note attention" style={{ margin: 0 }}>
             {detail.error}
