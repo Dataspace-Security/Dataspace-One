@@ -161,7 +161,8 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 
 		approvalRows, err := tx.Query(ctx, `
 			select id, device_id, dedupe_key, channel, actor_user, message,
-			       requested_at, status, decided_at, decided_by, coalesce(note, '')
+			       requested_at, status, decided_at, decided_by, coalesce(note, ''),
+			       kind, coalesce(reason, ''), coalesce(duration, ''), policy_id
 			from approval_requests
 			where actor_user = $1
 			order by requested_at desc
@@ -173,7 +174,8 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 		for approvalRows.Next() {
 			var a ApprovalRequest
 			if err := approvalRows.Scan(&a.ID, &a.DeviceID, &a.DedupeKey, &a.Channel, &a.ActorUser,
-				&a.Message, &a.RequestedAt, &a.Status, &a.DecidedAt, &a.DecidedBy, &a.Note); err != nil {
+				&a.Message, &a.RequestedAt, &a.Status, &a.DecidedAt, &a.DecidedBy, &a.Note,
+				&a.Kind, &a.Reason, &a.Duration, &a.PolicyID); err != nil {
 				return fmt.Errorf("scan approval request: %w", err)
 			}
 			rec.ApprovalRequests = append(rec.ApprovalRequests, a)

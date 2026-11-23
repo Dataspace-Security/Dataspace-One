@@ -57,6 +57,16 @@ type Result struct {
 	// tells Handle to answer with the disarmed file instead of an
 	// allow/deny.
 	SanitizedContent []byte
+
+	// PolicyID and PolicyName identify the deciding policy; DataTypes are
+	// the kinds of data it was about, in plain words; Instead and
+	// ApprovedAITool are its "do this instead" line and sanctioned AI tool.
+	// What a prompt shows the person -- see explained in exceptions.go.
+	PolicyID       string
+	PolicyName     string
+	DataTypes      []string
+	Instead        string
+	ApprovedAITool string
 }
 
 // Decider evaluates an observation and records the event it produced -- with
@@ -120,6 +130,11 @@ type Server struct {
 	approvalMu      sync.Mutex
 	approvals       map[string]approvalState
 	approvalFilings chan ApprovalFiling
+
+	// offers holds the prompts that may still ask for an exception, keyed
+	// by the token each one was given. See exceptions.go.
+	offerMu sync.Mutex
+	offers  map[string]exceptionOffer
 }
 
 func New(opt Options) *Server {
@@ -135,6 +150,7 @@ func New(opt Options) *Server {
 		pending:         make(map[uint64]pendingPrompt, MaxPendingPrompts),
 		approvals:       make(map[string]approvalState),
 		approvalFilings: make(chan ApprovalFiling, MaxPendingApprovalFilings),
+		offers:          make(map[string]exceptionOffer),
 	}
 }
 
@@ -278,6 +294,12 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return resp
 	}
 
+	// Somebody who was just stopped asking for an exception. No content and
+	// no evaluation: it is resolved against the offer the earlier answer made.
+	if req.Kind == KindException {
+		return s.requestException(req)
+	}
+
 	// An answer to a question this server already asked. It carries no content,
 	// only the user's decision, so it is resolved against the observation held
 	// from the first message rather than re-evaluated from scratch.
@@ -365,6 +387,14 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		}
 		return resp
 	}
+
+	return s.explained(req, obs, result, s.answer(req, dedupeKey, obs, result))
+}
+
+// answer turns a decided result into the response for an operation still in
+// flight. Handle then adds what the person is told about it (explained).
+func (s *Server) answer(req Request, dedupeKey string, obs collector.Observation, result Result) Response {
+	resp := Response{ID: req.ID, Allow: true, Reason: ReasonAllowed}
 
 	// Redaction, ahead of every other outcome including a hold for
 	// justification: a policy that asked to mask sensitive spans wants the
@@ -657,6 +687,10 @@ func (s *Server) observe(req Request) (collector.Observation, bool) {
 			Kind:   "external",
 			Domain: host,
 			Path:   req.TargetURL,
+			// Hints from the page about who is signed in; the decision loop
+			// classifies them against the bundle's corporate domains.
+			AccountDomain:   accountDomainOf(req.AccountDomain),
+			AccountConsumer: req.AccountConsumer,
 		},
 		Inline: content,
 	}, true
@@ -680,6 +714,23 @@ func hostOf(raw string) string {
 		return ""
 	}
 	return strings.ToLower(u.Hostname())
+}
+
+// accountDomainOf keeps an account hint only if it is shaped like a domain.
+// The extension is told to send a domain and nothing else; if anything else
+// arrives -- a whole address, a name -- it is dropped here rather than
+// carried any further, so the agent never holds more than the domain.
+func accountDomainOf(raw string) string {
+	d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+	if d == "" || len(d) > 253 || !strings.Contains(d, ".") {
+		return ""
+	}
+	for _, r := range d {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-') {
+			return ""
+		}
+	}
+	return d
 }
 
 // processOf maps the browser's self-report onto a process name for the

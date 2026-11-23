@@ -39,7 +39,7 @@ type DestinationGroup struct {
 	// modelled on the group's own metadata and shown in the console. It
 	// travels to the endpoint with the rule and is recorded on the event
 	// that matched through it; it changes no matching.
-	AccountKind string `json:"account_kind"`
+	AccountKind string     `json:"account_kind"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CreatedBy   *uuid.UUID `json:"created_by,omitempty"`

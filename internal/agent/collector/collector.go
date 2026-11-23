@@ -105,6 +105,10 @@ type Object struct {
 	// clipboard copy.
 	Path string
 	Size int64
+	// SourceDomains are the hosts the file was downloaded from, as the
+	// operating system recorded them (internal/agent/origin). Filled by the
+	// decision loop when it evaluates a file on disk.
+	SourceDomains []string
 }
 
 type Destination struct {
@@ -124,6 +128,16 @@ type Destination struct {
 	USBPID string
 	Domain string
 	Path   string
+
+	// AccountDomain and AccountConsumer are what the browser extension could
+	// read about the account signed in to the destination site: its email
+	// domain, or that the site only hosts personal accounts at all. Hints
+	// from the page, never an address. Account is the decision loop's
+	// classification of them against the bundle's corporate domains
+	// (policy.ClassifyAccount): personal, corporate, or empty for unknown.
+	AccountDomain   string
+	AccountConsumer bool
+	Account         string
 }
 
 // Observation is one thing a collector noticed.

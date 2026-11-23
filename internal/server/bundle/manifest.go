@@ -36,11 +36,11 @@ import (
 
 // Classifier kinds, in the order the console lists them.
 const (
-	KindPolicy          = "policy"
-	KindDetector        = "detector"
-	KindFingerprint     = "fingerprint"
-	KindDataset         = "dataset"
-	KindLabel           = "label"
+	KindPolicy           = "policy"
+	KindDetector         = "detector"
+	KindFingerprint      = "fingerprint"
+	KindDataset          = "dataset"
+	KindLabel            = "label"
 	KindDestinationGroup = "destination_group"
 )
 
@@ -202,7 +202,7 @@ func assemble(policies []policy.Policy, detectors []detection.PatternSpec, label
 	fingerprints, datasets, groups []ManifestClassifier) Manifest {
 
 	m := Manifest{
-		Policies:    make([]ManifestPolicy, 0, len(policies)),
+		Policies: make([]ManifestPolicy, 0, len(policies)),
 		Classifiers: make([]ManifestClassifier, 0,
 			len(detectors)+len(labels)+len(fingerprints)+len(datasets)+len(groups)),
 	}

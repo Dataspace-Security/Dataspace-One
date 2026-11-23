@@ -73,6 +73,8 @@ var tenantScopedTables = []string{
 	"destination_groups",
 	// Risk-adaptive DLP: watchlist and stricter-on-repeat (0100).
 	"adaptive_settings", "adaptive_watchlist", "adaptive_escalations",
+	// Corporate email domains for destination.account (0101).
+	"tenant_account_settings",
 }
 
 func pgCode(err error) string {

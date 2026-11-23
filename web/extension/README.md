@@ -36,6 +36,8 @@ interception; this is that decision made concrete.
 | `manifest.json`             | MV3 manifest. Content script at `document_start`, all frames. |
 | `background.js`             | Service worker. The only part that speaks native messaging.   |
 | `content.js`                | Runs in the page. Intercepts, asks, replays or refuses.       |
+| `account.js`                | Reads which kind of account the page is signed in with.       |
+| `explain.js`                | The "why, instead, ask for an exception" panel.               |
 | `native-host-manifest.json` | Registers `dssone-browser-host` with the browser.                |
 
 ## Installing it
@@ -114,3 +116,34 @@ destination domain, the same as any other channel.
 
 A refused prompt is **not** put back in the composer. Leaving it there is one
 Enter away from being sent again, and the user has already been told why.
+
+## Explaining a stop, and asking for an exception
+
+When the agent's answer names a policy (`policy_name`, `data_types`, `instead`,
+`approved_tool_url`, `exception_token`), a block, warning, redaction or justification
+prompt shows **why** (the policy and the data in plain words), **what to do
+instead**, and **Ask for an exception**: a reason and 1 hour / 1 day / 1 week, sent
+to the agent as `kind: "exception"` quoting the token. It lands in the console's
+Exception requests queue. Approving it there records the decision; it does not yet
+lift the policy on this device, and the panel never claims it will. An answer from
+an older agent carries none of these fields and gets the plain notice as before.
+
+The panel is a closed shadow root, like the justification dialog. `explain.js`
+takes the shadow mode as an option so `test/explain.test.js` can open it and click
+through the request; `content.js` never passes it.
+
+## Which account is signed in
+
+`account.js` sends the agent the **domain** of the account a page shows (never
+the address), or that the site only hosts personal accounts, and only when the
+data is going to the page's own site. Per site, what it reads, and what it cannot,
+is in the file's header comment and in `docs/POLICY_MODEL.md` §10. It reads Gmail's
+and Drive's account button, OneDrive/SharePoint and outlook.live.com hosts, and
+Outlook-for-work login hints; everything else is unknown, and unknown matches no
+account rule.
+
+**Not verified in a browser:** the Google and Microsoft markup this relies on is
+described in the tests as data, not loaded from the real sites. A redesign of
+either can make an account unknown (never wrongly corporate). `background.js`
+forwarding the new fields is, like the rest of `background.js`, not executed by
+the suite.

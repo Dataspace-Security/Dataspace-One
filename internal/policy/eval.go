@@ -67,6 +67,11 @@ type Input struct {
 	// fingerprint name. The decision loop fills it from the bundle's own
 	// fingerprint indexes, the same way it fills Datasets.
 	Fingerprints map[string]FingerprintHit
+
+	// SourceDomains are the hosts a file was downloaded from, read from the
+	// operating system's own mark on it (see internal/agent/origin). Empty
+	// when the file carries none, which is every file on Linux.
+	SourceDomains []string
 }
 
 // DatasetHit is what an exact-match scan found for one dataset.
@@ -91,6 +96,10 @@ type Destination struct {
 	USBVID string
 	USBPID string
 	Serial string
+	// Account is AccountPersonal, AccountCorporate, or empty for unknown:
+	// the kind of account signed in to the destination site, as
+	// ClassifyAccount decided it.
+	Account string
 }
 
 // Decision is the evaluator's output. It always carries enough information to
@@ -114,6 +123,17 @@ type Decision struct {
 	Matched bool
 	// ExceptionTicket is set when a policy matched but an exception suppressed it.
 	ExceptionTicket string
+
+	// PolicyName, Instead and ApprovedAITool are what the person at the
+	// keyboard is shown about the deciding policy: its name, the
+	// administrator's "do this instead" line, and the sanctioned AI tool.
+	PolicyName     string
+	Instead        string
+	ApprovedAITool string
+	// Detectors are the detector ids the deciding policy names anywhere in
+	// its condition, so a prompt can say which data type it was about
+	// rather than listing everything the scan happened to find.
+	Detectors []string
 }
 
 // Evaluate applies the most restrictive verdict among every enabled policy
@@ -208,6 +228,10 @@ func Evaluate(b *Bundle, in Input) Decision {
 		SanitizeAttachment: winner.Action.SanitizeAttachment,
 		Reasons:            winner.Action.Reasons,
 		Matched:            true,
+		PolicyName:         winner.Name,
+		Instead:            winner.Action.Instead,
+		ApprovedAITool:     winner.Action.ApprovedAITool,
+		Detectors:          winner.Match.Detectors(),
 	}
 }
 
@@ -313,7 +337,7 @@ func (c Condition) eval(in Input) bool {
 	case c.Device != nil:
 		return c.Device.matches(in)
 	case c.Destination != nil:
-		return c.Destination.matches(in)
+		return c.Destination.matchesAccount(in)
 	case c.Application != nil:
 		return c.Application.matches(in)
 	}
@@ -352,6 +376,11 @@ func (d DataCondition) matches(in Input) bool {
 			return false
 		}
 	}
+	if len(d.SourceDomains) > 0 && !anyDomainMatch(d.SourceDomains, in.SourceDomains) {
+		// No recorded origin is not a match: an unknown source cannot be
+		// said to be any particular one.
+		return false
+	}
 	if d.Fingerprint != "" {
 		// Same fail-open stance as Dataset above: absent from the map means
 		// no scan hit for that name, which includes a fingerprint that was
@@ -365,7 +394,8 @@ func (d DataCondition) matches(in Input) bool {
 			return false
 		}
 	}
-	return d.Label != "" || d.Detector != "" || d.Dataset != "" || d.Fingerprint != ""
+	return d.Label != "" || d.Detector != "" || d.Dataset != "" || d.Fingerprint != "" ||
+		len(d.SourceDomains) > 0
 }
 
 func (s *Subject) empty() bool {

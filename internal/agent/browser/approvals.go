@@ -48,7 +48,23 @@ type ApprovalFiling struct {
 	Channel   string
 	ActorUser string
 	Message   string
+
+	// Kind, Reason, Duration and PolicyID are set on an exception request
+	// (see exceptions.go) and empty on an approve verdict's request.
+	Kind     string
+	Reason   string
+	Duration string
+	PolicyID string
 }
+
+// filingOutcome is what fileApproval did with a filing.
+type filingOutcome int
+
+const (
+	filingQueued filingOutcome = iota // new, and handed to the background loop
+	filingKnown                       // already filed or decided within ApprovalCacheTTL
+	filingFull                        // new, but the queue was full
+)
 
 // approvalState is what the agent currently believes about one dedupe key.
 type approvalState struct {
@@ -106,11 +122,11 @@ func (s *Server) approvalStateFor(key string) (approvalState, bool) {
 // background loop, never from here: this runs inside Handle, under Budget,
 // and the one thing this whole feature must never do is make that call wait
 // on the network. See ApprovalFilings.
-func (s *Server) fileApproval(filing ApprovalFiling) {
+func (s *Server) fileApproval(filing ApprovalFiling) filingOutcome {
 	s.approvalMu.Lock()
 	if _, ok := s.approvals[filing.DedupeKey]; ok {
 		s.approvalMu.Unlock()
-		return
+		return filingKnown
 	}
 	if s.approvals == nil {
 		s.approvals = make(map[string]approvalState)
@@ -122,6 +138,7 @@ func (s *Server) fileApproval(filing ApprovalFiling) {
 
 	select {
 	case s.approvalFilings <- filing:
+		return filingQueued
 	default:
 		// The queue is full. The cache entry above still stands, so this
 		// content is not re-offered on every retry; it simply never reaches
@@ -131,6 +148,7 @@ func (s *Server) fileApproval(filing ApprovalFiling) {
 		// is that the operation does not proceed without a decision, so a
 		// full queue is treated the same as a still-undecided one, not as a
 		// reason to let it through.
+		return filingFull
 	}
 }
 

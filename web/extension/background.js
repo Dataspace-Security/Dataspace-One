@@ -189,6 +189,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       truncated: !!msg.truncated,
       justification: msg.justification || "",
       declined: !!msg.declined,
+      // What the page showed about the signed-in account: a domain, or that
+      // the site only hosts personal accounts. Never an address (account.js).
+      account_domain: msg.accountDomain || "",
+      account_consumer: !!msg.accountConsumer,
+      // An exception request: the token the agent offered, and the person's
+      // reason and time box (explain.js).
+      exception_token: msg.exceptionToken || "",
+      reason: msg.reason || "",
+      duration: msg.duration || "",
       browser: browserName(),
       extension_version: chrome.runtime.getManifest().version,
     },

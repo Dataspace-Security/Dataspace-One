@@ -428,7 +428,7 @@ var dpdpPack = []policyTemplate{
 		Sentence: "Record every regulated identifier the engine finds, on any " +
 			"channel, so the audit trail exists before anything is blocked.",
 		Severity: "medium", Verdict: VerdictRecord,
-		Name: "Record regulated identifiers",
+		Name:     "Record regulated identifiers",
 		Document: withAction(leaf(anyOf(dpdpPII...)), actionFor(VerdictRecord)),
 	},
 }
@@ -442,7 +442,7 @@ var genaiPack = []policyTemplate{
 			"so the workspace can see where its content lands before it " +
 			"decides what to do about it.",
 		Severity: "medium", Verdict: VerdictRecord,
-		Name: "Record AI prompts",
+		Name:     "Record AI prompts",
 		Document: withAction(leaf(channelsDoc(policy.AIPrompt)), actionFor(VerdictRecord)),
 	},
 	{
@@ -602,7 +602,7 @@ var codePack = []policyTemplate{
 		Sentence: "Stop a key or a token from being copied to the clipboard: " +
 			"the clipboard is the channel that crosses every other one.",
 		Severity: "high", Verdict: VerdictBlock,
-		Name: "Block secrets on the clipboard",
+		Name:    "Block secrets on the clipboard",
 		Message: "This carries a secret. It cannot be copied.",
 		Document: withAction(docOf(
 			channelsDoc(policy.Clipboard),
@@ -616,8 +616,8 @@ var codePack = []policyTemplate{
 			"is the mark the workspace puts on its own code and its own " +
 			"papers.",
 		Severity: "high", Verdict: VerdictBlock,
-		Name: "Block restricted-labeled content",
-		Message: "This is labelled restricted. It stays inside the workspace.",
+		Name:     "Block restricted-labeled content",
+		Message:  "This is labelled restricted. It stays inside the workspace.",
 		Document: withAction(leaf(labelClause("RESTRICTED")), actionFor(VerdictBlock)),
 	},
 	{
@@ -626,7 +626,7 @@ var codePack = []policyTemplate{
 		Sentence: "Record every secret the engine finds, wherever it is, so " +
 			"the exposure is known before anything is blocked.",
 		Severity: "medium", Verdict: VerdictRecord,
-		Name: "Record secrets found",
+		Name:     "Record secrets found",
 		Document: withAction(leaf(anyOf(secretDetectors...)), actionFor(VerdictRecord)),
 	},
 }
@@ -730,7 +730,7 @@ var emailPack = []policyTemplate{
 		Sentence: "Stop an email that carries a regulated identifier: the " +
 			"message or the attachment, both of them.",
 		Severity: "critical", Verdict: VerdictBlock,
-		Name: "Block regulated data by email",
+		Name:    "Block regulated data by email",
 		Message: "This email carries regulated data. It cannot be sent.",
 		Document: withAction(docOf(
 			channelsDoc(policy.Email),
@@ -967,7 +967,7 @@ var printPack = []policyTemplate{
 		Sentence: "Record every print job, so an auditor can say who printed " +
 			"what, and when.",
 		Severity: "medium", Verdict: VerdictRecord,
-		Name: "Record print jobs",
+		Name:     "Record print jobs",
 		Document: withAction(leaf(channelsDoc(policy.Print)), actionFor(VerdictRecord)),
 	},
 	{
@@ -976,7 +976,7 @@ var printPack = []policyTemplate{
 		Sentence: "Stop a screenshot of a screen that shows regulated " +
 			"identifiers: the image is the copy, and the copy is the leak.",
 		Severity: "critical", Verdict: VerdictBlock,
-		Name: "Block screenshots of regulated data",
+		Name:    "Block screenshots of regulated data",
 		Message: "This screen carries regulated data. It cannot be captured.",
 		Document: withAction(docOf(
 			channelsDoc(policy.Screenshot),

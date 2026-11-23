@@ -8,11 +8,21 @@ import {
   shortText,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { durationWords, isException, kindLabel } from "../lib/exceptions";
 import { useLayout } from "../lib/useMediaQuery";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 
 /**
- * The browser/AI-prompt channel's `approve` verdict, and the whole of it: a
+ * Exception requests: two kinds of request in one queue.
+ *
+ * An exception request is a person stopped by a policy in the browser
+ * asking, from the prompt itself, for an exception: a reason and an hour, a
+ * day or a week. Approving one records the decision and nothing more for
+ * now -- nothing pushes a time-boxed exception back to the device yet, and
+ * the page says so beside the queue. USB and file operations have no prompt
+ * on the device, so they cannot ask.
+ *
+ * The other kind is the browser/AI-prompt channel's `approve` verdict, and the whole of it: a
  * device denies an operation, asks here once, and a device's later retry of
  * the identical content either sails through or is denied again, once this
  * queue has answered.
@@ -84,11 +94,19 @@ export function Approvals({
   return (
     <>
       <PageHead
-        title="Approvals"
-        subtitle="Browser and AI-prompt operations waiting on a remote decision."
+        title="Exception requests"
+        subtitle="People asking for an exception to a policy that stopped them, and browser or AI-prompt operations waiting on a decision."
       />
 
       {error ? <Notice>{error}</Notice> : null}
+
+      {rows.some(isException) ? (
+        <p className="tile-note" data-testid="exception-scope">
+          Approving an exception request records your decision. It does not yet
+          change what the policy does on the person's device, and the device is
+          not told: tell them yourself if they need to know.
+        </p>
+      ) : null}
 
       {approvals.loading && !approvals.data ? (
         <Loading />
@@ -107,6 +125,7 @@ export function Approvals({
               <thead>
                 <tr>
                   <th>Requested</th>
+                  <th>Kind</th>
                   <th>Channel</th>
                   <th>User</th>
                   <th>Message</th>
@@ -152,6 +171,7 @@ export function Approvals({
                 <tr>
                   <th>Decided</th>
                   <th>Outcome</th>
+                  <th>Kind</th>
                   <th>Channel</th>
                   <th>User</th>
                   <th>Message</th>
@@ -176,6 +196,7 @@ export function Approvals({
                         : "—"}
                     </td>
                     <td data-label="Outcome">{request.status}</td>
+                    <td data-label="Kind">{kindLabel(request)}</td>
                     <td data-label="Channel" className="muted">
                       {channelLabel(request.channel)}
                     </td>
@@ -186,6 +207,7 @@ export function Approvals({
                     </td>
                     <td data-label="Message" data-wide title={request.message}>
                       {phone ? request.message : shortText(request.message, 60)}
+                      <ExceptionDetail request={request} full={phone} />
                     </td>
                     <td data-label="By" className="muted">
                       {request.decided_by_email || "—"}
@@ -229,6 +251,7 @@ function ApprovalRow({
       >
         {relativeTime(request.requested_at)}
       </td>
+      <td data-label="Kind">{kindLabel(request)}</td>
       <td data-label="Channel" className="muted">
         {channelLabel(request.channel)}
       </td>
@@ -237,6 +260,7 @@ function ApprovalRow({
       </td>
       <td data-label="Message" data-wide title={request.message}>
         {full ? request.message : shortText(request.message, 72)}
+        <ExceptionDetail request={request} full={full} />
       </td>
       {canDecide ? (
         <td data-wide>
@@ -267,5 +291,33 @@ function ApprovalRow({
         </td>
       ) : null}
     </tr>
+  );
+}
+
+/**
+ * What an exception request adds to its message: the policy, how long the
+ * person asked for, and their reason in their own words.
+ */
+function ExceptionDetail({
+  request,
+  full,
+}: {
+  request: ApprovalRequest;
+  full?: boolean;
+}) {
+  if (!isException(request)) return null;
+  const parts = [
+    request.policy_name ? `Policy: ${request.policy_name}` : "",
+    request.duration ? `For ${durationWords(request.duration)}` : "",
+  ].filter(Boolean);
+  return (
+    <div className="tile-note" data-testid="exception-detail">
+      {parts.length ? <div>{parts.join(" · ")}</div> : null}
+      {request.reason ? (
+        <div title={request.reason}>
+          Reason: {full ? request.reason : shortText(request.reason, 120)}
+        </div>
+      ) : null}
+    </div>
   );
 }

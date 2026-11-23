@@ -291,6 +291,17 @@ export interface ApprovalRequest {
   channel: string;
   actor_user?: string;
   message: string;
+  // "approval" for an approve verdict's request, "exception" for a person
+  // asking for an exception to the policy that stopped them (lib/exceptions.ts).
+  // Absent from an older server, which only had approvals.
+  kind?: "approval" | "exception";
+  // An exception request's own: the person's reason, the time box asked for
+  // ("1h", "1d", "1w"), and the policy it is about (its current name, when it
+  // still exists).
+  reason?: string;
+  duration?: string;
+  policy_id?: string;
+  policy_name?: string;
   requested_at: string;
   status: "pending" | "approved" | "denied";
   decided_at?: string;
@@ -3163,6 +3174,10 @@ export interface DataCondition {
   label?: string;
   min_count?: number;
   min_confidence?: number;
+  /** Where the file was downloaded from (Windows Mark-of-the-Web, macOS
+   *  kMDItemWhereFroms); "example.com" or "*.example.com". Never matches on
+   *  Linux, which records no origin. */
+  source_domains?: string[];
 }
 
 export interface Condition {
@@ -3188,6 +3203,11 @@ export interface PolicyAction {
   sanitize_attachment?: boolean;
   /** The choices a justify prompt offers; absent means free text only. */
   reasons?: string[];
+  /** One line the person who is stopped reads: what to do instead. */
+  instead?: string;
+  /** https URL of the sanctioned AI tool; an ai_prompt block offers
+   *  "Use <tool> instead". */
+  approved_ai_tool?: string;
 }
 
 export interface PolicyDocument {
