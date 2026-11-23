@@ -347,8 +347,12 @@ func describeMetric(m ImpactMetric) string {
 	if m.BaselineRate == 0 {
 		return fmt.Sprintf("%d %s on this version, none before it", m.Count, m.Name)
 	}
-	return fmt.Sprintf("%s at %.1f× the rate on earlier versions (%d in this ring)",
-		m.Name, m.Rate/m.BaselineRate, m.Count)
+	ratio := m.Rate / m.BaselineRate
+	if ratio >= 100 {
+		// Past this the exact multiple is noise from a tiny baseline.
+		return fmt.Sprintf("%s at over 100× the rate on earlier versions (%d in this ring)", m.Name, m.Count)
+	}
+	return fmt.Sprintf("%s at %.1f× the rate on earlier versions (%d in this ring)", m.Name, ratio, m.Count)
 }
 
 // impact measures the current ring on this bundle against the same ring on
