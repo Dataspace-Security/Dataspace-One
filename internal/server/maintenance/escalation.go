@@ -87,7 +87,7 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 	}
 
 	for _, inc := range escalated {
-		subject, body := slaBreachEmail(inc, baseURL)
+		subject, body := slaBreachEmail(withShownUser(ctx, db, sealer, inc), baseURL)
 		if mail != nil && inc.AssignedEmail != "" {
 			if err := mail.Send(ctx, inc.AssignedEmail, subject, body); err != nil {
 				// Best-effort, the same as every other notification this
@@ -135,6 +135,7 @@ func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 			if full, err := db.GetIncident(ctx, b.TenantID, b.ID); err != nil {
 				log.Warn("risk threshold email: load incident failed", "incident", b.ID, "err", err)
 			} else {
+				full.UserRef = shownUser(ctx, db, sealer, b.TenantID, b.ID, full.UserRef)
 				subject, body := riskBreachEmail(full, baseURL)
 				notifyEscalationContacts(ctx, db, mail, log, b.TenantID, b.ID, subject, body)
 			}
@@ -228,7 +229,7 @@ func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, tenant
 	ticket := ticketing.Ticket{
 		TenantSlug: tenant.Slug, IncidentID: full.ID, Severity: full.Severity,
 		Status: full.Status, RiskScore: full.RiskScore, Channel: full.Channel,
-		ActorUser:   full.UserRef,
+		ActorUser:   shownUser(ctx, db, sealer, tenantID, incidentID, full.UserRef),
 		Summary:     ticketing.Summarize(full.Severity, full.EventCount, full.Channel),
 		EventCount:  full.EventCount,
 		FirstSeen:   full.FirstSeen,
@@ -344,7 +345,7 @@ func notifyOverdue(ctx context.Context, notifier *notify.Service, inc store.Esca
 	notifier.Emit(ctx, inc.TenantID, notify.IncidentOverdue, notify.Payload{
 		Title: "Incident past SLA",
 		Body: fmt.Sprintf("A %s-severity incident is open past its response deadline: %s. Assigned to %s.",
-			inc.Severity, notify.DescribeSubject(inc.UserRef, inc.Channel, ""), assignee),
+			inc.Severity, notify.DescribeSubject(notifier.Who(ctx, inc.TenantID, inc.UserRef), inc.Channel, ""), assignee),
 		Link: notify.IncidentLink(inc.ID),
 	})
 }

@@ -77,6 +77,8 @@ var tenantScopedTables = []string{
 	"tenant_account_settings",
 	// Triage inbox: incident tags and trusted activity (0103).
 	"incident_tags", "trusted_activity",
+	// Employee false-positive reports, privacy settings and coaching notes (0104).
+	"false_positive_reports", "tenant_privacy_settings", "coaching_overrides",
 }
 
 func pgCode(err error) string {

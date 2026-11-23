@@ -9,6 +9,7 @@ package policy
 import (
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/coaching"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/edm"
 	"github.com/dataspace-security/dssone/internal/fingerprint"
@@ -481,6 +482,20 @@ type Bundle struct {
 	// A tenant setting rather than a policy, carried in the bundle so the
 	// endpoint decides without asking anyone.
 	CorporateDomains []string `json:"corporate_domains,omitempty"`
+	// Coaching is the tenant's coaching-note settings: whether a block or
+	// warn message links to a short note at all, and the tenant's own
+	// wording for any note (internal/coaching). Nil means the defaults --
+	// coaching on, the shipped wording -- so a tenant that never touched it
+	// gets a bundle byte-identical to before this existed.
+	Coaching *CoachingSettings `json:"coaching,omitempty"`
+}
+
+// CoachingSettings is Bundle.Coaching.
+type CoachingSettings struct {
+	// Off switches coaching links off for the tenant.
+	Off bool `json:"off,omitempty"`
+	// Overrides are keyed by coaching topic id.
+	Overrides map[string]coaching.Override `json:"overrides,omitempty"`
 }
 
 // Blocks reports whether a verdict stops the operation.

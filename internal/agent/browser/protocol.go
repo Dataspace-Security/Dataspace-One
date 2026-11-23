@@ -38,6 +38,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/dataspace-security/dssone/internal/coaching"
 )
 
 // Limits on one message.
@@ -100,6 +102,12 @@ const (
 	// how the agent knows which policy and which destination it is about
 	// without believing the extension's word for either. See exceptions.go.
 	KindException = "exception"
+
+	// KindFalsePositive is the person who was just stopped or warned saying
+	// the policy got it wrong: one click, an optional comment. It carries no
+	// content; it quotes the ReportToken from the answer that offered it,
+	// which is how the agent knows which event it is about. See fpreport.go.
+	KindFalsePositive = "false_positive"
 )
 
 // Request is one question from the extension.
@@ -162,6 +170,12 @@ type Request struct {
 	ExceptionToken string `json:"exception_token,omitempty"`
 	Reason         string `json:"reason,omitempty"`
 	Duration       string `json:"duration,omitempty"`
+
+	// ReportToken and Comment make up a KindFalsePositive request: the
+	// token from the answer that offered it, and the person's optional
+	// comment (at most MaxReportCommentChars).
+	ReportToken string `json:"report_token,omitempty"`
+	Comment     string `json:"comment,omitempty"`
 }
 
 // Response is the agent's answer.
@@ -215,6 +229,15 @@ type Response struct {
 	// exception": a KindException request quoting it files one. Opaque,
 	// single-use, and good for ExceptionOfferTTL.
 	ExceptionToken string `json:"exception_token,omitempty"`
+	// ReportToken, when set, means the message may offer "Report as false
+	// positive": a KindFalsePositive request quoting it reports the event
+	// this answer recorded. Opaque, single-use, good for ReportOfferTTL.
+	ReportToken string `json:"report_token,omitempty"`
+	// Coaching is the short notes the message links to ("why this
+	// matters, and what to do instead"), in English and Hindi, already in
+	// the tenant's own wording where it has one. Empty when the tenant
+	// switched coaching off. See internal/coaching.
+	Coaching []coaching.Note `json:"coaching,omitempty"`
 }
 
 // Reason codes.
@@ -280,6 +303,12 @@ const (
 	// ReasonExceptionUnavailable answers one that could not be: the offer
 	// expired or was already used, or the queue is full. Message says which.
 	ReasonExceptionUnavailable = "exception_unavailable"
+
+	// ReasonReported answers a KindFalsePositive request that was queued for
+	// the control plane; ReasonReportUnavailable one that could not be (the
+	// offer expired or was used, or the queue is full). Message says which.
+	ReasonReported          = "reported"
+	ReasonReportUnavailable = "report_unavailable"
 )
 
 var (

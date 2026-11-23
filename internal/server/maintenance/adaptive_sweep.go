@@ -127,7 +127,14 @@ func SweepTenantStrictRepeat(ctx context.Context, db *store.DB, bundles Override
 			return opened, fmt.Errorf("audit escalation: %w", err)
 		}
 	}
-	notifyAdmins(ctx, db, notifier, tenantID, strictRepeatNotice(opened, settings.StrictRepeatThreshold))
+	// The notice names each user the way the tenant's lists do (notify.Who);
+	// the audit entry above keeps the recorded reference.
+	shown := make([]store.Escalation, len(opened))
+	for i, e := range opened {
+		e.ActorUser = notifier.Who(ctx, tenantID, e.ActorUser)
+		shown[i] = e
+	}
+	notifyAdmins(ctx, db, notifier, tenantID, strictRepeatNotice(shown, settings.StrictRepeatThreshold))
 	return opened, refreshErr
 }
 

@@ -27,7 +27,7 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": approvals})
+	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": s.approvalRows(r, approvals)})
 }
 
 // handleListDecidedApprovals returns resolved requests, most recently
@@ -54,7 +54,7 @@ func (s *Server) handleListDecidedApprovals(w http.ResponseWriter, r *http.Reque
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": approvals})
+	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": s.approvalRows(r, approvals)})
 }
 
 type decideApprovalRequest struct {

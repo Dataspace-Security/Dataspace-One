@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
@@ -65,6 +66,8 @@ type Forwarder struct {
 	holder string
 	reach  Reach
 	sealer pki.Sealer
+	// people shows each event's user under the tenant's pseudonym setting.
+	people *people.Resolver
 
 	// newSink is swappable so tests can deliver without a network.
 	newSink func(Destination) (Sink, error)
@@ -99,6 +102,7 @@ func NewForwarder(db *store.DB, host string, reach Reach, sealer pki.Sealer) *Fo
 	return &Forwarder{
 		db: db, host: host, holder: holder,
 		reach: reach, sealer: sealer, newSink: NewSink,
+		people: people.NewResolver(db, sealer),
 	}
 }
 
@@ -212,6 +216,19 @@ func (f *Forwarder) drain(ctx context.Context, d store.SIEMDestination) error {
 		// MinRisk would re-read the same low-risk events on every pass forever.
 		wanted := dest.Filter(events)
 		if len(wanted) > 0 {
+			// The SIEM gets the user the way the tenant's lists show it: a
+			// pseudonym while pseudonyms are on, nothing if the setting
+			// cannot be read. Events are forwarded within a minute, before
+			// any case is opened, so a later reveal never reaches the SIEM.
+			view, err := f.people.ForTenant(ctx, d.TenantID)
+			if err != nil {
+				view = people.Opaque()
+			}
+			for i := range wanted {
+				wanted[i].ActorUser, _ = view.User(wanted[i].ActorUser, false)
+				wanted[i].ObjectPath = view.Path(wanted[i].ObjectPath, false)
+				wanted[i].DestinationDetail = view.Path(wanted[i].DestinationDetail, false)
+			}
 			if err := sink.Send(ctx, f.host, wanted); err != nil {
 				return err
 			}

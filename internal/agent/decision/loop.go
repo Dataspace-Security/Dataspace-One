@@ -23,6 +23,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
 	"github.com/dataspace-security/dssone/internal/cdr"
+	"github.com/dataspace-security/dssone/internal/coaching"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/policy"
@@ -196,6 +197,16 @@ type Explanation struct {
 	DataTypes      []string
 	Instead        string
 	ApprovedAITool string
+	// Coaching is the short "why this matters" notes the message links to,
+	// in English and Hindi, already in the tenant's wording; nil when the
+	// tenant switched coaching off or no note fits. See internal/coaching.
+	Coaching []coaching.Note
+
+	// detectors are the detector ids DataTypes was named from, in the same
+	// order; topics are the coaching notes chosen for this decision before
+	// the bundle's settings fill them in.
+	detectors []string
+	topics    []string
 }
 
 // Evaluate runs the full pipeline for one observation.
@@ -208,6 +219,7 @@ type Explanation struct {
 func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	bundle := l.bundles.Bundle()
 	r, err := l.evaluateWith(bundle, obs)
+	r.Explain.Coaching = coachingNotes(bundle, r.Explain.topics)
 	if bundle != nil {
 		r.Event.Agent.BundleVersion = bundle.Version
 	}
@@ -529,6 +541,9 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 
 	evidence := captureEvidence(verdict.Evidence, found)
 
+	explained := explain(verdict, found, datasets, fingerprints)
+	explained.topics = coachingTopics(explained, obs, len(datasets) > 0)
+
 	confidence := 0.0
 	for _, c := range found.Confidence {
 		if c > confidence {
@@ -571,7 +586,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		Reasons:          verdict.Reasons,
 		RedactedContent:  redactedContent,
 		SanitizedContent: sanitizedContent,
-		Explain:          explain(verdict, found, datasets, fingerprints),
+		Explain:          explained,
 		Event: protocol.Event{
 			Schema:     protocol.Schema,
 			EventID:    newEventID(),
