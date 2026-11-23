@@ -542,3 +542,49 @@ func (h *harness) onlyInput(t *testing.T) policy.Input {
 	}
 	return events[0].Input
 }
+
+// Device-control rules replay the way a publish compiles them: the first
+// rule that matches a device decides, so an allowed stick's copies are not
+// counted as blocked by the broader rule behind it.
+func TestBundleSimulationAppliesDeviceRuleOrder(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	h.record(t, 3, func(ev *protocol.Event) {
+		ev.Destination.Serial = "ISSUED-01"
+		ev.Matches, ev.Classification = nil, protocol.Classification{}
+	})
+	h.record(t, 2, func(ev *protocol.Event) {
+		ev.Destination.Serial = "SOMEONE-ELSES"
+		ev.Matches, ev.Classification = nil, protocol.Classification{}
+	})
+
+	store1 := func(name string, order int, rule policy.DeviceRule) {
+		t.Helper()
+		p, err := h.env.DB.CreatePolicy(ctx, store.Policy{
+			TenantID: h.tenant.ID, Name: name, Enabled: true, EvalOrder: order,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := rule.Compile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.env.DB.PublishVersion(ctx, h.tenant.ID, p.ID, doc, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store1("allow issued", 10, policy.DeviceRule{
+		Match: policy.DeviceMatch{Kind: policy.DeviceMatchSerial, Serial: "ISSUED-01"}, Action: policy.DeviceAllow})
+	store1("block all", 20, policy.DeviceRule{
+		Match: policy.DeviceMatch{Kind: policy.DeviceMatchAnyRemovable}, Action: policy.DeviceBlock})
+
+	result, err := h.svc.RunBundle(ctx, h.tenant.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ByVerdict["block"] != 2 || result.ByVerdict["allow"] != 3 || result.NewlyBlocked != 2 {
+		t.Errorf("by verdict %v, newly blocked %d; want 2 blocked (the unknown stick), 3 allowed",
+			result.ByVerdict, result.NewlyBlocked)
+	}
+}

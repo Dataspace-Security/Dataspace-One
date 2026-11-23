@@ -168,6 +168,15 @@ func (s *Server) handleImportPolicies(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, fmt.Sprintf("kind must be %q", policyCodeKind))
 		return
 	}
+	// A device-control rule is stored compiled from its rule, whatever match
+	// the file carries. One that does not compile is left as it is, and the
+	// plan reports why (checkPolicyItem).
+	for i := range req.Policies {
+		doc := req.Policies[i].Document
+		if compileDeviceControl(req.Policies[i].Name, &doc) == nil {
+			req.Policies[i].Document = doc
+		}
+	}
 
 	plan, current, err := s.planPolicies(r.Context(), p.TenantID, req)
 	if err != nil {
@@ -261,6 +270,9 @@ func (s *Server) planPolicies(ctx context.Context, tenantID uuid.UUID, req polic
 func (s *Server) checkPolicyItem(ctx context.Context, tenantID uuid.UUID, item policyCodeItem) string {
 	req := policyRequest{Name: item.Name, Severity: item.Severity, EvalOrder: item.EvalOrder,
 		Enabled: item.Enabled, Document: item.Document}
+	if err := compileDeviceControl(req.Name, &req.Document); err != nil {
+		return err.Error()
+	}
 	if err := req.validate(); err != nil {
 		return err.Error()
 	}

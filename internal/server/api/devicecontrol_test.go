@@ -1,0 +1,307 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+)
+
+// Device-control rules through the API: stored as policies compiled from
+// their rule, listed and ordered on their own, isolated per tenant, audited,
+// and compiled into the bundle with first-match precedence and device groups
+// expanded.
+
+func (f *fixture) createDeviceRule(t *testing.T, token, name string, rule map[string]any) (int, map[string]any) {
+	t.Helper()
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/policies", token, map[string]any{
+		"name": name, "severity": "medium", "enabled": true,
+		"document": map[string]any{
+			// A hand-written match beside the rule: the server must ignore it
+			// and compile the rule, or the two could disagree.
+			"match":          map[string]any{"channel": []string{"print"}},
+			"action":         map[string]any{"verdict": "log"},
+			"device_control": rule,
+		},
+	})
+	var body map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	return rec.Code, body
+}
+
+type listedRule struct {
+	PolicyID  string            `json:"policy_id"`
+	Name      string            `json:"name"`
+	Stage     string            `json:"stage"`
+	EvalOrder int               `json:"eval_order"`
+	Rule      policy.DeviceRule `json:"rule"`
+}
+
+func (f *fixture) deviceRules(t *testing.T, token string) []listedRule {
+	t.Helper()
+	rec := f.do(t, http.MethodGet, "/api/v1/device-control/rules", token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list device rules = %d %s", rec.Code, rec.Body)
+	}
+	var out struct {
+		Rules []listedRule `json:"rules"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.Rules
+}
+
+func TestADeviceRuleIsStoredCompiledFromItsRule(t *testing.T) {
+	f := newFixture(t)
+	code, created := f.createDeviceRule(t, "token-a", "USB read-only", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "read_only",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create = %d %v", code, created)
+	}
+	id, _ := created["ID"].(string)
+
+	rec := f.do(t, http.MethodGet, "/api/v1/policies/"+id, "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get = %d %s", rec.Code, rec.Body)
+	}
+	var detail struct {
+		Document policy.PolicyDocument `json:"document"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Document.Action.Verdict != policy.Block || !detail.Document.Action.NotifyUser {
+		t.Errorf("action = %+v, want a block that tells the person", detail.Document.Action)
+	}
+	raw, _ := json.Marshal(detail.Document.Match)
+	if !strings.Contains(string(raw), `"usb"`) || strings.Contains(string(raw), `"print"`) ||
+		!strings.Contains(string(raw), `"file_copy"`) {
+		t.Errorf("stored match is not the compiled rule: %s", raw)
+	}
+
+	rules := f.deviceRules(t, "token-a")
+	if len(rules) != 1 || rules[0].PolicyID != id || rules[0].Rule.Action != policy.DeviceReadOnly {
+		t.Fatalf("list = %+v", rules)
+	}
+	// An ordinary policy is not a device rule.
+	f.policyWith(t, "ordinary", "block")
+	if n := len(f.deviceRules(t, "token-a")); n != 1 {
+		t.Errorf("list has %d rules after an ordinary policy was added, want 1", n)
+	}
+	// Readable by an analyst, like the policies themselves.
+	if n := len(f.deviceRules(t, "token-a-analyst")); n != 1 {
+		t.Errorf("analyst sees %d rules, want 1", n)
+	}
+}
+
+func TestADeviceRuleTheAgentCannotSeeIsRefused(t *testing.T) {
+	f := newFixture(t)
+	for name, rule := range map[string]map[string]any{
+		"phone":       {"match": map[string]any{"kind": "class", "class": "phone"}, "action": "block"},
+		"bad vid":     {"match": map[string]any{"kind": "vid_pid", "vid": "SanDisk"}, "action": "block"},
+		"port serial": {"match": map[string]any{"kind": "serial", "serial": "6&2C5B1E&0"}, "action": "allow"},
+		"no action":   {"match": map[string]any{"kind": "any_removable"}},
+	} {
+		if code, body := f.createDeviceRule(t, "token-a", name, rule); code != http.StatusBadRequest {
+			t.Errorf("%s: create = %d %v, want 400", name, code, body)
+		}
+	}
+}
+
+func TestDeviceRulesNeedPolicyPublish(t *testing.T) {
+	f := newFixture(t)
+	for _, token := range []string{"token-a-analyst", "token-a-auditor"} {
+		if code, _ := f.createDeviceRule(t, token, "x", map[string]any{
+			"match": map[string]any{"kind": "any_removable"}, "action": "block",
+		}); code != http.StatusForbidden {
+			t.Errorf("%s create = %d, want 403", token, code)
+		}
+	}
+	_, created := f.createDeviceRule(t, "token-a", "block", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "block",
+	})
+	id := created["ID"].(string)
+	for _, token := range []string{"token-a-analyst", "token-a-auditor"} {
+		rec := f.sendJSON(t, http.MethodPost, "/api/v1/device-control/order", token, map[string]any{"policy_ids": []string{id}})
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s reorder = %d, want 403", token, rec.Code)
+		}
+	}
+	if n := f.countAudit(t, "device_control.reorder"); n != 0 {
+		t.Errorf("a refused reorder was audited %d times", n)
+	}
+}
+
+func TestReorderingDeviceRulesIsAuditedAndScopedToDeviceRules(t *testing.T) {
+	f := newFixture(t)
+	_, a := f.createDeviceRule(t, "token-a", "block all", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "block",
+	})
+	_, b := f.createDeviceRule(t, "token-a", "allow issued", map[string]any{
+		"match": map[string]any{"kind": "serial", "serial": "ISSUED-01"}, "action": "allow",
+	})
+	blockID, allowID := a["ID"].(string), b["ID"].(string)
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/device-control/order", "token-a",
+		map[string]any{"policy_ids": []string{allowID, blockID}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reorder = %d %s", rec.Code, rec.Body)
+	}
+	rules := f.deviceRules(t, "token-a")
+	if len(rules) != 2 || rules[0].PolicyID != allowID || rules[1].PolicyID != blockID ||
+		rules[0].EvalOrder >= rules[1].EvalOrder {
+		t.Fatalf("order after reorder = %+v", rules)
+	}
+	if n := f.countAudit(t, "device_control.reorder"); n != 1 {
+		t.Errorf("reorder audited %d times, want 1", n)
+	}
+	// Reordering writes no new version: the rule text did not change.
+	for _, r := range rules {
+		rec := f.do(t, http.MethodGet, "/api/v1/policies/"+r.PolicyID+"/versions", "token-a")
+		var v struct {
+			Versions []any `json:"versions"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &v)
+		if len(v.Versions) != 1 {
+			t.Errorf("%s has %d versions after a reorder, want 1", r.Name, len(v.Versions))
+		}
+	}
+
+	// An ordinary policy cannot be slipped into the device-rule order.
+	ordinary := f.policyWith(t, "ordinary", "block")
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/device-control/order", "token-a",
+		map[string]any{"policy_ids": []string{ordinary, allowID}})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("reorder with an ordinary policy = %d, want 404", rec.Code)
+	}
+	for _, bad := range []map[string]any{
+		{"policy_ids": []string{}},
+		{"policy_ids": []string{"not-a-uuid"}},
+		{"policy_ids": []string{allowID, allowID}},
+	} {
+		if rec := f.sendJSON(t, http.MethodPost, "/api/v1/device-control/order", "token-a", bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("reorder %v = %d, want 400", bad, rec.Code)
+		}
+	}
+}
+
+func TestDeviceRulesAreTenantIsolated(t *testing.T) {
+	f := newFixture(t)
+	_, a := f.createDeviceRule(t, "token-a", "block all", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "block",
+	})
+	idA := a["ID"].(string)
+
+	if n := len(f.deviceRules(t, "token-b")); n != 0 {
+		t.Errorf("tenant B lists %d of tenant A's device rules", n)
+	}
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/device-control/order", "token-b",
+		map[string]any{"policy_ids": []string{idA}})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("tenant B reordering tenant A's rule = %d, want 404", rec.Code)
+	}
+
+	// A rule scoped to another tenant's device group is refused: the group
+	// is invisible here, so the rule would apply to no device.
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/device-groups", "token-b", map[string]any{"name": "beta branch"})
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("create group B = %d %s", rec.Code, rec.Body)
+	}
+	groupB := decode(t, rec.Body)["ID"].(string)
+	if code, body := f.createDeviceRule(t, "token-a", "scoped", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "block", "device_group": groupB,
+	}); code != http.StatusBadRequest {
+		t.Errorf("rule on another tenant's group = %d %v, want 400", code, body)
+	}
+}
+
+// The bundle a publish signs carries the rules with first-match precedence
+// and the device group expanded to its members, so the endpoint's ordinary
+// evaluator answers as the console's list reads.
+func TestPublishedBundleAppliesDeviceRuleOrderAndGroups(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/device-groups", "token-a", map[string]any{"name": "finance"})
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("create group = %d %s", rec.Code, rec.Body)
+	}
+	group := decode(t, rec.Body)["ID"].(string)
+	member := f.deviceOf(t, f.tenantA)
+	if _, err := f.env.AdminConn(t).Exec(ctx, `update devices set device_group_id = $1 where id = $2`,
+		group, member.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	_, blk := f.createDeviceRule(t, "token-a", "block all", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "block",
+	})
+	code, allow := f.createDeviceRule(t, "token-a", "finance issued stick", map[string]any{
+		"match": map[string]any{"kind": "serial", "serial": "ISSUED-01"}, "action": "allow", "device_group": group,
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create scoped allow = %d %v", code, allow)
+	}
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/device-control/order", "token-a",
+		map[string]any{"policy_ids": []string{allow["ID"].(string), blk["ID"].(string)}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reorder = %d %s", rec.Code, rec.Body)
+	}
+
+	f.publish(t, map[string]any{})
+	stored, err := f.env.DB.LatestBundle(ctx, f.tenantA.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := bundle.DecodePolicies(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(compiled)
+	if strings.Contains(string(raw), group) && !strings.Contains(string(raw), member.ID.String()) {
+		t.Fatalf("the device group reached the bundle unexpanded: %s", raw)
+	}
+	b := &policy.Bundle{Version: 1, Policies: compiled, DefaultVerdict: policy.Log}
+
+	write := func(device, serial string) policy.Decision {
+		return policy.Evaluate(b, policy.Input{
+			At: time.Now(), Channel: policy.USB, Operation: "file_copy", DeviceID: device,
+			Destination: policy.Destination{Kind: "removable", Serial: serial},
+		})
+	}
+	if d := write(member.ID.String(), "ISSUED-01"); d.Verdict != policy.Allow {
+		t.Errorf("finance laptop, issued stick: %q from %q, want allow", d.Verdict, d.PolicyID)
+	}
+	if d := write("00000000-0000-4000-8000-000000000099", "ISSUED-01"); d.Verdict != policy.Block {
+		t.Errorf("another laptop, issued stick: %q, want block", d.Verdict)
+	}
+	if d := write(member.ID.String(), "SOMEONE-ELSES"); d.Verdict != policy.Block {
+		t.Errorf("finance laptop, unknown stick: %q, want block", d.Verdict)
+	}
+
+}
+
+func TestPoliciesAsCodeRoundTripsADeviceRule(t *testing.T) {
+	f := newFixture(t)
+	if code, body := f.createDeviceRule(t, "token-a", "encrypted only", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "encrypted_only",
+	}); code != http.StatusCreated {
+		t.Fatalf("create = %d %v", code, body)
+	}
+	doc := f.exportPolicies(t, "token-a")
+	status, plan := f.importPolicies(t, "plan", doc)
+	if status != http.StatusOK {
+		t.Fatalf("plan = %d %v", status, plan)
+	}
+	summary, _ := plan["summary"].(map[string]any)
+	if summary["update"] != nil || summary["create"] != nil {
+		t.Errorf("re-importing the export changes something: %v", plan)
+	}
+}

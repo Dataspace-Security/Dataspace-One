@@ -462,13 +462,14 @@ func conditionSubjectEmpty(s *policy.Subject) bool {
 }
 
 func conditionDeviceEmpty(d *policy.DeviceSel) bool {
-	return d == nil || (len(d.IDs) == 0 && len(d.Tags) == 0 && len(d.OS) == 0)
+	return d == nil || (len(d.IDs) == 0 && len(d.Tags) == 0 && len(d.OS) == 0 && len(d.Groups) == 0)
 }
 
 func conditionDestinationEmpty(d *policy.DestinationSel) bool {
 	return d == nil || (len(d.Kinds) == 0 && len(d.Domains) == 0 &&
 		len(d.Groups) == 0 &&
-		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0 && d.Account == "")
+		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0 && d.Account == "" &&
+		d.Encrypted == nil)
 }
 
 // conditionApplicationEmpty: an all-zero application{} has no process to name.
@@ -666,6 +667,10 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
+	if err := compileDeviceControl(req.Name, &req.Document); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := req.validate(); err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
@@ -722,6 +727,10 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 	var req policyRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if err := compileDeviceControl(req.Name, &req.Document); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := req.validate(); err != nil {
@@ -861,6 +870,10 @@ func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := compileDeviceControl(req.Name, &req.Document); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	candidate := policyRequest{Name: req.Name, Severity: req.Severity, Document: req.Document}
 	if candidate.Name == "" {
 		candidate.Name = "candidate"
