@@ -76,7 +76,7 @@ echo "build-msi: NOT VERIFIED -- this package has never been installed on Window
 # DLL that was not in the package, which builds cleanly and fails on every
 # install.
 if command -v msiinfo >/dev/null 2>&1; then
-    actions=$(msiinfo export "$OUT/DataspaceOneAgent.msi" CustomAction 2>/dev/null || true)
+    actions=$(msiinfo export "$OUT/DataspaceOneAgent.msi" CustomAction 2>/dev/null | tr -d '\r' || true)
     if grep -q "WixCA" <<<"$actions"; then
         echo "build-msi: a custom action references WixCA, which is not shipped in this package" >&2
         exit 1
@@ -104,7 +104,10 @@ if command -v msiinfo >/dev/null 2>&1; then
     # The agent's actions are deferred, and a deferred action is only legal
     # between InstallInitialize (1500) and InstallFinalize (6600). wixl once
     # placed one at 1402 without a word; Windows would refuse the package.
-    sequence=$(msiinfo export "$OUT/DataspaceOneAgent.msi" InstallExecuteSequence 2>/dev/null || true)
+    # msiinfo writes CRLF rows. Left in, the CR makes the sequence numbers below
+    # strings: awk compares them as text and `[ -ge ]` errors, which an `if`
+    # reads as false -- so the ordering checks passed without being made.
+    sequence=$(msiinfo export "$OUT/DataspaceOneAgent.msi" InstallExecuteSequence 2>/dev/null | tr -d '\r' || true)
     if awk -F'\t' '$1 ~ /^RunAgent/ && ($3 <= 1500 || $3 >= 6600) { bad = 1 } END { exit !bad }' <<<"$sequence"; then
         echo "build-msi: an agent action is sequenced outside InstallInitialize..InstallFinalize, where a deferred action is not allowed" >&2
         exit 1
@@ -127,7 +130,7 @@ if command -v msiinfo >/dev/null 2>&1; then
     # The running agent must be stopped before its file is replaced: a
     # ServiceControl row that stops DataspaceDLPAgent on install, which
     # Windows' StopServices runs before InstallFiles.
-    controls=$(msiinfo export "$OUT/DataspaceOneAgent.msi" ServiceControl 2>/dev/null || true)
+    controls=$(msiinfo export "$OUT/DataspaceOneAgent.msi" ServiceControl 2>/dev/null | tr -d '\r' || true)
     if ! grep -q "DataspaceDLPAgent" <<<"$controls"; then
         echo "build-msi: no ServiceControl stops DataspaceDLPAgent, so the MSI cannot replace a running agent" >&2
         exit 1

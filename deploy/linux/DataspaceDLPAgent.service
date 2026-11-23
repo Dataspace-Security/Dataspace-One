@@ -20,6 +20,8 @@ RestartSec=10
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/dataspace-dlp
+RuntimeDirectory=dssone
+RuntimeDirectoryMode=0755
 
 [Install]
 WantedBy=multi-user.target

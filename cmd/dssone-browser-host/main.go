@@ -18,6 +18,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -26,7 +27,6 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/browser"
-	"github.com/dataspace-security/dssone/internal/agent/config"
 )
 
 // Stamped at link time by scripts/build-release.sh.
@@ -48,16 +48,14 @@ const (
 func main() {
 	var dataDir string
 	var showVersion bool
-	flag.StringVar(&dataDir, "data-dir", "", "agent data directory (defaults to the installed location)")
+	flag.StringVar(&dataDir, "data-dir", "",
+		"look for the agent's socket only in this data directory (default: the system agent's, then this user's)")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
 
 	if showVersion {
 		fmt.Printf("dssone-browser-host %s (%s)\n", version, commit)
 		return
-	}
-	if dataDir == "" {
-		dataDir = config.DefaultDataDir()
 	}
 
 	// Nothing is written to stdout except protocol frames: the browser parses
@@ -126,10 +124,26 @@ func ask(dataDir string, req browser.Request) (browser.Response, error) {
 	return resp, nil
 }
 
+// dial connects to the first agent that answers.
+//
+// The system agent's socket first, then this user's own install: the same
+// precedence config.DefaultDataDir gives the two. Without -data-dir this no
+// longer derives the socket from the data directory at all, because a system
+// agent's data directory is one the signed-in user cannot enter -- which is
+// why, before, the extension on a system-installed machine reached nothing.
+// browser.Dial refuses a socket served by anyone but root or this user.
 func dial(dataDir string) (net.Conn, error) {
-	endpoint := browser.EndpointFor(dataDir)
-	if endpoint == "" {
+	endpoints := browser.HostEndpoints(dataDir)
+	if len(endpoints) == 0 {
 		return nil, fmt.Errorf("no browser channel on this platform")
 	}
-	return browser.Dial(endpoint, dialTimeout)
+	var errs []error
+	for _, endpoint := range endpoints {
+		conn, err := browser.Dial(endpoint, dialTimeout)
+		if err == nil {
+			return conn, nil
+		}
+		errs = append(errs, err)
+	}
+	return nil, errors.Join(errs...)
 }

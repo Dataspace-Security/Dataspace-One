@@ -231,6 +231,8 @@ func TestSystemdRestartsTheAgentAndConfinesIt(t *testing.T) {
 		"WantedBy=multi-user.target",
 		"ProtectSystem=strict",
 		"ReadWritePaths=/var/lib/dataspace-dlp",
+		"RuntimeDirectory=dssone",
+		"RuntimeDirectoryMode=0755",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("missing %q:\n%s", want, unit)
@@ -270,7 +272,7 @@ func TestAUserUnitStartsAtSignInWithoutSystemSandboxing(t *testing.T) {
 			t.Errorf("missing %q:\n%s", want, unit)
 		}
 	}
-	for _, refused := range []string{"multi-user.target", "ProtectSystem", "NoNewPrivileges", "ReadWritePaths"} {
+	for _, refused := range []string{"multi-user.target", "ProtectSystem", "NoNewPrivileges", "ReadWritePaths", "RuntimeDirectory"} {
 		if strings.Contains(unit, refused) {
 			t.Errorf("a user unit carries %q:\n%s", refused, unit)
 		}

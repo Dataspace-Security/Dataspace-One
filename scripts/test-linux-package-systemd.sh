@@ -122,6 +122,26 @@ journalctl -u "$svc" --no-pager | grep -q "agent starting" || fail "the agent di
 pid1=$(systemctl show -p MainPID --value "$svc")
 pass "registered, enabled and running under systemd (pid $pid1), state in $data"
 
+# 2b. The browser channel. The state directory is root's alone, so the agent
+#     serves the browser host from /run/dssone, which the unit's
+#     RuntimeDirectory= creates. Proved the way a browser would use it: the
+#     packaged host, run as an ordinary user, sends a hello and gets an answer.
+sock=/run/dssone/browser.sock
+for _ in $(seq 1 15); do [ -S "$sock" ] && break; sleep 1; done
+[ -S "$sock" ] || fail "no browser socket at $sock"
+[ "$(stat -c '%U %a' /run/dssone)" = "root 755" ] || fail "/run/dssone is $(stat -c '%U %a' /run/dssone), want root 755"
+[ "$(stat -c '%a' "$sock")" = 666 ] || fail "$sock has mode $(stat -c '%a' "$sock"), want 666"
+journalctl -u "$svc" --no-pager | grep -q "browser channel open.*endpoint=$sock" || fail "the agent did not log the browser channel at $sock"
+as_nobody() {
+    if command -v runuser >/dev/null 2>&1; then runuser -u nobody -- "$@"; else setpriv --reuid=65534 --regid=65534 --clear-groups "$@"; fi
+}
+hello='{"id":1,"kind":"hello","browser":"chrome","extension_version":"0.0.0"}'
+len=${#hello}
+reply=$( { printf "\\$(printf %03o $((len & 255)))\\$(printf %03o $((len >> 8 & 255)))\\000\\000"; printf '%s' "$hello"; } |
+    as_nobody /usr/bin/dssone-browser-host 2>/tmp/host.err | tail -c +5 | tr -d '\0')
+echo "$reply" | grep -q '"reason":"acknowledged"' || { cat /tmp/host.err >&2; fail "the browser host, run as nobody, got no answer from the agent: $reply"; }
+pass "browser channel at $sock (root 755 dir, 666 socket); the host as an ordinary user reaches the agent"
+
 # 3. Upgrade (a reinstall takes the same maintainer-script path): the running
 #    agent is restarted onto the new binary, not left on the old one, and the
 #    old package's pre-remove does not take the service down.
