@@ -339,10 +339,10 @@ func SpoolKey(dataDir string) ([]byte, error) {
 
 // DefaultDataDir is where the agent keeps its state when nothing says otherwise.
 //
-// Lives here rather than in a command, because two binaries need the same answer
-// and must not be able to disagree: dssone-agent creates the directory and
-// dssone-browser-host looks for a socket inside it, so a second copy that drifted
-// would present as "the extension silently stopped working".
+// Lives here rather than in a command, because more than one binary needs the
+// same answer and they must not be able to disagree. (dssone-browser-host no
+// longer derives its socket from this: a system agent's directory is one the
+// signed-in user cannot enter. See browser.HostEndpoints.)
 //
 // The system location wins whenever it holds an enrolment; a per-user install's
 // directory is used when only it does. So `status`, `run` and the browser host

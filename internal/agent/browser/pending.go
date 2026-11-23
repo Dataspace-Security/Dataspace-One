@@ -42,7 +42,7 @@ type pendingPrompt struct {
 
 // hold remembers an observation until the user answers, reporting false when
 // there is no room.
-func (s *Server) hold(id uint64, obs collector.Observation, result Result) bool {
+func (s *Server) hold(key promptKey, obs collector.Observation, result Result) bool {
 	now := s.opt.Now()
 
 	s.pendingMu.Lock()
@@ -58,9 +58,9 @@ func (s *Server) hold(id uint64, obs collector.Observation, result Result) bool 
 	}
 
 	if s.pending == nil {
-		s.pending = make(map[uint64]pendingPrompt, MaxPendingPrompts)
+		s.pending = make(map[promptKey]pendingPrompt, MaxPendingPrompts)
 	}
-	s.pending[id] = pendingPrompt{obs: obs, result: result, deadline: now.Add(PromptTTL)}
+	s.pending[key] = pendingPrompt{obs: obs, result: result, deadline: now.Add(PromptTTL)}
 	return true
 }
 
@@ -69,11 +69,11 @@ func (s *Server) hold(id uint64, obs collector.Observation, result Result) bool 
 // Removed whether or not it had expired, because either way this id is spent: a
 // second answer to the same prompt must not be able to record the operation
 // twice.
-func (s *Server) take(id uint64) (pendingPrompt, bool) {
+func (s *Server) take(key promptKey) (pendingPrompt, bool) {
 	s.pendingMu.Lock()
-	p, ok := s.pending[id]
+	p, ok := s.pending[key]
 	if ok {
-		delete(s.pending, id)
+		delete(s.pending, key)
 	}
 	s.pendingMu.Unlock()
 

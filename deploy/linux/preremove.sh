@@ -15,12 +15,25 @@
 # device rather than as a second one taking another licence seat. Retiring a
 # device is done in the console.
 #
-# Tamper protection is not built yet. When it ships, `uninstall` is expected to
-# refuse without an uninstall code from the console, and this script will need
-# to pass one (docs/deploy/linux.md). Today it needs nothing.
+# Tamper protection: while it is on, `uninstall` refuses without this
+# device's uninstall code from the console. Give it in the environment of the
+# removal (docs/deploy/linux.md):
 #
-# Never fails: a package that cannot be removed is worse than one removed with
-# a warning in the log.
+#   sudo DSSONE_UNINSTALL_CODE=XXXX-XXXX-XXXX-XXXX apt-get remove dssone-agent
+#   sudo DSSONE_UNINSTALL_CODE=XXXX-XXXX-XXXX-XXXX dnf remove dssone-agent
+#
+# or run `sudo dssone-agent uninstall -code ...` first, after which this
+# script's own uninstall has nothing left to refuse.
+#
+# A refusal fails the removal, as the MSI's does: the package stays installed
+# and the agent keeps running, which is what tamper protection is for --
+# removing the files anyway would leave a registered service whose binary is
+# gone, and a machine with no protection that still looks enrolled. dpkg and
+# rpm keep the package as it was when a pre-remove script fails; the
+# postinstall ignores the abort-remove that follows.
+#
+# Any other failure does not stop the removal: a package that cannot be
+# removed is worse than one removed with a warning in the log.
 set -u
 umask 077
 
@@ -39,10 +52,19 @@ say() {
 
 [ -x "$AGENT" ] || exit 0
 
-if out=$("$AGENT" uninstall 2>&1); then
+set -- uninstall
+[ -n "${DSSONE_UNINSTALL_CODE:-}" ] && set -- "$@" -code "$DSSONE_UNINSTALL_CODE"
+
+if out=$("$AGENT" "$@" 2>&1); then
     say "service removed, and the browser extension's policy and native host with it;"
     say "the enrolled identity is kept (normally in /var/lib/dataspace-dlp)"
     say "delete it to make this machine enrol as a new device next time"
+elif printf '%s\n' "$out" | grep -q "uninstall refused"; then
+    say "tamper protection is on and the uninstall was refused; the package stays installed:"
+    printf '%s\n' "$out" | while IFS= read -r l; do say "  $l"; done
+    say "remove it with the device's uninstall code from the console:"
+    say "  sudo DSSONE_UNINSTALL_CODE=<code> apt-get remove dssone-agent   (or dnf remove)"
+    exit 1
 else
     say "uninstall reported an error; removing the package anyway:"
     printf '%s\n' "$out" | while IFS= read -r l; do say "  $l"; done

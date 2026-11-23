@@ -136,7 +136,7 @@ func fakeAgent(t *testing.T, dir string, enrolled bool, installRC string) (agent
 case "$1" in
   status) ` + status + ` ;;
   install) echo "fake install"; exit ` + installRC + ` ;;
-  uninstall) echo "fake uninstall" ;;
+  uninstall) echo "${FAKE_UNINSTALL_OUT:-fake uninstall}"; exit "${FAKE_UNINSTALL_RC:-0}" ;;
 esac
 `
 	if err := os.WriteFile(agent, []byte(script), 0o755); err != nil {
@@ -320,6 +320,79 @@ func TestPreremoveOnlyUninstallsOnRemoval(t *testing.T) {
 			}
 			if strings.Contains(r.calls, "-purge") {
 				t.Error("preremove purged the identity; removal must keep it")
+			}
+		})
+	}
+}
+
+// Tamper protection: the uninstall code reaches the agent when it is given,
+// a refusal keeps the package (the pre-remove fails, as the MSI's rollback
+// does), and any other failure still lets the package go.
+func TestPreremoveAndTheUninstallCode(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		env      map[string]string
+		wantArgv string
+		wantFail bool
+		wantOut  string
+	}{
+		{
+			name:     "no code, not protected",
+			wantArgv: "argv: [uninstall]\n",
+		},
+		{
+			name:     "code given",
+			env:      map[string]string{"DSSONE_UNINSTALL_CODE": "ABCD-EFGH-IJKL-MNOP"},
+			wantArgv: "argv: [uninstall] [-code] [ABCD-EFGH-IJKL-MNOP]\n",
+		},
+		{
+			name: "refused by tamper protection",
+			env: map[string]string{
+				"FAKE_UNINSTALL_OUT": `level=ERROR msg=fatal err="uninstall refused: tamper protection is on"`,
+				"FAKE_UNINSTALL_RC":  "1",
+			},
+			wantArgv: "argv: [uninstall]\n",
+			wantFail: true,
+			wantOut:  "DSSONE_UNINSTALL_CODE=<code>",
+		},
+		{
+			name: "some other failure",
+			env: map[string]string{
+				"FAKE_UNINSTALL_OUT": "systemctl: not found",
+				"FAKE_UNINSTALL_RC":  "1",
+			},
+			wantArgv: "argv: [uninstall]\n",
+			wantOut:  "removing the package anyway",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			agent, calls := fakeAgent(t, dir, true, "0")
+			env := map[string]string{
+				"DSSONE_AGENT":       agent,
+				"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
+				"CALLS_FILE":         calls,
+			}
+			for k, v := range tc.env {
+				env[k] = v
+			}
+			r := runScript(t, "linux/preremove.sh", env, "remove")
+			if failed := r.err != nil; failed != tc.wantFail {
+				t.Fatalf("preremove failed = %v, want %v:\n%s", failed, tc.wantFail, r.out)
+			}
+			if !strings.Contains(r.calls, tc.wantArgv) {
+				t.Errorf("agent called with:\n%s\nwant %q", r.calls, tc.wantArgv)
+			}
+			if tc.wantOut != "" && !strings.Contains(r.out, tc.wantOut) {
+				t.Errorf("output lacks %q:\n%s", tc.wantOut, r.out)
+			}
+			if code := tc.env["DSSONE_UNINSTALL_CODE"]; code != "" {
+				if strings.Contains(r.out, code) {
+					t.Error("the uninstall code appears in the removal output")
+				}
+				if log, _ := os.ReadFile(filepath.Join(dir, "install.log")); strings.Contains(string(log), code) {
+					t.Error("the uninstall code appears in the install log")
+				}
 			}
 		})
 	}

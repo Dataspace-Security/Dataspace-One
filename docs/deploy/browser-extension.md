@@ -74,16 +74,31 @@ installed by hand, or enrolment.
   the browser uses only one of the two; install warns, and the fix is to merge
   our entry into that file.
 
-### Linux and macOS limitation
+### Linux and macOS: how the host reaches a system agent
 
-A system agent keeps the browser channel's socket in its own root-only state
-directory (`/var/lib/dataspace-dlp`, `/Library/Application Support/Dataspace/DLP`),
-which the browser host, running as the signed-in user, cannot open. So on Linux
-and macOS the extension installs and the native host starts, but cannot reach a
-system agent and lets everything through; the device page shows the extension
-as not reporting. Windows uses a named pipe open to signed-in users and is not
-affected, and neither is a per-user install. Moving the socket is follow-up
-work.
+The browser host runs as the signed-in user; a system agent runs as root and
+keeps its state where only root can read it. So a system agent serves the
+browser channel from a runtime directory of its own, not from its state
+directory:
+
+| | Socket | Directory created by |
+| --- | --- | --- |
+| Linux | `/run/dssone/browser.sock` | systemd (`RuntimeDirectory=dssone` in the unit), or the agent |
+| macOS | `/var/run/dssone/browser.sock` | the agent, at start |
+
+The directory is root-owned and 0755, so only root can put a socket there; the
+socket is 0666, so every signed-in user's host can connect. The agent asks the
+kernel which user each connection belongs to and records browser events
+against that user. A per-user install keeps its socket, 0600, in its own state
+directory, and the host looks there second. Details: [docs/AGENT.md](../AGENT.md),
+"How the browser host reaches the agent".
+
+Agents before this change put the socket in the state directory, where the
+host could not reach it: on those, the extension installed and let everything
+through, and the device page showed it as not reporting. The fix is in both
+`dssone-agent` and `dssone-browser-host`, and the agent's self-update replaces
+only `dssone-agent`, so a fleet needs the new **package** (deb, rpm, macOS pkg)
+for the browser channel to start working.
 
 ## Settings
 

@@ -225,6 +225,26 @@ pointing at `/downloads/extension/update.xml`. On Windows the browsers honour th
 domain-, Entra- or MDM-managed machines; macOS needs an MDM profile. What is written where,
 and those limits: [docs/deploy/browser-extension.md](deploy/browser-extension.md).
 
+**How the browser host reaches the agent.** The browser starts `dssone-browser-host` as the
+signed-in user; the agent answers it on a local channel. On Windows that is the named pipe
+`\\.\pipe\dataspace-dlp-browser`. A system agent on Linux and macOS cannot use a socket in its
+state directory, which only root can enter, so it serves from a runtime directory of its own:
+`/run/dssone/browser.sock` on Linux (systemd creates `/run/dssone` for the unit through
+`RuntimeDirectory=`) and `/var/run/dssone/browser.sock` on macOS (the agent creates it). The
+directory is root-owned and 0755, so only root can put anything in it; the socket is 0666, so
+every user's host can connect. The agent refuses to start the channel if the directory already
+exists as a symlink, a file, or a directory another account owns, and clears a socket a crashed
+agent left only after checking that nothing answers on it. Each connection is identified from the
+kernel (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS), and its browser events are recorded
+against that uid's account rather than the service account or anything the extension says;
+answers go back only on the connection that asked, and a justification prompt can only be
+answered by the account it was put to. A per-user agent keeps the socket in its own data
+directory, 0600, and accepts only its own user. The host tries the system socket, then the
+signed-in user's install, then the old location in the system data directory; `-data-dir`
+makes it look in that one directory only. It refuses a socket served by any account but root or
+its own user. Windows pipe connections are not identified yet: browser events there still carry
+the agent's default user.
+
 **Without administrator rights.** Run without elevation (or without `sudo`), the same scripts
 install for the signed-in user instead of refusing: the agent goes to
 `%LOCALAPPDATA%\Programs\Dataspace One` or `~/.local/bin`, keeps its state in

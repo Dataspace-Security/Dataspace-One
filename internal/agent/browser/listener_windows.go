@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/Microsoft/go-winio"
@@ -17,6 +18,14 @@ const PipeName = `\\.\pipe\dataspace-dlp-browser`
 // EndpointFor names the endpoint for logging. The pipe is machine-wide on
 // Windows, so the data directory plays no part in it.
 func EndpointFor(string) string { return PipeName }
+
+// HostEndpoints is the one pipe, whatever the host was told.
+func HostEndpoints(string) []string { return []string{PipeName} }
+
+// userName is unused on Windows: pipe connections are not identified yet
+// (PeerOf reports false for them), so browser events there keep the agent's
+// default user, as before. Declared so peer.go compiles.
+func userName(uid uint32) string { return "uid:" + strconv.FormatUint(uint64(uid), 10) }
 
 // Listen opens the browser channel.
 //
