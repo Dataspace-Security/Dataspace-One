@@ -1,0 +1,99 @@
+package decision
+
+import (
+	"sort"
+
+	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/agent/origin"
+	"github.com/dataspace-security/dssone/internal/detection"
+	"github.com/dataspace-security/dssone/internal/policy"
+)
+
+// sourceDomainsOf is origin.SourceDomains, a variable so a test can stand in
+// for a platform's file marks without writing an alternate data stream.
+var sourceDomainsOf = origin.SourceDomains
+
+// enrich fills what the evaluator reads and no collector reports: the
+// account kind signed in to a destination site, and where a file on disk
+// came from.
+//
+// The account is classified here, against the bundle being evaluated, not
+// in the browser host: the corporate domains are tenant configuration that
+// rides the signed bundle, and the extension -- which only reports what the
+// page showed it -- is never told them.
+//
+// The origin is read only for a file the loop will read from disk. Inline
+// content (a paste, a prompt, a browser upload) has no file to carry a mark,
+// and a collector that already filled it is believed.
+func enrich(bundle *policy.Bundle, obs collector.Observation) collector.Observation {
+	var corporate []string
+	if bundle != nil {
+		corporate = bundle.CorporateDomains
+	}
+	obs.Destination.Account = policy.ClassifyAccount(
+		obs.Destination.AccountDomain, obs.Destination.AccountConsumer, corporate)
+
+	if len(obs.Object.SourceDomains) == 0 && len(obs.Inline) == 0 && obs.Object.Path != "" &&
+		obs.Channel != collector.ChannelFIM {
+		obs.Object.SourceDomains = sourceDomainsOf(obs.Object.Path)
+	}
+	return obs
+}
+
+// maxDataTypes bounds how many kinds of data a prompt names. A person reads
+// the first two or three; a list of nine reads as noise.
+const maxDataTypes = 3
+
+// explain says, in words a person reads, what the deciding policy was about.
+//
+// The data types are the detectors the policy itself names that were
+// actually found -- "Aadhaar number", not every pattern the scan happened to
+// hit. A policy that names none (a label rule, a dataset rule) falls back to
+// what was found, most frequent first. Exact-match and fingerprint hits are
+// named generically: the dataset's or document's own name is the tenant's
+// vocabulary, not the user's.
+func explain(d policy.Decision, found detection.Result,
+	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) Explanation {
+	if !d.Matched {
+		return Explanation{}
+	}
+	var types []string
+	for _, id := range d.Detectors {
+		if found.Counts[id] > 0 {
+			types = append(types, detection.PlainName(id))
+		}
+	}
+	if len(types) == 0 {
+		ids := make([]string, 0, len(found.Counts))
+		for id, n := range found.Counts {
+			if n > 0 {
+				ids = append(ids, id)
+			}
+		}
+		sort.Slice(ids, func(i, j int) bool {
+			if found.Counts[ids[i]] != found.Counts[ids[j]] {
+				return found.Counts[ids[i]] > found.Counts[ids[j]]
+			}
+			return ids[i] < ids[j]
+		})
+		for _, id := range ids {
+			types = append(types, detection.PlainName(id))
+		}
+	}
+	if len(datasets) > 0 {
+		types = append(types, "records from your organisation's own data")
+	}
+	if len(fingerprints) > 0 {
+		types = append(types, "content from a protected document")
+	}
+	if len(types) > maxDataTypes {
+		types = types[:maxDataTypes]
+	}
+	return Explanation{
+		PolicyID:       d.PolicyID,
+		PolicyName:     d.PolicyName,
+		DataTypes:      types,
+		Instead:        d.Instead,
+		ApprovedAITool: d.ApprovedAITool,
+	}
+}

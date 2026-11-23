@@ -113,6 +113,11 @@ func (d browserDecider) wrap(result decision.Result) browser.Result {
 		NotifyUser:       result.NotifyUser,
 		RedactedContent:  result.RedactedContent,
 		SanitizedContent: result.SanitizedContent,
+		PolicyID:         result.Explain.PolicyID,
+		PolicyName:       result.Explain.PolicyName,
+		DataTypes:        result.Explain.DataTypes,
+		Instead:          result.Explain.Instead,
+		ApprovedAITool:   result.Explain.ApprovedAITool,
 	}
 }
 

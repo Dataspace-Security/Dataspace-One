@@ -66,6 +66,8 @@ func (in Input) CacheFingerprint() string {
 	write(in.Destination.USBVID)
 	write(in.Destination.USBPID)
 	write(in.Destination.Serial)
+	write(in.Destination.Account)
+	writeAll(in.SourceDomains)
 
 	write(in.Process)
 	write(in.Publisher)
@@ -95,6 +97,7 @@ var (
 		"DeviceID", "DeviceTags", "OS",
 		"Destination",
 		"Process", "Publisher", "Signed",
+		"SourceDomains",
 	}
 	contentDerivedFields = []string{
 		"Label", "LabelRank", "Counts", "Confidence", "Datasets", "Fingerprints",

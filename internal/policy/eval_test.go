@@ -507,3 +507,166 @@ func TestEncryptFailsClosed(t *testing.T) {
 		t.Error("Encrypt does not block: an encrypt rule would let the data through unencrypted")
 	}
 }
+
+// --- destination.account and data.source_domains -------------------------
+
+func personalDriveUpload() Policy {
+	return Policy{
+		ID: "pol_personal_drive", Version: 3, Name: "No customer data to personal Drive",
+		Enabled: true, Order: 10,
+		Match: Condition{All: []Condition{
+			{Channel: []Channel{BrowserUpload}},
+			{Data: &DataCondition{Detector: "aadhaar"}},
+			{Destination: &DestinationSel{Domains: []string{"drive.google.com"}, Account: AccountPersonal}},
+		}},
+		Action: Action{Verdict: Block, Instead: "Use the approved file share",
+			ApprovedAITool: "https://ai.bank.example"},
+	}
+}
+
+func driveInput(account string) Input {
+	return Input{
+		Channel: BrowserUpload, Counts: map[string]int{"aadhaar": 1},
+		Destination: Destination{Kind: "external", Domain: "drive.google.com", Account: account},
+	}
+}
+
+func TestAccountQualifiesTheDomainItSitsBeside(t *testing.T) {
+	b := bundle(personalDriveUpload())
+	if d := Evaluate(b, driveInput(AccountPersonal)); d.Verdict != Block {
+		t.Errorf("personal account on drive: verdict = %q, want block", d.Verdict)
+	}
+	if d := Evaluate(b, driveInput(AccountCorporate)); d.Verdict != Log {
+		t.Errorf("corporate account on drive: verdict = %q, want the default", d.Verdict)
+	}
+	// Unknown is neither: a rule about personal accounts must not fire on a
+	// page the browser could not read, and nor must one about corporate.
+	if d := Evaluate(b, driveInput("")); d.Verdict != Log {
+		t.Errorf("unknown account on drive: verdict = %q, want the default", d.Verdict)
+	}
+	// Account beside a domain is "and", not "or": a personal account on a
+	// different site is not this rule's business.
+	in := driveInput(AccountPersonal)
+	in.Destination.Domain = "mail.google.com"
+	if d := Evaluate(b, in); d.Verdict != Log {
+		t.Errorf("personal account on another site: verdict = %q, want the default", d.Verdict)
+	}
+}
+
+func TestAccountAloneMatchesOnTheAccountKind(t *testing.T) {
+	p := Policy{ID: "p", Enabled: true, Name: "corporate only",
+		Match:  Condition{Destination: &DestinationSel{Account: AccountCorporate}},
+		Action: Action{Verdict: Warn}}
+	if d := Evaluate(bundle(p), driveInput(AccountCorporate)); d.Verdict != Warn {
+		t.Errorf("verdict = %q, want warn", d.Verdict)
+	}
+	for _, other := range []string{AccountPersonal, ""} {
+		if d := Evaluate(bundle(p), driveInput(other)); d.Verdict != Log {
+			t.Errorf("account %q: verdict = %q, want the default", other, d.Verdict)
+		}
+	}
+}
+
+func TestDecisionCarriesWhatThePersonIsShown(t *testing.T) {
+	d := Evaluate(bundle(personalDriveUpload()), driveInput(AccountPersonal))
+	if d.PolicyName != "No customer data to personal Drive" {
+		t.Errorf("PolicyName = %q", d.PolicyName)
+	}
+	if d.Instead != "Use the approved file share" || d.ApprovedAITool != "https://ai.bank.example" {
+		t.Errorf("Instead/ApprovedAITool = %q / %q", d.Instead, d.ApprovedAITool)
+	}
+	if len(d.Detectors) != 1 || d.Detectors[0] != "aadhaar" {
+		t.Errorf("Detectors = %v, want [aadhaar]", d.Detectors)
+	}
+}
+
+func TestDetectorsIgnoresWhatARuleExcludes(t *testing.T) {
+	c := Condition{All: []Condition{
+		{Data: &DataCondition{Detector: "pan"}},
+		{Any: []Condition{{Data: &DataCondition{Detector: "aadhaar"}}, {Data: &DataCondition{Detector: "pan"}}}},
+		{Not: &Condition{Data: &DataCondition{Detector: "email"}}},
+	}}
+	got := c.Detectors()
+	if len(got) != 2 || got[0] != "aadhaar" || got[1] != "pan" {
+		t.Errorf("Detectors() = %v, want [aadhaar pan]", got)
+	}
+}
+
+func TestClassifyAccount(t *testing.T) {
+	corp := []string{"bank.example", "*.bank-group.example", "bankcorp.onmicrosoft.com"}
+	cases := []struct {
+		domain    string
+		consumer  bool
+		corporate []string
+		want      string
+	}{
+		{"bank.example", false, corp, AccountCorporate},
+		{"BANK.example", false, corp, AccountCorporate},
+		{"eu.bank.example", false, corp, AccountCorporate}, // subdomain of a bare corporate domain
+		{"in.bank-group.example", false, corp, AccountCorporate},
+		{"bankcorp.onmicrosoft.com", false, corp, AccountCorporate},
+		{"gmail.com", false, corp, AccountPersonal},
+		{"partner.example", false, corp, AccountPersonal}, // not ours
+		{"notbank.example", false, corp, AccountPersonal}, // a suffix, not a subdomain
+		{"", false, corp, ""},
+		{"not a domain", false, corp, ""},
+		{"bank.example", true, corp, AccountPersonal}, // consumer site wins: outlook.live.com with a work address
+		// With nothing configured, only what is personal by definition is known.
+		{"gmail.com", false, nil, AccountPersonal},
+		{"bank.example", false, nil, ""},
+		{"", true, nil, AccountPersonal},
+	}
+	for _, tc := range cases {
+		if got := ClassifyAccount(tc.domain, tc.consumer, tc.corporate); got != tc.want {
+			t.Errorf("ClassifyAccount(%q, %v, %v) = %q, want %q", tc.domain, tc.consumer, tc.corporate, got, tc.want)
+		}
+	}
+}
+
+func TestSourceDomainsMatchesWhereAFileCameFrom(t *testing.T) {
+	p := Policy{ID: "p", Enabled: true, Name: "downloads from the CRM",
+		Match: Condition{All: []Condition{
+			{Channel: []Channel{USB}},
+			{Data: &DataCondition{SourceDomains: []string{"*.crm.example"}}},
+		}},
+		Action: Action{Verdict: Block}}
+	in := Input{Channel: USB, SourceDomains: []string{"cdn.other.example", "eu.crm.example"}}
+	if d := Evaluate(bundle(p), in); d.Verdict != Block {
+		t.Errorf("file from the CRM: verdict = %q, want block", d.Verdict)
+	}
+	in.SourceDomains = []string{"cdn.other.example"}
+	if d := Evaluate(bundle(p), in); d.Verdict != Log {
+		t.Errorf("file from elsewhere: verdict = %q, want the default", d.Verdict)
+	}
+	// No recorded origin -- every file on Linux -- is not a match.
+	in.SourceDomains = nil
+	if d := Evaluate(bundle(p), in); d.Verdict != Log {
+		t.Errorf("file with no origin: verdict = %q, want the default", d.Verdict)
+	}
+}
+
+func TestSourceDomainsComposesWithADetector(t *testing.T) {
+	p := Policy{ID: "p", Enabled: true,
+		Match:  Condition{Data: &DataCondition{Detector: "aadhaar", SourceDomains: []string{"crm.example"}}},
+		Action: Action{Verdict: Block}}
+	in := Input{Channel: USB, Counts: map[string]int{"aadhaar": 2}, SourceDomains: []string{"crm.example"}}
+	if d := Evaluate(bundle(p), in); d.Verdict != Block {
+		t.Errorf("verdict = %q, want block", d.Verdict)
+	}
+	in.Counts = nil
+	if d := Evaluate(bundle(p), in); d.Verdict != Log {
+		t.Errorf("source without the data: verdict = %q, want the default", d.Verdict)
+	}
+}
+
+func TestAccountAndSourceAreInTheCacheFingerprint(t *testing.T) {
+	a, b := driveInput(AccountPersonal), driveInput(AccountCorporate)
+	if a.CacheFingerprint() == b.CacheFingerprint() {
+		t.Error("personal and corporate accounts share a cache key, so one would be served the other's verdict")
+	}
+	c, d := driveInput(""), driveInput("")
+	d.SourceDomains = []string{"crm.example"}
+	if c.CacheFingerprint() == d.CacheFingerprint() {
+		t.Error("a file's origin is not in the cache key")
+	}
+}

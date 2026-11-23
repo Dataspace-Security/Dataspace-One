@@ -166,6 +166,18 @@ type Action struct {
 	// error, a panic, overload, the 5 s hard watchdog, monitor mode or the
 	// kill switch, all of which still allow.
 	FailClosed bool `json:"fail_closed,omitempty"`
+
+	// --- What the person who is stopped is told ---
+
+	// Instead is one line the administrator writes for the person who was
+	// stopped: what to do instead ("Use the approved file share"). Shown
+	// beside the reason on a block, warn or justify prompt in the browser.
+	// Plain text, never interpreted.
+	Instead string `json:"instead,omitempty"`
+	// ApprovedAITool is the https URL of the AI assistant the organisation
+	// has sanctioned. When a rule on ai_prompt stops or redacts a prompt, the
+	// prompt offers "Use <tool> instead" linking here. Optional.
+	ApprovedAITool string `json:"approved_ai_tool,omitempty"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions
@@ -245,6 +257,14 @@ type DataCondition struct {
 	// MinSimilarity is the containment fraction (Matched/Total) the scan
 	// must clear. Default internal/fingerprint.DefaultMinSimilarity.
 	MinSimilarity float64 `json:"min_similarity,omitempty"`
+
+	// SourceDomains matches where a file came from, read on the endpoint
+	// from the mark the browser left on the download: Windows'
+	// Zone.Identifier stream (HostUrl, ReferrerUrl) and macOS'
+	// com.apple.metadata:kMDItemWhereFroms. Same pattern syntax as
+	// destination.domains ("*.example.com"). A file with no recorded origin
+	// -- every file on Linux, which has no such mark -- never matches.
+	SourceDomains []string `json:"source_domains,omitempty"`
 }
 
 type Subject struct {
@@ -268,6 +288,14 @@ type DestinationSel struct {
 	USBVIDs []string `json:"usb_vids,omitempty"`
 	USBPIDs []string `json:"usb_pids,omitempty"`
 	Serials []string `json:"serials,omitempty"`
+
+	// Account narrows the destination to the kind of account signed in to
+	// the site: AccountPersonal or AccountCorporate, decided against the
+	// tenant's corporate domains (Bundle.CorporateDomains). Unlike the
+	// fields above it qualifies rather than adds: alongside domains it means
+	// "this site, and signed in with this kind of account". An account the
+	// endpoint cannot identify is unknown and matches neither.
+	Account string `json:"account,omitempty"`
 }
 
 // DestinationKinds is the closed vocabulary a destination's Kind is drawn from.
@@ -388,6 +416,12 @@ type Bundle struct {
 	// package imports no billing package -- this is plain map data, and
 	// internal/server/bundle does the billing resolution that fills it.
 	Features map[string]map[string]bool `json:"features,omitempty"`
+
+	// CorporateDomains are the tenant's own email domains (company.com),
+	// what destination.account compares a site's signed-in account against.
+	// A tenant setting rather than a policy, carried in the bundle so the
+	// endpoint decides without asking anyone.
+	CorporateDomains []string `json:"corporate_domains,omitempty"`
 }
 
 // Blocks reports whether a verdict stops the operation.
@@ -434,3 +468,9 @@ func (v Verdict) RequiresJustification() bool { return v == Justify }
 // part of NeedsUser: nothing here is a question for the person who triggered
 // it.
 func (v Verdict) RequiresApproval() bool { return v == Approve }
+
+// Account kinds destination.account matches. See ClassifyAccount.
+const (
+	AccountPersonal  = "personal"
+	AccountCorporate = "corporate"
+)

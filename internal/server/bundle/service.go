@@ -316,6 +316,9 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	}
 	b.Content = s.content
 	b.Features = features
+	if b.CorporateDomains, err = s.corporateDomainsFor(ctx, tenantID); err != nil {
+		return store.Bundle{}, err
+	}
 
 	manifest, err := json.Marshal(ManifestOf(b))
 	if err != nil {

@@ -39,8 +39,29 @@ function decodeSanitizedBytes(base64) {
   return bytes;
 }
 
+// Kinds of check that move data to the page's site, and so may carry what
+// the page shows about the account signed in to it (account.js).
+const ACCOUNT_KINDS = ["upload", "paste", "prompt"];
+
+/** withAccount adds the account hints for the page, when there are any.
+ *  Only the domain, never the address; see account.js. */
+function withAccount(payload) {
+  try {
+    const acct = globalThis.dlpAccount;
+    if (!acct || !ACCOUNT_KINDS.includes(payload.kind)) return payload;
+    const account = acct.readPageAccount(document, location);
+    return {
+      ...payload,
+      ...acct.accountHints(account, payload.targetURL, location.hostname),
+    };
+  } catch (e) {
+    return payload;
+  }
+}
+
 /** check asks the service worker and resolves to the agent's answer. */
 function check(payload) {
+  payload = withAccount(payload);
   return new Promise((resolve) => {
     try {
       chrome.runtime.sendMessage({ type: "dlp-check", ...payload }, (resp) => {
@@ -105,6 +126,22 @@ function notice(message) {
   setTimeout(() => el.remove(), 8000);
 }
 
+/**
+ * tell shows the agent's answer: the explaining panel when the answer
+ * carries a policy to explain or an exception to offer (explain.js), the
+ * plain notice otherwise -- which is every answer from an agent that
+ * predates explanations, so nothing changes for one.
+ */
+function tell(answer, fallback) {
+  const explain = globalThis.dlpExplain;
+  const model = explain && explain.explanationOf(answer, fallback);
+  if (!model) {
+    notice((answer && answer.message) || fallback);
+    return;
+  }
+  explain.renderPanel(document, model, { ask: (payload) => check(payload) });
+}
+
 // --- File inputs ------------------------------------------------------------
 
 // Inputs whose files have been cleared pending a verdict, so the change handler
@@ -159,7 +196,8 @@ document.addEventListener(
             truncated,
           }),
         );
-        if (answer.reason === "warn" && answer.message) notice(answer.message);
+        if (answer.reason === "warn" && (answer.message || answer.policy_name))
+          tell(answer, answer.message);
         if (!answer.allow) {
           blocked = { file, answer };
           break;
@@ -197,9 +235,9 @@ document.addEventListener(
     }
 
     if (blocked) {
-      notice(
-        blocked.answer.message ||
-          `"${blocked.file.name}" was not attached: it contains data your organisation does not permit here.`,
+      tell(
+        blocked.answer,
+        `"${blocked.file.name}" was not attached: it contains data your organisation does not permit here.`,
       );
       return; // the input stays empty
     }
@@ -240,11 +278,12 @@ document.addEventListener(
             truncated,
           }),
         );
-        if (answer.reason === "warn" && answer.message) notice(answer.message);
+        if (answer.reason === "warn" && (answer.message || answer.policy_name))
+          tell(answer, answer.message);
         if (!answer.allow) {
-          notice(
-            answer.message ||
-              `"${file.name}" was not attached: it contains data your organisation does not permit here.`,
+          tell(
+            answer,
+            `"${file.name}" was not attached: it contains data your organisation does not permit here.`,
           );
           return;
         }
@@ -305,7 +344,8 @@ document.addEventListener(
         truncated: text.length > MAX_CONTENT_BYTES,
       }),
     );
-    if (answer.reason === "warn" && answer.message) notice(answer.message);
+    if (answer.reason === "warn" && (answer.message || answer.policy_name))
+      tell(answer, answer.message);
 
     // Redacted: the agent found something and masked it rather than refusing
     // the paste outright. What goes into the page is the masked text, not
@@ -314,14 +354,14 @@ document.addEventListener(
     let outgoing = text;
     if (answer.reason === "redacted" && answer.redacted_content) {
       outgoing = decodeRedacted(answer.redacted_content);
-      notice(
-        answer.message ||
-          "Sensitive data in this paste was masked before it was inserted.",
+      tell(
+        answer,
+        "Sensitive data in this paste was masked before it was inserted.",
       );
     } else if (!answer.allow) {
-      notice(
-        answer.message ||
-          "That text was not pasted: it contains data your organisation does not permit here.",
+      tell(
+        answer,
+        "That text was not pasted: it contains data your organisation does not permit here.",
       );
       return;
     }
@@ -357,7 +397,7 @@ document.addEventListener(
  * phishing attempt. This is the moment the product asks somebody to account for
  * what they are doing; it should not look improvised.
  */
-function askForJustification(message) {
+function askForJustification(message, answer) {
   return new Promise((resolve) => {
     document.getElementById("dlp-justify")?.remove();
 
@@ -393,9 +433,11 @@ function askForJustification(message) {
         <div class="card" role="dialog" aria-modal="true" aria-labelledby="t">
           <h2 id="t">A business reason is required</h2>
           <p id="m"></p>
+          <p id="x" hidden></p>
           <textarea id="r" placeholder="Why do you need to send this?"
                     maxlength="2000" aria-label="Business reason"></textarea>
           <div class="row">
+            <button id="exc" hidden>Ask for an exception</button>
             <button id="cancel">Cancel upload</button>
             <button id="ok" class="primary" disabled>Send with this reason</button>
           </div>
@@ -403,6 +445,31 @@ function askForJustification(message) {
       </div>`;
 
     root.getElementById("m").textContent = message;
+
+    // Why, and what to do instead, when the agent said; and the way to ask
+    // for an exception rather than justify this every time. Asking opens
+    // the request panel beside this dialog and leaves the question here
+    // unanswered: an exception request is not a reason for this upload.
+    const explain = globalThis.dlpExplain;
+    const model = explain && explain.explanationOf(answer, message);
+    if (model) {
+      const x = root.getElementById("x");
+      x.textContent = model.instead
+        ? model.why + " Instead: " + model.instead
+        : model.why;
+      x.hidden = false;
+      if (model.token) {
+        const exc = root.getElementById("exc");
+        exc.hidden = false;
+        exc.addEventListener("click", () =>
+          explain.renderPanel(
+            document,
+            { ...model, title: "Ask for an exception" },
+            { ask: (payload) => check(payload) },
+          ),
+        );
+      }
+    }
     const reason = root.getElementById("r");
     const ok = root.getElementById("ok");
 
@@ -436,6 +503,7 @@ async function resolve(answer) {
 
   const reason = await askForJustification(
     answer.message || "Your organisation requires a business reason.",
+    answer,
   );
   return check(
     reason === null
@@ -558,25 +626,26 @@ async function interceptSubmission(event, composer) {
     }),
   );
 
-  if (answer.reason === "warn" && answer.message) notice(answer.message);
+  if (answer.reason === "warn" && (answer.message || answer.policy_name))
+    tell(answer, answer.message);
 
   // Redacted: the agent found something in the prompt and masked it rather
   // than refusing it outright. The masked text is what gets sent -- the
   // point of this verdict is that the sensitive part never reaches the
   // assistant, not that the prompt is blocked and the user told why.
   if (answer.reason === "redacted" && answer.redacted_content) {
-    notice(
-      answer.message ||
-        "Sensitive data in this prompt was masked before it was sent.",
+    tell(
+      answer,
+      "Sensitive data in this prompt was masked before it was sent.",
     );
     resend(composer, decodeRedacted(answer.redacted_content), event);
     return true;
   }
 
   if (!answer.allow) {
-    notice(
-      answer.message ||
-        "That prompt was not sent: it contains data your organisation does not permit in an AI assistant.",
+    tell(
+      answer,
+      "That prompt was not sent: it contains data your organisation does not permit in an AI assistant.",
     );
     // Deliberately not restored. A refused prompt left in the box is one Enter
     // away from being sent again, and the user has been told why.

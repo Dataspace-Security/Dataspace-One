@@ -2,6 +2,7 @@ package decision
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/dataspace-security/dssone/internal/detection"
@@ -23,6 +24,49 @@ const redactPlaceholder = "[redacted]"
 // string) is skipped rather than panicking: a redaction that misses one span
 // is a smaller failure than one that corrupts the whole message.
 func redactContent(raw string, matches []detection.Match) string {
+	return rewriteSpans(raw, matches, func(m detection.Match) string {
+		if m.Redacted != "" {
+			return m.Redacted
+		}
+		return redactPlaceholder
+	})
+}
+
+// redactTyped is redactContent for a prompt to an AI assistant: every match
+// becomes a typed, numbered placeholder -- "[AADHAAR-1]", "[CARD-2]" --
+// instead of a mask.
+//
+// A mask is the right thing in a paste a person will read; it is the wrong
+// thing in a prompt. "Summarise XXXX-XXXX-1234's account" reads to a model as
+// a value to reason about or reconstruct; "[CARD-1]" reads as a slot it
+// should leave alone and refer back to, which is what keeps the answer
+// useful. The same value twice gets the same number, so "[CARD-1] paid
+// [CARD-2] and [CARD-1] again" still says who paid whom. Numbering is per
+// prompt and per type, in order of appearance; the values behind it are
+// compared here, in memory, and never kept.
+func redactTyped(raw string, matches []detection.Match) string {
+	numbers := map[string]map[string]int{} // tag -> value -> number
+	return rewriteSpans(raw, matches, func(m detection.Match) string {
+		tag := detection.PlaceholderTag(m.Detector)
+		value := raw[m.Offset : m.Offset+m.Length]
+		seen := numbers[tag]
+		if seen == nil {
+			seen = map[string]int{}
+			numbers[tag] = seen
+		}
+		n, ok := seen[value]
+		if !ok {
+			n = len(seen) + 1
+			seen[value] = n
+		}
+		return "[" + tag + "-" + strconv.Itoa(n) + "]"
+	})
+}
+
+// rewriteSpans replaces every in-range, non-overlapping match in raw with
+// what replacement says, in offset order. Shared by both kinds of redaction
+// so the rules about stale and overlapping spans are written once.
+func rewriteSpans(raw string, matches []detection.Match, replacement func(detection.Match) string) string {
 	if len(matches) == 0 {
 		return raw
 	}
@@ -43,11 +87,7 @@ func redactContent(raw string, matches []detection.Match) string {
 			continue
 		}
 		b.WriteString(raw[pos:m.Offset])
-		if m.Redacted != "" {
-			b.WriteString(m.Redacted)
-		} else {
-			b.WriteString(redactPlaceholder)
-		}
+		b.WriteString(replacement(m))
 		pos = m.Offset + m.Length
 	}
 	b.WriteString(raw[pos:])
