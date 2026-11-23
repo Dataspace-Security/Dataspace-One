@@ -164,3 +164,31 @@ describe("justification reasons", () => {
     ).toBe("not a list");
   });
 });
+
+describe("instead and the approved AI tool", () => {
+  it("accept one line and an https tool on an AI prompt rule", () => {
+    expect(
+      stepProblems(
+        usbRule({
+          channels: ["ai_prompt"],
+          instead: "Use the company assistant",
+          approvedAITool: "https://ai.example.com",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuse a tool that is not https or a rule that never reaches AI prompts", () => {
+    const msgs = stepProblems(
+      usbRule({ approvedAITool: "http://ai.example.com" }),
+    ).map((p) => p.message);
+    expect(msgs.some((m) => /https/.test(m))).toBe(true);
+    expect(msgs.some((m) => /AI prompt channel/.test(m))).toBe(true);
+  });
+
+  it("refuse a multi-line instead", () => {
+    expect(
+      stepProblems(usbRule({ instead: "one\ntwo" })).map((p) => p.step),
+    ).toContain("then");
+  });
+});

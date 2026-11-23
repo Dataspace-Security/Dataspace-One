@@ -516,6 +516,32 @@ describe("buildDocument", () => {
     });
   });
 
+  it("round-trips account, file origin, instead and the approved AI tool", () => {
+    roundTrips(
+      doc(
+        {
+          all: [
+            { channel: ["browser_upload", "ai_prompt"] },
+            { data: { source_domains: ["crm.example.com"] } },
+            {
+              destination: {
+                domains: ["drive.google.com"],
+                account: "personal",
+              },
+            },
+          ],
+        },
+        {
+          action: {
+            ...action,
+            instead: "Use the approved file share",
+            approved_ai_tool: "https://ai.example.com",
+          },
+        },
+      ),
+    );
+  });
+
   it("writes named destination lists and reads them back", () => {
     const state = emptyEditorState();
     state.channels = ["ai_prompt"];

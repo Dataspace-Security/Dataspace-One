@@ -271,6 +271,14 @@ export interface EditorState {
   sanitizeAttachment: boolean;
   /** The choices a Justify prompt offers; written only on a justify verdict. */
   reasons: string[];
+  /** One line the person who is stopped reads: what to do instead. */
+  instead: string;
+  /** https URL of the sanctioned AI tool, offered on an ai_prompt stop. */
+  approvedAITool: string;
+  /** Whose account the destination is: "" (either), personal or corporate. */
+  destinationAccount: "" | "personal" | "corporate";
+  /** Where a file came from (Mark-of-the-Web / macOS download source). */
+  sourceDomains: string[];
 
   passthrough: Passthrough;
 }
@@ -328,6 +336,10 @@ export function emptyEditorState(): EditorState {
     redactContent: false,
     sanitizeAttachment: false,
     reasons: [],
+    instead: "",
+    approvedAITool: "",
+    destinationAccount: "",
+    sourceDomains: [],
     passthrough: emptyPassthrough(),
   };
 }
@@ -401,6 +413,7 @@ const DESTINATION_KEYS = [
   "kinds",
   "domains",
   "groups",
+  "account",
   "usb_vids",
   "usb_pids",
   "serials",
@@ -411,6 +424,7 @@ function destinationSelector(state: EditorState): Raw | undefined {
   if (state.destinationKinds.length) sel.kinds = state.destinationKinds;
   if (state.destinationDomains.length) sel.domains = state.destinationDomains;
   if (state.destinationGroups.length) sel.groups = state.destinationGroups;
+  if (state.destinationAccount) sel.account = state.destinationAccount;
   if (state.usbVids.length) sel.usb_vids = state.usbVids;
   if (state.usbPids.length) sel.usb_pids = state.usbPids;
   if (state.serials.length) sel.serials = state.serials;
@@ -456,6 +470,10 @@ function formClauses(state: EditorState): Array<[string, Raw]> {
     const data: Raw = { fingerprint: state.fingerprint };
     if (state.minSimilarity > 0) data.min_similarity = state.minSimilarity;
     out.push(["fingerprint", { data }]);
+  }
+
+  if (state.sourceDomains.length) {
+    out.push(["source", { data: { source_domains: state.sourceDomains } }]);
   }
 
   const destination = destinationSelector(state);
@@ -528,6 +546,11 @@ export function buildDocument(state: EditorState): PolicyDocument {
   if (state.verdict === "justify" && state.reasons.length > 0) {
     action.reasons = state.reasons;
   }
+  // Both are omitempty on the server: written only when set.
+  if (state.instead.trim()) action.instead = state.instead.trim();
+  if (state.approvedAITool.trim()) {
+    action.approved_ai_tool = state.approvedAITool.trim();
+  }
   const document: Raw = {
     match: buildMatch(state),
     action,
@@ -568,6 +591,11 @@ function destinationOf(sel: unknown): Partial<EditorState> | undefined {
   const kinds = strings(sel.kinds) ?? [];
   const domains = strings(sel.domains) ?? [];
   const groups = strings(sel.groups) ?? [];
+  const account =
+    sel.account === "personal" || sel.account === "corporate"
+      ? sel.account
+      : "";
+  if (isSet(sel.account) && !account) return undefined;
   const vids = strings(sel.usb_vids) ?? [];
   const pids = strings(sel.usb_pids) ?? [];
   const serials = strings(sel.serials) ?? [];
@@ -587,6 +615,7 @@ function destinationOf(sel: unknown): Partial<EditorState> | undefined {
     destinationKinds: kinds,
     destinationDomains: domains,
     destinationGroups: groups,
+    destinationAccount: account,
     usbVids: vids,
     usbPids: pids,
     serials,
@@ -710,6 +739,15 @@ function absorb(
         state.minSimilarity = num(v.min_similarity);
         return "fingerprint";
       }
+      if (keysWithin(v, ["source_domains"])) {
+        const domains = strings(v.source_domains);
+        if (!domains || domains.length === 0 || used.has("source")) {
+          return undefined;
+        }
+        used.add("source");
+        state.sourceDomains = domains;
+        return "source";
+      }
       return undefined;
     }
     case "destination":
@@ -777,6 +815,8 @@ const ACTION_KEYS = [
   "redact_content",
   "sanitize_attachment",
   "reasons",
+  "instead",
+  "approved_ai_tool",
 ] as const;
 
 /**
@@ -840,6 +880,9 @@ export function stateFromDetail(detail: PolicyDetail): EditorState {
   state.sanitizeAttachment = action.sanitize_attachment === true;
   const reasons = isSet(action.reasons) ? strings(action.reasons) : [];
   state.reasons = reasons ?? [];
+  state.instead = typeof action.instead === "string" ? action.instead : "";
+  state.approvedAITool =
+    typeof action.approved_ai_tool === "string" ? action.approved_ai_tool : "";
   for (const key of Object.keys(action)) {
     // A reasons value that is not a list of strings is not one the form can
     // show; it is kept as stored, like any other unknown action key.
@@ -1161,6 +1204,20 @@ export function stepProblems(
       "where",
       "A destination kind outside the known vocabulary matches nothing.",
     );
+  }
+  if (state.instead.length > 300 || /[\r\n]/.test(state.instead)) {
+    add("then", "What to do instead is one line of at most 300 characters.");
+  }
+  if (state.approvedAITool.trim()) {
+    if (!/^https:\/\/[^\s/]+/i.test(state.approvedAITool.trim())) {
+      add("then", "The approved AI tool must be an https:// address.");
+    }
+    if (state.channels.length > 0 && !state.channels.includes("ai_prompt")) {
+      add(
+        "then",
+        "An approved AI tool is offered only on AI prompts: add the AI prompt channel or clear it.",
+      );
+    }
   }
   if (state.detectors.some((r) => r.minConfidence > 1)) {
     add("what", "Minimum confidence is a fraction between 0 and 1.");
