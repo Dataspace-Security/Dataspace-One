@@ -1,4 +1,10 @@
-import { Fragment, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { Eye, PencilLine, Plus, SlidersHorizontal, X } from "lucide-react";
 import {
   api,
@@ -7,7 +13,6 @@ import {
   type PolicyStage,
   type SimulationResult,
 } from "../lib/api";
-import { STAGE_INFO, STAGES } from "../lib/stages";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Notice, Segmented } from "../components/ui";
@@ -16,22 +21,52 @@ import {
   CHANNEL_LABELS,
   DESTINATION_KIND_LABELS,
   DETECTORS,
+  EDITOR_STEPS,
   LABELS,
+  MAX_REASONS,
   POLICY_CHANNELS,
   POLICY_VERDICTS,
   REDACT_SAFE_CHANNELS,
   SANITIZE_SAFE_CHANNELS,
+  STEP_LABELS,
+  SUGGESTED_REASONS,
   buildDocument,
-  documentProblems,
+  canonical,
   emptyDetectorRow,
   modifierAllowed,
   parseList,
+  stepProblems,
   toInput,
   toggle,
   type DetectorRow,
   type EditorState,
+  type EditorStep,
   detectorLabel,
 } from "../lib/policyForm";
+import {
+  LADDER,
+  RUNG_INFO,
+  TRIAL_VERDICTS,
+  modeChangeSentence,
+  modeFor,
+  notifyNote,
+  rungOf,
+  type Mode,
+  type Rung,
+} from "../lib/modeLadder";
+import {
+  OSES,
+  OS_LABELS,
+  enforcementNotes,
+  enforcementSummary,
+  outcomeLabel,
+  outcomeTone,
+} from "../lib/enforcement";
+import {
+  IMPACT_WINDOW_DAYS,
+  impactSentence,
+  weekImpact,
+} from "../lib/draftImpact";
 
 // The form's state and its mapping to and from the stored document live in
 // lib/policyForm.ts, where they can be tested without a DOM. Re-exported so
@@ -45,7 +80,6 @@ export {
   type EditorState,
   type PolicyDetail,
 } from "../lib/policyForm";
-
 // The full collector.Op* vocabulary a policy can name. Grouped for the
 // "Custom" picker below; the two presets most rules actually want --
 // read-only enforcement, docs/features/02-data-channels.md's own "Granular
@@ -171,18 +205,54 @@ function ListInput({
   );
 }
 
+/** Field-setter shapes the step sections share. */
+type SetField = <K extends keyof EditorState>(
+  key: K,
+  value: EditorState[K],
+) => void;
+type Edit = (fn: (s: EditorState) => EditorState) => void;
+
+/**
+ * The policy editor, in three steps:
+ *
+ * 1. **What** -- the data: detectors, a classification label, exact matches.
+ * 2. **Where & who** -- channels and operations, destinations, and the
+ *    people, devices and applications it applies to.
+ * 3. **What happens** -- the mode ladder (Log → Simulate → Warn → Justify →
+ *    Block), what the employee sees, justification reasons, evidence, and
+ *    what this would have done over the last week.
+ *
+ * Every control the single-page editor had is still here, in the step it
+ * belongs to; the generated rule (the JSON the server stores) stays beside
+ * the form. Steps are free to move between -- the header marks the ones
+ * with something to fix -- and Save is never more than one click away.
+ *
+ * A new policy starts in Simulate. `initial` is any EditorState: an empty
+ * one, an opened policy's, or a template's (lib/templates.ts in the gallery
+ * builds one through the same stateFromDetail an opened policy uses), so a
+ * template opens here pre-filled, in Simulate, ready to be moved up the
+ * ladder on the same page.
+ */
 export function PolicyEditor({
   initial,
   policyId,
+  stage: initialStageProp,
   onSaved,
   onCancel,
 }: {
   initial: EditorState;
   policyId?: string;
+  /** The stored policy's stage. Omitted for a new policy, which starts in Simulate. */
+  stage?: PolicyStage;
   onSaved: () => void;
   onCancel: () => void;
 }) {
+  const initialStage: PolicyStage = policyId
+    ? (initialStageProp ?? "enforce")
+    : "simulate";
   const [state, setState] = useState<EditorState>(initial);
+  const [stage, setStage] = useState<PolicyStage>(initialStage);
+  const [step, setStep] = useState<EditorStep>("what");
   const [simulation, setSimulation] = useState<SimulationResult | undefined>();
   // Any edit makes the last simulation stale. It stays on screen, marked, so
   // the numbers can still be read against what changed; the board's own
@@ -190,60 +260,28 @@ export function PolicyEditor({
   const [simStale, setSimStale] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState<"simulate" | "save" | undefined>();
-  // Where a new policy starts. Simulate by default: a rule written against
-  // real data almost always matches more than its author expected, and the
-  // evidence on the Policies page is what says when it is safe to move on.
-  const [startStage, setStartStage] = useState<PolicyStage>("simulate");
 
-  const edit = (fn: (s: EditorState) => EditorState) => {
+  const edit: Edit = (fn) => {
     setState(fn);
     setSimStale(true);
   };
-  const set = <K extends keyof EditorState>(key: K, value: EditorState[K]) => {
+  const set: SetField = (key, value) => {
     edit((s) => ({ ...s, [key]: value }));
   };
-
-  const setOperations = (operations: string[]) => set("operations", operations);
-
-  const setDetector = (i: number, patch: Partial<DetectorRow>) => {
-    edit((s) => ({
-      ...s,
-      detectors: s.detectors.map((r, j) => (j === i ? { ...r, ...patch } : r)),
-    }));
-  };
-
-  const [showCustomOperations, setShowCustomOperations] = useState(
-    initial.operations.length > 0 &&
-      !sameOperations(initial.operations, READ_OPERATIONS) &&
-      !sameOperations(initial.operations, WRITE_OPERATIONS),
-  );
-
-  // Sections most rules never need start folded, unless the loaded rule
-  // uses them: a clause somebody wrote must not be hidden on reopen.
-  const [showExact, setShowExact] = useState(
-    Boolean(initial.dataset || initial.fingerprint),
-  );
-  const [showWho, setShowWho] = useState(
-    initial.users.length +
-      initial.deviceIds.length +
-      initial.deviceOS.length +
-      initial.processes.length >
-      0,
-  );
 
   const content = useAsync(() => api.content(), []);
   // The workspace's own detectors, offered beside the built-ins.
   const customs = useAsync(() => api.customDetectors(), []);
-  const problems = documentProblems(
+  const tagged = stepProblems(
     state,
     content.data?.distributing.confidence_ceilings,
   );
+  const problems = tagged.map((p) => p.message);
   const document = buildDocument(state);
   const kept = state.passthrough.kept;
 
-  const redactAllowed = modifierAllowed(state, REDACT_SAFE_CHANNELS);
-  const sanitizeAllowed = modifierAllowed(state, SANITIZE_SAFE_CHANNELS);
-  const approveAllowed = modifierAllowed(state, APPROVE_SAFE_CHANNELS);
+  const mode: Mode = { verdict: state.verdict, stage };
+  const startMode: Mode = { verdict: initial.verdict, stage: initialStage };
 
   const simulate = async () => {
     if (problems.length) {
@@ -271,21 +309,45 @@ export function PolicyEditor({
   const save = async () => {
     if (!state.name.trim()) {
       setError("Give the policy a name.");
+      setStep("what");
       return;
     }
     if (problems.length) {
       setError("Fix the problems listed below before saving.");
+      setStep(tagged[0]!.step);
       return;
     }
     setBusy("save");
     setError(undefined);
     try {
       if (policyId) {
-        await policyApi.update(policyId, toInput(state));
+        // A rung that only changes the stage goes through the stage API
+        // alone, and writes no new version of the rule.
+        const ruleChanged =
+          canonical(toInput(state)) !== canonical(toInput(initial));
+        const stageChanged = stage !== initialStage;
+        const writeRule = () =>
+          ruleChanged
+            ? policyApi.update(policyId, toInput(state))
+            : Promise.resolve();
+        const writeStage = () =>
+          stageChanged
+            ? api.setPolicyStage(policyId, stage, "policy editor")
+            : Promise.resolve();
+        // Stepping back towards a trial moves the stage first, and stepping
+        // up writes the rule first, so neither half ever sits on its own as
+        // something stricter than either end.
+        if (STAGE_RANK[stage] < STAGE_RANK[initialStage]) {
+          await writeStage();
+          await writeRule();
+        } else {
+          await writeRule();
+          await writeStage();
+        }
       } else {
         const created = await policyApi.create(toInput(state));
-        if (startStage !== "enforce") {
-          await api.setPolicyStage(created.ID, startStage, "new policy");
+        if (stage !== "enforce") {
+          await api.setPolicyStage(created.ID, stage, "new policy");
         }
       }
       onSaved();
@@ -295,7 +357,8 @@ export function PolicyEditor({
     }
   };
 
-  const blocking = state.verdict === "block" || state.verdict === "quarantine";
+  const stepIndex = EDITOR_STEPS.indexOf(step);
+  const countOn = (s: EditorStep) => tagged.filter((p) => p.step === s).length;
 
   return (
     <div className="card" style={{ marginBottom: 20 }}>
@@ -314,8 +377,8 @@ export function PolicyEditor({
             </Fragment>
           ))}
           . {kept.length === 1 ? "It is" : "They are"} kept exactly as stored
-          and written back unchanged when you save; the generated rule below
-          shows them.
+          and written back unchanged when you save; the generated rule beside
+          the form shows them.
         </Notice>
       ) : null}
 
@@ -367,651 +430,98 @@ export function PolicyEditor({
             exception on that policy instead.
           </p>
 
-          <fieldset className="fieldset">
-            <legend>When — all of these hold</legend>
-            <p className="tile-note" style={{ marginTop: 0 }}>
-              Leave a group empty to match everything.
-            </p>
+          <div className="editor-steps">
+            <Segmented
+              kind="tabs"
+              label="Policy editor steps"
+              value={step}
+              onChange={setStep}
+              options={EDITOR_STEPS.map((s, i) => ({
+                value: s,
+                label: `${i + 1}. ${STEP_LABELS[s]}`,
+                count: countOn(s) > 0 ? countOn(s) : undefined,
+              }))}
+            />
+          </div>
 
-            <div className="field">
-              <label>Channels</label>
-              <div className="chips">
-                {POLICY_CHANNELS.map((channel) => (
-                  <button
-                    key={channel}
-                    type="button"
-                    className={
-                      state.channels.includes(channel) ? "chip chip-on" : "chip"
-                    }
-                    aria-pressed={state.channels.includes(channel)}
-                    title={channel}
-                    onClick={() =>
-                      set("channels", toggle(state.channels, channel))
-                    }
-                  >
-                    {CHANNEL_LABELS[channel] ?? channel}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="field">
-              <label>Operations</label>
-              <div className="chips" role="group" aria-label="Operation preset">
-                <button
-                  type="button"
-                  className={
-                    state.operations.length === 0 ? "chip chip-on" : "chip"
-                  }
-                  aria-pressed={state.operations.length === 0}
-                  onClick={() => {
-                    setOperations([]);
-                    setShowCustomOperations(false);
-                  }}
-                >
-                  All operations
-                </button>
-                <button
-                  type="button"
-                  className={
-                    sameOperations(state.operations, READ_OPERATIONS)
-                      ? "chip chip-on"
-                      : "chip"
-                  }
-                  aria-pressed={sameOperations(
-                    state.operations,
-                    READ_OPERATIONS,
-                  )}
-                  onClick={() => {
-                    setOperations([...READ_OPERATIONS]);
-                    setShowCustomOperations(false);
-                  }}
-                >
-                  <Eye size={13} strokeWidth={2} />
-                  Reads only
-                </button>
-                <button
-                  type="button"
-                  className={
-                    sameOperations(state.operations, WRITE_OPERATIONS)
-                      ? "chip chip-on"
-                      : "chip"
-                  }
-                  aria-pressed={sameOperations(
-                    state.operations,
-                    WRITE_OPERATIONS,
-                  )}
-                  onClick={() => {
-                    setOperations([...WRITE_OPERATIONS]);
-                    setShowCustomOperations(false);
-                  }}
-                >
-                  <PencilLine size={13} strokeWidth={2} />
-                  Writes only
-                </button>
-                <button
-                  type="button"
-                  className={showCustomOperations ? "chip chip-on" : "chip"}
-                  aria-pressed={showCustomOperations}
-                  onClick={() => setShowCustomOperations((v) => !v)}
-                >
-                  <SlidersHorizontal size={13} strokeWidth={2} />
-                  Custom&hellip;
-                </button>
-              </div>
-
-              {showCustomOperations ? (
-                <div
-                  className="chips"
-                  style={{ marginTop: 8 }}
-                  role="group"
-                  aria-label="Custom operations"
-                >
-                  {ALL_OPERATIONS.map((op) => (
-                    <button
-                      key={op}
-                      type="button"
-                      className={
-                        state.operations.includes(op) ? "chip chip-on" : "chip"
-                      }
-                      aria-pressed={state.operations.includes(op)}
-                      onClick={() =>
-                        set("operations", toggle(state.operations, op))
-                      }
-                    >
-                      {OPERATION_LABELS[op] ?? op}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-
-              <p className="tile-note">
-                {state.operations.length === 0
-                  ? "Matches every operation on the selected channel(s) — read, write, print, and so on. A read-only device policy needs “Reads only” named explicitly here, and a matching “Writes only” rule for what to do about the rest."
-                  : `Matches only: ${state.operations
-                      .map((o) => OPERATION_LABELS[o] ?? o)
-                      .join(", ")}.`}
-              </p>
-            </div>
-
-            <div className="field">
-              <div className="field-head">
-                <label>Detectors</label>
-                {state.detectors.length >= 2 ? (
-                  <Segmented
-                    label="Detector match mode"
-                    value={state.detectorMode}
-                    onChange={(v) => set("detectorMode", v)}
-                    options={[
-                      { value: "all", label: "All of these" },
-                      { value: "any", label: "Any of these" },
-                    ]}
-                  />
-                ) : null}
-              </div>
-
-              {state.detectors.map((row, i) => (
-                <div
-                  className="detector-row"
-                  key={i}
-                  role="group"
-                  aria-label={`Detector ${i + 1}`}
-                >
-                  <div className="field">
-                    <label htmlFor={`pdetector-${i}`}>Detector</label>
-                    <select
-                      id={`pdetector-${i}`}
-                      className="select"
-                      value={row.detector}
-                      onChange={(e) =>
-                        setDetector(i, { detector: e.target.value })
-                      }
-                    >
-                      <option value="">choose…</option>
-                      {DETECTORS.map((d) => (
-                        <option key={d} value={d}>
-                          {detectorLabel(d)}
-                        </option>
-                      ))}
-                      {(customs.data ?? []).map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} (custom)
-                        </option>
-                      ))}
-                      {row.detector &&
-                      !(DETECTORS as readonly string[]).includes(
-                        row.detector,
-                      ) &&
-                      !(customs.data ?? []).some(
-                        (c) => c.id === row.detector,
-                      ) ? (
-                        <option value={row.detector}>{row.detector}</option>
-                      ) : null}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor={`pcount-${i}`}>Minimum matches</label>
-                    <input
-                      id={`pcount-${i}`}
-                      className="input"
-                      type="number"
-                      min={0}
-                      value={row.minCount}
-                      onChange={(e) =>
-                        setDetector(i, { minCount: Number(e.target.value) })
-                      }
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor={`pconf-${i}`}>Minimum confidence</label>
-                    <input
-                      id={`pconf-${i}`}
-                      className="input"
-                      type="number"
-                      step={0.05}
-                      min={0}
-                      max={1}
-                      placeholder="0 = detector default"
-                      title="0 uses the detector's own threshold. Detectors without a checksum (PAN, IFSC, passport, ABHA) score about 0.7 with their label beside them."
-                      value={row.minConfidence}
-                      onChange={(e) =>
-                        setDetector(i, {
-                          minConfidence: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="button button-small detector-remove"
-                    aria-label={`Remove detector ${i + 1}`}
-                    onClick={() =>
-                      set(
-                        "detectors",
-                        state.detectors.filter((_, j) => j !== i),
-                      )
-                    }
-                  >
-                    <X size={13} strokeWidth={2} />
-                  </button>
-                </div>
-              ))}
-
-              <div>
-                <button
-                  type="button"
-                  className="button button-small"
-                  onClick={() =>
-                    set("detectors", [...state.detectors, emptyDetectorRow()])
-                  }
-                >
-                  <Plus size={13} strokeWidth={2} />
-                  Add detector
-                </button>
-              </div>
-              <p className="tile-note">
-                {state.detectors.length === 0
-                  ? "No detector: matches whatever the other conditions select, regardless of content."
-                  : state.detectors.length === 1
-                    ? "Minimum matches 0 means the evaluator's default of 1; minimum confidence 0 means no threshold."
-                    : state.detectorMode === "all"
-                      ? "Every detector listed must hit, each at its own minimum."
-                      : "Any one detector hitting at its minimum is enough."}
-              </p>
-            </div>
-
-            <div className="editor-grid">
-              <div className="field">
-                <label htmlFor="plabel">Classification label</label>
-                <select
-                  id="plabel"
-                  className="select"
-                  value={state.label}
-                  onChange={(e) => set("label", e.target.value)}
-                >
-                  {LABELS.map((l) => (
-                    <option key={l} value={l}>
-                      {l || "any"}
-                    </option>
-                  ))}
-                  {state.label &&
-                  !(LABELS as readonly string[]).includes(state.label) ? (
-                    <option value={state.label}>{state.label}</option>
-                  ) : null}
-                </select>
-              </div>
-            </div>
-
-            <details
-              className="editor-more"
-              open={showExact}
-              onToggle={(e) => setShowExact(e.currentTarget.open)}
-            >
-              <summary>
-                Exact match
-                {state.dataset || state.fingerprint ? (
-                  <span className="muted"> · in use</span>
-                ) : null}
-              </summary>
-              <div className="editor-grid">
-                <div className="field">
-                  <label htmlFor="pdataset">Dataset</label>
-                  <input
-                    id="pdataset"
-                    className="input"
-                    value={state.dataset}
-                    placeholder="customers"
-                    onChange={(e) => set("dataset", e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="pminrecords">Minimum records</label>
-                  <input
-                    id="pminrecords"
-                    className="input"
-                    type="number"
-                    min={0}
-                    value={state.minRecords}
-                    disabled={!state.dataset}
-                    onChange={(e) => set("minRecords", Number(e.target.value))}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="pminfields">Fields per record</label>
-                  <input
-                    id="pminfields"
-                    className="input"
-                    type="number"
-                    min={0}
-                    value={state.minFields}
-                    disabled={!state.dataset}
-                    onChange={(e) => set("minFields", Number(e.target.value))}
-                  />
-                </div>
-              </div>
-              <p className="tile-note">
-                Matches when at least this many of the named dataset's records
-                appear (0 means 1), each needing this many indexed values on one
-                line (0 means 2).
-              </p>
-              <div className="editor-grid">
-                <div className="field">
-                  <label htmlFor="pfingerprint">Document fingerprint</label>
-                  <input
-                    id="pfingerprint"
-                    className="input"
-                    value={state.fingerprint}
-                    placeholder="board-minutes-2026"
-                    onChange={(e) => set("fingerprint", e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="pminsim">Minimum similarity</label>
-                  <input
-                    id="pminsim"
-                    className="input"
-                    type="number"
-                    step={0.05}
-                    min={0}
-                    max={1}
-                    value={state.minSimilarity}
-                    disabled={!state.fingerprint}
-                    onChange={(e) =>
-                      set("minSimilarity", Number(e.target.value))
-                    }
-                  />
-                </div>
-              </div>
-              <p className="tile-note">
-                The fraction of the reference document that must be present (0
-                means 0.5). A name the bundle does not carry matches nothing.
-              </p>
-            </details>
-          </fieldset>
-
-          <fieldset className="fieldset">
-            <legend>Destination</legend>
-            <div className="field">
-              <Segmented
-                label="Destination mode"
-                value={state.destinationMode}
-                onChange={(v) => set("destinationMode", v)}
-                options={[
-                  { value: "deny", label: "Only these destinations" },
-                  { value: "allow", label: "Any destination except these" },
-                ]}
-              />
-              <p className="tile-note">
-                {state.destinationMode === "deny"
-                  ? "A denylist: the rule fires when the data is going to one of these."
-                  : "An allowlist: the rule fires when the data is going anywhere but these sanctioned destinations."}{" "}
-                Leave everything below empty to not consider the destination.
-              </p>
-            </div>
-            <div className="field">
-              <label>Kinds</label>
-              <div className="chips">
-                {DESTINATION_KINDS.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className={
-                      state.destinationKinds.includes(kind)
-                        ? "chip chip-on"
-                        : "chip"
-                    }
-                    aria-pressed={state.destinationKinds.includes(kind)}
-                    title={kind}
-                    onClick={() =>
-                      set(
-                        "destinationKinds",
-                        toggle(state.destinationKinds, kind),
-                      )
-                    }
-                  >
-                    {DESTINATION_KIND_LABELS[kind] ?? kind}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="editor-grid">
-              <ListInput
-                id="pdomains"
-                label="Hostnames"
-                values={state.destinationDomains}
-                onChange={(v) => set("destinationDomains", v)}
-                placeholder="drive.google.com, *.dropbox.com"
-                hint="A leading *. matches every subdomain."
-              />
-              <ListInput
-                id="pusbvids"
-                label="USB vendor ids"
-                values={state.usbVids}
-                onChange={(v) => set("usbVids", v)}
-                placeholder="0781, 0951"
-              />
-              <ListInput
-                id="pusbpids"
-                label="USB product ids"
-                values={state.usbPids}
-                onChange={(v) => set("usbPids", v)}
-                placeholder="5583"
-              />
-              <ListInput
-                id="pserials"
-                label="Device serials"
-                values={state.serials}
-                onChange={(v) => set("serials", v)}
-                placeholder="4C530001230512114352"
-              />
-            </div>
-          </fieldset>
-
-          <details
-            className="editor-more fieldset-more"
-            open={showWho}
-            onToggle={(e) => setShowWho(e.currentTarget.open)}
-          >
-            <summary>
-              Who and where
-              {state.users.length +
-                state.deviceIds.length +
-                state.deviceOS.length +
-                state.processes.length >
-              0 ? (
-                <span className="muted"> · in use</span>
-              ) : null}
-            </summary>
-            <div className="editor-grid">
-              <ListInput
-                id="pusers"
-                label="Users"
-                values={state.users}
-                onChange={(v) => set("users", v)}
-                placeholder="priya.n@acme.in"
-                hint="Groups and departments need a directory integration that is not built; the server refuses them."
-              />
-              <ListInput
-                id="pdeviceids"
-                label="Device ids"
-                values={state.deviceIds}
-                onChange={(v) => set("deviceIds", v)}
-              />
-              <ListInput
-                id="pdeviceos"
-                label="Device OS"
-                values={state.deviceOS}
-                onChange={(v) => set("deviceOS", v)}
-                placeholder="windows, darwin, linux"
-                hint="Spelled as the agent reports it: windows, darwin, linux."
-              />
-              <ListInput
-                id="pprocesses"
-                label="Applications"
-                values={state.processes}
-                onChange={(v) => set("processes", v)}
-                placeholder="winword.exe, chrome.exe"
-                hint="Executable names. Publisher and signature checks are not built; the server refuses them."
-              />
-            </div>
-          </details>
-
-          <fieldset className="fieldset">
-            <legend>Then</legend>
-
-            <div className="field">
-              <label id="pverdict-label">Verdict</label>
-              <Segmented
-                label="Verdict"
-                value={state.verdict}
-                onChange={(v) => set("verdict", v)}
-                options={POLICY_VERDICTS}
-              />
-              {state.verdict === "approve" && !approveAllowed ? (
-                <p className="tile-note attention">
-                  Approve only holds an operation on the Browser upload and AI
-                  prompt channels. Scope the channels to those.
-                </p>
-              ) : null}
-              {state.verdict === "encrypt" ? (
-                <p className="tile-note">
-                  Encrypt is in the schema and validated, but the endpoint has
-                  no encryption subsystem yet; it is recorded and not applied.
-                </p>
-              ) : null}
-            </div>
-
-            <div className="field">
-              <label htmlFor="pmessage">Message shown to the user</label>
-              <input
-                id="pmessage"
-                className="input"
-                value={state.message}
-                onChange={(e) => set("message", e.target.value)}
-                placeholder="Aadhaar data cannot be copied to removable media."
-              />
-            </div>
-
-            <div className="editor-grid">
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={state.notifyUser}
-                  onChange={(e) => set("notifyUser", e.target.checked)}
-                />
-                Notify the user
-              </label>
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={state.createIncident}
-                  onChange={(e) => set("createIncident", e.target.checked)}
-                />
-                Open an incident
-              </label>
-            </div>
-
-            <div className="field">
-              <label id="pevidence-label">
-                Evidence kept with the incident
-              </label>
-              <Segmented
-                label="Evidence capture"
-                value={
-                  state.captureEvidence === "redacted" ? "redacted" : "none"
-                }
-                onChange={(v) => set("captureEvidence", v)}
-                options={[
-                  { value: "none", label: "None" },
-                  { value: "redacted", label: "Redacted" },
-                ]}
-              />
-              <p className="tile-note">
-                Redacted keeps masked values only. Full capture is not
-                available: it would store regulated identifiers in plaintext.
-              </p>
-            </div>
-
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={state.redactContent}
-                disabled={!state.redactContent && !redactAllowed}
-                onChange={(e) => set("redactContent", e.target.checked)}
-              />
-              Redact matched content and let the rest through
-            </label>
-            <p className="tile-note" style={{ marginTop: -8 }}>
-              {redactAllowed
-                ? "Masks the matched spans before the prompt or paste leaves the endpoint. Composes with the verdict rather than replacing it."
-                : "Only available when the channels are scoped to AI prompt and Browser upload: those are the only channels with the machinery to answer with different content than was sent. On every other channel it would be evaluated and do nothing, so the server refuses it."}
-            </p>
-
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={state.sanitizeAttachment}
-                disabled={!state.sanitizeAttachment && !sanitizeAllowed}
-                onChange={(e) => set("sanitizeAttachment", e.target.checked)}
-              />
-              Sanitise attachments (strip macros) and let the disarmed copy
-              through
-            </label>
-            <p className="tile-note" style={{ marginTop: -8 }}>
-              {sanitizeAllowed
-                ? "Removes embedded macros from an OOXML upload. Cannot be combined with redaction on one rule."
-                : "Only available when the channels are scoped to Browser upload: a file already on disk has nowhere synchronous to send a disarmed copy back to, so the server refuses it elsewhere."}
-            </p>
-
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={state.enabled}
-                onChange={(e) => set("enabled", e.target.checked)}
-              />
-              Enabled — included in the next published bundle
-            </label>
-
-            {blocking &&
-            state.enabled &&
-            (policyId || startStage === "enforce") ? (
-              <Notice tone="warning">
-                Block or quarantine on an enabled policy will stop people
-                working once enforcement is on. Simulate it first.
-              </Notice>
-            ) : null}
-          </fieldset>
+          {step === "what" ? (
+            <WhatStep
+              state={state}
+              set={set}
+              edit={edit}
+              customs={customs.data ?? []}
+            />
+          ) : step === "where" ? (
+            <WhereStep state={state} set={set} />
+          ) : (
+            <ThenStep
+              state={state}
+              set={set}
+              mode={mode}
+              startMode={startMode}
+              existing={Boolean(policyId)}
+              problemsFree={problems.length === 0}
+              onMode={(m) => {
+                edit((s) => ({
+                  ...s,
+                  verdict: m.verdict,
+                  // Picking Justify for the first time offers the usual
+                  // reasons; the author unticks what does not apply.
+                  reasons:
+                    m.verdict === "justify" &&
+                    s.verdict !== "justify" &&
+                    s.reasons.length === 0
+                      ? [...SUGGESTED_REASONS]
+                      : s.reasons,
+                }));
+                setStage(m.stage);
+              }}
+              document={document}
+            />
+          )}
 
           {problems.length > 0 ? (
             <Notice tone="warning">
               <ul className="problem-list">
-                {problems.map((p) => (
-                  <li key={p}>{p}</li>
+                {tagged.map((p) => (
+                  <li key={p.message}>
+                    {p.step !== step ? (
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => setStep(p.step)}
+                      >
+                        {STEP_LABELS[p.step]}:
+                      </button>
+                    ) : null}{" "}
+                    {p.message}
+                  </li>
                 ))}
               </ul>
             </Notice>
           ) : null}
 
-          {!policyId ? (
-            <div className="field" style={{ marginTop: 16, marginBottom: 0 }}>
-              <span className="field-heading">Start in</span>
-              <Segmented
-                label="Start in"
-                value={startStage}
-                onChange={setStartStage}
-                options={STAGES.map((s) => ({
-                  value: s,
-                  label: STAGE_INFO[s].label,
-                }))}
-              />
-              <p className="tile-note" style={{ margin: "6px 0 0" }}>
-                {STAGE_INFO[startStage].short} You can move it on from the
-                Policies page once its evidence looks right.
-              </p>
-            </div>
-          ) : null}
-
           <div className="filters" style={{ marginTop: 16, marginBottom: 0 }}>
+            {stepIndex > 0 ? (
+              <button
+                type="button"
+                className="button"
+                onClick={() => setStep(EDITOR_STEPS[stepIndex - 1]!)}
+                disabled={busy !== undefined}
+              >
+                Back
+              </button>
+            ) : null}
+            {stepIndex < EDITOR_STEPS.length - 1 ? (
+              <button
+                type="button"
+                className="button"
+                onClick={() => setStep(EDITOR_STEPS[stepIndex + 1]!)}
+                disabled={busy !== undefined}
+              >
+                Next: {STEP_LABELS[EDITOR_STEPS[stepIndex + 1]!]}
+              </button>
+            ) : null}
             <button
               className="button button-primary"
               onClick={save}
@@ -1021,7 +531,7 @@ export function PolicyEditor({
                 ? "Saving…"
                 : policyId
                   ? "Save changes"
-                  : "Create policy"}
+                  : `Create policy in ${RUNG_INFO[rungOf(state.verdict, stage)].label}`}
             </button>
             <button
               className="button"
@@ -1066,11 +576,986 @@ export function PolicyEditor({
           </div>
 
           <details className="rule-json editor-panel" open>
-            <summary>Generated rule</summary>
+            <summary>Generated rule (advanced)</summary>
             <pre>{JSON.stringify(document, null, 2)}</pre>
+            <p className="tile-note">
+              The document the server stores. To edit it as JSON, export the
+              policies from the Policies page, change the file and import it.
+            </p>
           </details>
         </div>
       </div>
+    </div>
+  );
+}
+
+const STAGE_RANK: Record<PolicyStage, number> = {
+  simulate: 0,
+  notify: 1,
+  enforce: 2,
+};
+
+/* --- Step 1: What ----------------------------------------------------------- */
+
+function WhatStep({
+  state,
+  set,
+  edit,
+  customs,
+}: {
+  state: EditorState;
+  set: SetField;
+  edit: Edit;
+  customs: readonly { id: string; name: string }[];
+}) {
+  // Sections most rules never need start folded, unless the loaded rule
+  // uses them: a clause somebody wrote must not be hidden on reopen.
+  const [showExact, setShowExact] = useState(
+    Boolean(state.dataset || state.fingerprint),
+  );
+  const setDetector = (i: number, patch: Partial<DetectorRow>) => {
+    edit((s) => ({
+      ...s,
+      detectors: s.detectors.map((r, j) => (j === i ? { ...r, ...patch } : r)),
+    }));
+  };
+
+  return (
+    <fieldset className="fieldset">
+      <legend>What data — all of these hold</legend>
+      <p className="tile-note" style={{ marginTop: 0 }}>
+        Leave this step empty to match on where the data goes alone.
+      </p>
+
+      <div className="field">
+        <div className="field-head">
+          <label>Detectors</label>
+          {state.detectors.length >= 2 ? (
+            <Segmented
+              label="Detector match mode"
+              value={state.detectorMode}
+              onChange={(v) => set("detectorMode", v)}
+              options={[
+                { value: "all", label: "All of these" },
+                { value: "any", label: "Any of these" },
+              ]}
+            />
+          ) : null}
+        </div>
+
+        {state.detectors.map((row, i) => (
+          <div
+            className="detector-row"
+            key={i}
+            role="group"
+            aria-label={`Detector ${i + 1}`}
+          >
+            <div className="field">
+              <label htmlFor={`pdetector-${i}`}>Detector</label>
+              <select
+                id={`pdetector-${i}`}
+                className="select"
+                value={row.detector}
+                onChange={(e) => setDetector(i, { detector: e.target.value })}
+              >
+                <option value="">choose…</option>
+                {DETECTORS.map((d) => (
+                  <option key={d} value={d}>
+                    {detectorLabel(d)}
+                  </option>
+                ))}
+                {customs.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} (custom)
+                  </option>
+                ))}
+                {row.detector &&
+                !(DETECTORS as readonly string[]).includes(row.detector) &&
+                !customs.some((c) => c.id === row.detector) ? (
+                  <option value={row.detector}>{row.detector}</option>
+                ) : null}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`pcount-${i}`}>Minimum matches</label>
+              <input
+                id={`pcount-${i}`}
+                className="input"
+                type="number"
+                min={0}
+                value={row.minCount}
+                onChange={(e) =>
+                  setDetector(i, { minCount: Number(e.target.value) })
+                }
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`pconf-${i}`}>Minimum confidence</label>
+              <input
+                id={`pconf-${i}`}
+                className="input"
+                type="number"
+                step={0.05}
+                min={0}
+                max={1}
+                placeholder="0 = detector default"
+                title="0 uses the detector's own threshold. Detectors without a checksum (PAN, IFSC, passport, ABHA) score about 0.7 with their label beside them."
+                value={row.minConfidence}
+                onChange={(e) =>
+                  setDetector(i, {
+                    minConfidence: Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+            <button
+              type="button"
+              className="button button-small detector-remove"
+              aria-label={`Remove detector ${i + 1}`}
+              onClick={() =>
+                set(
+                  "detectors",
+                  state.detectors.filter((_, j) => j !== i),
+                )
+              }
+            >
+              <X size={13} strokeWidth={2} />
+            </button>
+          </div>
+        ))}
+
+        <div>
+          <button
+            type="button"
+            className="button button-small"
+            onClick={() =>
+              set("detectors", [...state.detectors, emptyDetectorRow()])
+            }
+          >
+            <Plus size={13} strokeWidth={2} />
+            Add detector
+          </button>
+        </div>
+        <p className="tile-note">
+          {state.detectors.length === 0
+            ? "No detector: matches whatever the other conditions select, regardless of content."
+            : state.detectors.length === 1
+              ? "Minimum matches 0 means the evaluator's default of 1; minimum confidence 0 means no threshold."
+              : state.detectorMode === "all"
+                ? "Every detector listed must hit, each at its own minimum."
+                : "Any one detector hitting at its minimum is enough."}
+        </p>
+      </div>
+
+      <div className="editor-grid">
+        <div className="field">
+          <label htmlFor="plabel">Classification label</label>
+          <select
+            id="plabel"
+            className="select"
+            value={state.label}
+            onChange={(e) => set("label", e.target.value)}
+          >
+            {LABELS.map((l) => (
+              <option key={l} value={l}>
+                {l || "any"}
+              </option>
+            ))}
+            {state.label &&
+            !(LABELS as readonly string[]).includes(state.label) ? (
+              <option value={state.label}>{state.label}</option>
+            ) : null}
+          </select>
+        </div>
+      </div>
+
+      <details
+        className="editor-more"
+        open={showExact}
+        onToggle={(e) => setShowExact(e.currentTarget.open)}
+      >
+        <summary>
+          Exact match
+          {state.dataset || state.fingerprint ? (
+            <span className="muted"> · in use</span>
+          ) : null}
+        </summary>
+        <div className="editor-grid">
+          <div className="field">
+            <label htmlFor="pdataset">Dataset</label>
+            <input
+              id="pdataset"
+              className="input"
+              value={state.dataset}
+              placeholder="customers"
+              onChange={(e) => set("dataset", e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="pminrecords">Minimum records</label>
+            <input
+              id="pminrecords"
+              className="input"
+              type="number"
+              min={0}
+              value={state.minRecords}
+              disabled={!state.dataset}
+              onChange={(e) => set("minRecords", Number(e.target.value))}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="pminfields">Fields per record</label>
+            <input
+              id="pminfields"
+              className="input"
+              type="number"
+              min={0}
+              value={state.minFields}
+              disabled={!state.dataset}
+              onChange={(e) => set("minFields", Number(e.target.value))}
+            />
+          </div>
+        </div>
+        <p className="tile-note">
+          Matches when at least this many of the named dataset's records appear
+          (0 means 1), each needing this many indexed values on one line (0
+          means 2).
+        </p>
+        <div className="editor-grid">
+          <div className="field">
+            <label htmlFor="pfingerprint">Document fingerprint</label>
+            <input
+              id="pfingerprint"
+              className="input"
+              value={state.fingerprint}
+              placeholder="board-minutes-2026"
+              onChange={(e) => set("fingerprint", e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="pminsim">Minimum similarity</label>
+            <input
+              id="pminsim"
+              className="input"
+              type="number"
+              step={0.05}
+              min={0}
+              max={1}
+              value={state.minSimilarity}
+              disabled={!state.fingerprint}
+              onChange={(e) => set("minSimilarity", Number(e.target.value))}
+            />
+          </div>
+        </div>
+        <p className="tile-note">
+          The fraction of the reference document that must be present (0 means
+          0.5). A name the bundle does not carry matches nothing.
+        </p>
+      </details>
+    </fieldset>
+  );
+}
+
+/* --- Step 2: Where & who ---------------------------------------------------- */
+
+function WhereStep({ state, set }: { state: EditorState; set: SetField }) {
+  const setOperations = (operations: string[]) => set("operations", operations);
+  const [showCustomOperations, setShowCustomOperations] = useState(
+    state.operations.length > 0 &&
+      !sameOperations(state.operations, READ_OPERATIONS) &&
+      !sameOperations(state.operations, WRITE_OPERATIONS),
+  );
+  const [showWho, setShowWho] = useState(
+    state.users.length +
+      state.deviceIds.length +
+      state.deviceOS.length +
+      state.processes.length >
+      0,
+  );
+
+  return (
+    <>
+      <fieldset className="fieldset">
+        <legend>Where it goes</legend>
+        <p className="tile-note" style={{ marginTop: 0 }}>
+          Leave a group empty to match everything.
+        </p>
+
+        <div className="field">
+          <label>Channels</label>
+          <div className="chips">
+            {POLICY_CHANNELS.map((channel) => (
+              <button
+                key={channel}
+                type="button"
+                className={
+                  state.channels.includes(channel) ? "chip chip-on" : "chip"
+                }
+                aria-pressed={state.channels.includes(channel)}
+                title={channel}
+                onClick={() => set("channels", toggle(state.channels, channel))}
+              >
+                {CHANNEL_LABELS[channel] ?? channel}
+              </button>
+            ))}
+          </div>
+          <p className="tile-note">
+            What each channel can do on Windows, macOS and Linux is shown on the
+            last step, for the verdict you pick.
+          </p>
+        </div>
+
+        <div className="field">
+          <label>Operations</label>
+          <div className="chips" role="group" aria-label="Operation preset">
+            <button
+              type="button"
+              className={
+                state.operations.length === 0 ? "chip chip-on" : "chip"
+              }
+              aria-pressed={state.operations.length === 0}
+              onClick={() => {
+                setOperations([]);
+                setShowCustomOperations(false);
+              }}
+            >
+              All operations
+            </button>
+            <button
+              type="button"
+              className={
+                sameOperations(state.operations, READ_OPERATIONS)
+                  ? "chip chip-on"
+                  : "chip"
+              }
+              aria-pressed={sameOperations(state.operations, READ_OPERATIONS)}
+              onClick={() => {
+                setOperations([...READ_OPERATIONS]);
+                setShowCustomOperations(false);
+              }}
+            >
+              <Eye size={13} strokeWidth={2} />
+              Reads only
+            </button>
+            <button
+              type="button"
+              className={
+                sameOperations(state.operations, WRITE_OPERATIONS)
+                  ? "chip chip-on"
+                  : "chip"
+              }
+              aria-pressed={sameOperations(state.operations, WRITE_OPERATIONS)}
+              onClick={() => {
+                setOperations([...WRITE_OPERATIONS]);
+                setShowCustomOperations(false);
+              }}
+            >
+              <PencilLine size={13} strokeWidth={2} />
+              Writes only
+            </button>
+            <button
+              type="button"
+              className={showCustomOperations ? "chip chip-on" : "chip"}
+              aria-pressed={showCustomOperations}
+              onClick={() => setShowCustomOperations((v) => !v)}
+            >
+              <SlidersHorizontal size={13} strokeWidth={2} />
+              Custom&hellip;
+            </button>
+          </div>
+
+          {showCustomOperations ? (
+            <div
+              className="chips"
+              style={{ marginTop: 8 }}
+              role="group"
+              aria-label="Custom operations"
+            >
+              {ALL_OPERATIONS.map((op) => (
+                <button
+                  key={op}
+                  type="button"
+                  className={
+                    state.operations.includes(op) ? "chip chip-on" : "chip"
+                  }
+                  aria-pressed={state.operations.includes(op)}
+                  onClick={() =>
+                    set("operations", toggle(state.operations, op))
+                  }
+                >
+                  {OPERATION_LABELS[op] ?? op}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <p className="tile-note">
+            {state.operations.length === 0
+              ? "Matches every operation on the selected channel(s) — read, write, print, and so on. A read-only device policy needs “Reads only” named explicitly here, and a matching “Writes only” rule for what to do about the rest."
+              : `Matches only: ${state.operations
+                  .map((o) => OPERATION_LABELS[o] ?? o)
+                  .join(", ")}.`}
+          </p>
+        </div>
+      </fieldset>
+
+      <fieldset className="fieldset">
+        <legend>Destination</legend>
+        <div className="field">
+          <Segmented
+            label="Destination mode"
+            value={state.destinationMode}
+            onChange={(v) => set("destinationMode", v)}
+            options={[
+              { value: "deny", label: "Only these destinations" },
+              { value: "allow", label: "Any destination except these" },
+            ]}
+          />
+          <p className="tile-note">
+            {state.destinationMode === "deny"
+              ? "A denylist: the rule fires when the data is going to one of these."
+              : "An allowlist: the rule fires when the data is going anywhere but these trusted destinations."}{" "}
+            Leave everything below empty to not consider the destination.
+          </p>
+        </div>
+        <div className="field">
+          <label>Kinds</label>
+          <div className="chips">
+            {DESTINATION_KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className={
+                  state.destinationKinds.includes(kind)
+                    ? "chip chip-on"
+                    : "chip"
+                }
+                aria-pressed={state.destinationKinds.includes(kind)}
+                title={kind}
+                onClick={() =>
+                  set("destinationKinds", toggle(state.destinationKinds, kind))
+                }
+              >
+                {DESTINATION_KIND_LABELS[kind] ?? kind}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="editor-grid">
+          <ListInput
+            id="pdomains"
+            label="Hostnames"
+            values={state.destinationDomains}
+            onChange={(v) => set("destinationDomains", v)}
+            placeholder="drive.google.com, *.dropbox.com"
+            hint="A leading *. matches every subdomain."
+          />
+          <ListInput
+            id="pusbvids"
+            label="USB vendor ids"
+            values={state.usbVids}
+            onChange={(v) => set("usbVids", v)}
+            placeholder="0781, 0951"
+          />
+          <ListInput
+            id="pusbpids"
+            label="USB product ids"
+            values={state.usbPids}
+            onChange={(v) => set("usbPids", v)}
+            placeholder="5583"
+          />
+          <ListInput
+            id="pserials"
+            label="Device serials"
+            values={state.serials}
+            onChange={(v) => set("serials", v)}
+            placeholder="4C530001230512114352"
+          />
+        </div>
+      </fieldset>
+
+      <details
+        className="editor-more fieldset-more"
+        open={showWho}
+        onToggle={(e) => setShowWho(e.currentTarget.open)}
+      >
+        <summary>
+          Who and which devices
+          {state.users.length +
+            state.deviceIds.length +
+            state.deviceOS.length +
+            state.processes.length >
+          0 ? (
+            <span className="muted"> · in use</span>
+          ) : null}
+        </summary>
+        <p className="tile-note">
+          To apply a policy to one device group, publish it to that group from
+          Publish &amp; rollout; a policy reaches only the groups its bundle is
+          published to.
+        </p>
+        <div className="editor-grid">
+          <ListInput
+            id="pusers"
+            label="Users"
+            values={state.users}
+            onChange={(v) => set("users", v)}
+            placeholder="priya.n@acme.in"
+            hint="Groups and departments need a directory integration that is not built; the server refuses them."
+          />
+          <ListInput
+            id="pdeviceids"
+            label="Device ids"
+            values={state.deviceIds}
+            onChange={(v) => set("deviceIds", v)}
+          />
+          <ListInput
+            id="pdeviceos"
+            label="Device OS"
+            values={state.deviceOS}
+            onChange={(v) => set("deviceOS", v)}
+            placeholder="windows, darwin, linux"
+            hint="Spelled as the agent reports it: windows, darwin, linux."
+          />
+          <ListInput
+            id="pprocesses"
+            label="Applications"
+            values={state.processes}
+            onChange={(v) => set("processes", v)}
+            placeholder="winword.exe, chrome.exe"
+            hint="Executable names. Publisher and signature checks are not built; the server refuses them."
+          />
+        </div>
+      </details>
+    </>
+  );
+}
+
+/* --- Step 3: What happens --------------------------------------------------- */
+
+function ThenStep({
+  state,
+  set,
+  mode,
+  startMode,
+  existing,
+  problemsFree,
+  onMode,
+  document,
+}: {
+  state: EditorState;
+  set: SetField;
+  mode: Mode;
+  startMode: Mode;
+  existing: boolean;
+  problemsFree: boolean;
+  onMode: (m: Mode) => void;
+  document: ReturnType<typeof buildDocument>;
+}) {
+  const rung = rungOf(mode.verdict, mode.stage);
+  const redactAllowed = modifierAllowed(state, REDACT_SAFE_CHANNELS);
+  const sanitizeAllowed = modifierAllowed(state, SANITIZE_SAFE_CHANNELS);
+  const approveAllowed = modifierAllowed(state, APPROVE_SAFE_CHANNELS);
+  const change = modeChangeSentence(startMode, mode, existing);
+  const notify = notifyNote(mode);
+  const blocking = state.verdict === "block" || state.verdict === "quarantine";
+
+  return (
+    <>
+      <fieldset className="fieldset">
+        <legend>What happens</legend>
+
+        <div className="field">
+          <label id="pladder-label">Mode</label>
+          <Segmented
+            label="Mode"
+            value={rung}
+            onChange={(r: Rung) => onMode(modeFor(r, mode))}
+            options={LADDER.map((r) => ({
+              value: r,
+              label: RUNG_INFO[r].label,
+            }))}
+          />
+          <p className="ladder-employee">
+            <strong>For the employee:</strong> {RUNG_INFO[rung].employee}
+          </p>
+          <p className="tile-note" style={{ marginTop: 0 }}>
+            {RUNG_INFO[rung].admin}
+          </p>
+          {rung === "simulate" ? (
+            <div className="field" style={{ marginTop: 8 }}>
+              <label id="ptrial-label">Trial of</label>
+              <Segmented
+                label="Trial of"
+                value={
+                  (TRIAL_VERDICTS as readonly string[]).includes(mode.verdict)
+                    ? mode.verdict
+                    : "block"
+                }
+                onChange={(v) => onMode({ verdict: v, stage: "simulate" })}
+                options={TRIAL_VERDICTS.map((v) => ({
+                  value: v,
+                  label: RUNG_INFO[v].label,
+                }))}
+              />
+              <p className="tile-note">
+                The verdict this rule is meant to have. It is recorded as “would
+                have” until you move the rule up to it.
+              </p>
+            </div>
+          ) : null}
+          {notify ? <p className="tile-note attention">{notify}</p> : null}
+          {change ? <p className="tile-note">{change}</p> : null}
+        </div>
+
+        <WeekImpactLine
+          document={document}
+          name={state.name}
+          severity={state.severity}
+          rung={rung}
+          ready={problemsFree}
+        />
+
+        <EnforcementNotes
+          channels={state.channels}
+          verdict={state.verdict}
+          trial={rung === "simulate"}
+        />
+
+        <details className="editor-more">
+          <summary>
+            All verdicts
+            {!["log", "warn", "justify", "block"].includes(state.verdict) ? (
+              <span className="muted"> · {state.verdict}</span>
+            ) : null}
+          </summary>
+          <p className="tile-note">
+            The ladder covers the common verdicts. Allow, Approve and Quarantine
+            are here; the rung above follows whichever you pick.
+          </p>
+          <Segmented
+            label="Verdict"
+            value={state.verdict}
+            onChange={(v) => set("verdict", v)}
+            options={POLICY_VERDICTS}
+          />
+        </details>
+        {state.verdict === "approve" && !approveAllowed ? (
+          <p className="tile-note attention">
+            Approve only holds an operation on the Browser upload and AI prompt
+            channels. Scope the channels to those.
+          </p>
+        ) : null}
+        {state.verdict === "encrypt" ? (
+          <p className="tile-note">
+            Encrypt is in the schema and validated, but the endpoint has no
+            encryption subsystem yet; it is recorded and not applied.
+          </p>
+        ) : null}
+      </fieldset>
+
+      <fieldset className="fieldset">
+        <legend>What the employee sees</legend>
+        <div className="field">
+          <label htmlFor="pmessage">Message shown to the user</label>
+          <input
+            id="pmessage"
+            className="input"
+            value={state.message}
+            onChange={(e) => set("message", e.target.value)}
+            placeholder="Aadhaar data cannot be copied to removable media."
+          />
+        </div>
+
+        {state.verdict === "justify" ? (
+          <ReasonsPicker
+            reasons={state.reasons}
+            onChange={(r) => set("reasons", r)}
+          />
+        ) : null}
+
+        <div className="editor-grid">
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={state.notifyUser}
+              onChange={(e) => set("notifyUser", e.target.checked)}
+            />
+            Notify the user
+          </label>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={state.createIncident}
+              onChange={(e) => set("createIncident", e.target.checked)}
+            />
+            Open an incident
+          </label>
+        </div>
+
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={state.redactContent}
+            disabled={!state.redactContent && !redactAllowed}
+            onChange={(e) => set("redactContent", e.target.checked)}
+          />
+          Redact matched content and let the rest through
+        </label>
+        <p className="tile-note" style={{ marginTop: -8 }}>
+          {redactAllowed
+            ? "Masks the matched spans before the prompt or paste leaves the endpoint. Composes with the verdict rather than replacing it."
+            : "Only available when the channels are scoped to AI prompt and Browser upload: those are the only channels with the machinery to answer with different content than was sent. On every other channel it would be evaluated and do nothing, so the server refuses it."}
+        </p>
+
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={state.sanitizeAttachment}
+            disabled={!state.sanitizeAttachment && !sanitizeAllowed}
+            onChange={(e) => set("sanitizeAttachment", e.target.checked)}
+          />
+          Sanitise attachments (strip macros) and let the disarmed copy through
+        </label>
+        <p className="tile-note" style={{ marginTop: -8 }}>
+          {sanitizeAllowed
+            ? "Removes embedded macros from an OOXML upload. Cannot be combined with redaction on one rule."
+            : "Only available when the channels are scoped to Browser upload: a file already on disk has nowhere synchronous to send a disarmed copy back to, so the server refuses it elsewhere."}
+        </p>
+      </fieldset>
+
+      <fieldset className="fieldset">
+        <legend>Evidence</legend>
+        <div className="field">
+          <label id="pevidence-label">Evidence kept with the incident</label>
+          <Segmented
+            label="Evidence capture"
+            value={state.captureEvidence === "redacted" ? "redacted" : "none"}
+            onChange={(v) => set("captureEvidence", v)}
+            options={[
+              { value: "none", label: "None" },
+              { value: "redacted", label: "Redacted" },
+            ]}
+          />
+          <p className="tile-note">
+            Redacted keeps masked values only. Full capture is not available: it
+            would store regulated identifiers in plaintext.
+          </p>
+        </div>
+
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={state.enabled}
+            onChange={(e) => set("enabled", e.target.checked)}
+          />
+          Enabled — included in the next published bundle
+        </label>
+
+        {blocking && state.enabled && mode.stage === "enforce" ? (
+          <Notice tone="warning">
+            Block or quarantine on an enabled policy will stop people working
+            once it is published. Simulate it first.
+          </Notice>
+        ) : null}
+      </fieldset>
+    </>
+  );
+}
+
+/**
+ * The choices a Justify prompt offers. The usual four are one click each;
+ * anything else is typed. Order is the order the employee sees them in.
+ */
+function ReasonsPicker({
+  reasons,
+  onChange,
+}: {
+  reasons: string[];
+  onChange: (reasons: string[]) => void;
+}) {
+  const custom = reasons.filter(
+    (r) => !(SUGGESTED_REASONS as readonly string[]).includes(r),
+  );
+  return (
+    <div className="field">
+      <label>Reasons the employee can choose from</label>
+      <div className="chips" role="group" aria-label="Suggested reasons">
+        {SUGGESTED_REASONS.map((r) => (
+          <button
+            key={r}
+            type="button"
+            className={reasons.includes(r) ? "chip chip-on" : "chip"}
+            aria-pressed={reasons.includes(r)}
+            onClick={() => onChange(toggle(reasons, r))}
+          >
+            {r}
+          </button>
+        ))}
+      </div>
+      <ListInput
+        id="preasons"
+        label="Your own reasons"
+        values={custom}
+        onChange={(next) =>
+          onChange([
+            ...reasons.filter((r) =>
+              (SUGGESTED_REASONS as readonly string[]).includes(r),
+            ),
+            ...next,
+          ])
+        }
+        placeholder="Regulator filing"
+        hint={`Up to ${MAX_REASONS} in all. The employee can always add their own words; a reason starting “Other” requires them. With none chosen, the prompt asks for free text.`}
+      />
+    </div>
+  );
+}
+
+/**
+ * "In the last 7 days this would have blocked N / warned M", for the rule as
+ * drafted. Re-asked a moment after the rule stops changing, and only while
+ * it is valid -- the server would refuse anything else.
+ */
+function WeekImpactLine({
+  document,
+  name,
+  severity,
+  rung,
+  ready,
+}: {
+  document: ReturnType<typeof buildDocument>;
+  name: string;
+  severity: string;
+  rung: Rung;
+  ready: boolean;
+}) {
+  const key = canonical(document);
+  const [answer, setAnswer] = useState<
+    { key: string; result?: SimulationResult; error?: string } | undefined
+  >();
+
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      policyApi
+        .simulate({
+          name: name || "candidate",
+          severity,
+          document,
+          window_days: IMPACT_WINDOW_DAYS,
+        })
+        .then(
+          (result) => !cancelled && setAnswer({ key, result }),
+          (err: unknown) =>
+            !cancelled &&
+            setAnswer({
+              key,
+              error:
+                err instanceof Error ? err.message : "Could not count the week",
+            }),
+        );
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // The key stands for the document; name and severity do not change it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, ready]);
+
+  let text: ReactNode;
+  if (!ready) {
+    text = "Fix the problems below to see what this would have done last week.";
+  } else if (!answer || answer.key !== key) {
+    text = `Counting the last ${IMPACT_WINDOW_DAYS} days…`;
+  } else if (answer.error) {
+    text = `Could not count the last ${IMPACT_WINDOW_DAYS} days: ${answer.error}`;
+  } else if (answer.result) {
+    text = impactSentence(weekImpact(answer.result), rung);
+  }
+  return (
+    <p className="week-impact" aria-live="polite">
+      {text}
+    </p>
+  );
+}
+
+/**
+ * Where the chosen verdict is carried out, where it is only recorded, and
+ * where it is not available, per channel and operating system. Read from
+ * lib/enforcement.ts, the same table Device control shows.
+ */
+function EnforcementNotes({
+  channels,
+  verdict,
+  trial,
+}: {
+  channels: string[];
+  verdict: string;
+  trial: boolean;
+}) {
+  const notes = enforcementNotes(channels, verdict, CHANNEL_LABELS);
+  const summary = enforcementSummary(notes);
+  const table = (
+    <div className="table-wrap">
+      <table>
+        <caption className="sr-only">
+          What this verdict does per channel and operating system
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Channel</th>
+            {OSES.map((os) => (
+              <th key={os} scope="col">
+                {OS_LABELS[os]}
+              </th>
+            ))}
+            <th scope="col">How</th>
+          </tr>
+        </thead>
+        <tbody>
+          {notes.map((n) => (
+            <tr key={n.channel}>
+              <th scope="row">{n.label}</th>
+              {OSES.map((os) => (
+                <td key={os}>
+                  <span
+                    className="badge"
+                    data-tone={outcomeTone(n.outcomes[os])}
+                  >
+                    {outcomeLabel(n.outcomes[os], verdict)}
+                  </span>
+                </td>
+              ))}
+              <td className="muted">{n.note}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+  return (
+    <div className="field enforcement-notes">
+      <label>Where this is enforced</label>
+      <p className="tile-note" style={{ marginTop: 0 }}>
+        {trial
+          ? "In Simulate nothing is shown or stopped anywhere. Once enforced: "
+          : ""}
+        {channels.length === 0
+          ? "No channel is chosen, so this rule can fire on every channel. "
+          : ""}
+        {summary}
+      </p>
+      {channels.length === 0 || channels.length > 4 ? (
+        <details className="editor-more">
+          <summary>Per channel and system</summary>
+          {table}
+        </details>
+      ) : (
+        table
+      )}
     </div>
   );
 }
