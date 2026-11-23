@@ -61,6 +61,8 @@ var tenantScopedTables = []string{
 	"scim_groups", "scim_group_members", "rbac_roles", "rbac_role_assignments",
 	// Two-person change approvals (0083) and time-boxed break-glass elevation (0084).
 	"change_approval_settings", "change_approvals", "break_glass_grants",
+	// Promotion windows (0095).
+	"rollout_windows",
 }
 
 func pgCode(err error) string {

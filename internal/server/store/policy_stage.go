@@ -115,3 +115,47 @@ func (db *DB) PolicyStageEvidence(ctx context.Context, tenantID uuid.UUID) ([]St
 	}
 	return out, nil
 }
+
+// PolicyAsCode is one policy with everything policies-as-code carries: its
+// settings, stage and the document of its current version.
+type PolicyAsCode struct {
+	ID        uuid.UUID
+	Name      string
+	Severity  string
+	EvalOrder int
+	Enabled   bool
+	Stage     string
+	Version   int
+	Document  []byte
+}
+
+// PoliciesAsCode lists every policy, enabled or not, in evaluation order.
+func (db *DB) PoliciesAsCode(ctx context.Context, tenantID uuid.UUID) ([]PolicyAsCode, error) {
+	var out []PolicyAsCode
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select p.id, p.name, p.severity, p.eval_order, p.enabled, p.stage,
+			       p.current_version, coalesce(pv.document, '{}'::jsonb)
+			from policies p
+			left join policy_versions pv
+			  on pv.policy_id = p.id and pv.version = p.current_version
+			order by p.eval_order, p.name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p PolicyAsCode
+			if err := rows.Scan(&p.ID, &p.Name, &p.Severity, &p.EvalOrder, &p.Enabled,
+				&p.Stage, &p.Version, &p.Document); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: policies as code: %w", err)
+	}
+	return out, nil
+}

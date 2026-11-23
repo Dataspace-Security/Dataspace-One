@@ -36,7 +36,8 @@ func (s *Server) handleUploadFingerprint(w http.ResponseWriter, r *http.Request)
 	switch {
 	case errors.Is(err, fingerprintsvc.ErrBadName),
 		errors.Is(err, fingerprintsvc.ErrEmpty),
-		errors.Is(err, fingerprintsvc.ErrTooShort):
+		errors.Is(err, fingerprintsvc.ErrTooShort),
+		errors.Is(err, fingerprintsvc.ErrEncrypted):
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	case err != nil:
