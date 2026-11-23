@@ -31,3 +31,47 @@ describe("toggle switch", () => {
     expect(rule(".switch")).toMatch(/position:\s*relative/);
   });
 });
+
+describe("severity and channel colours", () => {
+  // The four teal --band-* steps were one hue; severity is now four hues.
+  it("gives severity four distinct colours in every theme", () => {
+    const bands = [
+      ...css.matchAll(/--band-(low|medium|high|critical):\s*(#[0-9a-f]{6})/g),
+    ];
+    // Light, dark under prefers-color-scheme, and dark forced.
+    expect(bands.length).toBe(12);
+    for (let i = 0; i < bands.length; i += 4) {
+      const set = new Set(bands.slice(i, i + 4).map((m) => m[2]));
+      expect(set.size).toBe(4);
+    }
+    expect(css).not.toMatch(/--band-low:\s*#9bdbe6/);
+  });
+
+  it("defines the eight channel colours in every theme", () => {
+    for (const ch of [
+      "browser_upload",
+      "ai_prompt",
+      "usb",
+      "clipboard",
+      "email",
+      "print",
+      "cloud_sync",
+      "file",
+    ]) {
+      expect(css.match(new RegExp(`--ch-${ch}:`, "g"))?.length).toBe(3);
+    }
+  });
+
+  it("tints each of the six sections", () => {
+    for (const s of [
+      "home",
+      "incidents",
+      "protect",
+      "devices",
+      "reports",
+      "settings",
+    ]) {
+      expect(rule(`[data-section="${s}"]`)).toMatch(new RegExp(`--tint-${s}`));
+    }
+  });
+});

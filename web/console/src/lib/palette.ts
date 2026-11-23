@@ -24,7 +24,15 @@ export type PaletteGroupId =
 export type Scope = "all" | PaletteGroupId;
 
 export type Tone =
-  "good" | "warning" | "serious" | "critical" | "neutral" | "info";
+  | "good"
+  | "warning"
+  | "serious"
+  | "critical"
+  | "neutral"
+  | "info"
+  | "low"
+  | "medium"
+  | "high";
 
 export type PaletteAction = "goto" | "theme" | "signout";
 

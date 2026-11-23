@@ -10,11 +10,10 @@
  *
  * Colour rules, both decided by running the validator rather than by eye:
  *
- *  - Risk bands are an ORDERED TIER, so the distribution bar uses an ordinal
- *    single-hue ramp. The four status colours put side by side in one bar
- *    fail the normal-vision separation floor (warning vs serious measure
- *    dE 13.6, below the 15 floor) -- adjacent segments a fully sighted reader
- *    cannot reliably tell apart.
+ *  - Severity (Low, Medium, High, Critical) has its own four colours, blue,
+ *    amber, orange and red (--band-*), chosen so adjacent steps stay apart
+ *    (dE > 29) in one bar, and always shown with the word. Quantities that
+ *    are not severity use the single-hue --ramp-* steps instead.
  *  - Status colours are for individual badges and notices, where each one
  *    carries a text label. A status colour never conveys meaning on its own.
  *    Each tone ships as three values that share a hue: a saturated dot, a
@@ -66,11 +65,50 @@
   --neutral-text: #3b4a63;
   --neutral-soft: rgba(11, 20, 36, 0.07);
 
-  /* Ordinal risk ramp (cyan, single hue, monotone lightness). */
-  --band-low: #9bdbe6;
-  --band-medium: #4fc3d6;
-  --band-high: #0f97ae;
-  --band-critical: #0a5f70;
+  /* Severity: Low blue, Medium amber, High orange, Critical red. Each fill
+     is at least 3:1 on the surface and each text step at least 4.5:1 on both
+     the surface and its own soft fill; adjacent steps differ by dE > 29.
+     Always shown with its word ("High"), never by colour alone. */
+  --band-low: #2563eb;
+  --band-medium: #c27c0e;
+  --band-high: #e0560f;
+  --band-critical: #d42a3c;
+  --sev-low-text: #1d4ed8;
+  --sev-medium-text: #8a5300;
+  --sev-high-text: #a73d06;
+  --sev-critical-text: #b4202f;
+  --sev-low-soft: rgba(37, 99, 235, 0.12);
+  --sev-medium-soft: rgba(194, 124, 14, 0.13);
+  --sev-high-soft: rgba(224, 86, 15, 0.12);
+  --sev-critical-soft: rgba(212, 42, 60, 0.11);
+
+  /* Ordinal ramp for quantities that are not severity (usage steps, ring
+     progress): cyan, single hue, monotone lightness. */
+  --ramp-1: #9bdbe6;
+  --ramp-2: #4fc3d6;
+  --ramp-3: #0f97ae;
+  --ramp-4: #0a5f70;
+
+  /* Channels: one fixed colour each, the same on every chart and legend.
+     Each is at least 4.2:1 on the surface; the closest pair differs by
+     dE 27. Unlisted channels use --ch-other. */
+  --ch-browser_upload: #2563eb;
+  --ch-ai_prompt: #7c3aed;
+  --ch-usb: #0f8a7e;
+  --ch-clipboard: #c2410c;
+  --ch-email: #c0267a;
+  --ch-print: #4d7c0f;
+  --ch-cloud_sync: #0e7490;
+  --ch-file: #a16207;
+  --ch-other: #536179;
+
+  /* Section tints: the six jobs in the sidebar and on their tab strips. */
+  --tint-home: #0a7e93;
+  --tint-incidents: #d42a3c;
+  --tint-protect: #7c3aed;
+  --tint-devices: #2563eb;
+  --tint-reports: #a16207;
+  --tint-settings: #536179;
 
   --shadow:
     0 1px 2px rgba(11, 20, 36, 0.05), 0 24px 50px -28px rgba(11, 20, 36, 0.22);
@@ -147,11 +185,38 @@
     --neutral-text: #b4c2d8;
     --neutral-soft: rgba(148, 170, 210, 0.1);
 
-    /* Dark ordinal steps chosen for the dark surface, not flipped. */
-    --band-low: #14505e;
-    --band-medium: #19788b;
-    --band-high: #22c3dc;
-    --band-critical: #a6ecf7;
+    /* Dark steps chosen for the dark surface, not flipped. */
+    --band-low: #60a5fa;
+    --band-medium: #f5b83d;
+    --band-high: #fb8a3c;
+    --band-critical: #ff6b7d;
+    --sev-low-text: #93c5fd;
+    --sev-medium-text: #fcd34d;
+    --sev-high-text: #fdba74;
+    --sev-critical-text: #fda4af;
+    --sev-low-soft: rgba(96, 165, 250, 0.15);
+    --sev-medium-soft: rgba(245, 184, 61, 0.15);
+    --sev-high-soft: rgba(251, 138, 60, 0.15);
+    --sev-critical-soft: rgba(255, 107, 125, 0.15);
+    --ramp-1: #14505e;
+    --ramp-2: #19788b;
+    --ramp-3: #22c3dc;
+    --ramp-4: #a6ecf7;
+    --ch-browser_upload: #60a5fa;
+    --ch-ai_prompt: #a78bfa;
+    --ch-usb: #2dd4bf;
+    --ch-clipboard: #fb923c;
+    --ch-email: #f472b6;
+    --ch-print: #a3e635;
+    --ch-cloud_sync: #22d3ee;
+    --ch-file: #facc15;
+    --ch-other: #a6b4cb;
+    --tint-home: #22c3dc;
+    --tint-incidents: #ff6b7d;
+    --tint-protect: #a78bfa;
+    --tint-devices: #60a5fa;
+    --tint-reports: #facc15;
+    --tint-settings: #a6b4cb;
 
     --shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.8);
     --surface-2: #131d33;
@@ -208,10 +273,37 @@
   --neutral-text: #b4c2d8;
   --neutral-soft: rgba(148, 170, 210, 0.1);
 
-  --band-low: #14505e;
-  --band-medium: #19788b;
-  --band-high: #22c3dc;
-  --band-critical: #a6ecf7;
+  --band-low: #60a5fa;
+  --band-medium: #f5b83d;
+  --band-high: #fb8a3c;
+  --band-critical: #ff6b7d;
+  --sev-low-text: #93c5fd;
+  --sev-medium-text: #fcd34d;
+  --sev-high-text: #fdba74;
+  --sev-critical-text: #fda4af;
+  --sev-low-soft: rgba(96, 165, 250, 0.15);
+  --sev-medium-soft: rgba(245, 184, 61, 0.15);
+  --sev-high-soft: rgba(251, 138, 60, 0.15);
+  --sev-critical-soft: rgba(255, 107, 125, 0.15);
+  --ramp-1: #14505e;
+  --ramp-2: #19788b;
+  --ramp-3: #22c3dc;
+  --ramp-4: #a6ecf7;
+  --ch-browser_upload: #60a5fa;
+  --ch-ai_prompt: #a78bfa;
+  --ch-usb: #2dd4bf;
+  --ch-clipboard: #fb923c;
+  --ch-email: #f472b6;
+  --ch-print: #a3e635;
+  --ch-cloud_sync: #22d3ee;
+  --ch-file: #facc15;
+  --ch-other: #a6b4cb;
+  --tint-home: #22c3dc;
+  --tint-incidents: #ff6b7d;
+  --tint-protect: #a78bfa;
+  --tint-devices: #60a5fa;
+  --tint-reports: #facc15;
+  --tint-settings: #a6b4cb;
 
   --shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.8);
   --surface-2: #131d33;
@@ -1547,7 +1639,7 @@ input[type="checkbox"] {
   display: block;
   height: 100%;
   border-radius: 4px;
-  background: var(--band-high);
+  background: var(--ramp-3);
 }
 
 /* Destructive actions read as destructive without relying on colour: the label
@@ -1767,7 +1859,7 @@ input[type="checkbox"] {
    outcome that needs attention (data reached its destination), a lighter
    ramp step for the one the policy already handled. */
 .flow-swatch[data-seg="blocked"] {
-  background: var(--band-low);
+  background: var(--ramp-1);
 }
 .flow-swatch[data-seg="open"] {
   background: var(--accent);
@@ -1878,7 +1970,7 @@ input[type="checkbox"] {
   height: 100%;
 }
 .flow-seg[data-seg="blocked"] {
-  background: var(--band-low);
+  background: var(--ramp-1);
 }
 .flow-seg[data-seg="open"] {
   background: var(--accent);
@@ -2076,16 +2168,16 @@ tbody tr[aria-selected="true"]:hover {
   letter-spacing: -0.03em;
 }
 .triage-score[data-band="low"] {
-  color: var(--good-text);
+  color: var(--sev-low-text);
 }
 .triage-score[data-band="medium"] {
-  color: var(--warning-text);
+  color: var(--sev-medium-text);
 }
 .triage-score[data-band="high"] {
-  color: var(--serious-text);
+  color: var(--sev-high-text);
 }
 .triage-score[data-band="critical"] {
-  color: var(--critical-text);
+  color: var(--sev-critical-text);
 }
 .triage-score-meta {
   display: flex;
@@ -2569,19 +2661,19 @@ a.workspace-chip:hover {
   border-radius: 6px;
 }
 .ws-avatar[data-hue="1"] {
-  background: var(--band-low);
+  background: var(--ramp-1);
   color: var(--text-primary);
 }
 .ws-avatar[data-hue="2"] {
-  background: var(--band-medium);
+  background: var(--ramp-2);
   color: var(--text-primary);
 }
 .ws-avatar[data-hue="3"] {
-  background: var(--band-high);
+  background: var(--ramp-3);
   color: var(--page);
 }
 .ws-avatar[data-hue="4"] {
-  background: var(--band-critical);
+  background: var(--ramp-4);
   color: var(--page);
 }
 
@@ -3904,16 +3996,16 @@ tr[aria-selected="true"] td {
   background: var(--status-critical);
 }
 .usage-bar > span[data-step="1"] {
-  background: var(--band-low);
+  background: var(--ramp-1);
 }
 .usage-bar > span[data-step="2"] {
-  background: var(--band-medium);
+  background: var(--ramp-2);
 }
 .usage-bar > span[data-step="3"] {
-  background: var(--band-high);
+  background: var(--ramp-3);
 }
 .usage-bar > span[data-step="4"] {
-  background: var(--band-critical);
+  background: var(--ramp-4);
 }
 
 .usage-grid {
@@ -7093,4 +7185,511 @@ td.cell-text {
 .code-help pre {
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+/* ===========================================================================
+ * Simple by default (roadmap phase 1): six sections, tab strips, Settings as
+ * one page, Home's checklist and posture cards, the "what do you want to
+ * protect?" picker, severity and channel colours.
+ * ======================================================================== */
+
+/* Severity badges: blue, amber, orange, red, always with the word. Critical
+   keeps the shared critical tone. */
+.badge[data-tone="low"] {
+  background: var(--sev-low-soft);
+  color: var(--sev-low-text);
+}
+.badge[data-tone="medium"] {
+  background: var(--sev-medium-soft);
+  color: var(--sev-medium-text);
+}
+.badge[data-tone="high"] {
+  background: var(--sev-high-soft);
+  color: var(--sev-high-text);
+}
+.badge[data-tone="critical"] {
+  background: var(--sev-critical-soft);
+  color: var(--sev-critical-text);
+}
+.badge[data-tone="low"] .badge-dot {
+  background: var(--band-low);
+}
+.badge[data-tone="medium"] .badge-dot {
+  background: var(--band-medium);
+}
+.badge[data-tone="high"] .badge-dot {
+  background: var(--band-high);
+}
+.badge[data-tone="critical"] .badge-dot {
+  background: var(--band-critical);
+}
+
+/* Channel tags: the fixed channel colour as a dot beside the name. */
+.channel-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.channel-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* Section tints: one colour per job, on its sidebar icon, its active row and
+   its tab strip. */
+[data-section="home"] {
+  --tint: var(--tint-home);
+}
+[data-section="incidents"] {
+  --tint: var(--tint-incidents);
+}
+[data-section="protect"] {
+  --tint: var(--tint-protect);
+}
+[data-section="devices"] {
+  --tint: var(--tint-devices);
+}
+[data-section="reports"] {
+  --tint: var(--tint-reports);
+}
+[data-section="settings"] {
+  --tint: var(--tint-settings);
+}
+
+.nav-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.nav-sections .nav-link {
+  height: 38px;
+  font-size: 14px;
+}
+.nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tint) 13%, transparent);
+}
+.nav-link[data-section] .nav-icon svg,
+.rail-link[data-section] svg {
+  color: var(--tint);
+}
+.nav-link[data-section][aria-current="page"] {
+  background: color-mix(in srgb, var(--tint) 12%, transparent);
+}
+.nav-link[data-section][aria-current="page"] svg {
+  color: var(--tint);
+}
+.nav-link[data-section][aria-current="page"]::before {
+  background: var(--tint);
+}
+.phone-tab[data-section][aria-current="page"],
+.phone-tab[data-section][aria-current="page"] svg {
+  color: var(--tint);
+}
+
+/* The tab strip across the top of every page in a section. */
+.section-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: -6px 0 22px;
+}
+.section-tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 8px;
+  list-style: none;
+  border-bottom: 1px solid var(--border);
+}
+.section-tab-row > li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.section-tab-row-sub {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.section-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.section-tab svg {
+  color: var(--text-muted);
+}
+.section-tab:hover {
+  background: var(--hover);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.section-tab.active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.section-tab.active svg {
+  color: var(--tint);
+}
+.section-tab-row:not(.section-tab-row-sub) .section-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -9px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--tint);
+}
+.section-tab-row-sub .section-tab {
+  min-height: 28px;
+  font-size: 12.5px;
+  border: 1px solid transparent;
+}
+.section-tab-row-sub .section-tab.active {
+  border-color: var(--border-strong);
+  background: var(--surface-1);
+}
+.section-tab:focus-visible,
+.section-back:focus-visible,
+.settings-link:focus-visible,
+.posture-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.section-tab-locked {
+  cursor: not-allowed;
+  color: var(--text-muted);
+}
+.section-tab-locked:hover {
+  background: transparent;
+  color: var(--text-muted);
+}
+.section-tab-plan {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--neutral-soft);
+  color: var(--text-secondary);
+}
+.section-tab-upgrade {
+  font-size: 12px;
+  font-weight: 600;
+}
+.section-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* Settings as one page. */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.settings-group .card-title {
+  margin-bottom: 6px;
+}
+.settings-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.settings-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.settings-link > svg:first-child {
+  flex: none;
+  color: var(--tint-settings);
+}
+.settings-link:hover {
+  background: var(--hover);
+  text-decoration: none;
+}
+.settings-link-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.settings-link-text .muted {
+  font-size: 12.5px;
+}
+.settings-link-locked {
+  cursor: default;
+  color: var(--text-muted);
+}
+.settings-link-locked:hover {
+  background: transparent;
+}
+
+/* Policies: where the last publish is. */
+.rollout-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+}
+.rollout-line-text {
+  flex: 1;
+  min-width: 220px;
+}
+
+/* Home: Get started. */
+.get-started {
+  margin-bottom: 20px;
+  border-color: color-mix(in srgb, var(--tint-home) 45%, var(--border));
+}
+.get-started-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+.get-started-head .card-title {
+  margin: 0;
+}
+.get-started-skip {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+.get-started-bar {
+  height: 6px;
+  margin: 12px 0 6px;
+  border-radius: 6px;
+  background: var(--neutral-soft);
+  overflow: hidden;
+}
+.get-started-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--tint-home);
+  border-radius: 6px;
+}
+.get-started-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.get-started-steps > li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.get-started-steps > li[data-next="true"] {
+  border-color: var(--tint-home);
+}
+.get-started-steps > li[data-done="true"] {
+  opacity: 0.8;
+}
+.get-started-steps > li > .button {
+  align-self: flex-start;
+}
+.get-started-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--neutral-soft);
+  color: var(--text-label);
+}
+li[data-done="true"] > .get-started-n {
+  background: var(--good-soft);
+  color: var(--good-text);
+}
+.get-started-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.get-started-text .muted {
+  font-size: 12.5px;
+}
+
+/* Home: posture cards. */
+.posture-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.posture-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-primary);
+}
+.posture-card:hover {
+  text-decoration: none;
+  border-color: var(--border-strong);
+}
+.posture-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.posture-value {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.posture-meter {
+  display: block;
+  height: 6px;
+  border-radius: 6px;
+  background: var(--neutral-soft);
+  overflow: hidden;
+}
+.posture-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--text-muted);
+}
+.posture-card[data-tone="good"] .posture-meter > span {
+  background: var(--status-good);
+}
+.posture-card[data-tone="warning"] .posture-meter > span {
+  background: var(--status-warning);
+}
+.posture-card[data-tone="critical"] .posture-meter > span {
+  background: var(--status-critical);
+}
+.posture-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* First run: what do you want to protect? */
+.protect-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.protect-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+.protect-choice input {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.protect-choice[data-on="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.protect-choice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.protect-choice-title {
+  font-weight: 600;
+  font-size: 15px;
+  padding-right: 28px;
+}
+.protect-choice-desc {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.protect-choice-then {
+  margin-top: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* First run: the test event. */
+.test-steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+.test-text {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  user-select: all;
+}
+
+@media (max-width: 899.98px) {
+  .phone-tab {
+    font-size: 11px;
+  }
+  .section-tab-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .section-tab {
+    white-space: nowrap;
+  }
 }
