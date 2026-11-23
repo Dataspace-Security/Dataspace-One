@@ -3172,6 +3172,9 @@ export interface Condition {
   channel?: string[];
   operation?: string[];
   data?: DataCondition;
+  // The editor's form carries a control for it (the application selector
+  // in its "who and where" panel), and the evaluator matches on it.
+  application?: { processes?: string[] };
   destination?: { kinds?: string[]; domains?: string[] };
 }
 
@@ -3235,6 +3238,45 @@ export interface PolicyInput {
   document: PolicyDocument;
 }
 
+/* --- Policy templates: the gallery's catalogue ---------------------------- */
+
+// The Read API behind the template gallery: one ready-made policy per common
+// case, grouped into packs by use case, the DPDP Act 2023 pack first. The
+// catalogue is the control plane's own content (internal/server/api's
+// policy_templates.go), served by GET /api/v1/policy-templates with a
+// country filter, and the console turns a chosen card into the editor's
+// EditorState through lib/templates.ts.
+
+export interface PolicyTemplate {
+  id: string;
+  pack: string;
+  title: string;
+  sentence: string;
+  /** The market the template is written for; the unscoped default is "". */
+  country?: string;
+  severity: string;
+  /** The badge: "log" (record), "warn" or "block". */
+  verdict: string;
+  name: string;
+  message?: string;
+  document: PolicyDocument;
+}
+
+export interface TemplatePack {
+  id: string;
+  label: string;
+  blurb: string;
+  country?: string;
+  count: number;
+  templates: PolicyTemplate[];
+}
+
+export interface PolicyTemplates {
+  countries: string[];
+  count: number;
+  packs: TemplatePack[];
+}
+
 export const policyApi = {
   get: (id: string) => request<PolicyDetail>(`/api/v1/policies/${id}`),
 
@@ -3292,6 +3334,16 @@ export const policyApi = {
 
   simulateBundle: () =>
     request<SimulationResult>("/api/v1/bundles/simulate", { method: "POST" }),
+
+  // The template catalogue. The country filter is the "India first" in the
+  // product's own words: an empty string keeps the whole catalogue, and a
+  // market the catalogue has no pack for answers an empty one.
+  templates: (country?: string) =>
+    request<PolicyTemplates>(
+      `/api/v1/policy-templates${
+        country ? `?country=${encodeURIComponent(country)}` : ""
+      }`,
+    ),
 };
 
 /* --- Compliance ----------------------------------------------------------- */
