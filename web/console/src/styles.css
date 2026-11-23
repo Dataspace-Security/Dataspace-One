@@ -7789,7 +7789,9 @@ li[data-done="true"] > .get-started-n {
   gap: 8px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.12s ease, transform 0.06s ease;
+  transition:
+    border-color 0.12s ease,
+    transform 0.06s ease;
 }
 .template-card:hover:not(:disabled) {
   border-color: var(--accent);
@@ -7825,4 +7827,113 @@ li[data-done="true"] > .get-started-n {
 }
 .pack-head .card-title {
   display: inline-flex;
+}
+
+/* The triage inbox (pages/Incidents.tsx, components/inbox.tsx): the "Needs a
+   decision" strip, the bulk bar, tags, and the false-positive detail under
+   the resolve buttons. */
+.inbox-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--warning-border);
+  background: var(--warning-soft);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+.inbox-strip ul {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+}
+.inbox-strip .button {
+  margin-left: auto;
+}
+.inbox-bulk {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-1);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+.inbox-bulk .select,
+.inbox-bulk .input {
+  width: auto;
+  height: 30px;
+  font-size: 12.5px;
+}
+.inbox-check {
+  width: 32px;
+}
+.inbox-row-tags,
+.inbox-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 4px;
+}
+.inbox-row-tags .badge,
+.inbox-tags .badge {
+  font-size: 11px;
+  padding: 1px 7px;
+}
+.inbox-tag-form {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.inbox-tag-form .input {
+  width: 140px;
+  height: 30px;
+  font-size: 12.5px;
+}
+.inbox-resolve,
+.inbox-escalate {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.inbox-fp-detail {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.inbox-fp-detail label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.inbox-fp-detail .select {
+  height: 30px;
+  font-size: 12.5px;
+}
+.inbox-suggestions {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.inbox-reasons {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: 12.5px;
 }

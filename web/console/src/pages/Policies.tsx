@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   api,
   policyApi,
@@ -212,6 +212,25 @@ export function Policies({
       );
     }
   };
+
+  // ?edit=<id> opens that policy in the editor on arrival: how a tuning
+  // suggestion and an incident's preview link to "the policy editor". Taken
+  // out of the address once handled, so a reload does not reopen it.
+  const [search, setSearch] = useSearchParams();
+  const editLink = search.get("edit");
+  const linkedPolicy = editLink
+    ? (policies.data ?? []).find((p) => p.ID === editLink)
+    : undefined;
+  useEffect(() => {
+    if (!editLink || !policies.data) return;
+    const next = new URLSearchParams(search);
+    next.delete("edit");
+    setSearch(next, { replace: true });
+    if (linkedPolicy && isAdmin) void openEdit(linkedPolicy);
+    // openEdit and search are fresh closures every render; the link is
+    // handled once, when it and the list are both present.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editLink, policies.data]);
 
   // Deliberately not routed through the editor. Disabling a rule is the thing
   // somebody does while work has stopped across a branch network, and it must
