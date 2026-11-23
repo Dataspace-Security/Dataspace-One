@@ -53,7 +53,9 @@ export function PolicyTemplates({
     setOpened(
       templateEditorState(
         tpl,
-        nextEvalOrder((policies.data ?? []).map((p) => ({ EvalOrder: p.EvalOrder }))),
+        // The gallery's order sits behind the tenant's own policies, so a
+        // card that opens at 100 does not tie one that already sits there.
+        nextEvalOrder(policies.data ?? []),
       ),
     );
   };
@@ -81,7 +83,7 @@ export function PolicyTemplates({
 
       {countries.length > 0 ? (
         <div className="filters" style={{ marginBottom: 16 }}>
-          <label htmlFor="tpl-country" className="field-heading">
+          <label htmlFor="tpl-country" className="eyebrow">
             Market
           </label>
           <select
