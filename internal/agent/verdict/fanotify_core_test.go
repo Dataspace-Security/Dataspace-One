@@ -200,8 +200,18 @@ func TestHardDeadlineAllowsEvenIfDeciderBlocksForever(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("answered after %s, want about the 50ms hard deadline", elapsed)
 	}
-	if srv.Stats().Timeouts != 1 {
-		t.Errorf("timeouts = %d, want 1", srv.Stats().Timeouts)
+	// The watchdog answers first and counts after, and only when its answer
+	// was the one that went out, so the counter can trail the answer the test
+	// just received. Wait for it briefly rather than reading it at that
+	// instant: a slow runner saw 0 here and then 1 in the failure message.
+	var timeouts int64
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if timeouts = srv.Stats().Timeouts; timeouts >= 1 || time.Now().After(deadline) {
+			break
+		}
+	}
+	if timeouts != 1 {
+		t.Errorf("timeouts = %d, want 1", timeouts)
 	}
 }
 
