@@ -1,0 +1,137 @@
+import { request } from "./api";
+
+/** One named destination group (GET /api/v1/destination-groups). */
+export interface DestinationGroup {
+  slug: string;
+  name: string;
+  domains: string[];
+  kind?: string;
+  account_kind: "personal" | "corporate" | "mixed";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DestinationGroupInput {
+  slug: string;
+  name: string;
+  domains: string[];
+  kind: string;
+  account_kind: string;
+}
+
+/** The URL tester's answer: which groups would catch this URL, and by which
+ *  pattern -- the endpoint's own host matcher, run on the server. */
+export interface DestinationTest {
+  url: string;
+  host: string;
+  groups: {
+    slug: string;
+    name: string;
+    matched: boolean;
+    by_pattern?: string[];
+  }[];
+}
+
+export const destinationsApi = {
+  list: () =>
+    request<{ groups: DestinationGroup[] | null }>(
+      "/api/v1/destination-groups",
+    ).then((r) => r.groups ?? []),
+  put: (g: DestinationGroupInput) =>
+    request<{ group: DestinationGroup }>("/api/v1/destination-groups", {
+      method: "PUT",
+      body: JSON.stringify(g),
+    }),
+  remove: (slug: string) =>
+    request<{ deleted: string }>(
+      `/api/v1/destination-groups/${encodeURIComponent(slug)}`,
+      { method: "DELETE" },
+    ),
+  test: (url: string) =>
+    request<DestinationTest>(
+      `/api/v1/destination-groups/test?url=${encodeURIComponent(url)}`,
+    ),
+};
+
+/** The kinds a group may be tagged with (policy.DestinationKinds), "" for
+ *  "host patterns only". */
+export const DESTINATION_KINDS: readonly { value: string; label: string }[] = [
+  { value: "", label: "Any (match by host only)" },
+  { value: "external", label: "Sanctioned cloud service" },
+  { value: "personal", label: "Personal mailbox or drive" },
+  { value: "share", label: "Network share" },
+  { value: "removable", label: "Removable media" },
+  { value: "printer", label: "Printer" },
+  { value: "internal", label: "Internal" },
+];
+
+/**
+ * Domains as typed in a textarea: one per line or comma separated, trimmed,
+ * lower-cased, with any scheme or path a person pasted stripped off, and
+ * duplicates dropped in order.
+ */
+export function parseDomains(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/[\s,]+/)) {
+    let d = raw.trim().toLowerCase();
+    if (!d) continue;
+    d = d.replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, "");
+    d = d.replace(/:\d+$/, "").replace(/\.$/, "");
+    if (d && !out.includes(d)) out.push(d);
+  }
+  return out;
+}
+
+/** A slug from a display name: "Personal webmail" -> "personal-webmail". */
+export function slugFor(name: string): string {
+  const s = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 63);
+  return /^[a-z]/.test(s) ? s : s ? `g-${s}`.slice(0, 63) : "";
+}
+
+/** Starter groups an empty workspace is offered, each one click to add. */
+export const SUGGESTED_GROUPS: readonly DestinationGroupInput[] = [
+  {
+    slug: "genai-services",
+    name: "GenAI services",
+    domains: [
+      "chatgpt.com",
+      "*.openai.com",
+      "gemini.google.com",
+      "claude.ai",
+      "copilot.microsoft.com",
+      "*.perplexity.ai",
+      "chat.deepseek.com",
+    ],
+    kind: "external",
+    account_kind: "mixed",
+  },
+  {
+    slug: "personal-webmail",
+    name: "Personal webmail",
+    domains: [
+      "mail.google.com",
+      "outlook.live.com",
+      "mail.yahoo.com",
+      "*.rediffmail.com",
+    ],
+    kind: "personal",
+    account_kind: "personal",
+  },
+  {
+    slug: "file-sharing",
+    name: "File sharing and transfer",
+    domains: [
+      "*.wetransfer.com",
+      "*.dropbox.com",
+      "drive.google.com",
+      "*.mega.nz",
+      "*.box.com",
+    ],
+    kind: "external",
+    account_kind: "mixed",
+  },
+];

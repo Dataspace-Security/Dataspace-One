@@ -53,6 +53,7 @@ import { Software } from "./pages/Software";
 import { Settings as SignInSettings } from "./pages/Settings";
 import { SettingsHome } from "./pages/SettingsHome";
 import { DeviceControl } from "./pages/DeviceControl";
+import { Destinations } from "./pages/Destinations";
 import { SectionTabs } from "./components/SectionTabs";
 import { Onboarding } from "./pages/Onboarding";
 import { Signup } from "./pages/Signup";
@@ -453,6 +454,15 @@ function Shell({
                 <Route
                   path="/datasets"
                   element={<Navigate to="/data-types/datasets" replace />}
+                />
+                <Route
+                  path="/destinations"
+                  element={
+                    <Destinations
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route path="/device-control" element={<DeviceControl />} />
                 <Route
