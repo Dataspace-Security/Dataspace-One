@@ -12,3 +12,8 @@ func hardened() (bool, error) { return false, ErrHardeningUnsupported }
 // requestRelease has nothing to lift. The uninstall command has already
 // checked the code by the time it gets here.
 func requestRelease(string, string) error { return nil }
+
+// releaseByAgent cannot succeed here: there is no channel to the running
+// agent to check a code with, and so no way to tell the right code from any
+// other once the settings on disk no longer verify.
+func releaseByAgent(string, string) error { return ErrHardeningUnsupported }

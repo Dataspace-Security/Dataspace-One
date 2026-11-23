@@ -89,6 +89,15 @@ func Hardened() (bool, error) { return hardened() }
 // hardening. The agent refuses a wrong code, and the descriptor stays.
 func RequestRelease(dataDir, code string) error { return requestRelease(dataDir, code) }
 
+// ReleaseByAgent is RequestRelease for a code nobody else could check: the
+// signed settings on disk no longer verify, so the running agent, which holds
+// them in memory, is the only judge. It never lifts the hardening itself --
+// not even as SYSTEM -- and succeeds only when the service was hardened and
+// the agent lifted it, which it does for the right code alone. Off Windows
+// there is no agent to ask and nothing it could prove by answering, so it
+// always fails.
+func ReleaseByAgent(dataDir, code string) error { return releaseByAgent(dataDir, code) }
+
 // AdminsCanStop reports whether an SDDL string's ACE for Builtin
 // Administrators grants stop or delete -- the question "is this hardened",
 // answered from the descriptor as Windows reports it.
