@@ -25,6 +25,7 @@ import { vi } from "vitest";
 // globalThis.dlpAccount and globalThis.dlpExplain, which content.js reads.
 import "../account.js";
 import "../explain.js";
+import "../exceptions.js";
 
 /** installChrome puts a fresh, inspectable chrome stub on globalThis. */
 export function installChrome({ answer } = {}) {

@@ -47,6 +47,7 @@ type fixture struct {
 	rootPool *x509.CertPool
 	tenant   store.Tenant
 	reg      *metrics.Registry
+	sealer   pki.Sealer
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -95,6 +96,7 @@ func newFixtureWithClock(t *testing.T, now func() time.Time) *fixture {
 		rootPool: rootPool,
 		tenant:   env.NewTenant(t, "alpha-bank"),
 		reg:      reg,
+		sealer:   sealer,
 	}
 }
 

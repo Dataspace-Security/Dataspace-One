@@ -916,3 +916,7 @@ new MutationObserver(handleResponseMutation).observe(
   document.body || document.documentElement,
   { childList: true, subtree: true, characterData: true },
 );
+
+// The outcome of the person's exception requests -- approved until when, or
+// declined and why -- once, on the next page they open (exceptions.js).
+globalThis.dlpExceptions?.checkNotices(document, (payload) => check(payload));

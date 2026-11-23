@@ -55,6 +55,9 @@ type ApprovalFiling struct {
 	Reason   string
 	Duration string
 	PolicyID string
+	// Destination is the host an exception would be to, so the approver can
+	// narrow it there.
+	Destination string
 }
 
 // filingOutcome is what fileApproval did with a filing.

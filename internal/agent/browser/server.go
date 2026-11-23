@@ -104,6 +104,10 @@ type Options struct {
 	// KindPaste) -- is never gated by it, so the core DLP path stays fail-open
 	// (ADR-0004) while only the paid add-on is withheld.
 	AIAssistantEnabled func() bool
+
+	// Exceptions verifies offline exception codes and holds the notices
+	// about exception requests (exception_codes.go). Nil turns both off.
+	Exceptions ExceptionDesk
 }
 
 // Server answers the browser host.
@@ -298,6 +302,14 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	// no evaluation: it is resolved against the offer the earlier answer made.
 	if req.Kind == KindException {
 		return s.requestException(req)
+	}
+	// An offline exception code, and the outcome of earlier requests: about
+	// exceptions, not content, and answered from what the agent holds.
+	switch req.Kind {
+	case KindExceptionCode:
+		return s.redeemCode(req)
+	case KindNotices:
+		return s.exceptionNotices(req)
 	}
 
 	// An answer to a question this server already asked. It carries no content,

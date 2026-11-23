@@ -100,6 +100,13 @@ const (
 	// how the agent knows which policy and which destination it is about
 	// without believing the extension's word for either. See exceptions.go.
 	KindException = "exception"
+
+	// KindExceptionCode is a person typing an offline one-time exception
+	// code into the block panel. KindNotices is the extension asking, on a
+	// page load, whether there is anything to tell the person about their
+	// exception requests. Neither carries content. See exception_codes.go.
+	KindExceptionCode = "exception_code"
+	KindNotices       = "notices"
 )
 
 // Request is one question from the extension.
@@ -162,6 +169,10 @@ type Request struct {
 	ExceptionToken string `json:"exception_token,omitempty"`
 	Reason         string `json:"reason,omitempty"`
 	Duration       string `json:"duration,omitempty"`
+
+	// ExceptionCode is what the person typed into "Enter an exception code"
+	// (KindExceptionCode).
+	ExceptionCode string `json:"exception_code,omitempty"`
 }
 
 // Response is the agent's answer.
@@ -215,6 +226,10 @@ type Response struct {
 	// exception": a KindException request quoting it files one. Opaque,
 	// single-use, and good for ExceptionOfferTTL.
 	ExceptionToken string `json:"exception_token,omitempty"`
+
+	// Notices answers KindNotices: what to tell the person about their
+	// exception requests, each once.
+	Notices []ExceptionNotice `json:"notices,omitempty"`
 }
 
 // Reason codes.
@@ -280,6 +295,14 @@ const (
 	// ReasonExceptionUnavailable answers one that could not be: the offer
 	// expired or was already used, or the queue is full. Message says which.
 	ReasonExceptionUnavailable = "exception_unavailable"
+
+	// ReasonExceptionGranted answers a KindExceptionCode request whose code
+	// was accepted; Message says for which policy and until when.
+	// ReasonExceptionCodeRefused answers one that was not; Message says why.
+	ReasonExceptionGranted     = "exception_granted"
+	ReasonExceptionCodeRefused = "exception_code_refused"
+	// ReasonNotices answers a KindNotices request.
+	ReasonNotices = "notices"
 )
 
 var (

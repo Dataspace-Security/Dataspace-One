@@ -50,6 +50,9 @@ var mutatingDeviceRoutes = map[string][]string{
 	// "Set floor…" select -- the console-dispatched side of
 	// dssonectl label set/clear. Admin-only like retire/reinstate/ring above.
 	"label": {"setDeviceLabel"},
+	// An offline one-time exception code for a device that cannot reach the
+	// server, from the device drawer's "Generate offline code".
+	"exception-code": {"deviceExceptionCode"},
 }
 
 func consoleSource(t *testing.T) string {

@@ -24,6 +24,13 @@ const ASK_TIMEOUT_MS = 8000;
 // browser left open overnight never looks disabled.
 const HELLO_INTERVAL_MINUTES = 30;
 
+// How often a page load may ask the agent whether there is news about the
+// person's exception requests (exceptions.js). Every page load in every tab
+// would otherwise be a round trip to the agent for an answer that is almost
+// always "nothing".
+const NOTICE_INTERVAL_MS = 20 * 1000;
+let lastNoticeAsk = 0;
+
 let port = null;
 let nextId = 1;
 const pending = new Map();
@@ -178,6 +185,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // browser's own account of where it is running.
   const pageURL = (sender && sender.url) || "";
 
+  if (msg.kind === "notices") {
+    const now = Date.now();
+    if (now - lastNoticeAsk < NOTICE_INTERVAL_MS) {
+      sendResponse({ allow: true, reason: "notices", notices: [] });
+      return false;
+    }
+    lastNoticeAsk = now;
+  }
+
   ask(
     {
       kind: msg.kind || "upload",
@@ -198,6 +214,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       exception_token: msg.exceptionToken || "",
       reason: msg.reason || "",
       duration: msg.duration || "",
+      // An offline exception code typed into the block panel (exceptions.js).
+      exception_code: msg.exceptionCode || "",
       browser: browserName(),
       extension_version: chrome.runtime.getManifest().version,
     },
