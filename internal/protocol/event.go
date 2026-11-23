@@ -196,6 +196,9 @@ type Heartbeat struct {
 	BundleVersion int64     `json:"bundle_version"`
 	Mode          string    `json:"mode"`
 	Health        Health    `json:"health"`
+	// Settings is the signed agent settings document this agent holds (see
+	// agentsettings.go). Nil from an agent too old to have any.
+	Settings *SettingsState `json:"settings,omitempty"`
 }
 
 type Health struct {
@@ -249,6 +252,20 @@ type Health struct {
 	// stop it: a weaker guarantee than a system service, which the console
 	// shows rather than presenting the device as equally protected.
 	UserMode bool `json:"user_mode,omitempty"`
+
+	// TamperDetected is set while the agent has evidence that something on the
+	// machine altered it: config.json's protected fields or signature edited,
+	// or the service's hardening removed. TamperReason says which, for a
+	// person. Cleared once the agent has put things back and nothing new has
+	// happened.
+	TamperDetected bool   `json:"tamper_detected,omitempty"`
+	TamperReason   string `json:"tamper_reason,omitempty"`
+	// TamperKind is TamperConfigChanged or TamperServiceChanged.
+	TamperKind string `json:"tamper_kind,omitempty"`
+	// TamperProtected is whether service hardening is actually in effect here,
+	// as opposed to switched on in the console: a per-user install, or macOS,
+	// cannot be hardened the way a Windows service can.
+	TamperProtected bool `json:"tamper_protected,omitempty"`
 }
 
 // EnrollRequest is sent once, carrying a short-lived tenant enrollment token.

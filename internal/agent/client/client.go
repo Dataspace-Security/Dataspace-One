@@ -425,6 +425,9 @@ type HeartbeatResponse struct {
 	// be thrown is still visible while it is being dealt with.
 	EnforcementDisabled bool   `json:"enforcement_disabled"`
 	EnforcementReason   string `json:"enforcement_reason,omitempty"`
+	// Settings is a newer signed settings document, when the server has one.
+	// Verified by internal/agent/tamper before anything in it is used.
+	Settings *protocol.SignedAgentSettings `json:"settings,omitempty"`
 }
 
 func (c *Client) Heartbeat(ctx context.Context, hb protocol.Heartbeat) (HeartbeatResponse, error) {

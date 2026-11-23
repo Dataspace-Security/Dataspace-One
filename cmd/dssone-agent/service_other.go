@@ -12,3 +12,7 @@ import (
 func runService(ctx context.Context, _ *slog.Logger) (context.Context, func()) {
 	return ctx, func() {}
 }
+
+// runningAsService is false off Windows: there is no service descriptor to
+// harden, and systemd and launchd restart the agent on their own.
+func runningAsService() bool { return false }

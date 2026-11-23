@@ -190,6 +190,9 @@ type heartbeatResponse struct {
 	// incident caused the switch to be thrown.
 	EnforcementDisabled bool   `json:"enforcement_disabled"`
 	EnforcementReason   string `json:"enforcement_reason,omitempty"`
+	// Settings is a new signed agent settings document, sent only when the
+	// one the agent reported holding is out of date (tamper.go).
+	Settings *protocol.SignedAgentSettings `json:"settings,omitempty"`
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -260,6 +263,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.log.Warn("could not read the enforcement switch", "err", err)
 	}
+	s.answerTamper(r.Context(), device, hb, &response)
 
 	writeJSON(w, http.StatusOK, response)
 }

@@ -7,11 +7,19 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/service"
 	"golang.org/x/sys/windows/svc"
 )
 
 // ServiceName is what the agent registers as with the service control manager.
 const ServiceName = "DataspaceDLPAgent"
+
+// runningAsService reports whether the service control manager started this
+// process.
+func runningAsService() bool {
+	in, err := svc.IsWindowsService()
+	return err == nil && in
+}
 
 // runService integrates with the Windows service control manager.
 //
@@ -68,6 +76,16 @@ func (h *serviceHandler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<
 			// Give the agent a moment to unwind before the process exits.
 			time.Sleep(2 * time.Second)
 			return false, 0
+
+		case svc.Cmd(service.ReleaseControl):
+			// An administrator's uninstall asking for the hardening to be
+			// lifted. The agent checks the code it left; see uninstall.go.
+			if releaseProtection != nil {
+				if err := releaseProtection(); err != nil {
+					h.log.Warn("release of service protection refused", "err", err)
+				}
+			}
+			s <- change.CurrentStatus
 
 		default:
 			h.log.Debug("unexpected service control request", "cmd", change.Cmd)

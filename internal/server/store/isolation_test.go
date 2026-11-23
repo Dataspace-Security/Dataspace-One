@@ -63,6 +63,8 @@ var tenantScopedTables = []string{
 	"change_approval_settings", "change_approvals", "break_glass_grants",
 	// Promotion windows (0095).
 	"rollout_windows",
+	// Tamper protection, uninstall codes and agent secret rotation (0097).
+	"agent_security_settings", "device_agent_state", "device_tamper_reports",
 }
 
 func pgCode(err error) string {
