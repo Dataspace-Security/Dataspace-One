@@ -553,6 +553,9 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/incidents/{id}/notes", s.authenticated(s.handleAddIncidentNote))
 	s.mux.Handle("GET /api/v1/incidents/{id}/breach-notification", s.authenticated(s.handleDraftBreachNotification))
 	s.mux.Handle("POST /api/v1/incidents/{id}/ticket", s.authenticated(s.handleCreateTicket))
+	// The triage inbox: tags, bulk actions, escalation to the subject's
+	// manager, tuning and trusted activity (triage_inbox.go).
+	s.registerTriageInbox()
 
 	// The one endpoint gated on a grant beyond tenancy, and audited on every
 	// read including the refusals.

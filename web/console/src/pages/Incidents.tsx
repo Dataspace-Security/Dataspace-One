@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { X } from "lucide-react";
-import { api, type Incident, type SessionInfo } from "../lib/api";
+import {
+  api,
+  type EventRow,
+  type Incident,
+  type SessionInfo,
+} from "../lib/api";
 import {
   absoluteTime,
   bandLabel,
@@ -12,8 +17,17 @@ import {
   shortPath,
 } from "../lib/format";
 import { withoutRecordLink } from "../lib/palette";
-import { useAsync } from "../lib/useAsync";
+import { useAsync, type AsyncState } from "../lib/useAsync";
 import { EvidencePanel, TriagePanel } from "../components/triage";
+import {
+  BulkBar,
+  EscalateControl,
+  NeedsDecisionStrip,
+  ResolveButtons,
+  TagEditor,
+  TrustedActivityView,
+  TuningView,
+} from "../components/inbox";
 import {
   Chip,
   Destination,
@@ -29,41 +43,45 @@ import {
 } from "../components/ui";
 import { usePlanIncludes } from "../components/PlanNotice";
 import { autoTicketPossible } from "../lib/autoTicket";
+import {
+  INBOX_TABS,
+  allVisibleSelected,
+  detectorsIn,
+  filterQueue,
+  inboxApi,
+  isOverdue,
+  likelyDetector,
+  policyEditorLink,
+  pruneSelection,
+  statusCounts,
+  tagCounts,
+  tagsInSelection,
+  toggleAllVisible,
+  toggleSelected,
+  trustableHost,
+  type FPCause,
+  type InboxTab,
+  type ResolutionValue,
+} from "../lib/inbox";
+import { subjectLabel, subjectTitle } from "../lib/userDisplay";
 
-const RESOLUTIONS = [
-  { value: "true_positive", label: "True positive" },
-  { value: "false_positive", label: "False positive" },
-  { value: "accepted_risk", label: "Accepted risk" },
-] as const;
+type View = "queue" | "tuning" | "trusted";
 
-type Tab = "new" | "investigating" | "resolved" | "all";
-
-const TABS: readonly { value: Tab; label: string }[] = [
-  { value: "new", label: "Open" },
-  { value: "investigating", label: "Investigating" },
-  { value: "resolved", label: "Resolved" },
-  { value: "all", label: "All" },
+const VIEWS: readonly { value: View; label: string }[] = [
+  { value: "queue", label: "Queue" },
+  { value: "tuning", label: "Tuning" },
+  { value: "trusted", label: "Trusted activity" },
 ];
 
-// Computed client-side from sla_due_at rather than trusting escalated_at
-// alone: the escalation sweep runs on its own interval (see
-// internal/server/maintenance/escalation.go), so an incident can be
-// genuinely overdue for a few minutes before the sweep has caught it, and
-// the row should say so without waiting.
-function isOverdue(incident: Incident): boolean {
-  return (
-    incident.status !== "resolved" &&
-    !!incident.sla_due_at &&
-    new Date(incident.sla_due_at).getTime() < Date.now()
-  );
-}
-
 /**
- * The incident list and, beside it, the one incident being worked.
+ * The triage inbox: one page an analyst clears a day's queue from.
  *
- * One request for every status rather than one per tab: the tabs then carry
- * live counts, switching between them costs nothing, and the selected incident
- * survives a tab change instead of vanishing with the row that opened it.
+ * Status tabs with counts for the whole tenant, a strip of requests waiting
+ * on a decision, multi-select with bulk assign, resolve and tag, and a
+ * slide-out preview of one incident with its policy events and one-click
+ * actions. Two more views sit beside the queue: Tuning, which turns false
+ * positives into concrete policy changes, and Trusted activity, the
+ * destinations whose events are recorded but open no incident.
  */
 export function Incidents({
   session,
@@ -72,31 +90,87 @@ export function Incidents({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("new");
+  const [params, setParams] = useSearchParams();
+  const view: View =
+    params.get("view") === "tuning"
+      ? "tuning"
+      : params.get("view") === "trusted"
+        ? "trusted"
+        : "queue";
+  const setView = (v: View) => {
+    const next = new URLSearchParams(params);
+    if (v === "queue") next.delete("view");
+    else next.set("view", v);
+    setParams(next, { replace: true });
+  };
+  // Bumped when an entry is trusted from another view, so the list reloads.
+  const [trustedVersion, setTrustedVersion] = useState(0);
+
+  return (
+    <>
+      <PageHead
+        title="Incidents"
+        subtitle="Grouped by user, channel, and policy within an hour — one burst is one incident."
+      />
+      <div className="filters">
+        <Segmented
+          label="Incidents view"
+          value={view}
+          onChange={setView}
+          options={VIEWS}
+        />
+      </div>
+      {view === "queue" ? (
+        <Queue
+          session={session}
+          onUnauthenticated={onUnauthenticated}
+          onTrusted={() => setTrustedVersion((n) => n + 1)}
+        />
+      ) : view === "tuning" ? (
+        <TuningView
+          session={session}
+          onTrusted={() => setTrustedVersion((n) => n + 1)}
+        />
+      ) : (
+        <TrustedActivityView session={session} version={trustedVersion} />
+      )}
+    </>
+  );
+}
+
+function Queue({
+  session,
+  onUnauthenticated,
+  onTrusted,
+}: {
+  session: SessionInfo;
+  onUnauthenticated: () => void;
+  onTrusted: () => void;
+}) {
+  const [tab, setTab] = useState<InboxTab>("new");
   const [highOnly, setHighOnly] = useState(false);
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [tag, setTag] = useState("");
   const [selectedId, setSelectedId] = useState<string | undefined>();
+  const [checked, setChecked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | undefined>();
+  const [done, setDone] = useState<string | undefined>();
 
-  // ?id= selects an incident on arrival -- how the command palette opens
-  // one. An effect rather than the initial state, because the page is keyed
-  // on the path alone and does not remount for a new query string.
+  // ?id= selects an incident on arrival -- how the command palette and the
+  // notification links open one. An effect rather than the initial state,
+  // because the page is keyed on the path alone.
   const [params, setParams] = useSearchParams();
   const linkedId = params.get("id");
   useEffect(() => {
     if (linkedId) setSelectedId(linkedId);
   }, [linkedId]);
-  // ?overdue=1 is how the dashboard's "Overdue" row arrives: every status,
-  // narrowed to what is past its SLA. Applied on arrival only; the chips
-  // and tabs are the person's from then on.
+  // ?overdue=1 is how the dashboard's "Overdue" row arrives.
   const arrivedForOverdue = params.get("overdue") === "1";
   useEffect(() => {
     if (!arrivedForOverdue) return;
     setTab("all");
     setOverdueOnly(true);
   }, [arrivedForOverdue]);
-  // Closing takes the link out of the address as well, so a reload does not
-  // reopen what was just closed and the same link can open it again.
   const closePanel = () => {
     setSelectedId(undefined);
     if (linkedId) {
@@ -104,11 +178,9 @@ export function Incidents({
     }
   };
 
-  const incidents = useAsync(() => api.incidents(""), [], {
+  const incidents = useAsync(() => inboxApi.incidents(), [], {
     onUnauthenticated,
   });
-  // Whether escalation could have auto-filed a ticket at all; a failure to
-  // read the destinations just leaves the hint off.
   const ticketing = useAsync(
     () => api.ticketing().catch(() => ({ destinations: [] })),
     [],
@@ -120,65 +192,68 @@ export function Incidents({
   );
 
   // An auditor reads everything and changes nothing.
-  const canResolve = session.role !== "auditor";
+  const canTriage = session.role !== "auditor";
 
-  const all = useMemo(() => incidents.data ?? [], [incidents.data]);
-  const counts = useMemo(
-    () => ({
-      new: all.filter((i) => i.status === "new").length,
-      investigating: all.filter((i) => i.status === "investigating").length,
-      resolved: all.filter((i) => i.status === "resolved").length,
-      all: all.length,
-    }),
-    [all],
-  );
+  const all = useMemo(() => incidents.data?.incidents ?? [], [incidents.data]);
+  const counts = statusCounts(all, incidents.data?.counts);
+  const tags = useMemo(() => tagCounts(all), [all]);
+  const rows = filterQueue(all, { tab, highOnly, overdueOnly, tag });
+  const visibleIds = rows.map((r) => r.id);
+  // A bulk action acts on what is on screen: a row that left the view is
+  // dropped from the selection rather than acted on unseen.
+  const selection = pruneSelection(checked, visibleIds);
 
-  const rows = all.filter(
-    (i) =>
-      (tab === "all" || i.status === tab) &&
-      (!highOnly || i.risk_score >= 60) &&
-      (!overdueOnly || isOverdue(i)),
-  );
-
-  // The selected incident is looked up from the latest load, so a resolve or
-  // an assignment shows in the panel as soon as the list has reloaded.
   const selected = selectedId
     ? all.find((i) => i.id === selectedId)
     : undefined;
 
-  const resolve = async (id: string, resolution: string) => {
+  const reload = () => incidents.reload();
+
+  const resolve = async (
+    id: string,
+    resolution: ResolutionValue,
+    fp?: { fp_detector?: string; fp_cause?: FPCause },
+  ) => {
     setError(undefined);
     try {
-      await api.resolveIncident(id, resolution);
-      incidents.reload();
+      await inboxApi.resolve(id, resolution, fp);
+      reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not resolve");
     }
   };
 
-  const anyFilter = highOnly || overdueOnly;
+  const anyFilter = highOnly || overdueOnly || !!tag;
+  const total = incidents.data?.incidents.length ?? 0;
 
   return (
     <>
-      <PageHead
-        title="Incidents"
-        subtitle="Grouped by user, channel, and policy within an hour — one burst is one incident."
-        actions={
-          <button className="button button-small" onClick={incidents.reload}>
-            Refresh
-          </button>
-        }
-      />
+      <NeedsDecisionStrip session={session} />
 
       {error ? <Notice>{error}</Notice> : null}
+      {done ? (
+        <div className="notice notice-success" role="status">
+          {done}{" "}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => setDone(undefined)}
+          >
+            dismiss
+          </button>
+        </div>
+      ) : null}
 
       <div className="filters">
         <Segmented
           kind="tabs"
           label="Filter by status"
           value={tab}
-          onChange={setTab}
-          options={TABS.map((t) => ({ ...t, count: counts[t.value] }))}
+          onChange={(t) => {
+            setTab(t);
+            setChecked(new Set());
+          }}
+          options={INBOX_TABS.map((t) => ({ ...t, count: counts[t.value] }))}
         />
         <span className="filters-divider" aria-hidden="true" />
         <Chip on={highOnly} onClick={() => setHighOnly(!highOnly)}>
@@ -187,6 +262,22 @@ export function Incidents({
         <Chip on={overdueOnly} onClick={() => setOverdueOnly(!overdueOnly)}>
           Overdue
         </Chip>
+        {tags.length > 0 ? (
+          <select
+            className="select"
+            aria-label="Filter by tag"
+            value={tag}
+            onChange={(e) => setTag(e.target.value)}
+            style={{ width: "auto", minHeight: 30, fontSize: 12.5 }}
+          >
+            <option value="">Any tag</option>
+            {tags.map((t) => (
+              <option key={t.tag} value={t.tag}>
+                {t.tag} ({t.count})
+              </option>
+            ))}
+          </select>
+        ) : null}
         {anyFilter ? (
           <button
             type="button"
@@ -194,15 +285,33 @@ export function Incidents({
             onClick={() => {
               setHighOnly(false);
               setOverdueOnly(false);
+              setTag("");
             }}
           >
             clear
           </button>
         ) : null}
         <span className="muted filters-status">
-          Showing {rows.length} of {all.length}
+          Showing {rows.length} of {total}
         </span>
+        <button className="button button-small" onClick={reload}>
+          Refresh
+        </button>
       </div>
+
+      {canTriage && selection.size > 0 ? (
+        <BulkBar
+          session={session}
+          selected={[...selection]}
+          tagsInSelection={tagsInSelection(all, selection)}
+          onClear={() => setChecked(new Set())}
+          onDone={(summary) => {
+            setDone(summary);
+            setChecked(new Set());
+            reload();
+          }}
+        />
+      ) : null}
 
       {incidents.loading && !incidents.data ? (
         <Loading />
@@ -215,12 +324,26 @@ export function Incidents({
               <EmptyState>
                 {anyFilter
                   ? "No incidents match. Widen the status tab or clear a filter."
-                  : "No incidents with this status."}
+                  : tab === "new"
+                    ? "The queue is clear. Nothing new is waiting."
+                    : "No incidents with this status."}
               </EmptyState>
             ) : (
               <table className="table-cards">
                 <thead>
                   <tr>
+                    {canTriage ? (
+                      <th className="inbox-check">
+                        <input
+                          type="checkbox"
+                          aria-label="Select every incident shown"
+                          checked={allVisibleSelected(selection, visibleIds)}
+                          onChange={() =>
+                            setChecked(toggleAllVisible(selection, visibleIds))
+                          }
+                        />
+                      </th>
+                    ) : null}
                     <th>Risk</th>
                     <th>Status</th>
                     <th>User</th>
@@ -236,6 +359,11 @@ export function Incidents({
                       key={incident.id}
                       incident={incident}
                       selected={selectedId === incident.id}
+                      checkable={canTriage}
+                      checked={selection.has(incident.id)}
+                      onCheck={() =>
+                        setChecked(toggleSelected(selection, incident.id))
+                      }
                       onSelect={() => setSelectedId(incident.id)}
                       autoTicket={autoTicket}
                     />
@@ -245,17 +373,15 @@ export function Incidents({
             )}
           </div>
 
-          {/* The selected incident is a slide-over sheet over the list, not a
-              second column: the table stays full width and scannable behind a
-              dimmed backdrop, and the actions live at a fixed foot. */}
           {selected ? (
             <IncidentPanel
               key={selected.id}
               incident={selected}
               session={session}
-              canResolve={canResolve}
+              canTriage={canTriage}
               onResolve={resolve}
-              onChanged={incidents.reload}
+              onChanged={reload}
+              onTrusted={onTrusted}
               onClose={closePanel}
             />
           ) : null}
@@ -268,17 +394,33 @@ export function Incidents({
 function IncidentRow({
   incident,
   selected,
+  checkable,
+  checked,
+  onCheck,
   onSelect,
   autoTicket,
 }: {
   incident: Incident;
   selected: boolean;
+  checkable: boolean;
+  checked: boolean;
+  onCheck: () => void;
   onSelect: () => void;
   /** Whether escalation could have filed a ticket in this workspace. */
   autoTicket: boolean;
 }) {
   return (
     <tr className="clickable" aria-selected={selected} onClick={onSelect}>
+      {checkable ? (
+        <td className="inbox-check" onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            aria-label={`Select incident ${incident.id.slice(0, 8)}`}
+            checked={checked}
+            onChange={onCheck}
+          />
+        </td>
+      ) : null}
       <td data-label="Risk">
         <RiskBadge score={incident.risk_score} />
       </td>
@@ -287,6 +429,7 @@ function IncidentRow({
         {incident.resolution ? (
           <div className="tile-note">
             {incident.resolution.replace("_", " ")}
+            {incident.fp_detector ? ` · ${incident.fp_detector}` : ""}
           </div>
         ) : null}
         {isOverdue(incident) ? (
@@ -301,26 +444,25 @@ function IncidentRow({
         (incident.escalated_at || incident.risk_threshold_breached_at) ? (
           <div
             className="tile-note"
-            title={
-              [
-                incident.escalated_at
-                  ? `SLA breach noticed ${absoluteTime(incident.escalated_at)}`
-                  : null,
-                incident.risk_threshold_breached_at
-                  ? `risk score crossed the tenant's threshold ${absoluteTime(incident.risk_threshold_breached_at)}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ") +
-              " -- an automatic ticket was attempted then to any destination with auto-file enabled. The Ticketing page shows each destination's health, not a record of this specific attempt."
-            }
+            title="An automatic ticket was attempted to any destination with auto-file enabled. The Ticketing page shows each destination's health, not a record of this specific attempt."
           >
             auto-ticket may already exist
           </div>
         ) : null}
       </td>
       <td data-label="User">
-        <span className="path">{shortPath(incident.user_ref, 28)}</span>
+        <span className="path" title={subjectTitle(incident.user_ref)}>
+          {subjectLabel(incident.user_ref)}
+        </span>
+        {(incident.tags ?? []).length > 0 ? (
+          <div className="inbox-row-tags">
+            {(incident.tags ?? []).map((t) => (
+              <span key={t} className="badge" data-tone="neutral">
+                {t}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </td>
       <td data-label="Channel" className="muted">
         <ChannelTag channel={incident.channel} />
@@ -336,8 +478,6 @@ function IncidentRow({
         {relativeTime(incident.last_seen)}
       </td>
       <td data-wide>
-        {/* The whole row selects, but a real button is what the keyboard and
-            a screen reader reach. */}
         <button
           type="button"
           className="button button-small"
@@ -355,33 +495,48 @@ function IncidentRow({
 }
 
 /**
- * Everything about one incident, as a slide-over sheet over the list.
- *
- * An expanded table row pushed every incident below it down the page and
- * disappeared the moment the list refreshed under a status change. A sheet
- * keeps the list full-width and scannable behind a dimmed backdrop, keeps the
- * actions at a fixed foot, and lets an analyst step through rows without the
- * page jumping. It is a real dialog: the focus moves into it, Escape closes
- * it, and a click on the backdrop closes it too.
+ * One incident as a slide-out preview: who and where, the policy, a timeline
+ * of the policy events that matched (never other activity), the masked match
+ * text behind the evidence grant, and the one-click actions at a fixed foot.
  */
 function IncidentPanel({
   incident,
   session,
-  canResolve,
+  canTriage,
   onResolve,
   onChanged,
+  onTrusted,
   onClose,
 }: {
   incident: Incident;
   session: SessionInfo;
-  canResolve: boolean;
-  onResolve: (id: string, resolution: string) => void;
+  canTriage: boolean;
+  onResolve: (
+    id: string,
+    resolution: ResolutionValue,
+    fp?: { fp_detector?: string; fp_cause?: FPCause },
+  ) => void;
   onChanged: () => void;
+  onTrusted: () => void;
   onClose: () => void;
 }) {
-  const [resolving, setResolving] = useState(false);
   const [ticketBusy, setTicketBusy] = useState(false);
   const [ticketResult, setTicketResult] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [actionNote, setActionNote] = useState<string | undefined>();
+  const isAdmin = session.role === "owner" || session.role === "admin";
+
+  // Ten is enough to see the shape of an incident; the full set is a click
+  // away on All events, filtered to this incident.
+  const events = useAsync(
+    () =>
+      api.events({ incident_id: incident.id, limit: 10 }).then((r) => r.events),
+    [incident.id],
+  );
+  const loaded = events.data ?? [];
+  const detectors = detectorsIn(loaded);
+  const defaultDetector = likelyDetector(loaded);
+  const host = loaded.map(trustableHost).find(Boolean) ?? "";
 
   const createTicket = async () => {
     setTicketBusy(true);
@@ -402,11 +557,25 @@ function IncidentPanel({
     }
   };
 
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    setActionNote(undefined);
+    try {
+      await fn();
+      setActionNote(ok);
+      onChanged();
+    } catch (err) {
+      setActionNote(err instanceof Error ? err.message : "Could not do that");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const band = bandOf(incident.risk_score);
 
   return (
     <Sheet
-      label={`Incident: ${incident.user_ref || "unknown user"} on ${channelLabel(incident.channel)}`}
+      label={`Incident: ${subjectLabel(incident.user_ref, "case")} on ${channelLabel(incident.channel)}`}
       panelClassName="triage-aside"
       onClose={onClose}
     >
@@ -444,8 +613,11 @@ function IncidentPanel({
         <dl className="triage-meta">
           <div>
             <dt>User</dt>
-            <dd className="mono" title={incident.user_ref}>
-              {shortPath(incident.user_ref, 32)}
+            <dd
+              className="mono"
+              title={subjectTitle(incident.user_ref, "case")}
+            >
+              {subjectLabel(incident.user_ref, "case")}
             </dd>
           </div>
           <div>
@@ -462,9 +634,18 @@ function IncidentPanel({
             <dd>{channelLabel(incident.channel)}</dd>
           </div>
           <div>
-            <dt>Last seen</dt>
-            <dd title={absoluteTime(incident.last_seen)}>
-              {relativeTime(incident.last_seen)}
+            <dt>Policy</dt>
+            <dd>
+              {incident.policy_id ? (
+                <Link to={policyEditorLink(incident.policy_id)}>
+                  {incident.policy_name || "Deleted policy"}
+                  {incident.policy_version
+                    ? ` · v${incident.policy_version}`
+                    : ""}
+                </Link>
+              ) : (
+                "—"
+              )}
             </dd>
           </div>
         </dl>
@@ -476,56 +657,108 @@ function IncidentPanel({
       </div>
 
       <div className="triage-aside-body">
+        <section>
+          <h3 className="eyebrow">Tags</h3>
+          <TagEditor
+            incident={incident}
+            canTriage={canTriage}
+            onChanged={onChanged}
+          />
+        </section>
         <TriagePanel
           incident={incident}
           session={session}
-          canTriage={canResolve}
+          canTriage={canTriage}
           onChanged={onChanged}
         />
         <section>
-          <h3 className="eyebrow">Events · {incident.event_count}</h3>
-          <IncidentDetail incident={incident} session={session} />
+          <h3 className="eyebrow">
+            Timeline · {incident.event_count} policy events
+          </h3>
+          <p className="tile-note" style={{ marginTop: 0 }}>
+            Only the events this incident&apos;s policy matched. Nothing else
+            the person did is recorded here.
+          </p>
+          <IncidentTimeline
+            incident={incident}
+            session={session}
+            events={events}
+          />
         </section>
       </div>
 
       <div className="triage-aside-foot">
-        {canResolve && incident.status !== "resolved" ? (
-          resolving ? (
-            <div className="triage-actions">
-              <span className="eyebrow">Resolve as</span>
-              {RESOLUTIONS.map((r) => (
-                <button
-                  key={r.value}
-                  type="button"
-                  className="button button-small"
-                  onClick={() => {
-                    setResolving(false);
-                    onResolve(incident.id, r.value);
-                  }}
-                >
-                  {r.label}
-                </button>
-              ))}
+        {canTriage && incident.status !== "resolved" ? (
+          <ResolveButtons
+            key={defaultDetector}
+            detectors={detectors}
+            defaultDetector={defaultDetector}
+            busy={busy}
+            onResolve={(resolution, fp) =>
+              onResolve(incident.id, resolution, fp)
+            }
+          />
+        ) : null}
+        {canTriage ? (
+          <div className="triage-actions">
+            {incident.status !== "waiting" && incident.status !== "resolved" ? (
               <button
                 type="button"
                 className="button button-small"
-                onClick={() => setResolving(false)}
+                disabled={busy}
+                title="Parked on someone outside the security team. Still open, still on the SLA clock."
+                onClick={() =>
+                  act(
+                    () => api.setIncidentStatus(incident.id, "waiting"),
+                    "Marked as waiting on someone.",
+                  )
+                }
               >
-                Cancel
+                Waiting on someone
               </button>
-            </div>
-          ) : (
-            <div className="triage-actions">
+            ) : null}
+            {incident.status === "waiting" ? (
               <button
                 type="button"
-                className="button button-primary"
-                onClick={() => setResolving(true)}
+                className="button button-small"
+                disabled={busy}
+                onClick={() =>
+                  act(
+                    () => api.setIncidentStatus(incident.id, "investigating"),
+                    "Back to investigating.",
+                  )
+                }
               >
-                Resolve…
+                Back to investigating
               </button>
-            </div>
-          )
+            ) : null}
+            {isAdmin && host && incident.policy_id ? (
+              <button
+                type="button"
+                className="button button-small"
+                disabled={busy}
+                title={`Events to ${host} under this policy will still be recorded but will no longer open incidents. Reversible under Trusted activity.`}
+                onClick={() =>
+                  act(async () => {
+                    await inboxApi.trust({
+                      destination: host,
+                      policy_id: incident.policy_id,
+                      note: `From incident ${incident.id.slice(0, 8)}`,
+                    });
+                    onTrusted();
+                  }, `${host} is now trusted for this policy.`)
+                }
+              >
+                Trust {host}
+              </button>
+            ) : null}
+          </div>
         ) : null}
+        <EscalateControl
+          incident={incident}
+          canTriage={canTriage}
+          onChanged={onChanged}
+        />
         <div className="triage-actions">
           {session.role === "owner" ||
           session.role === "admin" ||
@@ -538,7 +771,7 @@ function IncidentPanel({
               Breach notification draft
             </a>
           ) : null}
-          {canResolve ? (
+          {canTriage ? (
             <button
               type="button"
               className="button button-small"
@@ -550,6 +783,7 @@ function IncidentPanel({
             </button>
           ) : null}
         </div>
+        {actionNote ? <p className="tile-note">{actionNote}</p> : null}
         {ticketResult ? (
           <div
             className={
@@ -567,22 +801,16 @@ function IncidentPanel({
   );
 }
 
-/** The events behind an incident, loaded only when the incident is opened. */
-function IncidentDetail({
+/** The policy events behind an incident, oldest last. */
+function IncidentTimeline({
   incident,
   session,
+  events,
 }: {
   incident: Incident;
   session: SessionInfo;
+  events: AsyncState<EventRow[]>;
 }) {
-  // Ten is enough to see the shape of an incident. The full set is a click away
-  // on the events page, filtered to this incident.
-  const events = useAsync(
-    () =>
-      api.events({ incident_id: incident.id, limit: 10 }).then((r) => r.events),
-    [incident.id],
-  );
-
   if (events.loading && !events.data)
     return <div className="empty">Loading events…</div>;
   if (events.error) return <Notice>{events.error}</Notice>;
@@ -616,9 +844,6 @@ function IncidentDetail({
             <div className="timeline-body">
               <div>
                 <strong>{event.operation}</strong>{" "}
-                {/* Paths come from the endpoint and can contain anything a
-                    user can name a file. React escapes it; the title carries
-                    the full value for inspection. */}
                 <span className="path" title={event.object_path}>
                   {shortPath(event.object_path)}
                 </span>
@@ -632,6 +857,12 @@ function IncidentDetail({
                 {event.enforced ? "" : " (monitored)"}
                 {event.redacted ? " · content redacted" : ""}
                 {event.sanitized ? " · attachment sanitized" : ""}
+                {event.justification
+                  ? ` · reason given: “${event.justification}”`
+                  : ""}
+                {event.justification_declined
+                  ? " · declined to give a reason"
+                  : ""}
               </div>
               <EvidencePanel eventID={event.id} session={session} />
             </div>
@@ -640,7 +871,7 @@ function IncidentDetail({
       </ol>
       {incident.event_count > rows.length ? (
         <p className="tile-note">
-          Showing {rows.length} of {incident.event_count}.
+          Showing the latest {rows.length} of {incident.event_count}.
         </p>
       ) : null}
     </>
