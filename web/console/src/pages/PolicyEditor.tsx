@@ -860,6 +860,14 @@ function WhatStep({
           0.5). A name the bundle does not carry matches nothing.
         </p>
       </details>
+      <ListInput
+        id="psource"
+        label="Only files downloaded from (optional)"
+        values={state.sourceDomains}
+        onChange={(v) => set("sourceDomains", v)}
+        placeholder="crm.example.com, *.sharepoint.com"
+        hint="Matched against where Windows and macOS record a file was downloaded from. Linux records no source, so there this never matches."
+      />
     </fieldset>
   );
 }
@@ -1017,6 +1025,25 @@ function WhereStep({
 
       <fieldset className="fieldset">
         <legend>Destination</legend>
+        <div className="field">
+          <span className="field-heading">Whose account</span>
+          <Segmented
+            label="Whose account"
+            value={state.destinationAccount}
+            onChange={(v) => set("destinationAccount", v)}
+            options={[
+              { value: "", label: "Either" },
+              { value: "personal", label: "Personal account" },
+              { value: "corporate", label: "Company account" },
+            ]}
+          />
+          <p className="tile-note">
+            Read by the browser extension from the signed-in account on Gmail,
+            Google Drive, OneDrive and SharePoint (Outlook for work only
+            sometimes). Where it cannot tell, the rule does not match. Company
+            domains are set under Settings.
+          </p>
+        </div>
         <div className="field">
           <Segmented
             label="Destination mode"
@@ -1331,6 +1358,37 @@ function ThenStep({
             placeholder="Aadhaar data cannot be copied to removable media."
           />
         </div>
+        <div className="field">
+          <label htmlFor="pinstead">What to do instead</label>
+          <input
+            id="pinstead"
+            className="input"
+            value={state.instead}
+            maxLength={300}
+            onChange={(e) => set("instead", e.target.value)}
+            placeholder="Use the approved file share."
+          />
+          <p className="tile-note">
+            Shown beside the reason, with a button to ask for an exception.
+          </p>
+        </div>
+        {state.channels.length === 0 || state.channels.includes("ai_prompt") ? (
+          <div className="field">
+            <label htmlFor="paitool">Approved AI tool (optional)</label>
+            <input
+              id="paitool"
+              className="input"
+              type="url"
+              value={state.approvedAITool}
+              onChange={(e) => set("approvedAITool", e.target.value)}
+              placeholder="https://ai.company.com"
+            />
+            <p className="tile-note">
+              When an AI prompt is stopped or redacted, the person is offered
+              "Use this instead".
+            </p>
+          </div>
+        ) : null}
 
         {state.verdict === "justify" ? (
           <ReasonsPicker
