@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "console-phase1",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["--prefix", "web/console", "vite", "web/console", "--config", "web/console/vite.preview.local.ts"],
+      "port": 18690
+    }
+  ]
+}

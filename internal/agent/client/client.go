@@ -428,6 +428,9 @@ type HeartbeatResponse struct {
 	// AgentUpdate is an agent version this device's ring has been offered;
 	// see internal/agent/selfupdate.
 	AgentUpdate *protocol.AgentUpdate `json:"agent_update,omitempty"`
+	// Settings is a newer signed settings document, when the server has one.
+	// Verified by internal/agent/tamper before anything in it is used.
+	Settings *protocol.SignedAgentSettings `json:"settings,omitempty"`
 }
 
 func (c *Client) Heartbeat(ctx context.Context, hb protocol.Heartbeat) (HeartbeatResponse, error) {

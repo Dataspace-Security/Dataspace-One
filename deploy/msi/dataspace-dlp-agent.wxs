@@ -58,6 +58,13 @@
       msiexec /i DataspaceOneAgent.msi ^
         SERVER=https://dlp.bank.example:8443 ^
         TOKEN=dsdlp_ent_... /quiet
+
+    UNINSTALLCODE  removal only, and only while tamper protection is on: the
+                   device's uninstall code from the console. Without the right
+                   one the removal fails and rolls back, and the attempt is
+                   reported. An upgrade needs no code.
+
+      msiexec /x DataspaceOneAgent.msi UNINSTALLCODE=XXXX-XXXX-XXXX-XXXX /quiet
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <!-- Version comes from scripts/build-msi.sh (VERSION, as major.minor.build,
@@ -87,6 +94,7 @@
     <Property Id="SERVER" Secure="yes" />
     <Property Id="TOKEN" Secure="yes" />
     <Property Id="PROXY" Secure="yes" />
+    <Property Id="UNINSTALLCODE" Secure="yes" />
 
     <!-- Keep the token out of the installer log.
          %WINDIR%\Installer logs are world-readable by default, and an enrollment
@@ -97,8 +105,9 @@
          attribute, which compiles to exactly this. The attribute is the nicer
          spelling and is what WiX documents; the table is what MSI reads, and
          every toolchain understands it rather than one. -->
-    <!-- PROXY too: a proxy URL can carry a service account's password. -->
-    <Property Id="MsiHiddenProperties" Value="TOKEN;PROXY" />
+    <!-- PROXY too: a proxy URL can carry a service account's password. And
+         UNINSTALLCODE: it removes the agent from this machine. -->
+    <Property Id="MsiHiddenProperties" Value="TOKEN;PROXY;UNINSTALLCODE" />
 
     <!-- No launch conditions on SERVER and TOKEN.
          The agent already refuses an install without them, with a message
@@ -169,9 +178,26 @@
                   Impersonate="no"
                   Return="check" />
 
+    <!-- Removal checks the uninstall code (tamper protection, see
+         docs/TAMPER_PROTECTION.md) and fails, rolling the removal back, when
+         protection is on and the code is missing or wrong: Return="check".
+         A machine whose service is already gone, or that was never
+         protected, still uninstalls: the agent needs no code there and
+         returns success.
+
+         An upgrade runs the separate action below with -upgrade, which
+         needs no code because it removes nothing: a protected service stays
+         registered and the new version's `install` adopts it. -->
     <CustomAction Id="RunAgentUninstall"
                   FileKey="dssone_agent.exe"
-                  ExeCommand="uninstall"
+                  ExeCommand="uninstall -code &quot;[UNINSTALLCODE]&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="check" />
+
+    <CustomAction Id="RunAgentUpgradeRemove"
+                  FileKey="dssone_agent.exe"
+                  ExeCommand="uninstall -upgrade"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore" />
@@ -196,7 +222,8 @@
            `install` then refused an existing service and rolled the whole
            upgrade back. The service is gone for the seconds between the two;
            the enrolled identity is kept, so the device comes back as itself. -->
-      <Custom Action="RunAgentUninstall" After="UnpublishFeatures">REMOVE~="ALL"</Custom>
+      <Custom Action="RunAgentUninstall" After="UnpublishFeatures">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RunAgentUpgradeRemove" After="UnpublishFeatures">REMOVE~="ALL" AND UPGRADINGPRODUCTCODE</Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>

@@ -48,7 +48,7 @@ const (
 func ChangeAction(a string) bool {
 	switch a {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
-		ChangeActionBundlePublish:
+		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate:
 		return true
 	}
 	return false
@@ -131,6 +131,7 @@ func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (m
 		ChangeActionRetention:          ChangeModeDirect,
 		ChangeActionBilling:            ChangeModeDirect,
 		ChangeActionBundlePublish:      ChangeModeDirect,
+		ChangeActionAgentSecretsRotate: ChangeModeDirect,
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select action, mode from change_approval_settings`)

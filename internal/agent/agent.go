@@ -36,6 +36,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
+	"github.com/dataspace-security/dssone/internal/agent/tamper"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -112,6 +113,13 @@ type Agent struct {
 	dropped    atomic.Int64
 	inspects   atomic.Int64
 	verdicts   atomic.Int64
+
+	// guard is tamper protection: the signed settings, the pinned fields,
+	// the uninstall code and service hardening (tamper_hooks.go).
+	guard *tamper.Guard
+	// tamperEvents is the guard's detection count as of the heartbeat in
+	// flight, so its answer clears only what it carried.
+	tamperEvents atomic.Int64
 }
 
 // Options assemble an agent.
@@ -144,6 +152,11 @@ type Options struct {
 	// agent when it exits, without which it will not update itself.
 	Executable string
 	Supervised bool
+	// Harden and Hardened apply and read service hardening for tamper
+	// protection. Set by the command only for a Windows system service; nil
+	// everywhere else, where there is nothing to harden.
+	Harden   func(on bool) error
+	Hardened func() (bool, error)
 }
 
 func New(opt Options) (*Agent, error) {
@@ -156,6 +169,14 @@ func New(opt Options) (*Agent, error) {
 	if opt.Log == nil {
 		opt.Log = slog.Default()
 	}
+
+	// Before anything reads the configuration: while tamper protection is
+	// on, the server address and mode are the signed ones, whatever
+	// config.json or a flag now says.
+	guard, enforced := tamper.Open(opt.Config, tamper.Options{
+		Identity: opt.Identity, Log: opt.Log, Harden: opt.Harden, Hardened: opt.Hardened,
+	})
+	opt.Config = enforced
 
 	key, err := config.SpoolKey(opt.Config.DataDir)
 	if err != nil {
@@ -208,6 +229,7 @@ func New(opt Options) (*Agent, error) {
 	}
 
 	a := &Agent{
+		guard: guard,
 		cfg:   opt.Config,
 		id:    opt.Identity,
 		log:   opt.Log,
@@ -730,6 +752,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 			}
 		}
 
+		a.beforeBeat(ctx)
 		beat := a.heartbeat()
 		resp, err := a.api().Heartbeat(ctx, beat)
 		switch {
@@ -762,6 +785,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		}
 
 		a.setEnforcementSuppressed(resp.EnforcementDisabled, resp.EnforcementReason)
+		a.afterBeat(resp)
 
 		if a.updater != nil {
 			a.updater.CheckedIn()
@@ -808,7 +832,7 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 		update = a.updater.Status()
 	}
 
-	return protocol.Heartbeat{
+	hb := protocol.Heartbeat{
 		Update:        update,
 		DeviceID:      a.id.DeviceID,
 		SentAt:        time.Now().UTC(),
@@ -853,6 +877,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			ContentRejected:   contentRejected,
 		},
 	}
+	a.tamperHealth(&hb)
+	return hb
 }
 
 // policyLoop long-polls for new policy.
