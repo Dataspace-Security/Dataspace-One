@@ -172,14 +172,18 @@ re-registers the service and restarts it onto the new binary; the identity is
 kept, and no token or uninstall code is needed. A package upgrade does not
 take the service down first: the old package's pre-remove skips upgrades.
 
-**Self-update does not work on the package install yet.** The control plane's
-ring-by-ring agent update ([README.md](README.md#upgrades-self-update-through-the-rollout-rings))
-swaps the new binary in beside the running one, in `/usr/bin`. The packaged
-unit runs the agent with `ProtectSystem=strict`, which makes `/usr` read-only
-to it, so the swap is expected to fail and the agent to report the update as
-failed. That has not been run yet; until it has, and until the packages have a
-supported self-update path, upgrade Linux machines with packages, and expect
-Linux devices in a ring to count against an agent update's failure threshold.
+**Self-update leaves the package install to the package manager.** The
+control plane's ring-by-ring agent update
+([README.md](README.md#upgrades-self-update-through-the-rollout-rings)) swaps
+a new binary in beside the running one. The deb and rpm put the agent in
+`/usr/bin`, which the packaged unit's `ProtectSystem=strict` makes read-only
+to it, and which the package manager owns. So an agent installed from a
+package (its binary is under `/usr/bin` or `/usr/sbin`, or listed by dpkg for
+`dssone-agent`) does not try: it reports the offer as *updated by package
+manager*, and the control plane leaves those devices out of the update's
+health check, so a mixed fleet's update is not halted by them. They count as
+on the new version once your repository carries it and they upgrade. Upgrade
+Linux machines with packages.
 
 ## Uninstall
 
