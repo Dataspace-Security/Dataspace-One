@@ -32,6 +32,7 @@ import { MyActivity } from "./pages/MyActivity";
 import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
 import { Policies } from "./pages/Policies";
+import { PolicyTemplates } from "./pages/PolicyTemplates";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
 import { Classifiers } from "./pages/Classifiers";
@@ -383,6 +384,17 @@ function Shell({
                 <Route
                   path="/bundles"
                   element={<Navigate to="/policies#versions" replace />}
+                />
+                {/* The template gallery: a pre-fill page under Protect,
+                    next to the Policies it opens. */}
+                <Route
+                  path="/policy-templates"
+                  element={
+                    <PolicyTemplates
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/rollout"
