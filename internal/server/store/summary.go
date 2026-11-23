@@ -68,7 +68,7 @@ func (db *DB) summaryOver(ctx context.Context, tenantID uuid.UUID, now time.Time
 			  (select count(*) from devices where quarantined_at is not null and retired_at is null),
 			  (select count(*) from devices where last_seen_at > $1 and retired_at is null),
 			  (select count(*) from incidents where status = 'new'),
-			  (select count(*) from incidents where status = 'investigating'),
+			  (select count(*) from incidents where status in ('investigating', 'waiting')),
 			  (select count(*) from incidents where status = 'resolved' and updated_at > $2),
 			  (select count(*) from incidents where status <> 'resolved' and sla_due_at < $3),
 			  (select count(*) from events where occurred_at > $4),

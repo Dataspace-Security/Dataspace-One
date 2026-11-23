@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
@@ -205,6 +206,8 @@ func (s *Server) handleSCIMResourceTypes(w http.ResponseWriter, r *http.Request)
 		"Resources": []map[string]any{{
 			"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"},
 			"id":      "User", "name": "User", "endpoint": "/Users", "schema": scimUserSchema,
+			// manager only, for escalating an incident (scim_manager.go).
+			"schemaExtensions": []map[string]any{{"schema": scimEnterpriseSchema, "required": false}},
 		}, {
 			"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"},
 			"id":      "Group", "name": "Group", "endpoint": "/Groups", "schema": scimGroupSchema,
@@ -318,8 +321,17 @@ func (s *Server) handleSCIMCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body scimUserBody
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err == nil {
+		err = json.Unmarshal(raw, &body)
+	}
+	if err != nil {
 		writeSCIMError(w, http.StatusBadRequest, "invalidSyntax", "malformed request")
+		return
+	}
+	managerRef, managerSent, err := scimEnterpriseManagerOf(raw)
+	if err != nil {
+		writeSCIMError(w, http.StatusBadRequest, "invalidValue", err.Error())
 		return
 	}
 	email := body.email()
@@ -348,6 +360,12 @@ func (s *Server) handleSCIMCreateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.auditOn(r, p, "scim.user.create", "user", u.ID.String(), map[string]any{"email": email, "role": role})
+	if managerSent {
+		if err := s.applySCIMManager(r, p, u.ID, email, managerRef); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	m, err := s.db.GetMember(r.Context(), p.TenantID, u.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -368,8 +386,17 @@ func (s *Server) handleSCIMReplaceUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body scimUserBody
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err == nil {
+		err = json.Unmarshal(raw, &body)
+	}
+	if err != nil {
 		writeSCIMError(w, http.StatusBadRequest, "invalidSyntax", "malformed request")
+		return
+	}
+	managerRef, managerSent, err := scimEnterpriseManagerOf(raw)
+	if err != nil {
+		writeSCIMError(w, http.StatusBadRequest, "invalidValue", err.Error())
 		return
 	}
 	var role *string
@@ -382,6 +409,12 @@ func (s *Server) handleSCIMReplaceUser(w http.ResponseWriter, r *http.Request) {
 		role = &r2
 	}
 	name := body.displayName()
+	if managerSent {
+		if err := s.applySCIMManager(r, p, m.ID, m.Email, managerRef); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	s.applySCIMChange(w, r, p, m, &name, role, body.Active)
 }
 
@@ -409,12 +442,28 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		name   *string
-		role   *string
-		active *bool
+		name    *string
+		role    *string
+		active  *bool
+		manager *string
 	)
 	apply := func(path string, raw json.RawMessage) error {
 		switch strings.ToLower(path) {
+		case strings.ToLower(scimEnterpriseManager):
+			ref, ok := scimManagerRef(raw)
+			if !ok {
+				return errors.New("manager must be an object with a value, or a string")
+			}
+			manager = &ref
+		case strings.ToLower(scimEnterpriseSchema):
+			// The extension as an object: {"manager": {...}}.
+			ref, present, err := scimEnterpriseManagerOf([]byte(`{"` + scimEnterpriseSchema + `":` + string(raw) + `}`))
+			if err != nil {
+				return err
+			}
+			if present {
+				manager = &ref
+			}
 		case "active":
 			b, err := scimBool(raw)
 			if err != nil {
@@ -441,7 +490,13 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 		return nil // attributes this product does not hold are ignored
 	}
 	for _, op := range body.Operations {
-		if o := strings.ToLower(op.Op); o != "replace" && o != "add" {
+		o := strings.ToLower(op.Op)
+		if o == "remove" && strings.EqualFold(op.Path, scimEnterpriseManager) {
+			cleared := ""
+			manager = &cleared
+			continue
+		}
+		if o != "replace" && o != "add" {
 			continue
 		}
 		if op.Path == "" {
@@ -461,6 +516,12 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := apply(op.Path, op.Value); err != nil {
 			writeSCIMError(w, http.StatusBadRequest, "invalidValue", err.Error())
+			return
+		}
+	}
+	if manager != nil {
+		if err := s.applySCIMManager(r, p, m.ID, m.Email, *manager); err != nil {
+			s.fail(w, r, err)
 			return
 		}
 	}
