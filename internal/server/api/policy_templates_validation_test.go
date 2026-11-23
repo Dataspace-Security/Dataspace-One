@@ -2,6 +2,7 @@ package api
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/detection"
@@ -94,6 +95,103 @@ func TestPolicyTemplateVerdictsAreTheGallerysBadges(t *testing.T) {
 		// is not a record.
 		if tpl.Verdict == VerdictRecord && tpl.Document.Action.NotifyUser {
 			t.Errorf("template %s is a record but would notify the user", tpl.ID)
+		}
+	}
+}
+
+// The shape contract the console relies on: the editor's form absorbs one
+// clause per control -- a channel leaf, an operation leaf, a data row, a
+// label row, a destination selector, an application selector, and an any
+// group whose members are all data rows. A pre-fill that breaks the shape
+// (a nested all, a not, a label inside the any group, two fields on one
+// node) lands in the form's pass-through notice, and a template card that
+// says "one click" and shows "these settings are kept as stored" is a
+// card that did not do what it promised. The test walks every document
+// the way stateFromDetail's own absorb does.
+func TestPolicyTemplateDocumentsAreEditorShaped(t *testing.T) {
+	// names reports which of two sub-selectors is set, for the message.
+	names := func(s *policy.Subject, d *policy.DeviceSel) []string {
+		var out []string
+		if s != nil {
+			out = append(out, "subject")
+		}
+		if d != nil {
+			out = append(out, "device")
+		}
+		return out
+	}
+
+	// membersOf reports the clauses of a document: one all's members, or
+	// the single leaf itself.
+	checkMembers := func(t *testing.T, tpl *policyTemplate, members []policy.Condition) {
+		for _, m := range members {
+			// One field per node, the editor's own formClauses rule.
+			if m.All == nil && m.Any == nil && m.Not == nil {
+				fields := 0
+				if len(m.Channel) > 0 {
+					fields++
+				}
+				if len(m.Operation) > 0 {
+					fields++
+				}
+				if m.Data != nil {
+					fields++
+				}
+				if m.Destination != nil {
+					fields++
+				}
+				if m.Application != nil {
+					fields++
+				}
+				if m.Subject != nil || m.Device != nil {
+					// Neither selector has a form control at all; the
+					// catalogue does not build for a directory that is
+					// not built.
+					t.Errorf("template %s uses %s, which the editor has no control for",
+						tpl.ID, strings.Join(names(m.Subject, m.Device), " and "))
+				}
+				if fields > 1 {
+					t.Errorf("template %s has a node with %d fields set", tpl.ID, fields)
+				}
+				if m.Data != nil && (m.Data.Dataset != "" || m.Data.Fingerprint != "" ||
+					m.Data.MinRecords > 0 || m.Data.MinFields > 0 || m.Data.MinSimilarity > 0) {
+					// The exact-match fields the catalogue does not start
+					// from: a template is the first step, and the
+					// editor's Exact match stays folded for a reason.
+					t.Errorf("template %s's data clause names a dataset or fingerprint", tpl.ID)
+				}
+				continue
+			}
+			// A group node: only an any of data rows is a form shape.
+			if m.Any != nil {
+				for _, row := range m.Any {
+					if row.Data == nil || row.Data.Detector == "" || row.Data.MinConfidence != 0 {
+						t.Errorf("template %s's any group has a member the form's detector "+
+							"mode does not build: %+v", tpl.ID, row)
+					}
+				}
+				continue
+			}
+			if m.All != nil {
+				// A nested all is not a shape the form's detector rows
+				// build: "all of these" lives in the mode control, not
+				// in the rule.
+				t.Errorf("template %s has a nested all", tpl.ID)
+				continue
+			}
+			if m.Not != nil {
+				t.Errorf("template %s has a not clause", tpl.ID)
+			}
+		}
+	}
+
+	for i := range policyTemplates {
+		tpl := &policyTemplates[i]
+		m := tpl.Document.Match
+		if m.All != nil {
+			checkMembers(t, tpl, m.All)
+		} else {
+			checkMembers(t, tpl, []policy.Condition{m})
 		}
 	}
 }

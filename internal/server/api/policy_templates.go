@@ -16,22 +16,24 @@ import (
 // identifiers are the reason they bought a DLP; the other packs are the
 // follow-on cases.
 //
-// The catalogue lives in the server, not the agent: it is data, and it ships
-// through the existing signed-bundle/policy machinery the moment an
+// The catalogue lives in the server, not the agent: it is data, and it
+// ships through the existing signed-bundle/policy machinery the moment an
 // administrator turns one of its templates into a policy -- no new channel,
 // no version to keep in step with the agent binary. A content pack (a new
-// detector, a wider vocabulary) does not need to change this file, because a
-// template is only ever a *pre-fill*: the rule an administrator gets, not a
-// rule the fleet is given.
+// detector, a wider vocabulary) does not need to change this file, because
+// a template is only ever a *pre-fill*: the rule an administrator gets, not
+// a rule the fleet is given.
 //
 // Each template is one plain sentence plus a Record / Warn / Block badge
 // (the verdict: log, warn or block), and the whole policy document behind
-// it -- detectors, labels, channels, destinations, operations, verdict, the
-// message shown to the user. The document is the shape a stored policy
-// round-trips in the console's editor (web/console/src/lib/policyForm.ts's
-// stateFromDetail), so choosing a template never hands the editor a rule it
-// cannot show or would break on save. Every template is validated with the
-// same policyRequest.validate() a real policy is, in
+// it -- detectors, labels, channels, destinations, operations, the verdict
+// and the message the endpoint shows. The document is the shape the
+// console's editor pre-fills from (web/console/src/lib/policyForm.ts's
+// stateFromDetail): every clause is one the form carries a control for,
+// so choosing a template lands in an editor with nothing in its
+// pass-through notice, and saving one changes nothing the form did not
+// show. Every template is also validated with the same
+// policyRequest.validate() a real policy is, in
 // policy_templates_validation_test.go: a template that would be refused at
 // publish time is a catalogue bug, not an author's.
 
@@ -144,15 +146,18 @@ var packMetaOrder = []packMeta{
 	},
 	{
 		ID: PackRemovable, Label: "Removable media",
-		Blurb: "USB and other removable drives: what may be copied off, and what may not.",
+		Blurb: "USB and other removable drives: what may be copied off, and " +
+			"what may not.",
 	},
 	{
 		ID: PackPrint, Label: "Print & screen",
-		Blurb: "Printers and screenshots: the two ways content leaves without a network.",
+		Blurb: "Printers and screenshots: the two ways content leaves without " +
+			"a network.",
 	},
 	{
 		ID: PackRisky, Label: "Risky software",
-		Blurb: "The apps that move data behind your back: remote desktop, P2P, personal cloud.",
+		Blurb: "The apps that move data behind your back: remote desktop, P2P, " +
+			"personal cloud.",
 	},
 }
 
@@ -174,6 +179,8 @@ var dpdpDetectors = []string{
 // DPDP list plus the two contact fields that make a record a person's.
 var dpdpPII = append(slices.Clone(dpdpDetectors), "in_mobile", "email")
 
+// The three numbers a payment needs: a UPI handle, a bank account number,
+// an IFSC code.
 var paymentDetectors = []string{"ifsc", "upi_vpa", "in_bank_account"}
 
 // The secrets a code pack is written for, the onboarding pack's list plus
@@ -184,6 +191,12 @@ var secretDetectors = []string{
 	"private_key", "db_connection_string", "jwt",
 }
 
+// The regulated identifiers that "confidential content" means in this
+// catalogue: the DPDP list plus the two contact fields. The label the
+// workspace puts on its own content is a separate clause in the same rule,
+// which is what the editor's label field shows.
+var confidentialDetectors = dpdpPII
+
 // The messaging apps a chat template's pre-fill names; the list an
 // administrator edits to their own fleet, which is what the card says.
 var chatApps = []string{"teams.exe", "slack.exe", "whatsapp.exe", "signal.exe"}
@@ -192,29 +205,44 @@ var chatApps = []string{"teams.exe", "slack.exe", "whatsapp.exe", "signal.exe"}
 var rdpApps = []string{"mstsc.exe", "teamviewer.exe", "anydesk.exe"}
 var p2pApps = []string{"utorrent.exe", "qbittorrent.exe", "bitTorrent.exe", "deluge.exe"}
 
+// The AI tools the "unapproved tools" start warns on, beside the label and
+// the identifiers; the domain list is the editor's own to make the
+// workspace's.
+var aiToolDomains = []string{
+	"*openai.com", "chatgpt.com", "claude.ai", "*anthropic.com",
+	"gemini.google.com", "poe.com", "*mistral.ai",
+}
+
 // --- Document builders ------------------------------------------------------
 //
-// The builders write the shapes the editor's own form produces (one
-// selector per clause node, the same shape home.ts's packPolicy writes),
-// so a pre-fill round-trips through stateFromDetail without a single
-// clause landing in the editor's pass-through.
+// The builders write exactly the shapes the editor's own form produces
+// (web/console/src/lib/policyForm.ts's formClauses: one clause per
+// control), so a pre-fill round-trips through stateFromDetail without a
+// single clause landing in the form's pass-through notice. A document is
+// a top-level all of flat clauses -- channel, operation, detector rows,
+// label, destination, application -- and never a nested all or a label
+// inside an any: those two are the shapes the form has no control for,
+// and a pre-fill whose editor says "these settings are kept as stored"
+// is a pre-fill that did not land.
 
-// single builds a one-clause match: the leaf itself, no all wrapper.
-func single(c policy.Condition) policy.PolicyDocument {
+// leaf wraps one clause into a document with the record action.
+func leaf(c policy.Condition) policy.PolicyDocument {
 	return policy.PolicyDocument{Match: c, Action: actionFor(VerdictRecord)}
 }
 
-// allOf wraps several clauses under one all, which is the form the editor
-// writes for "channels AND data".
-func allOf(clauses ...policy.Condition) policy.PolicyDocument {
-	return policy.PolicyDocument{
-		Match:  policy.Condition{All: clauses},
-		Action: actionFor(VerdictRecord),
+// docOf is a top-level all of the clauses given, with the record action;
+// one clause stays a leaf, the way the editor's own document for one
+// control is.
+func docOf(clauses ...policy.Condition) policy.PolicyDocument {
+	match := policy.Condition{All: clauses}
+	if len(clauses) == 1 {
+		match = clauses[0]
 	}
+	return policy.PolicyDocument{Match: match, Action: actionFor(VerdictRecord)}
 }
 
-// actionFor is a template's starting action: a record is quiet, a warn or a
-// block tells the person and opens the incident, and the evidence is
+// actionFor is a template's starting action: a record is quiet, a warn or
+// a block tells the person and opens the incident, and the evidence is
 // redacted everywhere, since full capture is not available and a template
 // should never start at a setting the server would refuse.
 func actionFor(verdict string) policy.Action {
@@ -229,47 +257,25 @@ func actionFor(verdict string) policy.Action {
 	return a
 }
 
-// dataDoc builds the data clause(s) of a template: any of these detectors
-// hit (the any group), or, with a minimum per detector, all of them.
-func anyData(detectors ...string) policy.Condition {
-	members := make([]policy.Condition, 0, len(detectors))
-	for _, d := range detectors {
-		members = append(members, policy.Condition{
-			Data: &policy.DataCondition{Detector: d, MinCount: 1},
-		})
-	}
-	return policy.Condition{Any: members}
+// detectorRow is one data clause with its own minimum: the editor's
+// detector row, min_count 1 because a zero is the evaluator's default.
+func detectorRow(d string) policy.Condition {
+	return policy.Condition{Data: &policy.DataCondition{Detector: d, MinCount: 1}}
 }
 
-// allData is the stricter of the two: every detector must be present. The
-// customer-master and "two fields together" starts are this, because a
-// record is a set of fields, not a bag.
-func allData(detectors ...string) policy.Condition {
-	members := make([]policy.Condition, 0, len(detectors))
+// anyOf is one detector any-group: the editor's "any of these" mode.
+func anyOf(detectors ...string) policy.Condition {
+	rows := make([]policy.Condition, 0, len(detectors))
 	for _, d := range detectors {
-		members = append(members, policy.Condition{
-			Data: &policy.DataCondition{Detector: d, MinCount: 1},
-		})
+		rows = append(rows, detectorRow(d))
 	}
-	return policy.Condition{All: members}
+	return policy.Condition{Any: rows}
 }
 
-func dataLabel(label string) policy.Condition {
+// labelClause is the editor's classification-label control: a data clause
+// that names only the label.
+func labelClause(label string) policy.Condition {
 	return policy.Condition{Data: &policy.DataCondition{Label: label}}
-}
-
-// anyOfMix is a data any group mixing labels and detectors: "the label, or
-// any of these identifiers", which is the shape "confidential or regulated"
-// takes in one clause.
-func anyOfMix(label string, detectors ...string) policy.Condition {
-	members := make([]policy.Condition, 0, len(detectors)+1)
-	members = append(members, dataLabel(label))
-	for _, d := range detectors {
-		members = append(members, policy.Condition{
-			Data: &policy.DataCondition{Detector: d, MinCount: 1},
-		})
-	}
-	return policy.Condition{Any: members}
 }
 
 func channelsDoc(channels ...policy.Channel) policy.Condition {
@@ -292,64 +298,71 @@ func destDomainsDoc(domains ...string) policy.Condition {
 	return policy.Condition{Destination: &policy.DestinationSel{Domains: domains}}
 }
 
+// withAction returns a document with the same match and the action set:
+// the templates call it with the action for their verdict, and adjust a
+// modifier where the start means it.
+func withAction(doc policy.PolicyDocument, a policy.Action) policy.PolicyDocument {
+	doc.Action = a
+	return doc
+}
+
 // --- The catalogue ----------------------------------------------------------
 
 // The DPDP Act 2023 pack.
 //
 // One start per regulated identifier, and the two shapes they travel in:
-// a customer master (several personal fields on one page) and a statement
-// (an account number beside its IFSC). The pack is the country filter's
-// point: an Indian tenant who picks "India" in the gallery sees this pack
-// and only this one.
+// a customer master (a person's details together) and a statement (an
+// account number beside its IFSC). The pack is the country filter's point:
+// an Indian tenant who picks "India" in the gallery sees this pack and
+// only this one.
 var dpdpPack = []policyTemplate{
 	{
 		ID: "dpdp_block_aadhaar", Pack: PackDPDP, Country: "india",
 		Title: "Block Aadhaar numbers from leaving",
-		Sentence: "Stop an Aadhaar number moving on any channel -- it is the personal " +
-			"identifier the Act puts on a data fiduciary, and one number is enough.",
+		Sentence: "Stop an Aadhaar number moving on any channel -- it is the " +
+			"personal identifier the Act puts on a data fiduciary, and one " +
+			"number is enough.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block Aadhaar numbers",
-		Message: "This contains an Aadhaar number, a personal identifier the DPDP Act " +
-			"protects. It cannot leave the company this way.",
-		Document: withAction(single(anyData("aadhaar")), actionFor(VerdictBlock)),
+		Message: "This contains an Aadhaar number, a personal identifier the " +
+			"DPDP Act protects. It cannot leave the company this way.",
+		Document: withAction(leaf(detectorRow("aadhaar")), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "dpdp_block_pan_gstin", Pack: PackDPDP, Country: "india",
 		Title: "Block PAN and GSTIN numbers",
-		Sentence: "Stop PANs and GSTINs moving: the two numbers a tax document is " +
-			"built around, and the two that make a leak reportable.",
+		Sentence: "Stop PANs and GSTINs moving: the two numbers a tax document " +
+			"is built around, and the two that make a leak reportable.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block PAN and GSTIN numbers",
-		Message: "This contains a PAN or GSTIN. Tax identifiers stay inside the " +
-			"approved systems.",
-		Document: withAction(single(anyData("pan", "gstin")), actionFor(VerdictBlock)),
+		Message: "This contains a PAN or GSTIN. Tax identifiers stay inside " +
+			"the approved systems.",
+		Document: withAction(leaf(anyOf("pan", "gstin")), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "dpdp_record_master", Pack: PackDPDP, Country: "india",
 		Title: "Record customer-master files",
-		Sentence: "Watch for a page that carries a customer's details together -- a " +
-			"mobile number beside a PAN or an Aadhaar -- and record it before " +
+		Sentence: "Watch for a page that carries a customer's details together " +
+			"-- a mobile number beside an Aadhaar -- and record it before " +
 			"anything is blocked.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record customer-master files",
-		Document: withAction(allOf(
-			allData("in_mobile"),
-			anyData("aadhaar", "pan"),
-		), actionFor(VerdictRecord)),
+		Document: withAction(docOf(detectorRow("in_mobile"), detectorRow("aadhaar")),
+			actionFor(VerdictRecord)),
 	},
 	{
 		ID: "dpdp_block_statement", Pack: PackDPDP, Country: "india",
 		Title: "Block bank statements",
-		Sentence: "Stop a bank statement leaving: an account number that sits beside " +
-			"its IFSC is a statement, and a statement is money's record.",
+		Sentence: "Stop a bank statement leaving: an account number that sits " +
+			"beside its IFSC is a statement, and a statement is money's " +
+			"record.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block bank statements",
-		Message: "This reads like a bank statement (an account number beside its " +
-			"IFSC). Statements go through the accounting system, not here.",
-		Document: withAction(allOf(
-			anyData("in_bank_account", "micr"),
-			anyData("ifsc", "gstin"),
-		), actionFor(VerdictBlock)),
+		Message: "This reads like a bank statement (an account number beside " +
+			"its IFSC). Statements go through the accounting system, not " +
+			"here.",
+		Document: withAction(docOf(detectorRow("in_bank_account"), detectorRow("ifsc")),
+			actionFor(VerdictBlock)),
 	},
 	{
 		ID: "dpdp_block_payment", Pack: PackDPDP, Country: "india",
@@ -358,31 +371,32 @@ var dpdpPack = []policyTemplate{
 			"together or alone: the three numbers a payment needs.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block payment identifiers",
-		Message: "This contains payment details. Payment data moves only through " +
-			"the payment system.",
-		Document: withAction(single(anyData(paymentDetectors...)), actionFor(VerdictBlock)),
+		Message: "This contains payment details. Payment data moves only " +
+			"through the payment system.",
+		Document: withAction(leaf(anyOf(paymentDetectors...)), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "dpdp_block_passport", Pack: PackDPDP, Country: "india",
 		Title: "Block passport numbers",
-		Sentence: "Stop Indian passport numbers moving: the identity document behind " +
-			"every KYC, and the one a fraud needs most.",
+		Sentence: "Stop Indian passport numbers moving: the identity document " +
+			"behind every KYC, and the one a fraud needs most.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block passport numbers",
-		Message: "This contains a passport number. Identity documents stay with the " +
-			"person who holds them.",
-		Document: withAction(single(anyData("in_passport")), actionFor(VerdictBlock)),
+		Message: "This contains a passport number. Identity documents stay " +
+			"with the person who holds them.",
+		Document: withAction(leaf(detectorRow("in_passport")), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "dpdp_block_voter", Pack: PackDPDP, Country: "india",
 		Title: "Block voter IDs (EPIC)",
-		Sentence: "Stop voter IDs moving: the second identity document in every " +
-			"customer record, and the one that completes a person's file.",
+		Sentence: "Stop voter IDs moving: the second identity document in " +
+			"every customer record, and the one that completes a person's " +
+			"file.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block voter IDs",
-		Message: "This contains a voter ID. It is part of a person's identity file, " +
-			"and it does not travel.",
-		Document: withAction(single(anyData("in_voter_id")), actionFor(VerdictBlock)),
+		Message: "This contains a voter ID. It is part of a person's identity " +
+			"file, and it does not travel.",
+		Document: withAction(leaf(detectorRow("in_voter_id")), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "dpdp_block_licence", Pack: PackDPDP, Country: "india",
@@ -391,24 +405,22 @@ var dpdpPack = []policyTemplate{
 			"identity documents a customer master is built from.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block driving licence numbers",
-		Message: "This contains a driving licence number. It is part of a person's " +
-			"identity file, and it does not travel.",
-		Document: withAction(single(anyData("in_driving_licence")), actionFor(VerdictBlock)),
+		Message: "This contains a driving licence number. It is part of a " +
+			"person's identity file, and it does not travel.",
+		Document: withAction(leaf(detectorRow("in_driving_licence")), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "dpdp_warn_pii", Pack: PackDPDP, Country: "india",
 		Title: "Warn on personal contact data",
-		Sentence: "Warn before a person's contact data leaves -- a mobile number " +
-			"beside a PAN, Aadhaar or UPI handle is a customer's record, and it " +
-			"deserves a question before it moves.",
+		Sentence: "Warn before a person's contact data leaves -- a mobile " +
+			"number, a PAN or a UPI handle are the fields a customer record " +
+			"is built from, and each deserves a question before it moves.",
 		Severity: "high", Verdict: VerdictWarn,
 		Name: "Warn on personal contact data",
-		Message: "This looks like a customer's personal data. Check that it is going " +
-			"somewhere approved before it moves.",
-		Document: withAction(allOf(
-			anyData("in_mobile"),
-			anyData("aadhaar", "pan", "upi_vpa"),
-		), actionFor(VerdictWarn)),
+		Message: "This looks like a customer's personal data. Check that it is " +
+			"going somewhere approved before it moves.",
+		Document: withAction(leaf(anyOf("in_mobile", "aadhaar", "pan", "upi_vpa")),
+			actionFor(VerdictWarn)),
 	},
 	{
 		ID: "dpdp_record_pii", Pack: PackDPDP, Country: "india",
@@ -417,7 +429,7 @@ var dpdpPack = []policyTemplate{
 			"channel, so the audit trail exists before anything is blocked.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record regulated identifiers",
-		Document: withAction(single(anyData(dpdpPII...)), actionFor(VerdictRecord)),
+		Document: withAction(leaf(anyOf(dpdpPII...)), actionFor(VerdictRecord)),
 	},
 }
 
@@ -426,44 +438,45 @@ var genaiPack = []policyTemplate{
 	{
 		ID: "genai_record_prompts", Pack: PackGenAI,
 		Title: "Record what goes to AI",
-		Sentence: "Record every prompt and every file that goes to an AI tool, so " +
-			"the workspace can see where its content lands before it decides " +
-			"what to do about it.",
+		Sentence: "Record every prompt and every file that goes to an AI tool, " +
+			"so the workspace can see where its content lands before it " +
+			"decides what to do about it.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record AI prompts",
-		Document: withAction(single(channelsDoc(policy.AIPrompt)), actionFor(VerdictRecord)),
+		Document: withAction(leaf(channelsDoc(policy.AIPrompt)), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "genai_block_confidential", Pack: PackGenAI,
-		Title: "Block confidential prompts",
-		Sentence: "Stop a prompt that carries a confidential label or a regulated " +
-			"identifier from reaching an AI assistant.",
+		Title: "Block regulated prompts",
+		Sentence: "Stop a prompt that carries a regulated identifier from " +
+			"reaching an AI assistant; the label the workspace puts on its " +
+			"own content is the editor's to add, the identifiers are the " +
+			"start.",
 		Severity: "critical", Verdict: VerdictBlock,
-		Name: "Block confidential AI prompts",
-		Message: "This prompt carries confidential data. It does not go to an AI " +
+		Name: "Block regulated AI prompts",
+		Message: "This prompt carries regulated data. It does not go to an AI " +
 			"tool.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.AIPrompt),
-			anyOfMix("RESTRICTED", "aadhaar", "pan", "gstin", "ifsc", "upi_vpa"),
+			anyOf("aadhaar", "pan", "gstin", "ifsc", "upi_vpa"),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "genai_redact_prompts", Pack: PackGenAI,
 		Title: "Redact identifiers in prompts",
-		Sentence: "Mask the regulated identifiers in a prompt and let the rest of " +
-			"it through: the work goes on, the numbers do not leave.",
+		Sentence: "Mask the regulated identifiers in a prompt and let the rest " +
+			"of it through: the work goes on, the numbers do not leave.",
 		Severity: "high", Verdict: VerdictRecord,
 		Name: "Redact identifiers in AI prompts",
 		Document: func() policy.PolicyDocument {
-			d := withAction(allOf(
+			d := withAction(docOf(
 				channelsDoc(policy.AIPrompt),
-				anyData("aadhaar", "pan", "gstin", "ifsc", "upi_vpa",
-					"in_mobile", "in_passport", "in_voter_id"),
+				anyOf(confidentialDetectors...),
 			), actionFor(VerdictRecord))
-			// Redaction composes with the verdict: the masked content goes
-			// through, the match is recorded. Only the ai_prompt and
-			// browser_upload channels have the machinery, and this rule is
-			// scoped to ai_prompt, so the server's channel check passes.
+			// Redaction composes with the verdict: the masked content
+			// goes through, the match is recorded. Only ai_prompt and
+			// browser_upload have the machinery, and this rule is scoped
+			// to ai_prompt, so the server's channel check passes.
 			d.Action.RedactContent = true
 			return d
 		}(),
@@ -471,34 +484,33 @@ var genaiPack = []policyTemplate{
 	{
 		ID: "genai_block_response_paste", Pack: PackGenAI,
 		Title: "Block copying from AI replies",
-		Sentence: "Stop an AI reply that carries a regulated identifier from being " +
-			"copied back into the workspace: the answer is often worse than " +
-			"the question.",
+		Sentence: "Stop an AI reply that carries a regulated identifier from " +
+			"being copied back into the workspace: the answer is often " +
+			"worse than the question.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block regulated data in AI replies",
 		Message: "This AI reply carries regulated data. It cannot be copied " +
 			"forward.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.AIResponse),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "genai_warn_unapproved_tools", Pack: PackGenAI,
 		Title: "Warn on unapproved AI tools",
-		Sentence: "Warn when confidential data goes to a web AI tool, and keep the " +
-			"domain list to the ones the workspace approves: everything else " +
-			"asks first.",
+		Sentence: "Warn when regulated data goes to a web AI tool: the domain " +
+			"list is the start, and the editor makes it the workspace's " +
+			"own.",
 		Severity: "high", Verdict: VerdictWarn,
 		Name: "Warn on unapproved AI tools",
-		Message: "This goes to a web AI tool the workspace has not approved for " +
-			"confidential data. Choose an approved one, or clear the data " +
+		Message: "This goes to a web AI tool the workspace has not approved " +
+			"for regulated data. Choose an approved one, or clear the data " +
 			"first.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.BrowserUpload),
-			destDomainsDoc("*openai.com", "chatgpt.com", "claude.ai", "*anthropic.com",
-				"gemini.google.com", "poe.com", "*mistral.ai"),
-			anyOfMix("RESTRICTED", "aadhaar", "pan", "upi_vpa", "ifsc"),
+			destDomainsDoc(aiToolDomains...),
+			anyOf("aadhaar", "pan", "upi_vpa", "ifsc"),
 		), actionFor(VerdictWarn)),
 	},
 }
@@ -508,35 +520,37 @@ var codePack = []policyTemplate{
 	{
 		ID: "code_block_secrets", Pack: PackCode,
 		Title: "Block secrets from leaving",
-		Sentence: "Stop a cloud key, private key or service token leaving on any " +
-			"channel: secrets belong in the vault, not the file that moves.",
+		Sentence: "Stop a cloud key, private key or service token leaving on " +
+			"any channel: secrets belong in the vault, not the file that " +
+			"moves.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block secrets from leaving",
-		Message: "This contains a key or a token. Secrets live in the vault, and " +
-			"they do not move this way.",
-		Document: withAction(single(anyData(secretDetectors...)), actionFor(VerdictBlock)),
+		Message: "This contains a key or a token. Secrets live in the vault, " +
+			"and they do not move this way.",
+		Document: withAction(leaf(anyOf(secretDetectors...)), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "code_block_db_passwords", Pack: PackCode,
 		Title: "Block database passwords",
-		Sentence: "Stop a database connection string with its password in the clear " +
-			"from being copied or sent: the one secret that unlocks everything " +
-			"else.",
+		Sentence: "Stop a database connection string with its password in the " +
+			"clear from being copied or sent: the one secret that unlocks " +
+			"everything else.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block database connection strings",
 		Message: "This contains a database password. Connection strings with " +
 			"credentials do not move.",
-		Document: withAction(single(anyData("db_connection_string")), actionFor(VerdictBlock)),
+		Document: withAction(leaf(detectorRow("db_connection_string")), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "code_block_private_keys", Pack: PackCode,
 		Title: "Block private keys",
-		Sentence: "Stop a private key from leaving the device: one copy outside is " +
-			"a key that can never be un-leaked.",
+		Sentence: "Stop a private key from leaving the device: one copy " +
+			"outside is a key that can never be un-leaked.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block private keys",
-		Message: "This contains a private key. It does not leave this machine.",
-		Document: withAction(single(anyData("private_key")), actionFor(VerdictBlock)),
+		Message: "This contains a private key. It does not leave this " +
+			"machine.",
+		Document: withAction(leaf(detectorRow("private_key")), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "code_block_ai", Pack: PackCode,
@@ -545,71 +559,75 @@ var codePack = []policyTemplate{
 			"assistant: the model keeps what it is shown.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block secrets in AI prompts",
-		Message: "This prompt carries code or a secret. It does not go to an AI " +
-			"tool.",
-		Document: withAction(allOf(
+		Message: "This prompt carries code or a secret. It does not go to an " +
+			"AI tool.",
+		Document: withAction(docOf(
 			channelsDoc(policy.AIPrompt),
-			anyData(secretDetectors...),
+			anyOf(secretDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "code_warn_archive", Pack: PackCode,
 		Title: "Warn before archiving secrets",
 		Sentence: "Warn before a file carrying keys or tokens is zipped or " +
-			"archived: the archive is the file that gets carried out later.",
+			"archived: the archive is the file that gets carried out " +
+			"later.",
 		Severity: "high", Verdict: VerdictWarn,
 		Name: "Warn before archiving secrets",
-		Message: "This file carries keys or tokens. Before it is archived, check " +
-			"that the archive itself is somewhere it belongs.",
-		Document: withAction(allOf(
+		Message: "This file carries keys or tokens. Before it is archived, " +
+			"check that the archive itself is somewhere it belongs.",
+		Document: withAction(docOf(
 			channelsDoc(policy.Archive),
-			anyData(secretDetectors...),
+			anyOf(secretDetectors...),
 		), actionFor(VerdictWarn)),
 	},
 	{
 		ID: "code_block_outbound", Pack: PackCode,
 		Title: "Block secrets by email or upload",
-		Sentence: "Stop keys and tokens from being sent in an email or uploaded " +
-			"through the browser: the two channels a secret actually travels on.",
+		Sentence: "Stop keys and tokens from being sent in an email or " +
+			"uploaded through the browser: the two channels a secret " +
+			"actually travels on.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block secrets by email and upload",
-		Message: "This carries a key or a token. It cannot be emailed or uploaded.",
-		Document: withAction(allOf(
+		Message: "This carries a key or a token. It cannot be emailed or " +
+			"uploaded.",
+		Document: withAction(docOf(
 			channelsDoc(policy.Email, policy.BrowserUpload),
-			anyData(secretDetectors...),
+			anyOf(secretDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "code_block_clipboard", Pack: PackCode,
 		Title: "Block secrets on the clipboard",
-		Sentence: "Stop a key or a token from being copied to the clipboard: the " +
-			"clipboard is the channel that crosses every other one.",
+		Sentence: "Stop a key or a token from being copied to the clipboard: " +
+			"the clipboard is the channel that crosses every other one.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block secrets on the clipboard",
 		Message: "This carries a secret. It cannot be copied.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.Clipboard),
-			anyData(secretDetectors...),
+			anyOf(secretDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "code_block_restricted", Pack: PackCode,
 		Title: "Block restricted documents",
-		Sentence: "Stop anything labelled restricted from leaving: the label is " +
-			"the mark the workspace puts on its own code and its own papers.",
+		Sentence: "Stop anything labelled restricted from leaving: the label " +
+			"is the mark the workspace puts on its own code and its own " +
+			"papers.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block restricted-labeled content",
 		Message: "This is labelled restricted. It stays inside the workspace.",
-		Document: withAction(single(dataLabel("RESTRICTED")), actionFor(VerdictBlock)),
+		Document: withAction(leaf(labelClause("RESTRICTED")), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "code_record_secrets", Pack: PackCode,
 		Title: "Record every secret found",
-		Sentence: "Record every secret the engine finds, wherever it is, so the " +
-			"exposure is known before anything is blocked.",
+		Sentence: "Record every secret the engine finds, wherever it is, so " +
+			"the exposure is known before anything is blocked.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record secrets found",
-		Document: withAction(single(anyData(secretDetectors...)), actionFor(VerdictRecord)),
+		Document: withAction(leaf(anyOf(secretDetectors...)), actionFor(VerdictRecord)),
 	},
 }
 
@@ -617,28 +635,29 @@ var codePack = []policyTemplate{
 var cloudPack = []policyTemplate{
 	{
 		ID: "cloud_block_confidential", Pack: PackCloud,
-		Title: "Block confidential data in cloud sync",
-		Sentence: "Stop a file that carries a regulated identifier or a " +
-			"confidential label from reaching a cloud service; the approved " +
-			"destinations are the ones named in the editor.",
+		Title: "Block regulated data in cloud sync",
+		Sentence: "Stop a file that carries a regulated identifier from " +
+			"reaching a cloud service; the approved destinations are the " +
+			"ones named in the editor.",
 		Severity: "high", Verdict: VerdictBlock,
-		Name: "Block confidential data in cloud sync",
-		Message: "This is confidential. It does not sync to a cloud service.",
-		Document: withAction(allOf(
+		Name: "Block regulated data in cloud sync",
+		Message: "This carries regulated data. It does not sync to a cloud " +
+			"service.",
+		Document: withAction(docOf(
 			channelsDoc(policy.CloudSync),
-			anyOfMix("RESTRICTED", "aadhaar", "pan", "gstin", "ifsc", "upi_vpa"),
+			anyOf(confidentialDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "cloud_warn_external", Pack: PackCloud,
 		Title: "Warn on external file sharing",
-		Sentence: "Warn when a file leaves as a share to an external service: the " +
-			"work goes on, but the person is told what they are doing.",
+		Sentence: "Warn when a file leaves as a share to an external service: " +
+			"the work goes on, but the person is told what they are doing.",
 		Severity: "medium", Verdict: VerdictWarn,
 		Name: "Warn on external file sharing",
-		Message: "This file goes to an external service. Confirm that is where it " +
-			"should go.",
-		Document: withAction(allOf(
+		Message: "This file goes to an external service. Confirm that is " +
+			"where it should go.",
+		Document: withAction(docOf(
 			channelsDoc(policy.CloudSync),
 			destKindsDoc("external"),
 		), actionFor(VerdictWarn)),
@@ -646,57 +665,59 @@ var cloudPack = []policyTemplate{
 	{
 		ID: "cloud_block_personal", Pack: PackCloud,
 		Title: "Block personal accounts",
-		Sentence: "Stop confidential data reaching a personal account: the sync " +
+		Sentence: "Stop regulated data reaching a personal account: the sync " +
 			"to somebody's own drive is the leak the company cannot see.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block data to personal accounts",
-		Message: "This goes to a personal account. Company data stays on company " +
-			"services.",
-		Document: withAction(allOf(
+		Message: "This goes to a personal account. Company data stays on " +
+			"company services.",
+		Document: withAction(docOf(
 			channelsDoc(policy.CloudSync),
 			destKindsDoc("personal"),
-			anyOfMix("RESTRICTED", "aadhaar", "pan", "upi_vpa", "ifsc"),
+			anyOf("aadhaar", "pan", "upi_vpa", "ifsc"),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "cloud_block_archive", Pack: PackCloud,
 		Title: "Block archiving regulated data",
 		Sentence: "Stop a file carrying regulated identifiers being zipped or " +
-			"archived: the archive is how the data gets carried out later, and " +
-			"it is the shape no channel rule sees.",
+			"archived: the archive is how the data gets carried out later, " +
+			"and it is the shape no channel rule sees.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block archiving regulated data",
-		Message: "This file carries regulated identifiers. It cannot be archived " +
-			"for moving.",
-		Document: withAction(allOf(
+		Message: "This file carries regulated identifiers. It cannot be " +
+			"archived for moving.",
+		Document: withAction(docOf(
 			channelsDoc(policy.Archive),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "file_record_writes", Pack: PackCloud,
-		Title: "Record confidential file writes",
-		Sentence: "Record when a file containing regulated data settles on the " +
-			"device, so the workspace knows where its data at rest actually is.",
+		Title: "Record regulated file writes",
+		Sentence: "Record when a file carrying regulated data settles on the " +
+			"device, so the workspace knows where its data at rest actually " +
+			"is.",
 		Severity: "medium", Verdict: VerdictRecord,
-		Name: "Record confidential file writes",
-		Document: withAction(allOf(
+		Name: "Record regulated file writes",
+		Document: withAction(docOf(
 			channelsDoc(policy.File),
-			anyOfMix("RESTRICTED", "aadhaar", "pan", "gstin", "ifsc"),
+			anyOf(confidentialDetectors...),
 		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "file_block_writes", Pack: PackCloud,
 		Title: "Block regulated file writes",
-		Sentence: "Stop a file that carries regulated identifiers being written to " +
-			"disk: the data does not settle where it is not meant to.",
+		Sentence: "Stop a file that carries regulated identifiers being " +
+			"written to disk: the data does not settle where it is not " +
+			"meant to.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block regulated file writes",
-		Message: "This file carries regulated identifiers. It cannot be written " +
-			"here.",
-		Document: withAction(allOf(
+		Message: "This file carries regulated identifiers. It cannot be " +
+			"written here.",
+		Document: withAction(docOf(
 			channelsDoc(policy.File),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 }
@@ -706,96 +727,98 @@ var emailPack = []policyTemplate{
 	{
 		ID: "email_block_pii", Pack: PackEmail,
 		Title: "Block identifiers by email",
-		Sentence: "Stop an email that carries a regulated identifier: the message " +
-			"or the attachment, both of them.",
+		Sentence: "Stop an email that carries a regulated identifier: the " +
+			"message or the attachment, both of them.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block regulated data by email",
 		Message: "This email carries regulated data. It cannot be sent.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.Email),
-			anyData(dpdpPII...),
+			anyOf(dpdpPII...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "email_block_card", Pack: PackEmail,
 		Title: "Never send card numbers by email",
-		Sentence: "Stop a payment card number from being sent by email, ever: card " +
-			"data has its own law, and email is not the payment system.",
+		Sentence: "Stop a payment card number from being sent by email, ever: " +
+			"card data has its own law, and email is not the payment " +
+			"system.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block card numbers by email",
-		Message: "This email carries a card number. Card data goes through the " +
-			"payment system, not here.",
-		Document: withAction(allOf(
+		Message: "This email carries a card number. Card data goes through " +
+			"the payment system, not here.",
+		Document: withAction(docOf(
 			channelsDoc(policy.Email),
-			anyData("payment_card"),
+			detectorRow("payment_card"),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "email_warn_external", Pack: PackEmail,
 		Title: "Warn on external emails",
-		Sentence: "Warn when a confidential-labeled email goes to an external " +
-			"domain: the person is told, and the record is kept.",
+		Sentence: "Warn when a restricted-labeled email goes to an external " +
+			"destination: the person is told, and the record is kept.",
 		Severity: "high", Verdict: VerdictWarn,
-		Name: "Warn on external confidential email",
-		Message: "This email is confidential and it goes outside the workspace. " +
+		Name: "Warn on external restricted email",
+		Message: "This email is restricted and it goes outside the workspace. " +
 			"Confirm the recipient.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.Email),
 			destKindsDoc("external"),
-			dataLabel("RESTRICTED"),
+			labelClause("RESTRICTED"),
 		), actionFor(VerdictWarn)),
 	},
 	{
 		ID: "chat_block_pii", Pack: PackEmail,
 		Title: "Block identifiers in chat",
-		Sentence: "Stop an identifier being pasted into a messaging app -- the app " +
-			"list is the pre-fill, and the editor is where it is made the " +
-			"workspace's own.",
+		Sentence: "Stop an identifier being pasted into a messaging app -- " +
+			"the app list is the pre-fill, and the editor is where it is " +
+			"made the workspace's own.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block regulated data in chat",
-		Message: "This carries regulated data, and chat is not where it moves.",
-		Document: withAction(allOf(
+		Message: "This carries regulated data, and chat is not where it " +
+			"moves.",
+		Document: withAction(docOf(
 			appsDoc(chatApps...),
-			anyData(dpdpPII...),
+			anyOf(dpdpPII...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "chat_warn_confidential", Pack: PackEmail,
-		Title: "Warn on confidential chat",
-		Sentence: "Warn when a confidential document is pasted into a messaging " +
+		Title: "Warn on restricted chat",
+		Sentence: "Warn when a restricted document is pasted into a messaging " +
 			"app: the label is the mark, and the mark is the question.",
 		Severity: "high", Verdict: VerdictWarn,
-		Name: "Warn on confidential data in chat",
-		Message: "This is labelled confidential. Before it goes into a chat, " +
+		Name: "Warn on restricted data in chat",
+		Message: "This is labelled restricted. Before it goes into a chat, " +
 			"check that is where it belongs.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			appsDoc(chatApps...),
-			dataLabel("RESTRICTED"),
+			labelClause("RESTRICTED"),
 		), actionFor(VerdictWarn)),
 	},
 	{
 		ID: "chat_record_pastes", Pack: PackEmail,
 		Title: "Record chat pastes",
-		Sentence: "Record what is pasted into messaging apps, so the audit trail " +
-			"says where content moved even when nothing was stopped.",
+		Sentence: "Record what is pasted into messaging apps, so the audit " +
+			"trail says where content moved even when nothing was stopped.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record pastes into chat",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			appsDoc(chatApps...),
 			opsDoc("paste_out"),
 		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "email_record_confidential", Pack: PackEmail,
-		Title: "Record confidential email out",
-		Sentence: "Record every confidential email that leaves the workspace, so " +
-			"the outbox of the company's sensitive data is a thing that can be " +
-			"read.",
+		Title: "Record regulated email out",
+		Sentence: "Record every regulated email that leaves the workspace, so " +
+			"the outbox of the company's sensitive data is a thing that can " +
+			"be read.",
 		Severity: "medium", Verdict: VerdictRecord,
-		Name: "Record confidential email out",
-		Document: withAction(allOf(
+		Name: "Record regulated email out",
+		Document: withAction(docOf(
 			channelsDoc(policy.Email),
-			anyOfMix("RESTRICTED", "aadhaar", "pan", "gstin", "ifsc", "upi_vpa"),
+			anyOf(confidentialDetectors...),
 		), actionFor(VerdictRecord)),
 	},
 }
@@ -805,29 +828,30 @@ var removablePack = []policyTemplate{
 	{
 		ID: "usb_block_pii", Pack: PackRemovable,
 		Title: "Block identifiers on USB",
-		Sentence: "Stop a regulated identifier being copied to a USB drive: the " +
-			"stick is the channel that leaves the building.",
+		Sentence: "Stop a regulated identifier being copied to a USB drive: " +
+			"the stick is the channel that leaves the building.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block regulated data on USB",
 		Message: "This carries regulated data, and it does not go onto a USB " +
 			"drive.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.USB),
-			anyData(dpdpPII...),
+			anyOf(dpdpPII...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "usb_warn_label", Pack: PackRemovable,
 		Title: "Warn on labeled files to USB",
-		Sentence: "Warn when a confidential-labeled file goes to a USB drive: the " +
-			"person is told what they are doing, and the record is kept.",
+		Sentence: "Warn when a restricted-labeled file goes to a USB drive: " +
+			"the person is told what they are doing, and the record is " +
+			"kept.",
 		Severity: "high", Verdict: VerdictWarn,
 		Name: "Warn on labeled files to USB",
-		Message: "This file is confidential. Before it goes onto a USB drive, " +
+		Message: "This file is restricted. Before it goes onto a USB drive, " +
 			"check that is where it belongs.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.USB),
-			dataLabel("RESTRICTED"),
+			labelClause("RESTRICTED"),
 		), actionFor(VerdictWarn)),
 	},
 	{
@@ -837,52 +861,55 @@ var removablePack = []policyTemplate{
 			"removable media: reads can stay allowed, writes cannot.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block regulated writes to USB",
-		Message: "This file carries regulated data. It cannot be written to a " +
-			"removable drive.",
-		Document: withAction(allOf(
+		Message: "This file carries regulated data. It cannot be written to " +
+			"a removable drive.",
+		Document: withAction(docOf(
 			channelsDoc(policy.USB),
 			opsDoc("write"),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "usb_warn_pair", Pack: PackRemovable,
 		Title: "Warn on paired identifiers",
-		Sentence: "Warn when an Aadhaar number travels with a mobile number: the " +
-			"pair is a person, and a person is the data the Act exists for.",
+		Sentence: "Warn when an Aadhaar number travels with a mobile number: " +
+			"the pair is a person, and a person is the data the Act exists " +
+			"for.",
 		Severity: "high", Verdict: VerdictWarn,
 		Name: "Warn on paired identifiers to USB",
 		Message: "This carries an identifier with a person's contact detail. " +
 			"Before it moves, check that is where it belongs.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.USB),
-			allData("aadhaar", "in_mobile"),
+			detectorRow("aadhaar"),
+			detectorRow("in_mobile"),
 		), actionFor(VerdictWarn)),
 	},
 	{
 		ID: "usb_record", Pack: PackRemovable,
 		Title: "Record regulated data on USB",
-		Sentence: "Record every move of regulated data to removable media, so the " +
-			"evidence is there before the decision to block is made.",
+		Sentence: "Record every move of regulated data to removable media, so " +
+			"the evidence is there before the decision to block is made.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record regulated data on USB",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.USB),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "usb_block_secrets", Pack: PackRemovable,
 		Title: "Block secrets on USB",
-		Sentence: "Stop a cloud key or a private key from being copied off to a " +
-			"USB drive: a stick with a key on it is the incident waiting to " +
-			"happen.",
+		Sentence: "Stop a cloud key or a private key from being copied off to " +
+			"a USB drive: a stick with a key on it is the incident waiting " +
+			"to happen.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block secrets on USB",
-		Message: "This carries a key or a token. It does not go onto a USB drive.",
-		Document: withAction(allOf(
+		Message: "This carries a key or a token. It does not go onto a USB " +
+			"drive.",
+		Document: withAction(docOf(
 			channelsDoc(policy.USB),
-			anyData("aws_access_key", "private_key", "db_connection_string",
+			anyOf("aws_access_key", "private_key", "db_connection_string",
 				"github_token", "stripe_live_key"),
 		), actionFor(VerdictBlock)),
 	},
@@ -897,39 +924,41 @@ var printPack = []policyTemplate{
 			"printed: paper is the copy that outlives every revocation.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block regulated data from printing",
-		Message: "This document carries regulated data. It cannot be printed.",
-		Document: withAction(allOf(
+		Message: "This document carries regulated data. It cannot be " +
+			"printed.",
+		Document: withAction(docOf(
 			channelsDoc(policy.Print),
-			anyData(dpdpPII...),
+			anyOf(dpdpPII...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "print_warn_label", Pack: PackPrint,
 		Title: "Warn on labeled prints",
-		Sentence: "Warn before a confidential-labeled document is printed: the " +
+		Sentence: "Warn before a restricted-labeled document is printed: the " +
 			"question is asked, and the record is kept.",
 		Severity: "high", Verdict: VerdictWarn,
-		Name: "Warn on confidential prints",
-		Message: "This document is confidential. Before it is printed, check that " +
-			"paper is where it should go.",
-		Document: withAction(allOf(
+		Name: "Warn on restricted prints",
+		Message: "This document is restricted. Before it is printed, check " +
+			"that paper is where it should go.",
+		Document: withAction(docOf(
 			channelsDoc(policy.Print),
-			dataLabel("RESTRICTED"),
+			labelClause("RESTRICTED"),
 		), actionFor(VerdictWarn)),
 	},
 	{
 		ID: "print_block_external", Pack: PackPrint,
 		Title: "Block regulated data to external printers",
-		Sentence: "Stop regulated data reaching a printer that is not an internal " +
-			"one: the network printer outside the approved set is the leak.",
+		Sentence: "Stop regulated data reaching a printer that is not an " +
+			"internal one: the printer outside the approved set is the " +
+			"leak.",
 		Severity: "high", Verdict: VerdictBlock,
 		Name: "Block regulated data to external printers",
-		Message: "This goes to a printer outside the approved set. It does not " +
-			"print.",
-		Document: withAction(allOf(
+		Message: "This goes to a printer outside the approved set. It does " +
+			"not print.",
+		Document: withAction(docOf(
 			channelsDoc(policy.Print),
 			destKindsDoc("external"),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
@@ -939,33 +968,33 @@ var printPack = []policyTemplate{
 			"what, and when.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record print jobs",
-		Document: withAction(single(channelsDoc(policy.Print)), actionFor(VerdictRecord)),
+		Document: withAction(leaf(channelsDoc(policy.Print)), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "screen_block_capture", Pack: PackPrint,
 		Title: "Block screenshots of regulated data",
-		Sentence: "Stop a screenshot of a screen that shows regulated identifiers: " +
-			"the image is the copy, and the copy is the leak.",
+		Sentence: "Stop a screenshot of a screen that shows regulated " +
+			"identifiers: the image is the copy, and the copy is the leak.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block screenshots of regulated data",
 		Message: "This screen carries regulated data. It cannot be captured.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			channelsDoc(policy.Screenshot),
-			anyData(dpdpPII...),
+			anyOf(dpdpPII...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "screen_warn_capture", Pack: PackPrint,
-		Title: "Warn on confidential screenshots",
-		Sentence: "Warn when a screenshot is taken over a confidential screen: the " +
-			"person is told, and the record is kept.",
+		Title: "Warn on restricted screenshots",
+		Sentence: "Warn when a screenshot is taken over a restricted screen: " +
+			"the person is told, and the record is kept.",
 		Severity: "high", Verdict: VerdictWarn,
-		Name: "Warn on confidential screenshots",
-		Message: "This screen is confidential. Before it is captured, check that " +
-			"is where it should go.",
-		Document: withAction(allOf(
+		Name: "Warn on restricted screenshots",
+		Message: "This screen is restricted. Before it is captured, check " +
+			"that is where it should go.",
+		Document: withAction(docOf(
 			channelsDoc(policy.Screenshot),
-			dataLabel("RESTRICTED"),
+			labelClause("RESTRICTED"),
 		), actionFor(VerdictWarn)),
 	},
 }
@@ -975,70 +1004,72 @@ var riskyPack = []policyTemplate{
 	{
 		ID: "risky_block_rdp", Pack: PackRisky,
 		Title: "Block remote desktop moving data",
-		Sentence: "Stop a remote desktop session from moving regulated identifiers " +
-			"out: the session is the channel the stick cannot be.",
+		Sentence: "Stop a remote desktop session from moving regulated " +
+			"identifiers out: the session is the channel the stick cannot " +
+			"be.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block remote desktop data movement",
-		Message: "This carries regulated data, and it does not move over a remote " +
-			"session.",
-		Document: withAction(allOf(
+		Message: "This carries regulated data, and it does not move over a " +
+			"remote session.",
+		Document: withAction(docOf(
 			appsDoc(rdpApps...),
 			opsDoc("clipboard_copy", "file_copy"),
-			anyData(dpdpPII...),
+			anyOf(dpdpPII...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "risky_warn_personal_cloud", Pack: PackRisky,
 		Title: "Warn on personal cloud clients",
 		Sentence: "Warn when a personal cloud client moves regulated data: the " +
-			"client's own sync is the channel no policy sees, until this one " +
-			"does.",
+			"client's own sync is the channel no other policy sees.",
 		Severity: "high", Verdict: VerdictWarn,
 		Name: "Warn on personal cloud clients",
 		Message: "This is moved by a personal cloud client. Before it syncs, " +
 			"check that is where it belongs.",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			appsDoc("onedrive.exe", "dropbox.exe"),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictWarn)),
 	},
 	{
 		ID: "risky_block_p2p", Pack: PackRisky,
 		Title: "Block P2P apps touching data",
-		Sentence: "Stop a P2P client from opening or copying a file that carries " +
-			"regulated data: the swarm is where a leak stops being contained.",
+		Sentence: "Stop a P2P client from opening or copying a file that " +
+			"carries regulated data: the swarm is where a leak stops being " +
+			"contained.",
 		Severity: "critical", Verdict: VerdictBlock,
 		Name: "Block P2P apps from regulated data",
-		Message: "This file carries regulated data, and it does not go to a P2P " +
-			"client.",
-		Document: withAction(allOf(
+		Message: "This file carries regulated data, and it does not go to a " +
+			"P2P client.",
+		Document: withAction(docOf(
 			appsDoc(p2pApps...),
 			opsDoc("read", "file_copy"),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictBlock)),
 	},
 	{
 		ID: "risky_warn_mail_clients", Pack: PackRisky,
 		Title: "Warn on desktop mail clients",
-		Sentence: "Warn when a desktop mail client carries regulated identifiers: " +
-			"the client's outbox is the channel the web mail rules do not see.",
+		Sentence: "Warn when a desktop mail client carries regulated " +
+			"identifiers: the client's outbox is the channel the web mail " +
+			"rules do not see.",
 		Severity: "high", Verdict: VerdictWarn,
 		Name: "Warn on desktop mail clients",
-		Message: "This mail client carries regulated data. Before it sends, check " +
-			"the recipient.",
-		Document: withAction(allOf(
+		Message: "This mail client carries regulated data. Before it sends, " +
+			"check the recipient.",
+		Document: withAction(docOf(
 			appsDoc("outlook.exe", "thunderbird.exe"),
-			anyData(dpdpPII...),
+			anyOf(dpdpPII...),
 		), actionFor(VerdictWarn)),
 	},
 	{
 		ID: "risky_record_rdp", Pack: PackRisky,
 		Title: "Record remote desktop copies",
-		Sentence: "Record what a remote session copies, so the audit trail says " +
-			"what moved even when nothing was stopped.",
+		Sentence: "Record what a remote session copies, so the audit trail " +
+			"says what moved even when nothing was stopped.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record remote desktop copies",
-		Document: withAction(allOf(
+		Document: withAction(docOf(
 			appsDoc(rdpApps...),
 			opsDoc("clipboard_copy", "file_copy"),
 		), actionFor(VerdictRecord)),
@@ -1046,32 +1077,25 @@ var riskyPack = []policyTemplate{
 	{
 		ID: "risky_warn_browser_saves", Pack: PackRisky,
 		Title: "Warn on browser file saves",
-		Sentence: "Warn before a browser saves a file containing regulated " +
-			"identifiers: the Downloads folder is where the data settles, and " +
-			"it is the place it moves from next.",
+		Sentence: "Warn before a browser saves a file carrying regulated " +
+			"identifiers: the Downloads folder is where the data settles, " +
+			"and it is the place it moves from next.",
 		Severity: "high", Verdict: VerdictWarn,
 		Name: "Warn on browser saves of regulated data",
-		Message: "This file carries regulated data. Before it is saved, check " +
-			"where it will go next.",
-		Document: withAction(allOf(
+		Message: "This file carries regulated data. Before it is saved, " +
+			"check where it will go next.",
+		Document: withAction(docOf(
 			appsDoc("chrome.exe", "msedge.exe", "firefox.exe"),
 			channelsDoc(policy.File),
-			anyData(dpdpDetectors...),
+			anyOf(dpdpDetectors...),
 		), actionFor(VerdictWarn)),
 	},
 }
 
-// withAction returns a document whose match is built from the clause and
-// whose action is the one set: the templates call it with the default for
-// their verdict and then adjust a modifier where the start means it.
-func withAction(match policy.PolicyDocument, a policy.Action) policy.PolicyDocument {
-	match.Action = a
-	return match
-}
-
 // policyTemplates is the whole catalogue, in pack order. The slice is the
-// source of truth: the handler groups it by pack in packMetaOrder's order, and a
-// pack that is not in packMetaOrder is a catalogue bug the test catches.
+// source of truth: the handler groups it by pack in packMetaOrder's order,
+// and a pack that is not in packMetaOrder is a catalogue bug the test
+// catches.
 var policyTemplates = slices.Concat(
 	dpdpPack, genaiPack, codePack, cloudPack,
 	emailPack, removablePack, printPack, riskyPack,
@@ -1091,12 +1115,13 @@ var policyTemplates = slices.Concat(
 // than a 400: the catalogue's next pack is the one that will answer the
 // filter, and an empty gallery says so.
 //
-// The endpoint is a read: it creates nothing, touches no tenant row, and the
-// answer is the same for every workspace that holds the DLP product. It is
-// still authenticated (the catalogue is the product's own content, and the
-// console's gallery is not a page an anonymous caller reads), and it is
-// readable by every role, because picking a template is a pre-fill and the
-// author's choices are the editor's, where the roles already apply.
+// The endpoint is a read: it creates nothing, touches no tenant row, and
+// the answer is the same for every workspace that holds the DLP product.
+// It is still authenticated (the catalogue is the product's own content,
+// and the console's gallery is not a page an anonymous caller reads), and
+// it is readable by every role, because picking a template is a pre-fill
+// and the author's choices are the editor's, where the roles already
+// apply.
 func (s *Server) handleListPolicyTemplates(w http.ResponseWriter, r *http.Request) {
 	country := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("country")))
 
