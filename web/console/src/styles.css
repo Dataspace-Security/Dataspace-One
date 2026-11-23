@@ -4239,6 +4239,37 @@ tr[aria-selected="true"] td {
   grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
 }
 
+/* The editor's three steps: a tab row above the step's fieldsets. */
+.editor-steps {
+  margin: 4px 0 14px;
+}
+
+/* The mode ladder's line for the employee, and the week's numbers under it:
+   the two sentences an author reads before moving a rule up. */
+.ladder-employee {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+.week-impact {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--wash);
+  font-size: 13px;
+}
+.enforcement-notes .table-wrap {
+  margin-top: 6px;
+}
+
+/* The Channels view on Policies: channel x setting, a count per cell. */
+.channel-matrix td.matrix-cell {
+  text-align: center;
+}
+.channel-matrix td.matrix-strongest button {
+  font-weight: 700;
+}
+
 /* A label with a control on its right (the detectors' all/any mode, the
    simulation's run button). */
 .field-head {

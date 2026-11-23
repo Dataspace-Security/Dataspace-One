@@ -41,6 +41,9 @@ type Result struct {
 	// whether they asked for it to be shown. Warn is nothing but these two.
 	Message    string
 	NotifyUser bool
+	// Reasons are the business reasons a Justify prompt offers as choices.
+	// Empty means the prompt asks for free text only, as it always has.
+	Reasons []string
 	// RedactedContent is set when the matched policy asked to mask sensitive
 	// spans rather than only apply Verdict wholesale, and something matched.
 	// Its presence, not Verdict, is what tells Handle to answer with the
@@ -406,6 +409,7 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		}
 		resp.Allow = false
 		resp.Reason = ReasonJustify
+		resp.Reasons = result.Reasons
 		resp.Message = messageOr(result.Message,
 			"Your organisation requires a business reason before this leaves the network.")
 		return resp

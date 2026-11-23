@@ -155,6 +155,10 @@ type Result struct {
 	// to be.
 	Message    string
 	NotifyUser bool
+	// Reasons are the choices the policy author listed for a Justify prompt
+	// (policy.Action.Reasons). Carried for the same reason Message is: the
+	// browser host is what asks, and it can only offer what reaches it.
+	Reasons []string
 
 	// RedactedContent is obs.Inline with every matched span masked, present
 	// only when the matched policy asked for it (Action.RedactContent), the
@@ -536,6 +540,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		Inspected:        inspected,
 		Message:          verdict.Message,
 		NotifyUser:       verdict.NotifyUser,
+		Reasons:          verdict.Reasons,
 		RedactedContent:  redactedContent,
 		SanitizedContent: sanitizedContent,
 		Event: protocol.Event{

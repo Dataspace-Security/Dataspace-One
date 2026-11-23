@@ -111,6 +111,7 @@ func (d browserDecider) wrap(result decision.Result) browser.Result {
 		Suppressed:       d.a.suppressed.Load(),
 		Message:          result.Message,
 		NotifyUser:       result.NotifyUser,
+		Reasons:          result.Reasons,
 		RedactedContent:  result.RedactedContent,
 		SanitizedContent: result.SanitizedContent,
 	}

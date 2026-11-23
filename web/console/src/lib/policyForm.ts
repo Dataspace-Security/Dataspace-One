@@ -267,6 +267,8 @@ export interface EditorState {
   captureEvidence: string;
   redactContent: boolean;
   sanitizeAttachment: boolean;
+  /** The choices a Justify prompt offers; written only on a justify verdict. */
+  reasons: string[];
 
   passthrough: Passthrough;
 }
@@ -322,6 +324,7 @@ export function emptyEditorState(): EditorState {
     captureEvidence: "",
     redactContent: false,
     sanitizeAttachment: false,
+    reasons: [],
     passthrough: emptyPassthrough(),
   };
 }
@@ -514,6 +517,12 @@ export function buildDocument(state: EditorState): PolicyDocument {
     sanitize_attachment: state.sanitizeAttachment,
     ...state.passthrough.action,
   };
+  // Reasons are omitempty on the server, and mean something only to a
+  // justify prompt: a list kept in the form while the author tries another
+  // rung is not written onto a verdict that would never ask.
+  if (state.verdict === "justify" && state.reasons.length > 0) {
+    action.reasons = state.reasons;
+  }
   const document: Raw = {
     match: buildMatch(state),
     action,
@@ -755,6 +764,7 @@ const ACTION_KEYS = [
   "capture_evidence",
   "redact_content",
   "sanitize_attachment",
+  "reasons",
 ] as const;
 
 /**
@@ -816,7 +826,16 @@ export function stateFromDetail(detail: PolicyDetail): EditorState {
     typeof action.capture_evidence === "string" ? action.capture_evidence : "";
   state.redactContent = action.redact_content === true;
   state.sanitizeAttachment = action.sanitize_attachment === true;
+  const reasons = isSet(action.reasons) ? strings(action.reasons) : [];
+  state.reasons = reasons ?? [];
   for (const key of Object.keys(action)) {
+    // A reasons value that is not a list of strings is not one the form can
+    // show; it is kept as stored, like any other unknown action key.
+    if (key === "reasons" && reasons === undefined) {
+      state.passthrough.action[key] = action[key];
+      kept.push(`action.${key}`);
+      continue;
+    }
     if (!(ACTION_KEYS as readonly string[]).includes(key)) {
       state.passthrough.action[key] = action[key];
       kept.push(`action.${key}`);
@@ -946,7 +965,70 @@ export function modifierAllowed(
   return conditionIsChannelSafe(buildMatch(state), new Set(safe));
 }
 
+// --- Justification reasons -------------------------------------------------
+
+/** Reasons an author can pick for a Justify prompt with one click. */
+export const SUGGESTED_REASONS = [
+  "Business need, approved by manager",
+  "Sending to the customer it belongs to",
+  "False positive",
+  "Other (explain)",
+] as const;
+
+/** The server's bounds on action.reasons (internal/server/api/policies.go). */
+export const MAX_REASONS = 8;
+export const MAX_REASON_LENGTH = 120;
+
+/** What the server would refuse in a reasons list, in the form's words. */
+export function reasonProblems(reasons: readonly string[]): string[] {
+  const problems: string[] = [];
+  if (reasons.length > MAX_REASONS) {
+    problems.push(`A justify prompt can offer at most ${MAX_REASONS} reasons.`);
+  }
+  const seen = new Set<string>();
+  for (const r of reasons) {
+    if (!r.trim()) {
+      problems.push("A reason is blank.");
+      continue;
+    }
+    if (r !== r.trim()) {
+      problems.push(`“${r}” has spaces at its start or end.`);
+    }
+    if (r.length > MAX_REASON_LENGTH) {
+      problems.push(
+        `“${r.slice(0, 40)}…” is longer than ${MAX_REASON_LENGTH} characters.`,
+      );
+    }
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f]/.test(r)) {
+      problems.push(`“${r}” contains a line break or control character.`);
+    }
+    const key = r.toLowerCase();
+    if (seen.has(key)) problems.push(`“${r}” is listed twice.`);
+    seen.add(key);
+  }
+  return problems;
+}
+
 // --- Validation, mirroring the server's validate() -------------------------
+
+/**
+ * The editor's three steps: what data, where and who, and what happens.
+ * Every problem belongs to one, so the step header can say where to look.
+ */
+export const EDITOR_STEPS = ["what", "where", "then"] as const;
+export type EditorStep = (typeof EDITOR_STEPS)[number];
+
+export const STEP_LABELS: Record<EditorStep, string> = {
+  what: "What",
+  where: "Where & who",
+  then: "What happens",
+};
+
+export interface StepProblem {
+  step: EditorStep;
+  message: string;
+}
 
 /**
  * What the server would refuse this document for, in the form's own words
@@ -957,28 +1039,62 @@ export function documentProblems(
   state: EditorState,
   ceilings: Record<string, number> = {},
 ): string[] {
-  const problems: string[] = [];
+  return stepProblems(state, ceilings).map((p) => p.message);
+}
+
+/** The problems on one step. */
+export function problemsOnStep(
+  state: EditorState,
+  step: EditorStep,
+  ceilings: Record<string, number> = {},
+): string[] {
+  return stepProblems(state, ceilings)
+    .filter((p) => p.step === step)
+    .map((p) => p.message);
+}
+
+/** The first step with a problem, or undefined when the rule is ready. */
+export function firstStepWithProblems(
+  state: EditorState,
+  ceilings: Record<string, number> = {},
+): EditorStep | undefined {
+  const steps = new Set(stepProblems(state, ceilings).map((p) => p.step));
+  return EDITOR_STEPS.find((s) => steps.has(s));
+}
+
+/** Every problem, tagged with the step whose controls fix it. */
+export function stepProblems(
+  state: EditorState,
+  ceilings: Record<string, number> = {},
+): StepProblem[] {
+  const out: StepProblem[] = [];
+  const add = (step: EditorStep, message: string) =>
+    out.push({ step, message });
   const match = buildMatch(state);
 
   if (state.detectors.some((r) => !r.detector)) {
-    problems.push(
+    add(
+      "what",
       "Pick a detector for every detector row, or remove the empty row.",
     );
   }
   if (conditionIsEmpty(match)) {
-    problems.push(
+    add(
+      "where",
       "Add at least one condition. A policy with no conditions would never fire.",
     );
   }
   if (!POLICY_VERDICTS.some((v) => v.value === state.verdict)) {
-    problems.push(`"${state.verdict}" is not a verdict the server accepts.`);
+    add("then", `"${state.verdict}" is not a verdict the server accepts.`);
   }
   if (state.captureEvidence === "full") {
-    problems.push(
+    add(
+      "then",
       "Full evidence capture is not available yet: it would store regulated identifiers in plaintext. Use redacted, which keeps masked values only.",
     );
   } else if (!["", "none", "redacted"].includes(state.captureEvidence)) {
-    problems.push(
+    add(
+      "then",
       `Evidence capture must be none or redacted, not "${state.captureEvidence}".`,
     );
   }
@@ -986,7 +1102,8 @@ export function documentProblems(
     state.verdict === "justify" &&
     conditionCanReachChannel(match, "ai_response")
   ) {
-    problems.push(
+    add(
+      "then",
       "Justify cannot hold an AI response open: the reply has already rendered by the time the agent sees it, and the event would be lost rather than merely unenforced. Scope the channels away from ai_response or pick another verdict.",
     );
   }
@@ -994,7 +1111,8 @@ export function documentProblems(
     state.verdict === "approve" &&
     !conditionIsChannelSafe(match, new Set(APPROVE_SAFE_CHANNELS))
   ) {
-    problems.push(
+    add(
+      "then",
       "Approve only has approval machinery on the browser_upload and ai_prompt channels; elsewhere it silently resolves to allow. Scope the channels to those or pick another verdict.",
     );
   }
@@ -1002,7 +1120,8 @@ export function documentProblems(
     state.sanitizeAttachment &&
     !conditionIsChannelSafe(match, new Set(SANITIZE_SAFE_CHANNELS))
   ) {
-    problems.push(
+    add(
+      "then",
       "Sanitise attachment only works on the browser_upload channel; elsewhere a file has nowhere synchronous to send a disarmed copy back to. Scope the channels to browser_upload or turn it off.",
     );
   }
@@ -1010,12 +1129,14 @@ export function documentProblems(
     state.redactContent &&
     !conditionIsChannelSafe(match, new Set(REDACT_SAFE_CHANNELS))
   ) {
-    problems.push(
+    add(
+      "then",
       "Redact content only works on the ai_prompt and browser_upload channels; elsewhere the endpoint has nowhere synchronous to send the masked content back to. Scope the channels to those or turn it off.",
     );
   }
   if (state.redactContent && state.sanitizeAttachment) {
-    problems.push(
+    add(
+      "then",
       "Redact content and sanitise attachment cannot both be set on one rule: only the redaction would apply and the macro would still go through. Use two rules.",
     );
   }
@@ -1024,25 +1145,30 @@ export function documentProblems(
       (k) => !(DESTINATION_KINDS as readonly string[]).includes(k),
     )
   ) {
-    problems.push(
+    add(
+      "where",
       "A destination kind outside the known vocabulary matches nothing.",
     );
   }
   if (state.detectors.some((r) => r.minConfidence > 1)) {
-    problems.push("Minimum confidence is a fraction between 0 and 1.");
+    add("what", "Minimum confidence is a fraction between 0 and 1.");
   }
   // The ceilings come from the server (GET /api/v1/content), which computes
   // them from the engine's own scoring; the server refuses the same thing.
   for (const r of state.detectors) {
     const ceiling = ceilings[r.detector];
     if (ceiling !== undefined && r.minConfidence > ceiling + 1e-9) {
-      problems.push(
+      add(
+        "what",
         `${detectorLabel(r.detector)} can score at most ${ceiling.toFixed(2)}, so a minimum confidence of ${r.minConfidence} means this rule would never fire. Leave it at 0 to use the detector's own threshold.`,
       );
     }
   }
   if (state.minSimilarity > 1) {
-    problems.push("Minimum similarity is a fraction between 0 and 1.");
+    add("what", "Minimum similarity is a fraction between 0 and 1.");
   }
-  return problems;
+  if (state.verdict === "justify") {
+    for (const m of reasonProblems(state.reasons)) add("then", m);
+  }
+  return out;
 }

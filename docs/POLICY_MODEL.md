@@ -136,6 +136,13 @@ matching severity.
 It gives the customer enforcement without the help-desk load of hard blocking, and it
 generates exactly the audit trail a DPDP/RBI auditor wants.
 
+A `justify` action may list the reasons the user chooses from, in `action.reasons` (at
+most 8, each a distinct line of up to 120 characters; refused on any other verdict). The
+browser extension offers them as choices beside the free-text box -- an "Other" choice
+still needs the box filled in -- and the chosen reason, with any detail typed after it,
+is the event's `justification`, so the record has the same shape with or without a list.
+An action with no reasons asks for free text, as before, and marshals without the key.
+
 ### 4a. `approve`: why it cannot hold the operation open
 
 `justify`'s question and answer happen on one connection: the browser host asks the
