@@ -106,7 +106,26 @@ func requestRelease(dataDir, code string) error {
 	} else if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		return err
 	}
+	return askAgent(dataDir, code)
+}
 
+func releaseByAgent(dataDir, code string) error {
+	// Only a hardened service proves anything: the agent lifting it is the
+	// agent accepting the code. An unhardened one would read as released
+	// whatever the agent made of the code.
+	on, err := hardened()
+	if err != nil {
+		return err
+	}
+	if !on {
+		return errors.New("service: the service is not hardened, so the running agent cannot confirm the code")
+	}
+	return askAgent(dataDir, code)
+}
+
+// askAgent leaves the code for the running agent, asks it to release its
+// protection, and waits for the hardening to go.
+func askAgent(dataDir, code string) error {
 	if err := WriteReleaseRequest(dataDir, code); err != nil {
 		return err
 	}
