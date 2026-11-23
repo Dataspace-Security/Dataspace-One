@@ -86,7 +86,11 @@
       instead: answer.instead || "",
       tool,
       token: answer.exception_token || "",
-      persistent: !!answer.exception_token,
+      persistent: !!answer.exception_token || !!answer.report_token,
+      // "Report as false positive" and the coaching note (report.js).
+      extras: globalThis.dlpReport
+        ? globalThis.dlpReport.extrasOf(answer)
+        : null,
     };
   }
 
@@ -119,7 +123,7 @@
   function renderPanel(
     doc,
     model,
-    { ask, shadowMode = "closed", id = "dlp-notice" } = {},
+    { ask, report, shadowMode = "closed", id = "dlp-notice" } = {},
   ) {
     doc.getElementById(id)?.remove();
 
@@ -255,6 +259,13 @@
       clearTimeout(timer);
       timer = setTimeout(close, 12000);
     });
+
+    if (globalThis.dlpReport && model.extras) {
+      globalThis.dlpReport.attach(root, model.extras, {
+        report,
+        lang: globalThis.dlpReport.preferredLang(globalThis.navigator),
+      });
+    }
 
     (doc.body || doc.documentElement).appendChild(host);
     return host;

@@ -198,6 +198,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       exception_token: msg.exceptionToken || "",
       reason: msg.reason || "",
       duration: msg.duration || "",
+      // A "Report as false positive": the token the agent offered, and the
+      // person's optional comment (report.js).
+      report_token: msg.reportToken || "",
+      comment: msg.comment || "",
       browser: browserName(),
       extension_version: chrome.runtime.getManifest().version,
     },

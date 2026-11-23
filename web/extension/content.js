@@ -139,7 +139,10 @@ function tell(answer, fallback) {
     notice((answer && answer.message) || fallback);
     return;
   }
-  explain.renderPanel(document, model, { ask: (payload) => check(payload) });
+  explain.renderPanel(document, model, {
+    ask: (payload) => check(payload),
+    report: (payload) => check(payload),
+  });
 }
 
 // --- File inputs ------------------------------------------------------------
