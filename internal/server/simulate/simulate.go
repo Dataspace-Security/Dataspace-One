@@ -94,9 +94,14 @@ func (s *Service) Run(ctx context.Context, tenantID uuid.UUID, candidate policy.
 		candidate.ID = "candidate"
 	}
 
+	policies := []policy.Policy{candidate}
+	if err := s.expandDestinationGroups(ctx, tenantID, policies); err != nil {
+		return Result{}, err
+	}
+
 	return s.run(ctx, tenantID, &policy.Bundle{
 		Version:        1,
-		Policies:       []policy.Policy{candidate},
+		Policies:       policies,
 		DefaultVerdict: policy.Log,
 		FailOpen:       true,
 	}, window)
@@ -131,6 +136,9 @@ func (s *Service) RunBundle(ctx context.Context, tenantID uuid.UUID, window time
 			Severity: p.Severity, Order: p.Order,
 			Match: doc.Match, Action: doc.Action, Exceptions: doc.Exceptions,
 		}, policy.Stage(p.Stage)))
+	}
+	if err := s.expandDestinationGroups(ctx, tenantID, compiled); err != nil {
+		return Result{}, err
 	}
 
 	return s.run(ctx, tenantID, &policy.Bundle{
@@ -206,6 +214,32 @@ func (s *Service) run(ctx context.Context, tenantID uuid.UUID, bundle *policy.Bu
 
 func decodeDocument(raw []byte, into *policy.PolicyDocument) error {
 	return json.Unmarshal(raw, into)
+}
+
+// expandDestinationGroups inlines the tenant's destination groups into a set
+// of compiled policies the same way the bundle service does at publish time
+// (internal/server/bundle's groupsFor). A replay that skipped this would
+// evaluate a rule that names a group against a selector whose group
+// reference the evaluator cannot read, and report matches the fleet would
+// never produce -- the simulator's one job is to agree with the endpoint.
+func (s *Service) expandDestinationGroups(ctx context.Context, tenantID uuid.UUID, policies []policy.Policy) error {
+	names := []string{}
+	for _, p := range policies {
+		for _, g := range policy.ReferencedDestinationGroups(p.Match) {
+			names = append(names, g)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	specs, err := s.db.GroupSlugSpecs(ctx, tenantID, names)
+	if err != nil {
+		return fmt.Errorf("simulate: destination groups: %w", err)
+	}
+	for i := range policies {
+		policy.ExpandDestinationInCondition(&policies[i].Match, specs)
+	}
+	return nil
 }
 
 func isBlocking(verdict string) bool {
