@@ -130,7 +130,7 @@ type Server struct {
 
 	// pending holds operations waiting on a justification. See pending.go.
 	pendingMu sync.Mutex
-	pending   map[uint64]pendingPrompt
+	pending   map[promptKey]pendingPrompt
 
 	// approvals holds what is known about a remote-approval decision, keyed
 	// by content; approvalFilings is what the agent's background loop drains
@@ -162,7 +162,7 @@ func New(opt Options) *Server {
 	return &Server{
 		opt:             opt,
 		sem:             make(chan struct{}, MaxInFlight),
-		pending:         make(map[uint64]pendingPrompt, MaxPendingPrompts),
+		pending:         make(map[promptKey]pendingPrompt, MaxPendingPrompts),
 		approvals:       make(map[string]approvalState),
 		approvalFilings: make(chan ApprovalFiling, MaxPendingApprovalFilings),
 		offers:          make(map[string]exceptionOffer),
@@ -259,6 +259,13 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 		}
 	}()
 
+	// Who is asking, as the listener established it from the kernel. Every
+	// request on this connection is attributed to that account and no other,
+	// and its answers go back on this connection only. See peer.go.
+	if peer, ok := PeerOf(conn); ok {
+		ctx = withPeer(ctx, peer)
+	}
+
 	for {
 		if ctx.Err() != nil {
 			return
@@ -336,6 +343,11 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		resp.Reason = ReasonMalformed
 		return resp
 	}
+	// The kernel's answer, never the extension's. On a connection nobody
+	// identified (Windows, a test listener) the agent's default still applies.
+	if peer, ok := peerFrom(ctx); ok {
+		obs.Actor.User = peer.User
+	}
 
 	// A remote approver's decision, if one is already known for this exact
 	// content, has to be on obs before decide() runs: decide() is what
@@ -410,12 +422,12 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return resp
 	}
 
-	return s.explained(req, obs, result, s.answer(req, dedupeKey, obs, result))
+	return s.explained(req, obs, result, s.answer(promptKeyFor(ctx, req.ID), req, dedupeKey, obs, result))
 }
 
 // answer turns a decided result into the response for an operation still in
 // flight. Handle then adds what the person is told about it (explained).
-func (s *Server) answer(req Request, dedupeKey string, obs collector.Observation, result Result) Response {
+func (s *Server) answer(key promptKey, req Request, dedupeKey string, obs collector.Observation, result Result) Response {
 	resp := Response{ID: req.ID, Allow: true, Reason: ReasonAllowed}
 
 	// Redaction, ahead of every other outcome including a hold for
@@ -451,7 +463,7 @@ func (s *Server) answer(req Request, dedupeKey string, obs collector.Observation
 	// recorded it; the operation is refused for now and the user is asked why
 	// they need it, and the answer comes back on this same id.
 	if !result.Suppressed && result.Verdict.RequiresJustification() {
-		if !s.hold(req.ID, obs, result) {
+		if !s.hold(key, obs, result) {
 			// Too many unanswered prompts. Allowing is the honest outcome: the
 			// alternative is refusing an upload over bookkeeping.
 			s.failures.Add(1)
@@ -510,7 +522,9 @@ func (s *Server) answer(req Request, dedupeKey string, obs collector.Observation
 func (s *Server) resolveJustification(ctx context.Context, req Request) Response {
 	resp := Response{ID: req.ID, Allow: true, Reason: ReasonJustified}
 
-	held, ok := s.take(req.ID)
+	// Keyed by the asking account as well as the id: another user's host
+	// cannot answer, or learn anything about, a prompt it did not raise.
+	held, ok := s.take(promptKeyFor(ctx, req.ID))
 	if !ok {
 		// Nothing was asked, or the prompt expired while the user thought about
 		// it. Allowing is wrong here -- an unmatched justification would be a
@@ -571,6 +585,9 @@ func (s *Server) handleApprove(req Request, dedupeKey string, obs collector.Obse
 	s.fileApproval(ApprovalFiling{
 		DedupeKey: dedupeKey,
 		Channel:   obs.Channel,
+		// The connection's account where it was identified; empty leaves the
+		// agent's default, as before.
+		ActorUser: obs.Actor.User,
 		Message:   message,
 	})
 

@@ -122,9 +122,11 @@ func TestTheHostAllowsWhenTheAgentIsAbsent(t *testing.T) {
 	}
 }
 
-// The socket must not be readable only by the service. The browser's host
-// process runs as the logged-in user and could not otherwise connect at all.
-func TestTheSocketIsReachableByTheLoggedInUser(t *testing.T) {
+// A data-directory socket is open to every user only when root serves it. A
+// per-user agent's is its user's alone: that agent accepts nobody else. The
+// system agent's socket, in its runtime directory, is 0666 so every signed-in
+// user's host can reach it; see listener_unix_test.go.
+func TestADataDirectorySocketIsOpenOnlyWhenRootServesIt(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows uses a named pipe DACL; see listener_windows.go")
 	}
@@ -140,9 +142,12 @@ func TestTheSocketIsReachableByTheLoggedInUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm()&0o066 == 0 {
-		t.Fatalf("socket mode is %v; the browser's host process runs as the user and "+
-			"could not connect", info.Mode().Perm())
+	want := os.FileMode(0o600)
+	if os.Geteuid() == 0 {
+		want = 0o666
+	}
+	if info.Mode().Perm() != want {
+		t.Fatalf("socket mode is %v, want %v", info.Mode().Perm(), want)
 	}
 }
 
