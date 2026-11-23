@@ -17,6 +17,7 @@ import {
   Inbox,
   KeyRound,
   Laptop,
+  LayoutTemplate,
   Library,
   ListChecks,
   Network,
@@ -171,6 +172,11 @@ export const SECTIONS: readonly NavSection[] = [
         label: "Policies",
         icon: FileCog,
         also: ["/bundles"],
+      },
+      {
+        to: "/policy-templates",
+        label: "Templates",
+        icon: LayoutTemplate,
       },
       { to: "/rollout", label: "Publish & rollout", icon: Rocket },
       {
