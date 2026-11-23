@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Check } from "lucide-react";
 import {
   api,
@@ -11,8 +11,16 @@ import {
   type SessionInfo,
 } from "../lib/api";
 import {
+  PROTECT_PACKS,
+  TEST_FILE_NAME,
+  TEST_TEXT,
+  packPolicy,
+  packPolicyName,
+  packsToCreate,
+  type PackId,
+} from "../lib/home";
+import {
   POLL_FAST_MS,
-  STARTER_POLICIES,
   STEPS,
   TEAM_PATH,
   doneCount,
@@ -21,7 +29,6 @@ import {
   nextStep,
   pollIntervalMs,
   progressPercent,
-  startersToCreate,
   stepDetail,
   stepDone,
   type StepID,
@@ -80,8 +87,12 @@ export function Onboarding({
     };
   }, []);
 
-  // The step the person opened, or the first one not done.
-  const [picked, setPicked] = useState<StepID | undefined>();
+  // The step the person opened (Home's checklist links to one with
+  // ?step=), or the first one not done.
+  const [params] = useSearchParams();
+  const [picked, setPicked] = useState<StepID | undefined>(() =>
+    stepFromParam(params.get("step")),
+  );
   const current = picked ?? nextStep(state.data);
   useEffect(() => {
     setRefreshMs(pollIntervalMs(state.data, current, tokenMinted));
@@ -186,7 +197,7 @@ export function Onboarding({
             next={() => setPicked("publish_bundle")}
           />
         ) : current === "publish_bundle" ? (
-          <PublishStep
+          <ProtectStep
             state={state.data}
             isAdmin={isAdmin}
             reload={state.reload}
@@ -194,10 +205,7 @@ export function Onboarding({
             next={() => setPicked("first_event")}
           />
         ) : current === "first_event" ? (
-          <SignalsStep
-            state={state.data}
-            next={() => setPicked("invite_team")}
-          />
+          <TestStep state={state.data} next={() => setPicked("invite_team")} />
         ) : (
           <TeamStep state={state.data} />
         )}
@@ -205,7 +213,7 @@ export function Onboarding({
         <div className="onboarding-foot">
           {state.data?.complete ? (
             <Link className="button button-primary" to="/">
-              Go to Overview
+              Go to Home
             </Link>
           ) : null}
           <button
@@ -217,13 +225,24 @@ export function Onboarding({
             {skipping ? "Skipping…" : "Skip for now"}
           </button>
           <span className="muted onboarding-foot-note">
-            Progress is read from what the tenant has done, so you can come back
-            to this page from the sidebar at any time.
+            Progress is read from what the workspace has done, so you can come
+            back from the checklist on Home at any time.
           </span>
         </div>
       </main>
     </div>
   );
+}
+
+const STEP_PARAMS: Record<string, StepID> = {
+  devices: "install_agent",
+  protect: "publish_bundle",
+  test: "first_event",
+  invite: "invite_team",
+};
+
+function stepFromParam(v: string | null): StepID | undefined {
+  return v ? STEP_PARAMS[v] : undefined;
 }
 
 /* --- Step 1: install the agent ---------------------------------------- */
@@ -300,7 +319,7 @@ function InstallStep({
               className="button button-small button-primary"
               onClick={next}
             >
-              Next: choose policies
+              Next: choose what to protect
             </button>
           </div>
         </Notice>
@@ -405,16 +424,16 @@ function InstallStep({
         )}
         <p className="tile-note">
           More tokens, device groups and the full token list live on the{" "}
-          <Link to="/enrollment">Enrollment</Link> page.
+          <Link to="/devices/add">Add devices</Link> page.
         </p>
       </section>
     </>
   );
 }
 
-/* --- Step 2: starter policies and the first bundle --------------------- */
+/* --- Step 2: what do you want to protect? ------------------------------ */
 
-function PublishStep({
+function ProtectStep({
   state,
   isAdmin,
   reload,
@@ -428,104 +447,90 @@ function PublishStep({
   next: () => void;
 }) {
   const policies = useAsync(() => api.policies(), [], { onUnauthenticated });
-  const [chosen, setChosen] = useState<string[]>(["pii-web", "usb"]);
-  const [busy, setBusy] = useState<"create" | "publish" | undefined>();
+  const [chosen, setChosen] = useState<PackId[]>(["customer", "cards"]);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [published, setPublished] = useState<PublishOutcome | undefined>();
 
   const existing = policies.data ?? [];
   const existingNames = new Set(existing.map((p) => p.Name));
   const aiIncluded = usePlanIncludes("ai_prompt");
-  const included = (f: string) => f !== "ai_prompt" || aiIncluded;
-  const toCreate = startersToCreate(chosen, existing, included);
-  const enabledCount = existing.filter((p) => p.Enabled).length;
+  const includes = (f: string) => f !== "ai_prompt" || aiIncluded;
+  const toCreate = packsToCreate(chosen, existing);
   const done = stepDone(state, "publish_bundle");
 
-  const toggle = (id: string) =>
+  const toggle = (id: PackId) =>
     setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
 
-  const createStarters = async () => {
-    setBusy("create");
+  // Create each pack's policy switched off, move it to Simulate, then switch
+  // it on: a failure part way can leave a policy off, never live in Enforce.
+  // Then publish once, so the packs reach the devices.
+  const switchOn = async () => {
+    setBusy(true);
     setError(undefined);
     try {
-      for (const s of toCreate) {
-        await policyApi.create(s.input);
+      let order = 200 + existing.length * 10;
+      for (const pack of toCreate) {
+        const created = await policyApi.create(
+          packPolicy(pack, order, includes),
+        );
+        order += 10;
+        await api.setPolicyStage(created.ID, "simulate", "first-run pack");
+        await policyApi.setEnabled(created.ID, true);
       }
       policies.reload();
-      reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create policy");
-    } finally {
-      setBusy(undefined);
-    }
-  };
-
-  const publish = async () => {
-    setBusy("publish");
-    setError(undefined);
-    try {
       setPublished(
-        await api.publishBundle(undefined, "Starter policies from onboarding"),
+        await api.publishBundle(undefined, "Protection packs from first run"),
       );
       reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not publish");
+      setError(
+        err instanceof Error ? err.message : "Could not switch the packs on",
+      );
     } finally {
-      setBusy(undefined);
+      setBusy(false);
     }
   };
+
+  const enabledCount = existing.filter((p) => p.Enabled).length;
 
   return (
     <>
       <PageHead
-        title="Choose starter policies"
-        subtitle="Three sensible starts for an Indian deployment. All of them warn or log; nothing blocks until you say so."
+        title="What do you want to protect?"
+        subtitle="Pick what matters to you. Each choice switches on a policy in Simulate: DSS ONE records what it would have done, and nobody is warned or blocked until you move it on."
       />
 
       {error ? <Notice>{error}</Notice> : null}
 
       {!isAdmin ? (
         <Notice tone="warning">
-          Creating policies and publishing a bundle require an admin role. The
-          starters below are what an administrator will see.
+          Switching policies on needs an admin role. These are the choices an
+          administrator will see.
         </Notice>
       ) : null}
 
-      <div className="onboarding-starters">
-        {STARTER_POLICIES.map((s) => {
-          const exists = existingNames.has(s.name);
-          const offPlan = !!s.feature && !included(s.feature);
-          const on = exists || (!offPlan && chosen.includes(s.id));
+      <div className="protect-picker" role="group" aria-label="What to protect">
+        {PROTECT_PACKS.map((p) => {
+          const exists = existingNames.has(packPolicyName(p));
+          const on = exists || chosen.includes(p.id);
           return (
-            <label key={s.id} className="card onboarding-starter" data-on={on}>
+            <label key={p.id} className="card protect-choice" data-on={on}>
               <input
                 type="checkbox"
                 checked={on}
-                disabled={exists || offPlan || !isAdmin}
-                onChange={() => toggle(s.id)}
-                aria-label={s.name}
+                disabled={exists || !isAdmin || busy}
+                onChange={() => toggle(p.id)}
+                aria-label={p.title}
+                aria-describedby={`protect-${p.id}-desc`}
               />
-              <span className="onboarding-grow">
-                <span className="onboarding-starter-name">{s.name}</span>
-                <span className="onboarding-starter-desc">
-                  {exists ? "Already on the Policies page. " : ""}
-                  {offPlan ? "On the Team plan. " : ""}
-                  {s.desc}
-                </span>
+              <span className="protect-choice-title">{p.title}</span>
+              <span className="protect-choice-desc" id={`protect-${p.id}-desc`}>
+                {exists ? "Already switched on. " : ""}
+                {p.desc}
               </span>
-              <span className="onboarding-pills">
-                <span
-                  className="onboarding-pill"
-                  data-tone={s.severityLabel === "High" ? "serious" : "warning"}
-                >
-                  {s.severityLabel}
-                </span>
-                <span
-                  className="onboarding-pill"
-                  data-tone={s.verdictLabel === "Warn" ? "warning" : "neutral"}
-                >
-                  {s.verdictLabel}
-                </span>
+              <span className="protect-choice-then">
+                Later: {p.verdict === "block" ? "blocks" : "warns"}
               </span>
             </label>
           );
@@ -537,124 +542,61 @@ function PublishStep({
           <button
             type="button"
             className="button button-primary"
-            onClick={createStarters}
-            disabled={busy !== undefined || toCreate.length === 0}
+            onClick={switchOn}
+            disabled={busy || toCreate.length === 0}
           >
-            {busy === "create"
-              ? "Creating…"
-              : toCreate.length === 1
-                ? "Create 1 policy"
-                : `Create ${toCreate.length} policies`}
+            {busy
+              ? "Switching on…"
+              : toCreate.length === 0
+                ? "Nothing new chosen"
+                : `Switch on ${toCreate.length} in Simulate`}
           </button>
           <span className="muted">
-            {chosen.length} selected · you can edit every rule afterwards on the{" "}
-            <Link to="/policies">Policies</Link> page
+            Every rule can be changed later on the{" "}
+            <Link to="/policies">Policies</Link> page.
           </span>
         </div>
       ) : null}
 
-      <section className="card onboarding-card">
-        <div>
-          <h2 className="card-title">Publish the first bundle</h2>
-          <p className="tile-note" style={{ marginTop: 4 }}>
-            A bundle is the compiled, signed set of enabled policies. Agents
-            long-poll for it and refuse anything older than what they hold.
-          </p>
-        </div>
-        <dl className="onboarding-kv">
-          <div>
-            <dt>Policies included</dt>
-            <dd>{policies.loading && !policies.data ? "…" : enabledCount}</dd>
-          </div>
-          <div>
-            <dt>Scope</dt>
-            <dd>tenant-wide</dd>
-          </div>
-          <div>
-            <dt>Devices</dt>
-            <dd>{stepDetail(state, "install_agent")}</dd>
-          </div>
-        </dl>
-
-        {published && isPendingPublish(published) ? (
-          <Notice tone="warning">
-            This workspace needs a second person to approve every publish. The
-            request is waiting under{" "}
-            <Link to="/change-approvals">Change approvals</Link>; the starter
-            policies reach devices once someone else approves it.
-          </Notice>
-        ) : published ? (
-          <Notice tone="success">
-            <div className="onboarding-row">
-              <span className="onboarding-dot" aria-hidden="true" />
-              <span className="onboarding-grow">
-                Published <strong>v{published.version}</strong> with{" "}
-                {published.policy_count}{" "}
-                {published.policy_count === 1 ? "policy" : "policies"} to the
-                whole tenant. Waiting agents receive it within seconds; the rest
-                on their next poll.
-              </span>
-              <button
-                type="button"
-                className="button button-small button-primary"
-                onClick={next}
-              >
-                Next: watch the first signals
-              </button>
-            </div>
-          </Notice>
-        ) : done ? (
-          <Notice tone="success">
-            <div className="onboarding-row">
-              <span className="onboarding-dot" aria-hidden="true" />
-              <span className="onboarding-grow">
-                {stepDetail(state, "publish_bundle")}
-              </span>
-              <button
-                type="button"
-                className="button button-small button-primary"
-                onClick={next}
-              >
-                Next: watch the first signals
-              </button>
-            </div>
-          </Notice>
-        ) : null}
-
-        {isAdmin ? (
+      {published && isPendingPublish(published) ? (
+        <Notice tone="warning">
+          This workspace needs a second person to approve every publish. The
+          request is waiting under{" "}
+          <Link to="/change-approvals">Change approvals</Link>; the packs reach
+          devices once someone else approves it.
+        </Notice>
+      ) : published || done ? (
+        <Notice tone="success">
           <div className="onboarding-row">
+            <span className="onboarding-dot" aria-hidden="true" />
+            <span className="onboarding-grow">
+              {published && !isPendingPublish(published)
+                ? `Switched on and published as v${published.version}. Devices pick it up within a minute.`
+                : stepDetail(state, "publish_bundle")}
+            </span>
             <button
               type="button"
-              className="button button-primary"
-              onClick={publish}
-              disabled={busy !== undefined || enabledCount === 0}
+              className="button button-small button-primary"
+              onClick={next}
             >
-              {busy === "publish"
-                ? "Publishing…"
-                : done
-                  ? "Publish bundle"
-                  : "Publish bundle v1"}
+              Next: send a test event
             </button>
-            {enabledCount === 0 ? (
-              <span className="muted">
-                Enable at least one policy first: create the starters above, or
-                turn one on from the Policies page.
-              </span>
-            ) : null}
           </div>
-        ) : null}
+        </Notice>
+      ) : enabledCount > 0 && !done && isAdmin ? (
         <p className="tile-note">
-          Group-scoped publishes and the effect preview are on the{" "}
-          <Link to="/bundles">Bundles</Link> page.
+          {enabledCount} {enabledCount === 1 ? "policy is" : "policies are"}{" "}
+          already on but not yet published.{" "}
+          <Link to="/policies">Publish from Policies</Link>.
         </p>
-      </section>
+      ) : null}
     </>
   );
 }
 
-/* --- Step 3: the first signals ---------------------------------------- */
+/* --- Step 3: a test event ---------------------------------------------- */
 
-function SignalsStep({
+function TestStep({
   state,
   next,
 }: {
@@ -662,14 +604,61 @@ function SignalsStep({
   next: () => void;
 }) {
   const done = stepDone(state, "first_event");
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(TEST_TEXT);
+      setCopied(true);
+    } catch {
+      // No clipboard permission: the text is selectable below.
+    }
+  };
+  const download = () => {
+    const url = URL.createObjectURL(
+      new Blob([TEST_TEXT + "\n"], { type: "text/plain" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = TEST_FILE_NAME;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <>
       <PageHead
-        title={done ? "You're watching." : "Watch the first signals"}
-        subtitle="Events are every verdict the agent recorded; incidents group them by user, channel and policy. Here is what to expect next and where to go."
+        title={done ? "Your test event arrived." : "Send a test event"}
+        subtitle="Made-up data that looks real to DSS ONE. Nothing in it belongs to anyone."
       />
 
       <section className="card onboarding-card">
+        <ol className="test-steps">
+          <li>
+            On the laptop you added, <strong>download this file</strong> (it
+            lands in Downloads), or copy the text and save it in Documents or on
+            the Desktop.
+          </li>
+          <li>
+            Or paste it into an AI assistant or a web form in a browser with the
+            DSS ONE extension.
+          </li>
+          <li>Wait a few seconds. This page checks every 5 seconds.</li>
+        </ol>
+        <pre className="test-text" aria-label="Test data">
+          {TEST_TEXT}
+        </pre>
+        <div className="onboarding-row">
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={download}
+          >
+            Download {TEST_FILE_NAME}
+          </button>
+          <button type="button" className="button" onClick={copy}>
+            {copied ? "Copied" : "Copy the text"}
+          </button>
+        </div>
         <div className="onboarding-row">
           {done ? (
             <span className="onboarding-dot" aria-hidden="true" />
@@ -677,45 +666,13 @@ function SignalsStep({
             <span className="onboarding-pulse" aria-hidden="true" />
           )}
           <span className="onboarding-grow">
-            <strong>{stepDetail(state, "first_event")}</strong>{" "}
-            {done
-              ? ""
-              : "On the enrolled laptop, copy a file to a USB stick or upload one in the browser. The count here updates every 5 seconds."}
+            <strong>{stepDetail(state, "first_event")}</strong>
           </span>
           <Link className="button button-small" to="/events">
-            Open Events
+            See all events
           </Link>
         </div>
       </section>
-
-      <div className="onboarding-next-cards">
-        <Link to="/incidents" className="card">
-          <span className="eyebrow">First</span>
-          <span className="onboarding-card-title">Incidents arrive here</span>
-          <span className="muted">
-            Grouped by user, channel and policy within an hour. Each one
-            explains every point of its score.
-          </span>
-        </Link>
-        <Link to="/enrollment" className="card">
-          <span className="eyebrow">Then</span>
-          <span className="onboarding-card-title">
-            Enrol the rest of the fleet
-          </span>
-          <span className="muted">
-            Add a few machines to the pilot ring from the Devices page, so every
-            future bundle lands on them first.
-          </span>
-        </Link>
-        <Link to="/rollout" className="card">
-          <span className="eyebrow">When ready</span>
-          <span className="onboarding-card-title">Turn on enforcement</span>
-          <span className="muted">
-            Per device, ring by ring, with a tenant-wide kill switch that stops
-            blocking within one heartbeat.
-          </span>
-        </Link>
-      </div>
 
       <div className="card onboarding-note">
         <span>{modeNote(state)}</span>
@@ -723,7 +680,7 @@ function SignalsStep({
 
       <div className="onboarding-row">
         <button type="button" className="button button-primary" onClick={next}>
-          Next: invite your team
+          Next: invite a colleague
         </button>
       </div>
     </>
@@ -749,7 +706,7 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
               <strong>{stepDetail(state, "invite_team")}</strong>
             </span>
             <Link className="button button-small button-primary" to="/">
-              Go to Overview
+              Go to Home
             </Link>
           </div>
         </Notice>
