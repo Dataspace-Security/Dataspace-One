@@ -58,6 +58,8 @@ describe("the six jobs", () => {
       "/rollout",
       "/data-types",
       "/device-control",
+      "/destinations",
+      "/policy-templates",
       "/devices",
       "/patches/needed",
       "/software",

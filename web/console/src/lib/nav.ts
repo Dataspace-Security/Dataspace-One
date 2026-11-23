@@ -1,4 +1,5 @@
 import {
+  Globe,
   Activity,
   Bell,
   ClipboardCheck,
@@ -212,6 +213,7 @@ export const SECTIONS: readonly NavSection[] = [
           },
         ],
       },
+      { to: "/destinations", label: "Destinations", icon: Globe },
       { to: "/device-control", label: "Device control", icon: Usb },
     ],
   },
