@@ -264,8 +264,8 @@ describe("needsYou", () => {
     expect(rows[4]).toMatchObject({
       tone: "info",
       title: "1 enrollment token waiting to be used",
-      sub: "6 seats still open · finance laptops",
-      href: "/enrollment",
+      sub: "6 enrolments left on them · finance laptops",
+      href: "/devices/add",
     });
   });
 

@@ -1,4 +1,6 @@
 import type {
+  ApprovalRequest,
+  ChangeApproval,
   EnrollmentToken,
   Incident,
   RolloutRow,
@@ -238,6 +240,17 @@ export function needsYou(input: {
   tokens?: readonly EnrollmentToken[];
   rollout?: RolloutRow;
   siem?: readonly SIEMDestination[];
+  /** Employees' exception requests still waiting (the pending queue). */
+  exceptions?: readonly ApprovalRequest[];
+  /** Change approvals still pending; the caller's own are left out, since
+   *  nobody may approve their own change. */
+  changes?: readonly ChangeApproval[];
+  /** The signed-in person, to leave out their own change requests. */
+  selfId?: string;
+  /** Every rollout still moving, to find the ones held for a decision. */
+  rolling?: readonly RolloutRow[];
+  /** Devices that check in but run an older policy version than the latest. */
+  outdated?: number;
   now: Date;
 }): NeedRow[] {
   const rows: NeedRow[] = [];
@@ -293,6 +306,55 @@ export function needsYou(input: {
     });
   }
 
+  const exceptions = (input.exceptions ?? []).filter(
+    (a) => a.status === "pending",
+  );
+  if (exceptions.length > 0) {
+    rows.push({
+      key: "exceptions",
+      tone: "serious",
+      label: "Waiting",
+      title: `${plural(exceptions.length, "exception request", "exception requests")} from employees`,
+      sub: exceptions
+        .slice(0, 2)
+        .map((a) => a.actor_user || a.channel)
+        .join(", "),
+      href: "/approvals",
+      action: "Decide",
+    });
+  }
+
+  const changes = (input.changes ?? []).filter(
+    (c) => c.status === "pending" && c.requested_by !== input.selfId,
+  );
+  if (changes.length > 0) {
+    rows.push({
+      key: "changes",
+      tone: "warning",
+      label: "Second pair of eyes",
+      title: `${plural(changes.length, "change waits", "changes wait")} for approval`,
+      sub: changes
+        .slice(0, 2)
+        .map((c) => c.requested_by_email || c.action)
+        .join(", "),
+      href: "/change-approvals",
+      action: "Review",
+    });
+  }
+
+  for (const r of input.rolling ?? []) {
+    if (!r.held_at || r.status === "halted") continue;
+    rows.push({
+      key: `held:${r.id}`,
+      tone: "warning",
+      label: "Held",
+      title: `Rollout v${r.bundle_version} held at the ${r.ring_name} ring`,
+      sub: r.held_reason || "the impact gate wants a person to look",
+      href: "/rollout",
+      action: "Decide",
+    });
+  }
+
   if (input.rollout && input.rollout.status === "halted") {
     rows.push({
       key: "rollout",
@@ -318,6 +380,18 @@ export function needsYou(input: {
     });
   }
 
+  if ((input.outdated ?? 0) > 0) {
+    rows.push({
+      key: "outdated",
+      tone: "info",
+      label: "Out of date",
+      title: `${plural(input.outdated!, "device runs", "devices run")} an older policy version`,
+      sub: "they pick up the latest on their next check-in, unless a rollout is holding them",
+      href: "/devices",
+      action: "Inspect",
+    });
+  }
+
   const pending = (input.tokens ?? []).filter(
     (t) => t.usable && t.uses < t.max_uses,
   );
@@ -328,11 +402,11 @@ export function needsYou(input: {
       tone: "info",
       label: "Pending",
       title: `${plural(pending.length, "enrollment token", "enrollment tokens")} waiting to be used`,
-      sub: `${plural(seats, "seat", "seats")} still open · ${pending
+      sub: `${plural(seats, "enrolment", "enrolments")} left on them · ${pending
         .slice(0, 2)
         .map((t) => t.label)
         .join(", ")}`,
-      href: "/enrollment",
+      href: "/devices/add",
       action: "Review",
     });
   }

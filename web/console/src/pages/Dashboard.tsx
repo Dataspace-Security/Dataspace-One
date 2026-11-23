@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Ban,
@@ -10,10 +10,17 @@ import {
 } from "lucide-react";
 import { api, type SessionInfo, type SummaryRange } from "../lib/api";
 import { emergencyStop, fleetMode } from "../lib/protection";
+import { PlanContext } from "../components/PlanNotice";
+import {
+  checklist,
+  outdatedCount,
+  posture,
+  showsChecklist,
+  type PostureCard,
+} from "../lib/home";
 import { EmergencyStop } from "../components/EmergencyStop";
 import {
   absoluteTime,
-  channelLabel,
   pluralize,
   relativeTime,
   shortPath,
@@ -40,6 +47,7 @@ import {
   RiskDistribution,
   Segmented,
   StatTile,
+  ChannelTag,
 } from "../components/ui";
 
 const POLL_MS = 30_000;
@@ -88,6 +96,37 @@ export function Dashboard({
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // Home's own feeds: the checklist, the posture cards and the rest of
+  // "Needs you". Each one a role may not read simply drops its card or row.
+  const isAdminRole = session.role === "owner" || session.role === "admin";
+  const onboarding = useAsync(
+    () => (isAdminRole ? api.onboarding() : Promise.resolve(undefined)),
+    [isAdminRole],
+    { refreshMs: POLL_MS, onUnauthenticated },
+  );
+  const devices = useAsync(() => api.devices(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  const policies = useAsync(() => api.policies(), [], { onUnauthenticated });
+  const evidence = useAsync(() => api.policyEvidence(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  const exceptions = useAsync(() => api.approvals(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  const changes = useAsync(() => api.changeApprovals("pending"), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  const holdsPatcher = !!useContext(PlanContext).account?.products?.patcher;
+  const patches = useAsync(
+    () => (holdsPatcher ? api.patchNeeded() : Promise.resolve(undefined)),
+    [holdsPatcher],
+    { refreshMs: POLL_MS, onUnauthenticated },
+  );
 
   // When the numbers on screen were last fetched. The stamp that counts up
   // from it owns its own clock (UpdatedStamp), so the tick re-renders one
@@ -107,6 +146,12 @@ export function Dashboard({
     rollout.reload();
     siem.reload();
     tokens.reload();
+    onboarding.reload();
+    devices.reload();
+    evidence.reload();
+    exceptions.reload();
+    changes.reload();
+    patches.reload();
   };
 
   if (summary.loading && !summary.data) return <Loading />;
@@ -131,7 +176,26 @@ export function Dashboard({
     incidents: incidents.data,
     tokens: tokens.data,
     rollout: rollout.data?.active,
+    rolling: rollout.data?.rolling,
     siem: siem.data?.destinations,
+    exceptions: exceptions.data,
+    changes: changes.data,
+    selfId: session.user_id,
+    outdated: devices.data
+      ? outdatedCount(devices.data, s.bundle_version, new Date(now))
+      : undefined,
+    now: new Date(now),
+  });
+  const cards = posture({
+    summary: s,
+    devices: devices.data,
+    evidence: evidence.data,
+    enabledPolicyIds: policies.data
+      ? new Set(policies.data.filter((p) => p.Enabled).map((p) => p.ID))
+      : undefined,
+    enforcement: enforcement.data,
+    incidents: incidents.data,
+    patches: patches.data,
     now: new Date(now),
   });
   const stop = emergencyStop(rollout.data?.enforcement);
@@ -144,7 +208,7 @@ export function Dashboard({
         <LoadError message={summary.error} onRetry={refresh} stale />
       ) : null}
       <PageHead
-        title="Overview"
+        title="Home"
         subtitle={`${s.devices} ${pluralize(s.devices, "device")} enrolled · policy bundle v${s.bundle_version}`}
         actions={
           <div className="page-tools">
@@ -174,7 +238,13 @@ export function Dashboard({
         onChanged={rollout.reload}
       />
 
-      <div className="card needs">
+      {showsChecklist(onboarding.data) ? (
+        <GetStarted state={onboarding.data!} />
+      ) : null}
+
+      {cards.length > 0 ? <PostureRow cards={cards} /> : null}
+
+      <div className="card needs" id="needs-you">
         <div className="needs-head">
           <h2 className="card-title">Needs you</h2>
           <span className="muted" style={{ fontSize: 12 }}>
@@ -323,7 +393,7 @@ export function Dashboard({
                     </span>
                   </td>
                   <td data-label="Channel" className="muted">
-                    {channelLabel(incident.channel)}
+                    <ChannelTag channel={incident.channel} />
                   </td>
                   <td data-label="Events" className="num">
                     {incident.event_count}
@@ -475,6 +545,101 @@ function Row({
       >
         {value}
       </dd>
+    </div>
+  );
+}
+
+/** The first-run checklist, on Home until every step is done. */
+function GetStarted({
+  state,
+}: {
+  state: NonNullable<Parameters<typeof checklist>[0]>;
+}) {
+  const steps = checklist(state);
+  const done = steps.filter((x) => x.done).length;
+  const next = steps.find((x) => !x.done);
+  return (
+    <section className="card get-started" aria-labelledby="get-started-title">
+      <div className="get-started-head">
+        <h2 className="card-title" id="get-started-title">
+          Get started
+        </h2>
+        <span className="muted">
+          {done} of {steps.length} done · about 15 minutes
+        </span>
+        <Link className="get-started-skip" to="/welcome">
+          Open the guided set-up
+        </Link>
+      </div>
+      <div
+        className="get-started-bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={steps.length}
+        aria-valuenow={done}
+        aria-label="Set-up progress"
+      >
+        <span style={{ width: `${(done / steps.length) * 100}%` }} />
+      </div>
+      <ol className="get-started-steps">
+        {steps.map((x, i) => (
+          <li key={x.id} data-done={x.done} data-next={x === next}>
+            <span className="get-started-n" aria-hidden="true">
+              {x.done ? "✓" : i + 1}
+            </span>
+            <span className="get-started-text">
+              <strong>{x.title}</strong>
+              <span className="muted">
+                {x.done ? x.detail || "Done" : x.sub}
+              </span>
+            </span>
+            {x.done ? (
+              <span className="sr-only">Done</span>
+            ) : (
+              <Link
+                className={
+                  x === next
+                    ? "button button-small button-primary"
+                    : "button button-small"
+                }
+                to={x.href}
+              >
+                {x.action}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** Four numbers that say how protected the workspace is, each a link to the
+ *  list behind it. */
+function PostureRow({ cards }: { cards: PostureCard[] }) {
+  return (
+    <div className="posture-row">
+      {cards.map((c) => (
+        <Link
+          key={c.id}
+          to={c.href}
+          className="card posture-card"
+          data-tone={c.tone}
+        >
+          <span className="posture-label">{c.label}</span>
+          <span className="posture-value">{c.value}</span>
+          {c.percent !== undefined ? (
+            <span
+              className="posture-meter"
+              role="img"
+              aria-label={`${c.percent}%`}
+            >
+              <span style={{ width: `${c.percent}%` }} />
+            </span>
+          ) : null}
+          <span className="posture-sub">{c.sub}</span>
+        </Link>
+      ))}
     </div>
   );
 }
