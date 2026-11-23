@@ -1055,6 +1055,7 @@ func run(cfg config, log *slog.Logger) error {
 			PaymentProvider: paymentProvider,
 		}
 		// Set outside the literal so the aligned block above stays as it was.
+		consoleOpts.ExtensionUpdateURL = api.ExtensionUpdateURLFor(cfg.agentDistDir, installerOrigin)
 		consoleOpts.PlatformAdminToken = cfg.platformAdminToken
 		consoleOpts.Tamper = tamperSvc
 		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")

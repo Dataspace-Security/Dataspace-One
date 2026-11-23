@@ -217,6 +217,14 @@ binary, so the independent checks are the release checksums and attestation
 local server, including refusing a tampered download; the PowerShell script has not been run
 on a Windows machine.
 
+**The browser extension comes with it.** The scripts also fetch `dssone-browser-host` and put
+it beside the agent, and `install` registers it as the extension's native messaging host. When
+the server serves the signed extension (`dssone.crx` in `-agent-dist-dir`), the scripts pass
+`-extension-update-url`, and a system install writes Chrome and Edge's force-install policy
+pointing at `/downloads/extension/update.xml`. On Windows the browsers honour that only on
+domain-, Entra- or MDM-managed machines; macOS needs an MDM profile. What is written where,
+and those limits: [docs/deploy/browser-extension.md](deploy/browser-extension.md).
+
 **Without administrator rights.** Run without elevation (or without `sudo`), the same scripts
 install for the signed-in user instead of refusing: the agent goes to
 `%LOCALAPPDATA%\Programs\Dataspace One` or `~/.local/bin`, keeps its state in

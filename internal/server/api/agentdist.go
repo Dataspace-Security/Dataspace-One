@@ -2,13 +2,18 @@ package api
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/dataspace-security/dssone/internal/crx"
 )
 
 // The agent installer: the agent binaries and two small install scripts, served
@@ -19,6 +24,8 @@ import (
 //	GET /install/unix.sh                 sh, for macOS and Linux
 //	GET /downloads/agent/SHA256SUMS      what scripts verify a download against
 //	GET /downloads/agent/<file>          a binary named in SHA256SUMS, nothing else
+//	GET /downloads/extension/dssone.crx  the signed browser extension, when the dir has one
+//	GET /downloads/extension/update.xml  the update manifest force-install policy points at
 //
 // What this does and does not establish, since a line piped into a shell is
 // something customers will rightly ask about. The scripts are fetched over TLS
@@ -36,9 +43,11 @@ import (
 // edit away from serving something else.
 //
 // Besides the agent for each platform: dssone-agentw, the windowed build a
-// per-user Windows install starts at sign-in (no console window), and the MSI
-// an administrator deploys through Intune, Configuration Manager or Group Policy.
-var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|arm64|386)\.exe|DataspaceOneAgent-x64\.msi)$`)
+// per-user Windows install starts at sign-in (no console window),
+// dssone-browser-host, the native messaging host the browser extension talks
+// to the agent through, and the MSI an administrator deploys through Intune,
+// Configuration Manager or Group Policy.
+var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|arm64|386)\.exe|dssone-browser-host-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|DataspaceOneAgent-x64\.msi)$`)
 
 // originRe is what the scripts will accept as the console's origin. It is
 // written into a script, inside quotes, so it must not be able to close them.
@@ -66,8 +75,21 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 		return nil, err
 	}
 
-	ps1 := []byte(strings.ReplaceAll(windowsInstallScript, "__ORIGIN__", origin))
-	sh := []byte(strings.ReplaceAll(unixInstallScript, "__ORIGIN__", origin))
+	ext, err := readExtension(root, origin)
+	if err != nil {
+		return nil, err
+	}
+	// The scripts pass the update manifest to `install` only when this server
+	// has an extension to serve: a policy pointing at a 404 installs nothing
+	// and shows in chrome://policy as though it should.
+	extURL := ""
+	if ext != nil {
+		extURL = origin + extensionUpdatePath
+	}
+	fill := func(script string) []byte {
+		return []byte(strings.NewReplacer("__ORIGIN__", origin, "__EXTENSION_UPDATE_URL__", extURL).Replace(script))
+	}
+	ps1, sh := fill(windowsInstallScript), fill(unixInstallScript)
 
 	mux := http.NewServeMux()
 	script := func(body []byte) http.HandlerFunc {
@@ -104,8 +126,88 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 		}
 		http.ServeFile(w, r, filepath.Join(root, name))
 	})
+	mux.HandleFunc("/downloads/extension/", func(w http.ResponseWriter, r *http.Request) {
+		if !readOnly(w, r) {
+			return
+		}
+		var body []byte
+		switch {
+		case ext == nil:
+		case r.URL.Path == extensionCRXPath:
+			w.Header().Set("Content-Type", "application/x-chrome-extension")
+			body = ext.crx
+		case r.URL.Path == extensionUpdatePath:
+			w.Header().Set("Content-Type", "text/xml; charset=utf-8")
+			body = ext.updateXML
+		}
+		if body == nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		if r.Method == http.MethodHead {
+			return
+		}
+		_, _ = w.Write(body)
+	})
 	mux.Handle("/", next)
 	return mux, nil
+}
+
+// The browser extension, served beside the agent so a force-install policy
+// can name this server: "<id>;<origin>/downloads/extension/update.xml".
+const (
+	// ExtensionCRXName is the packaged extension's file name in the
+	// agent-dist directory (scripts/build-extension.sh writes it).
+	ExtensionCRXName    = "dssone.crx"
+	extensionCRXPath    = "/downloads/extension/" + ExtensionCRXName
+	extensionUpdatePath = "/downloads/extension/update.xml"
+)
+
+// ExtensionUpdateURLFor is the update manifest WithAgentDist serves for dir on
+// origin, or "" when dir holds no extension package.
+func ExtensionUpdateURLFor(dir, origin string) string {
+	if dir == "" || origin == "" {
+		return ""
+	}
+	if info, err := os.Stat(filepath.Join(dir, ExtensionCRXName)); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return strings.TrimRight(origin, "/") + extensionUpdatePath
+}
+
+type extensionDist struct {
+	crx       []byte
+	updateXML []byte
+}
+
+// readExtension loads dssone.crx from the agent-dist directory, when there is
+// one, and writes the update manifest for it on this origin.
+//
+// Read once and served from memory, so the update manifest's hash_sha256 is
+// always the hash of the bytes served: a browser checks the download against
+// it and refuses a mismatch. A package that does not parse and verify as a
+// CRX3 fails the server at start, like a SHA256SUMS naming a missing binary.
+// No package is not an error; the extension routes then answer 404 and the
+// install scripts write no force-install policy.
+func readExtension(root, origin string) (*extensionDist, error) {
+	raw, err := os.ReadFile(filepath.Join(root, ExtensionCRXName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("agent downloads: %w", err)
+	}
+	pkg, err := crx.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("agent downloads: %s: %w", ExtensionCRXName, err)
+	}
+	return &extensionDist{
+		crx:       raw,
+		updateXML: crx.UpdateXML(pkg.ID, pkg.Manifest.Version, origin+extensionCRXPath, raw),
+	}, nil
 }
 
 func readOnly(w http.ResponseWriter, r *http.Request) bool {
@@ -192,6 +294,8 @@ const windowsInstallScript = `# Dataspace One agent installer for Windows.
 # elevated fails instead of quietly installing for one user.
 $ErrorActionPreference = 'Stop'
 $origin = '__ORIGIN__'
+# Empty when this server publishes no browser extension.
+$extensionUpdateUrl = '__EXTENSION_UPDATE_URL__'
 
 $code = $env:DSSONE_CODE
 if (-not $code) { throw 'Set $env:DSSONE_CODE to the enrolment code first.' }
@@ -256,13 +360,28 @@ try {
   # A re-run: stop the running agent so the file can be replaced. uninstall
   # keeps the enrolled identity, so the machine comes back as itself.
   if (Test-Path $dest) {
+    # DSSONE_KEEP_BROWSER rather than -keep-browser: the installed agent may
+    # be older than the flag, and would refuse the whole command over it.
+    $env:DSSONE_KEEP_BROWSER = '1'
     if ($admin) { try { & $dest uninstall | Out-Null } catch { } }
     else { try { & $dest uninstall -user | Out-Null } catch { } }
+    Remove-Item Env:\DSSONE_KEEP_BROWSER -ErrorAction SilentlyContinue
   }
   Copy-Item -Path $file -Destination $dest -Force
 
+  # The browser extension's native host, beside the agent; install registers
+  # it with the browsers. Optional: without it the extension cannot reach the
+  # agent and lets everything through. A browser that is open may hold the old
+  # copy, which then stays until the next install.
+  $h = Get-Verified "dssone-browser-host-windows-$arch.exe"
+  if ($h) {
+    try { Copy-Item -Path $h -Destination (Join-Path $dir 'dssone-browser-host.exe') -Force }
+    catch { Write-Warning 'dssone-browser-host.exe is in use by an open browser; the previous copy stays until the next install.' }
+  }
+
   if ($admin) {
-    & $dest install $code
+    if ($extensionUpdateUrl) { & $dest install $code -extension-update-url $extensionUpdateUrl }
+    else { & $dest install $code }
   } else {
     # The windowed build, which the agent starts at sign-in so no console
     # window opens. Optional: without it the console build is used.
@@ -296,6 +415,8 @@ const unixInstallScript = `#!/bin/sh
 # DSSONE_REQUIRE_SYSTEM=1 so a run without root fails instead.
 set -eu
 origin='__ORIGIN__'
+# Empty when this server publishes no browser extension.
+extension_update_url='__EXTENSION_UPDATE_URL__'
 
 code="${1:-${DSSONE_CODE:-}}"
 if [ -z "$code" ]; then
@@ -319,6 +440,7 @@ case "$(uname -s)-$(uname -m)" in
   Darwin-x86_64) name=dssone-agent-darwin-amd64 ;;
   *) echo "No agent is published for $(uname -s) $(uname -m)." >&2; exit 1 ;;
 esac
+host_name=$(echo "$name" | sed 's/^dssone-agent-/dssone-browser-host-/')
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -352,10 +474,34 @@ dest="$bindir/dssone-agent"
 mkdir -p "$bindir"
 # A re-run: remove the old registration so the file can be replaced. uninstall
 # keeps the enrolled identity, so the machine comes back as itself.
-if [ -x "$dest" ]; then "$dest" uninstall ${user_mode:+-user} >/dev/null 2>&1 || true; fi
+# DSSONE_KEEP_BROWSER leaves the browser extension's policy and native host in
+# place, so the browser does not drop the extension in between; an environment
+# variable because the installed agent may be older than -keep-browser.
+if [ -x "$dest" ]; then DSSONE_KEEP_BROWSER=1 "$dest" uninstall ${user_mode:+-user} >/dev/null 2>&1 || true; fi
 install -m 0755 "$tmp/$name" "$dest"
 
-"$dest" install "$code" ${user_mode:+-user}
+# The browser extension's native host, beside the agent; install registers it
+# with the browsers. Optional: a server that publishes none leaves it out.
+host_want=$(awk -v n="$host_name" '$2 == n || $2 == "*" n { print $1 }' "$tmp/SHA256SUMS")
+if [ -n "$host_want" ]; then
+  curl -fsSL "$origin/downloads/agent/$host_name" -o "$tmp/$host_name"
+  if command -v sha256sum >/dev/null 2>&1; then
+    host_have=$(sha256sum "$tmp/$host_name" | awk '{ print $1 }')
+  else
+    host_have=$(shasum -a 256 "$tmp/$host_name" | awk '{ print $1 }')
+  fi
+  if [ "$host_have" != "$host_want" ]; then
+    echo "Checksum mismatch for $host_name; not installing." >&2
+    exit 1
+  fi
+  install -m 0755 "$tmp/$host_name" "$bindir/dssone-browser-host"
+fi
+
+if [ -z "$user_mode" ] && [ -n "$extension_update_url" ]; then
+  "$dest" install "$code" -extension-update-url "$extension_update_url"
+else
+  "$dest" install "$code" ${user_mode:+-user}
+fi
 if [ -n "$user_mode" ]; then
   echo "Dataspace One agent installed for this user and enrolled."
 else

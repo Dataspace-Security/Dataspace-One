@@ -234,6 +234,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			InsecureTransport: hb.Health.InsecureTransport,
 			UserMode:          hb.Health.UserMode,
 			Mode:              hb.Mode,
+			BrowserInstall:    browserInstall(hb.Health.BrowserInstall),
 		}); err != nil {
 		s.log.Error("heartbeat failed", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -287,4 +288,31 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// browserInstall carries what the agent found set up for the browser
+// extension into the store, nil when it reported nothing. Bounded, since it is
+// stored as sent: a browser list longer than any real machine has is cut.
+func browserInstall(b *protocol.BrowserInstall) *store.BrowserInstall {
+	if b == nil {
+		return nil
+	}
+	clip := func(xs []string) []string {
+		var out []string
+		for _, x := range xs {
+			if len(out) == 8 {
+				break
+			}
+			if len(x) <= 32 {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	managed := b.Managed
+	if managed != "yes" && managed != "no" {
+		managed = ""
+	}
+	return &store.BrowserInstall{Policy: clip(b.Policy), NativeHost: clip(b.NativeHost),
+		Managed: managed, UserScope: b.UserScope}
 }

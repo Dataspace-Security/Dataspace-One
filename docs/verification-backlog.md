@@ -153,7 +153,19 @@ envelope-encryption path works end to end.
 **Files:** `web/extension/content.js`, `web/extension/background.js`
 
 **Status:** DOM-tested (content script loaded into a real DOM by the test
-harness). Never loaded as a real extension in Chrome.
+harness). Loaded once in headless Chrome 158 (2026-11-24, CDP
+`Extensions.loadUnpacked`), unpacked and from inside the packaged
+`dssone.crx`: the manifest loads and the ID is `kjmlincpmmlchhfolkpeodjfbdbfedah`.
+That run found the manifest named an `icon128.png` that did not exist, which
+made Chrome refuse to load the extension at all. Nothing was exercised beyond
+loading.
+
+**Not verified — install by the agent** (`internal/agent/browserinstall`,
+docs/deploy/browser-extension.md): a browser installing `dssone.crx` through
+the force-install policy `dssone-agent install` writes (needs root on Linux, a
+domain/MDM-managed Windows machine, or an MDM-managed Mac), the Windows
+registry writes (tested against a fake registry only), and the browser
+starting `dssone-browser-host` from the registered manifest.
 
 **Risk:** Medium. MV3 service worker lifecycle, content script injection
 order, and the `chrome.runtime` messaging path are all untested in the

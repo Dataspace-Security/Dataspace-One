@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Force-installs the DSS ONE browser extension in Google Chrome and Microsoft
+  Edge on macOS (ExtensionInstallForcelist).
+
+  Why a profile: on macOS, Chrome and Edge read policy only from managed
+  preferences that an MDM installs, and they honour a force-install from
+  outside their stores only on a Mac that is MDM-managed. The agent cannot
+  write this itself; `dssone-agent install` registers only the native
+  messaging host (/Library/Google/Chrome/NativeMessagingHosts and the Edge
+  and Chromium equivalents). Push this profile from Jamf, Intune or Kandji
+  alongside the agent package.
+
+  BEFORE UPLOADING: replace REPLACE_WITH_CONSOLE_ORIGIN (both payloads) with
+  your console's origin, e.g. one.example.com, so each entry reads
+    kjmlincpmmlchhfolkpeodjfbdbfedah;https://one.example.com/downloads/extension/update.xml
+  The ID is fixed by the key in web/extension/manifest.json; the update
+  manifest and the signed package are served by the DSS ONE server.
+
+  Must be delivered by MDM. Checked: parses with Python's plistlib, names the
+  extension's real ID (deploy/macos_profiles_test.go). Not checked: installed
+  on a Mac. See docs/deploy/jamf.md.
+-->
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>ExtensionInstallForcelist</key>
+			<array>
+				<string>kjmlincpmmlchhfolkpeodjfbdbfedah;https://REPLACE_WITH_CONSOLE_ORIGIN/downloads/extension/update.xml</string>
+			</array>
+			<key>PayloadDescription</key>
+			<string>Installs the DSS ONE extension in Google Chrome and keeps it installed.</string>
+			<key>PayloadDisplayName</key>
+			<string>DSS ONE extension: Google Chrome</string>
+			<key>PayloadIdentifier</key>
+			<string>com.dataspace.dlp.extension.chrome</string>
+			<key>PayloadType</key>
+			<string>com.google.Chrome</string>
+			<key>PayloadUUID</key>
+			<string>AFDEF00F-1375-4258-9A5B-651A7135D964</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>ExtensionInstallForcelist</key>
+			<array>
+				<string>kjmlincpmmlchhfolkpeodjfbdbfedah;https://REPLACE_WITH_CONSOLE_ORIGIN/downloads/extension/update.xml</string>
+			</array>
+			<key>PayloadDescription</key>
+			<string>Installs the DSS ONE extension in Microsoft Edge and keeps it installed.</string>
+			<key>PayloadDisplayName</key>
+			<string>DSS ONE extension: Microsoft Edge</string>
+			<key>PayloadIdentifier</key>
+			<string>com.dataspace.dlp.extension.edge</string>
+			<key>PayloadType</key>
+			<string>com.microsoft.Edge</string>
+			<key>PayloadUUID</key>
+			<string>7C20C6CC-44D2-4D83-9EA0-D7FE629E9299</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Force-installs the DSS ONE browser extension in Chrome and Edge. PLACEHOLDER: replace REPLACE_WITH_CONSOLE_ORIGIN with your console's origin before uploading.</string>
+	<key>PayloadDisplayName</key>
+	<string>DSS ONE browser extension</string>
+	<key>PayloadIdentifier</key>
+	<string>com.dataspace.dlp.extension</string>
+	<key>PayloadOrganization</key>
+	<string>Dataspace</string>
+	<key>PayloadRemovalDisallowed</key>
+	<true/>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>92DE910D-1E56-4A23-B1BD-7D66895CA462</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

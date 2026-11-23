@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Checks files and text leaving this browser against your organisation's data-protection policy.",
   "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxTw7djhBt8mpIS4TmWjU23nKWyFZzdCYAJAvXSAbUIdoddzk647tZ9Y+G01XC5wIVhTo+7h+Nem3uqIOtdvFTu1Y7ctX+axoJZTPRuFOejEgdFD5p/3TVOUy4uQoZpDM9juA1YBQMa/xnYOeq/mpbCNn7JcOd1wPON8VwcdOpJJKJPFqpv/kdLKY+rtNWU/X4QH6qukPKWIafjZ8seA+uOr8xX8xT2r5wkDH8MavckPYS2cbQvjHazjbZzfR1LSSqtzM8hGCaV17oebgaUidqx1i4QRuRHxWqkODWXWnvcGREhYHo+q9KX57jZ1b0X8RzvH/KvgKC+TzKbxSX+WpIQIDAQAB",
 
   "background": {
     "service_worker": "background.js",

@@ -84,7 +84,8 @@ func TestMSIPassesServerTokenAndProxyToInstall(t *testing.T) {
 	// Each property after its own flag, quoted, so an empty one is still an
 	// argument (the agent treats a blank -server as "use the address in the
 	// code") and a value cannot split into two.
-	for flag, prop := range map[string]string{"-server": "SERVER", "-token": "TOKEN", "-proxy": "PROXY"} {
+	for flag, prop := range map[string]string{"-server": "SERVER", "-token": "TOKEN", "-proxy": "PROXY",
+		"-extension-update-url": "EXTENSION_UPDATE_URL"} {
 		want := flag + ` "[` + prop + `]"`
 		if !strings.Contains(ca.ExeCommand, want) {
 			t.Errorf("RunAgentInstall's ExeCommand %q does not pass %s as %s", ca.ExeCommand, prop, want)
@@ -123,7 +124,7 @@ func TestMSIPassesServerTokenAndProxyToInstall(t *testing.T) {
 	for _, p := range w.Product.Properties {
 		props[p.ID] = p
 	}
-	for _, name := range []string{"SERVER", "TOKEN", "PROXY"} {
+	for _, name := range []string{"SERVER", "TOKEN", "PROXY", "EXTENSION_UPDATE_URL"} {
 		p, ok := props[name]
 		if !ok {
 			t.Errorf("property %s is not declared", name)
@@ -146,7 +147,7 @@ func TestMSIPassesServerTokenAndProxyToInstall(t *testing.T) {
 	}
 	end := strings.Index(body[start:], "\n}\n")
 	install := body[start : start+end]
-	for _, flag := range []string{"server", "token", "proxy"} {
+	for _, flag := range []string{"server", "token", "proxy", "extension-update-url"} {
 		if !regexp.MustCompile(`fs\.String\("` + flag + `"`).MatchString(install) {
 			t.Errorf("dssone-agent install defines no -%s flag, which the MSI passes", flag)
 		}

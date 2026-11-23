@@ -162,6 +162,8 @@ type Server struct {
 	// installerURL is the origin the one-line install scripts are served from
 	// (agentdist.go), or "" when this deployment does not host the agent.
 	installerURL string
+	// extensionUpdateURL is Options.ExtensionUpdateURL.
+	extensionUpdateURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
 	// singleTenant lets the sign-in endpoints resolve the organisation unasked.
@@ -284,6 +286,9 @@ type Options struct {
 	// one-line install only when it is set: a line that downloads from a server
 	// that has nothing to download is one an administrator runs on a fleet.
 	InstallerURL string
+	// ExtensionUpdateURL is the browser extension's update manifest when the
+	// console also serves the extension (ExtensionUpdateURLFor), else empty.
+	ExtensionUpdateURL string
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
 	// SelfServeSignup enables self-serve workspace creation (signup.go).
@@ -367,6 +372,7 @@ func New(db *store.DB, opt Options) *Server {
 		trustedProxies:  opt.TrustedProxies,
 		log:             log, mux: http.NewServeMux(),
 	}
+	s.extensionUpdateURL = opt.ExtensionUpdateURL
 	s.status, s.statusAdminToken = opt.Status, opt.StatusAdminToken
 	if s.status == nil {
 		statusOpt := status.Options{SignerLoaded: opt.Bundles != nil}
