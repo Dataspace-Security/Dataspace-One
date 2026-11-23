@@ -321,15 +321,24 @@ export function installCommands(token: {
 /**
  * The MSI for IT pushing the agent to a fleet with Intune, Configuration Manager
  * or Group Policy. Undefined where `installCommands` is empty.
+ *
+ * With EXTENSION_UPDATE_URL when the deployment serves the browser extension,
+ * so the install also writes Chrome and Edge's force-install policy. Only that
+ * exact URL on the installer's own origin is used.
  */
 export function fleetInstallCommand(token: {
   enrolment_code?: string;
   installer_url?: string;
+  extension_update_url?: string;
 }): string | undefined {
   const parts = installerParts(token);
   if (!parts) return undefined;
   const { code, origin } = parts;
-  return `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`;
+  const ext =
+    token.extension_update_url === `${origin}/downloads/extension/update.xml`
+      ? ` EXTENSION_UPDATE_URL=${token.extension_update_url}`
+      : "";
+  return `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code}${ext} /quiet`;
 }
 
 /**

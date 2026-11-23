@@ -333,6 +333,24 @@ describe("installCommands", () => {
       `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`,
     );
   });
+
+  // Where the deployment serves the browser extension, the MSI writes the
+  // force-install policy too; a URL on any other origin is not passed on.
+  it("passes the extension's update manifest to the MSI when there is one", () => {
+    const update = `${origin}/downloads/extension/update.xml`;
+    expect(
+      fleetInstallCommand({ ...token, extension_update_url: update }),
+    ).toBe(
+      `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} EXTENSION_UPDATE_URL=${update} /quiet`,
+    );
+    expect(
+      fleetInstallCommand({
+        ...token,
+        extension_update_url:
+          "https://elsewhere.example/downloads/extension/update.xml",
+      }),
+    ).not.toContain("EXTENSION_UPDATE_URL");
+  });
 });
 
 describe("installerFiles", () => {
