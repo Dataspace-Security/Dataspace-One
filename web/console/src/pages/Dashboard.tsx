@@ -168,7 +168,11 @@ export function Dashboard({
         }
       />
 
-      <EmergencyStop isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
+      <EmergencyStop
+        isAdmin={isAdmin}
+        onUnauthenticated={onUnauthenticated}
+        onChanged={rollout.reload}
+      />
 
       <div className="card needs">
         <div className="needs-head">

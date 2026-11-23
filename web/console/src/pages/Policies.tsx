@@ -3,12 +3,16 @@ import { Link, useLocation } from "react-router-dom";
 import {
   api,
   policyApi,
+  isPendingPublish,
   type Policy,
-  type PublishResult,
+  type PolicyEvidence,
+  type PolicyStage,
+  type PublishOutcome,
   type SessionInfo,
 } from "../lib/api";
 import { absoluteTime } from "../lib/format";
 import { policyStatus } from "../lib/protection";
+import { evidenceLine, STAGE_INFO, STAGES, stageBadge } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import {
   EmptyState,
@@ -106,13 +110,21 @@ export function Policies({
   });
   const bundles = useAsync(() => api.bundles(), [], { onUnauthenticated });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  // Each policy's stage and what it has done since it got there.
+  const evidence = useAsync(() => api.policyEvidence(), [], {
+    refreshMs: 120_000,
+    onUnauthenticated,
+  });
+  const evidenceFor = new Map<string, PolicyEvidence>(
+    (evidence.data ?? []).map((e) => [e.policy_id, e]),
+  );
   const impact = useImpactPreview();
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [error, setError] = useState<string | undefined>();
   const [historyFor, setHistoryFor] = useState<string | undefined>();
   const [reviewing, setReviewing] = useState(false);
   const [published, setPublished] = useState<
-    { result: PublishResult; scope: string } | undefined
+    { result: PublishOutcome; scope: string } | undefined
   >();
   const location = useLocation();
 
@@ -123,14 +135,28 @@ export function Policies({
   const changed = () => {
     policies.reload();
     pending.reload();
+    evidence.reload();
   };
 
-  const onPublished = (result: PublishResult, scope: string) => {
+  const onPublished = (result: PublishOutcome, scope: string) => {
     setReviewing(false);
     setPublished({ result, scope });
     impact.clear();
     pending.reload();
     bundles.reload();
+    evidence.reload();
+  };
+
+  const setStage = async (policy: Policy, stage: PolicyStage) => {
+    setError(undefined);
+    try {
+      await api.setPolicyStage(policy.ID, stage);
+      changed();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not change the stage",
+      );
+    }
   };
 
   // /bundles now lands on this page's history (App.tsx); scroll there once
@@ -222,7 +248,20 @@ export function Policies({
         onReview={() => setReviewing(true)}
       />
 
-      {published ? (
+      {published && isPendingPublish(published.result) ? (
+        <Notice tone="warning">
+          Sent for approval: this{" "}
+          {published.result.speed
+            ? `${published.result.speed} publish`
+            : "restore"}{" "}
+          to <strong>{published.scope}</strong> waits for a second person under{" "}
+          <Link to="/change-approvals">Change approvals</Link>. Nothing reaches
+          a device until they approve it
+          {published.result.speed
+            ? ", and it is refused if the policies change before then."
+            : "."}
+        </Notice>
+      ) : published && !isPendingPublish(published.result) ? (
         <Notice tone="success">
           Published <strong>v{published.result.version}</strong>
           {published.result.restored_from
@@ -230,8 +269,12 @@ export function Policies({
             : ""}{" "}
           to <strong>{published.scope}</strong> with{" "}
           {published.result.policy_count}{" "}
-          {published.result.policy_count === 1 ? "policy" : "policies"}. It is
-          at the pilot ring now and widens while the fleet stays healthy —{" "}
+          {published.result.policy_count === 1 ? "policy" : "policies"}.{" "}
+          {published.result.speed === "cautious"
+            ? "It is at the pilot ring now and waits there, as at every ring, for someone to widen it — "
+            : published.result.speed === "emergency"
+              ? "It moves through the rings without waiting, halting only on unhealthy agents — "
+              : "It is at the pilot ring now and widens while the fleet stays healthy — "}
           <Link to="/rollout">follow the rollout</Link>.
           {published.result.superseded
             ? ` v${published.result.superseded}'s rollout stopped where it was.`
@@ -310,6 +353,7 @@ export function Policies({
                   <th>Name</th>
                   <th>Severity</th>
                   <th>Status</th>
+                  <th>Stage</th>
                   <th className="num">Version</th>
                   {isAdmin ? <th /> : null}
                 </tr>
@@ -325,6 +369,13 @@ export function Policies({
                         <PolicyStatusBadge
                           status={pending.data?.policies[policy.ID]}
                           enabled={policy.Enabled}
+                        />
+                      </td>
+                      <td className="stage-cell">
+                        <StageCell
+                          evidence={evidenceFor.get(policy.ID)}
+                          canChange={canPublish}
+                          onChange={(stage) => setStage(policy, stage)}
                         />
                       </td>
                       <td className="num">
@@ -381,7 +432,7 @@ export function Policies({
                     {historyFor === policy.ID ? (
                       <tr>
                         <td
-                          colSpan={isAdmin ? 6 : 5}
+                          colSpan={isAdmin ? 7 : 6}
                           style={{ background: "var(--wash)" }}
                         >
                           <PolicyVersionHistory
@@ -415,6 +466,48 @@ export function Policies({
         onUnauthenticated={onUnauthenticated}
       />
     </>
+  );
+}
+
+/** A policy's stage, what it has done there, and -- for someone who may
+ *  publish -- the control that moves it on. Moving it is an unpublished
+ *  change like any edit: it reaches devices with the next publish. */
+function StageCell({
+  evidence,
+  canChange,
+  onChange,
+}: {
+  evidence: PolicyEvidence | undefined;
+  canChange: boolean;
+  onChange: (stage: PolicyStage) => void;
+}) {
+  const stage = evidence?.stage ?? "enforce";
+  const badge = stageBadge(stage);
+  const line = evidenceLine(evidence);
+  return (
+    <div className="stage-stack">
+      {canChange ? (
+        <select
+          className="input input-compact"
+          value={stage}
+          aria-label="Stage"
+          title={STAGE_INFO[stage].short}
+          onChange={(e) => onChange(e.target.value as PolicyStage)}
+        >
+          {STAGES.map((s) => (
+            <option key={s} value={s}>
+              {STAGE_INFO[s].label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="badge" data-tone={badge.tone} title={badge.title}>
+          <span className="badge-dot" aria-hidden="true" />
+          {badge.label}
+        </span>
+      )}
+      {line ? <span className="tile-note stage-evidence">{line}</span> : null}
+    </div>
   );
 }
 

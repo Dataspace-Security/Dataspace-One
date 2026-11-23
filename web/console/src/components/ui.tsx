@@ -228,7 +228,8 @@ export function Notice({
   tone = "error",
   children,
 }: {
-  tone?: "error" | "success" | "warning";
+  /** "info" is the plain, neutral notice: a state to read, not a problem. */
+  tone?: "error" | "success" | "warning" | "info";
   children: ReactNode;
 }) {
   return <div className={`notice notice-${tone}`}>{children}</div>;

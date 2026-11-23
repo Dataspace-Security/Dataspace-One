@@ -6,7 +6,8 @@ import {
   policyApi,
   type CreatedToken,
   type OnboardingState,
-  type PublishResult,
+  type PublishOutcome,
+  isPendingPublish,
   type SessionInfo,
 } from "../lib/api";
 import {
@@ -430,7 +431,7 @@ function PublishStep({
   const [chosen, setChosen] = useState<string[]>(["pii-web", "usb"]);
   const [busy, setBusy] = useState<"create" | "publish" | undefined>();
   const [error, setError] = useState<string | undefined>();
-  const [published, setPublished] = useState<PublishResult | undefined>();
+  const [published, setPublished] = useState<PublishOutcome | undefined>();
 
   const existing = policies.data ?? [];
   const existingNames = new Set(existing.map((p) => p.Name));
@@ -575,7 +576,14 @@ function PublishStep({
           </div>
         </dl>
 
-        {published ? (
+        {published && isPendingPublish(published) ? (
+          <Notice tone="warning">
+            This workspace needs a second person to approve every publish. The
+            request is waiting under{" "}
+            <Link to="/change-approvals">Change approvals</Link>; the starter
+            policies reach devices once someone else approves it.
+          </Notice>
+        ) : published ? (
           <Notice tone="success">
             <div className="onboarding-row">
               <span className="onboarding-dot" aria-hidden="true" />
@@ -695,8 +703,8 @@ function SignalsStep({
             Enrol the rest of the fleet
           </span>
           <span className="muted">
-            Put your pilot machines in the canary ring so every future bundle
-            lands on them first.
+            Add a few machines to the pilot ring from the Devices page, so every
+            future bundle lands on them first.
           </span>
         </Link>
         <Link to="/rollout" className="card">

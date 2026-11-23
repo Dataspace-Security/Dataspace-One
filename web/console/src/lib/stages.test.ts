@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest";
+import type { PolicyEvidence, RollingRollout } from "./api";
+import {
+  evidenceLine,
+  impactComparison,
+  nextStage,
+  perDeviceDay,
+  rolloutState,
+  speedSentence,
+  stageBadge,
+} from "./stages";
+
+const now = Date.parse("2026-11-23T12:00:00Z");
+const ev = (over: Partial<PolicyEvidence>): PolicyEvidence => ({
+  policy_id: "p1",
+  stage: "simulate",
+  changed_at: "2026-11-20T09:00:00Z",
+  live_since: "2026-11-20T10:00:00Z",
+  matched: 0,
+  devices: 0,
+  users: 0,
+  overrides: 0,
+  declined: 0,
+  incidents: 0,
+  ...over,
+});
+
+describe("policy stages", () => {
+  it("moves simulate → notify → enforce and stops there", () => {
+    expect(nextStage("simulate")).toBe("notify");
+    expect(nextStage("notify")).toBe("enforce");
+    expect(nextStage("enforce")).toBeUndefined();
+  });
+
+  it("reads an unknown stage as enforcing", () => {
+    expect(stageBadge(undefined).label).toBe("Enforce");
+  });
+
+  it("says nothing for a policy that has always enforced", () => {
+    expect(
+      evidenceLine(ev({ stage: "enforce", changed_at: undefined }), now),
+    ).toBeUndefined();
+  });
+
+  it("asks for a publish before there can be evidence", () => {
+    expect(evidenceLine(ev({ live_since: undefined }), now)).toBe(
+      "Not on devices yet: publish to start.",
+    );
+  });
+
+  it("counts what a trial policy matched, and for how long", () => {
+    expect(evidenceLine(ev({}), now)).toBe(
+      "Simulating for 3 days: no matches yet.",
+    );
+    expect(
+      evidenceLine(
+        ev({
+          stage: "notify",
+          matched: 214,
+          devices: 31,
+          users: 12,
+          overrides: 4,
+          declined: 9,
+        }),
+        now,
+      ),
+    ).toBe(
+      "Notifying for 3 days: matched 214 times on 31 devices by 12 users · 4 overrides · 9 turned back.",
+    );
+  });
+});
+
+describe("publish speeds", () => {
+  it("says an emergency publish goes to a second person", () => {
+    expect(speedSentence("emergency")).toMatch(/second person/);
+    expect(speedSentence("cautious")).toMatch(/waits/);
+  });
+});
+
+describe("rollout state", () => {
+  const row = (assessment: RollingRollout["assessment"]): RollingRollout => ({
+    id: "r1",
+    bundle_id: "b1",
+    bundle_version: 7,
+    ring: 0,
+    ring_name: "pilot",
+    status: "rolling",
+    started_at: "2026-11-23T10:00:00Z",
+    ring_entered_at: "2026-11-23T10:00:00Z",
+    auto_promote: true,
+    assessment,
+  });
+  const health = {
+    ring: 0,
+    devices: 4,
+    reporting: 4,
+    on_version: 4,
+    total_crashes: 0,
+    crashed_devices: 0,
+    verdict_timeouts: 0,
+    max_rss_bytes: 0,
+    avg_cpu_percent: 0,
+  };
+
+  it("explains a hold and what to do about it", () => {
+    const s = rolloutState(
+      row({
+        ring: 0,
+        health,
+        promote: false,
+        soaked: true,
+        hold: true,
+        reason:
+          "held for review: blocks at 9.0× the rate on earlier versions (25 in this ring)",
+      }),
+    );
+    expect(s.tone).toBe("warning");
+    expect(s.text).toBe(
+      "Held for review. Blocks at 9.0× the rate on earlier versions (25 in this ring). Promote it anyway if this is what the change was meant to do, or halt or roll it back.",
+    );
+  });
+
+  it("says a cautious rollout waits for a person", () => {
+    const s = rolloutState(
+      row({
+        ring: 0,
+        health,
+        promote: true,
+        soaked: true,
+        awaiting_approval: true,
+        reason:
+          "4 device(s) healthy on this bundle — waiting for someone to widen it",
+      }),
+    );
+    expect(s.text).toBe(
+      "Ready for the next ring: 4 device(s) healthy on this bundle. This is a cautious rollout, so it waits for you.",
+    );
+  });
+});
+
+describe("impact numbers", () => {
+  const m = (count: number, rate: number, baseline_rate: number) => ({
+    name: "blocks",
+    count,
+    baseline_count: 0,
+    rate,
+    baseline_rate,
+    floor: 10,
+    tripped: false,
+  });
+  it("compares with earlier versions", () => {
+    expect(impactComparison(m(0, 0, 0.1))).toBe("none");
+    expect(impactComparison(m(5, 0.5, 0))).toBe("none before this version");
+    expect(impactComparison(m(5, 0.1, 0.1))).toBe("no higher than before");
+    expect(impactComparison(m(30, 0.9, 0.1))).toBe("9.0× earlier versions");
+    expect(impactComparison(m(30, 12, 0.004))).toBe(
+      "over 100× earlier versions",
+    );
+  });
+  it("shows rates per device per day", () => {
+    expect(perDeviceDay(0)).toBe("0");
+    expect(perDeviceDay(0.001)).toBe("<0.1");
+    expect(perDeviceDay(0.5)).toBe("12");
+  });
+});

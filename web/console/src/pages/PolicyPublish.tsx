@@ -9,9 +9,12 @@ import {
   type BundleScope,
   type BundleSummary,
   type DeviceGroup,
-  type PublishResult,
+  type PublishOutcome,
+  type PublishSpeed,
   type SimulationResult,
 } from "../lib/api";
+import { gatedReasonProblem } from "../lib/changeApprovals";
+import { SPEED_INFO, SPEEDS } from "../lib/stages";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
   KIND_LABEL,
@@ -95,7 +98,7 @@ export function PendingBar({
             <>
               {" · "}
               <Link to="/rollout">
-                v{scope.rolling.version} rolling out ({scope.rolling.ring_name})
+                v{scope.rolling.version} rolling out · {scope.rolling.ring_name}
               </Link>
             </>
           ) : null}
@@ -278,11 +281,12 @@ export function ReviewPublishSheet({
   previewError: string | undefined;
   onPreview: () => void;
   onClose: () => void;
-  onPublished: (result: PublishResult, scopeName: string) => void;
+  onPublished: (result: PublishOutcome, scopeName: string) => void;
   onUnauthenticated: () => void;
 }) {
   const [groupID, setGroupID] = useState("");
   const [note, setNote] = useState("");
+  const [speed, setSpeed] = useState<PublishSpeed>("standard");
   const [step, setStep] = useState<"review" | "confirm">("review");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -309,15 +313,28 @@ export function ReviewPublishSheet({
   const scope: BundleScope | undefined = data?.scope;
   const version = nextVersion(bundles);
   const warning = supersedeWarning(scope?.rolling, version);
+  // An emergency publish goes to a second person, whose queue wants the
+  // same minimum reason every gated change has.
+  const noteProblem =
+    speed === "emergency" ? gatedReasonProblem(note) : undefined;
   const ready =
-    !!data && !!scope && canPublish(scope) && note.trim().length > 0 && !busy;
+    !!data &&
+    !!scope &&
+    canPublish(scope) &&
+    note.trim().length > 0 &&
+    !noteProblem &&
+    !busy;
 
   const publish = async () => {
     if (!scope) return;
     setBusy(true);
     setError(undefined);
     try {
-      const result = await api.publishBundle(groupID || undefined, note.trim());
+      const result = await api.publishBundle(
+        groupID || undefined,
+        note.trim(),
+        speed,
+      );
       onPublished(result, scope.name);
     } catch (err) {
       setError(errorText(err, "Could not publish"));
@@ -424,6 +441,34 @@ export function ReviewPublishSheet({
 
             {warning ? <Notice tone="warning">{warning}</Notice> : null}
 
+            <fieldset className="speed-options" disabled={busy}>
+              <legend>How it spreads</legend>
+              {SPEEDS.map((s) => (
+                <label
+                  key={s}
+                  className="speed-option"
+                  data-selected={speed === s}
+                >
+                  <input
+                    type="radio"
+                    name="publish-speed"
+                    value={s}
+                    checked={speed === s}
+                    onChange={() => {
+                      setSpeed(s);
+                      setStep("review");
+                    }}
+                  />
+                  <span>
+                    <strong>{SPEED_INFO[s].label}</strong>
+                    <span className="tile-note">
+                      {SPEED_INFO[s].description}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor={noteId}>Change note (required)</label>
               <textarea
@@ -452,6 +497,7 @@ export function ReviewPublishSheet({
                 version,
                 policyCount: data.policy_count,
                 scopeName: scope.name,
+                speed,
               })}
             </strong>
             <div className="triage-actions">
@@ -462,7 +508,13 @@ export function ReviewPublishSheet({
                 disabled={!ready}
                 autoFocus
               >
-                {busy ? "Publishing…" : `Publish v${version}`}
+                {busy
+                  ? speed === "emergency"
+                    ? "Sending…"
+                    : "Publishing…"
+                  : speed === "emergency"
+                    ? "Send for approval"
+                    : `Publish v${version}`}
               </button>
               <button
                 type="button"
@@ -489,9 +541,11 @@ export function ReviewPublishSheet({
                 ? ""
                 : !canPublish(scope)
                   ? "Everything is live in this scope."
-                  : note.trim()
-                    ? "You will confirm on the next step."
-                    : "Write a change note to continue."}
+                  : !note.trim()
+                    ? "Write a change note to continue."
+                    : noteProblem
+                      ? noteProblem
+                      : "You will confirm on the next step."}
             </span>
           </div>
         )}
@@ -520,7 +574,7 @@ function RestoreForm({
   scope: string;
   rolling: BundleScope["rolling"];
   onCancel: () => void;
-  onRestored: (result: PublishResult) => void;
+  onRestored: (result: PublishOutcome) => void;
 }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -684,7 +738,7 @@ export function PublishedVersions({
   groups: readonly DeviceGroup[];
   pending: BundlePending | undefined;
   canRestore: boolean;
-  onRestored: (result: PublishResult, scopeName: string) => void;
+  onRestored: (result: PublishOutcome, scopeName: string) => void;
   onUnauthenticated: () => void;
 }) {
   const [restoring, setRestoring] = useState<number | undefined>();

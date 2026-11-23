@@ -971,7 +971,8 @@ textarea.input {
   display: block;
   margin-bottom: 14px;
 }
-.field label {
+.field label,
+.field .field-heading {
   display: block;
   font-size: 12.5px;
   font-weight: 600;
@@ -6954,4 +6955,73 @@ td.cell-text {
 }
 .review-sheet .triage-actions .button-primary {
   flex: 0 0 auto;
+}
+
+/* --- Protection phase 2: publish speed, policy stages, impact gate -------- */
+
+.speed-options {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.speed-options legend {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.speed-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.speed-option[data-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.speed-option input {
+  margin-top: 3px;
+}
+.speed-option > span {
+  display: grid;
+  gap: 2px;
+}
+.speed-option .tile-note {
+  margin: 0;
+}
+
+.stage-cell {
+  min-width: 150px;
+  max-width: 280px;
+}
+.stage-stack {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.input-compact {
+  padding: 3px 8px;
+  font-size: 12px;
+  height: auto;
+  width: auto;
+}
+.stage-evidence {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.impact-gate {
+  margin-top: 16px;
+}
+.impact-gate table {
+  width: 100%;
+}
+.impact-gate tr[data-tripped] td {
+  background: var(--warning-soft);
 }

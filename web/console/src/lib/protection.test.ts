@@ -164,7 +164,7 @@ describe("the publish confirmation", () => {
     expect(
       publishSentence({ version: 3, policyCount: 2, scopeName: "All devices" }),
     ).toBe(
-      "Publish v3 with 2 policies to All devices. It starts at the pilot (internal) ring, then canary, and widens ring by ring while the fleet stays healthy.",
+      "Publish v3 with 2 policies to All devices. It starts at the pilot ring, then canary, and widens ring by ring while the fleet stays healthy.",
     );
     expect(
       publishSentence({
@@ -183,7 +183,7 @@ describe("the publish confirmation", () => {
         { rollout_id: "r", version: 2, ring: 1, ring_name: "canary (1%)" },
         3,
       ),
-    ).toContain("v2 is still rolling out (at the canary (1%) ring)");
+    ).toContain("v2 is still rolling out, now at the canary (1%) ring");
   });
 });
 

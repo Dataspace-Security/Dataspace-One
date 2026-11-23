@@ -6,10 +6,12 @@ import type {
   EnforcementCapability,
   EnforcementState,
   PolicyLiveStatus,
+  PublishSpeed,
   RollingInfo,
   WorkspaceRow,
 } from "./api";
 import type { BadgeTone } from "./workspaces";
+import { speedSentence } from "./stages";
 
 /**
  * The Protection pages' words, as plain functions.
@@ -222,11 +224,15 @@ export function publishSentence(opts: {
   policyCount: number;
   scopeName: string;
   restoredFrom?: number;
+  /** How it will spread; without one, the standard sentence. */
+  speed?: PublishSpeed;
 }): string {
   const what = opts.restoredFrom
     ? `v${opts.version} with v${opts.restoredFrom}'s content`
     : `v${opts.version} with ${opts.policyCount} ${opts.policyCount === 1 ? "policy" : "policies"}`;
-  return `Publish ${what} to ${opts.scopeName}. It starts at the pilot (internal) ring, then canary, and widens ring by ring while the fleet stays healthy.`;
+  if (opts.speed && opts.speed !== "standard")
+    return `Publish ${what} to ${opts.scopeName}. ${speedSentence(opts.speed)}`;
+  return `Publish ${what} to ${opts.scopeName}. It starts at the pilot ring, then canary, and widens ring by ring while the fleet stays healthy.`;
 }
 
 export function supersedeWarning(
@@ -234,7 +240,7 @@ export function supersedeWarning(
   version: number,
 ): string | undefined {
   if (!rolling) return undefined;
-  return `v${rolling.version} is still rolling out (at the ${rolling.ring_name} ring). Publishing stops that rollout where it is; devices then move to v${version} as it reaches their ring.`;
+  return `v${rolling.version} is still rolling out, now at the ${rolling.ring_name} ring. Publishing stops that rollout where it is; devices then move to v${version} as it reaches their ring.`;
 }
 
 /* --- Rule diff ------------------------------------------------------------ */

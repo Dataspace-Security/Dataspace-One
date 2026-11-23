@@ -61,6 +61,34 @@ describe("paramsLine", () => {
     ).toBe("enterprise · yearly");
   });
 
+  it("reads a publish as its speed, size and scope", () => {
+    expect(
+      paramsLine(
+        approval({
+          action: "bundle.publish",
+          params: {
+            speed: "emergency",
+            policies: 4,
+            draft: "abc",
+            note: "stop the payroll leak",
+          },
+        }),
+      ),
+    ).toBe("emergency publish of 4 policies to all devices");
+    expect(actionLabel("bundle.publish")).toBe("Publish policies");
+  });
+
+  it("reads a restore as the version it brings back", () => {
+    expect(
+      paramsLine(
+        approval({
+          action: "bundle.publish",
+          params: { restore_from: 3, note: "back to the March rules" },
+        }),
+      ),
+    ).toBe("restore v3's content as a new version");
+  });
+
   it("reads an enforcement disable as its reason", () => {
     expect(
       paramsLine(

@@ -30,8 +30,9 @@ const TABS: readonly { value: Tab; label: string }[] = [
 
 /**
  * Two-person change approval: a tenant can require a second, different
- * person to confirm three sensitive actions -- turning enforcement off,
- * changing retention, changing the billing plan. In the default mode
+ * person to confirm four sensitive actions -- turning enforcement off,
+ * changing retention, changing the billing plan, publishing policies (an
+ * emergency publish always needs one). In the default mode
  * ("direct") nothing lands here; the covered handlers behave as before.
  *
  * The queue a decider works: pending rows, the two-distinct-approvers
@@ -111,7 +112,7 @@ export function ChangeApprovals({
     <>
       <PageHead
         title="Change approvals"
-        subtitle="The changes that need a second person: enforcement off, retention, and the billing plan."
+        subtitle="The changes that need a second person: enforcement off, retention, the billing plan, and publishing policies. An emergency publish always comes here."
       />
 
       {error ? <Notice>{error}</Notice> : null}
@@ -431,8 +432,13 @@ function SettingsCard({
                   title={action}
                 >
                   {mode === "two_person"
-                    ? (warning ?? "Waits for a second person to decide it.")
-                    : "Applies directly; no approval."}
+                    ? (warning ??
+                      (action === "bundle.publish"
+                        ? "Every publish and restore waits for a second person. Rolling back a rollout never does."
+                        : "Waits for a second person to decide it."))
+                    : action === "bundle.publish"
+                      ? "Applies directly, except an emergency publish, which always waits for a second person."
+                      : "Applies directly; no approval."}
                 </div>
               </div>
               <Switch

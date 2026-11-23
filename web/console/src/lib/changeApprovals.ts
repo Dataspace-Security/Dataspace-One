@@ -14,12 +14,14 @@ export const CHANGE_ACTIONS: readonly ChangeAction[] = [
   "enforcement.disable",
   "retention.change",
   "billing.change",
+  "bundle.publish",
 ];
 
 export const ACTION_LABEL: Record<ChangeAction, string> = {
   "enforcement.disable": "Turn enforcement off",
   "retention.change": "Change data retention",
   "billing.change": "Change the billing plan",
+  "bundle.publish": "Publish policies",
 };
 
 export function actionLabel(action: string): string {
@@ -31,6 +33,15 @@ export function actionLabel(action: string): string {
 export function paramsLine(a: ChangeApproval): string {
   const p = a.params as Record<string, string | number> | undefined;
   if (!p || typeof p !== "object") return "";
+  if ("restore_from" in p)
+    return `restore v${String(p.restore_from)}'s content as a new version`;
+  if ("draft" in p) {
+    const speed = String(p.speed ?? "standard");
+    const n = Number(p.policies ?? 0);
+    const scope = p.device_group_id ? "one device group" : "all devices";
+    // The note is the request's reason, shown on its own line already.
+    return `${speed} publish of ${n} ${n === 1 ? "policy" : "policies"} to ${scope}`;
+  }
   if ("reason" in p && typeof p.reason === "string") return p.reason;
   if ("event_days" in p)
     return `events ${p.event_days}d · evidence ${p.evidence_days}d · incidents ${p.incident_days}d · lake ${p.lake_days}d`;
@@ -102,6 +113,7 @@ export function mayApproveAction(role: string, action: string): boolean {
     case "retention.change":
     case "enforcement.disable":
     case "billing.change":
+    case "bundle.publish":
       return role === "owner" || role === "admin";
     default:
       return role !== "auditor";
