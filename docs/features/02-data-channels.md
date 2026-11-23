@@ -9,7 +9,7 @@ verdict is delivered back.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
+| Shipped | 9 |
 | Not started | 7 |
 
 ## Shipped
@@ -35,6 +35,97 @@ job observation. Same verification-status caveat as above for the Windows-native
 [03-ai-native-dlp.md](03-ai-native-dlp.md) for the AI-prompt and AI-response cases
 specifically; the upload and paste paths are the general web-channel interception
 ADR-0005 chose an extension for over TLS interception.
+
+### Email: webmail and Outlook
+`web/extension/mail.js`, `internal/agent/browser/mail.go`, `internal/server/mailcheck`,
+`web/outlook-addin`. Channel `email`; the destination is the recipients' **domains**,
+never their addresses, classified against the tenant's corporate domains
+(`policy.ClassifyRecipients`): `destination.kinds: [external]` is the "any recipient
+outside the organisation" rule, `destination.domains` matches any recipient, and
+`destination.account` is personal when any recipient is outside. With no corporate
+domains configured, the sending mailbox's own domain stands in for the organisation's.
+
+- **Gmail and Outlook on the web** (`mail.google.com`, `outlook.office.com`,
+  `outlook.office365.com`, `outlook.cloud.microsoft`, `outlook.live.com`): a file
+  attached in the compose window is checked as `mail_attach`, and pressing Send (or
+  Ctrl/Cmd+Enter) is held while the subject and body are checked as `mail_send`, with
+  the same block, warn and business-reason prompts an upload gets. The agent believes
+  the email channel only from a page the browser says is on one of those hosts; a mail
+  kind from anywhere else is the upload or paste it would otherwise be. Pastes into the
+  compose body stay `browser_upload` (the whole body is checked at Send anyway).
+- **Desktop Outlook** (Windows and Mac, the new Outlook, and Outlook on the web where
+  the add-in is deployed): the DSS ONE Outlook add-in, through Smart Alerts
+  (`OnMessageSend`). It posts the subject, body, recipient domains and attachments (up
+  to 5 MB each, ten of them) to `POST /api/v1/mail/check`, which runs the endpoint's own
+  decision pipeline (`internal/agent/decision`) over the tenant's latest bundle and
+  records the event through ingest, as channel `email`, user the mailbox. Only messages
+  a policy matched, or that carry confidential or restricted data, are recorded.
+  Deployment: [docs/deploy/outlook-addin.md](../deploy/outlook-addin.md).
+
+Not covered: other mail clients (Thunderbird, Apple Mail, mobile mail apps); webmail
+other than the five hosts above; text in an image attachment on the add-in path (the
+server has no OCR); the DOM of Gmail and Outlook on the web changes without notice and
+the recipient and Send selectors in `mail.js` follow it by hand. **Neither the webmail
+interception nor the add-in has been run against the live Gmail, Outlook on the web, or
+any real Outlook client yet** -- both are tested against reductions of their markup and
+a stand-in for Office.js.
+
+### Cloud-sync folders
+`internal/agent/collectors/cloudsync*.go`. Channel `cloud_sync`: a file written into a
+OneDrive, Google Drive for desktop, Dropbox or iCloud Drive folder is reported with
+destination kind `external`, the provider's host as the destination (`onedrive.live.com`,
+the tenant's `-my.sharepoint.com` host for OneDrive for Business, `drive.google.com`,
+`dropbox.com`, `icloud.com`), and, where the client's configuration says, the account
+kind for `destination.account`. Roots come from each client's own configuration:
+
+| Client | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| OneDrive | `HKU\<SID>\Software\Microsoft\OneDrive\Accounts\*\UserFolder`; `Personal` is personal, `BusinessN` corporate (its `UserEmail` domain is compared with the corporate domains) | `~/Library/CloudStorage/OneDrive-Personal` / `OneDrive-<organisation>` | -- |
+| Google Drive for desktop | `HKU\<SID>\Software\Google\DriveFS` `PerAccountPreferences` mount point (G: by default) | `~/Library/CloudStorage/GoogleDrive-<address>` (the address's domain decides the account) | -- |
+| Dropbox | `<profile>\AppData\{Local,Roaming}\Dropbox\info.json` (personal and business folders) | `~/.dropbox/info.json`, `~/Library/CloudStorage/Dropbox*` | `~/.dropbox/info.json` |
+| iCloud Drive | `<profile>\iCloudDrive` | `~/Library/Mobile Documents/com~apple~CloudDocs` | -- |
+
+The parsers are pure and fixture-tested on every OS; the Windows registry and profile
+reading is compiled and vetted, **not yet run on a machine with these clients**. Roots
+are re-read every five minutes (a person signing in to OneDrive is picked up without a
+restart). A write inside a sync folder is reported once, as `cloud_sync`, not again by
+the file watcher on the same folder. Recorded, not blocked: like the file channel, the
+write has happened when it is seen; the sync client uploads it after. Not covered: files
+the client downloads into the folder read as writes too and are inspected like one;
+Box, pCloud, MEGA, Nextcloud and other clients; Google Drive on Windows reports no
+account, so `destination.account` is unknown there; the macOS and Linux watcher polls.
+
+### git push
+`internal/agent/githook`, `cmd/dssone-browser-host` (`git-pre-push`). Channel
+`code_push`, destination the remote's host (`internal` for a remote on a local path).
+`dssone-agent install` writes a hook under every git hook name into a DSS ONE hooks
+directory and sets `git config --system core.hooksPath` to it; the agent keeps it there
+on each start (so a git installed later is covered) unless installed with
+`-no-git-hook`, and `uninstall` puts back the previous system `core.hooksPath`, or none.
+The pre-push hook sends the added lines of every commit the push would publish (512 KB
+at most) to the agent over the browser channel's socket (`code_push` request kind) and
+blocks, warns, or asks for a reason -- at the terminal, or from `DSSONE_PUSH_REASON`
+for a GUI client. Every hook then runs the repository's own `.git/hooks/<name>` (or the
+system hooks directory that was there before), so existing hooks keep working.
+Anything that is not the agent refusing -- no agent, no host binary, a crash -- lets the
+push go.
+
+Not covered: `git push --no-verify`; a repository, user or tool (Husky) that sets its
+own `core.hooksPath`, which wins over the system setting; per-user installs (system git
+configuration is an administrator's); pushes from a git that is not the system one
+(some IDEs bundle their own).
+
+### AI coding tools, CLI uploaders and MCP servers -- what is and is not covered
+Code typed or pasted into an AI assistant **in the browser** is the `ai_prompt` channel
+([03-ai-native-dlp.md](03-ai-native-dlp.md)), and a push is `code_push` above. Code an
+AI coding assistant, a CLI uploader or an MCP tool sends **from the desktop** (Copilot
+in an IDE, Claude Code, Cursor, `aws s3 cp`, `gh gist create`) goes over TLS from a
+process the endpoint does not interpose on, and seeing it needs network interception,
+which this product deliberately does not do (ADR-0005). It is not covered. A file such a
+tool writes into a watched or cloud-sync folder is still seen there. Reporting which AI
+coding assistants and MCP servers are configured on a machine (from their local config
+files) was considered and left out: those files hold API keys and tokens, and reading
+them to report coverage is more than this product should touch.
 
 ### Disk-at-rest discovery scan
 `internal/agent/discovery`. Checkpointed, resumable, idle-aware. An unfinished scan
@@ -70,9 +161,9 @@ AI-egress-proxy item in [03-ai-native-dlp.md](03-ai-native-dlp.md) needs; buildi
 proxy for AI traffic first, rather than general network DLP, is the deliberate sequencing.
 
 ### Email gateway (MTA-level)
-Explicitly out of scope. This product inspects at the endpoint mail client, not in
-transit — a different integration point (Exchange/Gmail transport rules) with a different
-buyer.
+Explicitly out of scope. This product inspects at the endpoint mail client (the Outlook
+add-in and webmail in the browser, above), not in transit — a different integration
+point (Exchange/Gmail transport rules) with a different buyer.
 
 ### Cloud/SaaS API scanning
 Drive, SharePoint, Salesforce, Slack, Confluence. No code. Needs: one connector per vendor
