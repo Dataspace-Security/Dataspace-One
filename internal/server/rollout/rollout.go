@@ -218,11 +218,41 @@ type Assessment struct {
 	AwaitingApproval bool `json:"awaiting_approval"`
 	// SoakEndsAt is when the current ring's soak ends.
 	SoakEndsAt time.Time `json:"soak_ends_at"`
-	Impact     *Impact   `json:"impact,omitempty"`
+	// OutsideWindow is a ring that would widen but the tenant's promotion
+	// window is closed (or a freeze is on, which also sets Frozen);
+	// WindowOpensAt is when it next may. Neither is a failure.
+	OutsideWindow bool       `json:"outside_window,omitempty"`
+	Frozen        bool       `json:"frozen,omitempty"`
+	WindowOpensAt *time.Time `json:"window_opens_at,omitempty"`
+	Impact        *Impact    `json:"impact,omitempty"`
 }
 
-// Assess judges whether a rollout may widen.
+// Assess judges whether a rollout may widen: the soak, agent health, policy
+// impact, and then whether the tenant's promotion window is open.
 func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, error) {
+	a, err := s.assess(ctx, r)
+	if err != nil || !a.Promote || r.Speed == SpeedEmergency {
+		return a, err
+	}
+	w, err := s.db.GetRolloutWindow(ctx, r.TenantID)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("rollout: read promotion window: %w", err)
+	}
+	ok, why, next := w.Allows(s.now())
+	if ok {
+		return a, nil
+	}
+	a.Promote = false
+	a.OutsideWindow = true
+	a.Frozen = w.FreezeUntil != nil && s.now().Before(*w.FreezeUntil)
+	if !next.IsZero() {
+		a.WindowOpensAt = &next
+	}
+	a.Reason = fmt.Sprintf("ready to widen (%s), but %s", a.Reason, why)
+	return a, nil
+}
+
+func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, error) {
 	now := s.now()
 	soak := SoakFor(r)
 	a := Assessment{
@@ -415,6 +445,10 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 	if err != nil {
 		return Assessment{}, err
 	}
+	if a.OutsideWindow {
+		// Waiting for the window or the end of a freeze: not a failure.
+		return a, nil
+	}
 	if a.Hold {
 		// The impact gate asks a person; the rollout stays where it is.
 		newly, err := s.db.HoldRollout(ctx, r.TenantID, r.ID, a.Reason, s.now())
@@ -501,7 +535,7 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 				log.Info("rollout promoted",
 					"tenant", r.TenantID, "bundle_version", r.BundleVersion,
 					"from_ring", r.Ring, "reason", assessment.Reason)
-			case assessment.Hold, !assessment.Soaked:
+			case assessment.Hold, assessment.OutsideWindow, !assessment.Soaked:
 				// Held (Promote announced it once) or still soaking: not a
 				// halt. This branch used to announce "Rollout halted" for
 				// every minute of every soak.

@@ -179,6 +179,12 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !assessment.Promote && assessment.OutsideWindow && !assessment.Frozen {
+		// The window keeps automatic promotion to hours someone is
+		// watching. Someone promoting by hand is watching.
+		assessment.Promote = true
+		assessment.Reason = "promoted by " + p.Email + " outside the promotion window"
+	}
 	if !assessment.Promote && !assessment.Soaked {
 		// Not soaked is a "not yet", so a plain promote overrides it: the
 		// operator is the evidence in that case.
@@ -209,6 +215,7 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		"from_ring":      active.Ring,
 		"to_ring":        ring,
 		"forced":         req.Force,
+		"outside_window": assessment.OutsideWindow,
 		"health":         assessment.Health,
 	})
 

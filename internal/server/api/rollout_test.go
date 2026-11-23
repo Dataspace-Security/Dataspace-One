@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
@@ -292,5 +293,78 @@ func TestDisablingEnforcementWithABlankReasonIsRefused(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("reason %q: status = %d, want 400 (body %s)", reason, rec.Code, rec.Body)
 		}
+	}
+}
+
+// --- Promotion windows -----------------------------------------------------
+
+func TestThePromotionWindowIsReadByAllAndSetByAdmins(t *testing.T) {
+	f := newFixture(t)
+	rec := f.do(t, http.MethodGet, "/api/v1/rollouts/window", "token-a-analyst")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("analyst read = %d %s", rec.Code, rec.Body)
+	}
+	if body := decode(t, rec.Body); body["enabled"] != false || body["open_now"] != true {
+		t.Errorf("default window = %v, want disabled and open", body)
+	}
+
+	want := map[string]any{"enabled": true, "start_minute": 600, "end_minute": 960, "days": 31, "timezone": "Asia/Kolkata"}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/rollouts/window", "token-a-analyst", want); rec.Code != http.StatusForbidden {
+		t.Errorf("analyst set = %d, want 403", rec.Code)
+	}
+	bad := map[string]any{"enabled": true, "start_minute": 900, "end_minute": 600, "days": 31, "timezone": "UTC"}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/rollouts/window", "token-a", bad); rec.Code != http.StatusBadRequest {
+		t.Errorf("inverted window = %d, want 400", rec.Code)
+	}
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/rollouts/window", "token-a", want)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin set = %d %s", rec.Code, rec.Body)
+	}
+	if body := decode(t, rec.Body); body["timezone"] != "Asia/Kolkata" || body["enabled"] != true {
+		t.Errorf("saved window = %v", body)
+	}
+	if n := f.countAudit(t, "rollout.window"); n != 1 {
+		t.Errorf("rollout.window audit rows = %d, want 1", n)
+	}
+	// Tenant-scoped.
+	other := decode(t, f.do(t, http.MethodGet, "/api/v1/rollouts/window", "token-b").Body)
+	if other["enabled"] != false {
+		t.Errorf("another tenant sees the window: %v", other)
+	}
+}
+
+// Someone promoting by hand outside the window is the person watching; a
+// freeze needs them to say they mean it.
+func TestPromotingByHandOutsideTheWindowAndDuringAFreeze(t *testing.T) {
+	f := newFixture(t)
+	f.policy(t, "Block USB", true)
+	f.publish(t, map[string]any{"note": "first"})
+	rolling := f.rollingRollouts(t)
+	if len(rolling) != 1 {
+		t.Fatalf("rolling = %v", rolling)
+	}
+	id := rolling[0]["id"].(string)
+
+	today := (int(time.Now().UTC().Weekday()) + 6) % 7
+	closed := map[string]any{"enabled": true, "start_minute": 600, "end_minute": 960,
+		"days": 0b1111111 &^ (1 << today), "timezone": "UTC"}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/rollouts/window", "token-a", closed); rec.Code != http.StatusOK {
+		t.Fatalf("set window = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a", nil); rec.Code != http.StatusOK {
+		t.Fatalf("promote outside the window = %d %s", rec.Code, rec.Body)
+	}
+
+	freeze := map[string]any{"enabled": false, "start_minute": 600, "end_minute": 960, "days": 31,
+		"timezone": "UTC", "freeze_until": time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+		"freeze_reason": "quarter-end close"}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/rollouts/window", "token-a", freeze); rec.Code != http.StatusOK {
+		t.Fatalf("set freeze = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a", nil); rec.Code != http.StatusConflict {
+		t.Errorf("promote during a freeze = %d, want 409 without force", rec.Code)
+	}
+	if rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a", map[string]any{"force": true}); rec.Code != http.StatusOK {
+		t.Errorf("forced promote during a freeze = %d %s", rec.Code, rec.Body)
 	}
 }

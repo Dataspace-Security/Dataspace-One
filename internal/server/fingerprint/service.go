@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/edm"
+	"github.com/dataspace-security/dssone/internal/extract"
 	dlpfingerprint "github.com/dataspace-security/dssone/internal/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -35,6 +36,9 @@ var (
 	ErrEmpty    = errors.New("fingerprint: the document is empty")
 	ErrTooShort = errors.New("fingerprint: document has too few words to fingerprint")
 	ErrBadName  = errors.New("fingerprint: name must be lowercase letters, digits, hyphen or underscore")
+	// ErrEncrypted is a password-protected document: there is no text to
+	// fingerprint, and fingerprinting the ciphertext would match nothing.
+	ErrEncrypted = errors.New("fingerprint: the document is password-protected; upload an unprotected copy")
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,62}$`)
@@ -58,6 +62,11 @@ type Summary struct {
 	Name      string `json:"name"`
 	Shingles  int    `json:"shingles"`
 	SizeBytes int    `json:"size_bytes"`
+	// Kind is the document format the text was read from (docx, xlsx, pdf,
+	// ...), empty for plain text; Truncated says the extracted text hit the
+	// size limit before the end of the document.
+	Kind      string `json:"kind,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 // Build reads a document and stores the resulting fingerprint.
@@ -86,6 +95,23 @@ func (s *Service) Build(ctx context.Context, tenantID uuid.UUID, name string,
 		return Summary{}, ErrEmpty
 	}
 
+	// A Word, Excel, PowerPoint, OpenDocument or PDF file is fingerprinted
+	// on its text, the same text the agent extracts before it compares a
+	// file against fingerprints (internal/agent/decision): fingerprinting
+	// the raw bytes of a .docx would shingle deflated XML and match nothing
+	// an endpoint ever reads. Anything else is taken as text, as before.
+	var kind string
+	var truncated bool
+	if x, ok := extract.Text(text, MaxUploadBytes); ok {
+		if x.Encrypted {
+			return Summary{}, ErrEncrypted
+		}
+		text, kind, truncated = []byte(x.Text), x.Kind, x.Truncated
+		if len(text) == 0 {
+			return Summary{}, ErrEmpty
+		}
+	}
+
 	salt := make([]byte, edm.SaltBytes)
 	if _, err := rand.Read(salt); err != nil {
 		return Summary{}, fmt.Errorf("fingerprint: generate salt: %w", err)
@@ -111,7 +137,8 @@ func (s *Service) Build(ctx context.Context, tenantID uuid.UUID, name string,
 	}
 
 	index := builder.Build()
-	summary := Summary{Name: name, Shingles: index.Shingles, SizeBytes: len(index.Bits)}
+	summary := Summary{Name: name, Shingles: index.Shingles, SizeBytes: len(index.Bits),
+		Kind: kind, Truncated: truncated}
 
 	sealed, err := s.sealer.Seal(ctx, salt)
 	if err != nil {

@@ -846,3 +846,85 @@ func TestACautiousRolloutWaitsForAPersonEvenWhenEveryGatePasses(t *testing.T) {
 		t.Errorf("the promoter widened a cautious rollout to ring %d", after.Ring)
 	}
 }
+
+// --- Promotion windows -----------------------------------------------------
+
+// closedWindow is a promotion window that is shut at h.now: every day but
+// today.
+func (h *harness) closedWindow(t *testing.T) {
+	t.Helper()
+	today := (int(h.now.UTC().Weekday()) + 6) % 7
+	w := store.DefaultRolloutWindow()
+	w.Enabled, w.Days = true, 0b1111111&^(1<<today)
+	if err := h.db.SetRolloutWindow(context.Background(), h.tenant.ID, w, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A ring that has passed every gate waits for the window rather than
+// widening at three in the morning -- and waiting is not a halt.
+func TestAClosedWindowHoldsPromotionWithoutHalting(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	record := h.publish(t)
+	d := h.device(t, "pilot-1", store.RingInternal)
+	h.heartbeat(t, d, record.Version, store.DeviceHealth{})
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+	h.closedWindow(t)
+
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := h.svc.Promote(ctx, rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Promote || !a.OutsideWindow || a.WindowOpensAt == nil {
+		t.Fatalf("assessment = promote %v outside %v opens %v (%s)", a.Promote, a.OutsideWindow, a.WindowOpensAt, a.Reason)
+	}
+	after, err := h.db.RolloutByID(ctx, h.tenant.ID, rl.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != "rolling" || after.Ring != rl.Ring {
+		t.Errorf("rollout after a closed window = %s at ring %d, want still rolling at %d", after.Status, after.Ring, rl.Ring)
+	}
+}
+
+func TestAFreezeHoldsPromotionUntilItEnds(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	record := h.publish(t)
+	d := h.device(t, "pilot-1", store.RingInternal)
+	h.heartbeat(t, d, record.Version, store.DeviceHealth{})
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	until := h.now.Add(48 * time.Hour)
+	w := store.DefaultRolloutWindow()
+	w.FreezeUntil, w.FreezeReason = &until, "quarter-end close"
+	if err := h.db.SetRolloutWindow(ctx, h.tenant.ID, w, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := h.assess(t)
+	if a.Promote || !a.Frozen {
+		t.Fatalf("during a freeze: promote %v frozen %v (%s)", a.Promote, a.Frozen, a.Reason)
+	}
+	h.now = until.Add(time.Minute)
+	if a := h.assess(t); !a.Promote {
+		t.Errorf("after the freeze: %s", a.Reason)
+	}
+}
+
+func TestAnEmergencyRolloutIgnoresTheWindow(t *testing.T) {
+	h := newHarness(t)
+	rl := impactSetup(t, h, 0, rollout.SpeedEmergency)
+	h.closedWindow(t)
+	a, err := h.svc.Assess(context.Background(), rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Promote || a.OutsideWindow {
+		t.Errorf("emergency in a closed window: promote %v outside %v (%s)", a.Promote, a.OutsideWindow, a.Reason)
+	}
+}

@@ -1,8 +1,11 @@
 package api_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -249,5 +252,57 @@ func TestDeletingAnUnknownFingerprintIs404(t *testing.T) {
 
 	if rec := f.do(t, http.MethodDelete, "/api/v1/fingerprints/nope", "token-a"); rec.Code != http.StatusNotFound {
 		t.Errorf("delete unknown = %d, want 404", rec.Code)
+	}
+}
+
+// docx builds a minimal Word document holding text.
+func docx(t *testing.T, text string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	ct, err := zw.Create("[Content_Types].xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprint(ct, `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>`)
+	w, err := zw.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>%s</w:t></w:r></w:p></w:body></w:document>`, text)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+// A Word document is fingerprinted on its words, as the agent reads them --
+// the same shingles as the same text pasted plain -- not on its zipped XML.
+func TestAWordDocumentIsFingerprintedOnItsText(t *testing.T) {
+	f := newFixture(t)
+
+	plain := f.uploadFingerprint(t, "token-a", "memo-plain", mergerMemo)
+	word := f.uploadFingerprint(t, "token-a", "memo-docx", docx(t, mergerMemo))
+	if plain.Code != http.StatusCreated || word.Code != http.StatusCreated {
+		t.Fatalf("uploads = %d, %d: %s %s", plain.Code, word.Code, plain.Body, word.Body)
+	}
+	var p, d fingerprintsvc.Summary
+	_ = json.Unmarshal(plain.Body.Bytes(), &p)
+	_ = json.Unmarshal(word.Body.Bytes(), &d)
+	if d.Kind != "docx" || p.Kind != "" {
+		t.Errorf("kinds = %q (docx) and %q (plain), want docx and empty", d.Kind, p.Kind)
+	}
+	if d.Shingles != p.Shingles || d.Shingles == 0 {
+		t.Errorf("shingles: docx %d, plain %d -- want the same text to give the same count", d.Shingles, p.Shingles)
+	}
+}
+
+func TestAPasswordProtectedDocumentIsRefused(t *testing.T) {
+	f := newFixture(t)
+	ole := string([]byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}) + strings.Repeat("\x00", 64) +
+		"E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00"
+	rec := f.uploadFingerprint(t, "token-a", "locked", ole)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "password") {
+		t.Errorf("encrypted upload = %d %s, want 400 naming the password", rec.Code, rec.Body)
 	}
 }

@@ -543,6 +543,9 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/policies/{id}/enabled", s.authenticated(s.handleSetPolicyEnabled))
 	s.mux.Handle("POST /api/v1/policies/{id}/stage", s.authenticated(s.handleSetPolicyStage))
 	s.mux.Handle("GET /api/v1/policies/evidence", s.authenticated(s.handlePolicyEvidence))
+	s.mux.Handle("GET /api/v1/policies/export", s.authenticated(s.handleExportPolicies))
+	s.mux.Handle("GET /api/v1/classifiers", s.authenticated(s.handleListClassifiers))
+	s.mux.Handle("POST /api/v1/policies/import", s.authenticated(s.handleImportPolicies))
 	s.mux.Handle("GET /api/v1/policies/{id}/versions", s.authenticated(s.handleListPolicyVersions))
 
 	// Simulation is deliberately its own route rather than a flag on save: the
@@ -552,6 +555,8 @@ func (s *Server) routes() {
 
 	// Staged rollout and the kill switch (ADR-0004 §3, §4).
 	s.mux.Handle("GET /api/v1/rollouts", s.authenticated(s.handleRolloutStatus))
+	s.mux.Handle("GET /api/v1/rollouts/window", s.authenticated(s.handleGetRolloutWindow))
+	s.mux.Handle("PUT /api/v1/rollouts/window", s.authenticated(s.handleSetRolloutWindow))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/promote", s.authenticated(s.handlePromoteRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/rollback", s.authenticated(s.handleRollbackRollout))
