@@ -332,6 +332,9 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	if b.Overrides, err = s.overridesFor(ctx, tenantID, groupID); err != nil {
 		return store.Bundle{}, err
 	}
+	if b.CorporateDomains, err = s.corporateDomainsFor(ctx, tenantID); err != nil {
+		return store.Bundle{}, err
+	}
 
 	manifest, err := json.Marshal(ManifestOf(b))
 	if err != nil {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -49,8 +51,27 @@ func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	approval, err := s.db.CreateApprovalRequest(r.Context(), device.TenantID, device.DeviceID,
-		req.DedupeKey, req.Channel, req.ActorUser, req.Message)
+	if len(req.Message) > 2000 || len(req.DedupeKey) > 200 || len(req.Channel) > 64 || len(req.ActorUser) > 512 {
+		writeError(w, http.StatusBadRequest, "request field too long")
+		return
+	}
+
+	var approval store.ApprovalRequest
+	switch req.Kind {
+	case "", protocol.ApprovalKindApproval:
+		approval, err = s.db.CreateApprovalRequest(r.Context(), device.TenantID, device.DeviceID,
+			req.DedupeKey, req.Channel, req.ActorUser, req.Message)
+	case protocol.ApprovalKindException:
+		in, msg := exceptionRequestOf(req)
+		if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		approval, err = s.db.CreateExceptionRequest(r.Context(), device.TenantID, device.DeviceID, in)
+	default:
+		writeError(w, http.StatusBadRequest, "kind must be approval or exception")
+		return
+	}
 	if err != nil {
 		s.log.Error("create approval request", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -67,6 +88,7 @@ func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 			"device_id":   device.DeviceID.String(),
 			"channel":     approval.Channel,
 			"actor_user":  approval.ActorUser,
+			"kind":        approval.Kind,
 			"link":        s.webhooks.Link("/approvals"),
 		})
 		s.announceApproval(r.Context(), device, approval)
@@ -75,6 +97,34 @@ func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, protocol.ApprovalStatusResponse{
 		ID: approval.ID.String(), Status: approval.Status, Note: approval.Note,
 	})
+}
+
+// exceptionRequestOf checks an exception request and shapes it for the
+// store, or says what is wrong with it. The agent checks the same bounds
+// before filing; they are checked again here because an agent is a program
+// on somebody's laptop.
+func exceptionRequestOf(req protocol.ApprovalRequest) (store.ExceptionRequest, string) {
+	reason := strings.TrimSpace(req.Reason)
+	switch {
+	case utf8.RuneCountInString(reason) < protocol.MinExceptionReasonChars:
+		return store.ExceptionRequest{}, "an exception request needs a reason"
+	case len(reason) > protocol.MaxExceptionReasonBytes:
+		return store.ExceptionRequest{}, "reason is too long"
+	case !protocol.ValidExceptionDuration(req.Duration):
+		return store.ExceptionRequest{}, "duration must be 1h, 1d or 1w"
+	}
+	in := store.ExceptionRequest{
+		DedupeKey: req.DedupeKey, Channel: req.Channel, ActorUser: req.ActorUser,
+		Message: req.Message, Reason: reason, Duration: req.Duration,
+	}
+	if req.PolicyID != "" {
+		id, err := uuid.Parse(req.PolicyID)
+		if err != nil {
+			return store.ExceptionRequest{}, "malformed policy_id"
+		}
+		in.PolicyID = &id
+	}
+	return in, ""
 }
 
 // handleApprovalStatus answers the agent's poll for a decision. Scoped to the

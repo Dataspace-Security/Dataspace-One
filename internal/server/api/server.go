@@ -513,6 +513,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/devices/{id}/protection", s.authenticated(s.handleDeviceProtection))
 	s.mux.Handle("GET /api/v1/coverage/settings", s.authenticated(s.handleGetCoverageSettings))
 	s.mux.Handle("PUT /api/v1/coverage/settings", s.authenticated(s.handleSetCoverageSettings))
+	// The tenant's corporate email domains, for destination.account
+	// (corporate_domains.go). Every role reads; policy publishers change it.
+	s.mux.Handle("GET /api/v1/corporate-domains", s.authenticated(s.handleGetCorporateDomains))
+	s.mux.Handle("PUT /api/v1/corporate-domains", s.authenticated(s.handleSetCorporateDomains))
 	s.mux.Handle("GET /api/v1/members/{id}/policies", s.authenticated(s.handleMemberPolicies))
 
 	// Taking a device out of service. Admin-only and audited: retiring cuts a

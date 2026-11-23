@@ -137,6 +137,9 @@ func (r policyRequest) validate() error {
 			"the same rule -- only the redaction would apply, and any macro sanitize_attachment " +
 			"was meant to strip would still be present in what goes through. Use two rules instead")
 	}
+	if err := validateGuidance(r.Document); err != nil {
+		return err
+	}
 	if depth := conditionDepth(r.Document.Match); depth > 12 {
 		// Bounded so a pathological rule cannot make evaluation expensive on
 		// every endpoint in the fleet.
@@ -450,7 +453,8 @@ func conditionIsEmpty(c policy.Condition) bool {
 // MinConfidence or MinRecords or MinSimilarity on its own cannot match,
 // because the thresholds are read only when their selector names something.
 func conditionDataEmpty(d *policy.DataCondition) bool {
-	return d == nil || (d.Detector == "" && d.Label == "" && d.Dataset == "" && d.Fingerprint == "")
+	return d == nil || (d.Detector == "" && d.Label == "" && d.Dataset == "" && d.Fingerprint == "" &&
+		len(d.SourceDomains) == 0)
 }
 
 func conditionSubjectEmpty(s *policy.Subject) bool {
@@ -464,7 +468,7 @@ func conditionDeviceEmpty(d *policy.DeviceSel) bool {
 func conditionDestinationEmpty(d *policy.DestinationSel) bool {
 	return d == nil || (len(d.Kinds) == 0 && len(d.Domains) == 0 &&
 		len(d.Groups) == 0 &&
-		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0)
+		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0 && d.Account == "")
 }
 
 // conditionApplicationEmpty: an all-zero application{} has no process to name.
@@ -1162,6 +1166,20 @@ func conditionNamesKnownVocabulary(c policy.Condition) error {
 			if !slices.Contains(policy.DestinationKinds, kind) {
 				return fmt.Errorf("destination.kinds: %q is not a destination kind, so the rule "+
 					"could never fire; the kinds are %s", kind, strings.Join(policy.DestinationKinds, ", "))
+			}
+		}
+		switch c.Destination.Account {
+		case "", policy.AccountPersonal, policy.AccountCorporate:
+		default:
+			return fmt.Errorf("destination.account: %q is not an account kind; use %q or %q",
+				c.Destination.Account, policy.AccountPersonal, policy.AccountCorporate)
+		}
+	}
+	if c.Data != nil {
+		for _, d := range c.Data.SourceDomains {
+			if _, ok := policy.NormaliseDomainPattern(d); !ok {
+				return fmt.Errorf("data.source_domains: %q is not a domain; write it as "+
+					"example.com or *.example.com", d)
 			}
 		}
 	}

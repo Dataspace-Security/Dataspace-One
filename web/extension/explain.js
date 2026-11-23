@@ -1,0 +1,270 @@
+/**
+ * Every block explains itself and offers a request.
+ *
+ * When the agent stops, warns about, masks, or asks a reason for something,
+ * its answer can carry what the person needs to understand it: the policy's
+ * name, the kinds of data it was about in plain words, the administrator's
+ * "do this instead" line, the organisation's approved AI tool, and an
+ * exception token. This file turns that into a panel with three things on
+ * it -- why, what to do instead, and "Ask for an exception" (one click, a
+ * reason, and an hour / a day / a week).
+ *
+ * Asking files a request in the console's Exception requests queue. It does
+ * not lift the policy: an approval is recorded, and nothing pushes it back
+ * to this device yet. The panel says so rather than implying otherwise.
+ *
+ * The panel lives in a closed shadow root in production, like the
+ * justification dialog, so the page can neither restyle it nor read the
+ * reason typed into it. renderPanel takes the shadow mode as an option only
+ * so the test suite can open it and click through; content.js never passes
+ * anything but the default.
+ *
+ * A classic script: see account.js for why.
+ */
+(function () {
+  const DURATIONS = [
+    { value: "1h", label: "1 hour" },
+    { value: "1d", label: "1 day" },
+    { value: "1w", label: "1 week" },
+  ];
+  const MIN_REASON = 8;
+  const MAX_REASON = 1000;
+
+  /** joinTypes reads ["A", "B", "C"] as "A, B and C". */
+  function joinTypes(types) {
+    if (types.length <= 1) return types.join("");
+    return types.slice(0, -1).join(", ") + " and " + types[types.length - 1];
+  }
+
+  /**
+   * explanationOf turns an agent answer into what the panel shows, or null
+   * when the answer carries nothing to explain (an older agent, an allow, a
+   * kill switch) -- the caller then shows its plain notice as before.
+   */
+  function explanationOf(answer, fallbackMessage) {
+    if (!answer || (!answer.policy_name && !answer.exception_token)) {
+      return null;
+    }
+    const types = Array.isArray(answer.data_types)
+      ? answer.data_types.filter((t) => typeof t === "string" && t)
+      : [];
+    let title;
+    switch (answer.reason) {
+      case "warn":
+        title = "Check before you continue";
+        break;
+      case "redacted":
+        title = "Sensitive data was masked";
+        break;
+      case "justify":
+        title = "A business reason is required";
+        break;
+      case "approval_pending":
+        title = "This needs approval";
+        break;
+      default:
+        title = "Stopped by your organisation's policy";
+    }
+    const policy = answer.policy_name || "a data-protection policy";
+    const why = types.length
+      ? `This contains ${joinTypes(types)}, which “${policy}” does not allow here.`
+      : `“${policy}” does not allow this here.`;
+    let tool = null;
+    if (
+      typeof answer.approved_tool_url === "string" &&
+      answer.approved_tool_url.startsWith("https://")
+    ) {
+      tool = {
+        url: answer.approved_tool_url,
+        name: answer.approved_tool_name || answer.approved_tool_url,
+      };
+    }
+    return {
+      title,
+      why,
+      message: answer.message || fallbackMessage || "",
+      instead: answer.instead || "",
+      tool,
+      token: answer.exception_token || "",
+      persistent: !!answer.exception_token,
+    };
+  }
+
+  /** validReason is what the Send button waits for. */
+  function validReason(reason) {
+    const r = String(reason || "").trim();
+    return r.length >= MIN_REASON && r.length <= MAX_REASON;
+  }
+
+  /**
+   * exceptionPayload is the check a "Send request" click sends, or null if
+   * the reason or the time box is not acceptable yet.
+   */
+  function exceptionPayload(token, reason, duration) {
+    if (!token || !validReason(reason)) return null;
+    if (!DURATIONS.some((d) => d.value === duration)) return null;
+    return {
+      kind: "exception",
+      exceptionToken: token,
+      reason: String(reason).trim(),
+      duration,
+    };
+  }
+
+  /**
+   * renderPanel builds the panel and attaches it to the document, replacing
+   * any notice already showing. ask(reason, duration) files the request and
+   * resolves to the agent's answer. Returns the host element.
+   */
+  function renderPanel(
+    doc,
+    model,
+    { ask, shadowMode = "closed", id = "dlp-notice" } = {},
+  ) {
+    doc.getElementById(id)?.remove();
+
+    const host = doc.createElement("div");
+    host.id = id;
+    Object.assign(host.style, {
+      position: "fixed",
+      zIndex: "2147483647",
+      top: "16px",
+      right: "16px",
+    });
+    const root = host.attachShadow({ mode: shadowMode });
+    root.innerHTML = `
+      <style>
+        .card { width:min(380px,92vw); box-sizing:border-box; padding:14px 16px;
+          border-radius:10px; background:#fff; color:#0f172a;
+          border-left:4px solid #b91c1c; box-shadow:0 10px 32px rgba(0,0,0,.28);
+          font:13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+        h2 { margin:0 0 6px; font-size:14px; }
+        p { margin:0 0 8px; color:#334155; }
+        .instead { font-weight:600; color:#0f172a; }
+        a.tool { display:inline-block; margin:0 0 8px; color:#1d4ed8; font-weight:600; }
+        .row { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+        button { font:inherit; padding:6px 12px; border-radius:6px; cursor:pointer;
+          border:1px solid #cbd5e1; background:#fff; color:#0f172a; }
+        button.primary { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
+        button:disabled { opacity:.5; cursor:not-allowed; }
+        form { margin-top:8px; }
+        textarea { width:100%; min-height:64px; box-sizing:border-box; padding:6px;
+          border:1px solid #cbd5e1; border-radius:6px; font:inherit; resize:vertical; }
+        fieldset { border:0; padding:0; margin:8px 0; display:flex; gap:12px; }
+        .status { margin-top:8px; color:#0f172a; }
+        [hidden] { display:none !important; }
+      </style>
+      <div class="card" role="alertdialog" aria-labelledby="t" aria-describedby="w">
+        <h2 id="t"></h2>
+        <p id="w"></p>
+        <p id="m"></p>
+        <p id="i" class="instead"></p>
+        <a id="tool" class="tool" target="_blank" rel="noopener noreferrer"></a>
+        <div class="row" id="actions">
+          <button id="ask" type="button">Ask for an exception</button>
+          <button id="close" type="button">Dismiss</button>
+        </div>
+        <form id="form" hidden>
+          <textarea id="reason" maxlength="${MAX_REASON}"
+            aria-label="Why do you need an exception?"
+            placeholder="Why do you need an exception?"></textarea>
+          <fieldset aria-label="For how long?">
+            ${DURATIONS.map(
+              (d, i) =>
+                `<label><input type="radio" name="duration" value="${d.value}"${
+                  i === 0 ? " checked" : ""
+                }> ${d.label}</label>`,
+            ).join("")}
+          </fieldset>
+          <div class="row">
+            <button id="cancel" type="button">Cancel</button>
+            <button id="send" type="submit" class="primary" disabled>Send request</button>
+          </div>
+        </form>
+        <p id="status" class="status" role="status" hidden></p>
+      </div>`;
+
+    const $ = (sel) => root.getElementById(sel);
+    $("t").textContent = model.title;
+    $("w").textContent = model.why;
+    if (model.message && model.message !== model.why) {
+      $("m").textContent = model.message;
+    } else {
+      $("m").hidden = true;
+    }
+    if (model.instead) {
+      $("i").textContent = "Instead: " + model.instead;
+    } else {
+      $("i").hidden = true;
+    }
+    if (model.tool) {
+      $("tool").textContent = `Use ${model.tool.name} instead`;
+      $("tool").href = model.tool.url;
+    } else {
+      $("tool").hidden = true;
+    }
+    if (!model.token || typeof ask !== "function") $("ask").hidden = true;
+
+    let timer = null;
+    const close = () => {
+      clearTimeout(timer);
+      host.remove();
+    };
+    // A panel with nothing to do goes away on its own; one that offers a
+    // request stays until the person dismisses it.
+    if (!model.persistent) timer = setTimeout(close, 12000);
+
+    const form = $("form");
+    const reason = $("reason");
+    const send = $("send");
+    const status = $("status");
+    const duration = () =>
+      root.querySelector('input[name="duration"]:checked')?.value || "1h";
+
+    $("close").addEventListener("click", close);
+    $("ask").addEventListener("click", () => {
+      $("actions").hidden = true;
+      form.hidden = false;
+      reason.focus();
+    });
+    $("cancel").addEventListener("click", () => {
+      form.hidden = true;
+      $("actions").hidden = false;
+    });
+    reason.addEventListener("input", () => {
+      send.disabled = !validReason(reason.value);
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const payload = exceptionPayload(model.token, reason.value, duration());
+      if (!payload) return;
+      send.disabled = true;
+      let answer;
+      try {
+        answer = await ask(payload);
+      } catch (e) {
+        answer = null;
+      }
+      form.hidden = true;
+      $("ask").hidden = true;
+      $("actions").hidden = false;
+      status.hidden = false;
+      status.textContent =
+        (answer && answer.message) ||
+        "Your request could not be sent just now. Try again in a few minutes.";
+      clearTimeout(timer);
+      timer = setTimeout(close, 12000);
+    });
+
+    (doc.body || doc.documentElement).appendChild(host);
+    return host;
+  }
+
+  globalThis.dlpExplain = {
+    DURATIONS,
+    explanationOf,
+    exceptionPayload,
+    renderPanel,
+    validReason,
+  };
+})();
