@@ -24,6 +24,7 @@ import { vi } from "vitest";
 // Loaded before content.js the way the manifest lists them: these attach
 // globalThis.dlpAccount and globalThis.dlpExplain, which content.js reads.
 import "../account.js";
+import "../report.js";
 import "../explain.js";
 
 /** installChrome puts a fresh, inspectable chrome stub on globalThis. */
