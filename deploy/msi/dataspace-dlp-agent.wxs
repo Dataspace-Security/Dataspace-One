@@ -233,8 +233,9 @@
            removed; anchored After="UnpublishFeatures" because wixl placed a
            Before="RemoveFiles" action at 1402, outside InstallInitialize ..
            InstallFinalize where a deferred action is not allowed.
-           Return="ignore": a machine whose service was already gone
-           must still uninstall, or the package cannot be removed at all.
+           A machine whose service was already gone still uninstalls: the
+           agent returns success there, so Return="check" on the action
+           above only ever stops a protected removal without its code.
 
            Runs on every removal, including the one a major upgrade does.
            MajorUpgrade schedules RemoveExistingProducts before anything is

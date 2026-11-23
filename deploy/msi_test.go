@@ -181,8 +181,19 @@ func TestMSIUninstallRunsTheAgentsUninstall(t *testing.T) {
 	if args := strings.Fields(ca.ExeCommand); len(args) == 0 || args[0] != "uninstall" {
 		t.Errorf("RunAgentUninstall runs %q; it must run the agent's uninstall subcommand", ca.ExeCommand)
 	}
-	// Removing a package whose service is already gone must still succeed.
-	if ca.Return != "ignore" {
-		t.Errorf("RunAgentUninstall is Return=%q; it must be ignore, or a machine without the service cannot remove the package", ca.Return)
+	// Tamper protection: a removal without the right uninstall code must fail
+	// and roll back, so the action's exit code has to count. A machine whose
+	// service is already gone, or was never protected, still uninstalls
+	// because the agent returns success there (see runUninstall).
+	if ca.Return != "check" {
+		t.Errorf("RunAgentUninstall is Return=%q; it must be check, or a protected device can be removed without its uninstall code", ca.Return)
+	}
+	if !strings.Contains(ca.ExeCommand, "[UNINSTALLCODE]") {
+		t.Errorf("RunAgentUninstall runs %q; it must pass UNINSTALLCODE", ca.ExeCommand)
+	}
+	// An upgrade removes nothing, so it needs no code and must never block.
+	up := customAction(t, readWXS(t), "RunAgentUpgradeRemove")
+	if up.Return != "ignore" || !strings.Contains(up.ExeCommand, "-upgrade") {
+		t.Errorf("RunAgentUpgradeRemove is %q Return=%q; it must run uninstall -upgrade with Return=ignore", up.ExeCommand, up.Return)
 	}
 }
