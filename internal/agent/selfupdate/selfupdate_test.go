@@ -131,6 +131,8 @@ func TestDecide(t *testing.T) {
 		{"insecure agent", Offer{Version: "1.2.0", SHA256: sha},
 			Env{Running: "1.1.0", Supervised: true, Insecure: true}, Refuse},
 		{"run by hand", Offer{Version: "1.2.0", SHA256: sha}, Env{Running: "1.1.0"}, Refuse},
+		{"unit keeps the install directory read-only", Offer{Version: "1.2.0", SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, ReadOnlyDir: "/usr/local/bin"}, Refuse},
 		{"deb or rpm install", Offer{Version: "1.2.0", SHA256: sha},
 			Env{Running: "1.1.0", Supervised: true, PackageManaged: true}, Managed},
 		{"deb or rpm install, rolled back", Offer{Version: "1.0.0", Rollback: true, SHA256: sha},
@@ -456,6 +458,9 @@ func TestUpdaterRefusalsAreReportedAndTouchNothing(t *testing.T) {
 		"per-user":     func(o *Options) { o.UserMode = true },
 		"insecure":     func(o *Options) { o.Insecure = true },
 		"unsupervised": func(o *Options) { o.Supervised = false },
+		// An install from before the unit listed the agent's directory in
+		// ReadWritePaths=: the swap would fail on every offer.
+		"read-only install dir": func(o *Options) { o.ReadOnlyDir = func(string) bool { return true } },
 	} {
 		r := newRig(t)
 		offer := r.publish("1.2.0")
@@ -498,6 +503,47 @@ func TestUpdaterLeavesAPackageInstallToItsPackageManager(t *testing.T) {
 	}
 	if _, err := os.Stat(r.paths.Staged()); !errors.Is(err, os.ErrNotExist) {
 		t.Error("something was staged beside the packaged binary")
+	}
+}
+
+// The read-only refusal says what to do about it, and is not reported for a
+// package install, which is managed whatever its directory looks like.
+func TestUpdaterSaysHowToFixAReadOnlyInstallDirectory(t *testing.T) {
+	r := newRig(t)
+	offer := r.publish("1.2.0")
+	u := r.updater("1.1.0", func(o *Options) { o.ReadOnlyDir = func(string) bool { return true } })
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.Status(); s == nil || !strings.Contains(s.Detail, "dssone-agent install") {
+		t.Fatalf("status = %+v, want the fix named", s)
+	}
+
+	r = newRig(t)
+	offer = r.publish("1.2.0")
+	u = r.updater("1.1.0", func(o *Options) {
+		o.PackageManaged = true
+		o.ReadOnlyDir = func(string) bool { return true }
+	})
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.Status(); s == nil || s.State != protocol.UpdateManaged {
+		t.Fatalf("package install: status = %+v, want managed", s)
+	}
+}
+
+func TestInManagedDir(t *testing.T) {
+	for exe, want := range map[string]bool{
+		"/usr/bin/dssone-agent":        true,
+		"/usr/sbin/dssone-agent":       true,
+		"/usr/bin/../bin/dssone-agent": true,
+		"/usr/local/bin/dssone-agent":  false,
+		"/opt/dssone/dssone-agent":     false,
+	} {
+		if got := InManagedDir(exe); got != want {
+			t.Errorf("InManagedDir(%q) = %v, want %v", exe, got, want)
+		}
 	}
 }
 
