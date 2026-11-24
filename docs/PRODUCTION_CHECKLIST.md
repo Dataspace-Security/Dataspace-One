@@ -362,8 +362,9 @@ header is client-controlled unless the proxy rewrites it, so every per-IP limit 
 only as good as the edge: the proxy must overwrite `X-Forwarded-For`, not append to it.
 Gateway-level rate limiting is outside this repository by design (`docs/ARCHITECTURE.md`).
 
-**Break-glass.** Saving an SSO configuration mints a recovery code shown once and stored
-hashed (`tenant_oidc.recovery_code_hash`, 0056). `POST /api/v1/auth/recovery` with the
+**Break-glass.** Saving an SSO configuration (OIDC or SAML), or an owner under Security
+controls → Sign-in security, mints a recovery code shown once and stored hashed
+(`tenant_signin_recovery`, 0116; before that `tenant_oidc.recovery_code_hash`, 0056). `POST /api/v1/auth/recovery` with the
 tenant, an owner's email and the code opens a session flagged `break_glass`
 (`sessions.break_glass`), audited as `session.break_glass` and logged at warn. From that
 session an owner may open email codes for everyone (`POST /api/v1/auth/oidc/fallback`,

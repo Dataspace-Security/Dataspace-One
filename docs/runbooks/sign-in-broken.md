@@ -26,7 +26,7 @@ signed in is [break-glass.md](break-glass.md).
 | --- | --- | --- |
 | Single sign-on (OIDC), per workspace | `DLP_CA_KEK` and `-base-url` on the console process; per-workspace issuer, client id, secret, allowed domains, auto-provisioning (Settings, Sign-in: `/settings/sign-in`) | Redirect URI is `<base-url>/api/v1/auth/oidc/callback` (`internal/server/oidc/oidc.go`); the in-flight sign-in lives in a sealed cookie for 10 minutes; discovery documents are cached for an hour |
 | Email code | `-smtp-host` and `-smtp-from`; credentials `DLP_SMTP_USERNAME` / `DLP_SMTP_PASSWORD` | Six digits, valid 10 minutes, 5 wrong tries, a new request replaces the previous code; works for existing users and open invitations, whether or not SSO is configured |
-| SSO recovery code | An owner of a workspace with SSO configured | `POST /api/v1/auth/recovery`; a 60-minute session to fix SSO; shown once on each SSO save |
+| Owner recovery code | An owner of any workspace that has minted one (OIDC or SAML) | `POST /api/v1/auth/recovery`; a 60-minute session to fix SSO or the IP allow-list; shown once on each SSO save, or minted by an owner under Security controls |
 
 A session lasts 8 hours from sign-in, not from last use (`store.SessionLifetime`). It ends early
 if revoked (`DELETE /api/v1/sessions/{id}`), if the user is disabled, or if the workspace is
@@ -121,7 +121,9 @@ user sees no error at all. Use the server log line for the real reason.
   configured.
 - An owner signs in with the recovery code ("Recovery code" on the sign-in page), fixes the
   SSO settings, and may open email codes to everyone (`POST /api/v1/auth/oidc/fallback`) until a
-  fixed configuration is saved or 7 days pass. Saving the SSO settings mints a new recovery code.
+  fixed configuration is saved or 7 days pass. Saving the SSO settings (OIDC or SAML) mints a
+  new recovery code; so does "Create a recovery code" under Security controls → Sign-in
+  security. The same code gets an owner past an IP allow-list that no longer matches.
 - With the customer's agreement, a platform operator can enter the workspace as Dataspace
   support for one hour with a written reason (audited in both logs, see
   [platform-operator.md](platform-operator.md)).

@@ -95,6 +95,8 @@ var tenantScopedTables = []string{
 	// data-at-rest clean-up tasks (0111).
 	"incident_tickets", "playbooks", "playbook_runs", "incident_automation_queue",
 	"cleanup_tasks", "cleanup_link_keys",
+	// The owner recovery code as a workspace sign-in setting (0116).
+	"tenant_signin_recovery",
 }
 
 func pgCode(err error) string {
