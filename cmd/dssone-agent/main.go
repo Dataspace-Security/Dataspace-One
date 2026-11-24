@@ -58,6 +58,8 @@ func main() {
 		err = runAgent(os.Args[2:], log)
 	case "status":
 		err = runStatus(os.Args[2:])
+	case "isolation":
+		err = runIsolation(os.Args[2:], log)
 	case "install":
 		err = runInstall(os.Args[2:], log)
 	case "uninstall":
@@ -100,6 +102,8 @@ Usage:
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
   dssone-agent status [-data-dir <path>]
+  dssone-agent isolation status [-data-dir <path>]
+  dssone-agent isolation release -code XXXX-XXXX-XXXX [-data-dir <path>]
   dssone-agent version
 
 An enrolment code (dsone1.…, shown in the console beside the token) carries the
@@ -703,6 +707,11 @@ func runUninstall(args []string, log *slog.Logger) error {
 			return err
 		}
 		log.Info("service removed", "service", service.Name)
+		// With the agent gone nothing would end an isolation on time, so its
+		// rules go with it. An upgrade keeps them: the new agent takes over.
+		if !*upgrade {
+			removeIsolation(*dataDir, log)
+		}
 	}
 	// An upgrade or a re-run installer puts the agent straight back. Taking
 	// the force-install policy away in between makes the browser uninstall

@@ -95,6 +95,9 @@ var tenantScopedTables = []string{
 	// data-at-rest clean-up tasks (0111).
 	"incident_tickets", "playbooks", "playbook_runs", "incident_automation_queue",
 	"cleanup_tasks", "cleanup_link_keys",
+	// IT operations: capability switches, device isolations, file
+	// retrievals and the quiet-FIM roll-up (0113).
+	"tenant_capabilities", "device_isolations", "file_retrievals", "fim_changes",
 }
 
 func pgCode(err error) string {

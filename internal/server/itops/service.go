@@ -1,0 +1,281 @@
+package itops
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/exceptioncode"
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
+)
+
+// ErrNotConfigured means the deployment has no key encryption key, so no ops
+// document can be signed and no retrieved file sealed.
+var ErrNotConfigured = errors.New("itops: this deployment has no key encryption key")
+
+// KeySource is the tenant's bundle signing key, the key agents pin at
+// enrolment. bundle.Service satisfies it.
+type KeySource interface {
+	EnsureSigningKey(ctx context.Context, tenantID uuid.UUID) (store.SigningKeyRecord, error)
+}
+
+const cacheTTL = 5 * time.Minute
+
+// ReleaseCodeLifetime is the longest an offline release code runs.
+const ReleaseCodeLifetime = 24 * time.Hour
+
+type cachedSigner struct {
+	public  string
+	key     *pki.SigningKey
+	expires time.Time
+}
+
+type cachedKey struct {
+	key     []byte
+	expires time.Time
+}
+
+// Service is the IT-operations workflow shared by the console API and the
+// agent listener.
+type Service struct {
+	db     *store.DB
+	sealer pki.Sealer
+	keys   KeySource
+	notify *notify.Service
+	log    *slog.Logger
+	now    func() time.Time
+
+	mu      sync.Mutex
+	signers map[uuid.UUID]cachedSigner
+	codes   map[uuid.UUID]cachedKey
+}
+
+// New builds the service. notifier and log may be nil.
+func New(db *store.DB, sealer pki.Sealer, keys KeySource, notifier *notify.Service, log *slog.Logger) *Service {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Service{
+		db: db, sealer: sealer, keys: keys, notify: notifier, log: log, now: time.Now,
+		signers: map[uuid.UUID]cachedSigner{}, codes: map[uuid.UUID]cachedKey{},
+	}
+}
+
+// SetClock replaces the service's clock. Tests only.
+func (s *Service) SetClock(now func() time.Time) { s.now = now }
+
+// Ready reports whether the service can sign and seal. Nil-safe.
+func (s *Service) Ready() bool { return s != nil && s.sealer != nil && s.keys != nil }
+
+// Document builds and signs one device's ops document.
+func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (protocol.SignedOpsSettings, error) {
+	if !s.Ready() {
+		return protocol.SignedOpsSettings{}, ErrNotConfigured
+	}
+	st, err := s.db.OpsStateFor(ctx, tenantID, deviceID)
+	if err != nil {
+		return protocol.SignedOpsSettings{}, err
+	}
+	on := func(name string) bool { return st.Capabilities[name].Enabled }
+	doc := protocol.OpsSettings{
+		TenantID: tenantID.String(), DeviceID: deviceID.String(),
+		IssuedAt: st.Now.UTC(), OrgName: st.OrgName,
+		Capabilities: protocol.OpsCapabilities{
+			DeviceIsolation: on(protocol.CapabilityDeviceIsolation),
+			FileRetrieval:   on(protocol.CapabilityFileRetrieval),
+			RemoteConnect:   on(protocol.CapabilityRemoteConnect),
+			ScriptExecution: on(protocol.CapabilityScriptExecution),
+			FIM:             on(protocol.CapabilityFIM),
+		},
+	}
+	if doc.Capabilities.FIM {
+		doc.FIM = protocol.FIMSettings{Enabled: true,
+			ExtraPaths: FIMOptionsOf(st.Capabilities[protocol.CapabilityFIM].Options).ExtraPaths}
+	}
+	// An isolation is only sent while the capability is on: switching it off
+	// lets every isolated device back on at its next poll.
+	if iso := st.Isolation; iso != nil && doc.Capabilities.DeviceIsolation {
+		order := &protocol.IsolationOrder{
+			ID: iso.ID.String(), IssuedAt: iso.RequestedAt.UTC(), ExpiresAt: iso.ExpiresAt.UTC(),
+			AllowDNS: iso.AllowDNS,
+		}
+		if err := json.Unmarshal(iso.Allow, &order.Allow); err != nil {
+			return protocol.SignedOpsSettings{}, fmt.Errorf("itops: stored exceptions: %w", err)
+		}
+		doc.Isolation = order
+	}
+	if doc.Capabilities.DeviceIsolation {
+		key, err := s.codeKey(ctx, tenantID)
+		if err != nil {
+			return protocol.SignedOpsSettings{}, err
+		}
+		doc.CodeKey = exceptioncode.DeviceKey(key, deviceID.String())
+	}
+	signer, err := s.signer(ctx, tenantID)
+	if err != nil {
+		return protocol.SignedOpsSettings{}, err
+	}
+	return protocol.SignOpsSettings(doc, signer.Sign)
+}
+
+// ReleaseCode is an offline release code just issued. Code is shown once and
+// is in nothing this service logs or audits.
+type ReleaseCode struct {
+	Code        string    `json:"code"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	IsolationID uuid.UUID `json:"isolation_id"`
+}
+
+// IssueReleaseCode mints an offline code that releases the device's current
+// isolation and nothing else (protocol.IsolationReleasePolicy). It runs until
+// the isolation ends or ReleaseCodeLifetime, whichever is sooner.
+// store.ErrNotIsolated when there is nothing to release.
+func (s *Service) IssueReleaseCode(ctx context.Context, tenantID, deviceID uuid.UUID) (ReleaseCode, error) {
+	if !s.Ready() {
+		return ReleaseCode{}, ErrNotConfigured
+	}
+	iso, seq, err := s.db.NextIsolationReleaseCode(ctx, tenantID, deviceID)
+	if err != nil {
+		return ReleaseCode{}, err
+	}
+	key, err := s.codeKey(ctx, tenantID)
+	if err != nil {
+		return ReleaseCode{}, err
+	}
+	now := s.now().UTC()
+	d := min(ReleaseCodeLifetime, iso.ExpiresAt.Sub(now))
+	if d < exceptioncode.Quantum {
+		d = exceptioncode.Quantum
+	}
+	expires := exceptioncode.ExpiryFor(now, d)
+	if !expires.After(now) {
+		expires = expires.Add(exceptioncode.Quantum)
+	}
+	devKey := exceptioncode.DeviceKey(key, deviceID.String())
+	code := exceptioncode.Mint(devKey, deviceID.String(), protocol.IsolationReleasePolicy(iso.ID.String()), seq, expires)
+	return ReleaseCode{Code: code, ExpiresAt: expires, IsolationID: iso.ID}, nil
+}
+
+// Seal protects a retrieved file at rest.
+func (s *Service) Seal(ctx context.Context, plain []byte) ([]byte, error) {
+	if !s.Ready() {
+		return nil, ErrNotConfigured
+	}
+	return s.sealer.Seal(ctx, plain)
+}
+
+// Open returns a retrieved file's bytes.
+func (s *Service) Open(ctx context.Context, sealed []byte) ([]byte, error) {
+	if !s.Ready() {
+		return nil, ErrNotConfigured
+	}
+	return s.sealer.Open(ctx, sealed)
+}
+
+// Notify sends a notice; nil-safe.
+func (s *Service) Notify(ctx context.Context, tenantID uuid.UUID, kind notify.Kind, p notify.Payload) {
+	if s == nil || s.notify == nil {
+		return
+	}
+	s.notify.Emit(ctx, tenantID, kind, p)
+}
+
+// sweepInterval is how often expired retrieved files are deleted.
+const sweepInterval = 15 * time.Minute
+
+// Run deletes retrieved files past their expiry until ctx ends. Idempotent,
+// so safe on every replica.
+func (s *Service) Run(ctx context.Context) {
+	if s == nil {
+		return
+	}
+	t := time.NewTicker(sweepInterval)
+	defer t.Stop()
+	for {
+		if n, err := s.db.PurgeExpiredRetrievals(ctx); err != nil {
+			s.log.Warn("itops: purge expired retrievals", "err", err)
+		} else if n > 0 {
+			s.log.Info("itops: expired retrieved files deleted", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// codeKey is the tenant's offline-code key, the one exceptions.Service uses,
+// created on first use. Both services read the same row, so a device's code
+// key is the same whichever document carried it.
+func (s *Service) codeKey(ctx context.Context, tenantID uuid.UUID) ([]byte, error) {
+	now := s.now()
+	s.mu.Lock()
+	if c, ok := s.codes[tenantID]; ok && now.Before(c.expires) {
+		s.mu.Unlock()
+		return c.key, nil
+	}
+	s.mu.Unlock()
+
+	sealed, err := s.db.ExceptionCodeKey(ctx, tenantID)
+	if errors.Is(err, store.ErrNoExceptionCodeKey) {
+		fresh := make([]byte, exceptioncode.KeySize)
+		if _, err := rand.Read(fresh); err != nil {
+			return nil, fmt.Errorf("itops: generate key: %w", err)
+		}
+		mine, err := s.sealer.Seal(ctx, fresh)
+		if err != nil {
+			return nil, fmt.Errorf("itops: seal key: %w", err)
+		}
+		sealed, err = s.db.EnsureExceptionCodeKey(ctx, tenantID, mine)
+		if err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	key, err := s.sealer.Open(ctx, sealed)
+	if err != nil {
+		return nil, fmt.Errorf("itops: open code key: %w", err)
+	}
+	if len(key) != exceptioncode.KeySize {
+		return nil, errors.New("itops: stored code key has the wrong length")
+	}
+	s.mu.Lock()
+	s.codes[tenantID] = cachedKey{key: key, expires: now.Add(cacheTTL)}
+	s.mu.Unlock()
+	return key, nil
+}
+
+// signer loads the tenant's active signing key through the cache; the public
+// key is part of the cache key, so a rotation is picked up at once.
+func (s *Service) signer(ctx context.Context, tenantID uuid.UUID) (*pki.SigningKey, error) {
+	rec, err := s.keys.EnsureSigningKey(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("itops: signing key: %w", err)
+	}
+	now := s.now()
+	s.mu.Lock()
+	if c, ok := s.signers[tenantID]; ok && c.public == string(rec.PublicKey) && now.Before(c.expires) {
+		s.mu.Unlock()
+		return c.key, nil
+	}
+	s.mu.Unlock()
+	key, err := pki.LoadSigningKey(ctx, rec.PublicKey, rec.PrivateKey, s.sealer)
+	if err != nil {
+		return nil, fmt.Errorf("itops: load signing key: %w", err)
+	}
+	s.mu.Lock()
+	s.signers[tenantID] = cachedSigner{public: string(rec.PublicKey), key: key, expires: now.Add(cacheTTL)}
+	s.mu.Unlock()
+	return key, nil
+}
