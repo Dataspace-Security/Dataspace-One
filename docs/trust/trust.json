@@ -9,7 +9,7 @@
     "details": [
       "One deployment serves one region. Its database, and with it every workspace's events, incidents, evidence hashes and audit log, is stored in the region shown above.",
       "File contents are inspected on the device and do not leave it, whatever the region (see \"What we never collect\").",
-      "Agents keep enforcing their last signed policy during any outage of this service, and hold undelivered events on the device for up to seven days."
+      "Agents keep enforcing their last signed policy during any outage of this service, and keep undelivered events in an encrypted spool on the device (up to 500 MB) until they can send them."
     ]
   },
   "compliance_mapping": {

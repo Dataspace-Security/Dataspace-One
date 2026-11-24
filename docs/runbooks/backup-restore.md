@@ -100,9 +100,11 @@ backup at least monthly ([dr-drill.md](dr-drill.md)), and the full drill quarter
 Use this when the database is gone or unusable and a dump is the newest good copy.
 
 1. **Stop writers.** Scale the console and the agent listener to zero (Temps: stop the
-   `dataspace-one` project's production service; on the ingest host `docker compose stop ingest`). Agents keep
-   enforcing from their cached bundle and spool events for up to seven days, so this loses
-   nothing that is still on endpoints.
+   `dataspace-one` project's production service; on the ingest host
+   `docker compose stop ingest`). Agents keep enforcing from their cached bundle and keep
+   undelivered events in their spool (capped at 500 MB per device, no age limit;
+   `docs/AGENT_PROTOCOL.md` section 4), so this loses nothing that is still on endpoints
+   unless a spool overflows.
 2. **Create an empty database and the roles.** On a new or repaired cluster:
 
    ```sh
