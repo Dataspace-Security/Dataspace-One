@@ -1,0 +1,178 @@
+import { useState } from "react";
+import {
+  MODE_LABEL,
+  OUTCOME_LABEL,
+  outcomeTone,
+  scriptsApi,
+  type RunTarget,
+  type ScriptRun,
+  type ScriptStep,
+} from "../lib/scripts";
+import { relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+
+/**
+ * A run's per-device results with their output, loaded when opened, and the
+ * device drawer's list of the runs that included one device.
+ */
+
+export function OutcomeBadge({ outcome }: { outcome: RunTarget["outcome"] }) {
+  return (
+    <span className="badge" data-tone={outcomeTone(outcome)}>
+      <span className="badge-dot" aria-hidden="true" />
+      {OUTCOME_LABEL[outcome] ?? outcome}
+    </span>
+  );
+}
+
+function Step({ name, step }: { name: string; step?: ScriptStep }) {
+  if (!step) return null;
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div className="tile-note" style={{ margin: 0 }}>
+        {name}: exit {step.exit_code}
+        {step.timed_out ? " (timed out)" : ""}
+        {step.truncated ? " (output cut at the cap)" : ""} ·{" "}
+        {(step.duration_ms / 1000).toFixed(1)}s
+        {step.error ? ` — ${step.error}` : ""}
+      </div>
+      {step.stdout ? (
+        <pre
+          className="mono"
+          style={{
+            whiteSpace: "pre-wrap",
+            margin: "2px 0",
+            maxHeight: 240,
+            overflow: "auto",
+          }}
+        >
+          {step.stdout}
+        </pre>
+      ) : null}
+      {step.stderr ? (
+        <pre
+          className="mono attention"
+          style={{
+            whiteSpace: "pre-wrap",
+            margin: "2px 0",
+            maxHeight: 160,
+            overflow: "auto",
+          }}
+        >
+          {step.stderr}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
+export function TargetResult({ target }: { target: RunTarget }) {
+  const r = target.result;
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <strong>{target.hostname || target.device_id.slice(0, 8)}</strong>{" "}
+      <OutcomeBadge outcome={target.outcome} />
+      {target.error ? (
+        <div className="tile-note" style={{ margin: 0 }}>
+          {target.error}
+        </div>
+      ) : null}
+      {target.output_purged_at ? (
+        <div className="tile-note muted" style={{ margin: 0 }}>
+          Output cleared {relativeTime(target.output_purged_at)} under the
+          workspace's retention.
+        </div>
+      ) : null}
+      {r ? (
+        <>
+          <Step name="Script" step={r.script} />
+          <Step name="Detect" step={r.detect} />
+          <Step name="Fix" step={r.fix} />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** "Show output" for one run in the history. */
+export function RunOutput({ runId }: { runId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        className="linklike"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "Hide devices" : "Devices and output"}
+      </button>
+      {open ? <RunTargets runId={runId} /> : null}
+    </div>
+  );
+}
+
+function RunTargets({ runId }: { runId: string }) {
+  const detail = useAsync(() => scriptsApi.runDetail(runId), [runId], {
+    refreshMs: 15_000,
+  });
+  if (detail.error)
+    return (
+      <p className="tile-note attention" style={{ margin: 0 }}>
+        {detail.error}
+      </p>
+    );
+  if (!detail.data) return null;
+  return (
+    <div style={{ marginTop: 6 }}>
+      {detail.data.targets.map((t) => (
+        <TargetResult key={t.device_id} target={t} />
+      ))}
+    </div>
+  );
+}
+
+/** The device drawer's "Scripts": the runs that included this device. */
+export function DeviceScriptRuns({ deviceId }: { deviceId: string }) {
+  const runs = useAsync(() => scriptsApi.deviceRuns(deviceId), [deviceId], {
+    refreshMs: 60_000,
+  });
+  const [open, setOpen] = useState<string>();
+  if (runs.error) return null; // not a script reader: nothing to show
+  const list: { run: ScriptRun; target?: RunTarget }[] = runs.data ?? [];
+  return (
+    <section aria-label="Scripts run on this device" style={{ marginTop: 12 }}>
+      <h3 className="card-title">Scripts</h3>
+      {list.length === 0 ? (
+        <p className="tile-note" style={{ margin: 0 }}>
+          No script has run on this device.
+        </p>
+      ) : (
+        <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none" }}>
+          {list.slice(0, 10).map(({ run, target }) => (
+            <li key={run.id} style={{ marginBottom: 6 }}>
+              <span className="tile-note" style={{ margin: 0 }}>
+                {relativeTime(run.created_at)} · {run.script_name} v
+                {run.version} · {MODE_LABEL[run.mode]} ·{" "}
+                {run.requested_by_email || run.source}
+              </span>{" "}
+              {target ? <OutcomeBadge outcome={target.outcome} /> : null}{" "}
+              {target ? (
+                <button
+                  type="button"
+                  className="linklike"
+                  onClick={() => setOpen(open === run.id ? undefined : run.id)}
+                >
+                  {open === run.id ? "Hide" : "Output"}
+                </button>
+              ) : null}
+              {open === run.id && target ? (
+                <TargetResult target={target} />
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

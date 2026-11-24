@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -44,6 +45,11 @@ const maxBodyBytes = 64 << 10
 // 1 MB (docs/AGENT_PROTOCOL.md §2); the headroom covers long Windows paths in a
 // full batch without inviting a body that has to be buffered indefinitely.
 const maxEventBatchBytes = 4 << 20
+
+// maxCommandResultBytes is the cap for a command answer: a script's result
+// is at most protocol.ScriptStdoutCap+ScriptStderrCap per step, for two
+// steps, and JSON escaping can multiply that by six.
+const maxCommandResultBytes = 512 << 10
 
 const eventsPath = "/api/agent/v1/events"
 
@@ -284,6 +290,12 @@ func limitBody(next http.Handler) http.Handler {
 		// class.
 		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath {
 			limit = maxEventBatchBytes
+		}
+		// A script's answer carries its capped output, which JSON escaping
+		// can grow several times over (protocol.ScriptStdoutCap).
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, commandsPath+"/") &&
+			strings.HasSuffix(r.URL.Path, "/result") {
+			limit = maxCommandResultBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
