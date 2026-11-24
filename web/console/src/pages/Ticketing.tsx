@@ -4,6 +4,7 @@ import {
   type EscalationContacts,
   type SessionInfo,
   type TicketingDestination,
+  type TicketingKind,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -20,17 +21,58 @@ import { PlanNotice } from "../components/PlanNotice";
 /**
  * Ticketing.
  *
- * A generic, signed outbound webhook, not a Jira or ServiceNow client — see
- * docs/features/12-integrations.md ("Ticketing (Jira, ServiceNow)") for why:
- * this product does not hold a real account against either vendor's API to
- * run one against, so it ships the one shape every ticketing system already
- * exposes (an inbound webhook, directly or through automation middleware)
- * rather than claiming vendor support it cannot verify.
+ * Native ServiceNow and Jira destinations (the record is created here, its
+ * key is linked on the incident, and its state is read back), and a generic
+ * signed webhook for anything else. The native clients are tested against
+ * fakes of each vendor's API, not yet a real instance.
+
  *
  * Modelled on the SIEM forwarding page (Siem.tsx) for the same reasons that
  * page already states: a health column so a destination that stopped
  * accepting tickets is visibly broken, not silently believed to work.
  */
+
+const KINDS: { value: TicketingKind; label: string }[] = [
+  { value: "servicenow", label: "ServiceNow" },
+  { value: "jira_cloud", label: "Jira Cloud" },
+  { value: "jira_dc", label: "Jira Data Center" },
+  { value: "webhook", label: "Signed webhook" },
+];
+
+function kindLabel(k?: TicketingKind): string {
+  return KINDS.find((x) => x.value === (k ?? "webhook"))?.label ?? "Webhook";
+}
+
+/** The credential field's label and hint, per kind. */
+function credentialField(
+  kind: TicketingKind,
+  snAuth: string,
+): { label: string; hint: string } {
+  switch (kind) {
+    case "servicenow":
+      return snAuth === "oauth"
+        ? {
+            label: "OAuth client secret",
+            hint: "from the application registry",
+          }
+        : {
+            label: "Password",
+            hint: "the integration user's password",
+          };
+    case "jira_cloud":
+      return {
+        label: "API token",
+        hint: "id.atlassian.com › Security › API tokens",
+      };
+    case "jira_dc":
+      return {
+        label: "Personal access token",
+        hint: "Profile › Personal access tokens",
+      };
+    default:
+      return { label: "Signing secret", hint: "used to HMAC each delivery" };
+  }
+}
 
 export function Ticketing({
   session,
@@ -44,6 +86,13 @@ export function Ticketing({
   const [result, setResult] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [autoFile, setAutoFile] = useState(false);
+  const [kind, setKind] = useState<TicketingKind>("servicenow");
+  const [snAuth, setSnAuth] = useState<"basic" | "oauth">("basic");
+  const [autoCreate, setAutoCreate] = useState(true);
+  const [onResolve, setOnResolve] = useState<"annotate" | "resolve">(
+    "annotate",
+  );
+  const native = kind !== "webhook";
   const [flippingID, setFlippingID] = useState<string | undefined>();
 
   const threshold = useAsync(() => api.riskTicketThreshold(), [], {
@@ -65,11 +114,35 @@ export function Ticketing({
     setError(undefined);
     setResult(undefined);
     try {
+      const field = (k: string) => String(data.get(k) ?? "").trim();
+      let config: Record<string, string> | undefined;
+      if (kind === "servicenow") {
+        config = {
+          auth: snAuth,
+          username: snAuth === "basic" ? field("username") : "",
+          client_id: snAuth === "oauth" ? field("client_id") : "",
+          assignment_group: field("assignment_group"),
+          category: field("category"),
+        };
+      } else if (kind === "jira_cloud" || kind === "jira_dc") {
+        config = {
+          project_key: field("project_key"),
+          issue_type: field("issue_type"),
+          email: kind === "jira_cloud" ? field("email") : "",
+        };
+      }
       const saved = await api.putTicketingDestination({
-        name: String(data.get("name") ?? "").trim(),
-        url: String(data.get("url") ?? "").trim(),
+        name: field("name"),
+        url: field("url"),
         secret: String(data.get("secret") ?? "") || undefined,
         auto_file_ticket: autoFile,
+        kind,
+        config,
+        auto_create: native && autoCreate,
+        min_severity: native ? field("min_severity") || "high" : undefined,
+        min_risk: native ? Number(data.get("min_risk") ?? 0) : undefined,
+        on_external_resolve: native ? onResolve : undefined,
+        resolve_as: native ? field("resolve_as") || undefined : undefined,
       });
       setResult(`${saved.name} saved.`);
       form.reset();
@@ -99,6 +172,8 @@ export function Ticketing({
     setError(undefined);
     setFlippingID(d.id);
     try {
+      // Kind, settings and filters are left out on purpose: the server keeps
+      // what is stored for anything a save does not name.
       await api.putTicketingDestination({
         name: d.name,
         url: d.url,
@@ -127,11 +202,12 @@ export function Ticketing({
       <div className="card" style={{ marginBottom: 20 }}>
         <h2 className="card-title">How this works</h2>
         <p className="tile-note" style={{ marginTop: -6 }}>
-          This is not a Jira or ServiceNow client — it is a signed webhook, the
-          one shape every ticketing system already exposes. Point it at Jira's
-          own automation webhook trigger, a ServiceNow Flow Designer inbound
-          webhook, or middleware (Zapier, Tines, n8n) in front of either, and
-          that receiver turns the delivery into a real ticket on its side.
+          <strong>ServiceNow and Jira</strong> are spoken to directly: DSS ONE
+          creates the incident or issue, links it on the incident, and every few
+          minutes reads its state back — a record resolved there adds a note
+          here, or resolves the incident if you choose. Anything else takes a{" "}
+          <strong>signed webhook</strong> (Jira automation, a ServiceNow Flow
+          Designer inbound webhook, or middleware such as Tines or n8n).
         </p>
         <p className="tile-note">
           An analyst files a ticket from an incident's own page. What is sent:
@@ -154,28 +230,155 @@ export function Ticketing({
                   required
                 />
               </div>
+              <div className="field" style={{ margin: 0 }}>
+                <label htmlFor="ticketing-kind">Kind</label>
+                <select
+                  id="ticketing-kind"
+                  className="input"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value as TicketingKind)}
+                >
+                  {KINDS.map((k) => (
+                    <option key={k.value} value={k.value}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="field" style={{ margin: 0, flex: 1 }}>
-                <label htmlFor="ticketing-url">Webhook URL</label>
+                <label htmlFor="ticketing-url">
+                  {kind === "servicenow"
+                    ? "Instance URL"
+                    : native
+                      ? "Site URL"
+                      : "Webhook URL"}
+                </label>
                 <input
                   id="ticketing-url"
                   name="url"
                   className="input"
-                  placeholder="https://automation.example.com/hooks/dlp-tickets"
+                  placeholder={
+                    kind === "servicenow"
+                      ? "https://acme.service-now.com"
+                      : kind === "jira_cloud"
+                        ? "https://acme.atlassian.net"
+                        : kind === "jira_dc"
+                          ? "https://jira.bank.example"
+                          : "https://automation.example.com/hooks/dlp-tickets"
+                  }
                   required
                 />
               </div>
             </div>
 
+            {kind === "servicenow" ? (
+              <div className="inline-form" style={{ marginTop: 12 }}>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="sn-auth">Sign-in</label>
+                  <select
+                    id="sn-auth"
+                    className="input"
+                    value={snAuth}
+                    onChange={(e) =>
+                      setSnAuth(e.target.value as "basic" | "oauth")
+                    }
+                  >
+                    <option value="basic">User and password</option>
+                    <option value="oauth">OAuth client credentials</option>
+                  </select>
+                </div>
+                {snAuth === "basic" ? (
+                  <div className="field" style={{ margin: 0, flex: 1 }}>
+                    <label htmlFor="sn-user">Integration user</label>
+                    <input
+                      id="sn-user"
+                      name="username"
+                      className="input"
+                      placeholder="svc.dssone"
+                      required
+                    />
+                  </div>
+                ) : (
+                  <div className="field" style={{ margin: 0, flex: 1 }}>
+                    <label htmlFor="sn-client">Client ID</label>
+                    <input
+                      id="sn-client"
+                      name="client_id"
+                      className="input mono"
+                      required
+                    />
+                  </div>
+                )}
+                <div className="field" style={{ margin: 0, flex: 1 }}>
+                  <label htmlFor="sn-group">Assignment group sys_id</label>
+                  <input
+                    id="sn-group"
+                    name="assignment_group"
+                    className="input mono"
+                    placeholder="optional — 32 hex digits"
+                  />
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="sn-category">Category</label>
+                  <input
+                    id="sn-category"
+                    name="category"
+                    className="input"
+                    placeholder="optional"
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {kind === "jira_cloud" || kind === "jira_dc" ? (
+              <div className="inline-form" style={{ marginTop: 12 }}>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="jira-project">Project key</label>
+                  <input
+                    id="jira-project"
+                    name="project_key"
+                    className="input mono"
+                    placeholder="SEC"
+                    required
+                  />
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="jira-type">Issue type</label>
+                  <input
+                    id="jira-type"
+                    name="issue_type"
+                    className="input"
+                    placeholder="Task"
+                  />
+                </div>
+                {kind === "jira_cloud" ? (
+                  <div className="field" style={{ margin: 0, flex: 1 }}>
+                    <label htmlFor="jira-email">Account email</label>
+                    <input
+                      id="jira-email"
+                      name="email"
+                      type="email"
+                      className="input"
+                      placeholder="the address the API token belongs to"
+                      required
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="inline-form" style={{ marginTop: 12 }}>
               <div className="field" style={{ margin: 0, flex: 1 }}>
-                <label htmlFor="ticketing-secret">Signing secret</label>
+                <label htmlFor="ticketing-secret">
+                  {credentialField(kind, snAuth).label}
+                </label>
                 <input
                   id="ticketing-secret"
                   name="secret"
                   className="input"
                   type="password"
                   autoComplete="new-password"
-                  placeholder="used to HMAC each delivery"
+                  placeholder={credentialField(kind, snAuth).hint}
                 />
               </div>
               <button
@@ -187,18 +390,89 @@ export function Ticketing({
               </button>
             </div>
 
+            {native ? (
+              <div className="inline-form" style={{ marginTop: 12 }}>
+                <Switch
+                  checked={autoCreate}
+                  onChange={setAutoCreate}
+                  label="Open a record when an incident opens, at or above"
+                />
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="ticketing-sev">Severity</label>
+                  <select
+                    id="ticketing-sev"
+                    name="min_severity"
+                    className="input"
+                    defaultValue="high"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="ticketing-risk">Risk</label>
+                  <input
+                    id="ticketing-risk"
+                    name="min_risk"
+                    className="input"
+                    type="number"
+                    min={0}
+                    max={100}
+                    defaultValue={0}
+                    style={{ width: 90 }}
+                  />
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="ticketing-onresolve">
+                    When resolved there
+                  </label>
+                  <select
+                    id="ticketing-onresolve"
+                    className="input"
+                    value={onResolve}
+                    onChange={(e) =>
+                      setOnResolve(e.target.value as "annotate" | "resolve")
+                    }
+                  >
+                    <option value="annotate">Add a note here</option>
+                    <option value="resolve">Resolve the incident here</option>
+                  </select>
+                </div>
+                {onResolve === "resolve" ? (
+                  <div className="field" style={{ margin: 0 }}>
+                    <label htmlFor="ticketing-resolve-as">As</label>
+                    <select
+                      id="ticketing-resolve-as"
+                      name="resolve_as"
+                      className="input"
+                      defaultValue="true_positive"
+                    >
+                      <option value="true_positive">True positive</option>
+                      <option value="accepted_risk">Accepted risk</option>
+                      <option value="false_positive">False positive</option>
+                    </select>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <div style={{ marginTop: 12 }}>
               <Switch
                 checked={autoFile}
                 onChange={setAutoFile}
-                label="Auto-file a ticket here the moment any incident breaches its SLA"
+                label="Also file here the moment an incident escalates (SLA breach or the risk threshold)"
               />
             </div>
 
             <p className="tile-note" style={{ marginBottom: 0 }}>
-              https:// only. The secret is stored sealed and cannot be read back
-              — re-enter it to rotate, or leave it blank to keep the current
-              one.
+              https:// only. The {native ? "credential" : "secret"} is stored
+              sealed and cannot be read back — re-enter it to rotate, or leave
+              it blank to keep the current one. A record carries the incident's
+              summary and detector counts — never file contents, file names or
+              matched values — and names the user as your pseudonym setting
+              shows them.
             </p>
           </form>
         ) : (
@@ -240,10 +514,10 @@ export function Ticketing({
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>Webhook URL</th>
+                  <th>URL</th>
                   <th>Health</th>
                   <th>Tickets created</th>
-                  <th>Auto-file on SLA breach</th>
+                  <th>File on escalation</th>
                   {isAdmin ? <th /> : null}
                 </tr>
               </thead>
@@ -252,11 +526,18 @@ export function Ticketing({
                   <tr key={d.id}>
                     <td>
                       <strong>{d.name}</strong>
-                      {d.enabled ? null : (
-                        <div className="tile-note" style={{ margin: 0 }}>
-                          disabled
-                        </div>
-                      )}
+                      <div className="tile-note" style={{ margin: 0 }}>
+                        {kindLabel(d.kind)}
+                        {d.enabled ? "" : " · disabled"}
+                        {d.auto_create
+                          ? ` · opens a record for ${d.min_severity}+ incidents${d.min_risk ? `, risk ${d.min_risk}+` : ""}`
+                          : ""}
+                        {d.kind && d.kind !== "webhook"
+                          ? d.on_external_resolve === "resolve"
+                            ? " · resolved there resolves here"
+                            : " · resolved there adds a note"
+                          : ""}
+                      </div>
                     </td>
                     <td className="path">{d.url}</td>
                     <td>
@@ -568,6 +849,31 @@ function EscalationContactsCard({
 
 /** Same standing-error-outranks-past-success reasoning as Siem.tsx's Health. */
 function Health({ destination }: { destination: TicketingDestination }) {
+  return (
+    <>
+      <DeliveryHealth destination={destination} />
+      {destination.last_sync_error ? (
+        <div className="tile-note attention" style={{ margin: 0 }}>
+          Status read failing: {destination.last_sync_error}
+        </div>
+      ) : destination.last_sync_at ? (
+        <div
+          className="tile-note"
+          style={{ margin: 0 }}
+          title={absoluteTime(destination.last_sync_at)}
+        >
+          status read {relativeTime(destination.last_sync_at)}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function DeliveryHealth({
+  destination,
+}: {
+  destination: TicketingDestination;
+}) {
   if (destination.last_error) {
     return (
       <>

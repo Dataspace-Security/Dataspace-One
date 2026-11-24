@@ -126,6 +126,17 @@ func (db *DB) RetireStaleFindings(ctx context.Context, tenantID, deviceID uuid.U
 		}
 		retired = int(tag.RowsAffected())
 
+		// A clean-up task whose file the scan no longer found is done: the
+		// file was deleted, moved, or encrypted past detection, which is
+		// what the task asked for. The foreign key has already cleared
+		// finding_id.
+		if _, err := tx.Exec(ctx, `
+			update cleanup_tasks
+			set status = 'done', resolved_at = now(), resolved_via = 'rescan'
+			where device_id = $1 and status = 'open' and finding_id is null`, deviceID); err != nil {
+			return err
+		}
+
 		if err := tx.QueryRow(ctx,
 			`select count(*) from discovery_findings where device_id = $1`,
 			deviceID).Scan(&remaining); err != nil {

@@ -51,12 +51,23 @@ type Destination struct {
 	MinRisk int
 	// Reach is the address policy; see guard.go.
 	Reach Reach
+	// Config is the kind's non-secret settings (Sentinel's directory,
+	// application, rule and streams). Empty for the others.
+	Config json.RawMessage
 }
 
 // Sink delivers a batch of events.
 type Sink interface {
 	Send(ctx context.Context, host string, events []store.Event) error
 	Close() error
+}
+
+// IncidentSink is a sink that also takes incidents: each incident's state
+// whenever it changes, on its own cursor. Sentinel is the one today -- an
+// analyst there works incidents, and building them back up from events in
+// KQL is work the product has already done.
+type IncidentSink interface {
+	SendIncidents(ctx context.Context, host string, incidents []store.ForwardedIncident) error
 }
 
 // NewSink builds the sink for a destination.
@@ -68,6 +79,9 @@ func NewSink(d Destination) (Sink, error) {
 		return newWebhookSink(d)
 	case KindSplunkHEC:
 		return newSplunkSink(d)
+	case KindSentinel:
+		return newSentinelSink(d)
+
 	default:
 		return nil, fmt.Errorf("siem: unknown destination kind %q", d.Kind)
 	}
