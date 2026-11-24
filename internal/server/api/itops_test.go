@@ -131,7 +131,7 @@ func TestCapabilitiesStartOffAndOnlyTheOwnerSwitchesThem(t *testing.T) {
 		"device_isolation": {"device.isolate", "device.release"},
 		"file_retrieval":   {"file.retrieve"},
 		"remote_connect":   {"remote.view", "remote.control", "remote.files", "remote.shell"},
-		"script_execution": {"script.run"},
+		"script.run":       {"script.run"},
 		"fim":              {"fim.view"},
 	}
 	if len(list.Capabilities) != len(want) {

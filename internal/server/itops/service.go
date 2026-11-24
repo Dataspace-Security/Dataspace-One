@@ -73,6 +73,18 @@ func New(db *store.DB, sealer pki.Sealer, keys KeySource, notifier *notify.Servi
 // SetClock replaces the service's clock. Tests only.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
+// CapabilityCheck is the switch read the other Phase 8 features are wired
+// with: the script library with
+// api.Server.SetScriptCapability(itops.CapabilityCheck(db, protocol.CapabilityScriptExecution)),
+// and remote connect likewise with protocol.CapabilityRemoteConnect. It needs
+// only the database, so it works on a deployment without a key encryption key.
+func CapabilityCheck(db *store.DB, name string) func(context.Context, uuid.UUID) (bool, error) {
+	return func(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+		c, err := db.GetTenantCapability(ctx, tenantID, name)
+		return c.Enabled, err
+	}
+}
+
 // Ready reports whether the service can sign and seal. Nil-safe.
 func (s *Service) Ready() bool { return s != nil && s.sealer != nil && s.keys != nil }
 
