@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -99,6 +101,36 @@ func scanApproval(row pgx.Row, extra ...any) (ApprovalRequest, error) {
 	return req, err
 }
 
+// filePendingRequest runs insert -- an insert that merges into a pending
+// request with the same dedupe key only when it is the same person's --
+// first with the key the device sent and, when another person's pending
+// request already holds that key, with a key scoped to this person.
+//
+// The agent puts the person in its dedupe key (internal/agent/browser
+// approvals.go), so two people on one machine normally never share one. The
+// server does not rely on it: an agent from before that change sends the
+// same key for everyone at the machine, and merging there would answer the
+// second person with the first person's decision. The pending-dedupe index
+// stays (tenant, device, key), so no migration and no replica running the
+// previous release disagrees about it; the scoped key only ever names a
+// request the plain key could not.
+func filePendingRequest(dedupeKey, actorUser string, insert func(key string) error) error {
+	err := insert(dedupeKey)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	// The conflict update's WHERE refused: someone else's request.
+	return insert(personScopedDedupeKey(dedupeKey, actorUser))
+}
+
+// personScopedDedupeKey is dedupeKey made distinct per person, stable so a
+// retry finds the request it filed. The device bounds dedupe_key at 200
+// bytes; this adds 17.
+func personScopedDedupeKey(dedupeKey, actorUser string) string {
+	sum := sha256.Sum256([]byte("approval-actor:" + actorUser))
+	return dedupeKey + "@" + hex.EncodeToString(sum[:8])
+}
+
 // ExceptionRequest is what a device files when a person asks for an
 // exception to the policy that stopped them.
 type ExceptionRequest struct {
@@ -130,17 +162,21 @@ func (db *DB) CreateExceptionRequest(ctx context.Context, tenantID, deviceID uui
 	}
 	var inserted bool
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
-			insert into approval_requests
-				(id, tenant_id, device_id, dedupe_key, channel, actor_user, message, requested_at,
-				 kind, reason, duration, policy_id, destination)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, 'exception', $9, $10, $11, $12)
-			on conflict (tenant_id, device_id, dedupe_key) where status = 'pending'
-			do update set requested_at = excluded.requested_at
-			returning id, requested_at, (xmax = 0)`,
-			req.ID, tenantID, deviceID, in.DedupeKey, in.Channel, nullable(in.ActorUser), in.Message,
-			req.RequestedAt, in.Reason, in.Duration, in.PolicyID, nullable(in.Destination),
-		).Scan(&req.ID, &req.RequestedAt, &inserted)
+		return filePendingRequest(in.DedupeKey, in.ActorUser, func(key string) error {
+			req.DedupeKey = key
+			return tx.QueryRow(ctx, `
+				insert into approval_requests
+					(id, tenant_id, device_id, dedupe_key, channel, actor_user, message, requested_at,
+					 kind, reason, duration, policy_id, destination)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, 'exception', $9, $10, $11, $12)
+				on conflict (tenant_id, device_id, dedupe_key) where status = 'pending'
+				do update set requested_at = excluded.requested_at
+				where approval_requests.actor_user is not distinct from excluded.actor_user
+				returning id, requested_at, (xmax = 0)`,
+				req.ID, tenantID, deviceID, key, in.Channel, nullable(in.ActorUser), in.Message,
+				req.RequestedAt, in.Reason, in.Duration, in.PolicyID, nullable(in.Destination),
+			).Scan(&req.ID, &req.RequestedAt, &inserted)
+		})
 	})
 	if err != nil {
 		return ApprovalRequest{}, fmt.Errorf("store: create exception request: %w", err)
@@ -167,15 +203,19 @@ func (db *DB) CreateApprovalRequest(ctx context.Context, tenantID, deviceID uuid
 	// was this request already pending?
 	var inserted bool
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
-			insert into approval_requests
-				(id, tenant_id, device_id, dedupe_key, channel, actor_user, message, requested_at)
-			values ($1, $2, $3, $4, $5, $6, $7, $8)
-			on conflict (tenant_id, device_id, dedupe_key) where status = 'pending'
-			do update set requested_at = excluded.requested_at
-			returning id, requested_at, (xmax = 0)`,
-			req.ID, tenantID, deviceID, dedupeKey, channel, nullable(actorUser), message, req.RequestedAt,
-		).Scan(&req.ID, &req.RequestedAt, &inserted)
+		return filePendingRequest(dedupeKey, actorUser, func(key string) error {
+			req.DedupeKey = key
+			return tx.QueryRow(ctx, `
+				insert into approval_requests
+					(id, tenant_id, device_id, dedupe_key, channel, actor_user, message, requested_at)
+				values ($1, $2, $3, $4, $5, $6, $7, $8)
+				on conflict (tenant_id, device_id, dedupe_key) where status = 'pending'
+				do update set requested_at = excluded.requested_at
+				where approval_requests.actor_user is not distinct from excluded.actor_user
+				returning id, requested_at, (xmax = 0)`,
+				req.ID, tenantID, deviceID, key, channel, nullable(actorUser), message, req.RequestedAt,
+			).Scan(&req.ID, &req.RequestedAt, &inserted)
+		})
 	})
 	if err != nil {
 		return ApprovalRequest{}, fmt.Errorf("store: create approval request: %w", err)
