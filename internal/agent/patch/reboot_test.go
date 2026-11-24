@@ -152,3 +152,35 @@ func TestRebootPassAsksDefersThenForces(t *testing.T) {
 		t.Fatal("still managed with no policy")
 	}
 }
+
+// With a tenant reboot policy, an install that needs a restart hands it to
+// the policy (no immediate restart, even where the ticket would allow one);
+// a ticket that says "never" is never restarted by it.
+func TestTenantRebootPolicyTakesOverFromTheTicket(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		ticket      string
+		wantPending bool
+	}{
+		{"in window ticket", protocol.RebootInWindow, true},
+		{"never ticket", protocol.RebootNever, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTPEnv(t, nil)
+			e.m.setRebootPolicy(&protocol.PatchRebootPolicy{Mode: protocol.RebootModeDeferrable, MaxDeferrals: 1})
+			e.plat.res = Result{State: "pending_reboot", Detail: "reboot required"}
+			e.stage(func(tk *protocol.PatchTicket) {
+				tk.Policy = protocol.DeliveryPolicy{RebootPolicy: c.ticket, WindowStart: "00:00", WindowEnd: "23:59"}
+			})
+			if _, err := e.engine.InstallStaged(context.Background(), "d-1", "pkg-1", "t", true); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, r := e.plat.counts(); r != 0 {
+				t.Fatalf("restarted at once: %d", r)
+			}
+			if got := !e.m.loadReboot().PendingSince.IsZero(); got != c.wantPending {
+				t.Fatalf("pending under the tenant policy = %v, want %v", got, c.wantPending)
+			}
+		})
+	}
+}
