@@ -58,6 +58,16 @@ func (s *Server) approveException(w http.ResponseWriter, r *http.Request, p tena
 		writeError(w, r, http.StatusBadRequest, "duration must be 1h, 1d or 1w")
 		return nil, exceptionRefused
 	}
+	// An exception for longer than a day -- a week, of the three time boxes
+	// -- is a step-up action: a week of a control switched off for one
+	// person is the longest hole this console can open with one click.
+	granting := req.Duration
+	if granting == "" {
+		granting = a.Duration
+	}
+	if granting == protocol.ExceptionDurationWeek && !s.requireStepUp(w, r, p, "exception.approve_long") {
+		return nil, exceptionRefused
+	}
 	narrow := req.Narrow == nil || *req.Narrow
 	decided, g, err := s.db.ApproveException(r.Context(), p.TenantID, store.ApproveExceptionInput{
 		ApprovalID: id, DecidedBy: p.UserID, Note: req.Note, Duration: req.Duration, Narrow: narrow,

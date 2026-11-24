@@ -182,5 +182,5 @@ func (db *DB) EnsureSupportUser(ctx context.Context, tenantID uuid.UUID) (User, 
 
 // CreateSupportSession is CreateSession with the shorter support lifetime.
 func (db *DB) CreateSupportSession(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now time.Time) (Session, string, error) {
-	return db.createSession(ctx, tenantID, userID, userAgent, ip, now, SupportSessionLifetime)
+	return db.createSession(ctx, tenantID, userID, userAgent, ip, now, SupportSessionLifetime, SessionOptions{})
 }

@@ -36,7 +36,43 @@ type Session struct {
 	// leaves them zero, since the caller already has what it just sent.
 	UserAgent string
 	IP        string
+	// AuthMethod is how the session was signed in; empty for one issued
+	// before 0109 recorded it. Email is filled by ListTenantSessions, the
+	// owner's view of every session in a workspace.
+	AuthMethod string
+	Email      string
+	// MFAAt and MFAMethod are set on CreateSession's own return when the
+	// sign-in itself carried a second factor.
+	MFAAt     *time.Time
+	MFAMethod string
 }
+
+// SessionOptions is what a sign-in path knows about how the person proved
+// who they are: the method, and whether a second factor was part of it (a
+// passkey sign-in with user verification, or an identity provider that
+// asserted MFA). A session with an MFAMethod is born having satisfied it.
+type SessionOptions struct {
+	AuthMethod string
+	MFAMethod  string
+}
+
+// The auth_method values. "token" is the development verifier and any
+// other bearer exchanged at POST /api/v1/session.
+const (
+	AuthMethodOIDC     = "oidc"
+	AuthMethodSAML     = "saml"
+	AuthMethodOTP      = "otp"
+	AuthMethodPasskey  = "passkey"
+	AuthMethodToken    = "token"
+	AuthMethodRecovery = "recovery"
+)
+
+// The mfa_method values.
+const (
+	MFAMethodTOTP    = "totp"
+	MFAMethodPasskey = "passkey"
+	MFAMethodIdP     = "idp"
+)
 
 // NewSessionToken returns a cookie value and the hash to store.
 func NewSessionToken() (token string, hash []byte, err error) {
@@ -55,11 +91,17 @@ func HashSessionToken(token string) []byte {
 
 // CreateSession issues a session for an authenticated user.
 func (db *DB) CreateSession(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now time.Time) (Session, string, error) {
-	return db.createSession(ctx, tenantID, userID, userAgent, ip, now, SessionLifetime)
+	return db.createSession(ctx, tenantID, userID, userAgent, ip, now, SessionLifetime, SessionOptions{})
+}
+
+// CreateSessionWith is CreateSession recording how the person signed in,
+// and -- when the sign-in itself carried a second factor -- that it did.
+func (db *DB) CreateSessionWith(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now time.Time, opt SessionOptions) (Session, string, error) {
+	return db.createSession(ctx, tenantID, userID, userAgent, ip, now, SessionLifetime, opt)
 }
 
 // createSession is CreateSession with the lifetime chosen by the caller.
-func (db *DB) createSession(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now time.Time, lifetime time.Duration) (Session, string, error) {
+func (db *DB) createSession(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now time.Time, lifetime time.Duration, opt SessionOptions) (Session, string, error) {
 	token, hash, err := NewSessionToken()
 	if err != nil {
 		return Session{}, "", err
@@ -67,16 +109,23 @@ func (db *DB) createSession(ctx context.Context, tenantID, userID uuid.UUID, use
 
 	s := Session{
 		ID: NewID(), TenantID: tenantID, UserID: userID,
-		ExpiresAt: now.Add(lifetime),
+		ExpiresAt: now.Add(lifetime), AuthMethod: opt.AuthMethod,
+	}
+	var mfaAt *time.Time
+	if opt.MFAMethod != "" {
+		mfaAt = &now
+		s.MFAAt, s.MFAMethod = mfaAt, opt.MFAMethod
 	}
 
 	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			insert into sessions (id, tenant_id, user_id, token_hash, expires_at, user_agent, ip)
-			values ($1, $2, $3, $4, $5, $6, $7)
+			insert into sessions (id, tenant_id, user_id, token_hash, expires_at, user_agent, ip,
+			                      auth_method, mfa_method, mfa_at)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			returning created_at, last_seen_at`,
 			s.ID, s.TenantID, s.UserID, hash, s.ExpiresAt,
 			nullableTruncated(userAgent, 512), nullableTruncated(ip, 64),
+			nullableTruncated(opt.AuthMethod, 32), nullableTruncated(opt.MFAMethod, 16), mfaAt,
 		).Scan(&s.CreatedAt, &s.LastSeenAt)
 	})
 	if err != nil {
@@ -97,6 +146,23 @@ type SessionPrincipal struct {
 	// BreakGlass marks a session issued through the SSO recovery code --
 	// see CreateBreakGlassSession.
 	BreakGlass bool
+
+	// AuthMethod is how the session was signed in ("" before 0109).
+	AuthMethod string
+	// MFAMethod and MFAAt are the last second factor proven on this
+	// session; MFAAt nil means none has been. Step-up measures freshness
+	// against MFAAt.
+	MFAMethod string
+	MFAAt     *time.Time
+	// HasFactor is whether the user has a confirmed TOTP or any passkey: a
+	// person who enrolled one is asked for it at sign-in whatever the
+	// workspace policy says.
+	HasFactor bool
+	// The workspace's identity settings, read in the same query (defaults
+	// when the tenant never saved any): see IdentitySettings.
+	MFAPolicy   string
+	IdleTimeout time.Duration
+	IPAllowlist []string
 }
 
 // LookupSession resolves a cookie value to a principal.
@@ -109,25 +175,50 @@ type SessionPrincipal struct {
 // The user's current role is read here rather than being copied into the
 // session at login, so revoking someone's admin rights takes effect on their
 // next request instead of whenever their session happens to expire.
+//
+// The idle timeout is enforced here too, on active_at (the last request a
+// person made, not a poll -- see TouchSession): a session idle for longer
+// than the workspace allows is no longer valid, whatever its expires_at
+// says, so an abandoned unlocked browser stops being a way in without
+// anyone having to notice it.
 func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (SessionPrincipal, error) {
 	var p SessionPrincipal
+	var authMethod, mfaMethod *string
+	var idleMinutes int
 
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select s.id, s.tenant_id, s.user_id, u.email, u.role, u.may_view_evidence, s.expires_at,
-			       s.break_glass
+			       s.break_glass, s.auth_method, s.mfa_method, s.mfa_at,
+			       exists (select 1 from user_totp f
+			               where f.tenant_id = s.tenant_id and f.user_id = s.user_id
+			                 and f.confirmed_at is not null)
+			       or exists (select 1 from user_passkeys k
+			                  where k.tenant_id = s.tenant_id and k.user_id = s.user_id),
+			       coalesce(i.mfa_required, 'off'), coalesce(i.idle_timeout_minutes, $3),
+			       coalesce(i.ip_allowlist, '{}')
 			from sessions s
 			join users u on u.tenant_id = s.tenant_id and u.id = s.user_id
 			join tenants t on t.id = s.tenant_id
+			left join tenant_identity_settings i on i.tenant_id = s.tenant_id
 			where s.token_hash = $1
 			  and s.revoked_at is null
 			  and s.expires_at > $2
+			  and s.active_at > $2 - make_interval(mins => coalesce(i.idle_timeout_minutes, $3))
 			  and not u.disabled
 			  and t.deleted_at is null`,
-			HashSessionToken(token), now,
+			HashSessionToken(token), now, DefaultIdleTimeoutMinutes,
 		).Scan(&p.SessionID, &p.TenantID, &p.UserID, &p.Email, &p.Role,
-			&p.MayViewEvidence, &p.ExpiresAt, &p.BreakGlass)
+			&p.MayViewEvidence, &p.ExpiresAt, &p.BreakGlass, &authMethod, &mfaMethod, &p.MFAAt,
+			&p.HasFactor, &p.MFAPolicy, &idleMinutes, &p.IPAllowlist)
 	})
+	if authMethod != nil {
+		p.AuthMethod = *authMethod
+	}
+	if mfaMethod != nil {
+		p.MFAMethod = *mfaMethod
+	}
+	p.IdleTimeout = time.Duration(idleMinutes) * time.Minute
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SessionPrincipal{}, ErrSessionInvalid
 	}
@@ -137,14 +228,48 @@ func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (S
 	return p, nil
 }
 
-// TouchSession records activity. Best-effort: a failure here must not fail the
-// request it was attached to.
+// TouchSession records activity by a person: last_seen_at for the session
+// list, and active_at, which the idle timeout slides on. Best-effort: a
+// failure here must not fail the request it was attached to.
 func (db *DB) TouchSession(ctx context.Context, tenantID, sessionID uuid.UUID, now time.Time) {
+	_ = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx,
+			`update sessions set last_seen_at = $2, active_at = greatest(active_at, $2) where id = $1`,
+			sessionID, now)
+		return err
+	})
+}
+
+// TouchSessionSeen is TouchSession for a request the console marked as
+// background -- a poll while nobody is at the keyboard: the session list
+// still shows it was seen, and the idle clock keeps running.
+func (db *DB) TouchSessionSeen(ctx context.Context, tenantID, sessionID uuid.UUID, now time.Time) {
 	_ = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
 			`update sessions set last_seen_at = $2 where id = $1`, sessionID, now)
 		return err
 	})
+}
+
+// MarkSessionMFA records a second factor proven on a session just now --
+// at sign-in, on enrolment, or for step-up.
+func (db *DB) MarkSessionMFA(ctx context.Context, tenantID, sessionID uuid.UUID, method string, now time.Time) error {
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update sessions set mfa_method = $2, mfa_at = $3
+			where id = $1 and revoked_at is null`, sessionID, method, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrSessionInvalid
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, ErrSessionInvalid) {
+		return fmt.Errorf("store: mark session mfa: %w", err)
+	}
+	return err
 }
 
 // RevokeSession ends one session.
@@ -226,6 +351,10 @@ func (db *DB) RevokeUserSession(ctx context.Context, tenantID, userID, sessionID
 
 // DeleteExpiredSessions is the retention sweep. Cross-tenant, like the
 // quarantine sweep, and safe to run on every replica.
+//
+// Expired sign-in ceremonies and SAML replay records go with it: neither
+// can be used once past its expiry, which is when the record stops being
+// needed.
 func (db *DB) DeleteExpiredSessions(ctx context.Context, before time.Time) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
@@ -234,9 +363,84 @@ func (db *DB) DeleteExpiredSessions(ctx context.Context, before time.Time) (int6
 			return err
 		}
 		n = tag.RowsAffected()
-		return nil
+		if _, err := tx.Exec(ctx, `delete from auth_ceremonies where expires_at < $1`, before); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `delete from saml_assertions where expires_at < $1`, before)
+		return err
 	})
 	return n, err
+}
+
+// ListTenantSessions is ListSessions for every user in the workspace -- the
+// owner's and admin's view, with the person each belongs to.
+func (db *DB) ListTenantSessions(ctx context.Context, tenantID uuid.UUID, now time.Time) ([]Session, error) {
+	var out []Session
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select s.id, s.tenant_id, s.user_id, s.created_at, s.expires_at, s.last_seen_at,
+			       coalesce(s.user_agent, ''), coalesce(s.ip, ''), coalesce(s.auth_method, ''), u.email
+			from sessions s
+			join users u on u.tenant_id = s.tenant_id and u.id = s.user_id
+			where s.tenant_id = $1 and s.revoked_at is null and s.expires_at > $2
+			order by s.last_seen_at desc
+			limit 1000`, tenantID, now)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var s Session
+			if err := rows.Scan(&s.ID, &s.TenantID, &s.UserID, &s.CreatedAt, &s.ExpiresAt,
+				&s.LastSeenAt, &s.UserAgent, &s.IP, &s.AuthMethod, &s.Email); err != nil {
+				return err
+			}
+			out = append(out, s)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list tenant sessions: %w", err)
+	}
+	return out, nil
+}
+
+// ErrOwnerSession refuses an admin ending an owner's session: the same rule
+// members.go applies to suspending, removing or signing out an owner.
+var ErrOwnerSession = errors.New("store: only an owner can end an owner's session")
+
+// RevokeTenantSession ends any one session in the workspace -- the owner's
+// and admin's revoke -- and says whose it was, for the audit row. An
+// owner's session is ended only when the actor is an owner too.
+// ErrSessionInvalid covers "no such session" and "already ended" alike.
+func (db *DB) RevokeTenantSession(ctx context.Context, tenantID, sessionID uuid.UUID, actorIsOwner bool, now time.Time) (uuid.UUID, string, error) {
+	var userID uuid.UUID
+	var email, role string
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			select s.user_id, u.email, u.role
+			from sessions s join users u on u.tenant_id = s.tenant_id and u.id = s.user_id
+			where s.id = $1 and s.tenant_id = $2 and s.revoked_at is null and s.expires_at > $3
+			for update of s`, sessionID, tenantID, now).Scan(&userID, &email, &role)
+		if err != nil {
+			return err
+		}
+		if role == "owner" && !actorIsOwner {
+			return ErrOwnerSession
+		}
+		_, err = tx.Exec(ctx, `update sessions set revoked_at = $2 where id = $1`, sessionID, now)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, "", ErrSessionInvalid
+	}
+	if errors.Is(err, ErrOwnerSession) {
+		return uuid.Nil, "", err
+	}
+	if err != nil {
+		return uuid.Nil, "", fmt.Errorf("store: revoke tenant session: %w", err)
+	}
+	return userID, email, nil
 }
 
 func nullableTruncated(s string, n int) any {
