@@ -369,6 +369,26 @@ export function RemoteSessionPage({
             <dt>Length</dt>
             <dd>{sessionLength(sess) || "—"}</dd>
           </div>
+          {sess.reason || sess.ticket ? (
+            <div>
+              <dt>Why</dt>
+              <dd>
+                {sess.reason || sess.ticket}
+                {sess.ticket ? (
+                  <>
+                    {" ("}
+                    <Link
+                      to="/incidents"
+                      title="Cross-reference the incident in the queue"
+                    >
+                      {sess.ticket}
+                    </Link>
+                    {")"}
+                  </>
+                ) : null}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt>Asked for</dt>
             <dd>{sess.capabilities_requested.join(", ")}</dd>

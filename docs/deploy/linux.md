@@ -67,8 +67,13 @@ sudo apt install ./dssone-agent_1.4.0-1_amd64.deb      # Debian, Ubuntu
 sudo dnf install ./dssone-agent-1.4.0-1.x86_64.rpm     # RHEL, Rocky, Alma
 ```
 
-The package puts `dssone-agent` and `dssone-browser-host` in `/usr/bin` and
-the unit in `/usr/lib/systemd/system/DataspaceDLPAgent.service`. Its
+The package puts `dssone-agent`, `dssone-browser-host` and
+`dssone-remote-helper` in `/usr/bin`, the unit in
+`/usr/lib/systemd/system/DataspaceDLPAgent.service`, and the remote
+helper's autostart entry in `/etc/xdg/autostart/dssone-remote-helper.desktop`,
+which runs it in each person's graphical session at sign-in (remote
+connect's consent card and banner; it does nothing until the agent hands it a
+verified session -- [remote-connect.md](remote-connect.md)). Its
 post-install then:
 
 - **finds a `TOKEN`**: runs `dssone-agent install`, which enrols, writes the

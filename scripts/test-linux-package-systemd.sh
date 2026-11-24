@@ -142,6 +142,16 @@ reply=$( { printf "\\$(printf %03o $((len & 255)))\\$(printf %03o $((len >> 8 & 
 echo "$reply" | grep -q '"reason":"acknowledged"' || { cat /tmp/host.err >&2; fail "the browser host, run as nobody, got no answer from the agent: $reply"; }
 pass "browser channel at $sock (root 755 dir, 666 socket); the host as an ordinary user reaches the agent"
 
+# 2c. The remote connect helper channel sits next to the browser channel's,
+#     on the same rules: /run/dssone, 666, so a per-user helper can reach it
+#     (docs/deploy/remote-connect.md).
+rsock=/run/dssone/remote.sock
+for _ in $(seq 1 15); do [ -S "$rsock" ] && break; sleep 1; done
+[ -S "$rsock" ] || fail "no remote helper socket at $rsock"
+[ "$(stat -c '%a' "$rsock")" = 666 ] || fail "$rsock has mode $(stat -c '%a' "$rsock"), want 666"
+journalctl -u "$svc" --no-pager | grep -q "remote connect helper channel open.*endpoint=$rsock" || fail "the agent did not log the remote helper channel at $rsock"
+pass "remote helper channel at $rsock (666), open next to the browser channel"
+
 # 3. Upgrade (a reinstall takes the same maintainer-script path): the running
 #    agent is restarted onto the new binary, not left on the old one, and the
 #    old package's pre-remove does not take the service down.
