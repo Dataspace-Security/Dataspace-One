@@ -62,6 +62,7 @@ func RunEscalationSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg
 
 func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach, notifier *notify.Service) {
 	now := time.Now()
+	ctx = context.WithValue(ctx, passStartedKey{}, now)
 
 	// filedThisPass dedupes across the two triggers below, not within
 	// either one -- EscalateOverdueIncidents and MarkRiskThresholdBreached
@@ -174,6 +175,14 @@ func fileTicketOnce(ctx context.Context, db *store.DB, log *slog.Logger, filedTh
 		return
 	}
 	filedThisPass[incidentID] = true
+	// The automation worker (internal/server/automation) runs the tenant's
+	// "escalated" playbooks and files to native ServiceNow and Jira
+	// destinations. Keyed by the pass, so an incident escalated by both
+	// triggers in one pass runs its playbooks once.
+	if err := db.EnqueueIncidentAutomation(ctx, tenantID, incidentID, store.TriggerEscalated,
+		fmt.Sprintf("escalated:%d", passStarted(ctx).Unix())); err != nil {
+		log.Warn("escalation: queue automation failed", "incident", incidentID, "err", err)
+	}
 	autoFileTickets(ctx, db, log, tenantID, incidentID, sealer, reach)
 }
 
@@ -207,7 +216,11 @@ func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, tenant
 
 	var due []store.TicketingDestination
 	for _, d := range dests {
-		if d.Enabled && d.AutoFileTicket {
+		// Webhook destinations only. A native ServiceNow or Jira
+		// destination is filed by the automation worker from the queue row
+		// written above, which records the external key and makes the
+		// record exactly once.
+		if d.Enabled && d.AutoFileTicket && (d.Kind == "" || d.Kind == ticketing.KindWebhook) {
 			due = append(due, d)
 		}
 	}
@@ -348,4 +361,15 @@ func notifyOverdue(ctx context.Context, notifier *notify.Service, inc store.Esca
 			inc.Severity, notify.DescribeSubject(notifier.Who(ctx, inc.TenantID, inc.UserRef), inc.Channel, ""), assignee),
 		Link: notify.IncidentLink(inc.ID),
 	})
+}
+
+type passStartedKey struct{}
+
+// passStarted is when the current sweep pass began: one key for every
+// incident a pass escalates.
+func passStarted(ctx context.Context) time.Time {
+	if t, ok := ctx.Value(passStartedKey{}).(time.Time); ok {
+		return t
+	}
+	return time.Now()
 }
