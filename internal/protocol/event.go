@@ -274,7 +274,19 @@ type Health struct {
 	// extension: absent from agents that predate it, which says nothing
 	// either way.
 	BrowserInstall *BrowserInstall `json:"browser_install,omitempty"`
+
+	// OCR is whether the agent can read text out of scanned images and
+	// image-only PDFs: OCRAvailable when it found tesseract on the machine,
+	// OCRUnavailable when it did not. Absent from agents that predate it,
+	// which says nothing either way.
+	OCR string `json:"ocr,omitempty"`
 }
+
+// Values of Health.OCR.
+const (
+	OCRAvailable   = "available"
+	OCRUnavailable = "unavailable"
+)
 
 // BrowserInstall is which browsers on the device have been told to install
 // the DSS ONE extension and can start its native host. Read from the machine

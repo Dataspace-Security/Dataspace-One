@@ -235,6 +235,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			UserMode:          hb.Health.UserMode,
 			Mode:              hb.Mode,
 			BrowserInstall:    browserInstall(hb.Health.BrowserInstall),
+			OCR:               hb.Health.OCR,
 		}); err != nil {
 		s.log.Error("heartbeat failed", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")

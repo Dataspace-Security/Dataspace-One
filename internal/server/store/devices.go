@@ -238,6 +238,11 @@ type DeviceHealth struct {
 	// what an earlier one said. See 0105_device_browser_install.sql.
 	BrowserInstall *BrowserInstall
 
+	// OCR is "available" or "unavailable": whether the agent found tesseract
+	// to read scanned images and image-only PDFs. Empty from an agent that
+	// does not report it, which stores null. See 0107_mail_addin_and_ocr.sql.
+	OCR string
+
 	// Mode is the stance the agent is configured to take: "monitor" or
 	// "enforce". Empty (an agent too old to say) leaves the stored mode alone,
 	// as does anything else, so a malformed beat cannot flip a device's
@@ -301,6 +306,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
 			    health_browser_install = $19::jsonb,
+			    health_ocr = case when $20::text in ('available', 'unavailable') then $20::text end,
 			    health_reported_at = $2
 			where id = $1`,
 			deviceID, at, bundleVersion,
@@ -309,7 +315,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.ContentVersion, health.ContentRejected,
 			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
 			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode,
-			health.BrowserInstall.json())
+			health.BrowserInstall.json(), health.OCR)
 		if err != nil {
 			return err
 		}

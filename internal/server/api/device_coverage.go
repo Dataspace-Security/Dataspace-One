@@ -99,6 +99,9 @@ type protectionHealth struct {
 	VerdictTimeouts   int64      `json:"verdict_timeouts"`
 	UserMode          bool       `json:"user_mode"`
 	InsecureTransport bool       `json:"insecure_transport"`
+	// OCR is "available", "unavailable", or empty when the agent does not
+	// report it.
+	OCR string `json:"ocr,omitempty"`
 }
 
 type protectionApplies struct {
@@ -198,6 +201,7 @@ func (s *Server) handleDeviceProtection(w http.ResponseWriter, r *http.Request) 
 			SpoolDepth: d.SpoolDepth, SpoolBytes: d.SpoolBytes, EventsDropped: d.EventsDropped,
 			Crashes: d.Crashes, VerdictTimeouts: d.VerdictTimeouts,
 			UserMode: d.UserMode, InsecureTransport: d.InsecureTransport,
+			OCR: d.OCR,
 		},
 		Gaps:        coverage.Derive(d, time.Now(), coverage.OptionsFor(settings)),
 		SilentHours: settings.SilentHours,
@@ -313,6 +317,11 @@ func (s *Server) handleCoverageGaps(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, g := range gaps {
 			out.ByKind[g.Kind]++
+		}
+		// An informational gap is counted by kind but does not make the
+		// device one "with gaps".
+		if len(coverage.Actionable(gaps)) == 0 {
+			continue
 		}
 		out.Devices = append(out.Devices, coverageDevice{DeviceID: d.ID, Hostname: d.Hostname, OS: d.OS, Gaps: gaps})
 	}

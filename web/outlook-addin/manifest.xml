@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  DSS ONE for Outlook: checks a message against the organisation's email
+  policies as it is sent (Smart Alerts, OnMessageSend).
+
+  This file is a template. The console fills {{ORIGIN}} (the DSS ONE server's
+  public origin, -base-url) and {{TOKEN}} (the tenant's add-in token) when an
+  administrator issues a token: Settings, Outlook add-in, "Issue token". Deploy
+  the filled-in manifest through the Microsoft 365 admin centre (Integrated
+  apps, Upload custom apps); see docs/deploy/outlook-addin.md.
+
+  Not yet tested against a real Outlook client.
+-->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0"
+           xsi:type="MailApp">
+  <Id>6f3c2a1e-5b8d-4c7e-9a2f-0d4e1b7c9a35</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Dataspace Security</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="DSS ONE"/>
+  <Description DefaultValue="Checks outgoing mail against your organisation's data-protection policy before it is sent."/>
+  <IconUrl DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/icon-128.png"/>
+  <SupportUrl DefaultValue="{{ORIGIN}}/"/>
+  <AppDomains>
+    <AppDomain>{{ORIGIN}}</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Mailbox"/>
+  </Hosts>
+  <Requirements>
+    <Sets>
+      <Set Name="Mailbox" MinVersion="1.1"/>
+    </Sets>
+  </Requirements>
+  <FormSettings>
+    <Form xsi:type="ItemEdit">
+      <DesktopSettings>
+        <SourceLocation DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/taskpane.html?k={{TOKEN}}"/>
+      </DesktopSettings>
+    </Form>
+  </FormSettings>
+  <!-- ReadWriteItem: the message being sent, its recipients and attachments,
+       and a per-message note (sessionData) that a reason was given. Nothing
+       else in the mailbox is read. -->
+  <Permissions>ReadWriteItem</Permissions>
+  <Rule xsi:type="RuleCollection" Mode="Or">
+    <Rule xsi:type="ItemIs" ItemType="Message" FormType="Edit"/>
+  </Rule>
+  <DisableEntityHighlighting>false</DisableEntityHighlighting>
+
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides/1.1" xsi:type="VersionOverridesV1_1">
+      <Requirements>
+        <!-- 1.12: Smart Alerts. The add-in uses 1.14 (sendModeOverride, the
+             "Give a reason" button) where the client has it and falls back
+             to a plain block where it does not. -->
+        <bt:Sets DefaultMinVersion="1.12">
+          <bt:Set Name="Mailbox"/>
+        </bt:Sets>
+      </Requirements>
+      <Hosts>
+        <Host xsi:type="MailHost">
+          <!-- Outlook on the web and the new Outlook load the HTML page;
+               classic Outlook on Windows loads the JavaScript file alone. -->
+          <Runtimes>
+            <Runtime resid="WebViewRuntime.Url">
+              <Override type="javascript" resid="JSRuntime.Url"/>
+            </Runtime>
+          </Runtimes>
+          <DesktopFormFactor>
+            <FunctionFile resid="Commands.Url"/>
+            <ExtensionPoint xsi:type="MessageComposeCommandSurface">
+              <OfficeTab id="TabDefault">
+                <Group id="dssoneComposeGroup">
+                  <Label resid="Group.Label"/>
+                  <Control xsi:type="Button" id="msgComposeOpenPaneButton">
+                    <Label resid="Taskpane.Label"/>
+                    <Supertip>
+                      <Title resid="Taskpane.Label"/>
+                      <Description resid="Taskpane.Tooltip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16"/>
+                      <bt:Image size="32" resid="Icon.32"/>
+                      <bt:Image size="80" resid="Icon.80"/>
+                    </Icon>
+                    <Action xsi:type="ShowTaskpane">
+                      <SourceLocation resid="Taskpane.Url"/>
+                    </Action>
+                  </Control>
+                </Group>
+              </OfficeTab>
+            </ExtensionPoint>
+            <ExtensionPoint xsi:type="LaunchEvent">
+              <LaunchEvents>
+                <!-- SoftBlock: a message the policy stops is not sent, and if
+                     the add-in cannot load at all the message can still be
+                     sent -- the same fail-open stance as every other channel. -->
+                <LaunchEvent Type="OnMessageSend" FunctionName="onMessageSendHandler" SendMode="SoftBlock"/>
+              </LaunchEvents>
+              <SourceLocation resid="WebViewRuntime.Url"/>
+            </ExtensionPoint>
+          </DesktopFormFactor>
+        </Host>
+      </Hosts>
+      <Resources>
+        <bt:Images>
+          <bt:Image id="Icon.16" DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/icon-16.png"/>
+          <bt:Image id="Icon.32" DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/icon-32.png"/>
+          <bt:Image id="Icon.80" DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/icon-80.png"/>
+        </bt:Images>
+        <bt:Urls>
+          <bt:Url id="Commands.Url" DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/commands.html?k={{TOKEN}}"/>
+          <bt:Url id="Taskpane.Url" DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/taskpane.html?k={{TOKEN}}"/>
+          <bt:Url id="WebViewRuntime.Url" DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/commands.html?k={{TOKEN}}"/>
+          <bt:Url id="JSRuntime.Url" DefaultValue="{{ORIGIN}}/api/v1/mail/addin/assets/launchevent.js?k={{TOKEN}}"/>
+        </bt:Urls>
+        <bt:ShortStrings>
+          <bt:String id="Group.Label" DefaultValue="DSS ONE"/>
+          <bt:String id="Taskpane.Label" DefaultValue="Data protection"/>
+        </bt:ShortStrings>
+        <bt:LongStrings>
+          <bt:String id="Taskpane.Tooltip" DefaultValue="Why a message was stopped, and send it with a business reason where your organisation allows that."/>
+        </bt:LongStrings>
+      </Resources>
+    </VersionOverrides>
+  </VersionOverrides>
+</OfficeApp>

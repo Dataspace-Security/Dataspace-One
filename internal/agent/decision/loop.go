@@ -67,7 +67,18 @@ type Options struct {
 	Now      func() time.Time
 	// Log receives the content-pack decisions. Optional; slog.Default otherwise.
 	Log *slog.Logger
+	// OCR reads text out of images and image-only PDFs when tesseract is on
+	// the machine (extract.FindTesseract). Nil leaves them unread, as they
+	// always were: images are skipped before they are opened.
+	OCR *extract.OCR
 }
+
+// OCR budgets: a browser upload is waiting on a person's click, a file on
+// disk is not.
+const (
+	ocrInlineBudget = 2 * time.Second
+	ocrFileBudget   = 20 * time.Second
+)
 
 // BundleSource supplies the current policy without the loop holding a lock.
 type BundleSource interface {
@@ -262,7 +273,15 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// Detection, EDM and fingerprints all see the extracted text; the macro
 	// check still reads the file itself (Options.Container).
 	container := ""
-	if x, ok := extract.Text([]byte(content), int(l.opt.MaxInspectBytes)); ok {
+	x, ok := extract.Text([]byte(content), int(l.opt.MaxInspectBytes))
+	if l.opt.OCR.Available() {
+		budget := ocrFileBudget
+		if len(obs.Inline) > 0 {
+			budget = ocrInlineBudget
+		}
+		x, ok = l.opt.OCR.Augment([]byte(content), x, ok, int(l.opt.MaxInspectBytes), budget)
+	}
+	if ok {
 		container, content = content, x.Text
 		truncated = truncated || x.Truncated
 	}
@@ -393,7 +412,8 @@ func (l *Loop) shouldSkip(obs collector.Observation) bool {
 	if obs.Object.Size == 0 && len(obs.Inline) == 0 {
 		return true
 	}
-	if skipExtensions[strings.ToLower(filepath.Ext(obs.Object.Path))] {
+	if skipExtensions[strings.ToLower(filepath.Ext(obs.Object.Path))] &&
+		!(l.opt.OCR.Available() && extract.IsImageExtension(obs.Object.Path)) {
 		return true
 	}
 
@@ -490,10 +510,11 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 			// Without these two, a policy naming approved USB vendors or products
 			// evaluates against empty strings and never matches -- which is what
 			// it did, silently, from the day the selector was added.
-			USBVID:    obs.Destination.USBVID,
-			USBPID:    obs.Destination.USBPID,
-			Account:   obs.Destination.Account,
-			Encrypted: obs.Destination.Encrypted,
+			USBVID:     obs.Destination.USBVID,
+			USBPID:     obs.Destination.USBPID,
+			Account:    obs.Destination.Account,
+			Encrypted:  obs.Destination.Encrypted,
+			Recipients: obs.Destination.Recipients,
 		},
 		Datasets:      datasets,
 		Fingerprints:  fingerprints,
@@ -560,7 +581,9 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	var redactedContent string
 	// Not for a document or an archive: the match positions are in its
 	// extracted text, and a plain-text "redaction" would replace the file.
-	if verdict.RedactContent && len(obs.Inline) > 0 && len(found.Matches) > 0 && !extract.IsContainer(obs.Inline) {
+	// Nor for an image read by OCR: its matches are in the recognised text.
+	_, image := extract.ImageKind(obs.Inline)
+	if verdict.RedactContent && len(obs.Inline) > 0 && len(found.Matches) > 0 && !extract.IsContainer(obs.Inline) && !image {
 		if obs.Channel == collector.ChannelAIPrompt {
 			// A prompt gets typed placeholders, not masks: see redactTyped.
 			redactedContent = redactTyped(string(obs.Inline), found.Matches)

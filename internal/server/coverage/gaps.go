@@ -49,12 +49,32 @@ const (
 	// (macOS). Distinct from GapCannotBlock because there is nothing to fix on
 	// the machine.
 	GapPlatformCannotBlock = "platform_cannot_block"
+	// The agent found no tesseract on the machine, so text in scanned images
+	// and image-only PDFs is not read. Severity "info": OCR is optional, so
+	// this is shown and counted but never alerted on, and it does not make a
+	// device one "with gaps" (Actionable).
+	GapOCRUnavailable = "ocr_unavailable"
 )
+
+// SeverityInfo marks a gap that is a fact worth showing rather than a
+// problem: it is left out of alerts and of the "with gaps" count.
+const SeverityInfo = "info"
 
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
 	GapSilent, GapCannotBlock, GapPlatformCannotBlock, GapInsecure,
-	GapContentRejected, GapExtension, GapUserMode,
+	GapContentRejected, GapExtension, GapUserMode, GapOCRUnavailable,
+}
+
+// Actionable is the gaps that are problems, without the informational ones.
+func Actionable(gaps []Gap) []Gap {
+	var out []Gap
+	for _, g := range gaps {
+		if g.Severity != SeverityInfo {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // Gap is one coverage problem on one device.
@@ -190,6 +210,14 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 			Title:  "Installed for one user only",
 			Detail: "Installed without administrator rights: it runs only while that person is signed in, sees only their files, and they can stop it.",
 			Fix:    "Reinstall as administrator (the MSI, or the installer run elevated) for full coverage.",
+		})
+	}
+	if d.OCR == "unavailable" {
+		gaps = append(gaps, Gap{
+			Kind: GapOCRUnavailable, Severity: SeverityInfo,
+			Title:  "OCR unavailable",
+			Detail: "Tesseract is not installed, so text in scanned images and image-only PDFs is not read: a photographed ID card or a scanned statement passes as an image.",
+			Fix:    "Install tesseract on the machine (the tesseract-ocr package, or Homebrew's tesseract on macOS, or the UB Mannheim build on Windows); the agent finds it on its next start.",
 		})
 	}
 	return gaps
@@ -347,6 +375,8 @@ func Label(kind string) string {
 		return "set to enforce but cannot block"
 	case GapPlatformCannotBlock:
 		return "set to enforce on macOS, which cannot block yet"
+	case GapOCRUnavailable:
+		return "OCR unavailable"
 	}
 	return kind
 }

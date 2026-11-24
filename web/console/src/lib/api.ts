@@ -3771,6 +3771,7 @@ export const EVENT_CHANNELS = [
   "browser_upload",
   "clipboard",
   "cloud_sync",
+  "code_push",
   "email",
   "file",
   "fim",
