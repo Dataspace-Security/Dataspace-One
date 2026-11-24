@@ -133,9 +133,11 @@ func TestRevokeSessionOnTheCurrentSessionIsRefused(t *testing.T) {
 	}
 }
 
+// A member who is not an owner or admin revokes only their own sessions.
+// (Owners and admins may end anyone's: identity_test.go.)
 func TestRevokeSessionCannotEndAnotherUsersSession(t *testing.T) {
 	f := newFixture(t)
-	adminCookie := f.signIn(t, "token-a")
+	otherCookie := f.signIn(t, "token-a-auditor")
 	analystCookie := f.signIn(t, "token-a-analyst")
 
 	listRec := f.withCookie(t, http.MethodGet, "/api/v1/sessions", analystCookie, "")
@@ -146,7 +148,7 @@ func TestRevokeSessionCannotEndAnotherUsersSession(t *testing.T) {
 	}
 	analystSessionID, _ := sessions[0].(map[string]any)["id"].(string)
 
-	rec := f.withCookie(t, http.MethodDelete, "/api/v1/sessions/"+analystSessionID, adminCookie, "same-origin")
+	rec := f.withCookie(t, http.MethodDelete, "/api/v1/sessions/"+analystSessionID, otherCookie, "same-origin")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404 (not another user's session to revoke)", rec.Code)
 	}

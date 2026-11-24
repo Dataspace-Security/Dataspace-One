@@ -47,6 +47,106 @@ type sessionResponse struct {
 	// says what mints another.
 	RecoveryCodeConsumed bool   `json:"recovery_code_consumed,omitempty"`
 	Next                 string `json:"next,omitempty"`
+
+	// How the session was signed in, its second-factor standing, the
+	// workspace's idle timeout, and how long a proven factor still counts
+	// for step-up -- what the console's MFA gate, idle warning and step-up
+	// prompt read (identity.go, stepup.go). Absent for a bearer credential.
+	AuthMethod         string     `json:"auth_method,omitempty"`
+	MFA                *mfaState  `json:"mfa,omitempty"`
+	IdleTimeoutSeconds int        `json:"idle_timeout_seconds,omitempty"`
+	StepUpUntil        *time.Time `json:"step_up_until,omitempty"`
+}
+
+// issueSession is the tail every sign-in path shares: refuse a non-owner
+// of a suspended workspace and an address outside the allow-list, mint the
+// session recording how it was signed in, and set the cookie. A refusal is
+// written as a redirect back to the sign-in page for the browser-navigation
+// flows (OIDC, SAML) and as JSON for the rest.
+func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, user store.User, opt store.SessionOptions, redirect bool) (store.Session, bool) {
+	refuse := func(status int, msg string) {
+		if redirect {
+			s.failSignIn(w, r, msg)
+			return
+		}
+		writeError(w, r, status, msg)
+	}
+	if msg, refused := s.signInRefused(r.Context(), user.TenantID, user.Role); refused {
+		refuse(http.StatusForbidden, msg)
+		return store.Session{}, false
+	}
+	if s.signInIPRefused(r, user.TenantID, user.ID, user.Email) {
+		refuse(http.StatusForbidden, signInIPRefusedMessage)
+		return store.Session{}, false
+	}
+	session, token, err := s.db.CreateSessionWith(r.Context(), user.TenantID, user.ID,
+		r.UserAgent(), clientIP(r), time.Now(), opt)
+	if err != nil {
+		if redirect {
+			s.log.Error("could not create a session", "err", err)
+			s.failSignIn(w, r, "Sign-in could not be completed.")
+		} else {
+			s.fail(w, r, err)
+		}
+		return store.Session{}, false
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookie,
+		Value:    token,
+		Path:     "/",
+		Expires:  session.ExpiresAt,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   requestIsHTTPS(r),
+	})
+	return session, true
+}
+
+// idpMFAMethod is the mfa_method a sign-in through an identity provider
+// records: "idp" when the provider asserted a second factor (amr/acr on
+// OIDC, the authentication context on SAML) and the workspace accepts the
+// provider's word for it, otherwise none.
+func (s *Server) idpMFAMethod(r *http.Request, tenantID uuid.UUID, asserted bool) string {
+	if !asserted {
+		return ""
+	}
+	settings, err := s.db.IdentitySettingsFor(r.Context(), tenantID)
+	if err != nil || !settings.AcceptIdPMFA {
+		return ""
+	}
+	return store.MFAMethodIdP
+}
+
+// writeSignedIn answers a JSON sign-in with who the person is and their
+// second-factor standing, so the console knows at once whether to show the
+// enrolment or verification step.
+func (s *Server) writeSignedIn(w http.ResponseWriter, r *http.Request, user store.User, session store.Session, status int) {
+	resp := sessionResponse{
+		UserID: user.ID.String(), TenantID: user.TenantID.String(),
+		Email: user.Email, Role: user.Role,
+		MayViewEvidence: user.MayViewEvidence, ExpiresAt: session.ExpiresAt,
+		AuthMethod: session.AuthMethod,
+	}
+	s.attachIdentity(r, &resp, user.TenantID, user.ID, user.Role, session.MFAAt, session.MFAMethod)
+	writeJSON(w, r, status, resp)
+}
+
+// attachIdentity fills the identity fields of a session response. Best
+// effort: a read failure leaves them out rather than failing a sign-in that
+// already happened; the console re-reads GET /api/v1/session.
+func (s *Server) attachIdentity(r *http.Request, resp *sessionResponse, tenantID, userID uuid.UUID, role string, mfaAt *time.Time, method string) {
+	st, err := s.mfaStateFor(r.Context(), tenantID, userID, role, mfaAt, method)
+	if err != nil {
+		s.log.Warn("second-factor state unavailable", "err", err, "tenant", tenantID)
+		return
+	}
+	resp.MFA = &st
+	if settings, err := s.db.IdentitySettingsFor(r.Context(), tenantID); err == nil {
+		resp.IdleTimeoutSeconds = settings.IdleTimeoutMinutes * 60
+	}
+	if mfaAt != nil {
+		resp.StepUpUntil = stepUpUntil(tenancy.Principal{MFAAt: mfaAt}, time.Now())
+	}
 }
 
 // handleCreateSession exchanges a verified credential for a session cookie.
@@ -71,37 +171,18 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	if msg, refused := s.signInRefused(r.Context(), principal.TenantID, principal.Role); refused {
-		writeError(w, r, http.StatusForbidden, msg)
+	// The cookie is SameSite=Lax rather than Strict (issueSession): Strict
+	// would drop it when an analyst follows a link to an incident from an
+	// email or a chat message, which is exactly how incidents get triaged.
+	user := store.User{
+		ID: principal.UserID, TenantID: principal.TenantID, Email: principal.Email,
+		Role: principal.Role, MayViewEvidence: principal.MayViewEvidence,
+	}
+	session, ok := s.issueSession(w, r, user, store.SessionOptions{AuthMethod: store.AuthMethodToken}, false)
+	if !ok {
 		return
 	}
-
-	now := time.Now()
-	session, token, err := s.db.CreateSession(r.Context(), principal.TenantID, principal.UserID,
-		r.UserAgent(), clientIP(r), now)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookie,
-		Value:    token,
-		Path:     "/",
-		Expires:  session.ExpiresAt,
-		HttpOnly: true,
-		// Lax rather than Strict: Strict would drop the cookie when an analyst
-		// follows a link to an incident from an email or a chat message, which
-		// is exactly how incidents get triaged.
-		SameSite: http.SameSiteLaxMode,
-		Secure:   requestIsHTTPS(r),
-	})
-
-	writeJSON(w, r, http.StatusCreated, sessionResponse{
-		UserID: principal.UserID.String(), TenantID: principal.TenantID.String(),
-		Email: principal.Email, Role: principal.Role,
-		MayViewEvidence: principal.MayViewEvidence, ExpiresAt: session.ExpiresAt,
-	})
+	s.writeSignedIn(w, r, user, session, http.StatusCreated)
 }
 
 // handleGetSession reports who the caller is, so a reloaded console can restore
@@ -119,6 +200,10 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if state, ok := tenancy.AccountStateFromContext(r.Context()); ok {
 		resp.AccountState = &state
+	}
+	if p.SessionID != uuid.Nil {
+		resp.AuthMethod = p.AuthMethod
+		s.attachIdentity(r, &resp, p.TenantID, p.UserID, p.Role, p.MFAAt, p.MFAMethod)
 	}
 	writeJSON(w, r, http.StatusOK, resp)
 }
@@ -173,6 +258,10 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "not signed in")
 		return
 	}
+	if r.URL.Query().Get("all") == "1" {
+		s.listTenantSessions(w, r, p)
+		return
+	}
 
 	sessions, err := s.db.ListSessions(r.Context(), p.TenantID, p.UserID, time.Now())
 	if err != nil {
@@ -210,6 +299,11 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 	if id == p.SessionID {
 		writeError(w, r, http.StatusBadRequest,
 			"use sign-out to end the session you are using right now")
+		return
+	}
+	if p.IsAdmin() {
+		// Owners and admins end any session in the workspace (identity.go).
+		s.revokeAnySession(w, r, p, id)
 		return
 	}
 

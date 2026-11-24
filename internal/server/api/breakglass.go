@@ -35,6 +35,9 @@ func (s *Server) handleActivateBreakGlass(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusBadRequest, "malformed body")
 		return
 	}
+	if !s.requireStepUp(w, r, p, "breakglass.activate") {
+		return
+	}
 	g, err := s.breakglass.Activate(r.Context(), p, body.Reason, body.Minutes, clientIP(r))
 	switch {
 	case err == nil:

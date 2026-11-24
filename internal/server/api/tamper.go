@@ -137,6 +137,10 @@ func (s *Server) handleSetAgentSecurity(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, http.StatusServiceUnavailable, "tamper protection needs a key encryption key on this deployment")
 		return
 	}
+	// Turning it off is a step-up action; turning it on never waits.
+	if !*req.TamperProtection && !s.requireStepUp(w, r, p, "agent.tamper_protection_off") {
+		return
+	}
 	before, err := s.db.GetAgentSecurity(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -178,6 +182,9 @@ func (s *Server) handleRotateAgentSecrets(w http.ResponseWriter, r *http.Request
 	req.Reason = strings.TrimSpace(req.Reason)
 	if !s.tamper.Ready() {
 		writeError(w, r, http.StatusServiceUnavailable, "rotating agent secrets needs a key encryption key on this deployment")
+		return
+	}
+	if !s.requireStepUp(w, r, p, "agent.secrets.rotate") {
 		return
 	}
 	if s.gateChange(w, r, p, store.ChangeActionAgentSecretsRotate, rotateParams{}, req.Reason) {
@@ -232,6 +239,9 @@ func (s *Server) handleRevealUninstallCode(w http.ResponseWriter, r *http.Reques
 	req.Reason = strings.TrimSpace(req.Reason)
 	if req.Reason == "" || len(req.Reason) > 500 {
 		writeError(w, r, http.StatusBadRequest, "a reason is required, up to 500 characters")
+		return
+	}
+	if !s.requireStepUp(w, r, p, "device.uninstall_code_reveal") {
 		return
 	}
 	retired, hostname, err := s.db.DeviceRetiredAt(r.Context(), p.TenantID, deviceID)

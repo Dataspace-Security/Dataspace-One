@@ -44,6 +44,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
+	samlsp "github.com/dataspace-security/dssone/internal/server/saml"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/simulate"
 	"github.com/dataspace-security/dssone/internal/server/status"
@@ -51,6 +52,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -228,6 +230,10 @@ type Server struct {
 	// exist at all (they answer 404 otherwise). See WithLake and lake.go.
 	lake        lake.Source
 	lakeEnabled bool
+	// webauthn is the passkey relying party, nil without a ConsoleURL to
+	// take its RP ID from; samlSP is SAML sign-in (identity.go, saml.go).
+	webauthn *webauthn.WebAuthn
+	samlSP   *samlsp.Service
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -460,6 +466,8 @@ func New(db *store.DB, opt Options) *Server {
 		})
 	}
 	s.elevation = s.breakglass
+	s.webauthn = newWebAuthn(opt.ConsoleURL)
+	s.samlSP = samlsp.New(db, opt.Sealer, opt.ConsoleURL, nil)
 	s.platformAdminToken = opt.PlatformAdminToken
 	s.platformOperators = normaliseOperators(opt.PlatformOperators)
 	s.licenceGoverned = opt.LicenceGoverned
@@ -1021,6 +1029,9 @@ func (s *Server) routes() {
 
 	// Security controls: tamper protection, uninstall codes, rotate-all.
 	s.tamperRoutes()
+
+	// Identity: SAML, passkeys, second factors, sign-in rules (identity.go).
+	s.identityRoutes()
 
 	// Risk-adaptive DLP: watchlist and stricter-on-repeat (adaptive.go).
 	s.adaptiveRoutes()

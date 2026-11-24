@@ -69,6 +69,9 @@ func (s *Server) txAudit(ctx context.Context, tx pgx.Tx, p tenancy.Principal, ac
 	if p.ElevationGrantID != uuid.Nil {
 		detail["elevation_grant"] = p.ElevationGrantID.String()
 	}
+	if stepUp := stepUpAuditDetail(ctx); stepUp != nil && detail != nil {
+		detail["step_up"] = stepUp
+	}
 	body, _ := json.Marshal(detail)
 	uid := p.UserID
 	_, err := s.db.AppendAuditTx(ctx, tx, store.AuditEntry{

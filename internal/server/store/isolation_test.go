@@ -84,6 +84,10 @@ var tenantScopedTables = []string{
 	"exception_grants", "exception_code_keys", "device_exception_state",
 	// The Outlook add-in's per-tenant token (0107).
 	"mail_addin_tokens",
+	// Identity and console security: sign-in settings, second factors,
+	// ceremonies, SAML and its replay record (0109).
+	"tenant_identity_settings", "user_totp", "user_passkeys", "auth_ceremonies",
+	"tenant_saml", "saml_assertions",
 	// Compliance report packs and their schedules, the employee notice, and
 	// the record of data-subject erasures (0110).
 	"report_pack_schedules", "report_packs", "tenant_notice_settings", "dsar_erasures",

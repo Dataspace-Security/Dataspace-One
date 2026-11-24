@@ -311,6 +311,9 @@ func (s *Server) handleRotateWebhookSecret(w http.ResponseWriter, r *http.Reques
 		writeError(w, r, http.StatusServiceUnavailable, "no key encryption key is configured")
 		return
 	}
+	if !s.requireStepUp(w, r, p, "webhook.rotate_secret") {
+		return
+	}
 	secret, err := webhooks.NewSecret()
 	if err != nil {
 		s.fail(w, r, err)
