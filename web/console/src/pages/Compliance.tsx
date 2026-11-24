@@ -18,6 +18,7 @@ import {
 import { humanize, relativeTime, sentence, severityTone } from "../lib/format";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
+import { saveText } from "../lib/reportPacks";
 import {
   EmptyState,
   Loading,
@@ -424,7 +425,8 @@ function Retention({
           : `Configured ${data.retention.updated_at ? relativeTime(data.retention.updated_at) : "for this tenant"}` +
             `${data.retention.updated_by_email ? ` by ${data.retention.updated_by_email}` : ""}.`}{" "}
         Deletion runs every six hours, in batches, and each pass that deletes
-        anything is written to the audit log.
+        anything is written to the audit log. Every kind of data and its plan
+        limit: <Link to="/settings/retention">Settings › Data retention</Link>.
       </p>
       {capNote(data) ? <Notice tone="warning">{capNote(data)}</Notice> : null}
 
@@ -612,20 +614,37 @@ function DataSubjectRequests() {
     }
   };
 
-  const counts: [string, number][] = result
-    ? [
-        ["Events", result.events.length],
-        ["Incidents", result.incidents.length],
-        ["Incident notes", result.incident_notes.length],
-        ["Approval requests", result.approval_requests.length],
-        ["Audit entries", result.audit_entries.length],
-      ]
+  const downloadSummary = () => {
+    if (!result?.summary) return;
+    saveText(
+      `dsar-${result.identifier}-${result.generated_at.slice(0, 10)}-summary.txt`,
+      result.summary.text,
+    );
+  };
+
+  // A server that reports its own per-category summary is the authority on
+  // what it searched; an older one gets the five categories it always had.
+  const counts: [string, number, boolean][] = result
+    ? result.summary
+      ? result.summary.categories.map(
+          (c) => [c.label, c.count, c.truncated] as [string, number, boolean],
+        )
+      : [
+          ["Events", result.events.length, false],
+          ["Incidents", result.incidents.length, false],
+          ["Incident notes", result.incident_notes.length, false],
+          ["Approval requests", result.approval_requests.length, false],
+          ["Audit entries", result.audit_entries.length, false],
+        ]
     : [];
   const nothingLeftToErase = result
     ? result.events.length === 0 &&
       result.incidents.length === 0 &&
       result.incident_notes.length === 0 &&
-      result.approval_requests.length === 0
+      result.approval_requests.length === 0 &&
+      (result.exception_grants?.length ?? 0) === 0 &&
+      (result.false_positive_reports?.length ?? 0) === 0 &&
+      (result.adaptive_escalations?.length ?? 0) === 0
     : false;
 
   return (
@@ -670,8 +689,21 @@ function DataSubjectRequests() {
           Erased {erasure.identifier}: {erasure.erased.events} event(s),{" "}
           {erasure.erased.incidents} incident(s),{" "}
           {erasure.erased.incident_notes} note(s),{" "}
-          {erasure.erased.approval_requests} approval request(s). The audit
-          trail is unaffected — see the coverage note below for why.
+          {erasure.erased.approval_requests} approval request(s)
+          {erasure.erased.exception_grants !== undefined
+            ? `, ${erasure.erased.exception_grants} exception grant(s)`
+            : ""}
+          {erasure.erased.false_positive_reports !== undefined
+            ? `, ${erasure.erased.false_positive_reports} false-positive comment(s)`
+            : ""}
+          {erasure.erased.adaptive_escalations !== undefined
+            ? `, ${erasure.erased.adaptive_escalations} stricter-on-repeat block(s)`
+            : ""}
+          {erasure.erased.tamper_reports !== undefined
+            ? `, ${erasure.erased.tamper_reports} tamper report(s)`
+            : ""}
+          . The audit log is not rewritten: the erasure is recorded beside it,
+          so its hash chain still verifies.
         </Notice>
       ) : null}
 
@@ -695,12 +727,25 @@ function DataSubjectRequests() {
                     : "none — not a console user"}
                 </td>
               </tr>
-              {counts.map(([label, n]) => (
+              {counts.map(([label, n, cut]) => (
                 <tr key={label}>
                   <td>{label}</td>
-                  <td className="num">{n}</td>
+                  <td className="num">
+                    {n}
+                    {cut ? " (cut off at the page cap)" : ""}
+                  </td>
                 </tr>
               ))}
+              {result.erasures && result.erasures.length > 0 ? (
+                <tr>
+                  <td>Earlier erasures</td>
+                  <td>
+                    {result.erasures
+                      .map((e) => relativeTime(e.erased_at))
+                      .join(", ")}
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
 
@@ -708,6 +753,11 @@ function DataSubjectRequests() {
             <button className="button button-small" onClick={download}>
               Download JSON
             </button>
+            {result.summary ? (
+              <button className="button button-small" onClick={downloadSummary}>
+                Download summary
+              </button>
+            ) : null}
             {!eraseConfirming ? (
               <button
                 className="button button-small button-danger"
