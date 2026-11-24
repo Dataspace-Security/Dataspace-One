@@ -42,6 +42,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/auth"
+	"github.com/dataspace-security/dssone/internal/server/automation"
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/billing/providers"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
@@ -665,6 +666,23 @@ func run(cfg config, log *slog.Logger) error {
 		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: consoleURL, Log: log,
 	})
 
+	// Native tickets, response playbooks and clean-up links: shared by the
+	// console API (an analyst's "Create ticket", the playbook and clean-up
+	// pages) and its own worker below, which drains the incident outbox
+	// ingest and the escalation sweep fill and reads ServiceNow and Jira
+	// records back. Safe on every replica: outbox rows are claimed with a
+	// lease, and every action is keyed so a repeat does nothing.
+	automationOpts := automation.Options{
+		DB: db, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), Notify: notifySvc,
+		Webhooks: webhooksSvc, Mailer: mailSvc, BaseURL: consoleURL, Log: log,
+	}
+	if cfg.tenancy != "single" {
+		automationOpts.TicketingAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
+			return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
+		}
+	}
+	automationSvc := automation.New(automationOpts)
+
 	// Tamper protection: shared by the console (Security controls, uninstall
 	// codes) and the agent listener (signed settings, tamper reports), so a
 	// key opened by one is cached for both. Nothing to sign with and nothing
@@ -719,6 +737,8 @@ func run(cfg config, log *slog.Logger) error {
 			}
 		}
 		go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, consoleURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
+		go automationSvc.Run(ctx)
+
 		go maintenance.RunFleetGauges(ctx, db, log, reg)
 		// Account clocks: dunning steps, read-only marks, day-30 suspension.
 		// Independent of SMTP -- the sweep records state, it does not email --
@@ -1031,6 +1051,7 @@ func run(cfg config, log *slog.Logger) error {
 			OIDC:            oidcSvc,
 			Mailer:          mailSvc,
 			Notify:          notifySvc,
+			Automation:      automationSvc,
 			Simulate:        simulateSvc,
 			Rollouts:        rolloutSvc,
 			AgentUpdates:    agentUpdateSvc,

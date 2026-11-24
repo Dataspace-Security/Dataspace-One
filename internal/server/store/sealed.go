@@ -163,7 +163,28 @@ var sealedColumns = []struct {
 		reseal: `update exception_code_keys set key_sealed = $2 where tenant_id = $1`,
 	},
 	{
+		kind: "ticketing destination credential",
+		// A webhook signing key, or since 0111 a ServiceNow password or
+		// OAuth secret, a Jira API token or personal access token.
+		list: `
+			select tenant_id, name, secret_sealed, false, id from ticketing_destinations
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update ticketing_destinations set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "clean-up link key",
+		// One per tenant (0111). Signs the links file owners confirm a
+		// clean-up task with; left behind, every link already sent stops
+		// working.
+		list: `
+			select tenant_id, 'clean-up links', key_sealed, false, tenant_id
+			from cleanup_link_keys
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update cleanup_link_keys set key_sealed = $2 where tenant_id = $1`,
+	},
+	{
 		kind: "webhook signing secret",
+
 		list: `
 			select tenant_id, url, secret_sealed, false, id from webhook_endpoints
 			where $1::uuid is null or tenant_id = $1`,

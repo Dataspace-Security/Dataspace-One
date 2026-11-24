@@ -37,6 +37,7 @@ import {
   Users,
   UsersRound,
   Wrench,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import type { OnboardingState } from "./api";
@@ -326,7 +327,16 @@ export const SECTIONS: readonly NavSection[] = [
         requires: { product: "dlp", feature: "ticketing" },
         locked: "Available on Team",
         group: "Integrations",
-        hint: "Open a ticket for every new incident.",
+        hint: "ServiceNow, Jira, or a webhook: a ticket for every new incident.",
+      },
+      {
+        // Settings › Integrations, not a sidebar entry: every step uses a
+        // channel, destination or webhook configured beside it.
+        to: "/playbooks",
+        label: "Playbooks",
+        icon: Workflow,
+        group: "Integrations",
+        hint: "When an incident matches: notify, ticket, assign, tag.",
       },
       {
         // Personal preferences are each person's own, so every role.

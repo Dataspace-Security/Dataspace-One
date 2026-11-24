@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -522,7 +523,19 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 				"reopened":    res.Reopened,
 				"link":        s.webhooks.Link("/incidents"),
 			})
+			// Native tickets and response playbooks run from this row, on
+			// the automation worker rather than here (internal/server/
+			// automation). A reopen is its own occurrence; a failure to
+			// queue is logged, not returned, like the webhook above.
+			key := store.TriggerOpened
+			if !res.NewIncident {
+				key = fmt.Sprintf("reopened:%d", now.UnixNano())
+			}
+			if err := s.db.EnqueueIncidentAutomation(ctx, device.TenantID, *res.IncidentID, store.TriggerOpened, key); err != nil {
+				slog.Warn("ingest: queue incident automation", "incident", res.IncidentID, "err", err)
+			}
 		}
+
 	}
 
 	// One group-committed write for everything the lake alone is holding. A

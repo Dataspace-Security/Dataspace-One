@@ -63,6 +63,9 @@ type incidentRow struct {
 	// EmployeeFPReports counts the events in this incident that the
 	// employee reported as a false positive from the block or warn message.
 	EmployeeFPReports int `json:"employee_fp_reports"`
+	// Tickets are the ServiceNow and Jira records made for this incident,
+	// with their keys and links (0111).
+	Tickets []store.IncidentTicket `json:"tickets,omitempty"`
 }
 
 // incidentRows shows incidents under the caller's view, with the employee
@@ -84,10 +87,16 @@ func (s *Server) incidentRows(r *http.Request, incidents []store.Incident) ([]in
 	if err != nil {
 		return nil, err
 	}
+	tickets, err := s.db.IncidentTicketsFor(r.Context(), tenantID, ids)
+	if err != nil {
+		return nil, err
+	}
 	view := s.peopleView(r)
 	out := make([]incidentRow, len(incidents))
 	for i, inc := range incidents {
-		row := incidentRow{Incident: inc, IdentityRevealed: revealed[inc.ID], EmployeeFPReports: reports[inc.ID]}
+		row := incidentRow{Incident: inc, IdentityRevealed: revealed[inc.ID], EmployeeFPReports: reports[inc.ID],
+			Tickets: tickets[inc.ID]}
+
 		row.UserRef, row.UserPseudonymous = view.User(inc.UserRef, row.IdentityRevealed)
 		out[i] = row
 	}

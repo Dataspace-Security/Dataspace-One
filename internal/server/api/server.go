@@ -19,6 +19,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/license"
 	"github.com/dataspace-security/dssone/internal/server/agentupdate"
+	"github.com/dataspace-security/dssone/internal/server/automation"
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
@@ -36,6 +37,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
+
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/people"
@@ -104,6 +106,9 @@ type Server struct {
 	// workspace routes. Never nil: New builds one from the store and the
 	// mailer when none is given, so handlers call it unguarded.
 	notify *notify.Service
+	// automation files native tickets, runs playbooks and sends clean-up
+	// links (internal/server/automation).
+	automation *automation.Service
 	// tamper is tamper protection and the uninstall codes (tamper.go). Nil on
 	// a deployment with no key encryption key; its Ready is nil-safe.
 	tamper *tamper.Service
@@ -326,6 +331,10 @@ type Options struct {
 	StatusAdminToken string
 	// Webhooks delivers outbound notices; nil disables them.
 	Webhooks *webhooks.Service
+	// Automation is the native-ticketing, playbook and clean-up service.
+	// main builds it so the same instance runs the worker; nil builds one
+	// here (tests), which acts when called but runs no worker.
+	Automation *automation.Service
 	// Patch is the Postgres-backed patch control plane. Nil when no patch
 	// repository directory is configured; the patch role is then structurally
 	// absent and the api role answers 503 on the /api/v1/patch routes.
@@ -407,6 +416,13 @@ func New(db *store.DB, opt Options) *Server {
 	if s.notify == nil {
 		s.notify = notify.New(db, notify.Options{
 			Mailer: opt.Mailer, Sealer: opt.Sealer, Reach: opt.SIEMReach, Log: log,
+		})
+	}
+	s.automation = opt.Automation
+	if s.automation == nil {
+		s.automation = automation.New(automation.Options{
+			DB: db, Sealer: opt.Sealer, Reach: opt.SIEMReach, Notify: s.notify, Webhooks: opt.Webhooks,
+			Mailer: opt.Mailer, BaseURL: opt.ConsoleURL, Log: log,
 		})
 	}
 	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
@@ -968,6 +984,8 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+	// Playbooks, clean-up tasks and the owner's no-account link (integrations.go).
+	s.integrationRoutes()
 
 	// The console's command palette: one lookup across devices, users,
 	// incidents, policies and datasets. Every role, scoped inside the handler.

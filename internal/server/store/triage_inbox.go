@@ -254,35 +254,8 @@ func (db *DB) ManagerForSubject(ctx context.Context, tenantID uuid.UUID, userRef
 	}
 	var candidates []SubjectManager
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var (
-			rows pgx.Rows
-			err  error
-		)
-		if strings.Contains(ref, "@") {
-			rows, err = tx.Query(ctx, `
-				select email, coalesce(display_name, ''), coalesce(manager_email, '')
-				from users
-				where lower(email) = lower($1) and removed_at is null and not is_service_account`, ref)
-		} else {
-			local := ref
-			if i := strings.LastIndexByte(local, '\\'); i >= 0 {
-				local = local[i+1:]
-			}
-			rows, err = tx.Query(ctx, `
-				select email, coalesce(display_name, ''), coalesce(manager_email, '')
-				from users
-				where lower(split_part(email, '@', 1)) = lower($1)
-				  and removed_at is null and not is_service_account
-				limit 2`, local)
-		}
-		if err != nil {
-			return err
-		}
-		candidates, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (SubjectManager, error) {
-			var m SubjectManager
-			err := row.Scan(&m.SubjectEmail, &m.SubjectName, &m.ManagerEmail)
-			return m, err
-		})
+		var err error
+		candidates, err = subjectAccounts(ctx, tx, ref)
 		return err
 	})
 	if err != nil {
@@ -295,6 +268,45 @@ func (db *DB) ManagerForSubject(ctx context.Context, tenantID uuid.UUID, userRef
 		return candidates[0], ErrNoManager
 	}
 	return candidates[0], nil
+}
+
+// subjectAccounts is the matching ManagerForSubject and AccountForUserRef
+// share: the accounts a user reference could name. More than one is an
+// ambiguous logon name, which callers treat as nobody.
+func subjectAccounts(ctx context.Context, tx pgx.Tx, ref string) ([]SubjectManager, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil, nil
+	}
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if strings.Contains(ref, "@") {
+		rows, err = tx.Query(ctx, `
+			select email, coalesce(display_name, ''), coalesce(manager_email, '')
+			from users
+			where lower(email) = lower($1) and removed_at is null and not is_service_account`, ref)
+	} else {
+		local := ref
+		if i := strings.LastIndexByte(local, '\\'); i >= 0 {
+			local = local[i+1:]
+		}
+		rows, err = tx.Query(ctx, `
+			select email, coalesce(display_name, ''), coalesce(manager_email, '')
+			from users
+			where lower(split_part(email, '@', 1)) = lower($1)
+			  and removed_at is null and not is_service_account
+			limit 2`, local)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SubjectManager, error) {
+		var m SubjectManager
+		err := row.Scan(&m.SubjectEmail, &m.SubjectName, &m.ManagerEmail)
+		return m, err
+	})
 }
 
 // MarkManagerEscalated records that the subject's manager was emailed.
