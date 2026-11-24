@@ -228,6 +228,12 @@ machines, turn tamper protection off for the tenant
 the agent. The code is passed to the agent on its command line for the
 moment of removal; it is not written to the install log.
 
+The pre-remove always asks `/usr/bin/dssone-agent`; no environment variable
+changes which program answers. If that binary has already been deleted on an
+enrolled machine, the package is removed anyway, and a tamper report is
+queued in `/var/lib/dataspace-dlp` for the console (sent if the agent is
+reinstalled with the same identity) and noted in the install log.
+
 ## Proxy
 
 The agent uses the first of:

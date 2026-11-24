@@ -15,6 +15,7 @@ package deploy_test
 // which need docker and run in .github/workflows/install-matrix.yml.
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/service"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 const (
@@ -307,8 +309,7 @@ func TestPreremoveOnlyUninstallsOnRemoval(t *testing.T) {
 		t.Run(tc.arg, func(t *testing.T) {
 			dir := t.TempDir()
 			agent, calls := fakeAgent(t, dir, true, "0")
-			r := runScript(t, "linux/preremove.sh", map[string]string{
-				"DSSONE_AGENT":       agent,
+			r := runScript(t, preremoveFor(t, dir, agent, filepath.Join(dir, "data")), map[string]string{
 				"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
 				"CALLS_FILE":         calls,
 			}, tc.arg)
@@ -369,14 +370,13 @@ func TestPreremoveAndTheUninstallCode(t *testing.T) {
 			dir := t.TempDir()
 			agent, calls := fakeAgent(t, dir, true, "0")
 			env := map[string]string{
-				"DSSONE_AGENT":       agent,
 				"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
 				"CALLS_FILE":         calls,
 			}
 			for k, v := range tc.env {
 				env[k] = v
 			}
-			r := runScript(t, "linux/preremove.sh", env, "remove")
+			r := runScript(t, preremoveFor(t, dir, agent, filepath.Join(dir, "data")), env, "remove")
 			if failed := r.err != nil; failed != tc.wantFail {
 				t.Fatalf("preremove failed = %v, want %v:\n%s", failed, tc.wantFail, r.out)
 			}
@@ -393,6 +393,127 @@ func TestPreremoveAndTheUninstallCode(t *testing.T) {
 				if log, _ := os.ReadFile(filepath.Join(dir, "install.log")); strings.Contains(string(log), code) {
 					t.Error("the uninstall code appears in the install log")
 				}
+			}
+		})
+	}
+}
+
+// preremoveFor writes a copy of linux/preremove.sh with its fixed agent and
+// data-directory paths pointed at a test's own. The shipped script takes
+// neither from the environment (see TestPreremoveIgnoresAnAgentOverride).
+func preremoveFor(t *testing.T, dir, agent, dataDir string) string {
+	t.Helper()
+	raw, err := os.ReadFile("linux/preremove.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	for from, to := range map[string]string{
+		"\nAGENT=/usr/bin/dssone-agent\n":     "\nAGENT=" + agent + "\n",
+		"\nDATA_DIR=/var/lib/dataspace-dlp\n": "\nDATA_DIR=" + dataDir + "\n",
+	} {
+		if !strings.Contains(body, from) {
+			t.Fatalf("linux/preremove.sh no longer has the line %q", strings.TrimSpace(from))
+		}
+		body = strings.Replace(body, from, to, 1)
+	}
+	path := filepath.Join(dir, "preremove.sh")
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// `sudo DSSONE_AGENT=/bin/true apt-get remove dssone-agent` used to let
+// /bin/true answer for the agent, and the code was never checked. The
+// override is gone: a refusing agent still refuses whatever the environment
+// says.
+func TestPreremoveIgnoresAnAgentOverride(t *testing.T) {
+	raw, err := os.ReadFile("linux/preremove.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "${DSSONE_AGENT") {
+		t.Error("linux/preremove.sh takes the agent's path from DSSONE_AGENT again")
+	}
+
+	dir := t.TempDir()
+	agent, calls := fakeAgent(t, dir, true, "0")
+	r := runScript(t, preremoveFor(t, dir, agent, filepath.Join(dir, "data")), map[string]string{
+		"DSSONE_AGENT":       "/bin/true",
+		"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
+		"CALLS_FILE":         calls,
+		"FAKE_UNINSTALL_OUT": `level=ERROR msg=fatal err="uninstall refused: tamper protection is on"`,
+		"FAKE_UNINSTALL_RC":  "1",
+	}, "remove")
+	if r.err == nil {
+		t.Fatalf("removal went ahead with DSSONE_AGENT=/bin/true:\n%s", r.out)
+	}
+	if !strings.Contains(r.calls, "argv: [uninstall]") {
+		t.Errorf("the real agent was not asked:\n%s", r.calls)
+	}
+}
+
+// An enrolled machine whose agent binary is already gone at removal had the
+// agent taken out around its own uninstall. The removal still succeeds, but
+// a tamper report is queued for the console, in the agent's own queue
+// format, after anything already waiting there.
+func TestPreremoveRecordsAMissingAgentAsTamper(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		enrolled bool
+		queued   string
+		want     int
+	}{
+		{name: "enrolled", enrolled: true, want: 1},
+		{name: "enrolled, reports already queued", enrolled: true,
+			queued: `[{"kind":"uninstall_refused","occurred_at":"2026-01-01T00:00:00Z"}]`, want: 2},
+		{name: "never enrolled", enrolled: false, want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			data := filepath.Join(dir, "data")
+			if err := os.MkdirAll(data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.enrolled {
+				if err := os.WriteFile(filepath.Join(data, "identity.json"), []byte("{}"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.queued != "" {
+				if err := os.WriteFile(filepath.Join(data, "tamper-reports.json"), []byte(tc.queued), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := runScript(t, preremoveFor(t, dir, filepath.Join(dir, "gone", "dssone-agent"), data), map[string]string{
+				"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
+				"CALLS_FILE":         filepath.Join(dir, "calls"),
+			}, "remove")
+			if r.err != nil {
+				t.Fatalf("removal failed; a missing binary must not block it:\n%s", r.out)
+			}
+			body, _ := os.ReadFile(filepath.Join(data, "tamper-reports.json"))
+			if tc.want == 0 {
+				if len(body) != 0 {
+					t.Errorf("a report was queued for a machine that never enrolled: %s", body)
+				}
+				return
+			}
+			var reports []protocol.TamperReport
+			if err := json.Unmarshal(body, &reports); err != nil {
+				t.Fatalf("the queue does not parse as the agent's: %v\n%s", err, body)
+			}
+			if len(reports) != tc.want {
+				t.Fatalf("queued %d reports, want %d: %s", len(reports), tc.want, body)
+			}
+			last := reports[len(reports)-1]
+			if !protocol.TamperReportKind(last.Kind) || last.OccurredAt.IsZero() ||
+				!strings.Contains(last.Detail, "missing") {
+				t.Errorf("report = %+v", last)
+			}
+			if !strings.Contains(r.out, "recorded as tamper") {
+				t.Errorf("the removal output does not say it was recorded:\n%s", r.out)
 			}
 		})
 	}

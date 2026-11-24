@@ -282,12 +282,16 @@ type deviceTamperResponse struct {
 	Reports           []store.TamperReport   `json:"reports"`
 }
 
+// Tamper state is read by the roles that act on or audit it -- owner,
+// admin, auditor -- the same as GET /api/v1/security/agent and the Security
+// controls page. An analyst does not need to know which machines have had
+// their protection attacked, nor when a code was last used on them.
 func (s *Server) handleDeviceTamper(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
 		return
 	}
+	tenantID := p.TenantID
 	deviceID, ok := s.deviceIDOr400(w, r)
 	if !ok {
 		return
@@ -324,11 +328,11 @@ func (s *Server) handleDeviceTamper(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTamperSummary(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
 		return
 	}
+	tenantID := p.TenantID
 	sum, err := s.db.TamperSummaryFor(r.Context(), tenantID)
 	if err != nil {
 		s.fail(w, r, err)
