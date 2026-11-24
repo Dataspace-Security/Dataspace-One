@@ -91,6 +91,8 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 		result = a.answerIsolation(ctx, cmd.Payload)
 	case protocol.CommandKindRetrieveFile:
 		result = a.answerRetrieveFile(ctx, cmd.Payload)
+	case protocol.CommandKindRemoteSession:
+		result = a.answerRemoteSession(ctx, cmd.Payload)
 	default:
 		result.Error = "unsupported command kind: " + cmd.Kind
 	}

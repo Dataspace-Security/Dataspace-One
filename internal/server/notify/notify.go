@@ -67,6 +67,10 @@ const (
 	// FIMChanges is changes to watched files on one device on one day: one
 	// feed row per device-day, never one per change (0113).
 	FIMChanges Kind = "fim.changes"
+	// RemoteUnattended is an unattended remote session starting on a server
+	// or kiosk: nobody at the device was asked, so the owners are told
+	// (0115).
+	RemoteUnattended Kind = "remote.unattended"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -136,6 +140,10 @@ var Catalog = []Definition{
 	// Daily: file integrity is a summary, not an alarm per change.
 	{Kind: FIMChanges, Label: "Watched files changed", Note: "Daily summary of changes to hosts, sudoers, cron, services and startup files",
 		DefaultEmail: true, DefaultTiming: TimingDaily},
+	// Always on: nobody at the device was asked, so somebody must hear.
+	{Kind: RemoteUnattended, Label: "Unattended remote session started",
+		Note:         "A technician connected to a server or kiosk without anyone there to ask. Always on.",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true},
 }
 
 // Lookup finds a kind's definition.

@@ -67,6 +67,7 @@ import (
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/preflight"
+	"github.com/dataspace-security/dssone/internal/server/remote"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/retention"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
@@ -744,6 +745,26 @@ func run(cfg config, log *slog.Logger) error {
 	if sealer != nil && bundleSvc != nil {
 		itopsSvc = itops.New(db, sealer, bundleSvc, notifySvc, log)
 	}
+	// Remote connect: shared by the console (requests, the technician's
+	// signalling) and the agent listener (the device's), so both sides of a
+	// session see one mailbox on this replica. TURN credentials are derived
+	// from DLP_REMOTE_TURN_SECRET per request and never stored or logged;
+	// see docs/deploy/remote-connect.md.
+	remoteOpt := remote.Options{
+		Notify: notifySvc, Log: log, Wake: commandsSvc.Pending().Notify,
+		ICE: remote.ICEConfig{
+			STUNURLs:   splitList(os.Getenv("DLP_REMOTE_STUN_URLS")),
+			TURNURLs:   splitList(os.Getenv("DLP_REMOTE_TURN_URLS")),
+			TURNSecret: []byte(os.Getenv("DLP_REMOTE_TURN_SECRET")),
+		},
+	}
+	if sealer != nil && bundleSvc != nil {
+		remoteOpt.Sealer, remoteOpt.Keys = sealer, bundleSvc
+	}
+	remoteSvc := remote.New(db, remoteOpt)
+	// Settles sessions past a deadline (an unanswered prompt is a refusal).
+	// Each settle re-reads under a row lock, so it is safe on every replica.
+	go remoteSvc.Run(ctx)
 
 	// Break-glass elevation: shared by the console API (which asks it whether a
 	// caller holds a live grant on every request) and the expiry sweep below.
@@ -1155,6 +1176,7 @@ func run(cfg config, log *slog.Logger) error {
 		consoleOpts.Tamper = tamperSvc
 		consoleOpts.Exceptions = exceptionsSvc
 		consoleOpts.ITOps = itopsSvc
+		consoleOpts.Remote = remoteSvc
 		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")
 		// Licence governance is on-prem (single-tenant) only. There the signed
 		// licence is the authority on entitlement and prices, not a live catalogue:
@@ -1279,6 +1301,9 @@ func run(cfg config, log *slog.Logger) error {
 		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc, exceptionsSvc, itopsSvc)
 		if err != nil {
 			return err
+		}
+		if h, ok := agentSrvHandler(agentSrv); ok {
+			h.SetRemote(remoteSvc)
 		}
 		if agentSrv != nil {
 			servers = append(servers, agentSrv)
@@ -2044,4 +2069,25 @@ func runHealthCheck(ctx context.Context, url string) error {
 	}
 	fmt.Printf("ok %s\n", url)
 	return nil
+}
+
+// agentSrvHandler is the agent listener's handler, for the wiring that
+// follows buildAgentListener.
+func agentSrvHandler(srv *http.Server) (*agentapi.Server, bool) {
+	if srv == nil {
+		return nil, false
+	}
+	h, ok := srv.Handler.(*agentapi.Server)
+	return h, ok
+}
+
+// splitList reads a comma-separated environment value, dropping blanks.
+func splitList(raw string) []string {
+	var out []string
+	for _, v := range strings.Split(raw, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }

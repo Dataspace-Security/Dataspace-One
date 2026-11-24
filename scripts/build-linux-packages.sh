@@ -38,7 +38,7 @@ OUT="${OUT:-dist/pkg}"
 NFPM_IMAGE="goreleaser/nfpm:v2.49.0"
 
 for arch in $ARCHS; do
-    for bin in dssone-agent dssone-browser-host; do
+    for bin in dssone-agent dssone-browser-host dssone-remote-helper; do
         if [[ ! -f "dist/$bin-linux-$arch" ]]; then
             echo "build-linux-packages: missing dist/$bin-linux-$arch; run 'make release' first" >&2
             exit 1
@@ -71,6 +71,7 @@ trap 'rm -rf "$stage"' EXIT
 for arch in $ARCHS; do
     cp "dist/dssone-agent-linux-$arch" "$stage/dssone-agent"
     cp "dist/dssone-browser-host-linux-$arch" "$stage/dssone-browser-host"
+    cp "dist/dssone-remote-helper-linux-$arch" "$stage/dssone-remote-helper"
     for packager in deb rpm; do
         VERSION="$VERSION" ARCH="$arch" \
             run_nfpm package --config deploy/linux/nfpm.yaml --packager "$packager" --target "$OUT/"

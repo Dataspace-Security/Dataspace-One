@@ -196,3 +196,30 @@ func TestOperationsPermissionsAreTheOwnersAlone(t *testing.T) {
 		t.Errorf("custom-role set = %v", eff.Slice())
 	}
 }
+
+// Remote connect's permissions are the owner's alone among the built-in
+// roles (and inert until the workspace turns remote connect on, which the API
+// checks); an elevation never adds them, and a custom role can.
+func TestRemotePermissionsAreOwnerOnlyAndNeverElevated(t *testing.T) {
+	remote := []rbac.Permission{rbac.RemoteView, rbac.RemoteControl, rbac.RemoteFiles, rbac.RemoteShell}
+	for _, p := range remote {
+		if !rbac.Known(p) {
+			t.Fatalf("%s is not in the catalogue", p)
+		}
+		if !rbac.BuiltIn("owner").Has(p) {
+			t.Errorf("owner lacks %s", p)
+		}
+		for _, role := range []string{"admin", "analyst", "auditor"} {
+			if rbac.BuiltIn(role).Has(p) {
+				t.Errorf("%s holds %s by default", role, p)
+			}
+			if rbac.Effective(role, nil, true).Has(p) {
+				t.Errorf("an elevated %s holds %s", role, p)
+			}
+		}
+	}
+	helpdesk := rbac.Effective("analyst", []string{"remote.view", "remote.control"}, false)
+	if !helpdesk.Has(rbac.RemoteView) || !helpdesk.Has(rbac.RemoteControl) || helpdesk.Has(rbac.RemoteShell) {
+		t.Errorf("help-desk custom role = %v", helpdesk.Slice())
+	}
+}

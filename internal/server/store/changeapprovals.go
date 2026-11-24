@@ -49,7 +49,7 @@ func ChangeAction(a string) bool {
 	switch a {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
 		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
-		ChangeActionScriptRunHigh:
+		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended:
 		return true
 	}
 	return false

@@ -102,6 +102,9 @@ var tenantScopedTables = []string{
 	// IT operations: capability switches, device isolations, file
 	// retrievals and the quiet-FIM roll-up (0113).
 	"tenant_capabilities", "device_isolations", "file_retrievals", "fim_changes",
+	// Remote connect: the workspace switch, server/kiosk tags, sessions and
+	// the signalling mailbox (0115).
+	"remote_connect_settings", "device_remote_tags", "remote_sessions", "remote_session_signals",
 }
 
 func pgCode(err error) string {
