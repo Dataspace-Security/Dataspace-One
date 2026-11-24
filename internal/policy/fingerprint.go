@@ -73,6 +73,7 @@ func (in Input) CacheFingerprint() string {
 	default:
 		write("encrypted:" + strconv.FormatBool(*in.Destination.Encrypted))
 	}
+	writeAll(in.Destination.Recipients)
 	writeAll(in.SourceDomains)
 
 	write(in.Process)

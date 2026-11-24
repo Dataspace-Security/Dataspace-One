@@ -103,6 +103,10 @@ type Destination struct {
 	// Encrypted is whether the destination volume is encrypted, as the
 	// endpoint detected it; nil when it could not tell.
 	Encrypted *bool
+	// Recipients are the domains an email is addressed to, never the
+	// addresses (ClassifyRecipients). A destination.domains pattern matches
+	// when it matches any of them, as it does Domain.
+	Recipients []string
 }
 
 // Decision is the evaluator's output. It always carries enough information to
@@ -449,6 +453,11 @@ func (d DestinationSel) matches(in Input) bool {
 	for _, pat := range d.Domains {
 		if domainMatch(pat, in.Destination.Domain) {
 			return true
+		}
+		for _, r := range in.Destination.Recipients {
+			if domainMatch(pat, r) {
+				return true
+			}
 		}
 	}
 	return containsFold(d.USBVIDs, in.Destination.USBVID) ||

@@ -22,11 +22,14 @@ export type GapKind =
   | "insecure_transport"
   | "content_rejected"
   | "cannot_block"
-  | "platform_cannot_block";
+  | "platform_cannot_block"
+  | "ocr_unavailable";
 
 export interface CoverageGap {
   kind: GapKind;
-  severity: "critical" | "warning";
+  /** "info" is a fact worth showing, not a problem: never alerted on, and
+   *  it does not make a device one "with gaps" (OCR unavailable). */
+  severity: "critical" | "warning" | "info";
   title: string;
   detail: string;
   fix: string;
@@ -104,6 +107,9 @@ export interface DeviceProtection {
     verdict_timeouts: number;
     user_mode: boolean;
     insecure_transport: boolean;
+    /** Whether tesseract was found to read scanned images and image-only
+     *  PDFs; absent from agents that do not report it. */
+    ocr?: "available" | "unavailable";
   };
   gaps: CoverageGap[];
   silent_hours: number;
@@ -170,6 +176,7 @@ const GAP_LABELS: Record<GapKind, string> = {
   content_rejected: "refused content",
   cannot_block: "cannot block",
   platform_cannot_block: "macOS cannot block",
+  ocr_unavailable: "OCR unavailable",
 };
 
 /** A gap kind in two or three words, for a chip or a count. */
@@ -547,6 +554,33 @@ export function protectionItems(
     deliveryItem(p),
     stabilityItem(p),
     installItem(p),
+    ...ocrItem(p),
+  ];
+}
+
+/** Whether scanned images are read: shown only when the agent says. */
+function ocrItem(p: DeviceProtection): ProtectionItem[] {
+  const ocr = p.health.ocr;
+  if (!ocr) return [];
+  if (ocr === "available")
+    return [
+      {
+        key: "ocr",
+        label: "Scanned images (OCR)",
+        value: "Read",
+        tone: "good",
+        note: "Text in images and image-only PDFs is read with tesseract and checked like any other text.",
+      },
+    ];
+  return [
+    {
+      key: "ocr",
+      label: "Scanned images (OCR)",
+      value: "Not read",
+      tone: "neutral",
+      note: "Tesseract is not installed, so a photographed ID card or a scanned statement passes as an image.",
+      fix: gapFix(p, "ocr_unavailable"),
+    },
   ];
 }
 
@@ -558,9 +592,10 @@ export function protectionHeadline(p: DeviceProtection): {
   if (p.device.retired) return { label: "Retired", tone: "neutral" };
   if (p.gaps.some((g) => g.severity === "critical"))
     return { label: "Not protected as shown", tone: "critical" };
-  if (p.gaps.length > 0)
+  const problems = p.gaps.filter((g) => g.severity !== "info");
+  if (problems.length > 0)
     return {
-      label: `${p.gaps.length} coverage gap${p.gaps.length === 1 ? "" : "s"}`,
+      label: `${problems.length} coverage gap${problems.length === 1 ? "" : "s"}`,
       tone: "warning",
     };
   if (!p.health.reported)
@@ -584,6 +619,7 @@ const CHANNEL_WORDS: Record<string, string> = {
   ai_response: "AI response",
   fim: "file integrity",
   file: "files at rest",
+  code_push: "code push",
 };
 
 /** "USB, browser upload" or "every channel". */

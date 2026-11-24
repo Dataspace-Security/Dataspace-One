@@ -506,6 +506,8 @@ func channelPhrase(channel string) string {
 		return "a screenshot"
 	case "ai_prompt", "ai_response":
 		return "use of an AI assistant"
+	case "code_push":
+		return "a git push"
 	case "":
 		return "an activity on a company device"
 	}

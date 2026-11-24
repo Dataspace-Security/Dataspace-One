@@ -16,6 +16,7 @@ import {
 } from "../lib/nav";
 import { PageHead } from "../components/ui";
 import { CorporateDomainsCard } from "../components/CorporateDomains";
+import { OutlookAddinCard } from "../components/OutlookAddinCard";
 import { PrivacyCard } from "../components/PrivacyCard";
 
 /**
@@ -70,6 +71,10 @@ export function SettingsHome({
         ))}
 
         <CorporateDomainsCard
+          canEdit={session.role === "owner" || session.role === "admin"}
+        />
+
+        <OutlookAddinCard
           canEdit={session.role === "owner" || session.role === "admin"}
         />
 

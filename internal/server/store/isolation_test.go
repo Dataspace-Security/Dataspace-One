@@ -82,6 +82,8 @@ var tenantScopedTables = []string{
 	// Approved exceptions on the device, offline codes, and the per-device
 	// exceptions document sequence (0102).
 	"exception_grants", "exception_code_keys", "device_exception_state",
+	// The Outlook add-in's per-tenant token (0107).
+	"mail_addin_tokens",
 }
 
 func pgCode(err error) string {
