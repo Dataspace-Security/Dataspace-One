@@ -16,9 +16,11 @@ import {
   packPolicy,
   packPolicyName,
   packsToCreate,
+  patchCard,
   posture,
   showsChecklist,
 } from "./home";
+import { complianceHeadline, type PatchCompliance } from "./patchLive";
 
 function state(
   done: Partial<Record<OnboardingStep["id"], boolean>>,
@@ -53,6 +55,24 @@ function device(over: Partial<Device>): Device {
     RetiredAt: null,
     ...over,
   } as Device;
+}
+
+function compliance(over: Partial<PatchCompliance>): PatchCompliance {
+  return {
+    percent: 0,
+    compliant: 0,
+    total: 0,
+    missing: 0,
+    unknown: 0,
+    not_reporting: 0,
+    excepted: 0,
+    approved_packages: 1,
+    kev_outstanding: 0,
+    reboot_pending: 0,
+    freshness_hours: 72,
+    computed_at: "2026-11-24T00:00:00Z",
+    ...over,
+  };
 }
 
 describe("checklist", () => {
@@ -223,19 +243,48 @@ describe("posture", () => {
 
     const withPatches = posture({
       summary: { bundle_version: 5 },
-      patches: {
-        needed: [],
-        approved_packages: [],
-        total_endpoints: 10,
-        total_needed: 1,
-        total_approved: 3,
-        inventory_unreported: 0,
-      },
+      patches: compliance({ percent: 90, compliant: 9, total: 10, missing: 1 }),
       now: NOW,
     });
     expect(withPatches).toEqual([
       expect.objectContaining({ id: "patches", value: "90%", tone: "good" }),
     ]);
+  });
+
+  // The card shows the server's figure as it is: Home never recomputes it, so
+  // it cannot drift from the Patches page header, which reads the same
+  // endpoint (GET /api/v1/patch/compliance).
+  it("reads the patch compliance figure the Patches page shows", () => {
+    const c = compliance({
+      percent: 33,
+      compliant: 2,
+      total: 6,
+      missing: 1,
+      unknown: 3,
+      not_reporting: 1,
+      kev_outstanding: 1,
+    });
+    const card = patchCard(c);
+    expect(card).toMatchObject({
+      id: "patches",
+      percent: 33,
+      value: "33%",
+      tone: "critical",
+      href: "/patches/needed",
+    });
+    // Silent devices are named, not hidden in the percentage.
+    expect(card.sub).toBe(
+      "1 missing an approved patch · 3 not confirmed · 1 known-exploited fix outstanding",
+    );
+    expect(complianceHeadline(c)).toBe("33% fully patched");
+    expect(patchCard(compliance({ percent: null, total: 0 }))).toMatchObject({
+      value: "No devices",
+      tone: "neutral",
+      percent: undefined,
+    });
+    expect(
+      patchCard(compliance({ percent: 100, compliant: 4, total: 4 })).sub,
+    ).toBe("all 4 devices have every approved patch");
   });
 
   it("points an empty workspace at its first step", () => {

@@ -41,6 +41,7 @@ const TARGET_LABELS: Record<string, string> = {
   not_applicable: "Not applicable",
   exception: "Exception",
   lost_after_install: "Lost after install",
+  cancelled: "Pulled back",
 };
 
 export function targetStateLabel(state: string): string {
