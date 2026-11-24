@@ -202,6 +202,17 @@ func (f *Forwarder) drain(ctx context.Context, d store.SIEMDestination) error {
 	}
 	defer sink.Close()
 
+	if err := f.drainEvents(ctx, d, dest, sink); err != nil {
+		return err
+	}
+	if is, ok := sink.(IncidentSink); ok {
+		return f.drainIncidents(ctx, d, is)
+	}
+	return nil
+}
+
+// drainEvents sends the events due for one destination.
+func (f *Forwarder) drainEvents(ctx context.Context, d store.SIEMDestination, dest Destination, sink Sink) error {
 	for i := 0; i < MaxBatchesPerPass; i++ {
 		events, err := f.db.EventsAfter(ctx, d.TenantID, d.CursorAt, d.CursorID, Lag, BatchSize)
 		if err != nil {
@@ -252,6 +263,48 @@ func (f *Forwarder) drain(ctx context.Context, d store.SIEMDestination) error {
 	return nil
 }
 
+// drainIncidents sends the incidents that changed since the destination's
+// incident cursor, under the same rules as events: the user as the tenant's
+// lists show it (never revealed), the cursor moved only past what was sent,
+// and MinRisk not applied -- an incident's risk changes as it grows, and a
+// SIEM that saw an incident open but never saw it resolve would hold a
+// case open forever.
+func (f *Forwarder) drainIncidents(ctx context.Context, d store.SIEMDestination, sink IncidentSink) error {
+	at, id, err := f.db.SIEMIncidentCursor(ctx, d.TenantID, d.ID)
+	if err != nil {
+		return fmt.Errorf("siem: read incident cursor: %w", err)
+	}
+	for i := 0; i < MaxBatchesPerPass; i++ {
+		incidents, err := f.db.IncidentsChangedAfter(ctx, d.TenantID, at, id, Lag, BatchSize)
+		if err != nil {
+			return fmt.Errorf("siem: read incidents: %w", err)
+		}
+		if len(incidents) == 0 {
+			return nil
+		}
+		view, err := f.people.ForTenant(ctx, d.TenantID)
+		if err != nil {
+			view = people.Opaque()
+		}
+		for i := range incidents {
+			incidents[i].UserRef, _ = view.User(incidents[i].UserRef, false)
+		}
+		if err := sink.SendIncidents(ctx, f.host, incidents); err != nil {
+			return err
+		}
+		last := incidents[len(incidents)-1]
+		if err := f.db.AdvanceSIEMIncidentCursor(ctx, d.TenantID, d.ID,
+			last.UpdatedAt, last.ID, len(incidents)); err != nil {
+			return fmt.Errorf("siem: advance incident cursor: %w", err)
+		}
+		at, id = last.UpdatedAt, ptr(last.ID)
+		if len(incidents) < BatchSize {
+			return nil
+		}
+	}
+	return nil
+}
+
 // destination converts a stored row into the sink's view of it, unsealing the
 // webhook secret at the last possible moment.
 func (f *Forwarder) destination(ctx context.Context, d store.SIEMDestination) (Destination, error) {
@@ -261,7 +314,9 @@ func (f *Forwarder) destination(ctx context.Context, d store.SIEMDestination) (D
 		URL:     d.URL,
 		MinRisk: d.MinRisk,
 		Reach:   f.reach,
+		Config:  d.Config,
 	}
+
 	if len(d.SecretSealed) > 0 {
 		if f.sealer == nil {
 			return Destination{}, fmt.Errorf("siem: no sealer configured")

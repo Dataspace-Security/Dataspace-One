@@ -30,6 +30,9 @@ type siemRequest struct {
 	Secret  string `json:"secret,omitempty"`
 	MinRisk *int   `json:"min_risk,omitempty"`
 	Enabled *bool  `json:"enabled,omitempty"`
+	// Config is the kind's non-secret settings; Sentinel's directory,
+	// application, rule and stream names (siem.SentinelConfig).
+	Config json.RawMessage `json:"config,omitempty"`
 }
 
 func (s *Server) handleListSIEMDestinations(w http.ResponseWriter, r *http.Request) {
@@ -82,10 +85,14 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 	dest.TenantID = p.TenantID
 	// A HEC destination is useless without its token. A re-save may leave it
 	// out (the stored one is kept, as a webhook secret is), but one must exist.
-	if dest.Kind == siem.KindSplunkHEC && req.Secret == "" {
+	if (dest.Kind == siem.KindSplunkHEC || dest.Kind == siem.KindSentinel) && req.Secret == "" {
 		stored, err := s.siemByName(r, p.TenantID, dest.Name)
-		if err != nil || len(stored.SecretSealed) == 0 {
-			writeError(w, r, http.StatusBadRequest, "a Splunk HEC destination needs its token (the HEC token from Splunk)")
+		if err != nil || len(stored.SecretSealed) == 0 || stored.Kind != dest.Kind {
+			msg := "a Splunk HEC destination needs its token (the HEC token from Splunk)"
+			if dest.Kind == siem.KindSentinel {
+				msg = "a Sentinel destination needs its application's client secret (from Entra ID)"
+			}
+			writeError(w, r, http.StatusBadRequest, msg)
 			return
 		}
 	}
@@ -171,7 +178,8 @@ func (s *Server) handleTestSIEMDestination(w http.ResponseWriter, r *http.Reques
 		Name: stored.Name, Kind: stored.Kind, URL: stored.URL,
 		// MinRisk is deliberately not applied: a test that silently delivered
 		// nothing because the threshold filtered it would read as a pass.
-		Reach: s.siemReach,
+		Reach:  s.siemReach,
+		Config: stored.Config,
 	}
 	if len(stored.SecretSealed) > 0 && s.sealer != nil {
 		secret, err := s.sealer.Open(r.Context(), stored.SecretSealed)
@@ -278,6 +286,25 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 		if err := s.siemAddrOK(host); err != nil {
 			return store.SIEMDestination{}, err
 		}
+	case siem.KindSentinel:
+		// The URL is the data collection endpoint's logs ingestion
+		// endpoint; the rest is in config, checked here so a typo in a GUID
+		// is a form error rather than a 404 from Azure later.
+		u, err := url.Parse(d.URL)
+		if err != nil || u.Host == "" {
+			return store.SIEMDestination{}, fmt.Errorf("sentinel url (the data collection endpoint) is not a URL")
+		}
+		if u.Scheme != "https" && !(u.Scheme == "http" && s.siemReach == siem.ReachPrivate) {
+			return store.SIEMDestination{}, fmt.Errorf("sentinel url must be https")
+		}
+		if err := s.siemAddrOK(u.Hostname()); err != nil {
+			return store.SIEMDestination{}, err
+		}
+		cfg, err := siem.ParseSentinelConfig(req.Config)
+		if err != nil {
+			return store.SIEMDestination{}, errors.New(strings.TrimPrefix(err.Error(), "siem: "))
+		}
+		d.Config, _ = json.Marshal(cfg)
 	case siem.KindWebhook, siem.KindSplunkHEC:
 		u, err := url.Parse(d.URL)
 		if err != nil || u.Host == "" {
@@ -290,7 +317,8 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 			return store.SIEMDestination{}, err
 		}
 	default:
-		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook, splunk_hec")
+		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook, splunk_hec, sentinel")
+
 	}
 	return d, nil
 }
