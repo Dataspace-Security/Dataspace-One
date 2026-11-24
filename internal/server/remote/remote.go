@@ -621,13 +621,18 @@ func (s *Service) List(ctx context.Context, tenantID uuid.UUID, f store.RemoteSe
 }
 
 // CheckToken reports whether token is the session's grant token. A session
-// that has ended holds no hash, so no token matches it.
-func CheckToken(sess store.RemoteSession, token string) bool {
+// that has ended holds no hash, so no token matches it; it is then ErrBadToken
+// like any other mismatch, not a distinct error, because an ended session has
+// no live token to be wrong about.
+func CheckToken(sess store.RemoteSession, token string) error {
 	if len(sess.TokenHash) != sha256.Size || token == "" {
-		return false
+		return ErrBadToken
 	}
 	sum := sha256.Sum256([]byte(token))
-	return subtle.ConstantTimeCompare(sum[:], sess.TokenHash) == 1
+	if subtle.ConstantTimeCompare(sum[:], sess.TokenHash) == 1 {
+		return nil
+	}
+	return ErrBadToken
 }
 
 // --- The technician ends it ----------------------------------------------------------

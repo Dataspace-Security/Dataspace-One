@@ -254,7 +254,7 @@ func TestRemoteSessionSignallingWithAFakeAgent(t *testing.T) {
 		strings.Join(final.CapabilitiesUsed, ",") != "view,control" {
 		t.Errorf("final = %+v", final)
 	}
-	if remote.CheckToken(final, token) {
+	if err := remote.CheckToken(final, token); err == nil {
 		t.Error("the grant token still matches an ended session")
 	}
 	var left int
