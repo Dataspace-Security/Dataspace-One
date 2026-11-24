@@ -81,10 +81,15 @@ grep -qx 'ExecStart=/usr/bin/dssone-agent run -data-dir /var/lib/dataspace-dlp' 
 grep -qx 'WantedBy=multi-user.target' "$UNIT" || fail "unit has no multi-user.target install section"
 grep -qx 'RuntimeDirectory=dssone' "$UNIT" || fail "unit does not create /run/dssone, where the browser channel listens"
 [ -f /usr/share/dssone-agent/agent.env.example ] || fail "agent.env.example missing"
+# Remote connect's desktop-session helper and the autostart entry that runs
+# it at sign-in (docs/deploy/remote-connect.md).
+[ -x /usr/bin/dssone-remote-helper ] || fail "/usr/bin/dssone-remote-helper missing or not executable"
+[ "$(mode_of /usr/bin/dssone-remote-helper)" = 755 ] || fail "helper mode is $(mode_of /usr/bin/dssone-remote-helper)"
+grep -qx 'Exec=/usr/bin/dssone-remote-helper' /etc/xdg/autostart/dssone-remote-helper.desktop || fail "the autostart entry does not run the packaged helper"
 [ ! -e /etc/systemd/system/DataspaceDLPAgent.service ] || fail "the unit was registered without enrolment"
 [ ! -e /etc/systemd/system/multi-user.target.wants/DataspaceDLPAgent.service ] || fail "the unit was enabled without enrolment"
 [ ! -e /etc/dssone/agent.env ] || fail "the package created /etc/dssone/agent.env"
-pass "binary, unit and example env file in place; unit not enabled"
+pass "binary, unit, example env file and the remote helper's autostart entry in place; unit not enabled"
 
 /usr/bin/dssone-agent status | grep -qx "not enrolled" || fail "status does not say 'not enrolled'"
 pass "dssone-agent runs here and reports 'not enrolled'"
@@ -144,7 +149,10 @@ out=$(remove_pkg 2>&1) || { echo "$out"; fail "removal failed"; }
 echo "$out" | grep -q "service removed" || { echo "$out"; fail "preremove did not run uninstall"; }
 installed && fail "package still installed after removal"
 [ ! -e /usr/bin/dssone-agent ] || fail "binary left behind"
+[ ! -e /usr/bin/dssone-remote-helper ] || fail "the remote helper binary was left behind"
 [ ! -e "$UNIT" ] || fail "unit left behind"
+# The autostart entry is a conffile: a non-purged deb removal keeps it (the
+# administrator's own), an rpm removal takes it. Check neither way.
 [ -f /etc/dssone/agent.env ] || fail "removal deleted the administrator's env file"
 pass "removes cleanly, runs uninstall, leaves the administrator's env file"
 

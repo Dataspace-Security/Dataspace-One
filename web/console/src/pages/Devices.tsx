@@ -28,6 +28,7 @@ import { OfflineExceptionCode } from "../components/OfflineExceptionCode";
 import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
 import { DeviceScriptRuns } from "../components/ScriptRunOutput";
 import { DeviceIsolation } from "../components/DeviceIsolation";
+import { RemoteConnectAction } from "../components/RemoteConnect";
 import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
 
 const RING_NAMES = [
@@ -1172,6 +1173,11 @@ function DeviceDrawer({
         {device.RetiredAt ? null : <DeviceIsolation deviceId={device.ID} />}
         {canIssueCode ? <OfflineExceptionCode deviceId={device.ID} /> : null}
         <DeviceScriptRuns deviceId={device.ID} />
+        <RemoteConnectAction
+          deviceId={device.ID}
+          hostname={device.Hostname}
+          retired={Boolean(device.RetiredAt)}
+        />
         {detail.error ? (
           <p className="tile-note attention" style={{ margin: 0 }}>
             {detail.error}

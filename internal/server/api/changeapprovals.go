@@ -572,6 +572,10 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 	}
 	if body.Action == store.ChangeActionScriptRunHigh {
 		writeError(w, r, http.StatusBadRequest, "a high-tier script always needs a second person; there is no mode to set")
+	}
+	if body.Action == store.ChangeActionRemoteUnattended {
+		// Not a tenant's choice: nobody is at the device to say no (remote.go).
+		writeError(w, r, http.StatusBadRequest, "an unattended remote session always needs a second person")
 		return
 	}
 	if body.Mode != store.ChangeModeDirect && body.Mode != store.ChangeModeTwoPerson {
@@ -632,6 +636,9 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		// Owner-only to ask, like billing, so the approver is held to the
 		// level billing's is: approval.configure, an administrator.
 		return rbac.ApprovalConfigure, true
+	case store.ChangeActionRemoteUnattended:
+		// The second person must be able to start a session themselves.
+		return rbac.RemoteView, true
 	case store.ChangeActionBilling:
 		// Not rbac.BillingChange: that is owner-only, and the one who asks for a
 		// billing change is an owner, so requiring it of the approver too would

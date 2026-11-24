@@ -37,6 +37,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
 	"github.com/dataspace-security/dssone/internal/agent/procstat"
 	"github.com/dataspace-security/dssone/internal/agent/quietfim"
+	agentremote "github.com/dataspace-security/dssone/internal/agent/remote"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
@@ -148,6 +149,10 @@ type Agent struct {
 	// file-integrity monitoring of the built-in watch sets (ops.go).
 	ops      *isolation.Manager
 	quietFIM *quietfim.Monitor
+	// remote runs remote connect sessions: verifies each grant and relays
+	// between the helper in the person's desktop session and the control
+	// plane (remotesession.go).
+	remote *agentremote.Manager
 }
 
 // Options assemble an agent.
@@ -302,6 +307,7 @@ func New(opt Options) (*Agent, error) {
 		exceptionInterval: opt.ExceptionInterval,
 	}
 	a.newOps(opt.Executable)
+	a.remote = newRemoteManager(a)
 	a.shim = verdict.New(verdict.Options{
 		Decider: shimDecider{a}, Log: opt.Log,
 		// Per-policy fail-closed (ADR-0004 control 2): consulted only when the
@@ -520,6 +526,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("ops", func() { a.opsLoop(ctx) })
 	start("isolation", func() { a.ops.Run(ctx, 0) })
 	start("fim", func() { a.quietFIM.Run(ctx) })
+	start("remote", func() { a.remoteLoop(ctx) })
 	if a.updater != nil {
 		start("selfupdate", func() { a.updater.Run(ctx) })
 	}

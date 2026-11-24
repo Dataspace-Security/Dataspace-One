@@ -26,6 +26,7 @@ import {
 } from "../components/ui";
 import { SignInSecurityCard } from "../components/SignInSecurity";
 import { CapabilitiesCard } from "../components/CapabilitiesCard";
+import { RemoteConnectSettings } from "../components/RemoteConnectSettings";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -129,6 +130,8 @@ export function SecurityControls({
           isOwner={isOwner}
         />
       ) : null}
+
+      <RemoteConnectSettings session={session} />
     </>
   );
 }

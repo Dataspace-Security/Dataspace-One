@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DSS ONE remote support
+Comment=Asks before anyone from your IT team can see your screen, and shows a banner while they do
+Exec=/usr/bin/dssone-remote-helper
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-AutoRestart=true
+X-KDE-autostart-after=panel

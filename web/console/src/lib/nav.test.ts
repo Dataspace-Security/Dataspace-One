@@ -177,6 +177,7 @@ describe("entitlements", () => {
       "/scripts",
       "/inventory",
       "/fim",
+      "/remote",
     ]);
   });
 

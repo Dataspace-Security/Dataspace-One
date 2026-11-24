@@ -214,7 +214,8 @@ func BuiltIn(role string) Set {
 	switch role {
 	case builtinOwner:
 		s := adminSet()
-		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify} {
+		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify,
+			RemoteView, RemoteControl, RemoteFiles, RemoteShell} {
 			s[p] = struct{}{}
 		}
 		for _, p := range Operations {

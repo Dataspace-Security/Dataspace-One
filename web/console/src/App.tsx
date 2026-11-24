@@ -25,6 +25,8 @@ import {
 import { Dashboard } from "./pages/Dashboard";
 import { DataFlow } from "./pages/DataFlow";
 import { Devices } from "./pages/Devices";
+import { RemoteSessionPage } from "./pages/RemoteSession";
+import { RemoteSessions } from "./pages/RemoteSessions";
 import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
@@ -387,6 +389,25 @@ function Shell({
                   path="/devices"
                   element={
                     <Devices
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* Remote connect: the history, and one session's viewer. */}
+                <Route
+                  path="/remote"
+                  element={
+                    <RemoteSessions
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/remote/:id"
+                  element={
+                    <RemoteSessionPage
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />

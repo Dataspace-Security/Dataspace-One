@@ -26,6 +26,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/remote"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
@@ -124,6 +125,9 @@ type Server struct {
 	// files and FIM roll-ups; nil leaves those routes answering 503. See
 	// SetITOps.
 	itops *itops.Service
+	// remote is remote connect; nil leaves its routes answering 503. See
+	// SetRemote.
+	remote *remote.Service
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -224,6 +228,10 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + protocol.OpsIsolationPath, Handler: s.handleIsolationReport},
 		{Pattern: "PUT " + protocol.RetrievalUploadPath, Handler: s.handleRetrievalUpload},
 		{Pattern: "POST " + protocol.FIMReportPath, Handler: s.handleFIMReport},
+		{Pattern: "POST " + protocol.RemoteStatePath, Handler: s.handleRemoteState},
+		{Pattern: "GET " + protocol.RemoteSignalPath, Handler: s.handleRemoteSignalPoll},
+		{Pattern: "POST " + protocol.RemoteSignalPath, Handler: s.handleRemoteSignalPost},
+		{Pattern: "GET " + protocol.RemoteICEPath, Handler: s.handleRemoteICE},
 	}
 }
 
