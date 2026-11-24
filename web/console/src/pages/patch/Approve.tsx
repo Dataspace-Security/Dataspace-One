@@ -13,7 +13,6 @@ import {
   EmptyState,
   Loading,
   Notice,
-  PageHead,
 } from "../../components/ui";
 import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
 
@@ -32,7 +31,7 @@ type Pending =
     };
 
 /**
- * Patches · Approve.
+ * Approvals, on the Patches page.
  *
  * The approval queue: quarantined packages and deployments waiting for the
  * two-person rule. Nothing installs that is not verified, approved and
@@ -40,7 +39,11 @@ type Pending =
  * need an owner or admin and a reason; the API enforces both again, and its
  * refusals (for example approving your own deployment) are shown verbatim.
  */
-export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
+export function ApprovalsPanel({
+  session,
+  onUnauthenticated,
+  onChanged,
+}: PatchPageProps & { onChanged?: () => void }) {
   const isAdmin = isPatchAdmin(session);
   const packages = useAsync(() => api.patchPackages(), [], {
     onUnauthenticated,
@@ -68,6 +71,7 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
       setPending(undefined);
       packages.reload();
       deployments.reload();
+      onChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -92,11 +96,16 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
   if (loadError && !packages.data) return <Notice>{loadError}</Notice>;
 
   return (
-    <>
-      <PageHead
-        title="Approve patches"
-        subtitle="Patches awaiting sign-off before they are allowed to deploy."
-      />
+    <section aria-label="Approvals" id="approvals">
+      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
+        <div>
+          <h2 className="card-title">Approvals</h2>
+          <p>
+            Packages and deployments waiting for sign-off, and the approved
+            catalogue (revoke stops every install of a package).
+          </p>
+        </div>
+      </div>
       {error ? <Notice>{error}</Notice> : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {!isAdmin ? (
@@ -176,7 +185,7 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
           />
         )}
       </div>
-    </>
+    </section>
   );
 }
 

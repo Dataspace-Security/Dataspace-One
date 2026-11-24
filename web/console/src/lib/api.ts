@@ -720,7 +720,8 @@ export type ChangeAction =
   | "retention.change"
   | "billing.change"
   | "bundle.publish"
-  | "agent.secrets.rotate";
+  | "agent.secrets.rotate"
+  | "patch.expedite";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 
@@ -1699,6 +1700,13 @@ export interface PatchNewDeployment {
   admin_only: boolean;
   bandwidth_kbps: number;
   defer_step_minutes: number;
+  /** groups (the rings above) | fleet (pilot .. general; rings filled in). */
+  ring_mode?: string;
+  /** standard | cautious | emergency; sets the soak and success gate. */
+  speed?: string;
+  soak_minutes?: number;
+  min_success_pct?: number;
+  auto_ring_limit?: number;
 }
 
 export interface PatchDeployment extends PatchNewDeployment {
@@ -1720,6 +1728,11 @@ export interface PatchDeployment extends PatchNewDeployment {
   scope_endpoints: number;
   scope_excluded: number;
   policy_rev: number;
+  ring_entered_at?: string;
+  /** manual | rule | expedite */
+  source?: string;
+  /** The promoter's reading of the current ring (gated deployments). */
+  promotion?: { ring_name: string; reason: string; promote: boolean };
 }
 
 export interface PatchTarget {

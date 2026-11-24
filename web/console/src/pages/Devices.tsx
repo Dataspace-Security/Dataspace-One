@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useContext, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Copy, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
@@ -26,6 +26,8 @@ import {
 } from "../components/DeviceProtection";
 import { OfflineExceptionCode } from "../components/OfflineExceptionCode";
 import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
+import { DevicePatches } from "../components/DevicePatches";
+import { PlanContext } from "../components/PlanNotice";
 import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
 
 const RING_NAMES = [
@@ -1009,6 +1011,7 @@ function DeviceDrawer({
   canRevealUninstallCode?: boolean;
 }) {
   const detail = useAsync(() => api.getDevice(device.ID), [device.ID]);
+  const holdsPatcher = !!useContext(PlanContext).account?.products?.patcher;
 
   return (
     <aside className="triage-aside" aria-label="Selected device">
@@ -1162,6 +1165,9 @@ function DeviceDrawer({
           os={device.OS}
           canReveal={canRevealUninstallCode}
         />
+        {holdsPatcher && !device.RetiredAt ? (
+          <DevicePatches deviceId={device.ID} />
+        ) : null}
         {canIssueCode ? <OfflineExceptionCode deviceId={device.ID} /> : null}
         {detail.error ? (
           <p className="tile-note attention" style={{ margin: 0 }}>
