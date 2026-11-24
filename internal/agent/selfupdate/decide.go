@@ -37,7 +37,11 @@ type Env struct {
 	// PackageManaged is a deb or rpm install, which its package manager
 	// updates.
 	PackageManaged bool
-	State          State
+	// ReadOnlyDir names the executable's directory when the service's
+	// sandbox keeps it read-only (an older unit, written before the agent
+	// listed its install directory in ReadWritePaths=); empty otherwise.
+	ReadOnlyDir string
+	State       State
 	// HavePrevious is whether the previous binary is still on disk.
 	HavePrevious bool
 }
@@ -68,6 +72,10 @@ func Decide(o Offer, e Env) Decision {
 	case !e.Supervised:
 		return Decision{Action: Refuse, Reason: "not running under a service manager, so nothing would " +
 			"start the new version after it exits"}
+	case e.ReadOnlyDir != "":
+		return Decision{Action: Refuse, Reason: "the service keeps " + e.ReadOnlyDir + " read-only " +
+			"(ProtectSystem=strict without it in ReadWritePaths=), so the new binary cannot be put in place; " +
+			"run `dssone-agent install` again from there to rewrite the unit, after which it updates itself"}
 	}
 	if e.State.Phase == phasePending {
 		return Decision{Action: Nothing, Reason: fmt.Sprintf("still confirming %s", e.State.Target)}

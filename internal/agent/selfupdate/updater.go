@@ -47,6 +47,9 @@ type Options struct {
 	Supervised bool
 	// PackageManaged is a deb or rpm install; see PackageManaged.
 	PackageManaged bool
+	// ReadOnlyDir reports whether the executable's directory is read-only to
+	// this process; the default asks the kernel (Linux only). A seam for tests.
+	ReadOnlyDir func(dir string) bool
 	// RenameAside swaps by renaming the running binary away first; the
 	// default is true on Windows only. See Install.
 	RenameAside *bool
@@ -100,6 +103,9 @@ func New(opt Options) (*Updater, error) {
 	}
 	if opt.Restart == nil {
 		opt.Restart = func() {}
+	}
+	if opt.ReadOnlyDir == nil {
+		opt.ReadOnlyDir = readOnlyDir
 	}
 	aside := opt.GOOS == "windows"
 	if opt.RenameAside != nil {
@@ -215,11 +221,15 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 	u.mu.Lock()
 	st := u.st
 	u.mu.Unlock()
-	d := Decide(offer, Env{
+	env := Env{
 		Running: u.opt.Running, UserMode: u.opt.UserMode, Insecure: u.opt.Insecure,
 		Supervised: u.opt.Supervised, PackageManaged: u.opt.PackageManaged,
 		State: st, HavePrevious: prevErr == nil,
-	})
+	}
+	if dir := filepath.Dir(u.opt.Exe); !u.opt.PackageManaged && u.opt.ReadOnlyDir(dir) {
+		env.ReadOnlyDir = dir
+	}
+	d := Decide(offer, env)
 	switch d.Action {
 	case Nothing:
 		return nil

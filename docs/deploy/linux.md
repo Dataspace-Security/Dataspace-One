@@ -185,6 +185,16 @@ health check, so a mixed fleet's update is not halted by them. They count as
 on the new version once your repository carries it and they upgrade. Upgrade
 Linux machines with packages.
 
+**An agent installed by hand updates itself.** `dssone-agent install` run from
+anywhere else (`/usr/local/bin`, `/opt/dssone`) writes a unit that also lists
+the binary's own directory in `ReadWritePaths=`, so the swap can put the new
+binary there under `ProtectSystem=strict`. Use a directory that holds only the
+agent where you can: that whole directory becomes writable to the service. An
+agent whose unit was written before this (a hand install that never re-ran
+`install`) finds the directory read-only and reports the offer as *refused*,
+with the fix: run `sudo /usr/local/bin/dssone-agent install` again (the identity
+is kept), after which it updates itself.
+
 ## Uninstall
 
 ```sh

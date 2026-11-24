@@ -29,8 +29,11 @@ package service
 import (
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 )
 
 // Name is the service identifier, and Label is what a person sees in Services
@@ -169,7 +172,18 @@ func (d Definition) SystemdUnit() (string, error) {
 	// is what lets it see them; these confine what that root can reach.
 	b.WriteString("NoNewPrivileges=true\n")
 	b.WriteString("ProtectSystem=strict\n")
-	b.WriteString("ReadWritePaths=" + d.DataDir + "\n")
+	b.WriteString("ReadWritePaths=" + quoteUnit([]string{d.DataDir}) + "\n")
+	// The directory holding the agent, when the agent updates itself there:
+	// the swap writes dssone-agent.new and .prev beside it and renames, so
+	// under ProtectSystem=strict it fails without this. Not for a deb or rpm
+	// install in /usr/bin, which the package manager updates (and where the
+	// unit must stay exactly deploy/linux/DataspaceDLPAgent.service). The
+	// agent is root either way; this widens what its sandbox lets it write
+	// by the one directory it was installed into by hand.
+	if dir := path.Dir(d.Executable); dir != d.DataDir && dir != "/" &&
+		!selfupdate.InManagedDir(d.Executable) {
+		b.WriteString("ReadWritePaths=" + quoteUnit([]string{dir}) + "\n")
+	}
 	// /run/dssone, where a system agent serves the browser channel (see
 	// internal/agent/browser/listener_other.go): the state directory is root's
 	// alone, and the browser's host runs as the signed-in user. Under
