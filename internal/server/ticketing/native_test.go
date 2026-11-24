@@ -89,6 +89,14 @@ func (f *fakeVendor) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/issue"):
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": "10042", "key": "SEC-42", "self": f.srv.URL + "/rest/api/3/issue/10042"})
+	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/project/"):
+		key := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		if key != "SEC" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"errorMessages":["No project could be found with key '`+key+`'."]}`)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "10000", "key": key, "name": "Security Operations"})
 	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/issue/"):
 		key := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		if f.gone[key] {
