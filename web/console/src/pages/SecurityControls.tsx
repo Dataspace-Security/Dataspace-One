@@ -25,6 +25,7 @@ import {
   Switch,
 } from "../components/ui";
 import { SignInSecurityCard } from "../components/SignInSecurity";
+import { CapabilitiesCard } from "../components/CapabilitiesCard";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -113,6 +114,8 @@ export function SecurityControls({
           onError={(text) => say("error", text)}
         />
       </div>
+
+      <CapabilitiesCard onUnauthenticated={onUnauthenticated} />
 
       <TamperReports
         summary={summary}

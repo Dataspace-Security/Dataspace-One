@@ -1,0 +1,278 @@
+package protocol
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// IT operations, consent first (Phase 8).
+//
+// Every capability here can hurt the person at the device, so each starts off
+// for a tenant until an owner switches it on under Settings, Security controls,
+// and every use is audited on the server. The device is told what is on in one
+// small signed document, the ops document, that it fetches at OpsPath on a
+// slow poll and receives inside the isolate and release commands for speed.
+//
+// The document is signed with the tenant key the agent pinned at enrolment,
+// like the agent settings and the exceptions document, under its own context
+// (OpsContext), so none of the three can be presented as another. It carries
+// a device's isolation order: who can answer for the server must not be able
+// to cut a laptop off, or let one back on, by sending JSON.
+//
+// Ordering: IssuedAt is the database clock at signing. An agent applies a
+// document only if it is not older than the one it holds, so a captured
+// "not isolated" document cannot be replayed after an isolation.
+
+// OpsPath is where an agent fetches its ops document (GET).
+const OpsPath = "/api/agent/v1/ops"
+
+// OpsIsolationPath is where an agent reports what it did about an isolation
+// order (POST IsolationReport): applied, failed, released offline, expired.
+const OpsIsolationPath = "/api/agent/v1/ops/isolation"
+
+// RetrievalUploadPath is where an agent uploads a retrieved file (PUT, raw
+// bytes, at most the payload's MaxBytes). {id} is the retrieval id.
+const RetrievalUploadPath = "/api/agent/v1/retrievals/{id}"
+
+// RetrievalSHA256Header carries the hex SHA-256 of an uploaded file, which
+// the server checks against the bytes it received.
+const RetrievalSHA256Header = "X-Content-SHA256"
+
+// FIMReportPath is where an agent posts its quiet FIM roll-up (POST FIMReport).
+const FIMReportPath = "/api/agent/v1/fim"
+
+// OpsContext prefixes the signed bytes. Versioned with the format.
+const OpsContext = "dssone-ops-settings:v1\n"
+
+// Command kinds for Phase 8. An isolate or release command's payload is a
+// SignedOpsSettings: the agent applies it exactly as it would a polled one,
+// so the command adds speed and nothing else -- no authority of its own.
+const (
+	CommandKindIsolate      = "isolate"
+	CommandKindRelease      = "release_isolation"
+	CommandKindRetrieveFile = "retrieve_file"
+)
+
+// Capability names, shared by the server's switches and the device's copy.
+const (
+	CapabilityDeviceIsolation = "device_isolation"
+	CapabilityFileRetrieval   = "file_retrieval"
+	CapabilityRemoteConnect   = "remote_connect"
+	CapabilityScriptExecution = "script_execution"
+	CapabilityFIM             = "fim"
+)
+
+// MaxIsolation is the longest an isolation may run. The agent also holds an
+// order to this from the moment it received it, whatever its clock says about
+// the expiry, so a wrong clock cannot keep a device cut off for longer.
+const MaxIsolation = 7 * 24 * time.Hour
+
+// IsolationReleasePolicy is the "policy" an offline release code is minted
+// for, in internal/exceptioncode's scheme: the code is bound to one isolation
+// of one device and to nothing else, so it cannot unlock an exception, nor an
+// exception code release a device.
+func IsolationReleasePolicy(isolationID string) string {
+	return "isolation-release:" + strings.ToLower(isolationID)
+}
+
+// OpsSettings is what the server says about one device's IT operations.
+type OpsSettings struct {
+	TenantID string    `json:"tenant_id"`
+	DeviceID string    `json:"device_id"`
+	IssuedAt time.Time `json:"issued_at"`
+	// OrgName is the tenant's display name, for "isolated by <org> until
+	// <time>" on the device.
+	OrgName string `json:"org_name,omitempty"`
+	// Capabilities are the tenant's switches. The device refuses a command
+	// for a capability that is off here, whatever the command says: remote
+	// sessions and scripts check RemoteConnect and ScriptExecution.
+	Capabilities OpsCapabilities `json:"capabilities"`
+	// Isolation is the order in force for this device; nil means none.
+	Isolation *IsolationOrder `json:"isolation,omitempty"`
+	FIM       FIMSettings     `json:"fim"`
+	// CodeKey is this device's offline-code key (exceptioncode.DeviceKey),
+	// the same key the exceptions document carries, so a device that has
+	// never fetched that document can still check a release code.
+	CodeKey []byte `json:"code_key,omitempty"`
+}
+
+// OpsCapabilities mirrors the tenant's Security controls switches.
+type OpsCapabilities struct {
+	DeviceIsolation bool `json:"device_isolation"`
+	FileRetrieval   bool `json:"file_retrieval"`
+	RemoteConnect   bool `json:"remote_connect"`
+	ScriptExecution bool `json:"script_execution"`
+	FIM             bool `json:"fim"`
+}
+
+// IsolationOrder cuts a device off from everything but the control plane and
+// the listed exceptions until ExpiresAt, on the device's own clock.
+type IsolationOrder struct {
+	ID        string    `json:"id"`
+	IssuedAt  time.Time `json:"issued_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	// Allow are the administrator's exceptions: the identity provider, the
+	// update server, a DNS resolver. The control plane itself is always
+	// allowed and need not be listed.
+	Allow []IsolationAllow `json:"allow,omitempty"`
+	// AllowDNS lets name lookups out to any resolver (UDP and TCP port 53).
+	// Off, only listed resolvers answer, and hostnames in Allow are resolved
+	// when the rules are written.
+	AllowDNS bool `json:"allow_dns,omitempty"`
+}
+
+// IsolationAllow is one exception: an IP address, a CIDR block or a host
+// name, and optionally one port (0 means every port).
+type IsolationAllow struct {
+	Host string `json:"host"`
+	Port int    `json:"port,omitempty"`
+	Note string `json:"note,omitempty"`
+}
+
+// FIMSettings switch quiet file-integrity monitoring on and name what to
+// watch beyond the agent's built-in set for its OS.
+type FIMSettings struct {
+	Enabled    bool     `json:"enabled"`
+	ExtraPaths []string `json:"extra_paths,omitempty"`
+}
+
+// SignedOpsSettings is an ops document and its signature, exactly as signed.
+type SignedOpsSettings struct {
+	Payload   []byte `json:"payload"`
+	Signature []byte `json:"signature"`
+}
+
+// ErrOpsSignature means the document does not verify under the pinned key.
+var ErrOpsSignature = errors.New("protocol: ops document signature does not verify")
+
+// OpsSigningBytes is what an ops document signature covers.
+func OpsSigningBytes(payload []byte) []byte {
+	return append([]byte(OpsContext), payload...)
+}
+
+// SignOpsSettings encodes and signs a document with sign, the tenant signing
+// key's Sign.
+func SignOpsSettings(o OpsSettings, sign func([]byte) []byte) (SignedOpsSettings, error) {
+	payload, err := json.Marshal(o)
+	if err != nil {
+		return SignedOpsSettings{}, fmt.Errorf("protocol: encode ops document: %w", err)
+	}
+	return SignedOpsSettings{Payload: payload, Signature: sign(OpsSigningBytes(payload))}, nil
+}
+
+// Open verifies the document under the pinned key and checks it names this
+// device, then decodes it. Nothing in it may be used before this returns nil.
+func (s SignedOpsSettings) Open(pinned ed25519.PublicKey, deviceID string) (OpsSettings, error) {
+	if len(pinned) != ed25519.PublicKeySize || len(s.Payload) == 0 {
+		return OpsSettings{}, ErrOpsSignature
+	}
+	if !ed25519.Verify(pinned, OpsSigningBytes(s.Payload), s.Signature) {
+		return OpsSettings{}, ErrOpsSignature
+	}
+	var out OpsSettings
+	if err := json.Unmarshal(s.Payload, &out); err != nil {
+		return OpsSettings{}, fmt.Errorf("protocol: decode ops document: %w", err)
+	}
+	if out.DeviceID == "" || !strings.EqualFold(out.DeviceID, deviceID) {
+		return OpsSettings{}, fmt.Errorf("protocol: ops document is for device %s, not this one", out.DeviceID)
+	}
+	return out, nil
+}
+
+// Isolation report states.
+const (
+	IsolationStateApplied  = "applied"
+	IsolationStateFailed   = "failed"
+	IsolationStateReleased = "released"
+	IsolationStateExpired  = "expired"
+)
+
+// Isolation release methods, as the agent reports them.
+const (
+	IsolationReleaseCommand     = "console"
+	IsolationReleaseOfflineCode = "offline_code"
+	IsolationReleaseExpiry      = "expiry"
+	IsolationReleaseUninstall   = "uninstall"
+)
+
+// IsolationReport is what an agent says about an isolation order.
+type IsolationReport struct {
+	IsolationID string    `json:"isolation_id"`
+	State       string    `json:"state"`
+	Method      string    `json:"method,omitempty"`
+	At          time.Time `json:"at"`
+	// Backend names the mechanism: "nftables", "iptables", "windows-firewall", "pf".
+	Backend string `json:"backend,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// IsolationCommandResult answers an isolate or release command.
+type IsolationCommandResult struct {
+	// IsolationID is the order now in force, empty when none.
+	IsolationID string     `json:"isolation_id,omitempty"`
+	Isolated    bool       `json:"isolated"`
+	Until       *time.Time `json:"until,omitempty"`
+	Backend     string     `json:"backend,omitempty"`
+}
+
+// RetrieveFilePayload asks the agent for one file an incident's event named.
+type RetrieveFilePayload struct {
+	RetrievalID string `json:"retrieval_id"`
+	Path        string `json:"path"`
+	// MaxBytes is the most the server will take; a bigger file is refused on
+	// the device, not truncated.
+	MaxBytes int64 `json:"max_bytes"`
+	// NotifyUser tells the person at the device that a copy was taken, when
+	// the tenant has switched that on.
+	NotifyUser bool   `json:"notify_user,omitempty"`
+	OrgName    string `json:"org_name,omitempty"`
+}
+
+// RetrieveFileResult answers a retrieve_file command once the upload is done.
+type RetrieveFileResult struct {
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	// Notified says the person at the device was shown a notice.
+	Notified bool `json:"notified,omitempty"`
+}
+
+// FIM change kinds.
+const (
+	FIMChanged = "changed"
+	FIMCreated = "created"
+	FIMDeleted = "deleted"
+)
+
+// FIM suppression reasons.
+const (
+	FIMSuppressedPackageManager = "package_manager"
+	FIMSuppressedAgentUpdate    = "agent_update"
+)
+
+// FIMReport is a device's roll-up of watched-file changes: one group per
+// file, kind and day, never one row per change. Groups are cumulative for
+// their day, so the server keeps the latest count rather than adding.
+type FIMReport struct {
+	Groups []FIMGroup `json:"groups"`
+}
+
+// FIMGroup is the changes of one kind to one path on one day (UTC).
+type FIMGroup struct {
+	Day  string `json:"day"` // YYYY-MM-DD, UTC
+	Path string `json:"path"`
+	Kind string `json:"kind"`
+	// Category is which built-in watch set the path belongs to: hosts,
+	// sudoers, cron, systemd, launchd, startup, tasks, ssh, pam, custom.
+	Category string    `json:"category,omitempty"`
+	Count    int       `json:"count"`
+	FirstAt  time.Time `json:"first_at"`
+	LastAt   time.Time `json:"last_at"`
+	// SuppressedCount of Count were made by a package manager run or the
+	// agent's own update, and Suppressed names the latest reason.
+	SuppressedCount int    `json:"suppressed_count,omitempty"`
+	Suppressed      string `json:"suppressed,omitempty"`
+}

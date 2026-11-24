@@ -38,6 +38,7 @@ import { Fingerprints } from "./pages/Fingerprints";
 import { Classifiers } from "./pages/Classifiers";
 import { CustomDetectors } from "./pages/CustomDetectors";
 import { Inventory } from "./pages/Inventory";
+import { Fim } from "./pages/Fim";
 import { Notifications } from "./pages/Notifications";
 import { Status } from "./pages/Status";
 import { Trust } from "./pages/Trust";
@@ -524,6 +525,12 @@ function Shell({
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
+                  }
+                />
+                <Route
+                  path="/fim"
+                  element={
+                    <Fim session={session} onUnauthenticated={onSignedOut} />
                   }
                 />
                 <Route

@@ -32,6 +32,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
 	"github.com/dataspace-security/dssone/internal/server/mailcheck"
@@ -119,6 +120,8 @@ type Server struct {
 	// exceptions grants approved exception requests and issues offline
 	// codes (exception_grants.go). Nil-safe through Ready.
 	exceptions *exceptions.Service
+	// itops is IT operations (itops.go). Nil-safe through Ready.
+	itops *itops.Service
 	// mail answers the Outlook add-in's on-send checks (mail_addin.go). Nil
 	// without a bundle service, when the route answers 503.
 	mail *mailcheck.Service
@@ -384,6 +387,10 @@ type Options struct {
 	// Exceptions is the exception-grant service the agent listener also
 	// uses. Nil builds one from Sealer and Bundles.
 	Exceptions *exceptions.Service
+	// ITOps is the IT-operations service (capability switches, isolation,
+	// file retrieval, FIM) the agent listener also uses. Nil builds one from
+	// Sealer and Bundles.
+	ITOps *itops.Service
 	// MailRecorder records the events the Outlook add-in's checks produce:
 	// the ingest pipeline, wired with the lake where there is one. Nil
 	// builds an ingest service on this process's database, notifier and
@@ -450,6 +457,7 @@ func New(db *store.DB, opt Options) *Server {
 	s.registerChangeExecutors()
 	s.registerPublishExecutor()
 	s.setupTamper(opt.Tamper)
+	s.setupITOps(opt.ITOps)
 	s.exceptions = opt.Exceptions
 	if s.exceptions == nil && s.sealer != nil && s.bundles != nil {
 		s.exceptions = exceptions.New(s.db, s.sealer, s.bundles, s.log)
@@ -1042,6 +1050,9 @@ func (s *Server) routes() {
 
 	// Security controls: tamper protection, uninstall codes, rotate-all.
 	s.tamperRoutes()
+
+	// IT operations: capability switches, isolation, retrieval, FIM (itops.go).
+	s.itopsRoutes()
 
 	// Identity: SAML, passkeys, second factors, sign-in rules (identity.go).
 	s.identityRoutes()

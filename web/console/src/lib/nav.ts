@@ -4,6 +4,7 @@ import {
   Archive,
   BadgeInfo,
   FileStack,
+  FileSearch,
   Bell,
   ClipboardCheck,
   ClipboardList,
@@ -260,6 +261,10 @@ export const SECTIONS: readonly NavSection[] = [
       },
       { to: "/software", label: "Software", icon: Package },
       { to: "/inventory", label: "Data at rest", icon: Database },
+      // Quiet file-integrity monitoring: a daily summary of changes to the
+      // system files devices watch, once the owner switches it on (the
+      // server answers 403 without fim.view, and the page says so).
+      { to: "/fim", label: "File integrity", icon: FileSearch },
     ],
   },
   {
