@@ -197,17 +197,20 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOIDCRateLimit(w, r, "oidc-callback:", oidcCallbackRateLimitWindow, oidcCallbackRateLimitMax) {
 		return
 	}
+	// Clear the state cookie whatever happens next. Leaving it would let a
+	// failed attempt be retried with a code the attacker supplies. Cleared
+	// before anything is written, as the SAML ACS does: a Set-Cookie added
+	// after the redirect (a defer did this once) never reaches the browser.
+	// The request still carries the cookie, so it is read below as before.
+	http.SetCookie(w, &http.Cookie{
+		Name: oidcStateCookie, Value: "", Path: RedirectPathPrefix,
+		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
+	})
+
 	if s.oidc == nil {
 		s.failSignIn(w, r, "Single sign-on is not configured for this deployment.")
 		return
 	}
-
-	// Clear the state cookie whatever happens next. Leaving it would let a
-	// failed attempt be retried with a code the attacker supplies.
-	defer http.SetCookie(w, &http.Cookie{
-		Name: oidcStateCookie, Value: "", Path: RedirectPathPrefix,
-		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
-	})
 
 	// The IdP reports its own failures here -- a user who cancelled, or a
 	// consent that was refused.
