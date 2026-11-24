@@ -60,6 +60,11 @@ const (
 	// install, an -insecure agent, one not run by a service manager, or an
 	// offer to downgrade that is not a rollback).
 	UpdateRefused = "refused"
+	// UpdateManaged: the agent was installed by the system's package manager
+	// (the deb or rpm) and is updated through it, not by itself. Not a
+	// failure of the version: the device takes it from the package
+	// repository on the organisation's own schedule.
+	UpdateManaged = "managed"
 )
 
 // AgentUpdateStatus is a device's report of its self-update, on every

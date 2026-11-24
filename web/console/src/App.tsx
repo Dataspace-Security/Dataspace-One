@@ -65,6 +65,7 @@ import { Roles } from "./pages/Roles";
 import { ScimGroups } from "./pages/ScimGroups";
 import { ChangeApprovals } from "./pages/ChangeApprovals";
 import { BreakGlass } from "./pages/BreakGlass";
+import { SecurityControls } from "./pages/SecurityControls";
 import { PatchesNeeded } from "./pages/patch/Needed";
 import { PatchesCatalog } from "./pages/patch/Catalog";
 import { PatchesApprove } from "./pages/patch/Approve";
@@ -596,6 +597,15 @@ function Shell({
                   path="/break-glass"
                   element={
                     <BreakGlass
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/security"
+                  element={
+                    <SecurityControls
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />

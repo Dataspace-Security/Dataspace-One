@@ -131,6 +131,13 @@ func TestDecide(t *testing.T) {
 		{"insecure agent", Offer{Version: "1.2.0", SHA256: sha},
 			Env{Running: "1.1.0", Supervised: true, Insecure: true}, Refuse},
 		{"run by hand", Offer{Version: "1.2.0", SHA256: sha}, Env{Running: "1.1.0"}, Refuse},
+		{"deb or rpm install", Offer{Version: "1.2.0", SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, PackageManaged: true}, Managed},
+		{"deb or rpm install, rolled back", Offer{Version: "1.0.0", Rollback: true, SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, PackageManaged: true, HavePrevious: true,
+				State: State{Phase: phaseDone, Previous: "1.0.0"}}, Managed},
+		{"deb or rpm install, already on it", Offer{Version: "1.1.0", SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, PackageManaged: true}, Nothing},
 		{"still confirming the last one", Offer{Version: "1.3.0", SHA256: sha},
 			Env{Running: "1.2.0", Supervised: true, State: State{Phase: phasePending, Target: "1.2.0"}}, Nothing},
 		{"no binary for this platform", Offer{Version: "1.2.0"}, ok, Unavailable},
@@ -462,6 +469,69 @@ func TestUpdaterRefusalsAreReportedAndTouchNothing(t *testing.T) {
 		if r.srv.calls != 0 || r.restarted != 0 {
 			t.Errorf("%s: downloaded %d, restarted %d", name, r.srv.calls, r.restarted)
 		}
+	}
+}
+
+// A deb or rpm install says it is updated by its package manager and never
+// downloads or touches the binary: the unit's ProtectSystem=strict would
+// refuse the swap, and a failure reported from every such device would halt
+// a rollout that is healthy everywhere else.
+func TestUpdaterLeavesAPackageInstallToItsPackageManager(t *testing.T) {
+	r := newRig(t)
+	offer := r.publish("1.2.0")
+	u := r.updater("1.1.0", func(o *Options) { o.PackageManaged = true })
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	s := u.Status()
+	if s == nil || s.State != protocol.UpdateManaged || s.Target != "1.2.0" {
+		t.Fatalf("status = %+v, want managed for 1.2.0", s)
+	}
+	if !strings.Contains(s.Detail, "package manager") {
+		t.Errorf("detail = %q, want it to say the package manager updates it", s.Detail)
+	}
+	if r.srv.calls != 0 || r.restarted != 0 {
+		t.Errorf("downloaded %d, restarted %d", r.srv.calls, r.restarted)
+	}
+	if got := readFile(t, r.paths.Exe); got != "binary 1.1.0" {
+		t.Errorf("the packaged binary was changed: %q", got)
+	}
+	if _, err := os.Stat(r.paths.Staged()); !errors.Is(err, os.ErrNotExist) {
+		t.Error("something was staged beside the packaged binary")
+	}
+}
+
+func TestPackageManaged(t *testing.T) {
+	info := t.TempDir()
+	saved := dpkgInfoDir
+	dpkgInfoDir = info
+	t.Cleanup(func() { dpkgInfoDir = saved })
+
+	for _, c := range []struct {
+		goos, exe string
+		want      bool
+	}{
+		{"linux", "/usr/bin/dssone-agent", true},
+		{"linux", "/usr/sbin/dssone-agent", true},
+		{"linux", "/usr/bin/../bin/dssone-agent", true},
+		{"linux", "/usr/local/bin/dssone-agent", false},
+		{"linux", "/opt/dssone/dssone-agent", false},
+		{"linux", "", false},
+		{"darwin", "/usr/bin/dssone-agent", false},
+		{"windows", `C:\Program Files\Dataspace\dssone-agent.exe`, false},
+	} {
+		if got := PackageManaged(c.goos, c.exe); got != c.want {
+			t.Errorf("PackageManaged(%q, %q) = %v, want %v", c.goos, c.exe, got, c.want)
+		}
+	}
+
+	// A path dpkg lists for the agent's own package counts wherever it is.
+	writeFile(t, filepath.Join(info, "dssone-agent.list"), "/.\n/opt\n/opt/dssone/dssone-agent\n")
+	if !PackageManaged("linux", "/opt/dssone/dssone-agent") {
+		t.Error("a binary dpkg lists for dssone-agent was not seen as package-managed")
+	}
+	if PackageManaged("linux", "/opt/dssone/other") {
+		t.Error("a binary dpkg does not list was seen as package-managed")
 	}
 }
 
