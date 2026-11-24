@@ -1,0 +1,238 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { Fingerprint, ShieldAlert, X } from "lucide-react";
+import { ApiError } from "../lib/api";
+import { identityApi, type MyMfa } from "../lib/identity";
+import {
+  actionLabel,
+  factorFresh,
+  noteFactorVerified,
+  REASON_MAX,
+  reasonProblem,
+  setStepUpHandler,
+  type StepUpChallenge,
+} from "../lib/stepUp";
+import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
+import { Notice, Sheet } from "./ui";
+import { CodeInput } from "./TwoStep";
+
+interface Pending {
+  challenge: StepUpChallenge;
+  resolve: (reason: string | null) => void;
+}
+
+/**
+ * The one step-up dialog, mounted once beside the console. lib/stepUp.ts
+ * calls it when a high-risk request is refused for want of a reason and a
+ * fresh second factor; whatever it resolves with, the request is retried
+ * once or its refusal is thrown to the page that sent it.
+ */
+export function StepUpPrompt() {
+  const [pending, setPending] = useState<Pending | undefined>();
+
+  useEffect(() => {
+    setStepUpHandler(
+      (challenge) =>
+        new Promise<string | null>((resolve) =>
+          setPending({ challenge, resolve }),
+        ),
+    );
+    return () => setStepUpHandler(undefined);
+  }, []);
+
+  if (!pending) return null;
+  const finish = (reason: string | null) => {
+    pending.resolve(reason);
+    setPending(undefined);
+  };
+  return <StepUpDialog challenge={pending.challenge} onFinish={finish} />;
+}
+
+function StepUpDialog({
+  challenge,
+  onFinish,
+}: {
+  challenge: StepUpChallenge;
+  onFinish: (reason: string | null) => void;
+}) {
+  const fresh = factorFresh(challenge);
+  const [reason, setReason] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  // Which factors to offer; undefined while asking, or when the ask failed
+  // (then both are offered and the server judges).
+  const [factors, setFactors] = useState<MyMfa | undefined>();
+  useEffect(() => {
+    if (fresh || !challenge.enrolled) return;
+    let cancelled = false;
+    identityApi
+      .mfa()
+      .then((m) => {
+        if (!cancelled) setFactors(m);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [fresh, challenge.enrolled]);
+
+  const offerCode = !factors || factors.totp.enrolled;
+  const offerPasskey =
+    webauthnSupported() &&
+    (!factors || (factors.webauthn && factors.passkeys.length > 0));
+  const problem = reasonProblem(reason);
+  const label = actionLabel(challenge.action);
+  const cancel = () => {
+    if (!busy) onFinish(null);
+  };
+
+  const verified = (stepUpUntil: string) => {
+    noteFactorVerified(stepUpUntil);
+    onFinish(reason.trim());
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || problem) return;
+    if (fresh) {
+      onFinish(reason.trim());
+      return;
+    }
+    if (code.length !== 6) {
+      setError("Enter the 6-digit code from your authenticator app.");
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      verified((await identityApi.verifyTotp(code)).step_up_until);
+    } catch (err) {
+      setCode("");
+      setError(
+        err instanceof ApiError && err.status === 429
+          ? "Too many attempts. Wait a minute and try again."
+          : err instanceof Error
+            ? err.message
+            : "That code did not work",
+      );
+      setBusy(false);
+    }
+  };
+
+  const withPasskey = async () => {
+    if (busy || problem) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      verified((await identityApi.verifyPasskey()).step_up_until);
+    } catch (err) {
+      setError(passkeyErrorMessage(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      label="Confirm a high-risk action"
+      panelClassName="triage-aside identity-dialog"
+      onClose={cancel}
+    >
+      <div className="triage-aside-head">
+        <div className="triage-aside-topline">
+          <span>
+            <ShieldAlert size={14} strokeWidth={2} aria-hidden="true" />{" "}
+            High-risk action{label ? ` · ${label}` : ""}
+          </span>
+          <button
+            type="button"
+            className="button button-small button-icon"
+            onClick={cancel}
+            aria-label="Cancel"
+          >
+            <X size={14} strokeWidth={2.25} aria-hidden="true" />
+          </button>
+        </div>
+        <h2 className="platform-sheet-title" style={{ margin: 0 }}>
+          Confirm it&rsquo;s you
+        </h2>
+      </div>
+
+      {!fresh && !challenge.enrolled ? (
+        <div className="triage-aside-body">
+          <Notice tone="warning">
+            This action needs a second factor, and your account has none. Add an
+            authenticator app or a passkey under{" "}
+            <Link to="/settings/sign-in" onClick={() => onFinish(null)}>
+              Settings → Sign-in &amp; SSO
+            </Link>
+            , then try again.
+          </Notice>
+          <div className="identity-actions">
+            <button type="button" className="button" onClick={cancel}>
+              Close
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form className="triage-aside-body" onSubmit={submit}>
+          <p className="tile-note" style={{ margin: 0 }}>
+            {fresh
+              ? "Say why, for the audit log."
+              : "Say why, for the audit log, and confirm with your second factor."}
+          </p>
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor="step-up-reason">Reason</label>
+            <textarea
+              id="step-up-reason"
+              className="input"
+              rows={3}
+              autoFocus
+              maxLength={REASON_MAX}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Rotating after an administrator left the company"
+            />
+            {problem && reason ? (
+              <span className="tile-note">{problem}</span>
+            ) : null}
+          </div>
+          {!fresh && offerCode ? (
+            <CodeInput id="step-up-code" value={code} onChange={setCode} />
+          ) : null}
+          {error ? <Notice>{error}</Notice> : null}
+          <div className="identity-actions">
+            {fresh || offerCode ? (
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={busy || !!problem || (!fresh && code.length !== 6)}
+              >
+                {busy ? "Checking…" : "Confirm"}
+              </button>
+            ) : null}
+            {!fresh && offerPasskey ? (
+              <button
+                type="button"
+                className="button"
+                disabled={busy || !!problem}
+                onClick={() => void withPasskey()}
+              >
+                <Fingerprint size={15} strokeWidth={2} />
+                Use a passkey
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={cancel}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </Sheet>
+  );
+}

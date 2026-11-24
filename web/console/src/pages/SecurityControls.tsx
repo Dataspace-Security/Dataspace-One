@@ -24,6 +24,7 @@ import {
   PageHead,
   Switch,
 } from "../components/ui";
+import { SignInSecurityCard } from "../components/SignInSecurity";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -77,7 +78,7 @@ export function SecurityControls({
     <>
       <PageHead
         title="Security controls"
-        subtitle="Whether agents resist being removed, every agent secret rotated at once, and what devices report about attempts on them."
+        subtitle="Whether agents resist being removed, every agent secret rotated at once, what devices report about attempts on them, and how people sign in."
       />
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       {!s.available ? (
@@ -118,6 +119,10 @@ export function SecurityControls({
         canAcknowledge={canChange}
         onError={(text) => say("error", text)}
       />
+
+      {canChange ? (
+        <SignInSecurityCard onUnauthenticated={onUnauthenticated} />
+      ) : null}
     </>
   );
 }

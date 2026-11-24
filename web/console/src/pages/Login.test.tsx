@@ -117,3 +117,68 @@ describe("the email-code tab", () => {
     expect(note.textContent).not.toMatch(/a sign-in code was sent/);
   });
 });
+
+describe("SAML and passkey sign-in", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // A workspace on SAML alone still gets the single sign-on tab, with the
+  // SAML button in place of the OIDC one rather than "not configured".
+  it("offers SAML where OIDC is not configured", async () => {
+    mocked.authMethods.mockResolvedValue({
+      oidc: false,
+      saml: true,
+      email_otp: true,
+      dev_token: false,
+      tenant: "acme-india",
+    });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByRole("button", { name: /Continue with SAML SSO/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/not configured/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Continue with single sign-on/ }),
+    ).toBeNull();
+  });
+
+  it("offers a passkey only when the server and the browser both can", async () => {
+    mocked.authMethods.mockResolvedValue({
+      oidc: true,
+      email_otp: false,
+      dev_token: false,
+      passkey: true,
+      tenant: "acme-india",
+    });
+    const { unmount } = render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("button", { name: /Continue with/ });
+    // jsdom has no WebAuthn.
+    expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
+    unmount();
+
+    vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+    Object.defineProperty(navigator, "credentials", {
+      value: {},
+      configurable: true,
+    });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByRole("button", { name: /Sign in with a passkey/ }),
+    ).toBeTruthy();
+  });
+});
