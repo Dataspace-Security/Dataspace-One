@@ -76,6 +76,21 @@ describe("the device's agent and tamper protection", () => {
     expect(screen.queryByText("Show uninstall code")).toBeNull();
   });
 
+  it("leaves tamper state out for a role that may not read it", async () => {
+    upd.device.mockResolvedValue({
+      agent_version: "1.1.0",
+      ring: 4,
+      ring_name: "general",
+    });
+    render(
+      <DeviceAgentSecurity deviceId="d-1" os="linux" canReadTamper={false} />,
+    );
+    expect(await screen.findByText("Agent")).toBeTruthy();
+    expect(sec.deviceTamper).not.toHaveBeenCalled();
+    expect(screen.queryByText("Tamper protection")).toBeNull();
+    expect(screen.queryByText(/Could not read/)).toBeNull();
+  });
+
   it("asks for a reason, then shows the code once, copyable", async () => {
     upd.device.mockResolvedValue({
       agent_version: "1.1.0",
