@@ -35,6 +35,7 @@ import (
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
 	"github.com/dataspace-security/dssone/internal/agent/procstat"
+	agentremote "github.com/dataspace-security/dssone/internal/agent/remote"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
@@ -138,6 +139,11 @@ type Agent struct {
 	exceptionKick      chan struct{}
 	exceptionFastUntil atomic.Int64
 	exceptionInterval  time.Duration
+
+	// remote runs remote connect sessions: verifies each grant and relays
+	// between the helper in the person's desktop session and the control
+	// plane (remotesession.go).
+	remote *agentremote.Manager
 }
 
 // Options assemble an agent.
@@ -291,6 +297,7 @@ func New(opt Options) (*Agent, error) {
 		exceptionKick:     make(chan struct{}, 1),
 		exceptionInterval: opt.ExceptionInterval,
 	}
+	a.remote = newRemoteManager(a)
 	a.shim = verdict.New(verdict.Options{
 		Decider: shimDecider{a}, Log: opt.Log,
 		// Per-policy fail-closed (ADR-0004 control 2): consulted only when the
@@ -502,6 +509,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("approvals", func() { a.approvalLoop(ctx) })
 	start("false-positives", func() { a.falsePositiveLoop(ctx) })
 	start("exceptions", func() { a.exceptionLoop(ctx) })
+	start("remote", func() { a.remoteLoop(ctx) })
 	if a.updater != nil {
 		start("selfupdate", func() { a.updater.Run(ctx) })
 	}

@@ -95,6 +95,9 @@ var tenantScopedTables = []string{
 	// data-at-rest clean-up tasks (0111).
 	"incident_tickets", "playbooks", "playbook_runs", "incident_automation_queue",
 	"cleanup_tasks", "cleanup_link_keys",
+	// Remote connect: the workspace switch, server/kiosk tags, sessions and
+	// the signalling mailbox (0115).
+	"remote_connect_settings", "device_remote_tags", "remote_sessions", "remote_session_signals",
 }
 
 func pgCode(err error) string {

@@ -29,6 +29,7 @@ import {
   Radio,
   Rocket,
   ScanText,
+  ScreenShare,
   Settings as SettingsIcon,
   Shield,
   ShieldAlert,
@@ -260,6 +261,8 @@ export const SECTIONS: readonly NavSection[] = [
       },
       { to: "/software", label: "Software", icon: Package },
       { to: "/inventory", label: "Data at rest", icon: Database },
+      // Remote connect's history; a session's own page sits under it.
+      { to: "/remote", label: "Remote sessions", icon: ScreenShare },
     ],
   },
   {

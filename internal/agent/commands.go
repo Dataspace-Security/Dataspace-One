@@ -83,6 +83,8 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 		result = a.answerUninstall(ctx, cmd.Payload)
 	case protocol.CommandKindPatchStatus:
 		result = a.answerPatchStatus(ctx)
+	case protocol.CommandKindRemoteSession:
+		result = a.answerRemoteSession(ctx, cmd.Payload)
 	default:
 		result.Error = "unsupported command kind: " + cmd.Kind
 	}

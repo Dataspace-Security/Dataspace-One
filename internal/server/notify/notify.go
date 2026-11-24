@@ -61,6 +61,10 @@ const (
 	// justified overrides of one rule reached the threshold, and the rule now
 	// blocks for them for a day (0100). Sent to admins only.
 	AdaptiveStrictRepeat Kind = "adaptive.strict_repeat"
+	// RemoteUnattended is an unattended remote session starting on a server
+	// or kiosk: nobody at the device was asked, so the owners are told
+	// (0115).
+	RemoteUnattended Kind = "remote.unattended"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -123,6 +127,10 @@ var Catalog = []Definition{
 	{Kind: AdaptiveStrictRepeat, Label: "Stricter-on-repeat engaged",
 		Note:         "A rule now blocks one user for a day after repeated justified overrides",
 		DefaultEmail: true, DefaultTiming: TimingHourly},
+	// Always on: nobody at the device was asked, so somebody must hear.
+	{Kind: RemoteUnattended, Label: "Unattended remote session started",
+		Note:         "A technician connected to a server or kiosk without anyone there to ask. Always on.",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true},
 }
 
 // Lookup finds a kind's definition.

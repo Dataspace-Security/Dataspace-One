@@ -50,6 +50,12 @@ const (
 	BreakglassView    Permission = "breakglass.view"
 	BreakglassRevoke  Permission = "breakglass.revoke"
 	PeopleIdentify    Permission = "people.identify"
+	// Remote connect. None of them does anything until an owner turns remote
+	// connect on (Settings, Security controls); see BuiltIn.
+	RemoteView    Permission = "remote.view"
+	RemoteControl Permission = "remote.control"
+	RemoteFiles   Permission = "remote.files"
+	RemoteShell   Permission = "remote.shell"
 )
 
 const (
@@ -88,6 +94,10 @@ var catalogue = []Info{
 	{BreakglassView, "View elevation grants", "breakglass"},
 	{BreakglassRevoke, "Revoke another person's elevation grant", "breakglass"},
 	{PeopleIdentify, "See real user names in lists while pseudonyms are on, without opening a case", "privacy"},
+	{RemoteView, "Ask to see a device's screen to help its user, with their consent", "remote"},
+	{RemoteControl, "Ask the user for control of the mouse and keyboard in a remote session", "remote"},
+	{RemoteFiles, "Ask the user to allow file transfer in a remote session", "remote"},
+	{RemoteShell, "Ask the user to allow a remote shell in a remote session", "remote"},
 }
 
 // Catalogue returns every permission the product knows, in a stable order.
@@ -177,7 +187,8 @@ func BuiltIn(role string) Set {
 	switch role {
 	case builtinOwner:
 		s := adminSet()
-		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify} {
+		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify,
+			RemoteView, RemoteControl, RemoteFiles, RemoteShell} {
 			s[p] = struct{}{}
 		}
 		return s

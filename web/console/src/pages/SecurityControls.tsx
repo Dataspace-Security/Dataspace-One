@@ -25,6 +25,7 @@ import {
   Switch,
 } from "../components/ui";
 import { SignInSecurityCard } from "../components/SignInSecurity";
+import { RemoteConnectSettings } from "../components/RemoteConnectSettings";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -123,6 +124,8 @@ export function SecurityControls({
       {canChange ? (
         <SignInSecurityCard onUnauthenticated={onUnauthenticated} />
       ) : null}
+
+      <RemoteConnectSettings session={session} />
     </>
   );
 }
