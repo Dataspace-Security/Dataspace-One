@@ -1,6 +1,9 @@
 import {
   Globe,
   Activity,
+  Archive,
+  BadgeInfo,
+  FileStack,
   Bell,
   ClipboardCheck,
   ClipboardList,
@@ -268,6 +271,15 @@ export const SECTIONS: readonly NavSection[] = [
       { to: "/compliance", label: "Compliance", icon: ClipboardList },
       { to: "/audit", label: "Audit log", icon: History },
       { to: "/data-flow", label: "Data flow", icon: GitBranch },
+      {
+        // One PDF per framework, on demand or on a schedule, and the
+        // history of every pack produced. Same readers as the server
+        // allows: administrators and the auditor.
+        to: "/report-packs",
+        label: "Report packs",
+        icon: FileStack,
+        roles: ["owner", "admin", "auditor"],
+      },
     ],
   },
   {
@@ -375,6 +387,23 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Tamper protection, uninstall codes, rotating agent secrets.",
       },
       {
+        // Readable by every role, as the retention API is; editing is the
+        // owner's and administrator's, and may wait on a second person.
+        to: "/settings/retention",
+        label: "Data retention",
+        icon: Archive,
+        group: "Data & privacy",
+        hint: "How long each kind of data is kept, and the plan's limit.",
+      },
+      {
+        to: "/settings/employee-notice",
+        label: "Employee notice",
+        icon: BadgeInfo,
+        roles: ADMINS,
+        group: "Data & privacy",
+        hint: "The page employees read: what DSS ONE records on their device.",
+      },
+      {
         to: "/developers",
         label: "API & developers",
         icon: Code2,
@@ -410,6 +439,7 @@ export const SETTINGS_GROUPS: readonly string[] = [
   "Integrations",
   "Change approvals & break-glass",
   "Security controls",
+  "Data & privacy",
   "API & developers",
   "Billing & usage",
 ];

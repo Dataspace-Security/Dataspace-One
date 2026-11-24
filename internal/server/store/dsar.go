@@ -58,6 +58,30 @@ type SubjectRecord struct {
 	ExceptionGrants []ExceptionGrant `json:"exception_grants"`
 	AuditEntries    []AuditEntry     `json:"audit_entries"`
 
+	// The Phase 2-5 tables that hold something about the person (0100-0107).
+
+	// FalsePositiveReports are the person's own "this was wrong" reports on
+	// their events, comment included: their words about their work.
+	FalsePositiveReports []SubjectFalsePositiveReport `json:"false_positive_reports"`
+	// AdaptiveEscalations are stricter-on-repeat blocks opened on them.
+	AdaptiveEscalations []SubjectEscalation `json:"adaptive_escalations"`
+	// IncidentTags are the tags analysts put on their incidents.
+	IncidentTags []SubjectIncidentTag `json:"incident_tags"`
+	// PseudonymReveals are the moments an analyst saw their real name on a
+	// case while pseudonyms were on.
+	PseudonymReveals []SubjectReveal `json:"pseudonym_reveals"`
+	// TamperReports are tamper-protection reports from the devices their
+	// events came from. Attributed by device: no table links a device to a
+	// person, so these are the reports from machines the person used, not
+	// reports that name them.
+	TamperReports []TamperReport `json:"tamper_reports"`
+	// MailCheckEvents are the events the Outlook add-in's mail check
+	// recorded for their mailbox -- a subset of Events, listed apart because
+	// they come from a different channel than the endpoint agent.
+	MailCheckEvents []Event `json:"mail_check_events"`
+	// Erasures are earlier erasures of this identifier, found by its hash.
+	Erasures []SubjectErasure `json:"erasures"`
+
 	// Truncated names every category that hit subjectPageSize, so a reader
 	// knows this export may not be complete rather than assuming it is.
 	Truncated []string `json:"truncated,omitempty"`
@@ -88,6 +112,15 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 		IncidentNotes:    []IncidentNote{},
 		ApprovalRequests: []ApprovalRequest{},
 		AuditEntries:     []AuditEntry{},
+
+		ExceptionGrants:      []ExceptionGrant{},
+		FalsePositiveReports: []SubjectFalsePositiveReport{},
+		AdaptiveEscalations:  []SubjectEscalation{},
+		IncidentTags:         []SubjectIncidentTag{},
+		PseudonymReveals:     []SubjectReveal{},
+		TamperReports:        []TamperReport{},
+		MailCheckEvents:      []Event{},
+		Erasures:             []SubjectErasure{},
 	}
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -211,7 +244,7 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 			rec.Truncated = append(rec.Truncated, "exception_grants")
 		}
 
-		return nil
+		return findSubjectExtrasTx(ctx, tx, tenantID, identifier, &rec)
 	})
 	if err != nil {
 		return SubjectRecord{}, fmt.Errorf("store: find subject data: %w", err)
@@ -247,6 +280,10 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 		rec.Truncated = append(rec.Truncated, "audit_entries")
 	}
 
+	if err := db.findMailCheckEvents(ctx, tenantID, identifier, &rec); err != nil {
+		return SubjectRecord{}, fmt.Errorf("store: find subject data: %w", err)
+	}
+
 	return rec, nil
 }
 
@@ -269,6 +306,17 @@ type ErasedCounts struct {
 	// ExceptionGrants: an erased person's grants stop matching anyone, which
 	// ends any still in force for them -- erasure never widens one.
 	ExceptionGrants int `json:"exception_grants"`
+	// FalsePositiveReports: the comment on each report about one of their
+	// events is replaced; the report itself (that the policy misfired)
+	// stays, because it is about the policy.
+	FalsePositiveReports int `json:"false_positive_reports"`
+	// AdaptiveEscalations are deleted, which lifts any block still in force:
+	// they are short-lived state keyed on the person, and two people's rows
+	// for one policy cannot both become "[erased]" under its unique key.
+	AdaptiveEscalations int `json:"adaptive_escalations"`
+	// TamperReports: any report whose text names the person has the name
+	// replaced. Rare -- the agent writes these -- but not impossible.
+	TamperReports int `json:"tamper_reports"`
 }
 
 // EraseSubjectData redacts identifier out of every free-text column
@@ -296,8 +344,23 @@ type ErasedCounts struct {
 // second call against the same identifier finds nothing left to match and
 // returns zero counts, rather than erroring.
 func (db *DB) EraseSubjectData(ctx context.Context, tenantID uuid.UUID, identifier string) (ErasedCounts, error) {
+	return db.EraseSubjectDataBy(ctx, tenantID, identifier, nil)
+}
+
+// EraseSubjectDataBy is EraseSubjectData recording who asked. Besides the
+// identifying columns, it reaches the Phase 2-5 tables (see ErasedCounts)
+// and records the erasure in dsar_erasures under the identifier's hash,
+// in the same transaction. The audit log is not touched: its rows are
+// hash-chained and append-only, so the erasure is recorded beside it
+// rather than by rewriting it, and the chain still verifies.
+func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identifier string, by *uuid.UUID) (ErasedCounts, error) {
 	var counts ErasedCounts
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// The person's own reports first, while their events still name
+		// them: the join is how a report is attributed at all.
+		if err := eraseSubjectExtrasTx(ctx, tx, tenantID, identifier, &counts); err != nil {
+			return err
+		}
 		for _, erase := range []struct {
 			sql string
 			n   *int
@@ -314,7 +377,7 @@ func (db *DB) EraseSubjectData(ctx context.Context, tenantID uuid.UUID, identifi
 			}
 			*erase.n = int(tag.RowsAffected())
 		}
-		return nil
+		return recordErasureTx(ctx, tx, tenantID, identifier, by, counts)
 	})
 	if err != nil {
 		return ErasedCounts{}, fmt.Errorf("store: erase subject data: %w", err)

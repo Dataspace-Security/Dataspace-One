@@ -84,6 +84,9 @@ var tenantScopedTables = []string{
 	"exception_grants", "exception_code_keys", "device_exception_state",
 	// The Outlook add-in's per-tenant token (0107).
 	"mail_addin_tokens",
+	// Compliance report packs and their schedules, the employee notice, and
+	// the record of data-subject erasures (0110).
+	"report_pack_schedules", "report_packs", "tenant_notice_settings", "dsar_erasures",
 	// Native ticketing links, response playbooks, the automation outbox and
 	// data-at-rest clean-up tasks (0111).
 	"incident_tickets", "playbooks", "playbook_runs", "incident_automation_queue",

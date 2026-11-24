@@ -86,6 +86,8 @@
       message: answer.message || fallbackMessage || "",
       instead: answer.instead || "",
       tool,
+      // The tenant's published employee notice, when there is one.
+      notice: noticeLink(answer.notice_url),
       token: answer.exception_token || "",
       persistent: !!answer.exception_token || !!answer.report_token,
       // "Report as false positive" and the coaching note (report.js).
@@ -93,6 +95,31 @@
         ? globalThis.dlpReport.extrasOf(answer)
         : null,
     };
+  }
+
+  /**
+   * noticeLink keeps the tenant's "What DSS ONE records on this device"
+   * link only if it is https (or http to this machine, for a development
+   * control plane). The agent checks it too; a page must never be handed a
+   * javascript: or data: link to render, whoever sent it.
+   */
+  function noticeLink(raw) {
+    if (typeof raw !== "string" || !raw) return "";
+    let u;
+    try {
+      u = new URL(raw);
+    } catch (e) {
+      return "";
+    }
+    if (u.username || u.password) return "";
+    if (u.protocol === "https:") return u.href;
+    if (
+      u.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)
+    ) {
+      return u.href;
+    }
+    return "";
   }
 
   /** validReason is what the Send button waits for. */
@@ -147,6 +174,7 @@
         p { margin:0 0 8px; color:#334155; }
         .instead { font-weight:600; color:#0f172a; }
         a.tool { display:inline-block; margin:0 0 8px; color:#1d4ed8; font-weight:600; }
+        a.notice { display:inline-block; margin:8px 0 0; color:#475569; font-size:12px; }
         .row { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
         button { font:inherit; padding:6px 12px; border-radius:6px; cursor:pointer;
           border:1px solid #cbd5e1; background:#fff; color:#0f172a; }
@@ -187,6 +215,7 @@
           </div>
         </form>
         <p id="status" class="status" role="status" hidden></p>
+        <a id="notice" class="notice" target="_blank" rel="noopener noreferrer">What DSS ONE records on this device</a>
       </div>`;
 
     const $ = (sel) => root.getElementById(sel);
@@ -207,6 +236,11 @@
       $("tool").href = model.tool.url;
     } else {
       $("tool").hidden = true;
+    }
+    if (model.notice) {
+      $("notice").href = model.notice;
+    } else {
+      $("notice").hidden = true;
     }
     if (!model.token || typeof ask !== "function") $("ask").hidden = true;
 
@@ -279,6 +313,7 @@
     DURATIONS,
     explanationOf,
     exceptionPayload,
+    noticeLink,
     renderPanel,
     validReason,
   };

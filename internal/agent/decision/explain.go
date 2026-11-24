@@ -1,7 +1,9 @@
 package decision
 
 import (
+	"net/url"
 	"sort"
+	"strings"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
 	"github.com/dataspace-security/dssone/internal/agent/origin"
@@ -146,4 +148,29 @@ func coachingNotes(bundle *policy.Bundle, topics []string) []coaching.Note {
 		off, overrides = bundle.Coaching.Off, bundle.Coaching.Overrides
 	}
 	return coaching.Resolve(topics, off, overrides)
+}
+
+// noticeURL is the bundle's employee-notice link, if it is one the panel may
+// render: https, or http only to this machine (a development control plane).
+// Anything else -- a javascript: or data: URL, credentials in the URL, a
+// plain-http remote host -- is dropped rather than handed to a page to show.
+func noticeURL(bundle *policy.Bundle) string {
+	if bundle == nil || bundle.NoticeURL == "" {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(bundle.NoticeURL))
+	if err != nil || u.Host == "" || u.User != nil {
+		return ""
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		host := u.Hostname()
+		if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+			return ""
+		}
+	default:
+		return ""
+	}
+	return u.String()
 }

@@ -66,6 +66,7 @@ import (
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/preflight"
+	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/retention"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/siem"
@@ -589,6 +590,10 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if bundleSvc != nil {
+		// The employee notice lives at the root of the console's origin.
+		bundleSvc.SetNoticeBase(bundle.OriginOf(consoleURL))
+	}
 	// Needs no optional configuration the way enrollment and bundles do --
 	// commands have no CA, no signing key, nothing that fails to configure --
 	// so it is always available rather than conditionally nil.
@@ -854,6 +859,18 @@ func run(cfg config, log *slog.Logger) error {
 		go snapshotter.Run(ctx, log)
 	}
 
+	// Compliance report packs (Reports > Report packs): generated on demand
+	// through the API and on schedule by this pass. Safe on every replica: a
+	// due schedule is claimed by moving its next run forward in the statement
+	// that selects it, so each run happens once. Console-serving roles only,
+	// like the snapshot it reads.
+	reportPackSvc := reportpack.New(db, complianceSvc, reportpack.Options{
+		Mail: mailSvc, Log: log, Metrics: reg, ConsoleURL: consoleURL,
+	})
+	if r.ServesConsole() {
+		go reportPackSvc.Run(ctx, log)
+	}
+
 	// Retention. Also safe on every replica and also without a lease: deleting a
 	// row a second sweeper already deleted is not an error, and the batches are
 	// taken with `for update skip locked` so two of them do disjoint work rather
@@ -1061,6 +1078,7 @@ func run(cfg config, log *slog.Logger) error {
 			Sealer:          sealer,
 			Compliance:      complianceSvc,
 			Snapshotter:     snapshotter,
+			ReportPacks:     reportPackSvc,
 			Licensing:       licenseSvc,
 			Content:         contentInfo,
 			SIEMReach:       siemReach,

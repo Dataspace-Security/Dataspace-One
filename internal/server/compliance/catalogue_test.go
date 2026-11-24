@@ -97,7 +97,7 @@ func TestEveryControlIsWellFormed(t *testing.T) {
 // built for, and shipping a Compliance Center that silently omits RBI or DPDP
 // would be the feature failing at its one commercial purpose.
 func TestTheCatalogueCoversTheMarket(t *testing.T) {
-	want := []string{"dpdp", "rbi-csf", "cert-in", "iso-27001", "pci-dss", "gdpr", "ccpa", "lgpd", "hipaa"}
+	want := []string{"dpdp", "rbi-csf", "cert-in", "sebi-cscrf", "irdai-ics", "iso-27001", "pci-dss", "gdpr", "ccpa", "lgpd", "hipaa"}
 	have := map[string]bool{}
 	for _, fw := range catalogue {
 		have[fw.ID] = true

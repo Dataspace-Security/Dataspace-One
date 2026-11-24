@@ -516,6 +516,13 @@ type Bundle struct {
 	// coaching on, the shipped wording -- so a tenant that never touched it
 	// gets a bundle byte-identical to before this existed.
 	Coaching *CoachingSettings `json:"coaching,omitempty"`
+	// NoticeURL is the tenant's published employee notice, "What DSS ONE
+	// records on this device" (<console origin>/notice/<workspace slug>),
+	// which a block or warn message links to. Empty until an administrator
+	// publishes the notice, so a tenant that never did gets a bundle
+	// byte-identical to before this existed. The agent passes on only an
+	// https URL (or http to the local machine, for development).
+	NoticeURL string `json:"notice_url,omitempty"`
 }
 
 // CoachingSettings is Bundle.Coaching.
