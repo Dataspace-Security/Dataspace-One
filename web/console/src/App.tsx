@@ -40,6 +40,7 @@ import { CustomDetectors } from "./pages/CustomDetectors";
 import { Inventory } from "./pages/Inventory";
 import { Notifications } from "./pages/Notifications";
 import { Status } from "./pages/Status";
+import { Trust } from "./pages/Trust";
 import { Billing } from "./pages/Billing";
 import { Members } from "./pages/Members";
 import { Usage } from "./pages/Usage";
@@ -120,6 +121,11 @@ export function App() {
   // sign-in is not working.
   if (location.pathname === "/status") {
     return <Status />;
+  }
+  // The trust page is public for the same reason: a buyer's reviewer reads
+  // it before anyone at their company has an account.
+  if (location.pathname === "/trust") {
+    return <Trust />;
   }
 
   // The platform operator console likewise stands outside the workspace shell:

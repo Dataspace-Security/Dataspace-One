@@ -1,0 +1,32 @@
+{
+  "reviewed": "2026-11-24",
+  "subprocessors": [
+    {
+      "name": "Cloudflare, Inc.",
+      "purpose": "DNS, and the HTTPS proxy in front of the console and API.",
+      "data": "Console and API traffic in transit (TLS is terminated at Cloudflare's edge), IP addresses, request metadata. Device traffic does not pass through it.",
+      "location": "Global edge network",
+      "since": "",
+      "url": "https://www.cloudflare.com/gdpr/subprocessors/cloudflare-services/",
+      "draft": false
+    },
+    {
+      "name": "Zoho Corporation (ZeptoMail)",
+      "purpose": "Transactional email: sign-in codes and notifications.",
+      "data": "Recipient email addresses and the content of those emails. No event or file data.",
+      "location": "India (smtp.zeptomail.in)",
+      "since": "",
+      "url": "https://www.zoho.com/zeptomail/",
+      "draft": false
+    },
+    {
+      "name": "Hosting provider for the Temps cluster",
+      "purpose": "Servers that run the console, the device listener and the PostgreSQL cluster.",
+      "data": "All customer data the service stores.",
+      "location": "Confirm the provider's legal name and the data-centre region before publishing.",
+      "since": "",
+      "url": "",
+      "draft": true
+    }
+  ]
+}

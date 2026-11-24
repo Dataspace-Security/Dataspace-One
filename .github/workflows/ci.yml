@@ -253,4 +253,8 @@ jobs:
       - name: Build the server
         run: go build -o dssone-server ./cmd/dssone-server
       - name: Restore drill
+        # Seeded (e2e/cmd/seed): real rows, a sealed signing key and an audit
+        # chain go through the dump, and the chain check must catch an edit.
+        env:
+          DRILL_SOURCE: seed
         run: bash scripts/restore-drill.sh

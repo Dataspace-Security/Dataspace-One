@@ -34,6 +34,7 @@ import (
 	agentexc "github.com/dataspace-security/dssone/internal/agent/exceptions"
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
+	"github.com/dataspace-security/dssone/internal/agent/procstat"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
@@ -111,7 +112,11 @@ type Agent struct {
 
 	collectors []collector.Collector
 
-	started    time.Time
+	started time.Time
+	// procMeter measures this process for the heartbeat's cpu_percent and
+	// rss_bytes. Set by Run; nil before it, when the heartbeat falls back to
+	// the runtime's own figure and no CPU.
+	procMeter  *procstat.Meter
 	crashes    atomic.Int64
 	suppressed atomic.Bool
 	dropped    atomic.Int64
@@ -419,6 +424,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	ctx, a.stopRun = context.WithCancel(ctx)
 	defer a.stopRun()
 	a.started = time.Now()
+	a.procMeter = procstat.NewMeter()
 	a.log.Info("agent starting",
 		"device_id", a.id.DeviceID,
 		"mode", a.cfg.Mode,
@@ -877,6 +883,18 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
+	// Resident memory and CPU since the last beat, from the OS. Where the OS
+	// cannot say (macOS has no cgo-free resident figure), the runtime's own
+	// total stands in for memory, as it always did.
+	rss, cpuPercent := int64(mem.Sys), 0.0
+	if a.procMeter != nil {
+		if cpu, r, ok := a.procMeter.Read(); ok {
+			cpuPercent = cpu
+			if r > 0 {
+				rss = r
+			}
+		}
+	}
 
 	var update *protocol.AgentUpdateStatus
 	if a.updater != nil {
@@ -892,7 +910,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 		Mode:          string(a.cfg.Mode),
 		Health: protocol.Health{
 			UptimeSeconds: int64(time.Since(a.started).Seconds()),
-			RSSBytes:      int64(mem.Sys),
+			RSSBytes:      rss,
+			CPUPercent:    cpuPercent,
 			SpoolDepth:    depth,
 			SpoolBytes:    bytes,
 			// Events this endpoint has already thrown away. The spool has
