@@ -1,5 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import path from "node:path";
 
 // CONSOLE_BASE mounts the console under a path, for a deployment that serves
 // a website at the root of the same origin (dssone-server -console-path=/app
@@ -9,7 +11,12 @@ const base = process.env.CONSOLE_BASE || "/";
 
 export default defineConfig({
   base,
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    // `@/*` -> `src/*`, matching the tsconfig paths so shadcn imports resolve
+    // identically in Vite and the type-checker.
+    alias: { "@": path.resolve(__dirname, "./src") },
+  },
   build: {
     // The Go server serves this directory; see api.ConsoleHandler.
     outDir: "dist",
