@@ -2910,6 +2910,9 @@ export const api = {
   // GET /api/v1/status -- public, no sign-in, no tenant data.
   status: () => request<PlatformStatus>("/api/v1/status"),
 
+  // GET /api/v1/trust -- public, no sign-in: the trust page's static data.
+  trust: () => request<TrustPage>("/api/v1/trust"),
+
   // GET /api/v1/releases -- the embedded release notes, newest first.
   releases: () => request<Releases>("/api/v1/releases"),
 
@@ -4187,6 +4190,80 @@ export interface PlatformStatus {
   region: string;
   components: StatusComponent[];
   incidents: StatusIncident[];
+}
+
+/* --- Trust page ----------------------------------------------------------- */
+
+/** Fixed vocabulary; the server sets the wording in status_label. */
+export type TrustCertStatus =
+  "not_started" | "audit_window_not_opened" | "in_progress" | "complete";
+
+export interface TrustAdvisory {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD */
+  published: string;
+  updated: string;
+  severity: "critical" | "high" | "medium" | "low" | "informational";
+  cves: string[];
+  affected: string;
+  fixed_in: string;
+  summary: string;
+  details: string;
+  action_required: string;
+  credit: string;
+  withdrawn: boolean;
+  withdrawn_reason: string;
+  /** The advisory's permanent server-rendered address. */
+  permalink: string;
+}
+
+/** GET /api/v1/trust: operator-maintained data from docs/trust, plus the
+ *  deployment's region and the compliance catalogue's counts. */
+export interface TrustPage {
+  updated_at: string;
+  contact: { security_email: string; disclosure_url: string };
+  hosting: {
+    /** The deployment's -region label; "" when the operator set none. */
+    deployment_region: string;
+    statement: string;
+    details: string[];
+    signup_regions: { code: string; name: string; location: string }[];
+  };
+  compliance: {
+    summary: string;
+    url: string;
+    frameworks: {
+      id: string;
+      name: string;
+      authority: string;
+      controls: number;
+      checks: number;
+      highlight: boolean;
+      control_list?: { ref: string; title: string }[];
+    }[];
+  };
+  documents: { id: string; title: string; url: string; note: string }[];
+  never_collect: { item: string; detail: string; source: string }[];
+  certifications: {
+    name: string;
+    status: TrustCertStatus;
+    status_label: string;
+    detail: string;
+    as_of: string;
+    evidence_url: string;
+  }[];
+  subprocessors_reviewed: string;
+  subprocessors: {
+    name: string;
+    purpose: string;
+    data: string;
+    location: string;
+    since: string;
+    url: string;
+  }[];
+  /** Newest first. */
+  advisories: TrustAdvisory[];
 }
 
 export type ReleaseKind = "feature" | "fix" | "security" | "deprecation";
