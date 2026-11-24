@@ -181,7 +181,16 @@ func TestOperationsPermissionsAreTheOwnersAlone(t *testing.T) {
 		if !rbac.BuiltIn("owner").Has(p) {
 			t.Errorf("owner lacks %s", p)
 		}
-		for _, role := range []string{"admin", "analyst", "auditor"} {
+		// script.run is a shared admin capability (owner and admin both run
+		// the library); the other operations rights are the owner's alone.
+		// Roles that must NOT hold a given right by default or via elevation:
+		nonHolders := []string{"analyst", "auditor"}
+		if p != rbac.ScriptRun {
+			nonHolders = append([]string{"admin"}, nonHolders...)
+		} else if !rbac.BuiltIn("admin").Has(p) {
+			t.Errorf("admin lacks the shared %s", p)
+		}
+		for _, role := range nonHolders {
 			if rbac.BuiltIn(role).Has(p) {
 				t.Errorf("%s holds %s by default", role, p)
 			}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/changeapproval"
+	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/scripts"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -67,6 +68,10 @@ func (s *Server) setupScripts() {
 	if s.commands != nil {
 		s.scripts.svc.SetNotifier(s.commands.Pending())
 	}
+	// Scripts run only while the workspace has the switch on (the owner turns
+	// it under Security controls). Without this wiring the switch reads as off
+	// and no script ever runs.
+	s.SetScriptCapability(itops.CapabilityCheck(s.db, protocol.CapabilityScriptExecution))
 	s.registerScriptRunExecutor()
 }
 

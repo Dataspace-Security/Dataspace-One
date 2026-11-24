@@ -126,7 +126,10 @@ func TestTheLibraryRefusesSurveillanceAndUnderstatedTiers(t *testing.T) {
 	if rules := list["rules"].([]any); !strings.Contains(rules[0].(string), "not people") {
 		t.Errorf("rules = %v", rules)
 	}
-	if capab := list["capability"].(map[string]any); capab["name"] != "script.run" || capab["enabled"] != false || capab["wired"] != false {
+	// The scripts switch is wired to the owner-only itops capability, so a
+	// fresh tenant reads enabled=false but wired=true (the check is live and
+	// the owner has simply not switched it on yet).
+	if capab := list["capability"].(map[string]any); capab["name"] != "script.run" || capab["enabled"] != false || capab["wired"] != true {
 		t.Errorf("capability = %v", capab)
 	}
 	if rec := az.do(t, http.MethodGet, "/api/v1/scripts", "token-b"); rec.Code != http.StatusOK ||

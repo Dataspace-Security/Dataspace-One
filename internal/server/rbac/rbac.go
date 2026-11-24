@@ -223,7 +223,13 @@ func BuiltIn(role string) Set {
 		}
 		return s
 	case builtinAdmin:
-		return adminSet()
+		// Admin runs the shared script library alongside the owner; the other
+		// IT-operations rights stay the owner's alone. Kept out of adminSet on
+		// purpose so a break-glass elevation (which copies the admin set) does
+		// not hand it to an analyst or auditor.
+		s := adminSet()
+		s[ScriptRun] = struct{}{}
+		return s
 	case builtinAnalyst:
 		return setOf(IncidentTriage, ApprovalDecide, BreakglassRequest)
 	case builtinAuditor:
@@ -259,7 +265,12 @@ func Effective(role string, custom []string, elevated bool) Set {
 	}
 	if elevated {
 		for p := range BuiltIn(builtinAdmin) {
-			if p == ApprovalConfigure || p == RBACManage || strings.HasPrefix(string(p), breakglassPrefix) {
+			// The governance acts, and the shared script right: an elevation
+			// copies the admin set but never widens it into those, so an
+			// elevated analyst or auditor does not gain the ability to run
+			// scripts from the owner's library.
+			if p == ApprovalConfigure || p == RBACManage || p == ScriptRun ||
+				strings.HasPrefix(string(p), breakglassPrefix) {
 				continue
 			}
 			s[p] = struct{}{}
