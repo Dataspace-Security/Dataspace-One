@@ -2,9 +2,15 @@ package mailer
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net"
+	"net/mail"
 	"strings"
 	"testing"
 	"time"
@@ -138,5 +144,54 @@ func TestMessageIsValidRFC5322Shape(t *testing.T) {
 	}
 	if !strings.Contains(rest, "123456\r\nExpires in 10 minutes.") {
 		t.Errorf("body line endings were not normalised to CRLF: %q", rest)
+	}
+}
+
+// TestMessageWithAttachmentsParsesAsMultipart: the report pack's PDF rides a
+// multipart/mixed message that a standard MIME parser reads back intact,
+// with a header-safe filename.
+func TestMessageWithAttachmentsParsesAsMultipart(t *testing.T) {
+	pdf := bytes.Repeat([]byte("%PDF-1.4 pack "), 40)
+	raw := messageWithAttachments("dlp@example.com", "ciso@example.com", "Report pack",
+		"Attached.\nRegards.", []Attachment{{Filename: "pack \"dpdp\"\r\n.pdf", ContentType: "application/pdf", Data: pdf}})
+
+	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		t.Fatalf("read message: %v", err)
+	}
+	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/mixed" {
+		t.Fatalf("content type = %q (%v), want multipart/mixed", msg.Header.Get("Content-Type"), err)
+	}
+	r := multipart.NewReader(msg.Body, params["boundary"])
+
+	text, err := r.NextPart()
+	if err != nil {
+		t.Fatalf("text part: %v", err)
+	}
+	body, _ := io.ReadAll(text)
+	if !strings.Contains(string(body), "Attached.\r\nRegards.") {
+		t.Errorf("text part = %q", body)
+	}
+
+	att, err := r.NextPart()
+	if err != nil {
+		t.Fatalf("attachment part: %v", err)
+	}
+	if got := att.FileName(); got != "pack__dpdp___.pdf" {
+		t.Errorf("filename = %q, want the unsafe characters replaced", got)
+	}
+	enc, _ := io.ReadAll(att)
+	got, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(string(enc), "\r\n", ""))
+	if err != nil || !bytes.Equal(got, pdf) {
+		t.Errorf("attachment did not round-trip (err %v)", err)
+	}
+	for _, line := range strings.Split(string(enc), "\r\n") {
+		if len(line) > 76 {
+			t.Fatalf("base64 line of %d characters; RFC 2045 caps it at 76", len(line))
+		}
+	}
+	if _, err := r.NextPart(); err != io.EOF {
+		t.Errorf("expected exactly two parts, next = %v", err)
 	}
 }

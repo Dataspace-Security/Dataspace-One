@@ -62,7 +62,7 @@ type Control struct {
 // Frameworks is the catalogue.
 func Frameworks() []Framework { return catalogue }
 
-var catalogue = []Framework{dpdp, rbiCSF, certIn, iso27001, pciDSS, gdpr, ccpa, lgpd, hipaa}
+var catalogue = []Framework{dpdp, rbiCSF, certIn, sebiCSCRF, irdaiICS, iso27001, pciDSS, gdpr, ccpa, lgpd, hipaa}
 
 // --- India: Digital Personal Data Protection Act 2023 + Rules --------------
 
@@ -234,6 +234,154 @@ var certIn = Framework{
 			Probes:      []string{"retention_bounded", "audit_chain_intact", "fleet_delivery"},
 			Severity:    SeverityHigh,
 			Note:        "Where the database physically runs is a deployment fact, not one this query can see.",
+		},
+	},
+}
+
+// --- India: SEBI Cybersecurity and Cyber Resilience Framework (CSCRF) -----
+//
+// SEBI's 2024 framework for regulated entities (stock brokers, depositories,
+// mutual funds, portfolio managers and the rest). It is organised by
+// function -- Governance, Identify, Protect, Detect, Respond, Recover -- and
+// its categories carry the same short codes as the NIST CSF 2.0 it is
+// modelled on, which is what the refs below cite: the category, not a
+// numbered standard inside it, because the standards are graded by entity
+// size and the category is what holds across all of them.
+//
+// Only the categories this product produces evidence for. Like every other
+// pack here it reuses the existing probes -- no probe exists for SEBI alone --
+// and the governance category that is paperwork maps to nothing and says so.
+
+var sebiCSCRF = Framework{
+	ID:        "sebi-cscrf",
+	Name:      "SEBI Cybersecurity and Cyber Resilience Framework (DLP-relevant subset)",
+	Authority: "Securities and Exchange Board of India",
+	Controls: []Control{
+		{
+			Ref:         "PR.DS",
+			Title:       "Data security",
+			Requirement: "Data at rest, in use and in transit must be protected, including against unauthorised movement out of the regulated entity.",
+			// The same four probes RBI's "prevent data leakage" control uses: a
+			// policy that stops something, enforcement on, endpoints able to
+			// enforce, and the channels data actually leaves by covered.
+			Probes: []string{"policies_enforcing", "enforcement_active",
+				"enforcement_capable", "channel_coverage"},
+			Severity: SeverityCritical,
+		},
+		{
+			Ref:         "ID.AM",
+			Title:       "Asset management: data inventory",
+			Requirement: "The regulated entity must identify and maintain an inventory of its information assets, including where sensitive data resides.",
+			Probes: []string{"data_inventory_current", "discovery_running",
+				"exact_matching_configured"},
+			Severity: SeverityHigh,
+			Note: "Covers sensitive data found at rest on enrolled endpoints. Hardware, software " +
+				"and third-party inventories are outside what a DLP agent sees.",
+		},
+		{
+			Ref:         "PR.AA",
+			Title:       "Identity management, authentication and access control",
+			Requirement: "Access to systems and data must be limited to authorised users, with privileged access kept to a minimum.",
+			Probes:      []string{"evidence_access_gated", "admin_population_bounded"},
+			Severity:    SeverityHigh,
+			Note:        "Covers access to this product's console and to the match evidence it holds.",
+		},
+		{
+			Ref:         "DE.CM",
+			Title:       "Continuous security monitoring",
+			Requirement: "Systems must be monitored continuously, with security events collected centrally and analysed.",
+			Probes:      []string{"fleet_reporting", "fleet_delivery", "siem_forwarding"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "PR.PS",
+			Title:       "Log generation, integrity and retention",
+			Requirement: "Logs must be generated, protected from tampering, time-synchronised and retained for the period the framework prescribes.",
+			Probes:      []string{"audit_chain_intact", "fleet_delivery", "clock_sanity"},
+			Severity:    SeverityHigh,
+			Note: "Evidences that this product's own records are complete, untampered and " +
+				"correctly timed. Whether the retention windows under Settings > Data retention " +
+				"meet the period SEBI prescribes for the entity's category is for the entity to confirm.",
+		},
+		{
+			Ref:         "RS.MA",
+			Title:       "Incident management and reporting",
+			Requirement: "Cyber incidents must be detected, triaged, managed to closure and reported to SEBI and CERT-In within the prescribed time.",
+			Probes:      []string{"incident_response_active", "audit_chain_intact"},
+			Severity:    SeverityCritical,
+			Note: "Evidences that incidents are recorded and worked. The report to SEBI and " +
+				"CERT-In is made outside this product.",
+		},
+		{
+			Ref:         "GV.PO",
+			Title:       "Board-approved cybersecurity policy",
+			Requirement: "A cybersecurity and cyber resilience policy must be approved by the board or partners and reviewed periodically.",
+			Severity:    SeverityMedium,
+			Note:        "A governance artefact, not a system state.",
+		},
+	},
+}
+
+// --- India: IRDAI Information and Cyber Security Guidelines, 2023 ---------
+//
+// The guidelines for insurers and intermediaries. They are arranged by
+// security domain, so the refs name the domain rather than a paragraph
+// number that moves between revisions. Same rule as every pack above:
+// existing probes only, and the governance domain maps to nothing.
+
+var irdaiICS = Framework{
+	ID:        "irdai-ics",
+	Name:      "IRDAI Information and Cyber Security Guidelines, 2023 (DLP-relevant subset)",
+	Authority: "Insurance Regulatory and Development Authority of India",
+	Controls: []Control{
+		{
+			Ref:         "Data Security",
+			Title:       "Data leakage prevention",
+			Requirement: "Sensitive and policyholder data must be classified and protected against leakage through endpoints, email, the web and removable media.",
+			Probes: []string{"policies_enforcing", "enforcement_active",
+				"enforcement_capable", "channel_coverage"},
+			Severity: SeverityCritical,
+		},
+		{
+			Ref:         "Asset Management",
+			Title:       "Inventory of information assets",
+			Requirement: "An inventory of information assets, including where sensitive data is held, must be maintained and kept current.",
+			Probes: []string{"data_inventory_current", "discovery_running",
+				"exact_matching_configured"},
+			Severity: SeverityHigh,
+			Note:     "Covers sensitive data found at rest on enrolled endpoints, not the wider asset register.",
+		},
+		{
+			Ref:         "Access Control",
+			Title:       "Least privilege and privileged access",
+			Requirement: "Access must be granted on a need-to-know basis, with privileged accounts restricted and reviewed.",
+			Probes:      []string{"evidence_access_gated", "admin_population_bounded"},
+			Severity:    SeverityHigh,
+			Note:        "Covers access to this product's console and to the match evidence it holds.",
+		},
+		{
+			Ref:         "Log Management",
+			Title:       "Logs maintained securely and time-synchronised",
+			Requirement: "ICT logs must be maintained securely within India, protected from tampering, synchronised to a common time source and retained as the CERT-In directions require.",
+			Probes:      []string{"audit_chain_intact", "fleet_delivery", "clock_sanity", "siem_forwarding"},
+			Severity:    SeverityHigh,
+			Note:        "Where the database physically runs is a deployment fact, not one this query can see.",
+		},
+		{
+			Ref:         "Incident Management",
+			Title:       "Incident response and reporting",
+			Requirement: "Cyber incidents must be detected, responded to and reported to IRDAI and CERT-In within the prescribed time.",
+			Probes:      []string{"incident_response_active", "audit_chain_intact"},
+			Severity:    SeverityCritical,
+			Note: "Evidences that incidents are recorded and worked. The reports to IRDAI and " +
+				"CERT-In are made outside this product.",
+		},
+		{
+			Ref:         "Information Security Governance",
+			Title:       "Board-approved information and cyber security policy",
+			Requirement: "The board must approve an information and cyber security policy, and an Information Security Committee and CISO must oversee it.",
+			Severity:    SeverityMedium,
+			Note:        "Organisational appointments and approvals. Nothing in an endpoint agent can evidence them.",
 		},
 	},
 }

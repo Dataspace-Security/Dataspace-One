@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -247,16 +248,35 @@ func TestDSAREraseIsAudited(t *testing.T) {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
 
+	// The entry names the identifier by its hash, never the address itself:
+	// the audit log is permanent, and writing the erased address into it
+	// would undo the erasure it records.
 	conn := f.env.AdminConn(t)
 	var count int
 	if err := conn.QueryRow(context.Background(), `
 		select count(*) from audit_log
-		where tenant_id = $1 and action = 'dsar.erase' and target_id = $2 and actor_email = $3`,
-		f.tenantA.ID, identifier, "admin@alpha.example").Scan(&count); err != nil {
+		where tenant_id = $1 and action = 'dsar.erase' and target_type = 'subject_hash'
+		  and target_id = $2 and actor_email = $3`,
+		f.tenantA.ID, hex.EncodeToString(store.SubjectHash(f.tenantA.ID, identifier)),
+		"admin@alpha.example").Scan(&count); err != nil {
 		t.Fatalf("read audit log: %v", err)
 	}
 	if count != 1 {
 		t.Errorf("dsar.erase appears %d times in the audit log, want 1", count)
+	}
+	var leaked int
+	if err := conn.QueryRow(context.Background(), `
+		select count(*) from audit_log
+		where tenant_id = $1 and action = 'dsar.erase'
+		  and (target_id = $2 or detail::text like '%' || $2 || '%')`,
+		f.tenantA.ID, identifier).Scan(&leaked); err != nil {
+		t.Fatalf("read audit log: %v", err)
+	}
+	if leaked != 0 {
+		t.Error("the dsar.erase entry carries the erased identifier")
+	}
+	if _, err := f.env.DB.VerifyAuditChain(context.Background(), f.tenantA.ID); err != nil {
+		t.Errorf("the audit chain does not verify after an erasure: %v", err)
 	}
 }
 
