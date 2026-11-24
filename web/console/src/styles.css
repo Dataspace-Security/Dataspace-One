@@ -5243,6 +5243,48 @@ table[data-compact="true"] .col-opt {
   font-size: 12px;
 }
 
+/* The trust page borrows the status page's frame; these are its own parts. */
+.trust-body p {
+  line-height: 1.55;
+}
+.trust-lede {
+  font-size: 13px;
+}
+.trust-list {
+  margin: 8px 0;
+  padding-left: 20px;
+  line-height: 1.55;
+}
+.trust-list li + li {
+  margin-top: 6px;
+}
+.trust-controls {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.trust-advisory + .trust-advisory {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.trust-advisory h3 {
+  font-size: 14px;
+  margin: 0 0 4px;
+}
+.trust-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+.trust-facts dt {
+  color: var(--text-muted);
+}
+.trust-facts dd {
+  margin: 0;
+}
+
 @media (max-width: 760px) {
   .status-bar,
   .status-body {

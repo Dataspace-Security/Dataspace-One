@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -208,6 +209,8 @@ type Server struct {
 	// statusAdminToken guards the platform-level incident writes on the
 	// status page; empty disables them. See status.go.
 	statusAdminToken string
+	// trust is the data behind the public trust page. See trust.go.
+	trust *trustSource
 	// selfServeSignup is whether the three /api/v1/signup endpoints exist at
 	// all; off, they answer 404. See signup.go.
 	selfServeSignup bool
@@ -324,6 +327,10 @@ type Options struct {
 	// incident is a message to every tenant, and no tenant role should be
 	// able to post one.
 	StatusAdminToken string
+	// Trust is the directory the public trust page reads (trust.json,
+	// subprocessors.json, advisories.json). Nil uses the copy embedded from
+	// docs/trust. See trust.go.
+	Trust fs.FS
 	// Webhooks delivers outbound notices; nil disables them.
 	Webhooks *webhooks.Service
 	// Patch is the Postgres-backed patch control plane. Nil when no patch
@@ -396,6 +403,7 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s.extensionUpdateURL = opt.ExtensionUpdateURL
 	s.status, s.statusAdminToken = opt.Status, opt.StatusAdminToken
+	s.trust = newTrustSource(opt.Trust)
 	if s.status == nil {
 		statusOpt := status.Options{SignerLoaded: opt.Bundles != nil}
 		if opt.OIDC != nil {
@@ -895,6 +903,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /public/status", s.handleStatusPage)
 	s.mux.HandleFunc("POST /api/v1/status/incidents", s.handleCreateStatusIncident)
 	s.mux.HandleFunc("POST /api/v1/status/incidents/{id}/updates", s.handleAddStatusUpdate)
+	// The public trust page: static, operator-maintained data, no tenant
+	// data, no database. Each advisory has a permanent address. See trust.go.
+	s.mux.HandleFunc("GET /api/v1/trust", s.handleTrust)
+	s.mux.HandleFunc("GET /public/trust", s.handleTrustPage)
+	s.mux.HandleFunc("GET /public/trust/advisories/{id}", s.handleTrustAdvisoryPage)
 
 	// Release notes for the "What changed" panel, and each person's own
 	// reading position. Every role: what changed is news for whoever uses it.
