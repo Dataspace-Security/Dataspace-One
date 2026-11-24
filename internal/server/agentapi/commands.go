@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/scripts"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -140,6 +141,12 @@ func (s *Server) handleCommandResult(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		s.commands.Results().Notify(commandID)
+		// A script command's answer settles its run target, which keeps the
+		// output under the workspace's retention; any other command is left
+		// alone.
+		if _, serr := scripts.RecordCommandResult(r.Context(), s.db, device.TenantID, device.DeviceID, commandID, result); serr != nil {
+			s.log.Error("record script result", "err", serr, "device_id", device.DeviceID)
+		}
 		// A refused patch assignment is only ever reported here, as a failed
 		// command; tell the patch service so the target says why.
 		if result.Error != "" {

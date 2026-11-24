@@ -33,6 +33,7 @@ import {
   Shield,
   ShieldAlert,
   Siren,
+  SquareTerminal,
   Table2,
   Ticket,
   Usb,
@@ -259,6 +260,14 @@ export const SECTIONS: readonly NavSection[] = [
         ],
       },
       { to: "/software", label: "Software", icon: Package },
+      {
+        // The script library and run history (pages/Scripts.tsx). Readers
+        // as the server allows: those who may run scripts, and the auditor.
+        to: "/scripts",
+        label: "Scripts",
+        icon: SquareTerminal,
+        roles: ["owner", "admin", "auditor"],
+      },
       { to: "/inventory", label: "Data at rest", icon: Database },
     ],
   },
