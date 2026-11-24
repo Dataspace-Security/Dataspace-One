@@ -48,7 +48,8 @@ const (
 func ChangeAction(a string) bool {
 	switch a {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
-		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate:
+		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
+		ChangeActionScriptRunHigh:
 		return true
 	}
 	return false
