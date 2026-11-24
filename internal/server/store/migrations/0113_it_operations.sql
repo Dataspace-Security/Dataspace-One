@@ -23,7 +23,7 @@ create table tenant_capabilities (
     tenant_id  uuid not null references tenants (id) on delete cascade,
     capability text not null
         constraint tenant_capabilities_capability_check check (capability in (
-            'device_isolation', 'file_retrieval', 'remote_connect', 'script_execution', 'fim')),
+            'device_isolation', 'file_retrieval', 'remote_connect', 'script.run', 'fim')),
     enabled    boolean not null default false,
     -- Per-capability settings, validated in Go where the error can name the
     -- field: isolation exceptions, retrieval size cap, FIM extra paths. The

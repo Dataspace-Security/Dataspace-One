@@ -58,11 +58,13 @@ const (
 )
 
 // Capability names, shared by the server's switches and the device's copy.
+// Script execution is named after its permission, "script.run": the script
+// library (internal/server/scripts.Capability) checks the switch by that name.
 const (
 	CapabilityDeviceIsolation = "device_isolation"
 	CapabilityFileRetrieval   = "file_retrieval"
 	CapabilityRemoteConnect   = "remote_connect"
-	CapabilityScriptExecution = "script_execution"
+	CapabilityScriptExecution = "script.run"
 	CapabilityFIM             = "fim"
 )
 
@@ -105,7 +107,7 @@ type OpsCapabilities struct {
 	DeviceIsolation bool `json:"device_isolation"`
 	FileRetrieval   bool `json:"file_retrieval"`
 	RemoteConnect   bool `json:"remote_connect"`
-	ScriptExecution bool `json:"script_execution"`
+	ScriptExecution bool `json:"script_run"`
 	FIM             bool `json:"fim"`
 }
 

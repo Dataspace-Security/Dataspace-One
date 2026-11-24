@@ -17,7 +17,7 @@ export type CapabilityName =
   | "device_isolation"
   | "file_retrieval"
   | "remote_connect"
-  | "script_execution"
+  | "script.run"
   | "fim";
 
 export interface IsolationAllow {
@@ -287,7 +287,7 @@ export function enableConsequence(name: string): string {
       return "People holding file.retrieve can ask a device for the original file named by an event in an open incident. The copy is encrypted, size-capped and deleted when it expires.";
     case "remote_connect":
       return "People holding the remote.* permissions can view or control a device's screen, move files and open a shell, each a separate right.";
-    case "script_execution":
+    case "script.run":
       return "People holding script.run can run approved scripts on devices.";
     case "fim":
       return "Devices watch a small set of system files (hosts, sudoers, cron, services, start-up items) and send one daily summary of what changed.";
