@@ -38,6 +38,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/remote"
 
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
@@ -119,6 +120,8 @@ type Server struct {
 	// exceptions grants approved exception requests and issues offline
 	// codes (exception_grants.go). Nil-safe through Ready.
 	exceptions *exceptions.Service
+	// remote is remote connect (remote.go). Nil-safe through Ready.
+	remote *remote.Service
 	// mail answers the Outlook add-in's on-send checks (mail_addin.go). Nil
 	// without a bundle service, when the route answers 503.
 	mail *mailcheck.Service
@@ -384,6 +387,9 @@ type Options struct {
 	// Exceptions is the exception-grant service the agent listener also
 	// uses. Nil builds one from Sealer and Bundles.
 	Exceptions *exceptions.Service
+	// Remote is remote connect, shared with the agent listener. Nil builds
+	// one from Sealer and Bundles, which is what tests get.
+	Remote *remote.Service
 	// MailRecorder records the events the Outlook add-in's checks produce:
 	// the ingest pipeline, wired with the lake where there is one. Nil
 	// builds an ingest service on this process's database, notifier and
@@ -454,6 +460,7 @@ func New(db *store.DB, opt Options) *Server {
 	if s.exceptions == nil && s.sealer != nil && s.bundles != nil {
 		s.exceptions = exceptions.New(s.db, s.sealer, s.bundles, s.log)
 	}
+	s.setupRemote(opt.Remote)
 	if s.bundles != nil {
 		rec := opt.MailRecorder
 		if rec == nil {
@@ -1048,6 +1055,9 @@ func (s *Server) routes() {
 
 	// Risk-adaptive DLP: watchlist and stricter-on-repeat (adaptive.go).
 	s.adaptiveRoutes()
+
+	// Remote connect: helping a user at a device, with consent (remote.go).
+	s.remoteRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

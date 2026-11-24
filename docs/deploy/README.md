@@ -13,6 +13,7 @@ where the logs are.
 | Ansible, Puppet, Salt, an internal apt/dnf repository, or a shell loop (Linux) | [linux.md](linux.md) |
 | Jamf Pro (macOS) | [jamf.md](jamf.md) |
 | Any of the above, for the browser extension specifically | [browser-extension.md](browser-extension.md) |
+| Remote connect: the per-user helper and the TURN relay | [remote-connect.md](remote-connect.md) |
 
 For one machine at a time, the console's **Devices → Add devices** page has a
 one-line installer; see [docs/AGENT.md](../AGENT.md).

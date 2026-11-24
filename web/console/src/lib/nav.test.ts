@@ -175,6 +175,7 @@ describe("entitlements", () => {
       "/devices",
       "/software",
       "/inventory",
+      "/remote",
     ]);
   });
 

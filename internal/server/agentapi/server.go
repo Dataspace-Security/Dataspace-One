@@ -24,6 +24,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/ingest"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/remote"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
@@ -113,6 +114,9 @@ type Server struct {
 	// exceptions signs each device's exceptions document; nil leaves the
 	// route answering 503. See SetExceptions.
 	exceptions *exceptions.Service
+	// remote is remote connect; nil leaves its routes answering 503. See
+	// SetRemote.
+	remote *remote.Service
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -209,6 +213,10 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + tamperPath, Handler: s.handleTamperReport},
 		{Pattern: "POST " + falsePositivesPath, Handler: s.handleFalsePositive},
 		{Pattern: "GET " + protocol.ExceptionsPath, Handler: s.handleExceptions},
+		{Pattern: "POST " + protocol.RemoteStatePath, Handler: s.handleRemoteState},
+		{Pattern: "GET " + protocol.RemoteSignalPath, Handler: s.handleRemoteSignalPoll},
+		{Pattern: "POST " + protocol.RemoteSignalPath, Handler: s.handleRemoteSignalPost},
+		{Pattern: "GET " + protocol.RemoteICEPath, Handler: s.handleRemoteICE},
 	}
 }
 

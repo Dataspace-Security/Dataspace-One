@@ -27,6 +27,9 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
 };
 
 export function actionLabel(action: string): string {
+  // Not in CHANGE_ACTIONS: it always needs a second person, so it has no
+  // setting to show (internal/server/api/remote.go).
+  if (action === "remote.unattended") return "Unattended remote session";
   const known = CHANGE_ACTIONS.find((a) => a === action);
   return known ? ACTION_LABEL[known] : action;
 }
@@ -37,6 +40,8 @@ export function paramsLine(a: ChangeApproval): string {
   if (!p || typeof p !== "object") return "";
   // A rotation has no parameters: the action says it all.
   if (Object.keys(p).length === 0) return "";
+  if ("session_id" in p && "hostname" in p)
+    return `connect to ${String(p.hostname)} with nobody there to ask`;
   if ("restore_from" in p)
     return `restore v${String(p.restore_from)}'s content as a new version`;
   if ("draft" in p) {
