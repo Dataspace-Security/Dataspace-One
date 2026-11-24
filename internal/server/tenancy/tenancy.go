@@ -53,6 +53,24 @@ type Principal struct {
 	// recovery session. authz.go sets it from the elevation hook and auditOn
 	// stamps it on every audit entry the request writes.
 	ElevationGrantID uuid.UUID
+
+	// The rest describe a console session's sign-in, and are zero for a
+	// bearer credential. AuthMethod is how it was signed in; MFAAt and
+	// MFAMethod the last second factor proven on it (step-up measures its
+	// freshness against MFAAt); MFARequired whether this person must have
+	// proven one before anything but enrolment works; IdleTimeout the
+	// workspace's idle limit. See api/identity.go.
+	AuthMethod  string
+	MFAAt       *time.Time
+	MFAMethod   string
+	MFARequired bool
+	IdleTimeout time.Duration
+}
+
+// MFASatisfied reports whether a second factor has been proven on the
+// session, or none is needed.
+func (p Principal) MFASatisfied() bool {
+	return !p.MFARequired || p.MFAAt != nil
 }
 
 // Valid reports whether the principal can be used to scope a query. A principal

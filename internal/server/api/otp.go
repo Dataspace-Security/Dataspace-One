@@ -209,29 +209,13 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, token, err := s.db.CreateSession(r.Context(), user.TenantID, user.ID, r.UserAgent(), clientIP(r), now)
-	if err != nil {
-		s.fail(w, r, err)
+	session, ok := s.issueSession(w, r, user, store.SessionOptions{AuthMethod: store.AuthMethodOTP}, false)
+	if !ok {
 		return
 	}
 
 	s.log.Info("signed in via email code", "email", user.Email, "tenant", user.TenantID, "role", user.Role)
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookie,
-		Value:    token,
-		Path:     "/",
-		Expires:  session.ExpiresAt,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   requestIsHTTPS(r),
-	})
-
-	writeJSON(w, r, http.StatusCreated, sessionResponse{
-		UserID: user.ID.String(), TenantID: user.TenantID.String(),
-		Email: user.Email, Role: user.Role,
-		MayViewEvidence: user.MayViewEvidence, ExpiresAt: session.ExpiresAt,
-	})
+	s.writeSignedIn(w, r, user, session, http.StatusCreated)
 }
 
 // checkOTPRateLimit is checkLoginRateLimit's shape, reused for both OTP

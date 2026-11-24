@@ -226,6 +226,11 @@ func writeExempt(method, path string) bool {
 	if suspensionExempt(method, path) {
 		return true
 	}
+	// Proving or enrolling a second factor: an owner signing in to a
+	// read-only console to pay must get past the MFA gate first.
+	if mfaExempt(method, path) {
+		return true
+	}
 	if underPath(path, "/api/v1/billing") || underPath(path, "/api/v1/account") {
 		return true
 	}
@@ -750,9 +755,17 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p := tenancy.Principal{UserID: user.ID, TenantID: user.TenantID, Email: user.Email, Role: user.Role, SessionID: session.ID}
-	s.auditOn(r, p, "session.break_glass", "session", session.ID.String(), map[string]any{
+	detail := map[string]any{
 		"expires_at": session.ExpiresAt, "ip": clientIP(r), "recovery_code_consumed": true,
-	})
+	}
+	// A break-glass session is not held to the workspace's IP allow-list
+	// (middleware.go) -- it is the way back in when the list is wrong -- so
+	// the record says when it was used from outside the list.
+	if settings, err := s.db.IdentitySettingsFor(r.Context(), user.TenantID); err == nil &&
+		!ipAllowed(settings.IPAllowlist, clientIP(r)) {
+		detail["ip_allowlist_bypassed"] = true
+	}
+	s.auditOn(r, p, "session.break_glass", "session", session.ID.String(), detail)
 	s.log.Warn("signed in via break-glass recovery code; the code is spent", "email", user.Email, "tenant", user.TenantID)
 
 	http.SetCookie(w, &http.Cookie{
