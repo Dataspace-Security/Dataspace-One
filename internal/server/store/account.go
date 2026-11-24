@@ -389,8 +389,8 @@ func (db *DB) CreateBreakGlassSession(ctx context.Context, tenantID, userID uuid
 	}
 	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			insert into sessions (id, tenant_id, user_id, token_hash, expires_at, user_agent, ip, break_glass)
-			values ($1, $2, $3, $4, $5, $6, $7, true)
+			insert into sessions (id, tenant_id, user_id, token_hash, expires_at, user_agent, ip, break_glass, auth_method)
+			values ($1, $2, $3, $4, $5, $6, $7, true, 'recovery')
 			returning created_at, last_seen_at`,
 			s.ID, s.TenantID, s.UserID, hash, s.ExpiresAt,
 			nullableTruncated(userAgent, 512), nullableTruncated(ip, 64),
@@ -440,8 +440,8 @@ func (db *DB) RedeemRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID
 			return ErrRecoveryCodeSpent
 		}
 		return tx.QueryRow(ctx, `
-			insert into sessions (id, tenant_id, user_id, token_hash, expires_at, user_agent, ip, break_glass)
-			values ($1, $2, $3, $4, $5, $6, $7, true)
+			insert into sessions (id, tenant_id, user_id, token_hash, expires_at, user_agent, ip, break_glass, auth_method)
+			values ($1, $2, $3, $4, $5, $6, $7, true, 'recovery')
 			returning created_at, last_seen_at`,
 			s.ID, s.TenantID, s.UserID, hash, s.ExpiresAt,
 			nullableTruncated(userAgent, 512), nullableTruncated(ip, 64),

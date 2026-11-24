@@ -91,6 +91,11 @@ type authMethods struct {
 	// Signup reports whether self-serve workspace creation is offered, so
 	// the sign-in page can link to it. Deployment-wide, like DevToken.
 	Signup bool `json:"signup"`
+	// SAML is whether SAML sign-in is configured and on for the named
+	// tenant; Passkey whether this deployment accepts passkey sign-in
+	// (it has a public address to bind credentials to). See saml.go, mfa.go.
+	SAML    bool `json:"saml"`
+	Passkey bool `json:"passkey"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -119,6 +124,12 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 		if cfg, err := s.db.OIDCConfigBySlug(r.Context(), slug); err == nil {
 			methods.OIDC = true
 			methods.OIDCProvider = oidcProviderFor(cfg.Issuer)
+		}
+	}
+	methods.Passkey = s.webauthn != nil
+	if slug != "" && s.samlSP.Ready() {
+		if cfg, err := s.db.SAMLConfigBySlug(r.Context(), slug); err == nil && cfg.Enabled {
+			methods.SAML = true
 		}
 	}
 	if slug != "" && methods.EmailOTP {
@@ -227,31 +238,18 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
 		return
 	}
-	if msg, refused := s.signInRefused(r.Context(), user.TenantID, user.Role); refused {
-		s.failSignIn(w, r, msg)
-		return
-	}
-
-	now := time.Now()
-	session, token, err := s.db.CreateSession(r.Context(), user.TenantID, user.ID,
-		r.UserAgent(), clientIP(r), now)
-	if err != nil {
-		s.fail(w, r, err)
+	// The suspension and IP allow-list checks, the session recording that
+	// it came through OIDC -- and, when the IdP asserted MFA and the
+	// workspace accepts that, that the second factor is already proven.
+	if _, ok := s.issueSession(w, r, user, store.SessionOptions{
+		AuthMethod: store.AuthMethodOIDC,
+		MFAMethod:  s.idpMFAMethod(r, user.TenantID, identity.MFA),
+	}, true); !ok {
 		return
 	}
 
 	s.log.Info("signed in via oidc",
-		"email", user.Email, "tenant", user.TenantID, "role", user.Role)
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookie,
-		Value:    token,
-		Path:     "/",
-		Expires:  session.ExpiresAt,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   requestIsHTTPS(r),
-	})
+		"email", user.Email, "tenant", user.TenantID, "role", user.Role, "idp_mfa", identity.MFA)
 
 	http.Redirect(w, r, identity.RedirectTo, http.StatusFound)
 }

@@ -802,6 +802,9 @@ func (s *Server) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "malformed policy id")
 		return
 	}
+	if !s.requireStepUp(w, r, p, "policy.delete") {
+		return
+	}
 
 	if err := s.db.DeletePolicy(r.Context(), p.TenantID, policyID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -954,6 +957,16 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 		}
 		withGrant["elevation_grant"] = p.ElevationGrantID.String()
 		detail = withGrant
+	}
+	if stepUp := stepUpAuditDetail(r.Context()); stepUp != nil {
+		// Acting under step-up: the reason typed and the factor proven ride
+		// on the row for the act itself (stepup.go).
+		withStepUp := make(map[string]any, len(detail)+1)
+		for k, v := range detail {
+			withStepUp[k] = v
+		}
+		withStepUp["step_up"] = stepUp
+		detail = withStepUp
 	}
 	body := []byte("{}")
 	if detail != nil {

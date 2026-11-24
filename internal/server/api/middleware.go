@@ -15,6 +15,10 @@ import (
 
 type requestIDKey struct{}
 
+// BackgroundHeader marks a console request made with nobody at the
+// keyboard -- a poll -- so it does not slide the idle timeout.
+const BackgroundHeader = "X-DSS-Background"
+
 func requestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get("X-Request-Id")
@@ -70,9 +74,24 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 				return
 			}
 
-			// Activity is recorded so the console can show a session list, and
-			// so an idle-timeout policy has something to act on later.
-			go s.db.TouchSession(context.WithoutCancel(r.Context()),
+			// The workspace's IP allow-list, from the same lookup. A session
+			// minted with the SSO recovery code is the break-glass path and
+			// is not held to it: it is how an owner gets back in when the
+			// network moved under a saved list.
+			if !session.BreakGlass && !ipAllowed(session.IPAllowlist, clientIP(r)) {
+				s.refuseIP(w, r, session.TenantID)
+				return
+			}
+
+			// Activity is recorded so the console can show a session list,
+			// and slides the idle timeout -- unless the console marked the
+			// request as background (a poll with nobody at the keyboard), in
+			// which case the idle clock keeps running. See LookupSession.
+			touch := s.db.TouchSession
+			if r.Header.Get(BackgroundHeader) == "1" {
+				touch = s.db.TouchSessionSeen
+			}
+			go touch(context.WithoutCancel(r.Context()),
 				session.TenantID, session.SessionID, time.Now())
 
 			principal := tenancy.Principal{
@@ -82,10 +101,23 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 				SessionID:        session.SessionID,
 				SessionExpiresAt: session.ExpiresAt,
 				BreakGlass:       session.BreakGlass,
+				AuthMethod:       session.AuthMethod,
+				MFAAt:            session.MFAAt,
+				MFAMethod:        session.MFAMethod,
+				MFARequired:      session.HasFactor || store.MFARequiredFor(session.MFAPolicy, session.Role),
+				IdleTimeout:      session.IdleTimeout,
 			}
 			if !s.checkAPIRateLimit(w, r, principal) {
 				return
 			}
+			// A session that owes a second factor reaches only enrolment,
+			// verification and the way out until it has proven one.
+			if !principal.MFASatisfied() && !mfaExempt(r.Method, r.URL.Path) {
+				writeErrorCode(w, r, http.StatusForbidden, "mfa_required",
+					"Confirm your second factor to continue.", nil)
+				return
+			}
+			r = r.WithContext(withStepUpSlot(r.Context()))
 			s.serveAuthenticated(w, r, principal, next)
 			return
 		}
@@ -109,6 +141,10 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 				s.log.Debug("service account authentication failed",
 					"err", err, "request_id", RequestIDFrom(r.Context()))
 				writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+				return
+			}
+			if !s.bearerIPAllowed(r.Context(), sa.TenantID, clientIP(r)) {
+				s.refuseIP(w, r, sa.TenantID)
 				return
 			}
 			go s.db.TouchServiceAccountToken(context.WithoutCancel(r.Context()), sa.TenantID, sa.TokenID, time.Now())
@@ -145,6 +181,10 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			s.log.Debug("authentication failed",
 				"err", err, "request_id", RequestIDFrom(r.Context()))
 			writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+			return
+		}
+		if !s.bearerIPAllowed(r.Context(), principal.TenantID, clientIP(r)) {
+			s.refuseIP(w, r, principal.TenantID)
 			return
 		}
 		if !s.checkAPIRateLimit(w, r, principal) {

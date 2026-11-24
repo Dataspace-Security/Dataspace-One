@@ -327,6 +327,12 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The emergency stop is a step-up action. Turning enforcement back on
+	// never is, so recovery stays as short as ever.
+	if req.Disabled && !s.requireStepUp(w, r, p, "enforcement.disable") {
+		return
+	}
+
 	// Only the disable direction can be put behind a second person. Turning
 	// enforcement back on is never gated, so recovery stays as short as ever.
 	if req.Disabled && s.gateChange(w, r, p, store.ChangeActionEnforcementDisable,
