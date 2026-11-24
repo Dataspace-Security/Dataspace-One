@@ -1,0 +1,83 @@
+;;;
+;;; dssonefilter.inf -- DSS ONE enforcement minifilter
+;;;
+;;; SOURCE WRITTEN, NEVER BUILT, NEVER SIGNED, NEVER INSTALLED.
+;;; Not run through stampinf or InfVerif. Check against the current WDK
+;;; minifilter sample INF before the first build (README.md, "Before the first
+;;; build").
+;;;
+;;; PLACEHOLDERS that must be replaced before any install, lab or otherwise:
+;;;   Instance1.Altitude  -- must be allocated by Microsoft (Phase 0: altitude
+;;;                          request to the filter-manager team). 265000 is
+;;;                          inside the Content Screener range and is NOT ours.
+;;;   ManufacturerName    -- the legal entity on the EV certificate.
+;;;
+;;; Primitive-driver INF for Windows 10 1903 and later: the binary runs from
+;;; the driver store (DIRID 13) and the instance configuration lives under the
+;;; service's Parameters key.
+;;;
+;;; The service is DEMAND start. Nothing loads it at boot; the agent loads it
+;;; with FilterLoad in enforce mode. Consequences, all deliberate:
+;;;   - a monitor-mode machine never has the driver in its kernel;
+;;;   - safe mode boots without it (the agent service does not run there);
+;;;   - `fltmc unload dssonefilter` removes it with no agent involvement.
+;;;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = "ContentScreener"
+ClassGuid   = {3e3f0674-c83c-4558-bb26-9820e1eba5c5}  ; FSFilter Content Screener -- verify against the WDK docs
+Provider    = %ManufacturerName%
+DriverVer   =                                         ; stamped by stampinf at build time
+CatalogFile = dssonefilter.cat
+PnpLockdown = 1
+
+[SourceDisksNames]
+1 = %DiskId1%,,,
+
+[SourceDisksFiles]
+dssonefilter.sys = 1,,
+
+[DestinationDirs]
+DsFilter.DriverFiles = 13   ; driver store
+
+[DefaultInstall.NTamd64]
+OptionDesc = %ServiceDescription%
+CopyFiles  = DsFilter.DriverFiles
+
+[DefaultInstall.NTamd64.Services]
+AddService = %ServiceName%,,DsFilter.Service
+
+[DsFilter.Service]
+DisplayName    = %ServiceName%
+Description    = %ServiceDescription%
+ServiceBinary  = %13%\%DriverName%.sys
+Dependencies   = "FltMgr"
+ServiceType    = 2                         ; SERVICE_FILE_SYSTEM_DRIVER
+StartType      = 3                         ; SERVICE_DEMAND_START
+ErrorControl   = 1                         ; SERVICE_ERROR_NORMAL
+LoadOrderGroup = "FSFilter Content Screener"
+AddReg         = DsFilter.AddRegistry
+
+[DsFilter.AddRegistry]
+HKR,"Parameters","SupportedFeatures",0x00010001,0x3
+HKR,"Parameters\Instances","DefaultInstance",0x00000000,%DefaultInstance%
+HKR,"Parameters\Instances\"%Instance1.Name%,"Altitude",0x00000000,%Instance1.Altitude%
+HKR,"Parameters\Instances\"%Instance1.Name%,"Flags",0x00010001,%Instance1.Flags%
+
+[DsFilter.DriverFiles]
+%DriverName%.sys
+
+[Strings]
+ManufacturerName   = "REPLACE_WITH_EV_CERTIFICATE_SUBJECT"
+ServiceDescription = "DSS ONE enforcement minifilter: asks the DSS ONE agent before writes to removable and network volumes. Allows everything when the agent does not answer."
+ServiceName        = "dssonefilter"
+DriverName         = "dssonefilter"
+DiskId1            = "DSS ONE enforcement minifilter installation disk"
+
+; Instance1.Flags 0x0: attach automatically; DsInstanceSetup refuses every
+; volume that is not removable or behind MUP.
+DefaultInstance    = "dssonefilter Instance"
+Instance1.Name     = "dssonefilter Instance"
+Instance1.Altitude = "265000"              ; PLACEHOLDER -- see the header
+Instance1.Flags    = 0x0

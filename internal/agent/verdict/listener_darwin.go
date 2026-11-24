@@ -15,7 +15,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// User-mode half only; no extension exists to connect (see deploy/shims/macos).
+// User-mode half. The extension that connects is source in deploy/shims/macos
+// and has never been built, signed or loaded.
 // UNVERIFIED: never compiled or run on macOS.
 
 // SocketPath is where the Endpoint Security system extension connects.

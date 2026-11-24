@@ -12,6 +12,13 @@ import (
 // Windows is one of three platform listeners: this file (named pipe),
 // listener_darwin.go (Unix socket) and listener_other.go (ErrNoShim stub for
 // Linux, where StartLocalEnforcer is used instead).
+//
+// The minifilter does not use this pipe: it talks to the agent over a filter
+// communication port, with the agent as the client (fltport.go,
+// listener_windows_fltport.go). The pipe stays because the dssonectl shim
+// simulator and the agent's own tests drive the decision path through it,
+// and because removing a listener is a behaviour change nobody asked for. It
+// carries the same frames and the same rules.
 
 // PipeName is where the kernel shim connects.
 const PipeName = `\\.\pipe\dataspace-dlp-verdict`
