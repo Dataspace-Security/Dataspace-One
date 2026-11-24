@@ -15,6 +15,10 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The server's machine-readable reason, e.g. "step_up_required". */
+    readonly code?: string,
+    /** The parsed error body, for a caller that needs more than the text. */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -46,6 +50,58 @@ export async function request<T>(
   init: RequestInit = {},
   bearer?: string,
 ): Promise<T> {
+  try {
+    return await send<T>(path, init, bearer, hookHeaders(bearer));
+  } catch (err) {
+    if (bearer || !(err instanceof ApiError)) throw err;
+    // The retry goes through send(), not request(), so a request is retried
+    // at most once whatever the hooks decide.
+    for (const hook of requestHooks) {
+      const recovered = hook.recover?.(err, (extra) =>
+        send(path, init, bearer, { ...hookHeaders(bearer), ...extra }),
+      );
+      if (recovered) return (await recovered) as T;
+    }
+    throw err;
+  }
+}
+
+/**
+ * What the identity modules attach to every session request: lib/idle.ts's
+ * background flag, and lib/stepUp.ts's reason and second factor, asked for
+ * when the server answers step_up_required and then retried once. A hook's
+ * recover returns undefined to let the failure through unchanged.
+ */
+export interface RequestHook {
+  headers?: () => Record<string, string> | undefined;
+  recover?: (
+    err: ApiError,
+    retry: (headers: Record<string, string>) => Promise<unknown>,
+  ) => Promise<unknown> | undefined;
+}
+
+const requestHooks: RequestHook[] = [];
+
+/** Adds a hook; the returned function removes it. */
+export function addRequestHook(hook: RequestHook): () => void {
+  requestHooks.push(hook);
+  return () => {
+    const i = requestHooks.indexOf(hook);
+    if (i >= 0) requestHooks.splice(i, 1);
+  };
+}
+
+function hookHeaders(bearer?: string): Record<string, string> {
+  if (bearer) return {};
+  return Object.assign({}, ...requestHooks.map((h) => h.headers?.() ?? {}));
+}
+
+async function send<T>(
+  path: string,
+  init: RequestInit,
+  bearer: string | undefined,
+  extraHeaders: Record<string, string>,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -55,6 +111,7 @@ export async function request<T>(
         Accept: "application/json",
         ...(init.body ? { "Content-Type": "application/json" } : {}),
         ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+        ...extraHeaders,
         ...init.headers,
       },
     });
@@ -89,7 +146,13 @@ export async function request<T>(
       (body as { error?: string; detail?: string } | undefined)?.error ??
       (body as { detail?: string } | undefined)?.detail ??
       `${response.status} ${response.statusText}`;
-    throw new ApiError(response.status, message);
+    const code = (body as { code?: unknown } | undefined)?.code;
+    throw new ApiError(
+      response.status,
+      message,
+      typeof code === "string" ? code : undefined,
+      body,
+    );
   }
 
   return body as T;

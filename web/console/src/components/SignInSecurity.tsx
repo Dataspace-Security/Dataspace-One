@@ -1,0 +1,371 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { KeyRound } from "lucide-react";
+import {
+  identityApi,
+  idleTimeoutProblem,
+  IDLE_MAX_MINUTES,
+  IDLE_MIN_MINUTES,
+  ipEntryProblem,
+  ipInAllowlist,
+  parseAllowlist,
+  type IdentitySecurity,
+  type MfaPolicy,
+} from "../lib/identity";
+import { stepUpChallenge } from "../lib/stepUp";
+import { absoluteTime, relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+import {
+  ConfirmButton,
+  EmptyState,
+  Loading,
+  LoadError,
+  Notice,
+  Segmented,
+  Switch,
+} from "./ui";
+
+const POLICIES: { value: MfaPolicy; label: string }[] = [
+  { value: "off", label: "Not required" },
+  { value: "admins", label: "Owners and admins" },
+  { value: "all", label: "Everyone" },
+];
+
+/**
+ * Security controls → Sign-in security: who must use a second factor, how
+ * long an untouched console stays signed in, and which addresses may reach
+ * the console and API at all. Owners and admins only; the server checks
+ * again and refuses a list that would lock out the person saving it.
+ */
+export function SignInSecurityCard({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
+  const settings = useAsync(() => identityApi.securityIdentity(), [], {
+    onUnauthenticated,
+  });
+  return (
+    <section className="card" style={{ marginTop: 16 }}>
+      <h2 className="card-title">
+        <KeyRound size={16} strokeWidth={2} />
+        Sign-in security
+      </h2>
+      {settings.error && !settings.data ? (
+        <LoadError message={settings.error} onRetry={settings.reload} />
+      ) : !settings.data ? (
+        <Loading />
+      ) : (
+        <SignInSecurityForm data={settings.data} onSaved={settings.reload} />
+      )}
+      <MfaCoverage onUnauthenticated={onUnauthenticated} />
+    </section>
+  );
+}
+
+function SignInSecurityForm({
+  data,
+  onSaved,
+}: {
+  data: IdentitySecurity;
+  onSaved: () => void;
+}) {
+  const [policy, setPolicy] = useState<MfaPolicy>(data.mfa_required);
+  const [acceptIdp, setAcceptIdp] = useState(data.accept_idp_mfa);
+  const [idle, setIdle] = useState(String(data.idle_timeout_minutes || 30));
+  const [allowlist, setAllowlist] = useState(data.ip_allowlist.join("\n"));
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<
+    { tone: "success" | "error" | "warning"; text: string } | undefined
+  >();
+
+  useEffect(() => {
+    setPolicy(data.mfa_required);
+    setAcceptIdp(data.accept_idp_mfa);
+    setIdle(String(data.idle_timeout_minutes || 30));
+    setAllowlist((data.ip_allowlist ?? []).join("\n"));
+  }, [data]);
+
+  const entries = parseAllowlist(allowlist);
+  const entryProblems = entries
+    .map(ipEntryProblem)
+    .filter((p): p is string => !!p);
+  const minutes = Number(idle);
+  const idleProblem = idleTimeoutProblem(minutes);
+  const locksOut =
+    entries.length > 0 &&
+    entryProblems.length === 0 &&
+    !!data.your_ip &&
+    !ipEntryProblem(data.your_ip) &&
+    !ipInAllowlist(data.your_ip, entries);
+
+  const addMine = () => {
+    if (!data.your_ip || ipInAllowlist(data.your_ip, entries)) return;
+    setAllowlist([...entries, data.your_ip].join("\n"));
+  };
+
+  const save = async () => {
+    if (busy || idleProblem || entryProblems.length > 0) return;
+    setBusy(true);
+    setNote(undefined);
+    try {
+      await identityApi.putSecurityIdentity({
+        mfa_required: policy,
+        accept_idp_mfa: acceptIdp,
+        idle_timeout_minutes: minutes,
+        ip_allowlist: entries,
+      });
+      setNote({
+        tone: "success",
+        text: "Saved. The idle timeout applies to each session from its next request.",
+      });
+      onSaved();
+    } catch (err) {
+      setNote(
+        stepUpChallenge(err)
+          ? {
+              tone: "warning",
+              text: "Not saved: the confirmation was not completed.",
+            }
+          : {
+              tone: "error",
+              text: err instanceof Error ? err.message : "Could not save",
+            },
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <p className="tile-note" style={{ marginTop: -6 }}>
+        How people sign in to this console.
+        {data.updated_at ? (
+          <>
+            {" "}
+            Last changed{" "}
+            <span title={absoluteTime(data.updated_at)}>
+              {relativeTime(data.updated_at)}
+            </span>
+            {data.updated_by ? ` by ${data.updated_by}` : ""}.
+          </>
+        ) : null}
+      </p>
+
+      <h3 className="identity-subhead">Two-step verification required for</h3>
+      <Segmented<MfaPolicy>
+        label="Two-step verification required for"
+        value={policy}
+        onChange={setPolicy}
+        options={POLICIES}
+      />
+      <p className="tile-note">
+        People without a second factor are asked to add one at their next
+        sign-in. Each person manages their own under{" "}
+        <Link to="/settings/sign-in">Settings → Sign-in &amp; SSO</Link>.
+      </p>
+      <Switch
+        checked={acceptIdp}
+        onChange={setAcceptIdp}
+        label="Accept the identity provider's own MFA"
+        disabled={policy === "off"}
+        title={
+          policy === "off"
+            ? "Only matters when a second factor is required."
+            : undefined
+        }
+      />
+      <p className="tile-note">
+        When single sign-on reports that the person already passed MFA at the
+        identity provider, do not ask again here.
+      </p>
+
+      <h3 className="identity-subhead">Idle timeout</h3>
+      <div className="identity-row" style={{ justifyContent: "flex-start" }}>
+        <input
+          id="idle-minutes"
+          className="input"
+          type="number"
+          aria-label="Idle timeout in minutes"
+          min={IDLE_MIN_MINUTES}
+          max={IDLE_MAX_MINUTES}
+          style={{ width: 100 }}
+          value={idle}
+          onChange={(e) => setIdle(e.target.value)}
+        />
+        <span className="muted">
+          minutes without interaction, then the console signs out (
+          {IDLE_MIN_MINUTES}–{IDLE_MAX_MINUTES}).
+        </span>
+      </div>
+      {idleProblem ? <span className="attention">{idleProblem}</span> : null}
+
+      <h3 className="identity-subhead">IP allow-list</h3>
+      <p className="tile-note" style={{ marginTop: 0 }}>
+        One address or CIDR range per line; empty means no restriction. It
+        applies to the console and the API, never to agents. A list that
+        excludes your own address is refused, and the SSO recovery (break-glass)
+        code still signs an owner in from anywhere.
+      </p>
+      <textarea
+        className="input mono"
+        aria-label="Allowed IP addresses and ranges"
+        rows={4}
+        spellCheck={false}
+        value={allowlist}
+        onChange={(e) => setAllowlist(e.target.value)}
+        placeholder={"203.0.113.0/24\n2001:db8::/32"}
+      />
+      <div className="identity-row" style={{ justifyContent: "flex-start" }}>
+        <span className="muted">
+          Your current IP: <code>{data.your_ip || "unknown"}</code>
+        </span>
+        {data.your_ip && !ipInAllowlist(data.your_ip, entries) ? (
+          <button
+            type="button"
+            className="button button-small"
+            onClick={addMine}
+          >
+            Add it
+          </button>
+        ) : null}
+      </div>
+      {entryProblems.map((p) => (
+        <span className="attention" key={p} style={{ display: "block" }}>
+          {p}
+        </span>
+      ))}
+      {locksOut ? (
+        <Notice tone="warning">
+          Your current address is not in this list, so saving it would lock you
+          out. Add it first.
+        </Notice>
+      ) : null}
+
+      {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
+
+      <button
+        type="button"
+        className="button button-primary"
+        style={{ marginTop: 12 }}
+        disabled={busy || !!idleProblem || entryProblems.length > 0 || locksOut}
+        onClick={() => void save()}
+      >
+        {busy ? "Saving…" : "Save sign-in security"}
+      </button>
+    </>
+  );
+}
+
+/** Who has a second factor, with a reset for a lost phone. */
+function MfaCoverage({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+  const coverage = useAsync(() => identityApi.mfaCoverage(), [], {
+    onUnauthenticated,
+  });
+  const [note, setNote] = useState<
+    { tone: "success" | "error" | "warning"; text: string } | undefined
+  >();
+  const [busy, setBusy] = useState<string | undefined>();
+
+  const reset = async (userId: string, email: string) => {
+    setBusy(userId);
+    setNote(undefined);
+    try {
+      const r = await identityApi.resetUserMfa(userId);
+      setNote({
+        tone: "success",
+        text: `${email}'s second factors were removed and ${r.sessions_ended} session${r.sessions_ended === 1 ? "" : "s"} ended. They add a new one at their next sign-in.`,
+      });
+      coverage.reload();
+    } catch (err) {
+      setNote(
+        stepUpChallenge(err)
+          ? {
+              tone: "warning",
+              text: "Nothing was reset: the confirmation was not completed.",
+            }
+          : {
+              tone: "error",
+              text: err instanceof Error ? err.message : "Could not reset",
+            },
+      );
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const rows = coverage.data ?? [];
+  const covered = rows.filter((r) => r.totp || r.passkeys > 0).length;
+
+  return (
+    <>
+      <h3 className="identity-subhead">Who has a second factor</h3>
+      {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
+      {coverage.error && !coverage.data ? (
+        <LoadError message={coverage.error} onRetry={coverage.reload} />
+      ) : !coverage.data ? (
+        <Loading />
+      ) : rows.length === 0 ? (
+        <EmptyState>No members.</EmptyState>
+      ) : (
+        <>
+          <p className="tile-note" style={{ marginTop: 0 }}>
+            {covered} of {rows.length} member{rows.length === 1 ? "" : "s"}{" "}
+            {covered === 1 ? "has" : "have"} one.
+          </p>
+          <div className="table-wrap">
+            <table className="table-cards">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Role</th>
+                  <th>Authenticator app</th>
+                  <th>Passkeys</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.user_id}>
+                    <td data-label="Member" data-wide>
+                      {r.email}
+                    </td>
+                    <td data-label="Role" className="muted">
+                      {r.role}
+                    </td>
+                    <td data-label="Authenticator app">
+                      {r.totp ? "Yes" : <span className="muted">No</span>}
+                    </td>
+                    <td data-label="Passkeys">
+                      {r.passkeys > 0 ? (
+                        r.passkeys
+                      ) : (
+                        <span className="muted">0</span>
+                      )}
+                    </td>
+                    <td>
+                      {r.totp || r.passkeys > 0 ? (
+                        <ConfirmButton
+                          className="button button-small"
+                          label={
+                            busy === r.user_id
+                              ? "Resetting…"
+                              : "Reset second factors"
+                          }
+                          armedLabel="Confirm reset"
+                          disabled={!!busy}
+                          onConfirm={() => void reset(r.user_id, r.email)}
+                        />
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

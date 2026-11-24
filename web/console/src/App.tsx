@@ -74,6 +74,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
 import { isPaletteShortcut } from "./lib/palette";
+import { IdentityGuard } from "./components/IdentityGuard";
 
 type SessionState =
   | { status: "loading" }
@@ -103,6 +104,10 @@ export function App() {
   }, []);
 
   const signedOut = useCallback(() => setSession({ status: "out" }), []);
+  const signedIn = useCallback(
+    (info: SessionInfo) => setSession({ status: "in", info }),
+    [],
+  );
 
   // The status page is public and stands outside the shell: it renders
   // whether or not there is a session, and before the session check has
@@ -134,7 +139,16 @@ export function App() {
     return <Login onSignedIn={(info) => setSession({ status: "in", info })} />;
   }
 
-  return <Shell session={session.info} onSignedOut={signedOut} />;
+  // The second-factor gate, the step-up prompt and the idle sign-out.
+  return (
+    <IdentityGuard
+      session={session.info}
+      onSession={signedIn}
+      onSignedOut={signedOut}
+    >
+      <Shell session={session.info} onSignedOut={signedOut} />
+    </IdentityGuard>
+  );
 }
 
 function Shell({

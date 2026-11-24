@@ -20,8 +20,12 @@ import {
   Notice,
   PageHead,
   ProviderIcon,
+  Segmented,
 } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
+import { TwoStepCard } from "../components/TwoStep";
+import { SamlCard } from "../components/SamlCard";
+import { identityApi, type WorkspaceSession } from "../lib/identity";
 
 /**
  * Presets for the identity providers a tenant is most likely to already run:
@@ -74,7 +78,7 @@ export function Settings({
     <>
       <PageHead
         title="Sign-in settings"
-        subtitle="Single sign-on for this organisation — who it trusts, and who it lets in."
+        subtitle="Single sign-on for this organisation — who it trusts, and who it lets in — and your own second factors and sessions."
       />
       <PlanNotice feature="sso" />
 
@@ -91,15 +95,21 @@ export function Settings({
           ) : (
             <SSOCard data={config.data} onSaved={config.reload} />
           )}
+          {isAdmin ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
         </div>
 
         <div className="split-aside">
+          <TwoStepCard onUnauthenticated={onUnauthenticated} />
+
           <UsersCard
             tenant={tenant.data}
             onUnauthenticated={onUnauthenticated}
           />
 
-          <SessionsCard onUnauthenticated={onUnauthenticated} />
+          <SessionsCard
+            isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+          />
 
           <ServiceAccountsCard
             isAdmin={isAdmin}
@@ -163,10 +173,15 @@ function UsersCard({
  * account it belongs to.
  */
 function SessionsCard({
+  isAdmin,
   onUnauthenticated,
 }: {
+  isAdmin: boolean;
   onUnauthenticated: () => void;
 }) {
+  // Owners and admins can also see -- and end -- everyone's sessions, for
+  // the laptop left signed in or the account under suspicion.
+  const [scope, setScope] = useState<"mine" | "all">("mine");
   const sessions = useAsync(() => api.sessions(), [], { onUnauthenticated });
   const [error, setError] = useState<string | undefined>();
   const [revoking, setRevoking] = useState<string | undefined>();
@@ -195,14 +210,31 @@ function SessionsCard({
         Active sessions
       </h2>
       <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
-        Everywhere your own account is currently signed in. If you see one you
-        do not recognise, end it here -- the sign-in it came from cannot be
-        undone, but the session itself can.
+        {scope === "all"
+          ? "Every live sign-in in this workspace. Ending one signs that browser out at its next request."
+          : "Everywhere your own account is currently signed in. If you see one you do not recognise, end it here -- the sign-in it came from cannot be undone, but the session itself can."}
       </p>
+
+      {isAdmin ? (
+        <div style={{ marginBottom: 12 }}>
+          <Segmented<"mine" | "all">
+            kind="tabs"
+            label="Whose sessions"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "mine", label: "Yours" },
+              { value: "all", label: "Everyone in this workspace" },
+            ]}
+          />
+        </div>
+      ) : null}
 
       {error ? <Notice>{error}</Notice> : null}
 
-      {sessions.loading && !sessions.data ? (
+      {scope === "all" ? (
+        <WorkspaceSessions onUnauthenticated={onUnauthenticated} />
+      ) : sessions.loading && !sessions.data ? (
         <Loading />
       ) : sessions.error ? (
         <Notice>{sessions.error}</Notice>
@@ -254,6 +286,95 @@ function SessionsCard({
         </table>
       )}
     </div>
+  );
+}
+
+/** Every live session in the workspace, for an owner or admin. */
+function WorkspaceSessions({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
+  const sessions = useAsync(() => identityApi.allSessions(), [], {
+    onUnauthenticated,
+  });
+  const [error, setError] = useState<string | undefined>();
+  const [revoking, setRevoking] = useState<string | undefined>();
+
+  const revoke = async (id: string) => {
+    setError(undefined);
+    setRevoking(id);
+    try {
+      await api.revokeSession(id);
+      sessions.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not end that session",
+      );
+    } finally {
+      setRevoking(undefined);
+    }
+  };
+
+  const rows = sessions.data ?? [];
+  if (sessions.loading && !sessions.data) return <Loading />;
+  if (sessions.error && !sessions.data)
+    return <Notice>{sessions.error}</Notice>;
+  if (rows.length === 0) return <EmptyState>No active sessions.</EmptyState>;
+
+  return (
+    <>
+      {error ? <Notice>{error}</Notice> : null}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Person</th>
+              <th>Device / browser</th>
+              <th>IP address</th>
+              <th>Last active</th>
+              <th>Signed in</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((entry: WorkspaceSession) => (
+              <tr key={entry.id}>
+                <td>
+                  {entry.email}
+                  {entry.current ? (
+                    <div className="tile-note" style={{ margin: 0 }}>
+                      this session
+                    </div>
+                  ) : null}
+                </td>
+                <td className="muted" title={entry.user_agent}>
+                  {entry.user_agent ? describeUserAgent(entry.user_agent) : "—"}
+                </td>
+                <td className="muted">{entry.ip || "—"}</td>
+                <td className="muted" title={absoluteTime(entry.last_seen_at)}>
+                  {relativeTime(entry.last_seen_at)}
+                </td>
+                <td className="muted" title={absoluteTime(entry.created_at)}>
+                  {relativeTime(entry.created_at)}
+                </td>
+                <td>
+                  {entry.current ? null : (
+                    <ConfirmButton
+                      className="button button-small"
+                      label={revoking === entry.id ? "Ending…" : "Revoke"}
+                      armedLabel="Confirm revoke"
+                      disabled={revoking === entry.id}
+                      onConfirm={() => void revoke(entry.id)}
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 

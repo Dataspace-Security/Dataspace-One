@@ -1,9 +1,18 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
-import { KeyRound, LifeBuoy, Mail, ShieldCheck } from "lucide-react";
+import {
+  Fingerprint,
+  KeyRound,
+  LifeBuoy,
+  Mail,
+  ShieldCheck,
+} from "lucide-react";
 import { api, type AuthMethods, type SessionInfo } from "../lib/api";
 import { activeLoginTab, type LoginTab } from "../lib/login";
+import { identityApi } from "../lib/identity";
+import { takeSignOutNotice } from "../lib/idle";
+import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
 import { Notice, ProviderIcon } from "../components/ui";
 
 type Tab = LoginTab;
@@ -36,6 +45,8 @@ export function Login({
   const [organisation, setOrganisation] = useState("");
   const [tab, setTab] = useState<Tab>("sso");
   const [error, setError] = useState<string | undefined>();
+  // Why the console signed itself out (lib/idle.ts), read once.
+  const [signedOutNotice] = useState(takeSignOutNotice);
 
   // The identity provider redirects failures back here with a message rather
   // than leaving the user staring at JSON with no way back.
@@ -64,8 +75,9 @@ export function Login({
         setMethods(m);
         if (m.tenant) setOrganisation(m.tenant);
         if (m.otp_fallback_until && m.email_otp) setTab("otp");
-        else if (!m.oidc && m.email_otp) setTab("otp");
-        else if (!m.oidc && !m.email_otp && m.dev_token) setTab("token");
+        else if (!m.oidc && !m.saml && m.email_otp) setTab("otp");
+        else if (!m.oidc && !m.saml && !m.email_otp && m.dev_token)
+          setTab("token");
       })
       .catch(() => {
         // A server that cannot answer still gets a usable form.
@@ -92,7 +104,7 @@ export function Login({
 
   const knownTenant = Boolean(methods.tenant);
   const tabs: { id: Tab; label: string; icon: typeof KeyRound }[] = [
-    ...(methods.oidc || !knownTenant
+    ...(methods.oidc || methods.saml || !knownTenant
       ? [{ id: "sso" as const, label: "Single sign-on", icon: ShieldCheck }]
       : []),
     ...(methods.email_otp
@@ -122,6 +134,9 @@ export function Login({
           <h1>Sign in</h1>
           <p className="sub">Sign in to your organisation&rsquo;s workspace.</p>
 
+          {signedOutNotice && !error ? (
+            <Notice tone="info">{signedOutNotice}</Notice>
+          ) : null}
           {error ? <Notice>{error}</Notice> : null}
 
           {methods.otp_fallback_until && methods.email_otp ? (
@@ -173,6 +188,17 @@ export function Login({
           ) : null}
 
           {activeTab === "token" ? <TokenTab onSignedIn={onSignedIn} /> : null}
+
+          {methods.passkey &&
+          activeTab !== "recovery" &&
+          webauthnSupported() ? (
+            <PasskeySignIn
+              knownTenant={knownTenant}
+              organisation={organisation}
+              onSignedIn={onSignedIn}
+              setError={setError}
+            />
+          ) : null}
 
           {activeTab === "recovery" ? (
             <RecoveryTab
@@ -283,7 +309,20 @@ function SSOTab({
       `&redirect_to=${encodeURIComponent(window.location.pathname)}`;
   };
 
-  if (knownTenant && !methods.oidc) {
+  // SAML is the same hand-over to the identity provider, through its own
+  // start endpoint; failures come back as ?sso_error like OIDC's.
+  const continueWithSAML = () => {
+    const slug = organisation.trim();
+    if (!slug) {
+      setError("Enter your workspace name or identifier.");
+      return;
+    }
+    window.location.href =
+      `/api/v1/auth/saml/start?tenant=${encodeURIComponent(slug)}` +
+      `&redirect_to=${encodeURIComponent(window.location.pathname)}`;
+  };
+
+  if (knownTenant && !methods.oidc && !methods.saml) {
     return (
       <Notice tone="warning">
         Single sign-on is not configured for this organisation.
@@ -294,9 +333,10 @@ function SSOTab({
   const providerLabel = methods.oidc_provider
     ? PROVIDER_LABEL[methods.oidc_provider]
     : undefined;
+  const showOIDC = methods.oidc || !knownTenant;
 
   return (
-    <form onSubmit={continueWithSSO}>
+    <form onSubmit={showOIDC ? continueWithSSO : (e) => e.preventDefault()}>
       {!knownTenant ? (
         <div className="field">
           <label htmlFor="organisation">Organisation</label>
@@ -312,17 +352,80 @@ function SSOTab({
         </div>
       ) : null}
 
-      <button className="button button-primary button-sso" type="submit">
-        {methods.oidc_provider ? (
-          <ProviderIcon provider={methods.oidc_provider} size={17} />
-        ) : (
+      {showOIDC ? (
+        <button className="button button-primary button-sso" type="submit">
+          {methods.oidc_provider ? (
+            <ProviderIcon provider={methods.oidc_provider} size={17} />
+          ) : (
+            <ShieldCheck size={16} strokeWidth={2} />
+          )}
+          {providerLabel && providerLabel !== "single sign-on"
+            ? `Continue with ${providerLabel}`
+            : "Continue with single sign-on"}
+        </button>
+      ) : null}
+      {methods.saml ? (
+        <button
+          className={
+            showOIDC ? "button button-sso" : "button button-primary button-sso"
+          }
+          type="button"
+          style={showOIDC ? { marginTop: 8 } : undefined}
+          onClick={continueWithSAML}
+        >
           <ShieldCheck size={16} strokeWidth={2} />
-        )}
-        {providerLabel && providerLabel !== "single sign-on"
-          ? `Continue with ${providerLabel}`
-          : "Continue with single sign-on"}
-      </button>
+          Continue with SAML SSO
+        </button>
+      ) : null}
     </form>
+  );
+}
+
+/**
+ * A discoverable passkey: the browser offers the accounts it holds for this
+ * site, so nothing but the workspace is asked for. The passkey is the whole
+ * sign-in and its own second factor.
+ */
+function PasskeySignIn({
+  knownTenant,
+  organisation,
+  onSignedIn,
+  setError,
+}: {
+  knownTenant: boolean;
+  organisation: string;
+  onSignedIn: (info: SessionInfo) => void;
+  setError: (v: string | undefined) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  const signIn = async () => {
+    const slug = organisation.trim();
+    if (!knownTenant && !slug) {
+      setError("Enter your workspace name or identifier.");
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      onSignedIn(await identityApi.signInWithPasskey(slug));
+    } catch (err) {
+      setError(passkeyErrorMessage(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="button button-sso"
+      style={{ marginTop: 10 }}
+      disabled={busy}
+      onClick={() => void signIn()}
+    >
+      <Fingerprint size={16} strokeWidth={2} />
+      {busy ? "Waiting for your passkey…" : "Sign in with a passkey"}
+    </button>
   );
 }
 
