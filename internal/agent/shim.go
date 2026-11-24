@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 
 	"github.com/dataspace-security/dssone/internal/agent/browser"
 	"github.com/dataspace-security/dssone/internal/agent/collector"
@@ -135,7 +136,20 @@ func (d browserDecider) wrap(result decision.Result) browser.Result {
 // monitoring continues, and the control plane is told on the next heartbeat --
 // a device reporting an unhealthy shim is visible in the console and halts a
 // staged rollout.
+//
+// In enforce mode the Windows minifilter's port runs beside the channel below
+// (filterPortLoop); on every other platform that returns at once.
 func (a *Agent) shimLoop(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	if a.cfg.Mode == config.ModeEnforce {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a.filterPortLoop(ctx)
+		}()
+	}
+
 	ln, err := listenVerdicts()
 	if err != nil {
 		if errors.Is(err, verdict.ErrNoShim) {
@@ -158,7 +172,35 @@ func (a *Agent) shimLoop(ctx context.Context) {
 var (
 	listenVerdicts     = verdict.Listen
 	startLocalEnforcer = verdict.StartLocalEnforcer
+	runFilterPort      = verdict.RunFilterPort
 )
+
+// filterPortLoop keeps the agent connected to the Windows minifilter.
+//
+// Enforce mode only, and that is the whole of how the driver's lifetime is
+// tied to the mode: the agent is what loads it (FilterLoad, a demand-start
+// service), so a monitor-mode machine never has the driver in its kernel at
+// all. While connected the shim counts as attached, so the heartbeat's
+// shim_healthy -- and from it the console's "can block" and the rollout gate
+// -- is true exactly while a driver is live and answering through us. A
+// driver that is not installed, not signed, or refuses to load leaves it
+// false and the agent monitoring, which is the state every Windows endpoint
+// is in until the driver ships.
+//
+// On platforms without a filter port RunFilterPort returns ErrNoShim at once.
+// A panic in here is contained: losing the driver connection must never take
+// the agent down with it.
+func (a *Agent) filterPortLoop(ctx context.Context) {
+	defer func() {
+		if v := recover(); v != nil {
+			a.log.Error("enforcement driver loop panicked; monitoring continues", "panic", v)
+		}
+	}()
+	err := runFilterPort(ctx, a.shim, verdict.FilterPortOptions{Log: a.log})
+	if err != nil && !errors.Is(err, verdict.ErrNoShim) {
+		a.log.Warn("enforcement driver loop stopped; monitoring continues", "err", err)
+	}
+}
 
 // localEnforcerLoop runs when the platform has no shim channel to listen on.
 //

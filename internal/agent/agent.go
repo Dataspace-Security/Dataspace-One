@@ -282,6 +282,10 @@ func New(opt Options) (*Agent, error) {
 		FailClosed: func(r verdict.Request) bool {
 			return a.loop.FailClosedFor(verdict.ObservationOf(r))
 		},
+		// The kernel shims report NT paths and SIDs (Windows) or a uid
+		// (macOS); this turns them into the drive-letter paths and account
+		// names policy is written in. Nil on Linux.
+		Enrich: verdict.PlatformEnrich(),
 	})
 	a.browser = browser.New(browser.Options{
 		Decider: browserDecider{a}, Log: opt.Log,
