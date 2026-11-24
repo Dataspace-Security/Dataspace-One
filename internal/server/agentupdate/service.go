@@ -228,6 +228,11 @@ func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Asses
 			a.Promote = true
 			a.Reason = fmt.Sprintf("%d device(s) healthy on %s", h.OnVersion, u.Version)
 		}
+		if h.Managed > 0 {
+			// Not evidence either way: they take the version from their
+			// package repository, whenever that carries it.
+			a.Reason += fmt.Sprintf("; %d updated by package manager", h.Managed)
+		}
 	}
 
 	if !u.AutoPromote {

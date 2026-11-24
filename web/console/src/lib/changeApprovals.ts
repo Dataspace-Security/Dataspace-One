@@ -15,6 +15,7 @@ export const CHANGE_ACTIONS: readonly ChangeAction[] = [
   "retention.change",
   "billing.change",
   "bundle.publish",
+  "agent.secrets.rotate",
 ];
 
 export const ACTION_LABEL: Record<ChangeAction, string> = {
@@ -22,6 +23,7 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
   "retention.change": "Change data retention",
   "billing.change": "Change the billing plan",
   "bundle.publish": "Publish policies",
+  "agent.secrets.rotate": "Rotate all agent secrets",
 };
 
 export function actionLabel(action: string): string {
@@ -33,6 +35,8 @@ export function actionLabel(action: string): string {
 export function paramsLine(a: ChangeApproval): string {
   const p = a.params as Record<string, string | number> | undefined;
   if (!p || typeof p !== "object") return "";
+  // A rotation has no parameters: the action says it all.
+  if (Object.keys(p).length === 0) return "";
   if ("restore_from" in p)
     return `restore v${String(p.restore_from)}'s content as a new version`;
   if ("draft" in p) {
@@ -114,6 +118,7 @@ export function mayApproveAction(role: string, action: string): boolean {
     case "enforcement.disable":
     case "billing.change":
     case "bundle.publish":
+    case "agent.secrets.rotate":
       return role === "owner" || role === "admin";
     default:
       return role !== "auditor";

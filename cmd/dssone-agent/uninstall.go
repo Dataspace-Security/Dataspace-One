@@ -49,8 +49,11 @@ func authorizeUninstall(dataDir, code string, upgrade, userMode bool, log *slog.
 	}
 	if errors.Is(err, tamper.ErrUnverifiable) && code != "" && !userMode {
 		// The settings on disk were damaged or edited, so the code cannot be
-		// checked here. The running agent holds them in memory and can.
-		if rerr := service.RequestRelease(dataDir, code); rerr == nil {
+		// checked here. The running agent holds them in memory and can --
+		// and only its answer counts: RequestRelease would lift the
+		// hardening itself for SYSTEM (and has nothing to lift elsewhere),
+		// which with nothing checked would let any code through.
+		if rerr := service.ReleaseByAgent(dataDir, code); rerr == nil {
 			report(u, dataDir, protocol.TamperUninstallAuthorized, "code checked by the running agent", log)
 			return false, nil
 		}
@@ -60,7 +63,7 @@ func authorizeUninstall(dataDir, code string, upgrade, userMode bool, log *slog.
 			report(u, dataDir, protocol.TamperUninstallRefused, refusalDetail(err), log)
 		}
 		return false, fmt.Errorf("uninstall refused: %w. Find the code on this device's page in the console "+
-			"(Devices, then the device, then Uninstall code) and run: dssone-agent uninstall -code <code>", err)
+			"(Devices, then the device, then Show uninstall code) and run: dssone-agent uninstall -code <code>", err)
 	}
 	if !u.Protected {
 		return false, nil

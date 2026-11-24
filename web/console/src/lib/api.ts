@@ -654,7 +654,8 @@ export type ChangeAction =
   | "enforcement.disable"
   | "retention.change"
   | "billing.change"
-  | "bundle.publish";
+  | "bundle.publish"
+  | "agent.secrets.rotate";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 

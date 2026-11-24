@@ -268,7 +268,7 @@ type AgentUpdateReport struct {
 // validUpdateStates mirrors the devices.agent_update_state check.
 var validUpdateStates = map[string]bool{
 	"downloading": true, "restarting": true, "confirming": true,
-	"updated": true, "failed": true, "refused": true,
+	"updated": true, "failed": true, "refused": true, "managed": true,
 }
 
 // AgentUpdateCheckIn records a device's agent report and returns the update
@@ -354,7 +354,12 @@ type AgentRingHealth struct {
 	Silent int `json:"silent"`
 	// Refused are devices that do not update themselves (per-user or
 	// -insecure installs); not a failure of the version.
-	Refused         int   `json:"refused"`
+	Refused int `json:"refused"`
+	// Managed are devices installed from the deb or rpm, which their
+	// package manager updates (0108). Not a failure of the version either:
+	// they reach it when the organisation's repository does, and count as
+	// on the version from then.
+	Managed         int   `json:"managed"`
 	CrashedDevices  int   `json:"crashed_devices"`
 	TotalCrashes    int64 `json:"total_crashes"`
 	VerdictTimeouts int64 `json:"verdict_timeouts"`
@@ -389,6 +394,8 @@ func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring i
 			  count(*) filter (where silent),
 			  count(*) filter (where active and agent_update_target = $2
 			                     and agent_update_state = 'refused'),
+			  count(*) filter (where active and not on_version and agent_update_target = $2
+			                     and agent_update_state = 'managed'),
 			  count(*) filter (where active and on_version and health_crashes > 0),
 			  coalesce(sum(health_crashes) filter (where active and on_version), 0),
 			  coalesce(sum(health_verdict_timeouts) filter (where active and on_version), 0),
@@ -405,7 +412,7 @@ func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring i
 			  where d.rollout_ring = $1 and d.retired_at is null
 			) x`,
 			ring, version, silentBefore,
-		).Scan(&h.Devices, &h.OnVersion, &h.Updating, &h.Failed, &h.Silent, &h.Refused,
+		).Scan(&h.Devices, &h.OnVersion, &h.Updating, &h.Failed, &h.Silent, &h.Refused, &h.Managed,
 			&h.CrashedDevices, &h.TotalCrashes, &h.VerdictTimeouts, &h.Others, &h.OthersCrashed)
 	})
 	return h, err

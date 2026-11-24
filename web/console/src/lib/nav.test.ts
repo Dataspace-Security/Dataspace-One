@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SECTIONS,
+  SETTINGS_GROUPS,
   allItems,
   groupOf,
   groupsFor,
@@ -258,5 +259,26 @@ describe("pageTitle", () => {
   });
   it("falls back to the product name for a path it does not know", () => {
     expect(pageTitle("/nowhere")).toBe("DSS ONE");
+  });
+});
+
+describe("Security controls", () => {
+  it("is a Settings page under its own heading, after change approvals", () => {
+    expect(groupOf("/settings/security")).toBe("settings");
+    expect(item("/settings/security").group).toBe("Security controls");
+    const i = SETTINGS_GROUPS.indexOf("Security controls");
+    expect(SETTINGS_GROUPS[i - 1]).toBe("Change approvals & break-glass");
+    expect(SECTIONS).toHaveLength(6);
+  });
+
+  it("is read by owners, admins and auditors, as the API allows", () => {
+    const sees = (role: string) =>
+      groupsFor(role)
+        .flatMap((s) => s.items)
+        .some((i) => i.to === "/settings/security");
+    expect(sees("owner")).toBe(true);
+    expect(sees("admin")).toBe(true);
+    expect(sees("auditor")).toBe(true);
+    expect(sees("analyst")).toBe(false);
   });
 });

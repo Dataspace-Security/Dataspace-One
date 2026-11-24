@@ -365,6 +365,9 @@ func New(opt Options) (*Agent, error) {
 			UserMode:   opt.Config.UserMode,
 			Insecure:   opt.Config.InsecureSkipVerify,
 			Supervised: opt.Supervised,
+			// A deb or rpm install: the package manager updates it, and
+			// the unit's ProtectSystem=strict would refuse the swap anyway.
+			PackageManaged: selfupdate.PackageManaged(runtime.GOOS, opt.Executable),
 			Download: func(ctx context.Context, version, file string) (io.ReadCloser, error) {
 				return a.api().AgentUpdateFile(ctx, version, file)
 			},

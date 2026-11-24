@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -48,7 +49,10 @@ type exceptionOffer struct {
 	channel    string
 	what       string // approverContext: file and destination, or destination
 	domain     string
-	expiresAt  time.Time
+	// user is the account the prompt was answered to: the connection's,
+	// where the listener identified it (peer.go), else the agent's default.
+	user      string
+	expiresAt time.Time
 }
 
 // offerException remembers the policy and destination behind a prompt and
@@ -78,18 +82,21 @@ func (s *Server) offerException(obs collector.Observation, result Result) string
 	s.offers[token] = exceptionOffer{
 		policyID: result.PolicyID, policyName: result.PolicyName,
 		channel: obs.Channel, what: approverContext(obs), domain: obs.Destination.Domain,
-		expiresAt: now.Add(ExceptionOfferTTL),
+		user: obs.Actor.User, expiresAt: now.Add(ExceptionOfferTTL),
 	}
 	return token
 }
 
 // takeOffer returns and forgets one offer. Single use: one prompt, one
-// request.
-func (s *Server) takeOffer(token string) (exceptionOffer, bool) {
+// request. An offer made to one account is not redeemable from another's
+// connection, and is left for its owner: the token is only ever handed to
+// the connection that was stopped, so another user presenting it is
+// presenting something they were not given.
+func (s *Server) takeOffer(token, user string) (exceptionOffer, bool) {
 	s.offerMu.Lock()
 	defer s.offerMu.Unlock()
 	o, ok := s.offers[token]
-	if !ok {
+	if !ok || (user != "" && o.user != "" && o.user != user) {
 		return exceptionOffer{}, false
 	}
 	delete(s.offers, token)
@@ -99,21 +106,24 @@ func (s *Server) takeOffer(token string) (exceptionOffer, bool) {
 	return o, true
 }
 
-// exceptionDedupeKey identifies what an exception would be to: the policy,
-// the channel and the destination -- not the content, which is the point of
-// an exception over an approval. The same person asking twice about the
-// same thing files one request.
-func exceptionDedupeKey(o exceptionOffer) string {
+// exceptionDedupeKey identifies what an exception would be to and who is
+// asking: the policy, the channel, the destination and the person -- not the
+// content, which is the point of an exception over an approval. The same
+// person asking twice about the same thing files one request; two people on
+// one machine asking about the same thing file one each, since each is asking
+// for their own exception.
+func exceptionDedupeKey(o exceptionOffer, user string) string {
 	h := sha256.New()
-	for _, part := range []string{"exception", o.policyID, o.channel, o.domain} {
+	for _, part := range []string{"exception", o.policyID, o.channel, o.domain, user} {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}
 	return "exception:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// requestException answers a KindException request.
-func (s *Server) requestException(req Request) Response {
+// requestException answers a KindException request. ctx carries the
+// connection's peer, whose account the request is filed for.
+func (s *Server) requestException(ctx context.Context, req Request) Response {
 	resp := Response{ID: req.ID, Allow: true, Reason: ReasonExceptionUnavailable}
 
 	reason := strings.TrimSpace(req.Reason)
@@ -124,7 +134,13 @@ func (s *Server) requestException(req Request) Response {
 		return resp
 	}
 
-	offer, ok := s.takeOffer(req.ExceptionToken)
+	// The kernel's answer for who is asking, never the page's; on a
+	// connection nobody identified, whoever the prompt was answered to.
+	user := ""
+	if p, identified := peerFrom(ctx); identified {
+		user = p.User
+	}
+	offer, ok := s.takeOffer(req.ExceptionToken, user)
 	if !ok {
 		resp.Message = "This request has expired. Try again, and ask from the new message."
 		return resp
@@ -134,9 +150,17 @@ func (s *Server) requestException(req Request) Response {
 	if offer.what != "" {
 		message = offer.what + " — " + message
 	}
+	if user == "" {
+		user = offer.user
+	}
 	filing := ApprovalFiling{
-		DedupeKey: exceptionDedupeKey(offer),
+		DedupeKey: exceptionDedupeKey(offer, user),
 		Channel:   offer.channel,
+		// The person asking, not the agent's default account: for a system
+		// agent that is the service account, and the approver would be
+		// granting an exception to nobody they know. Empty only where no
+		// account is known at all, which leaves the agent's default.
+		ActorUser: user,
 		Message:   clip(message, 2000),
 		Kind:      protocol.ApprovalKindException,
 		Reason:    clip(reason, protocol.MaxExceptionReasonBytes),

@@ -21,6 +21,9 @@ const (
 	RestorePrevious
 	// Unavailable: there is no binary for this platform to take.
 	Unavailable
+	// Managed: the package manager installed this binary and updates it;
+	// reported as managed, never attempted. See PackageManaged.
+	Managed
 )
 
 // Env is what the decision depends on besides the offer.
@@ -31,7 +34,10 @@ type Env struct {
 	UserMode   bool
 	Insecure   bool
 	Supervised bool
-	State      State
+	// PackageManaged is a deb or rpm install, which its package manager
+	// updates.
+	PackageManaged bool
+	State          State
 	// HavePrevious is whether the previous binary is still on disk.
 	HavePrevious bool
 }
@@ -50,6 +56,9 @@ func Decide(o Offer, e Env) Decision {
 	// How the agent is installed decides first: an install that cannot
 	// update itself safely says so whatever it is offered.
 	switch {
+	case e.PackageManaged:
+		return Decision{Action: Managed, Reason: "updates via package manager: installed from the deb or rpm, " +
+			"so it takes " + o.Version + " from the package repository rather than replacing a file the package owns"}
 	case e.UserMode:
 		return Decision{Action: Refuse, Reason: "installed for one user without administrator rights; " +
 			"it is updated by installing the new version, not by itself"}
