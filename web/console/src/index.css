@@ -13,6 +13,26 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 
 /*
+ * Without preflight, the browser's default `border-style` is `none`, so a
+ * Tailwind `border` utility (width + color, no style) would draw nothing.
+ * shadcn's bordered components (Card, Button, Input, …) rely on preflight
+ * having set `border-style: solid`, so we add that one rule back on its own.
+ * It only sets `border-style` and zeroes `border-width`; the legacy design
+ * system already supplies explicit borders on its own elements, and a
+ * lowest-specificity `*` rule never overrides those. No typography or form
+ * resets -- those stay with styles.css so the unmigrated pages keep their
+ * hand-tuned layout.
+ */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-style: solid;
+    border-width: 0;
+  }
+}
+
+/*
  * shadcn/ui + Tailwind v4 theme.
  *
  * Two themes, one rule set -- mirroring the app's own Ink & Signal system
