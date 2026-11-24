@@ -157,11 +157,15 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 	}
 
 	compiled := make([]policy.Policy, 0, len(policies))
+	deviceRules := map[string]policy.DeviceRule{}
 	for _, p := range policies {
 		var doc policy.PolicyDocument
 		if err := json.Unmarshal(p.Document, &doc); err != nil {
 			return nil, fmt.Errorf("bundle: policy %s version %d is not decodable: %w",
 				p.ID, p.Version, err)
+		}
+		if doc.DeviceControl != nil {
+			deviceRules[p.ID.String()] = *doc.DeviceControl
 		}
 		compiled = append(compiled, policy.ApplyStage(policy.Policy{
 			ID:         p.ID.String(),
@@ -175,7 +179,36 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 			Exceptions: doc.Exceptions,
 		}, policy.Stage(p.Stage)))
 	}
+	// Device-control rules: the first that matches a device decides
+	// (internal/policy/devicecontrol.go), then device groups become ids.
+	policy.ApplyDeviceControlOrder(compiled, deviceRules)
+	if err := ExpandDeviceGroups(ctx, s.db, tenantID, compiled); err != nil {
+		return nil, err
+	}
 	return compiled, nil
+}
+
+// ExpandDeviceGroups replaces every device-group reference in the compiled
+// policies with the group's current members, so the endpoint matches device
+// ids it knows. Membership is read at compile time: a device that joins a
+// group is covered by the group's rules from the next publish. Shared with
+// the simulator, which must expand exactly as a publish does.
+func ExpandDeviceGroups(ctx context.Context, db *store.DB, tenantID uuid.UUID, compiled []policy.Policy) error {
+	var refs []string
+	for _, p := range compiled {
+		refs = append(refs, policy.ReferencedDeviceGroups(p)...)
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	members, err := db.DeviceGroupMembers(ctx, tenantID, refs)
+	if err != nil {
+		return fmt.Errorf("bundle: device groups: %w", err)
+	}
+	for i := range compiled {
+		policy.ExpandDeviceGroups(&compiled[i], members)
+	}
+	return nil
 }
 
 // PublishWithNote compiles the tenant's enabled policies and every

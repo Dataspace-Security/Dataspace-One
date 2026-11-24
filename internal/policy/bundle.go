@@ -22,6 +22,11 @@ type PolicyDocument struct {
 	Match      Condition   `json:"match"`
 	Action     Action      `json:"action"`
 	Exceptions []Exception `json:"exceptions,omitempty"`
+	// DeviceControl, when set, is the device-control rule this policy was
+	// written as (devicecontrol.go). The server compiles Match and Action from
+	// it on every save, so the two can never disagree, and the bundle
+	// compiler orders device-control rules among themselves by it.
+	DeviceControl *DeviceRule `json:"device_control,omitempty"`
 }
 
 // SignedBundle is the distribution unit.

@@ -38,6 +38,8 @@ func TestRequiredScope(t *testing.T) {
 		{http.MethodPost, "/api/v1/policies", "policies:write", true},
 		{http.MethodPut, "/api/v1/policies/0193", "policies:write", true},
 		{http.MethodPost, "/api/v1/policies/simulate", "policies:write", true},
+		{http.MethodGet, "/api/v1/device-control/rules", "policies:read", true},
+		{http.MethodPost, "/api/v1/device-control/order", "policies:write", true},
 		{http.MethodGet, "/api/v1/bundles", "policies:read", true},
 		{http.MethodPost, "/api/v1/bundles/publish", "policies:write", true},
 

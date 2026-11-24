@@ -115,6 +115,16 @@ type Request struct {
 	DestKind   string
 	DestVolume string
 	DestSerial string
+
+	// DestVID, DestPID and DestEncrypted are the device behind the
+	// destination volume: its USB vendor and product and whether the volume
+	// is encrypted (nil: unknown). Not on the wire -- the kernel shim does
+	// not know them -- but filled in-process by the Linux fanotify enforcer
+	// from sysfs, so a device-control rule on a vendor, a product or
+	// encryption is decided at open time there.
+	DestVID       string
+	DestPID       string
+	DestEncrypted *bool
 }
 
 // Response is the answer the shim applies.

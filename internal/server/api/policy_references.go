@@ -39,6 +39,9 @@ func (e unresolvedReference) Error() string { return e.msg }
 // (the same fail-open a deleted dataset takes), so the name is checked here
 // rather than left to a rule that looked enabled but never fired.
 func (s *Server) referencesResolve(ctx context.Context, tenantID uuid.UUID, match policy.Condition) error {
+	if err := s.deviceGroupsResolve(ctx, tenantID, policy.PolicyDocument{Match: match}); err != nil {
+		return err
+	}
 	var detectors, datasets, fingerprints, groups []string
 	collectReferences(match, &detectors, &datasets, &fingerprints, &groups)
 

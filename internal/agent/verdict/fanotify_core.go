@@ -295,6 +295,31 @@ type markedMount struct {
 	mountPoint
 	Channel  string
 	DestKind string
+
+	// The device behind a removable mount, read from sysfs when the mount
+	// was marked (collectors.ProbeBlockDevice): its USB identity and whether
+	// the volume is encrypted (nil: unknown). What a device-control rule on
+	// a serial, a vendor or encryption is decided against.
+	Serial    string
+	VID       string
+	PID       string
+	Encrypted *bool
+}
+
+// mountRequest is the Request for one open of a regular file on a marked
+// mount: everything except who opened it, which only /proc can say.
+func mountRequest(m markedMount, path string, size int64, probe WritableProbe) Request {
+	return Request{
+		Channel:       m.Channel,
+		Operation:     opForMount(m.Channel, m.mountPoint, size == 0, probe),
+		Path:          path,
+		Size:          size,
+		DestKind:      m.DestKind,
+		DestSerial:    m.Serial,
+		DestVID:       m.VID,
+		DestPID:       m.PID,
+		DestEncrypted: m.Encrypted,
+	}
 }
 
 // lookupMount finds the marked mount that contains path, preferring the

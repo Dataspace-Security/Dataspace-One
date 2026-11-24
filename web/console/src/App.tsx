@@ -346,7 +346,9 @@ function Shell({
                 />
                 <Route
                   path="/events"
-                  element={<Events onUnauthenticated={onSignedOut} />}
+                  element={
+                    <Events session={session} onUnauthenticated={onSignedOut} />
+                  }
                 />
                 <Route
                   path="/devices"
@@ -466,7 +468,15 @@ function Shell({
                     />
                   }
                 />
-                <Route path="/device-control" element={<DeviceControl />} />
+                <Route
+                  path="/device-control"
+                  element={
+                    <DeviceControl
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/adaptive"
                   element={
