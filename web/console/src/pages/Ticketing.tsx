@@ -7,6 +7,7 @@ import {
   type TicketingKind,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
+import { canTestConnection } from "../lib/autoTicket";
 import { useAsync } from "../lib/useAsync";
 import {
   EmptyState,
@@ -152,6 +153,24 @@ export function Ticketing({
       setError(err instanceof Error ? err.message : "Could not save");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const [testingName, setTestingName] = useState<string | undefined>();
+  // One read with the stored credential; the answer says what it proved or
+  // what the vendor refused.
+  const testConnection = async (name: string) => {
+    setError(undefined);
+    setResult(undefined);
+    setTestingName(name);
+    try {
+      const r = await api.testTicketingDestination(name);
+      if (r.ok) setResult(`${name}: ${r.detail ?? "Connected."}`);
+      else setError(`${name}: ${r.error ?? "The test failed."}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not test");
+    } finally {
+      setTestingName(undefined);
     }
   };
 
@@ -560,6 +579,20 @@ export function Ticketing({
                     </td>
                     {isAdmin ? (
                       <td style={{ whiteSpace: "nowrap" }}>
+                        {canTestConnection(d) ? (
+                          <button
+                            type="button"
+                            className="button"
+                            style={{ marginRight: 6 }}
+                            disabled={testingName !== undefined}
+                            onClick={() => void testConnection(d.name)}
+                            title="Read from the instance with the saved credential. Nothing is created."
+                          >
+                            {testingName === d.name
+                              ? "Testing…"
+                              : "Test connection"}
+                          </button>
+                        ) : null}
                         <ConfirmButton
                           className="button button-danger"
                           label="Delete"
