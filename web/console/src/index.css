@@ -1,0 +1,236 @@
+@import "tailwindcss";
+
+/*
+ * shadcn/ui + Tailwind v4 theme.
+ *
+ * Two themes, one rule set -- mirroring the app's own Ink & Signal system
+ * (styles.css): light is the default `:root`, dark follows the OS under
+ * `@media (prefers-color-scheme: dark)` guarded by `:not([data-theme="light"])`,
+ * and the sidebar toggle forces either with `data-theme` (see store/theme.ts).
+ *
+ * `@theme inline` maps Tailwind's color/shape utilities to the shadcn semantic
+ * CSS variables below; because those variables are set per theme, `bg-primary`,
+ * `text-muted-foreground` and friends resolve to the right value in either mode
+ * without any class the app has to add. The band / channel / section-tint /
+ * ramp palettes are exposed too, so charts and badges can use them as
+ * `bg-band-critical`, `text-ch-usb`, etc.
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Domain palette (severity bands, channels, section tints, ordinal ramp)
+     -- kept as first-class utilities. */
+  --color-band-low: var(--band-low);
+  --color-band-medium: var(--band-medium);
+  --color-band-high: var(--band-high);
+  --color-band-critical: var(--band-critical);
+  --color-ramp-1: var(--ramp-1);
+  --color-ramp-2: var(--ramp-2);
+  --color-ramp-3: var(--ramp-3);
+  --color-ramp-4: var(--ramp-4);
+  --color-tint-home: var(--tint-home);
+  --color-tint-incidents: var(--tint-incidents);
+  --color-tint-protect: var(--tint-protect);
+  --color-tint-devices: var(--tint-devices);
+  --color-tint-reports: var(--tint-reports);
+  --color-tint-settings: var(--tint-settings);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: 16px;
+}
+
+/* Light (default). Values follow the Ink & Signal light theme. */
+:root {
+  --background: #f5f8fc;
+  --foreground: #0b1424;
+  --card: #ffffff;
+  --card-foreground: #0b1424;
+  --popover: #ffffff;
+  --popover-foreground: #0b1424;
+  --primary: #0a7e93;
+  --primary-foreground: #ffffff;
+  --secondary: #e4ebf5;
+  --secondary-foreground: #0b1424;
+  --muted: #f8fafd;
+  --muted-foreground: #536179;
+  --accent: #0a7e93;
+  --accent-foreground: #ffffff;
+  --destructive: #d42a3c;
+  --destructive-foreground: #ffffff;
+  --success: #12a37c;
+  --success-foreground: #ffffff;
+  --warning: #c98a0c;
+  --border: rgba(11, 20, 36, 0.1);
+  --input: rgba(11, 20, 36, 0.17);
+  --ring: #0a7e93;
+
+  --band-low: #2563eb;
+  --band-medium: #c27c0e;
+  --band-high: #e0560f;
+  --band-critical: #d42a3c;
+  --ramp-1: #9bdbe6;
+  --ramp-2: #4fc3d6;
+  --ramp-3: #0f97ae;
+  --ramp-4: #0a5f70;
+  --tint-home: #0a7e93;
+  --tint-incidents: #d42a3c;
+  --tint-protect: #7c3ae2;
+  --tint-devices: #2563eb;
+  --tint-reports: #a16207;
+  --tint-settings: #536179;
+
+  --radius-sm: 7px;
+  --radius: 10px;
+  --radius-lg: 14px;
+
+  /* channel colors (charts, badges, legends) -- light steps */
+  --ch-browser-upload: #2563eb;
+  --ch-ai-prompt: #7c3aed;
+  --ch-usb: #0f8a7e;
+  --ch-clipboard: #c2410c;
+  --ch-email: #c0267a;
+  --ch-print: #4d7c0f;
+  --ch-cloud-sync: #0e7490;
+  --ch-file: #a16207;
+  --ch-other: #536179;
+}
+
+/* Dark: OS default when the app has not forced light. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --background: #060a14;
+    --foreground: #f2f6fc;
+    --card: #0e1628;
+    --card-foreground: #f2f6fc;
+    --popover: #0e1628;
+    --popover-foreground: #f2f6fc;
+    --primary: #22c3dc;
+    --primary-foreground: #04141a;
+    --secondary: #182340;
+    --secondary-foreground: #f2f6fc;
+    --muted: #131d33;
+    --muted-foreground: #a6b4cb;
+    --accent: #22c3dc;
+    --accent-foreground: #04141a;
+    --destructive: #ff6b81;
+    --destructive-foreground: #1a0509;
+    --success: #3dd9b3;
+    --success-foreground: #04141a;
+    --warning: #f5b94a;
+    --border: rgba(148, 170, 210, 0.14);
+    --input: rgba(148, 170, 210, 0.26);
+    --ring: #22c3dc;
+
+    --band-low: #60a5fa;
+    --band-medium: #f5b83d;
+    --band-high: #fb8a3c;
+    --band-critical: #ff6b7d;
+    --ramp-1: #14505e;
+    --ramp-2: #19788b;
+    --ramp-3: #22c3dc;
+    --ramp-4: #a6ecf7;
+    --tint-home: #22c3dc;
+    --tint-incidents: #ff6b7d;
+    --tint-protect: #a78bfa;
+    --tint-devices: #60a5fa;
+    --tint-reports: #facc15;
+    --tint-settings: #a6b4cb;
+
+    --ch-browser-upload: #60a5fa;
+    --ch-ai-prompt: #a78bfa;
+    --ch-usb: #2dd4bf;
+    --ch-clipboard: #fb923c;
+    --ch-email: #f472b6;
+    --ch-print: #a3e635;
+    --ch-cloud-sync: #22d3ee;
+    --ch-file: #facc15;
+    --ch-other: #a6b4cb;
+  }
+}
+
+/* Dark: the explicit toggle, overriding the OS. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #060a14;
+  --foreground: #f2f6fc;
+  --card: #0e1628;
+  --card-foreground: #f2f6fc;
+  --popover: #0e1628;
+  --popover-foreground: #f2f6fc;
+  --primary: #22c3dc;
+  --primary-foreground: #04141a;
+  --secondary: #182340;
+  --secondary-foreground: #f2f6fc;
+  --muted: #131d33;
+  --muted-foreground: #a6b4cb;
+  --accent: #22c3dc;
+  --accent-foreground: #04141a;
+  --destructive: #ff6b81;
+  --destructive-foreground: #1a0509;
+  --success: #3dd9b3;
+  --success-foreground: #04141a;
+  --warning: #f5b94a;
+  --border: rgba(148, 170, 210, 0.14);
+  --input: rgba(148, 170, 210, 0.26);
+  --ring: #22c3dc;
+
+  --band-low: #60a5fa;
+  --band-medium: #f5b83d;
+  --band-high: #fb8a3c;
+  --band-critical: #ff6b7d;
+  --ramp-1: #14505e;
+  --ramp-2: #19788b;
+  --ramp-3: #22c3dc;
+  --ramp-4: #a6ecf7;
+  --tint-home: #22c3dc;
+  --tint-incidents: #ff6b7d;
+  --tint-protect: #a78bfa;
+  --tint-devices: #60a5fa;
+  --tint-reports: #facc15;
+  --tint-settings: #a6b4cb;
+
+  --ch-browser-upload: #60a5fa;
+  --ch-ai-prompt: #a78bfa;
+  --ch-usb: #2dd4bf;
+  --ch-clipboard: #fb923c;
+  --ch-email: #f472b6;
+  --ch-print: #a3e635;
+  --ch-cloud-sync: #22d3ee;
+  --ch-file: #facc15;
+  --ch-other: #a6b4cb;
+}
+
+/* Base element styling so un-styled tags still look right. */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+}

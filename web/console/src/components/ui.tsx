@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Building2, KeyRound, Monitor, Moon, Sun } from "lucide-react";
 import type { EventRow, RiskBand } from "../lib/api";
 import {
@@ -13,6 +19,12 @@ import {
 } from "../lib/format";
 import { useThemeStore, type Theme } from "../store/theme";
 import { useModalFocus } from "../lib/useModalFocus";
+import { cn } from "@/lib/utils";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Badge, type BadgeVariant } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 /**
  * The mark for a sign-in button, or a settings page's provider picker.
@@ -20,8 +32,8 @@ import { useModalFocus } from "../lib/useModalFocus";
  * Google's and Microsoft's are their own published brand marks -- both
  * companies distribute this exact artwork for third-party "Sign in with…"
  * buttons, which is the one context trademark guidelines allow it in.
- * Everything else gets a neutral icon plus its name in text, rather than
- * a company's mark used without that permission.
+ * Everything else gets a neutral icon plus its name in text, rather than a
+ * company's mark used without that permission.
  */
 export function ProviderIcon({
   provider,
@@ -70,14 +82,15 @@ export function ProviderIcon({
 
 /**
  * A person, reduced to one or two initials on a solid fill -- no photo to
- * fetch, cache, or leave broken when it 404s. The same treatment GitHub,
- * Linear and every other console-style product default to for exactly this
- * reason.
+ * fetch, cache, or leave broken when it 404s.
  */
 export function Avatar({ email }: { email: string }) {
   const initials = initialsOf(email);
   return (
-    <span className="avatar" aria-hidden="true">
+    <span
+      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+      aria-hidden="true"
+    >
       {initials}
     </span>
   );
@@ -94,9 +107,8 @@ function initialsOf(email: string): string {
   return local.slice(0, 2).toUpperCase();
 }
 
-/** A headline number. No plot: the form heuristic says a handful of numbers is
- *  a KPI row, not a chart. The optional icon is decoration only -- the label
- *  already says what the number is -- so it is hidden from assistive tech. */
+/** A headline number. The form heuristic: a handful of numbers is a KPI row,
+ *  not a chart. The optional icon is decoration only. */
 export function StatTile({
   label,
   value,
@@ -111,37 +123,73 @@ export function StatTile({
   icon?: ReactNode;
 }) {
   return (
-    <div className="tile" data-icon={icon ? "true" : undefined}>
+    <Card className="gap-2 py-4">
       {icon ? (
-        <span className="tile-icon" aria-hidden="true">
+        <span aria-hidden="true" className="text-muted-foreground">
           {icon}
         </span>
       ) : null}
-      <div className="tile-label">{label}</div>
-      <div className="tile-value">{value}</div>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="text-2xl font-semibold tracking-tight tabular-nums">
+        {value}
+      </div>
       {note ? (
-        <div className={attention ? "tile-note attention" : "tile-note"}>
+        <div
+          className={cn(
+            "text-xs",
+            attention ? "text-warning" : "text-muted-foreground",
+          )}
+        >
           {note}
         </div>
       ) : null}
-    </div>
+    </Card>
+  );
+}
+
+type BadgeTone =
+  | "low"
+  | "medium"
+  | "high"
+  | "critical"
+  | "good"
+  | "warning"
+  | "info"
+  | "neutral";
+
+const TONE_BADGE: Record<BadgeTone, BadgeVariant> = {
+  low: "secondary",
+  medium: "warning",
+  high: "warning",
+  critical: "destructive",
+  good: "success",
+  warning: "warning",
+  info: "secondary",
+  neutral: "muted",
+};
+
+function toneBadge(tone: BadgeTone, label: string, dot?: boolean) {
+  return (
+    <Badge
+      variant={TONE_BADGE[tone]}
+      className={cn(
+        "capitalize",
+        dot &&
+          "gap-1.5 before:mr-0 before:size-1.5 before:rounded-full before:bg-current",
+      )}
+    >
+      {label}
+    </Badge>
   );
 }
 
 /**
- * Risk badge: status colour plus its label, always together.
- *
- * The dot never carries the meaning on its own — a reader with any form of
- * colour vision deficiency reads the word.
+ * Risk badge: status colour plus its label, always together. A reader with
+ * any form of colour vision deficiency reads the word, not the dot.
  */
 export function RiskBadge({ score }: { score: number }) {
   const band = bandOf(score);
-  return (
-    <span className="badge" data-tone={toneOf(band)}>
-      <span className="badge-dot" aria-hidden="true" />
-      {bandLabel(band)} {score}
-    </span>
-  );
+  return toneBadge(toneOf(band), `${bandLabel(band)} ${score}`, true);
 }
 
 /** A channel's name beside its fixed palette colour. The word carries the
@@ -152,32 +200,37 @@ export function ChannelTag({
   channel: string | null | undefined;
 }) {
   return (
-    <span className="channel-tag" title={channel ?? undefined}>
+    <Badge
+      variant="muted"
+      className="gap-1.5"
+    >
       <span
-        className="channel-dot"
+        className="size-2 shrink-0 rounded-full"
         aria-hidden="true"
         style={{ background: channelColor(channel) }}
       />
       {channelLabel(channel)}
-    </span>
+    </Badge>
   );
 }
 
 /** A policy's or finding's severity, in its colour and always with its word. */
 export function SeverityBadge({ severity }: { severity: string }) {
   const tone = severityTone(severity);
-  return (
-    <span className="badge" data-tone={tone}>
-      <span className="badge-dot" aria-hidden="true" />
-      {severity ? severity.charAt(0).toUpperCase() + severity.slice(1) : "—"}
-    </span>
-  );
+  const label = severity
+    ? severity.charAt(0).toUpperCase() + severity.slice(1)
+    : "—";
+  const map: Record<string, BadgeVariant> = {
+    critical: "destructive",
+    high: "destructive",
+    medium: "warning",
+    low: "secondary",
+  };
+  return <Badge variant={map[tone] ?? "muted"}>{label}</Badge>;
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  // "new" takes the informational tone: it is the one status that asks for
-  // attention without yet saying anything is wrong.
-  const tone =
+  const tone: BadgeTone =
     status === "resolved"
       ? "good"
       : status === "investigating"
@@ -185,21 +238,14 @@ export function StatusBadge({ status }: { status: string }) {
         : status === "new"
           ? "info"
           : "neutral";
-  return (
-    <span className="badge" data-tone={tone}>
-      <span className="badge-dot" aria-hidden="true" />
-      {status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ")}
-    </span>
-  );
+  const label =
+    status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ");
+  return toneBadge(tone, label, true);
 }
 
 /**
- * Distribution of open incidents across risk bands.
- *
- * One stacked bar on an ordinal single-hue ramp, with a 2px surface gap between
- * segments and every segment direct-labelled in the legend. The four status
- * colours are deliberately not used here: adjacent in a bar, two of them fall
- * below the normal-vision separation floor.
+ * Distribution of open incidents across risk bands: one stacked bar on an
+ * ordinal single-hue ramp, every segment direct-labelled in the legend.
  */
 export function RiskDistribution({
   counts,
@@ -207,20 +253,24 @@ export function RiskDistribution({
   counts: Record<RiskBand, number>;
 }) {
   const total = BANDS.reduce((sum, band) => sum + (counts[band] ?? 0), 0);
-
   return (
-    <div className="card">
-      <h2 className="card-title">Open incidents by risk</h2>
-
+    <Card>
+      <h2 className="text-sm font-medium">Open incidents by risk</h2>
       {total === 0 ? (
-        <div className="empty-bar" role="img" aria-label="No open incidents" />
+        <div
+          className="flex h-3 items-center text-xs text-muted-foreground"
+          role="img"
+          aria-label="No open incidents"
+        >
+          No open incidents
+        </div>
       ) : (
         <div
-          className="band-bar"
+          className="flex h-3 overflow-hidden rounded-sm gap-px"
           role="img"
-          aria-label={BANDS.map(
-            (b) => `${bandLabel(b)} ${counts[b] ?? 0}`,
-          ).join(", ")}
+          aria-label={BANDS.map((b) => `${bandLabel(b)} ${counts[b] ?? 0}`).join(
+            ", ",
+          )}
         >
           {BANDS.map((band) => {
             const count = counts[band] ?? 0;
@@ -228,32 +278,29 @@ export function RiskDistribution({
             return (
               <div
                 key={band}
-                className="band-seg"
                 data-band={band}
-                style={{ flexGrow: count }}
+                className="h-full"
+                style={{ flexGrow: count, background: `var(--band-${band})` }}
                 title={`${bandLabel(band)}: ${count}`}
               />
             );
           })}
         </div>
       )}
-
-      {/* Legend is always present and doubles as the table view: every band is
-          named with its count, so nothing depends on reading the colour. */}
-      <div className="band-legend">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
         {BANDS.map((band) => (
-          <span className="band-legend-item" key={band}>
+          <span className="flex items-center gap-1.5 text-muted-foreground">
             <span
-              className="band-swatch"
+              className="size-2.5 rounded-sm"
               style={{ background: `var(--band-${band})` }}
               aria-hidden="true"
             />
             {bandLabel(band)}{" "}
-            <span className="band-legend-count">{counts[band] ?? 0}</span>
+            <span className="tabular-nums">{counts[band] ?? 0}</span>
           </span>
         ))}
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -261,11 +308,34 @@ export function Notice({
   tone = "error",
   children,
 }: {
-  /** "info" is the plain, neutral notice: a state to read, not a problem. */
   tone?: "error" | "success" | "warning" | "info";
   children: ReactNode;
 }) {
-  return <div className={`notice notice-${tone}`}>{children}</div>;
+  const cls: Record<typeof tone, string> = {
+    error: "border-destructive/40 bg-destructive/10 text-foreground",
+    success: "border-success/40 bg-success/10 text-foreground",
+    warning: "border-warning/50 bg-warning/10 text-foreground",
+    info: "border-border bg-muted/40 text-foreground",
+  };
+  const icon: Record<typeof tone, string> = {
+    error: "✕",
+    success: "✓",
+    warning: "⚠",
+    info: "ℹ",
+  };
+  return (
+    <div
+      className={cn(
+        "flex items-start gap-2 rounded-md border px-3 py-2 text-sm",
+        cls[tone],
+      )}
+    >
+      <span aria-hidden="true" className="mt-px text-xs">
+        {icon[tone]}
+      </span>
+      <span>{children}</span>
+    </div>
+  );
 }
 
 export function PageHead({
@@ -278,29 +348,40 @@ export function PageHead({
   actions?: ReactNode;
 }) {
   return (
-    <div className="page-head">
+    <div className="mb-4 flex items-start justify-between gap-4">
       <div>
-        <h1>{title}</h1>
-        {subtitle ? <p>{subtitle}</p> : null}
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        {subtitle ? (
+          <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>
+        ) : null}
       </div>
-      {actions ? <div>{actions}</div> : null}
+      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
 
 export function EmptyState({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>;
+  return (
+    <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+      {children}
+    </div>
+  );
 }
 
 export function Loading() {
-  return <div className="empty">Loading…</div>;
+  return (
+    <div className="rounded-lg border p-8 text-center text-sm text-muted-foreground">
+      Loading…
+    </div>
+  );
 }
 
 /**
- * A real toggle switch for a boolean setting, not a plain checkbox -- see
- * styles.css's own `.switch` comment for why. The underlying control stays a
- * native `<input type="checkbox">`, so keyboard and screen-reader operation
- * come for free; only its default box is visually replaced.
+ * A real toggle switch for a boolean setting, styled with the shadcn theme
+ * variables so it reads as part of the system in light and dark. Kept a native
+ * `<input type="checkbox" role="switch">` rather than radix's button, because
+ * the console's capability controls are security-critical and their tests read
+ * `.checked` / `.disabled` off the input element.
  */
 export function Switch({
   checked,
@@ -319,17 +400,24 @@ export function Switch({
   title?: string;
 }) {
   return (
-    <label className="switch" title={title}>
+    <label
+      className="flex cursor-pointer items-center gap-2.5 disabled:cursor-not-allowed"
+      title={title}
+    >
       <input
         type="checkbox"
         role="switch"
         name={name}
+        id={name ? `sw-${name}` : undefined}
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
+        className={cn(
+          "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-input bg-muted transition-colors checked:border-primary checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+          "after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform checked:after:translate-x-4",
+        )}
       />
-      <span className="switch-track" aria-hidden="true" />
-      <span className="switch-label">{label}</span>
+      <span className="text-sm">{label}</span>
     </label>
   );
 }
@@ -347,53 +435,37 @@ const THEME_LABEL: Record<Theme, string> = {
 };
 
 /**
- * Cycles system -> light -> dark -> system on each click.
- *
- * A single button rather than a three-way switch, because the sidebar
- * footer is already the narrowest part of the page -- see the note on the
- * Devices table being over its width budget elsewhere in this console. One
- * control, one visible state, is the minimal shape this preference needs.
+ * Cycles system -> light -> dark -> system on each click. One button, one
+ * visible state, for the sidebar footer.
  */
 export function ThemeToggle() {
   const theme = useThemeStore((s) => s.theme);
   const cycle = useThemeStore((s) => s.cycle);
   return (
-    <button
+    <Button
       type="button"
-      className="button button-small theme-toggle"
+      variant="ghost"
+      size="sm"
       onClick={cycle}
       title={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
       aria-label={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
+      className="h-auto w-full justify-start gap-2 px-2 text-left"
     >
-      {THEME_ICON[theme]}{" "}
-      {/* Wrapped so the phone top bar can keep the icon and drop the words;
-          the title and aria-label above still carry them. */}
-      <span className="theme-toggle-label">{THEME_LABEL[theme]}</span>
-    </button>
+      {THEME_ICON[theme]}
+      <span className="text-xs">{THEME_LABEL[theme]}</span>
+    </Button>
   );
 }
 
 /**
  * Where the data went, on two lines: the kind and the device model, then the
  * hostname, serial or path beneath it.
- *
- * Shared rather than written twice, because the event list and the incident
- * detail show the same events. Two views of one event disagreeing about which
- * device it was is how an analyst stops trusting either.
  */
 export function Destination({
   event,
   onSelectDevice,
 }: {
   event: EventRow;
-  /**
-   * Narrow the list to this exact device. Optional, and supplied only by the
-   * event list: the incident view has no filter state to drive.
-   *
-   * It exists because a raw four-hex-digit box is the wrong control for this.
-   * Nobody knows vendor ids from memory — they see `0781:5583` on a row that
-   * looks wrong and want the rest of it, which is a click, not a form field.
-   */
   onSelectDevice?: (q: { vid?: string; detail?: string }) => void;
 }) {
   const { device, detail } = describeDestination(event);
@@ -404,7 +476,7 @@ export function Destination({
       <>
         <button
           type="button"
-          className="linklike"
+          className="text-primary underline-offset-4 hover:underline"
           title={
             event.destination_vid
               ? `Show everything sent to devices from vendor ${event.destination_vid}`
@@ -421,7 +493,10 @@ export function Destination({
           {device}
         </button>
         {detail ? (
-          <div className="path" title={event.destination_detail}>
+          <div
+            className="break-all text-xs text-muted-foreground"
+            title={event.destination_detail}
+          >
             {detail}
           </div>
         ) : null}
@@ -433,9 +508,10 @@ export function Destination({
     <>
       {device}
       {detail ? (
-        // The detail comes off an endpoint: a hostname, a serial, or a path
-        // somebody chose. React escapes it; the title carries the full value.
-        <div className="path" title={event.destination_detail}>
+        <div
+          className="break-all text-xs text-muted-foreground"
+          title={event.destination_detail}
+        >
           {detail}
         </div>
       ) : null}
@@ -445,11 +521,8 @@ export function Destination({
 
 /**
  * A segmented control: one choice out of a few, all visible at once.
- *
- * Two semantics share one look. `kind="tabs"` is a tablist that switches what
- * a page shows (incident status); `kind="group"` is a group of toggle buttons
- * that sets a value (severity). The difference is what a screen reader
- * announces, so it is a prop rather than a guess.
+ * `kind="tabs"` is a tablist that switches what a page shows; `kind="group"`
+ * is a group of toggle buttons that sets a value.
  */
 export function Segmented<T extends string>({
   value,
@@ -466,7 +539,10 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
-      className={options.length > 5 ? "seg seg-wrap" : "seg"}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-lg bg-muted p-1",
+        options.length > 5 && "flex-wrap",
+      )}
       role={kind === "tabs" ? "tablist" : "group"}
       aria-label={label}
     >
@@ -480,10 +556,18 @@ export function Segmented<T extends string>({
             aria-selected={kind === "tabs" ? on : undefined}
             aria-pressed={kind === "group" ? on : undefined}
             onClick={() => onChange(option.value)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+              on
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
           >
             {option.label}
             {option.count !== undefined ? (
-              <span className="seg-count">{option.count}</span>
+              <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">
+                {option.count}
+              </span>
             ) : null}
           </button>
         );
@@ -507,10 +591,15 @@ export function Chip({
   return (
     <button
       type="button"
-      className="chip"
       aria-pressed={on}
       onClick={onClick}
       title={title}
+      className={cn(
+        "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+        on
+          ? "border-transparent bg-primary text-primary-foreground"
+          : "border-input bg-background text-foreground hover:bg-accent",
+      )}
     >
       {children}
     </button>
@@ -518,12 +607,8 @@ export function Chip({
 }
 
 /**
- * An inline confirmation that demands a reason.
- *
- * Replaces window.prompt for the destructive device actions. Same contract --
- * no reason, no action -- but it stays in the page, keeps the theme, wraps the
- * explanation instead of truncating it, and the reason box is wide enough to
- * write the sentence somebody later has to read in the audit log.
+ * An inline confirmation that demands a reason -- replaces window.prompt for
+ * destructive device actions. No reason, no action.
  */
 export function ConfirmReason({
   title,
@@ -545,49 +630,52 @@ export function ConfirmReason({
   const ready = reason.trim().length > 0 && !busy;
   return (
     <form
-      className="notice notice-error confirm-inline"
+      className="rounded-md border border-destructive/40 bg-destructive/10 p-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) onConfirm(reason.trim());
       }}
       onKeyDown={(e) => {
-        // Escape dismisses the confirmation, as it does the menu and dialogs.
         if (e.key === "Escape" && !busy) {
           e.stopPropagation();
           onCancel();
         }
       }}
     >
-      <strong>{title}</strong>
-      <span>{body}</span>
-      <label className="confirm-inline-label" htmlFor={reasonId}>
+      <div className="flex items-center justify-between gap-3">
+        <strong className="text-sm">{title}</strong>
+      </div>
+      <div className="text-sm text-muted-foreground">{body}</div>
+      <Label htmlFor={reasonId} className="mt-3 block text-xs">
         Reason
-      </label>
-      <div className="confirm-inline-row">
-        <input
+      </Label>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <Input
           id={reasonId}
-          className="input"
           autoFocus
           required
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder="Required, and written to the audit log."
+          className="min-w-52 flex-1"
         />
-        <button
+        <Button
           type="submit"
-          className="button button-small button-danger"
+          size="sm"
+          variant="destructive"
           disabled={!ready}
         >
           {busy ? "Working…" : confirmLabel}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="button button-small"
+          size="sm"
+          variant="outline"
           onClick={onCancel}
           disabled={busy}
         >
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -595,14 +683,9 @@ export function ConfirmReason({
 
 /**
  * A right-anchored slide-over sheet: a modal panel over a dimmed backdrop.
- *
- * Used by the record detail pages (an incident, a device) instead of a
- * second column beside the list: the list stays full width and scannable,
- * and the detail is a focused, closeable overlay. The three things that make
- * it usable from the keyboard, matching the app's other dialogs: the focus
- * moves into it when it opens and stays inside it (lib/useModalFocus), Escape
- * closes it and the focus goes back to what opened it, and the backdrop is a
- * click target that closes it too. Scroll behind it is locked while it is open.
+ * The list stays full width and scannable; the detail is a focused, closeable
+ * overlay. Focus moves into it, Escape closes it, the backdrop is a click
+ * target, and scroll is locked while it is open.
  */
 export function Sheet({
   label,
@@ -610,32 +693,22 @@ export function Sheet({
   children,
   onClose,
 }: {
-  /** The accessible name of the panel. */
   label: string;
-  /** An extra class for the panel carrying its own head/body/foot layout. */
   panelClassName?: string;
   children: ReactNode;
-  /** Closes the sheet: the close control, the backdrop, or Escape. */
   onClose: () => void;
 }) {
   const panelRef = useRef<HTMLElement>(null);
-  // The close handler is a fresh closure on every parent render (it closes
-  // the caller's selection state). Reading it through a ref keeps the effect
-  // below mount-only: without this, a reload of the incident's notes would
-  // re-run it, stealing focus from whatever control the analyst is in.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-
-  // Before the effect below, so it remembers the opener and not the panel.
   useModalFocus(panelRef);
 
+  // Lock scroll and handle Escape for the life of the sheet.
   useEffect(() => {
-    panelRef.current?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") closeRef.current();
     };
     document.addEventListener("keydown", onKey);
-    // Lock the page scroll while the sheet covers it; restore on close.
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -644,17 +717,23 @@ export function Sheet({
     };
   }, []);
 
-  const cls = ["dialog-sheet", panelClassName].filter(Boolean).join(" ");
   return (
     <>
-      <div className="dialog-backdrop" onClick={onClose} aria-hidden="true" />
+      <div
+        className="fixed inset-0 z-40 bg-black/40"
+        onClick={onClose}
+        aria-hidden="true"
+      />
       <aside
         ref={panelRef}
-        className={cls}
         role="dialog"
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
+        className={cn(
+          "fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col overflow-y-auto border-l bg-card p-4 text-card-foreground shadow-xl",
+          panelClassName,
+        )}
       >
         {children}
       </aside>
@@ -662,11 +741,11 @@ export function Sheet({
   );
 }
 
+// Small helper removed: Sheet uses useEffect directly (imported above).
+
 /**
  * A button for something that cannot be undone: the first click arms it, the
- * second does it. Delete on a policy, a detector, a dataset, a fingerprint and
- * a destination was one click, enabled policies included. Moving away from the
- * button (blur) or pressing Escape disarms it.
+ * second does it. Moving away (blur) or pressing Escape disarms it.
  */
 export function ConfirmButton({
   label,
@@ -686,15 +765,12 @@ export function ConfirmButton({
 }) {
   const [armed, setArmed] = useState(false);
   return (
-    <button
-      type="button"
-      className={
-        danger || armed ? `${className ?? ""} button-danger`.trim() : className
-      }
+    <Button
+      variant={armed || danger ? "destructive" : "outline"}
+      size="sm"
+      className={className}
       disabled={disabled}
-      title={
-        armed ? "Click again to confirm. This cannot be undone." : undefined
-      }
+      title={armed ? "Click again to confirm. This cannot be undone." : undefined}
       onClick={() => {
         if (armed) {
           setArmed(false);
@@ -709,15 +785,13 @@ export function ConfirmButton({
       }}
     >
       {armed ? armedLabel : label}
-    </button>
+    </Button>
   );
 }
 
 /**
- * A failed load. With nothing to show it stands in for the page body, under the
- * page's own heading; with rows already on screen it sits above them and the
- * rows stay, so one failed background poll no longer replaces a whole page
- * with the browser's error text.
+ * A failed load. With nothing to show it stands in for the page body; with
+ * rows already on screen it sits above them and the rows stay.
  */
 export function LoadError({
   message,
@@ -730,14 +804,20 @@ export function LoadError({
   stale?: boolean;
 }) {
   return (
-    <div className="notice notice-error" role="alert">
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+    >
       <span>
         {message}
         {stale ? " What is shown below is from the last successful load." : ""}
       </span>{" "}
-      <button type="button" className="button button-small" onClick={onRetry}>
+      <Button variant="outline" size="sm" onClick={onRetry}>
         Try again
-      </button>
+      </Button>
     </div>
   );
 }
+
+// Re-exported for importers that reach for these through the shared module.
+export { buttonVariants };
