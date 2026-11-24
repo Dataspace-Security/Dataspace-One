@@ -2641,6 +2641,56 @@ export const api = {
       | { approval_id: string; status: string; message?: string }
     >("/api/v1/retention", { method: "PUT", body: JSON.stringify(change) }),
 
+  /* --- Report packs, employee notice ------------------------------------ */
+
+  reportPackFrameworks: () =>
+    request<ReportPackFrameworks>("/api/v1/report-packs/frameworks"),
+  reportPacks: (limit = 100) =>
+    request<{ packs: ReportPack[] | null }>(
+      `/api/v1/report-packs?limit=${limit}`,
+    ).then((r) => r.packs ?? []),
+  generateReportPacks: (body: {
+    framework_ids: string[];
+    from: string;
+    to: string;
+  }) =>
+    request<{ packs: ReportPack[] | null }>("/api/v1/report-packs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.packs ?? []),
+  reportSchedules: () =>
+    request<{ schedules: ReportSchedule[] | null }>(
+      "/api/v1/report-schedules",
+    ).then((r) => r.schedules ?? []),
+  createReportSchedule: (body: ReportScheduleInput) =>
+    request<ReportSchedule>("/api/v1/report-schedules", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateReportSchedule: (
+    id: string,
+    body: ReportScheduleInput & { enabled: boolean },
+  ) =>
+    request<ReportSchedule>(
+      `/api/v1/report-schedules/${encodeURIComponent(id)}`,
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+  deleteReportSchedule: (id: string) =>
+    request<void>(`/api/v1/report-schedules/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  notice: () => request<NoticeSettings>("/api/v1/notice"),
+  setNotice: (body: {
+    published: boolean;
+    contact_email: string;
+    extra_text: string;
+  }) =>
+    request<NoticeSettings>("/api/v1/notice", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
   /**
    * What the risk scorer's off-hours factor is evaluated against. Readable
    * by every role, the same as retention: it explains a number on a page
@@ -3563,6 +3613,91 @@ export interface RetentionResponse {
    *  that a page listing three windows cannot be read as listing all the data
    *  this product holds. */
   not_swept: { class: string; reason: string }[];
+  /** Every kind of data, with what applies to it. Absent from servers that
+   *  predate the retention settings page. */
+  classes?: RetentionClass[];
+}
+
+/**
+ * One kind of data the product keeps, as the retention settings page shows
+ * it. `field` is present when the window is editable through PUT
+ * /api/v1/retention; null days mean "kept indefinitely" (or, for set_days,
+ * "not set by this tenant").
+ */
+export interface RetentionClass {
+  key: string;
+  label: string;
+  description: string;
+  field?: "event_days" | "evidence_days" | "incident_days" | "lake_days";
+  set_days: number | null;
+  default_days: number | null;
+  effective_days: number | null;
+  plan_cap_days: number;
+  min_days?: number;
+  max_days?: number;
+  note: string;
+}
+
+/* --- Report packs --------------------------------------------------------- */
+
+export type ReportCadence = "weekly" | "monthly" | "quarterly";
+
+export interface ReportPackFrameworks {
+  frameworks: { id: string; name: string; authority: string }[];
+  cadences: ReportCadence[];
+  /** Whether the deployment can send email at all. Without it a schedule
+   *  can only save its packs for download. */
+  mail_configured: boolean;
+}
+
+export interface ReportPack {
+  id: string;
+  framework_id: string;
+  framework_name: string;
+  period_from: string;
+  period_to: string;
+  generated_at: string;
+  generated_by_email?: string;
+  trigger: "on_demand" | "scheduled";
+  schedule_id?: string;
+  schedule_name?: string;
+  summary: ComplianceSummary;
+  size_bytes: number;
+  /** Hex SHA-256 of the PDF, so a copy received by email can be matched. */
+  sha256: string;
+  emailed_to: string[] | null;
+  email_error?: string;
+}
+
+export interface ReportScheduleInput {
+  name: string;
+  framework_ids: string[];
+  cadence: ReportCadence;
+  delivery: "email" | "download";
+  recipients: string[];
+}
+
+export interface ReportSchedule extends ReportScheduleInput {
+  id: string;
+  enabled: boolean;
+  next_run_at: string;
+  last_run_at?: string;
+  last_error?: string;
+  created_at: string;
+  created_by_email?: string;
+}
+
+/* --- Employee notice ------------------------------------------------------ */
+
+export interface NoticeSettings {
+  published: boolean;
+  contact_email: string;
+  extra_text: string;
+  updated_at?: string;
+  updated_by_email?: string;
+  /** Absolute when the server knows its public address, else a path. */
+  url: string;
+  slug: string;
 }
 
 export interface WorkingHours {
@@ -3686,6 +3821,10 @@ export interface SubjectErasure {
     incidents: number;
     incident_notes: number;
     approval_requests: number;
+    exception_grants?: number;
+    false_positive_reports?: number;
+    adaptive_escalations?: number;
+    tamper_reports?: number;
   };
 }
 
@@ -3730,6 +3869,53 @@ export interface SubjectExport {
   /** Names every category that hit its page cap -- this export may not be
    *  complete for a subject with a long enough history. */
   truncated?: string[];
+  // The categories below are absent from servers that predate them.
+  false_positive_reports?: {
+    device_id: string;
+    event_id: string;
+    policy_id?: string;
+    comment?: string;
+    reported_at: string;
+  }[];
+  exception_grants?: Record<string, unknown>[];
+  adaptive_escalations?: {
+    id: string;
+    policy_id: string;
+    trigger_count: number;
+    created_at: string;
+    expires_at: string;
+    lifted_at?: string;
+  }[];
+  incident_tags?: { incident_id: string; tag: string; created_at: string }[];
+  pseudonym_reveals?: {
+    incident_id: string;
+    revealed_at: string;
+    revealed_by_email?: string;
+  }[];
+  tamper_reports?: {
+    id: string;
+    device_id: string;
+    hostname: string;
+    kind: string;
+    detail: string;
+    occurred_at: string;
+    received_at: string;
+  }[];
+  /** Outlook add-in checks: a subset of `events`, listed apart. */
+  mail_check_events?: EventRow[];
+  /** Earlier erasures of this person, recorded beside the audit log. */
+  erasures?: { erased_at: string; counts: Record<string, number> }[];
+  /** A readable account of the export: per-category counts, and the same
+   *  as plain text for the person who asked. */
+  summary?: {
+    categories: {
+      key: string;
+      label: string;
+      count: number;
+      truncated: boolean;
+    }[];
+    text: string;
+  };
 }
 
 export interface EventQuery {
