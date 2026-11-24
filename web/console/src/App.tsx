@@ -56,6 +56,7 @@ import { RetentionSettings } from "./pages/RetentionSettings";
 import { EmployeeNotice } from "./pages/EmployeeNotice";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
+import { Scripts } from "./pages/Scripts";
 import { Settings as SignInSettings } from "./pages/Settings";
 import { SettingsHome } from "./pages/SettingsHome";
 import { DeviceControl } from "./pages/DeviceControl";
@@ -542,6 +543,15 @@ function Shell({
                 <Route
                   path="/software"
                   element={<Software onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/scripts"
+                  element={
+                    <Scripts
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/compliance"

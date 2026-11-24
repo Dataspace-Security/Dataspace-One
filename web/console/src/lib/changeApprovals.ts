@@ -26,9 +26,17 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
   "agent.secrets.rotate": "Rotate all agent secrets",
 };
 
+/** Actions that are always two-person, so have no mode to set and are not
+ *  in CHANGE_ACTIONS, but still appear in the queue. */
+const ALWAYS_TWO_PERSON_LABEL: Record<string, string> = {
+  "script.run.high": "Run a high-tier script",
+};
+
 export function actionLabel(action: string): string {
   const known = CHANGE_ACTIONS.find((a) => a === action);
-  return known ? ACTION_LABEL[known] : action;
+  return known
+    ? ACTION_LABEL[known]
+    : (ALWAYS_TWO_PERSON_LABEL[action] ?? action);
 }
 
 /** The row's "change" column: the parameters, flattened to a readable line. */
@@ -45,6 +53,12 @@ export function paramsLine(a: ChangeApproval): string {
     const scope = p.device_group_id ? "one device group" : "all devices";
     // The note is the request's reason, shown on its own line already.
     return `${speed} publish of ${n} ${n === 1 ? "policy" : "policies"} to ${scope}`;
+  }
+  if ("script_name" in p) {
+    // A high-tier script run: the exact version, how, and on how many.
+    const n = Number(p.devices ?? 0);
+    const how = p.mode === "dry_run" ? "dry run" : "run";
+    return `${how} ${String(p.script_name)} v${String(p.version)} on ${n} ${n === 1 ? "device" : "devices"}`;
   }
   if ("reason" in p && typeof p.reason === "string") return p.reason;
   if ("event_days" in p)
