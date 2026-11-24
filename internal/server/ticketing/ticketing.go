@@ -11,7 +11,6 @@
 // tested against fakes of each vendor's documented API, not yet against a
 // real instance; the webhook stays for anything else.
 
-//
 // Reuses internal/server/siem's SSRF guard (Reach) rather than a second copy
 // of the same address-policy logic: a ticketing webhook is exactly the same
 // shape of risk SIEM forwarding's own header already states -- a tenant
