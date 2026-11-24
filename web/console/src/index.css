@@ -24,8 +24,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--surface-secondary);
+  --color-secondary-foreground: var(--surface-secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
@@ -72,8 +72,8 @@
   --popover-foreground: #0b1424;
   --primary: #0a7e93;
   --primary-foreground: #ffffff;
-  --secondary: #e4ebf5;
-  --secondary-foreground: #0b1424;
+  --surface-secondary: #e4ebf5;
+  --surface-secondary-foreground: #0b1424;
   --muted: #f8fafd;
   --muted-foreground: #536179;
   --accent: #0a7e93;
@@ -130,8 +130,8 @@
     --popover-foreground: #f2f6fc;
     --primary: #22c3dc;
     --primary-foreground: #04141a;
-    --secondary: #182340;
-    --secondary-foreground: #f2f6fc;
+    --surface-secondary: #182340;
+    --surface-secondary-foreground: #f2f6fc;
     --muted: #131d33;
     --muted-foreground: #a6b4cb;
     --accent: #22c3dc;
@@ -183,8 +183,8 @@
   --popover-foreground: #f2f6fc;
   --primary: #22c3dc;
   --primary-foreground: #04141a;
-  --secondary: #182340;
-  --secondary-foreground: #f2f6fc;
+  --surface-secondary: #182340;
+  --surface-secondary-foreground: #f2f6fc;
   --muted: #131d33;
   --muted-foreground: #a6b4cb;
   --accent: #22c3dc;
