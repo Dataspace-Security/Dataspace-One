@@ -6,7 +6,6 @@ import {
   FileStack,
   FileSearch,
   Bell,
-  ClipboardCheck,
   ClipboardList,
   Code2,
   CreditCard,
@@ -24,7 +23,6 @@ import {
   Laptop,
   LayoutTemplate,
   Library,
-  ListChecks,
   Network,
   Package,
   Radio,
@@ -246,20 +244,17 @@ export const SECTIONS: readonly NavSection[] = [
         also: ["/enrollment"],
       },
       {
-        // The Patcher pillar, one page with four tabs. Gated on the whole
-        // product: a tenant without Patcher sees it greyed, never opens it.
+        // The Patcher pillar, one page: compliance, one list of patches,
+        // then deployments, approvals, controls and automation. Gated on
+        // the whole product: a tenant without Patcher sees it greyed, never
+        // opens it. The old sub-pages (/patches/catalog, approve, deploy)
+        // redirect into the page's filters (App.tsx).
         to: "/patches/needed",
         label: "Patches",
         icon: Wrench,
         also: ["/patches"],
         requires: { product: "patcher" },
         locked: "Available with Patcher",
-        children: [
-          { to: "/patches/needed", label: "Needed", icon: ListChecks },
-          { to: "/patches/catalog", label: "Catalogue", icon: Package },
-          { to: "/patches/approve", label: "Approve", icon: ClipboardCheck },
-          { to: "/patches/deploy", label: "Deploy", icon: Rocket },
-        ],
       },
       { to: "/software", label: "Software", icon: Package },
       {

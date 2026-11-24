@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useContext, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Copy, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
@@ -29,6 +29,8 @@ import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
 import { DeviceScriptRuns } from "../components/ScriptRunOutput";
 import { DeviceIsolation } from "../components/DeviceIsolation";
 import { RemoteConnectAction } from "../components/RemoteConnect";
+import { DevicePatches } from "../components/DevicePatches";
+import { PlanContext } from "../components/PlanNotice";
 import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
 
 const RING_NAMES = [
@@ -1016,6 +1018,7 @@ function DeviceDrawer({
   canReadTamper?: boolean;
 }) {
   const detail = useAsync(() => api.getDevice(device.ID), [device.ID]);
+  const holdsPatcher = !!useContext(PlanContext).account?.products?.patcher;
 
   return (
     <aside className="triage-aside" aria-label="Selected device">
@@ -1171,6 +1174,9 @@ function DeviceDrawer({
           canReadTamper={canReadTamper}
         />
         {device.RetiredAt ? null : <DeviceIsolation deviceId={device.ID} />}
+        {holdsPatcher && !device.RetiredAt ? (
+          <DevicePatches deviceId={device.ID} />
+        ) : null}
         {canIssueCode ? <OfflineExceptionCode deviceId={device.ID} /> : null}
         <DeviceScriptRuns deviceId={device.ID} />
         <RemoteConnectAction

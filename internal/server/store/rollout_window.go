@@ -49,30 +49,40 @@ func (w RolloutWindow) Validate() error {
 // GetRolloutWindow reads the tenant's window, or the default (disabled)
 // when none was ever set.
 func (db *DB) GetRolloutWindow(ctx context.Context, tenantID uuid.UUID) (RolloutWindow, error) {
-	w := DefaultRolloutWindow()
+	var w RolloutWindow
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var reason *string
-		var updated time.Time
-		err := tx.QueryRow(ctx, `
-			select enabled, start_minute, end_minute, days, timezone,
-			       freeze_until, freeze_reason, updated_at
-			from rollout_windows`).Scan(&w.Enabled, &w.StartMinute, &w.EndMinute,
-			&w.Days, &w.Timezone, &w.FreezeUntil, &reason, &updated)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if reason != nil {
-			w.FreezeReason = *reason
-		}
-		w.UpdatedAt = &updated
-		return nil
+		var err error
+		w, err = RolloutWindowTx(ctx, tx)
+		return err
 	})
 	if err != nil {
 		return RolloutWindow{}, fmt.Errorf("store: rollout window: %w", err)
 	}
+	return w, nil
+}
+
+// RolloutWindowTx reads the window inside a tenant transaction the caller
+// holds (the patch promoter judges a ring in the same transaction that widens
+// it).
+func RolloutWindowTx(ctx context.Context, tx pgx.Tx) (RolloutWindow, error) {
+	w := DefaultRolloutWindow()
+	var reason *string
+	var updated time.Time
+	err := tx.QueryRow(ctx, `
+		select enabled, start_minute, end_minute, days, timezone,
+		       freeze_until, freeze_reason, updated_at
+		from rollout_windows`).Scan(&w.Enabled, &w.StartMinute, &w.EndMinute,
+		&w.Days, &w.Timezone, &w.FreezeUntil, &reason, &updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return w, nil
+	}
+	if err != nil {
+		return RolloutWindow{}, err
+	}
+	if reason != nil {
+		w.FreezeReason = *reason
+	}
+	w.UpdatedAt = &updated
 	return w, nil
 }
 

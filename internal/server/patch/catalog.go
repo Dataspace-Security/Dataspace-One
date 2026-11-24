@@ -17,7 +17,8 @@ import (
 // packageCols lists the patch_packages columns in scan order.
 const packageCols = `id, package_id, bundle_id, title, vendor, kind, version, kb, product_code, severity, release_date,
 	supersedes, applicability, file_name, size, sha256, source_url, vendor_signature, quarantine_path,
-	state, state_reason, state_by, state_at, created_at, superseded_by, package_name, prerequisites, expected_ubr, exe, formats`
+	state, state_reason, state_by, state_at, created_at, superseded_by, package_name, prerequisites, expected_ubr, exe, formats,
+	classification`
 
 // packageFormats is the formats column: the manifest's app-format blocks.
 type packageFormats struct {
@@ -46,9 +47,13 @@ func scanPackage(sc interface{ Scan(...any) error }) (Package, error) {
 	err := sc.Scan(&p.ID, &p.PackageID, &p.BundleID, &p.Title, &p.Vendor, &p.Kind, &p.Version, &p.KB, &p.ProductCode,
 		&p.Severity, &p.ReleaseDate, &sup, &app, &p.FileName, &p.Size, &p.SHA256, &p.SourceURL, &vs, &p.QuarantinePath,
 		&p.State, &p.StateReason, &p.StateBy, &p.StateAt, &p.CreatedAt, &p.SupersededBy, &p.PackageName, &prq,
-		&p.ExpectedUBR, &exe, &formats)
+		&p.ExpectedUBR, &exe, &formats, &p.Classification)
 	if err != nil {
 		return p, err
+	}
+	p.ClassificationSet = p.Classification != ""
+	if !p.ClassificationSet {
+		p.Classification = deriveClassification(p)
 	}
 	if formats != "" {
 		var f packageFormats

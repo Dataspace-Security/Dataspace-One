@@ -16,6 +16,7 @@ export const CHANGE_ACTIONS: readonly ChangeAction[] = [
   "billing.change",
   "bundle.publish",
   "agent.secrets.rotate",
+  "patch.expedite",
 ];
 
 export const ACTION_LABEL: Record<ChangeAction, string> = {
@@ -24,6 +25,7 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
   "billing.change": "Change the billing plan",
   "bundle.publish": "Publish policies",
   "agent.secrets.rotate": "Rotate all agent secrets",
+  "patch.expedite": "Expedite a known-exploited patch",
 };
 
 /** Actions that are always two-person, so have no mode to set and are not
@@ -138,6 +140,7 @@ export function mayApproveAction(role: string, action: string): boolean {
     case "billing.change":
     case "bundle.publish":
     case "agent.secrets.rotate":
+    case "patch.expedite":
       return role === "owner" || role === "admin";
     default:
       return role !== "auditor";
