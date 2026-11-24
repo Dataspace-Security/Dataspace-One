@@ -42,7 +42,11 @@ import {
   ChannelTag,
 } from "../components/ui";
 import { usePlanIncludes } from "../components/PlanNotice";
-import { autoTicketPossible } from "../lib/autoTicket";
+import {
+  autoTicketPossible,
+  ticketDestinationChoices,
+  type TicketChoice,
+} from "../lib/autoTicket";
 import {
   INBOX_TABS,
   allVisibleSelected,
@@ -383,6 +387,9 @@ function Queue({
               incident={selected}
               session={session}
               canTriage={canTriage}
+              ticketChoices={ticketDestinationChoices(
+                ticketing.data?.destinations ?? [],
+              )}
               onResolve={resolve}
               onChanged={reload}
               onTrusted={onTrusted}
@@ -510,6 +517,7 @@ function IncidentPanel({
   incident,
   session,
   canTriage,
+  ticketChoices = [],
   onResolve,
   onChanged,
   onTrusted,
@@ -518,6 +526,8 @@ function IncidentPanel({
   incident: Incident;
   session: SessionInfo;
   canTriage: boolean;
+  /** Enabled ticketing destinations; with several, the analyst picks one. */
+  ticketChoices?: TicketChoice[];
   onResolve: (
     id: string,
     resolution: ResolutionValue,
@@ -529,6 +539,10 @@ function IncidentPanel({
 }) {
   const [ticketBusy, setTicketBusy] = useState(false);
   const [ticketResult, setTicketResult] = useState<string | undefined>();
+  // With more than one destination the server will not guess which one a
+  // click meant, so the analyst chooses; with one, it is used as before.
+  const pickDestination = ticketChoices.length > 1;
+  const [ticketDestination, setTicketDestination] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionNote, setActionNote] = useState<string | undefined>();
   const isAdmin = session.role === "owner" || session.role === "admin";
@@ -549,7 +563,10 @@ function IncidentPanel({
     setTicketBusy(true);
     setTicketResult(undefined);
     try {
-      const outcome = await api.createTicket(incident.id);
+      const outcome = await api.createTicket(
+        incident.id,
+        pickDestination ? ticketDestination : undefined,
+      );
       setTicketResult(
         !outcome.ok
           ? `Failed: ${outcome.error}`
@@ -815,12 +832,27 @@ function IncidentPanel({
               Breach notification draft
             </a>
           ) : null}
+          {canTriage && pickDestination ? (
+            <select
+              className="select"
+              aria-label="Ticketing destination"
+              value={ticketDestination}
+              onChange={(e) => setTicketDestination(e.target.value)}
+            >
+              <option value="">Send ticket to…</option>
+              {ticketChoices.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          ) : null}
           {canTriage ? (
             <button
               type="button"
               className="button button-small"
               onClick={createTicket}
-              disabled={ticketBusy}
+              disabled={ticketBusy || (pickDestination && !ticketDestination)}
               title="Open a ServiceNow or Jira record for this incident, or send it to your ticketing webhook (see Settings › Ticketing)."
             >
               {ticketBusy ? "Sending…" : "Create ticket"}

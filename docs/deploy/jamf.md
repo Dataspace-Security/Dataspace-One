@@ -10,7 +10,7 @@ noted against each.
 | --- | --- | --- |
 | `DataspaceOneAgent-<version>.pkg` | `scripts/build-macos-pkg.sh` (needs a Mac; unsigned) | `/usr/local/bin/dssone-agent` and `/usr/local/bin/dssone-browser-host`, universal binaries |
 | `install-agent.sh` | `deploy/macos/jamf/` | policy script, priority **After**: enrols with parameter 4 (TOKEN), 5 (SERVER), 6 (PROXY) |
-| `uninstall-agent.sh` | `deploy/macos/jamf/` | removal |
+| `uninstall-agent.sh` | `deploy/macos/jamf/` | removal: parameter 4 `purge` to delete the identity, parameter 5 the device's uninstall code while tamper protection is on |
 | `dssone-agent-pppc.mobileconfig` | `deploy/macos/profiles/` | Full Disk Access (code requirement is a placeholder until the agent is signed) |
 | `dssone-agent-login-items.mobileconfig` | `deploy/macos/profiles/` | keeps the LaunchDaemon from being switched off in Login Items |
 | `dssone-extension.mobileconfig` | `deploy/macos/profiles/` | force-installs the DSS ONE browser extension in Chrome and Edge (below) |

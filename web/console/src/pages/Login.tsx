@@ -635,7 +635,8 @@ function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
 
 /**
  * The SSO break-glass path, owners only. The recovery code was minted when
- * SSO was configured and shown once; it buys a 60-minute session that is
+ * SSO (OIDC or SAML) was configured, or by an owner under Security
+ * controls, and shown once; it buys a 60-minute session that is
  * marked in the audit log, enough to fix the identity provider's
  * certificate -- and, if that will take longer, to open email-code sign-in
  * to everyone until it is fixed. Three failures lock the source for 15
@@ -758,8 +759,9 @@ function RecoveryTab({
     <form className="login-recovery" onSubmit={submit}>
       <p className="eyebrow">Break-glass sign-in · owners only</p>
       <p className="tile-note" style={{ margin: 0 }}>
-        The recovery code was shown once when single sign-on was set up. It
-        signs an owner in for 60 minutes without the identity provider.
+        The recovery code was shown once when single sign-on (OIDC or SAML) was
+        set up, or when an owner created one under Security controls. It signs
+        an owner in for 60 minutes without the identity provider.
       </p>
       {!knownTenant ? (
         <div className="field">

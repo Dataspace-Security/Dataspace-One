@@ -197,6 +197,9 @@ type samlConfigResponse struct {
 	// Available is false on a deployment without a key encryption key or a
 	// public address, where SAML cannot be set up at all.
 	Available bool `json:"available"`
+	// RecoveryCode is the owner recovery code a save mints, as the OIDC save
+	// does; present only in the response to that save, shown once.
+	RecoveryCode string `json:"recovery_code,omitempty"`
 }
 
 func (s *Server) samlConfigView(slug string, cfg *store.SAMLConfig) samlConfigResponse {
@@ -349,16 +352,35 @@ func (s *Server) handlePutSAMLConfig(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// As the OIDC save: every save mints a fresh owner recovery code, shown
+	// this once, and closes any email-code fallback a break-glass session
+	// opened. Before 0116 the code lived with OIDC, so a SAML-only workspace
+	// had none.
+	recovery, err := mintRecoveryCode()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.db.SetOTPFallback(r.Context(), p.TenantID, nil); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.auditOn(r, p, "saml.configure", "tenant", p.TenantID.String(), map[string]any{
 		"idp_entity_id": ed.EntityID, "enabled": cfg.Enabled, "provision_users": cfg.ProvisionUsers,
-		"default_role": cfg.DefaultRole, "group_roles": cfg.GroupRoles,
+		"default_role": cfg.DefaultRole, "group_roles": cfg.GroupRoles, "recovery_code_rotated": true,
 	})
 	saved, err := s.db.SAMLConfigByTenant(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, s.samlConfigView(slug, &saved))
+	view := s.samlConfigView(slug, &saved)
+	view.RecoveryCode = recovery
+	writeJSON(w, r, http.StatusOK, view)
 }
 
 func (s *Server) handleDeleteSAMLConfig(w http.ResponseWriter, r *http.Request) {

@@ -7,6 +7,7 @@ import {
   type CredentialJSON,
   type RequestOptionsJSON,
 } from "./webauthn";
+import { relativeTime } from "./format";
 
 /**
  * Identity and console security: second factors, passkey and SAML sign-in,
@@ -95,6 +96,14 @@ export interface SamlConfig {
   sp_entity_id: string;
   sp_acs_url: string;
   sp_metadata_url: string;
+  /** Only in the response to a save: the owner recovery code, shown once. */
+  recovery_code?: string;
+}
+
+/** Whether the workspace holds an unspent owner recovery code; never the code. */
+export interface RecoveryCodeStatus {
+  set: boolean;
+  created_at?: string;
 }
 
 export interface SamlConfigInput {
@@ -230,6 +239,15 @@ export const identityApi = {
       method: "PUT",
       body: JSON.stringify(input),
     }),
+  /** The owner recovery (break-glass) code, whichever SSO the workspace uses. */
+  recoveryCodeStatus: () =>
+    request<RecoveryCodeStatus>("/api/v1/security/recovery-code"),
+  /** Owners only: replaces any earlier code and returns the new one once. */
+  mintRecoveryCode: () =>
+    request<RecoveryCodeStatus & { recovery_code: string }>(
+      "/api/v1/security/recovery-code",
+      post(),
+    ),
   mfaCoverage: () =>
     request<{ users: MfaCoverageRow[] | null }>(
       "/api/v1/security/mfa-coverage",
@@ -400,4 +418,15 @@ export function domainList(text: string): string[] {
     .split(",")
     .map((d) => d.trim().toLowerCase())
     .filter(Boolean);
+}
+
+/** One sentence on whether a recovery code is waiting to be used. */
+export function recoveryCodeSummary(
+  status: RecoveryCodeStatus | undefined,
+): string {
+  if (!status) return "";
+  if (!status.set) return "There is no unused recovery code.";
+  return status.created_at
+    ? `A recovery code was created ${relativeTime(status.created_at)}.`
+    : "A recovery code is set.";
 }

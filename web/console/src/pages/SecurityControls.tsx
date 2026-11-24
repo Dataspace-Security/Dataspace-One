@@ -121,7 +121,10 @@ export function SecurityControls({
       />
 
       {canChange ? (
-        <SignInSecurityCard onUnauthenticated={onUnauthenticated} />
+        <SignInSecurityCard
+          onUnauthenticated={onUnauthenticated}
+          isOwner={isOwner}
+        />
       ) : null}
     </>
   );

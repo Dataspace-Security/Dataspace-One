@@ -3,6 +3,7 @@ package selfupdate
 import (
 	"bufio"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -42,13 +43,25 @@ func PackageManaged(goos, exe string) bool {
 		return false
 	}
 	exe = filepath.Clean(exe)
-	dir := filepath.Dir(exe)
+	if InManagedDir(exe) {
+		return true
+	}
+	return dpkgOwns(exe)
+}
+
+// InManagedDir reports whether a Linux exe path is in a directory only a
+// package manager puts system binaries in. Pure, with slash-separated paths
+// whatever the host, so the systemd unit renderer can use it (a unit for
+// /usr/bin/dssone-agent leaves /usr/bin read-only) and its tests agree on
+// every developer's machine.
+func InManagedDir(exe string) bool {
+	dir := path.Dir(path.Clean(exe))
 	for _, d := range managedDirs {
 		if dir == d {
 			return true
 		}
 	}
-	return dpkgOwns(exe)
+	return false
 }
 
 // dpkgOwns reports whether dpkg's list for the agent's package names path.

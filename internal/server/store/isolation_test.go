@@ -97,6 +97,8 @@ var tenantScopedTables = []string{
 	"cleanup_tasks", "cleanup_link_keys",
 	// The script library, its settings, runs and per-device results (0114).
 	"scripts", "script_versions", "script_settings", "script_runs", "script_run_targets",
+	// The owner recovery code as a workspace sign-in setting (0116).
+	"tenant_signin_recovery",
 }
 
 func pgCode(err error) string {

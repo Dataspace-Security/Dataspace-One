@@ -230,6 +230,11 @@ func Enroll(ctx context.Context, serverURL, token string, info MachineInfo, inse
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		// Many machines behind one address can trip the per-address enrolment
+		// throttle on a busy rollout day. Typed so EnrollWithRetry can wait it out.
+		return config.Identity{}, &RateLimitedError{RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+	}
 	if resp.StatusCode != http.StatusCreated {
 		return config.Identity{}, fmt.Errorf("client: enroll rejected: %s", statusDetail(resp))
 	}
