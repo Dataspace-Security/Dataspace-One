@@ -1,0 +1,160 @@
+package agent
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/agent/isolation"
+	"github.com/dataspace-security/dssone/internal/exceptioncode"
+	"github.com/dataspace-security/dssone/internal/protocol"
+)
+
+func TestRetrieveFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "payroll.xlsx")
+	content := []byte("salaries, quarter three")
+	_ = os.WriteFile(path, content, 0o600)
+	want := sha256.Sum256(content)
+
+	var got []byte
+	var gotSum string
+	upload := func(_ context.Context, body io.Reader, size int64, sum string) error {
+		got, _ = io.ReadAll(body)
+		gotSum = sum
+		if int64(len(got)) != size {
+			t.Errorf("size %d but %d bytes", size, len(got))
+		}
+		return nil
+	}
+	res, err := retrieveFile(context.Background(), protocol.RetrieveFilePayload{RetrievalID: "r1", Path: path, MaxBytes: 1 << 20}, upload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(content) || gotSum != hex.EncodeToString(want[:]) || res.SHA256 != gotSum || res.Size != int64(len(content)) {
+		t.Fatalf("res %+v sum %s", res, gotSum)
+	}
+
+	refused := func(p protocol.RetrieveFilePayload, why string) {
+		t.Helper()
+		called := false
+		_, err := retrieveFile(context.Background(), p, func(context.Context, io.Reader, int64, string) error {
+			called = true
+			return nil
+		})
+		if err == nil || called || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: err %v, uploaded %v", p.Path, err, called)
+		}
+	}
+	// Bigger than the cap: refused, never truncated.
+	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: path, MaxBytes: 5}, "over the 5-byte limit")
+	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: filepath.Join(dir, "gone")}, "no longer on this device")
+	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: dir}, "not a regular file")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("/etc/shadow", link); err == nil {
+		refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: link}, "symbolic link")
+	}
+	refused(protocol.RetrieveFilePayload{Path: path}, "required")
+
+	_, err = retrieveFile(context.Background(), protocol.RetrieveFilePayload{RetrievalID: "r", Path: path},
+		func(context.Context, io.Reader, int64, string) error { return errors.New("server said 410") })
+	if err == nil || !strings.Contains(err.Error(), "410") {
+		t.Errorf("upload failure not reported: %v", err)
+	}
+}
+
+type nopBackend struct{ applied, removed int }
+
+func (b *nopBackend) Name() string                                { return "fake" }
+func (b *nopBackend) Apply(context.Context, isolation.Plan) error { b.applied++; return nil }
+func (b *nopBackend) Remove(context.Context) error                { b.removed++; return nil }
+
+const opsDevice = "0b6c1d2e-3f40-4a5b-8c7d-9e0f1a2b3c4d"
+
+func opsAgent(t *testing.T) (*Agent, ed25519.PrivateKey, *nopBackend) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	b := &nopBackend{}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a := &Agent{log: log}
+	a.ops = isolation.Open(isolation.Options{
+		DeviceID: opsDevice, Pinned: pub, ServerURL: "https://203.0.113.10", Backend: b,
+		Resolvers: func() []netip.Addr { return nil }, Log: log,
+	})
+	return a, priv, b
+}
+
+func signOps(t *testing.T, priv ed25519.PrivateKey, o protocol.OpsSettings) json.RawMessage {
+	o.DeviceID = opsDevice
+	s, err := protocol.SignOpsSettings(o, func(b []byte) []byte { return ed25519.Sign(priv, b) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(s)
+	return raw
+}
+
+func TestIsolateAndReleaseCommands(t *testing.T) {
+	a, priv, b := opsAgent(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	devKey := exceptioncode.DeviceKey(key, opsDevice)
+	caps := protocol.OpsCapabilities{DeviceIsolation: true}
+	iso := &protocol.IsolationOrder{ID: "iso-9", IssuedAt: now, ExpiresAt: now.Add(time.Hour)}
+
+	res := a.answerIsolation(ctx, signOps(t, priv, protocol.OpsSettings{IssuedAt: now, Capabilities: caps, Isolation: iso, CodeKey: devKey}))
+	if res.Error != "" {
+		t.Fatal(res.Error)
+	}
+	var got protocol.IsolationCommandResult
+	_ = json.Unmarshal(res.Result, &got)
+	if !got.Isolated || got.IsolationID != "iso-9" || b.applied != 1 {
+		t.Fatalf("isolate: %+v applied %d", got, b.applied)
+	}
+
+	// A command whose document is forged changes nothing.
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	if res := a.answerIsolation(ctx, signOps(t, other, protocol.OpsSettings{IssuedAt: now.Add(time.Minute), Capabilities: caps})); res.Error == "" {
+		t.Fatal("a document signed by another key was obeyed")
+	}
+	if res := a.answerIsolation(ctx, json.RawMessage(`"nope"`)); res.Error == "" {
+		t.Fatal("malformed payload accepted")
+	}
+	if _, _, ok := a.ops.Isolated(); !ok {
+		t.Fatal("released by a bad command")
+	}
+
+	// The browser code box takes the helpdesk's release code while isolated.
+	desk := exceptionDesk{a}
+	code := exceptioncode.Mint(devKey, opsDevice, protocol.IsolationReleasePolicy("iso-9"), 1,
+		exceptioncode.ExpiryFor(now, time.Hour))
+	msg, ok := desk.RedeemCode(code)
+	if !ok || !strings.Contains(msg, "restored") || b.removed != 1 {
+		t.Fatalf("release code: %q %v removed %d", msg, ok, b.removed)
+	}
+}
+
+func TestRetrieveRefusedWhileSwitchedOff(t *testing.T) {
+	a, priv, _ := opsAgent(t)
+	payload, _ := json.Marshal(protocol.RetrieveFilePayload{RetrievalID: "r", Path: "/etc/hostname"})
+	if res := a.answerRetrieveFile(context.Background(), payload); !strings.Contains(res.Error, "switched off") {
+		t.Fatalf("no document held: %+v", res)
+	}
+	_ = a.answerIsolation(context.Background(), signOps(t, priv, protocol.OpsSettings{IssuedAt: time.Now()}))
+	if res := a.answerRetrieveFile(context.Background(), payload); !strings.Contains(res.Error, "switched off") {
+		t.Fatalf("switch off in the document: %+v", res)
+	}
+}

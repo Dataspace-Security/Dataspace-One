@@ -124,6 +124,12 @@ func isExceptionKey(key string) bool { return strings.HasPrefix(key, "exception:
 type exceptionDesk struct{ a *Agent }
 
 func (d exceptionDesk) RedeemCode(code string) (string, bool) {
+	// While the device is isolated the code box takes the helpdesk's release
+	// code too (ops.go). A code that is not this isolation's goes on to be
+	// tried as an exception code.
+	if msg, ok, handled := d.a.releaseIsolationCode(code); handled {
+		return msg, ok
+	}
 	b := d.a.cache.Bundle()
 	if b == nil {
 		return "This device has no policy yet, so there is nothing to make an exception to.", false

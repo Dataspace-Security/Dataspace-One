@@ -56,6 +56,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/kms"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
@@ -737,6 +738,13 @@ func run(cfg config, log *slog.Logger) error {
 		exceptionsSvc = exceptions.New(db, sealer, bundleSvc, log)
 	}
 
+	// IT operations (capability switches, isolation, file retrieval, FIM):
+	// shared by the console and the agent listener like the two above.
+	var itopsSvc *itops.Service
+	if sealer != nil && bundleSvc != nil {
+		itopsSvc = itops.New(db, sealer, bundleSvc, notifySvc, log)
+	}
+
 	// Break-glass elevation: shared by the console API (which asks it whether a
 	// caller holds a live grant on every request) and the expiry sweep below.
 	breakGlassSvc := breakglass.New(db, breakglass.Options{
@@ -758,6 +766,9 @@ func run(cfg config, log *slog.Logger) error {
 		go breakGlassSvc.Run(ctx, reg)
 
 		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
+		// Retrieved files are deleted when they expire. Idempotent, so safe
+		// on every replica; nil-safe without a key encryption key.
+		go itopsSvc.Run(ctx)
 		// Coverage gaps: a notice when a device newly stops being fully
 		// protected. Claims each notice atomically, so safe on every replica.
 		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
@@ -1143,6 +1154,7 @@ func run(cfg config, log *slog.Logger) error {
 		consoleOpts.PlatformAdminToken = cfg.platformAdminToken
 		consoleOpts.Tamper = tamperSvc
 		consoleOpts.Exceptions = exceptionsSvc
+		consoleOpts.ITOps = itopsSvc
 		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")
 		// Licence governance is on-prem (single-tenant) only. There the signed
 		// licence is the authority on entitlement and prices, not a live catalogue:
@@ -1264,7 +1276,7 @@ func run(cfg config, log *slog.Logger) error {
 			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
 		}
 
-		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc, exceptionsSvc)
+		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc, exceptionsSvc, itopsSvc)
 		if err != nil {
 			return err
 		}
@@ -1696,7 +1708,7 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
 	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service,
-	tamperSvc *tamper.Service, exceptionsSvc *exceptions.Service) (*http.Server, error) {
+	tamperSvc *tamper.Service, exceptionsSvc *exceptions.Service, itopsSvc *itops.Service) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -1723,6 +1735,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	handler.SetExceptions(exceptionsSvc)
 	// Zero values leave the built-in limit in place.
 	handler.SetEnrollRateLimit(cfg.agentEnrollRateWindow, cfg.agentEnrollRateLimit)
+	handler.SetITOps(itopsSvc)
 	// A nil *Service must not become a non-nil interface: the patch routes
 	// answer 503 only while the interface itself is nil.
 	if patch != nil {

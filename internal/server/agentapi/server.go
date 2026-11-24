@@ -23,6 +23,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
 	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -119,6 +120,10 @@ type Server struct {
 	// exceptions signs each device's exceptions document; nil leaves the
 	// route answering 503. See SetExceptions.
 	exceptions *exceptions.Service
+	// itops serves the ops document and takes isolation reports, retrieved
+	// files and FIM roll-ups; nil leaves those routes answering 503. See
+	// SetITOps.
+	itops *itops.Service
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -215,6 +220,10 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + tamperPath, Handler: s.handleTamperReport},
 		{Pattern: "POST " + falsePositivesPath, Handler: s.handleFalsePositive},
 		{Pattern: "GET " + protocol.ExceptionsPath, Handler: s.handleExceptions},
+		{Pattern: "GET " + protocol.OpsPath, Handler: s.handleOps},
+		{Pattern: "POST " + protocol.OpsIsolationPath, Handler: s.handleIsolationReport},
+		{Pattern: "PUT " + protocol.RetrievalUploadPath, Handler: s.handleRetrievalUpload},
+		{Pattern: "POST " + protocol.FIMReportPath, Handler: s.handleFIMReport},
 	}
 }
 
@@ -288,7 +297,8 @@ func limitBody(next http.Handler) http.Handler {
 		// larger cap. The 64 KB default is sized for a heartbeat.
 		// A patch sync carries the software inventory, which is the same size
 		// class.
-		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath {
+		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath ||
+			r.URL.Path == protocol.FIMReportPath {
 			limit = maxEventBatchBytes
 		}
 		// A script's answer carries its capped output, which JSON escaping
@@ -296,6 +306,11 @@ func limitBody(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, commandsPath+"/") &&
 			strings.HasSuffix(r.URL.Path, "/result") {
 			limit = maxCommandResultBytes
+		}
+		// A retrieved file: the handler holds it to the retrieval's own cap,
+		// this to the most any workspace may set.
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, retrievalUploadPrefix) {
+			limit = maxRetrievalUpload
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

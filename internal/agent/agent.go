@@ -32,9 +32,11 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/decision"
 	"github.com/dataspace-security/dssone/internal/agent/discovery"
 	agentexc "github.com/dataspace-security/dssone/internal/agent/exceptions"
+	"github.com/dataspace-security/dssone/internal/agent/isolation"
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
 	"github.com/dataspace-security/dssone/internal/agent/procstat"
+	"github.com/dataspace-security/dssone/internal/agent/quietfim"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
@@ -142,6 +144,10 @@ type Agent struct {
 	// scripts runs the console's signed script jobs (scripts.go); built on
 	// the first one.
 	scripts *scriptJobs
+	// ops is the signed ops document and network isolation; quietFIM is
+	// file-integrity monitoring of the built-in watch sets (ops.go).
+	ops      *isolation.Manager
+	quietFIM *quietfim.Monitor
 }
 
 // Options assemble an agent.
@@ -295,6 +301,7 @@ func New(opt Options) (*Agent, error) {
 		exceptionKick:     make(chan struct{}, 1),
 		exceptionInterval: opt.ExceptionInterval,
 	}
+	a.newOps(opt.Executable)
 	a.shim = verdict.New(verdict.Options{
 		Decider: shimDecider{a}, Log: opt.Log,
 		// Per-policy fail-closed (ADR-0004 control 2): consulted only when the
@@ -506,6 +513,13 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("approvals", func() { a.approvalLoop(ctx) })
 	start("false-positives", func() { a.falsePositiveLoop(ctx) })
 	start("exceptions", func() { a.exceptionLoop(ctx) })
+	// IT operations: the ops document, isolation (which puts back an
+	// isolation held from before a restart, and ends one whose time is up,
+	// network or not) and quiet FIM. Each capability is off until the
+	// tenant's owner switches it on.
+	start("ops", func() { a.opsLoop(ctx) })
+	start("isolation", func() { a.ops.Run(ctx, 0) })
+	start("fim", func() { a.quietFIM.Run(ctx) })
 	if a.updater != nil {
 		start("selfupdate", func() { a.updater.Run(ctx) })
 	}

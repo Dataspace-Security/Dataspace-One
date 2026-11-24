@@ -61,6 +61,12 @@ const (
 	// justified overrides of one rule reached the threshold, and the rule now
 	// blocks for them for a day (0100). Sent to admins only.
 	AdaptiveStrictRepeat Kind = "adaptive.strict_repeat"
+	// DeviceIsolated is a device cut off the network, or let back on, or an
+	// isolation the device could not apply (0113).
+	DeviceIsolated Kind = "device.isolated"
+	// FIMChanges is changes to watched files on one device on one day: one
+	// feed row per device-day, never one per change (0113).
+	FIMChanges Kind = "fim.changes"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -123,6 +129,13 @@ var Catalog = []Definition{
 	{Kind: AdaptiveStrictRepeat, Label: "Stricter-on-repeat engaged",
 		Note:         "A rule now blocks one user for a day after repeated justified overrides",
 		DefaultEmail: true, DefaultTiming: TimingHourly},
+	// Instant: someone at that device has just lost the network, or got it
+	// back, and the people who answer the helpdesk phone should know.
+	{Kind: DeviceIsolated, Label: "Device isolated or released", Note: "A device was cut off the network, let back on, or could not be isolated",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
+	// Daily: file integrity is a summary, not an alarm per change.
+	{Kind: FIMChanges, Label: "Watched files changed", Note: "Daily summary of changes to hosts, sudoers, cron, services and startup files",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
 }
 
 // Lookup finds a kind's definition.
