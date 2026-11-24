@@ -221,6 +221,8 @@ export interface Incident {
   /** Events in this incident the employee reported as a false positive from
    *  the block or warn message. Counts towards tuning. */
   employee_fp_reports?: number;
+  /** ServiceNow and Jira records made for this incident, with links. */
+  tickets?: IncidentTicket[];
 }
 
 /** An employee's "Report as false positive" on the message an event showed
@@ -1033,7 +1035,8 @@ export interface TenantLabel {
 }
 
 /** What an upload produced. Counts, never content. */
-export type SIEMKind = "syslog_tcp" | "syslog_tls" | "webhook" | "splunk_hec";
+export type SIEMKind =
+  "syslog_tcp" | "syslog_tls" | "webhook" | "splunk_hec" | "sentinel";
 
 /**
  * A SIEM forwarding destination.
@@ -1048,6 +1051,9 @@ export interface SIEMDestination {
   url: string;
   min_risk: number;
   enabled: boolean;
+  /** Non-secret settings a kind needs beyond its URL (Sentinel's directory,
+   *  application, rule and stream names). */
+  config?: Record<string, string>;
   sent_total: number;
   last_ok_at?: string;
   last_error?: string;
@@ -1062,6 +1068,7 @@ export interface SIEMDestinationInput {
   secret?: string;
   min_risk?: number;
   enabled?: boolean;
+  config?: Record<string, string>;
 }
 
 /**
@@ -1080,6 +1087,35 @@ export interface TicketingDestination {
   last_error?: string;
   last_error_at?: string;
   created_at: string;
+  /** webhook, or a native client that returns the record's key. */
+  kind?: TicketingKind;
+  config?: Record<string, string>;
+  /** Open a record when an incident opens, at or above both floors. */
+  auto_create?: boolean;
+  min_severity?: string;
+  min_risk?: number;
+  /** What a record resolved on the far side does here. */
+  on_external_resolve?: "annotate" | "resolve";
+  resolve_as?: string;
+  last_sync_at?: string;
+  last_sync_error?: string;
+}
+
+export type TicketingKind = "webhook" | "servicenow" | "jira_cloud" | "jira_dc";
+
+/** A ServiceNow or Jira record made for an incident. */
+export interface IncidentTicket {
+  id: string;
+  incident_id: string;
+  destination: string;
+  kind: TicketingKind;
+  external_key?: string;
+  external_url?: string;
+  state: "pending" | "open" | "failed" | "resolved";
+  external_status?: string;
+  last_error?: string;
+  source: "analyst" | "auto" | "playbook" | "escalation";
+  created_at: string;
 }
 
 export interface TicketingDestinationInput {
@@ -1088,6 +1124,13 @@ export interface TicketingDestinationInput {
   secret?: string;
   enabled?: boolean;
   auto_file_ticket?: boolean;
+  kind?: TicketingKind;
+  config?: Record<string, string>;
+  auto_create?: boolean;
+  min_severity?: string;
+  min_risk?: number;
+  on_external_resolve?: "annotate" | "resolve";
+  resolve_as?: string;
 }
 
 export interface DatasetUpload {
@@ -2511,13 +2554,19 @@ export const api = {
    * point, not a generic exception message.
    */
   createTicket: (incidentId: string, destination?: string) =>
-    request<{ ok: boolean; destination?: string; error?: string }>(
-      "/api/v1/incidents/" + encodeURIComponent(incidentId) + "/ticket",
-      {
-        method: "POST",
-        body: destination ? JSON.stringify({ destination }) : undefined,
-      },
-    ),
+    request<{
+      ok: boolean;
+      destination?: string;
+      error?: string;
+      /** A native destination's record: its key and link, and whether it
+       *  already existed. */
+      external_key?: string;
+      external_url?: string;
+      existing?: boolean;
+    }>("/api/v1/incidents/" + encodeURIComponent(incidentId) + "/ticket", {
+      method: "POST",
+      body: destination ? JSON.stringify({ destination }) : undefined,
+    }),
 
   compliance: () =>
     request<{

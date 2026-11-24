@@ -47,10 +47,30 @@ const KINDS: { value: SIEMKind; label: string; hint: string }[] = [
     label: "Splunk (HTTP Event Collector)",
     hint: "your HEC URL, e.g. https://splunk.example.com:8088 — one event per object, sourcetype dataspace:dlp:event",
   },
+  {
+    value: "sentinel",
+    label: "Microsoft Sentinel",
+    hint: "your data collection endpoint's logs ingestion URL — events and incidents into DSSOneEvents_CL and DSSOneIncidents_CL through the Logs Ingestion API. Setup: docs/deploy/sentinel.md",
+  },
 ];
 
 /** Kinds addressed by URL (the rest by host:port). */
-const URL_KINDS: SIEMKind[] = ["webhook", "splunk_hec"];
+const URL_KINDS: SIEMKind[] = ["webhook", "splunk_hec", "sentinel"];
+
+/** The secret field's label and hint, per kind. */
+function secretField(kind: SIEMKind): { label: string; hint: string } {
+  if (kind === "splunk_hec")
+    return {
+      label: "HEC token",
+      hint: "the token from Splunk's HTTP Event Collector",
+    };
+  if (kind === "sentinel")
+    return {
+      label: "Client secret",
+      hint: "the Entra ID application's client secret value",
+    };
+  return { label: "Signing secret", hint: "used to HMAC each delivery" };
+}
 
 export function Siem({
   session,
@@ -81,12 +101,23 @@ export function Siem({
     setError(undefined);
     setResult(undefined);
     try {
+      const field = (k: string) => String(data.get(k) ?? "").trim();
       const saved = await api.putSIEMDestination({
-        name: String(data.get("name") ?? "").trim(),
+        name: field("name"),
         kind,
-        url: String(data.get("url") ?? "").trim(),
+        url: field("url"),
         secret: String(data.get("secret") ?? "") || undefined,
         min_risk: Number(data.get("min_risk") ?? 40),
+        config:
+          kind === "sentinel"
+            ? {
+                tenant_id: field("tenant_id"),
+                client_id: field("client_id"),
+                dcr_immutable_id: field("dcr_immutable_id"),
+                events_stream: field("events_stream"),
+                incidents_stream: field("incidents_stream"),
+              }
+            : undefined,
       });
       setResult(
         `${saved.name} saved. Forwarding starts from now — events already in ` +
@@ -202,12 +233,69 @@ export function Siem({
                       ? "https://splunk.example.com:8088"
                       : kind === "webhook"
                         ? "https://siem.example.com/hooks/dlp"
-                        : "collector.example.com:6514"
+                        : kind === "sentinel"
+                          ? "https://dssone-dce.centralindia-1.ingest.monitor.azure.com"
+                          : "collector.example.com:6514"
                   }
                   required
                 />
               </div>
             </div>
+
+            {kind === "sentinel" ? (
+              <div className="inline-form" style={{ marginTop: 12 }}>
+                <div className="field" style={{ margin: 0, flex: 1 }}>
+                  <label htmlFor="siem-tenant">Directory (tenant) ID</label>
+                  <input
+                    id="siem-tenant"
+                    name="tenant_id"
+                    className="input mono"
+                    placeholder="00000000-0000-0000-0000-000000000000"
+                    required
+                  />
+                </div>
+                <div className="field" style={{ margin: 0, flex: 1 }}>
+                  <label htmlFor="siem-client">Application (client) ID</label>
+                  <input
+                    id="siem-client"
+                    name="client_id"
+                    className="input mono"
+                    placeholder="00000000-0000-0000-0000-000000000000"
+                    required
+                  />
+                </div>
+                <div className="field" style={{ margin: 0, flex: 1 }}>
+                  <label htmlFor="siem-dcr">DCR immutable ID</label>
+                  <input
+                    id="siem-dcr"
+                    name="dcr_immutable_id"
+                    className="input mono"
+                    placeholder="dcr-…"
+                    required
+                  />
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="siem-events-stream">Events stream</label>
+                  <input
+                    id="siem-events-stream"
+                    name="events_stream"
+                    className="input mono"
+                    placeholder="Custom-DSSOneEvents_CL"
+                  />
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="siem-incidents-stream">
+                    Incidents stream
+                  </label>
+                  <input
+                    id="siem-incidents-stream"
+                    name="incidents_stream"
+                    className="input mono"
+                    placeholder="Custom-DSSOneIncidents_CL"
+                  />
+                </div>
+              </div>
+            ) : null}
 
             <div className="inline-form" style={{ marginTop: 12 }}>
               <div className="field" style={{ margin: 0 }}>
@@ -225,20 +313,14 @@ export function Siem({
               </div>
               {URL_KINDS.includes(kind) ? (
                 <div className="field" style={{ margin: 0, flex: 1 }}>
-                  <label htmlFor="siem-secret">
-                    {kind === "splunk_hec" ? "HEC token" : "Signing secret"}
-                  </label>
+                  <label htmlFor="siem-secret">{secretField(kind).label}</label>
                   <input
                     id="siem-secret"
                     name="secret"
                     className="input"
                     type="password"
                     autoComplete="new-password"
-                    placeholder={
-                      kind === "splunk_hec"
-                        ? "the token from Splunk's HTTP Event Collector"
-                        : "used to HMAC each delivery"
-                    }
+                    placeholder={secretField(kind).hint}
                   />
                 </div>
               ) : null}

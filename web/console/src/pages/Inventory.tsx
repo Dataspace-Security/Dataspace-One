@@ -9,6 +9,7 @@ import {
   Notice,
   PageHead,
 } from "../components/ui";
+import { CleanupTasks, CleanupToolbar } from "./CleanupTasks";
 
 const LABELS = ["RESTRICTED", "CONFIDENTIAL"];
 
@@ -79,6 +80,15 @@ export function Inventory({
   const [labelFormError, setLabelFormError] = useState<string | undefined>();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
+  // Clean-up tasks email people, so they take a triage role; an auditor reads.
+  const canTriage = session.role !== "auditor";
+  const [selected, setSelected] = useState<string[]>([]);
+  const [cleanupNote, setCleanupNote] = useState<string | undefined>();
+  const [cleanupKey, setCleanupKey] = useState(0);
+  const toggle = (id: string) =>
+    setSelected((s) =>
+      s.includes(id) ? s.filter((x) => x !== id) : [...s, id],
+    );
 
   const inventory = useAsync(() => api.inventory(), [], { onUnauthenticated });
   const findings = useAsync(
@@ -190,6 +200,7 @@ export function Inventory({
       {inventory.error ? <Notice>{inventory.error}</Notice> : null}
       {floorError ? <Notice>{floorError}</Notice> : null}
       {floorNote ? <Notice tone="success">{floorNote}</Notice> : null}
+      {cleanupNote ? <Notice tone="success">{cleanupNote}</Notice> : null}
 
       <div className="tile-row">
         {rollup.length === 0 ? (
@@ -304,6 +315,17 @@ export function Inventory({
         ))}
       </div>
 
+      {canTriage ? (
+        <CleanupToolbar
+          selected={selected}
+          onClear={() => setSelected([])}
+          onCreated={(m) => {
+            setCleanupNote(m);
+            setCleanupKey((k) => k + 1);
+          }}
+        />
+      ) : null}
+
       {findings.loading && !findings.data ? (
         <Loading />
       ) : findings.error ? (
@@ -318,6 +340,11 @@ export function Inventory({
             <table>
               <thead>
                 <tr>
+                  {canTriage ? (
+                    <th>
+                      <span className="sr-only">Select</span>
+                    </th>
+                  ) : null}
                   <th>File</th>
                   <th>Device</th>
                   <th className="num">Size</th>
@@ -330,6 +357,16 @@ export function Inventory({
               <tbody>
                 {rows.map((f: FindingRow) => (
                   <tr key={f.id}>
+                    {canTriage ? (
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${shortPath(f.path)}`}
+                          checked={selected.includes(f.id)}
+                          onChange={() => toggle(f.id)}
+                        />
+                      </td>
+                    ) : null}
                     <td>
                       {/* Paths come off an endpoint and can contain anything a
                           user can name a file. React escapes it; the title
@@ -412,6 +449,12 @@ export function Inventory({
           )}
         </div>
       )}
+
+      <CleanupTasks
+        canTriage={canTriage}
+        reloadKey={cleanupKey}
+        onUnauthenticated={onUnauthenticated}
+      />
 
       <p className="tile-note" style={{ marginTop: 16 }}>
         A file leaves this list when a completed scan no longer finds it. Scans

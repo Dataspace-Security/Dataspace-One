@@ -45,6 +45,8 @@ import { Members } from "./pages/Members";
 import { Usage } from "./pages/Usage";
 import { Siem } from "./pages/Siem";
 import { Ticketing } from "./pages/Ticketing";
+import { Playbooks } from "./pages/Playbooks";
+import { CleanupConfirm } from "./pages/CleanupConfirm";
 import { Audit } from "./pages/Audit";
 import { pageTitle } from "./lib/nav";
 import { Compliance } from "./pages/Compliance";
@@ -117,6 +119,12 @@ export function App() {
   // finds it is shown a sign-in only an operator address can pass.
   if (location.pathname === "/platform") {
     return <Platform />;
+  }
+
+  // A file owner's clean-up link: public, no session asked for. The token
+  // is in the fragment, which never reaches the server.
+  if (location.pathname === "/cleanup") {
+    return <CleanupConfirm />;
   }
 
   if (session.status === "loading") {
@@ -542,6 +550,16 @@ function Shell({
                     />
                   }
                 />
+                <Route
+                  path="/playbooks"
+                  element={
+                    <Playbooks
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+
                 {/* Settings is one page listing every setting; sign-in
                     settings, which used to be /settings itself, moved under
                     it. */}
