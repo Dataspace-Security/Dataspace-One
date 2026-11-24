@@ -508,7 +508,15 @@ func (s *Server) handleListPatchNeeded(w http.ResponseWriter, r *http.Request) {
 		s.patchFail(w, r, err)
 		return
 	}
+	// The same compliance figure Home and the Patches page read, so no
+	// reader of this report computes its own.
+	comp, err := s.patch.Compliance(r.Context(), tenantID, "")
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
+		"compliance":        comp,
 		"needed":            rep.Endpoints,
 		"approved_packages": rep.ApprovedPkgs,
 		"total_endpoints":   rep.TotalEndpoints,

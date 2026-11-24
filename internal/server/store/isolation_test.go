@@ -95,6 +95,10 @@ var tenantScopedTables = []string{
 	// data-at-rest clean-up tasks (0111).
 	"incident_tickets", "playbooks", "playbook_runs", "incident_automation_queue",
 	"cleanup_tasks", "cleanup_link_keys",
+	// Patching live: package CVEs, the imported KEV catalogue, deferrals,
+	// auto-approve rules, reboot settings and compensating controls (0112).
+	"patch_package_cves", "patch_kev", "patch_kev_imports", "patch_package_deferrals",
+	"patch_auto_approve_rules", "patch_settings", "patch_compensating_controls",
 }
 
 func pgCode(err error) string {

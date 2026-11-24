@@ -621,6 +621,8 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		return rbac.EnforcementKillSw, true
 	case store.ChangeActionBundlePublish:
 		return rbac.PolicyPublish, true
+	case store.ChangeActionPatchExpedite:
+		return rbac.PatchApprove, true
 	case store.ChangeActionAgentSecretsRotate:
 		// Owner-only to ask, like billing, so the approver is held to the
 		// level billing's is: approval.configure, an administrator.

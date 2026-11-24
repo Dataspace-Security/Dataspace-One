@@ -27,7 +27,7 @@ func scopeCandidates(ctx context.Context, tx pgx.Tx, d Deployment) ([]string, er
 	}
 	ids := []string{}
 	for _, e := range eps {
-		if e.RetiredAt == "" && ringFor(d.Rings, e.Groups, e.EndpointID) >= 0 {
+		if e.RetiredAt == "" && ringFor(d.Rings, e.ringGroups(), e.EndpointID) >= 0 {
 			ids = append(ids, e.EndpointID)
 		}
 	}
