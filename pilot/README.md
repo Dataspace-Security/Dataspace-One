@@ -24,10 +24,13 @@ The pilot runs real agents, so loadsim is for rehearsing it, not for the pilot i
    `loadsim-<run-id>-NNNN` and should be retired afterwards. Never point loadsim at a
    customer's tenant.
 2. **Enrolment pacing.** The agent listener allows 30 enrolments per 5 minutes per source
-   address (`internal/server/agentapi/ratelimit.go`), and `dssone-agent enroll` does not retry
-   a 429. A pilot site behind one NAT that pushes the installer to all 500 machines at once
-   will see most enrolments fail on the first try. Stage the rollout (about 25 machines every
-   5 minutes per site), or plan a deliberate change to the limit before the pilot.
+   address by default (`internal/server/agentapi/ratelimit.go`). `dssone-agent enroll` and
+   `install` wait out a 429 (honouring `Retry-After`, with jitter) for up to 30 minutes
+   (`-retry-for`), logging each wait, so a few dozen machines behind one NAT all get in
+   within one or two windows. A site pushing the installer to hundreds of machines at once
+   should still stage the rollout (about 25 machines every 5 minutes per site), or raise the
+   limit for the pilot with `-agent-enroll-rate-limit` / `DLP_AGENT_ENROLL_RATE_LIMIT` (and
+   `-agent-enroll-rate-window`) on the server that runs the agent listener.
 3. **During the pilot**, keep `agentprobe` running in fleet mode at `-interval 30s` for the
    whole pilot (one query on `devices` per interval), and run `report` for a one-hour window
    each business day. On a few Linux devices, run `agentprobe -pid <agent pid>` beside it

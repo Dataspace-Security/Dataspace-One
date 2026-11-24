@@ -17,6 +17,22 @@ import (
 	"time"
 )
 
+func TestEnrolRateWindowComesFromTheEnvironment(t *testing.T) {
+	t.Setenv("DLP_AGENT_ENROLL_RATE_WINDOW", "")
+	if got := envDuration("DLP_AGENT_ENROLL_RATE_WINDOW"); got != 0 {
+		t.Fatalf("unset: got %s, want 0 (the built-in window)", got)
+	}
+	t.Setenv("DLP_AGENT_ENROLL_RATE_WINDOW", "10m")
+	if got := envDuration("DLP_AGENT_ENROLL_RATE_WINDOW"); got != 10*time.Minute {
+		t.Fatalf("got %s, want 10m", got)
+	}
+	// A typo must stop startup rather than silently keep the default.
+	t.Setenv("DLP_AGENT_ENROLL_RATE_WINDOW", "ten minutes")
+	if got := envDuration("DLP_AGENT_ENROLL_RATE_WINDOW"); got >= 0 {
+		t.Fatalf("malformed: got %s, want negative", got)
+	}
+}
+
 // selfSigned makes a certificate for host and returns it and its key as PEM.
 func selfSigned(t *testing.T, host string) (certPEM, keyPEM string) {
 	t.Helper()
