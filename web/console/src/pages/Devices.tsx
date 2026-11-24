@@ -26,6 +26,7 @@ import {
 } from "../components/DeviceProtection";
 import { OfflineExceptionCode } from "../components/OfflineExceptionCode";
 import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
+import { DeviceScriptRuns } from "../components/ScriptRunOutput";
 import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
 
 const RING_NAMES = [
@@ -1163,6 +1164,7 @@ function DeviceDrawer({
           canReveal={canRevealUninstallCode}
         />
         {canIssueCode ? <OfflineExceptionCode deviceId={device.ID} /> : null}
+        <DeviceScriptRuns deviceId={device.ID} />
         {detail.error ? (
           <p className="tile-note attention" style={{ margin: 0 }}>
             {detail.error}
