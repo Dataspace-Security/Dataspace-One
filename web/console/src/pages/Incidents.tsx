@@ -551,10 +551,13 @@ function IncidentPanel({
     try {
       const outcome = await api.createTicket(incident.id);
       setTicketResult(
-        outcome.ok
-          ? `Ticket sent to ${outcome.destination}.`
-          : `Failed: ${outcome.error}`,
+        !outcome.ok
+          ? `Failed: ${outcome.error}`
+          : outcome.external_key
+            ? `Ticket sent to ${outcome.destination}: ${outcome.external_key}${outcome.existing ? " (already open)" : ""}.`
+            : `Ticket sent to ${outcome.destination}.`,
       );
+      if (outcome.ok && outcome.external_key) onChanged();
     } catch (err) {
       setTicketResult(
         err instanceof Error ? err.message : "Could not create a ticket",
@@ -778,6 +781,28 @@ function IncidentPanel({
           canTriage={canTriage}
           onChanged={onChanged}
         />
+        {incident.tickets && incident.tickets.length > 0 ? (
+          <div className="tile-note" style={{ margin: "0 0 8px" }}>
+            Tickets:{" "}
+            {incident.tickets.map((t, i) => (
+              <span key={t.id}>
+                {i > 0 ? ", " : ""}
+                {t.external_key && t.external_url ? (
+                  <a href={t.external_url} target="_blank" rel="noreferrer">
+                    {t.external_key}
+                  </a>
+                ) : (
+                  <span title={t.last_error}>
+                    {t.state === "failed"
+                      ? `${t.destination}: failed`
+                      : `${t.destination}: creating…`}
+                  </span>
+                )}
+                {t.external_status ? ` (${t.external_status})` : ""}
+              </span>
+            ))}
+          </div>
+        ) : null}
         <div className="triage-actions">
           {session.role === "owner" ||
           session.role === "admin" ||
@@ -796,7 +821,7 @@ function IncidentPanel({
               className="button button-small"
               onClick={createTicket}
               disabled={ticketBusy}
-              title="Send this incident to your configured ticketing webhook (see the Ticketing page)."
+              title="Open a ServiceNow or Jira record for this incident, or send it to your ticketing webhook (see Settings › Ticketing)."
             >
               {ticketBusy ? "Sending…" : "Create ticket"}
             </button>
