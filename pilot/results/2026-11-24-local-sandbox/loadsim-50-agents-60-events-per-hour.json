@@ -1,0 +1,62 @@
+{
+  "label": "loadsim: synthetic agents, not a pilot measurement",
+  "run_id": "run2",
+  "server": "https://127.0.0.1:18443",
+  "agents_requested": 50,
+  "agents_enrolled": 50,
+  "enroll_429s": 0,
+  "duration_seconds": 120.044230556,
+  "events_per_agent_hour": 60,
+  "events_generated": 80,
+  "events_sent_including_retries": 80,
+  "events_accepted": 80,
+  "events_duplicate": 0,
+  "events_rejected": 0,
+  "events_accepted_per_second": 0.6664210318935772,
+  "endpoints": {
+    "commands": {
+      "requests": 150,
+      "codes": {
+        "200": 150
+      },
+      "transport_errors": 0,
+      "p50_ms": 30002.49,
+      "p95_ms": 30004.58,
+      "p99_ms": 30006.36,
+      "max_ms": 30017.49
+    },
+    "enroll": {
+      "requests": 50,
+      "codes": {
+        "201": 50
+      },
+      "transport_errors": 0,
+      "p50_ms": 15.77,
+      "p95_ms": 29.18,
+      "p99_ms": 123.11,
+      "max_ms": 123.11
+    },
+    "events": {
+      "requests": 66,
+      "codes": {
+        "200": 66
+      },
+      "transport_errors": 0,
+      "p50_ms": 10.72,
+      "p95_ms": 37.88,
+      "p99_ms": 42.18,
+      "max_ms": 42.18
+    },
+    "heartbeat": {
+      "requests": 109,
+      "codes": {
+        "200": 109
+      },
+      "transport_errors": 0,
+      "p50_ms": 8.86,
+      "p95_ms": 11.59,
+      "p99_ms": 20.78,
+      "max_ms": 23.19
+    }
+  }
+}
