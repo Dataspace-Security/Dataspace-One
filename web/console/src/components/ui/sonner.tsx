@@ -4,16 +4,24 @@ import {
   Loader2Icon,
   OctagonXIcon,
   TriangleAlertIcon,
-} from "lucide-react"
-import { useTheme } from "next-themes"
-import { Toaster as Sonner, type ToasterProps } from "sonner"
+} from "lucide-react";
+import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { useThemeStore } from "@/store/theme";
 
+/**
+ * shadcn's Toaster, wired to the app's own theme store instead of next-themes
+ * (this is a Vite app that switches light/dark through `data-theme` in
+ * store/theme.ts, not next-themes' `.dark` class). So toasts follow the same
+ * light/dark setting as every other component, and the popover colours come
+ * from the theme CSS variables.
+ */
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  const theme = useThemeStore((s) => s.theme);
+  const sonnerTheme = theme === "system" ? "system" : theme;
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={sonnerTheme as ToasterProps["theme"]}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4" />,
@@ -32,7 +40,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       {...props}
     />
-  )
-}
+  );
+};
 
-export { Toaster }
+export { Toaster };
