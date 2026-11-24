@@ -1,0 +1,65 @@
+{
+  "DSSOneEvents_CL": {
+    "properties": {
+      "schema": {
+        "name": "DSSOneEvents_CL",
+        "description": "DSS ONE policy events: what a policy saw on an endpoint, with detector counts and never matched values.",
+        "columns": [
+          { "name": "TimeGenerated", "type": "datetime", "description": "When the event happened on the endpoint" },
+          { "name": "ReceivedAt", "type": "datetime", "description": "When the control plane received it" },
+          { "name": "EventId", "type": "string", "description": "The agent's event id; stable across a retried delivery" },
+          { "name": "RecordId", "type": "string", "description": "The control plane's row id" },
+          { "name": "DeviceId", "type": "string" },
+          { "name": "IncidentId", "type": "string", "description": "Joins to DSSOneIncidents_CL.IncidentId" },
+          { "name": "Channel", "type": "string", "description": "usb, email, web, print, clipboard, cloud_sync, git, ..." },
+          { "name": "Operation", "type": "string" },
+          { "name": "ActorUser", "type": "string", "description": "As the tenant's lists show it: a pseudonym while pseudonyms are on" },
+          { "name": "ObjectPath", "type": "string", "description": "Home-directory account name masked while pseudonyms are on" },
+          { "name": "Label", "type": "string" },
+          { "name": "Verdict", "type": "string" },
+          { "name": "Enforced", "type": "boolean" },
+          { "name": "RiskScore", "type": "int", "description": "0 to 100" },
+          { "name": "Severity", "type": "int", "description": "CEF severity, 0 to 10" },
+          { "name": "Detectors", "type": "dynamic", "description": "Detector name to match count" },
+          { "name": "Datasets", "type": "dynamic", "description": "Exact-match dataset hits: dataset, records, fields" },
+          { "name": "DestinationKind", "type": "string" },
+          { "name": "DestinationDetail", "type": "string" },
+          { "name": "SourceHost", "type": "string", "description": "The control plane that sent the row" },
+          { "name": "Vendor", "type": "string" },
+          { "name": "Product", "type": "string" }
+        ]
+      }
+    }
+  },
+  "DSSOneIncidents_CL": {
+    "properties": {
+      "schema": {
+        "name": "DSSOneIncidents_CL",
+        "description": "DSS ONE incidents: one row each time an incident changes. Take the latest row per IncidentId for its current state.",
+        "columns": [
+          { "name": "TimeGenerated", "type": "datetime", "description": "When the incident last changed" },
+          { "name": "IncidentId", "type": "string" },
+          { "name": "Status", "type": "string", "description": "new, investigating, waiting, resolved" },
+          { "name": "Resolution", "type": "string", "description": "true_positive, false_positive, accepted_risk" },
+          { "name": "Severity", "type": "string", "description": "low, medium, high, critical" },
+          { "name": "RiskScore", "type": "int" },
+          { "name": "Channel", "type": "string" },
+          { "name": "DeviceId", "type": "string" },
+          { "name": "Hostname", "type": "string" },
+          { "name": "UserRef", "type": "string", "description": "A pseudonym while pseudonyms are on" },
+          { "name": "PolicyName", "type": "string" },
+          { "name": "FirstSeen", "type": "datetime" },
+          { "name": "LastSeen", "type": "datetime" },
+          { "name": "EventCount", "type": "int" },
+          { "name": "AssignedTo", "type": "string", "description": "The analyst who owns the case" },
+          { "name": "EscalatedAt", "type": "datetime" },
+          { "name": "ResolvedAt", "type": "datetime" },
+          { "name": "Tags", "type": "dynamic" },
+          { "name": "SourceHost", "type": "string" },
+          { "name": "Vendor", "type": "string" },
+          { "name": "Product", "type": "string" }
+        ]
+      }
+    }
+  }
+}
