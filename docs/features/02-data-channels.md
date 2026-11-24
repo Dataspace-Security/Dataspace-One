@@ -9,7 +9,7 @@ verdict is delivered back.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
+| Shipped | 7 |
 | Not started | 7 |
 
 ## Shipped
@@ -61,6 +61,39 @@ same open item named above and in
 [04-policy-enforcement.md](04-policy-enforcement.md)'s kernel-enforcement-shim entry, and
 operation-awareness does not change that status.
 
+### Device-control rules (Protect > Device control)
+`internal/policy/devicecontrol.go`, `internal/server/api/devicecontrol.go`,
+`internal/agent/collectors/blockdev.go`, `encryption.go`, `web/console/src/lib/deviceControl.ts`.
+A rule matches any removable storage, a class (USB storage, printers), a vendor/product
+id, or one serial, scoped to all devices or one device group, and allows, makes
+read-only, blocks, or allows writes only to an encrypted drive. Each rule is an ordinary
+policy whose document keeps the rule (`device_control`); the server compiles the match
+and action from it on every save, so rules get versions, stages (new rules start in
+Simulate), publish, rollout, simulation and policies-as-code without a table of their
+own.
+
+Precedence: device-control rules are ordered (`POST /api/v1/device-control/order`), and
+the first rule that matches a device decides. The bundle compiler adds "and not any
+earlier enforcing rule's device" to each rule, so the endpoint runs the ordinary
+strictest-wins evaluator. A rule still in Simulate or Notify exempts nothing, and rules
+about sensitive data still apply to an allowed device.
+
+New model fields: `destination.encrypted` (a qualifier; unknown matches neither value, and
+allow-encrypted-only compiles to `not {encrypted: true}` so unknown is refused) and
+`device.groups` (expanded to the group's member ids at compile time).
+
+Encryption detection: Linux reads dm-crypt/LUKS from sysfs (following dm slaves, which
+also means an opened LUKS stick is now gated at all); Windows asks
+`Win32_EncryptableVolume` for BitLocker To Go; macOS parses `diskutil info -plist`. The
+parsers are tested on fixtures; the Windows and macOS calls have not run on their
+systems. Hardware-encrypted sticks read as unencrypted; allow them by vendor and product.
+
+Enforced today on Linux only (fanotify, which now also reads the stick's VID/PID/serial
+from sysfs). Windows records until the signed file-system driver ships; macOS has no
+agent. "Allow this device" on a USB event or incident opens a prefilled Allow rule for
+its serial (administrators). Print watermarking is designed but not available: it needs
+the Windows print shim, which does not exist.
+
 ## Not started
 
 ### Network / inline proxy DLP
@@ -93,7 +126,9 @@ for the related, also-deferred MDM question.
 ### Print watermarking
 Print jobs are observed (what was printed, by whom, when) but not marked. Needs
 integration at the print spooler or driver level to stamp a traceable watermark on the
-physical output itself.
+physical output itself. Watermarking with the user and time is designed for Device control,
+and the console lists it as not available: it needs the Windows print shim, which does not
+exist yet, and no page is stamped today.
 
 ### Machine-identity / secrets lifecycle, beyond detection
 The detection engine finds an AWS key or a private key *in content*

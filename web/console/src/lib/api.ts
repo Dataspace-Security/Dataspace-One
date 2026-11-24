@@ -3297,6 +3297,9 @@ export interface PolicyAction {
 export interface PolicyDocument {
   match: Condition;
   action: PolicyAction;
+  /** Set on a device-control rule (lib/deviceControl.ts). The server compiles
+   *  match and action from it on every save. */
+  device_control?: import("./deviceControl").DeviceRule;
 }
 
 export interface PolicyDetail extends Policy {

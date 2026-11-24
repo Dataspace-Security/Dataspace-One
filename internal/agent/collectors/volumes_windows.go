@@ -189,6 +189,9 @@ func (c *RemovableCollector) Run(ctx context.Context, out chan<- collector.Obser
 					USBVID: v.USBVID,
 					USBPID: v.USBPID,
 					Path:   v.Root,
+					// Asked once, when the volume is first seen, not on every
+					// poll: the query starts PowerShell.
+					Encrypted: bitLockerEncrypted(v.Letter),
 				}
 
 				// The mount itself is an event: an admin wants to know that an

@@ -490,9 +490,10 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 			// Without these two, a policy naming approved USB vendors or products
 			// evaluates against empty strings and never matches -- which is what
 			// it did, silently, from the day the selector was added.
-			USBVID:  obs.Destination.USBVID,
-			USBPID:  obs.Destination.USBPID,
-			Account: obs.Destination.Account,
+			USBVID:    obs.Destination.USBVID,
+			USBPID:    obs.Destination.USBPID,
+			Account:   obs.Destination.Account,
+			Encrypted: obs.Destination.Encrypted,
 		},
 		Datasets:      datasets,
 		Fingerprints:  fingerprints,

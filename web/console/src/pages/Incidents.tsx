@@ -67,6 +67,7 @@ import { displayUser, userContext } from "../lib/people";
 import { UserName } from "../components/UserName";
 import { RevealButton } from "../components/RevealButton";
 import { EmployeeReportNote } from "../components/EmployeeReport";
+import { AllowDeviceLink } from "../components/AllowDevice";
 
 type View = "queue" | "tuning" | "trusted";
 
@@ -869,6 +870,7 @@ function IncidentTimeline({
               <EmployeeReportNote report={event.employee_fp_report} />
               <div className="muted timeline-dest">
                 <Destination event={event} />
+                <AllowDeviceLink event={event} session={session} />
               </div>
               <div className="muted">
                 {describeMatches(event.matches) || "nothing specific"} ·{" "}

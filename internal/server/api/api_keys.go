@@ -62,7 +62,7 @@ func requiredScope(method, path string) (string, bool) {
 		return "scim", true
 	case path == "/api/v1/patch/bundles":
 		return "patch:intake", method == http.MethodPost
-	case under("/api/v1/policies"), under("/api/v1/bundles"):
+	case under("/api/v1/policies"), under("/api/v1/bundles"), under("/api/v1/device-control"):
 		if read {
 			return "policies:read", true
 		}

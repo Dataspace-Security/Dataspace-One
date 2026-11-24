@@ -1,5 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import {
   api,
   policyApi,
@@ -140,6 +145,7 @@ export function Policies({
     { result: PublishOutcome; scope: string } | undefined
   >();
   const location = useLocation();
+  const navigate = useNavigate();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const canPublish = pending.data?.can_publish ?? false;
@@ -190,6 +196,12 @@ export function Policies({
         policyApi.get(policy.ID),
         api.policyEvidence().catch(() => [] as PolicyEvidence[]),
       ]);
+      // A device-control rule is edited as one: the policy editor would
+      // save its own match and drop the rule it was compiled from.
+      if (detail.document.device_control) {
+        navigate("/device-control");
+        return;
+      }
       const stage =
         stages.find((e) => e.policy_id === policy.ID)?.stage ??
         evidenceFor.get(policy.ID)?.stage ??
