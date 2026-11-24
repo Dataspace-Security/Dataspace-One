@@ -141,10 +141,20 @@ keys off. It runs whether or not an SMTP relay is configured: it records state a
 nothing.
 
 ### SSO break-glass
-When `PUT /api/v1/auth/oidc/config` saves an identity provider it mints a recovery code
-(`XXXX-XXXX-XXXX`, from an alphabet without 0/O and 1/I), returns it once as `recovery_code`,
-and stores only its hash in `tenant_oidc.recovery_code_hash`. Every save rotates it and is
-audited as `oidc.configure`. The Settings page shows the code once with "I have stored it".
+When `PUT /api/v1/auth/oidc/config` or `PUT /api/v1/auth/saml/config` saves an identity
+provider it mints a recovery code (`XXXX-XXXX-XXXX`, from an alphabet without 0/O and 1/I),
+returns it once as `recovery_code`, and stores only its hash. Every save rotates it and is
+audited as `oidc.configure` / `saml.configure`. The Settings page shows the code once with
+"I have stored it".
+
+The code is a workspace sign-in setting (`tenant_signin_recovery`, 0116), not part of either
+SSO configuration, so a SAML-only workspace has one too. `GET /api/v1/security/recovery-code`
+(owners and admins) says whether an unused code exists and when it was minted, never the
+code; `POST /api/v1/security/recovery-code` (owners only, audited
+`signin.recovery_code_rotated`) mints a new one, shown once, under Security controls →
+Sign-in security. Codes minted before 0116 were copied across by the migration, and the
+store still reads (and spends) the old `tenant_oidc.recovery_code_hash` as a fallback during
+an upgrade.
 
 `POST /api/v1/auth/recovery {tenant, email, code}`: when the code matches and the email is an
 owner in that tenant, issues a 60-minute session flagged `break_glass` (`sessions.break_glass`)

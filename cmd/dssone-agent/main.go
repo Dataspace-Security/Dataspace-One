@@ -174,6 +174,10 @@ func settleToken(flagToken, positional string, extra []string) (string, error) {
 	}
 }
 
+// retryForUsage describes -retry-for on enroll and install.
+const retryForUsage = "how long to keep retrying when the control plane is throttling enrolments " +
+	"from this network address (many machines behind one NAT); 0 tries once"
+
 func runEnroll(args []string, log *slog.Logger) error {
 	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
 	server := fs.String("server", "", "control plane agent listener, e.g. https://dlp.example.com:8443")
@@ -182,6 +186,7 @@ func runEnroll(args []string, log *slog.Logger) error {
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
 	userMode := fs.Bool("user", false, "enrol for a per-user install (see install -user)")
 	proxy := fs.String("proxy", "", proxyUsage)
+	retryFor := fs.Duration("retry-for", client.DefaultEnrollRetryBudget, retryForUsage)
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -232,13 +237,21 @@ func runEnroll(args []string, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	identity, err := client.Enroll(ctx, *server, *token, client.MachineInfo{
+	info := client.MachineInfo{
 		MachineID:    machineID,
 		Hostname:     hostname,
 		OS:           runtime.GOOS,
 		OSVersion:    osVersion(),
 		AgentVersion: version,
-	}, *insecure)
+	}
+	budget := *retryFor
+	if budget == 0 {
+		budget = -1 // -retry-for 0: one attempt, no waiting
+	}
+	identity, err := client.EnrollWithRetry(ctx, client.EnrollRetry{Budget: budget, Log: log},
+		func(ctx context.Context) (config.Identity, error) {
+			return client.Enroll(ctx, *server, *token, info, *insecure)
+		})
 	if err != nil {
 		return err
 	}
@@ -497,6 +510,7 @@ func runInstall(args []string, log *slog.Logger) error {
 	proxy := fs.String("proxy", "", proxyUsage)
 	extUpdate := fs.String("extension-update-url", "", extensionUpdateURLUsage)
 	noGitHook := fs.Bool("no-git-hook", false, "do not install the system-wide git pre-push hook (the code_push channel)")
+	retryFor := fs.Duration("retry-for", client.DefaultEnrollRetryBudget, retryForUsage)
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -557,7 +571,7 @@ func runInstall(args []string, log *slog.Logger) error {
 		if err := runEnroll([]string{
 			"-server", *server, "-token", *token, "-data-dir", absData,
 			fmt.Sprintf("-insecure=%t", *insecure), fmt.Sprintf("-user=%t", *userMode),
-			"-proxy", *proxy,
+			"-proxy", *proxy, "-retry-for", retryFor.String(),
 		}, log); err != nil {
 			return err
 		}

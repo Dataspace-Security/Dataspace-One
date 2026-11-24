@@ -34,6 +34,18 @@
 #
 # Any other failure does not stop the removal: a package that cannot be
 # removed is worse than one removed with a warning in the log.
+#
+# The agent's path is fixed, not taken from the environment: honouring a
+# DSSONE_AGENT override let `sudo DSSONE_AGENT=/bin/true apt-get remove
+# dssone-agent` answer for the agent and skip the code check altogether. The
+# package tests substitute the two paths below in a copy of this script.
+#
+# A binary that is already gone when the package is removed means the agent
+# was taken out around its own uninstall, so the code was never checked. The
+# removal goes ahead (refusing it would only leave a package nobody can
+# remove), but a tamper report is queued in the data directory, where the
+# agent sends it to the console if it is ever reinstalled with the same
+# identity, and the install log says so.
 set -u
 umask 077
 
@@ -42,7 +54,8 @@ case "${1:-}" in
     *) exit 0 ;;
 esac
 
-AGENT=${DSSONE_AGENT:-/usr/bin/dssone-agent}
+AGENT=/usr/bin/dssone-agent
+DATA_DIR=/var/lib/dataspace-dlp
 LOG=${DSSONE_INSTALL_LOG:-/var/log/dssone-agent-install.log}
 
 say() {
@@ -50,7 +63,35 @@ say() {
     { printf '%s preremove: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$LOG"; } 2>/dev/null || true
 }
 
-[ -x "$AGENT" ] || exit 0
+# queue_tamper_report adds one report to the queue the agent's own
+# uninstall uses (internal/agent/tamper/reports.go): a JSON array in
+# tamper-reports.json, sent by the agent on its next heartbeat.
+queue_tamper_report() {
+    queue="$DATA_DIR/tamper-reports.json"
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    entry='{"kind":"service_tampered","detail":"'"$1"'","occurred_at":"'"$now"'"}'
+    old=$(cat "$queue" 2>/dev/null || true)
+    case "$old" in
+        '[]' | 'null' | '') body="[$entry]" ;;
+        '['*']') body="${old%]},$entry]" ;;
+        *) body="[$entry]" ;; # unreadable: the agent would drop it anyway
+    esac
+    printf '%s' "$body" >"$queue.tmp" && mv -f "$queue.tmp" "$queue"
+}
+
+if [ ! -x "$AGENT" ]; then
+    # Enrolled and the agent gone: someone removed it first.
+    if [ -f "$DATA_DIR/identity.json" ]; then
+        if queue_tamper_report "the agent binary was missing when the package was removed, so the uninstall code was not checked" 2>/dev/null; then
+            say "the agent binary $AGENT is missing, so the uninstall code could not be checked;"
+            say "this was recorded as tamper and reaches the console if the agent is reinstalled"
+        else
+            say "the agent binary $AGENT is missing, so the uninstall code could not be checked"
+        fi
+        say "if /etc/systemd/system/DataspaceDLPAgent.service is still there, remove it and run: systemctl daemon-reload"
+    fi
+    exit 0
+fi
 
 set -- uninstall
 [ -n "${DSSONE_UNINSTALL_CODE:-}" ] && set -- "$@" -code "$DSSONE_UNINSTALL_CODE"

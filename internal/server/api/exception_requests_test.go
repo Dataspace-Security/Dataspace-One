@@ -28,9 +28,11 @@ func TestExceptionRequestsReachTheQueueWithReasonAndDuration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create exception request: %v", err)
 	}
-	// The same device asking again while it is pending gets the same row.
+	// The same person on the same device asking again while it is pending
+	// gets the same row. (Someone else, or nobody named, files their own:
+	// see store's TestDifferentPeopleOnOneDeviceGetTheirOwnRequests.)
 	again, err := f.env.DB.CreateExceptionRequest(ctx, f.tenantA.ID, f.firstDevice(t), store.ExceptionRequest{
-		DedupeKey: "exception:abc", Channel: "browser_upload", Message: "m",
+		DedupeKey: "exception:abc", Channel: "browser_upload", ActorUser: "alice", Message: "m",
 		Reason: "Sending the reconciliation to the auditor", Duration: "1d", PolicyID: &pid,
 	})
 	if err != nil || again.ID != filed.ID || !again.Deduped {

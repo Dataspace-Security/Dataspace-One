@@ -207,6 +207,12 @@ type config struct {
 	// deployment's behaviour exactly as it is today. Read only on roles that
 	// run ingest.
 	ingestMaxEventsPerMinute int
+	// agentEnrollRateLimit and agentEnrollRateWindow set the per-source-address
+	// throttle on POST /api/agent/v1/enroll (agentapi.SetEnrollRateLimit).
+	// Zero keeps the built-in 30 per 5 minutes. Raise the limit for a rollout
+	// where many machines enrol through one NAT address.
+	agentEnrollRateLimit  int
+	agentEnrollRateWindow time.Duration
 	// objectStore* select and configure the object-storage backend that holds
 	// evidence, reports, exports and the log lake (internal/objstore). All empty
 	// means nothing is configured and nothing is opened: no directory is created
@@ -255,6 +261,20 @@ func envInt(name string, fallback int) int {
 		return -1
 	}
 	return v
+}
+
+// envDuration reads a duration flag default from the environment. Unset is
+// zero; a malformed value returns -1 so run() refuses to start, as envInt does.
+func envDuration(name string) time.Duration {
+	s := os.Getenv(name)
+	if s == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return -1
+	}
+	return d
 }
 
 func main() {
@@ -365,6 +385,13 @@ func main() {
 			"(or set DLP_INGEST_MAX_EVENTS_PER_MINUTE; 0 keeps the built-in hard cap, a negative or "+
 			"malformed value refuses to start; a soft backpressure threshold at 80% of the cap adds a "+
 			"Retry-After header and a metric, advisory only)")
+	flag.IntVar(&cfg.agentEnrollRateLimit, "agent-enroll-rate-limit",
+		envInt("DLP_AGENT_ENROLL_RATE_LIMIT", 0),
+		"enrolments allowed from one source address per -agent-enroll-rate-window on the agent listener "+
+			"(or set DLP_AGENT_ENROLL_RATE_LIMIT; 0 keeps the built-in 30). Raise it when many machines "+
+			"enrol through one NAT address; agents wait out a 429 and retry for up to 30 minutes")
+	flag.DurationVar(&cfg.agentEnrollRateWindow, "agent-enroll-rate-window", envDuration("DLP_AGENT_ENROLL_RATE_WINDOW"),
+		"the window -agent-enroll-rate-limit counts over (or set DLP_AGENT_ENROLL_RATE_WINDOW; 0 keeps the built-in 5m)")
 	flag.StringVar(&cfg.objectStoreBackend, "objectstore-backend", os.Getenv("DLP_OBJECTSTORE_BACKEND"),
 		"object storage backend for evidence, reports and the log lake: fs | s3 "+
 			"(or set DLP_OBJECTSTORE_BACKEND; empty opens nothing)")
@@ -442,6 +469,10 @@ func run(cfg config, log *slog.Logger) error {
 	r, err := parseRole(cfg.role)
 	if err != nil {
 		return err
+	}
+	if cfg.agentEnrollRateLimit < 0 || cfg.agentEnrollRateWindow < 0 {
+		return errors.New("-agent-enroll-rate-limit / -agent-enroll-rate-window must be non-negative " +
+			"(DLP_AGENT_ENROLL_RATE_LIMIT a whole number, DLP_AGENT_ENROLL_RATE_WINDOW a duration such as 5m)")
 	}
 	if cfg.ingestMaxEventsPerMinute < 0 {
 		return errors.New("-ingest-max-events-per-minute / DLP_INGEST_MAX_EVENTS_PER_MINUTE must be a non-negative integer")
@@ -1690,6 +1721,8 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	handler.SetAgentReleases(agentupdate.NewCatalog(cfg.agentDistDir))
 	handler.SetTamper(tamperSvc)
 	handler.SetExceptions(exceptionsSvc)
+	// Zero values leave the built-in limit in place.
+	handler.SetEnrollRateLimit(cfg.agentEnrollRateWindow, cfg.agentEnrollRateLimit)
 	// A nil *Service must not become a non-nil interface: the patch routes
 	// answer 503 only while the interface itself is nil.
 	if patch != nil {

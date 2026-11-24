@@ -2604,6 +2604,17 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
+  /**
+   * "Test connection" for a ServiceNow or Jira destination: one read with
+   * the stored credential, nothing created. Resolves with ok false and the
+   * vendor's reason rather than throwing, as createTicket does.
+   */
+  testTicketingDestination: (name: string) =>
+    request<{ ok: boolean; detail?: string; error?: string }>(
+      "/api/v1/ticketing/" + encodeURIComponent(name) + "/test",
+      { method: "POST" },
+    ),
+
   deleteTicketingDestination: (name: string) =>
     request<{ deleted: string }>(
       "/api/v1/ticketing/" + encodeURIComponent(name),

@@ -73,6 +73,9 @@ function SamlForm({
   const [provision, setProvision] = useState(false);
   const [role, setRole] = useState("analyst");
   const [saving, setSaving] = useState(false);
+  // The owner recovery code each save mints, as the OIDC card shows it:
+  // once, here, never readable again.
+  const [recoveryCode, setRecoveryCode] = useState<string | undefined>();
   const [note, setNote] = useState<
     { text: string; tone: "success" | "warning" | "error" } | undefined
   >();
@@ -125,7 +128,7 @@ function SamlForm({
     }
     setSaving(true);
     try {
-      await identityApi.putSamlConfig({
+      const saved = await identityApi.putSamlConfig({
         ...metadata,
         enabled,
         email_attribute: emailAttr.trim(),
@@ -135,6 +138,7 @@ function SamlForm({
         provision_users: provision,
         default_role: role,
       });
+      setRecoveryCode(saved.recovery_code);
       setNote({ text: "Saved.", tone: "success" });
       onSaved();
     } catch (err) {
@@ -183,6 +187,24 @@ function SamlForm({
         then give this page its metadata. Assertions must be signed: an unsigned
         response is refused.
       </p>
+
+      {recoveryCode ? (
+        <div className="notice notice-warning account-recovery-code">
+          <strong>Owner recovery code — shown once.</strong> If SAML sign-in
+          ever stops working, or the IP allow-list shuts the office out, an
+          owner can use it at &ldquo;Can&rsquo;t sign in with SSO?&rdquo; on the
+          sign-in page for a 60-minute break-glass session. Store it with your
+          other break-glass secrets; saving this form again replaces it.
+          <code className="secret">{recoveryCode}</code>
+          <button
+            type="button"
+            className="button button-small"
+            onClick={() => setRecoveryCode(undefined)}
+          >
+            I have stored it
+          </button>
+        </div>
+      ) : null}
 
       {data?.configured ? (
         <Notice tone="info">

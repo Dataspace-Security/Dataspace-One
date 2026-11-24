@@ -67,7 +67,14 @@ Nothing is hardened at runtime. Turning protection on gives you:
 
 - `dssone-agent uninstall`, and therefore `apt remove` / `dnf remove` of the
   package, refuses without the device's code. The package's pre-remove fails
-  the removal and the package stays installed.
+  the removal and the package stays installed. The pre-remove always runs
+  `/usr/bin/dssone-agent`: it takes no path from the environment, so
+  `DSSONE_AGENT=/bin/true apt remove` no longer stands in for the agent.
+- If the binary is already gone when the package is removed on an enrolled
+  machine, the removal goes ahead (refusing would leave a package nobody can
+  remove) but a `service_tampered` report is queued in the data directory and
+  the install log says so. It reaches the console if the agent is reinstalled
+  with the same identity; until then the console sees the device go quiet.
 - Unsigned edits to the pinned fields of `config.json` are refused and
   reported (see [Signed agent settings](#signed-agent-settings)).
 
@@ -87,9 +94,10 @@ unsigned changes to the pinned settings are refused and reported. `KeepAlive`
 restarts the daemon when it exits. Root can still `launchctl bootout` it or
 delete it; nothing more is available without a system extension.
 
-The Jamf script `deploy/macos/jamf/uninstall-agent.sh` does not take a code
-yet. On a protected Mac it fails at the uninstall step and leaves the agent
-in place; run `sudo /usr/local/bin/dssone-agent uninstall -code <code>` first.
+The Jamf script `deploy/macos/jamf/uninstall-agent.sh` takes the device's
+code as parameter 5 (or `DSSONE_UNINSTALL_CODE` in its environment) and never
+prints it. Without a valid code on a protected Mac the policy fails at the
+uninstall step and leaves the agent in place.
 
 ### Per-user installs (`install -user`)
 
@@ -285,7 +293,9 @@ through your notification routes.
 In the console, open reports and the count of tampered devices appear in the
 "Needs you" summary (`GET /api/v1/security/tamper`), and the device page
 shows the device's last 20 reports and what it last said about its settings
-(`GET /api/v1/devices/{id}/tamper`). Acknowledging marks a device's open
+(`GET /api/v1/devices/{id}/tamper`). Both are read by owners, admins and
+auditors only, like the Security controls page; analysts get 403 and the
+device page leaves the section out for them. Acknowledging marks a device's open
 reports, or every device's, as dealt with
 (`POST /api/v1/security/tamper/acknowledge`, optionally with
 `{"device_id": "..."}`). Acknowledging needs `enforcement.kill_switch` and is

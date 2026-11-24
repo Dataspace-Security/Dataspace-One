@@ -255,6 +255,52 @@ func TestTheDataDirectoryStaysWritableUnderProtectSystem(t *testing.T) {
 	}
 }
 
+// An agent installed by hand (`dssone-agent install` from /usr/local/bin or
+// /opt) updates itself by writing beside its own binary, which
+// ProtectSystem=strict forbids unless that directory is listed too.
+func TestAHandInstalledAgentCanReplaceItsOwnBinary(t *testing.T) {
+	for exe, dir := range map[string]string{
+		"/usr/local/bin/dssone-agent":     "/usr/local/bin",
+		"/opt/dssone/dssone-agent":        "/opt/dssone",
+		"/opt/Dataspace One/dssone-agent": `"/opt/Dataspace One"`,
+	} {
+		unit, err := Definition{Executable: exe, DataDir: "/var/lib/dataspace-dlp"}.SystemdUnit()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(unit, "ReadWritePaths="+dir+"\n") {
+			t.Errorf("%s: the install directory is not writable, so self-update fails:\n%s", exe, unit)
+		}
+		if !strings.Contains(unit, "ReadWritePaths=/var/lib/dataspace-dlp\n") {
+			t.Errorf("%s: lost the data directory:\n%s", exe, unit)
+		}
+	}
+}
+
+// A deb or rpm install is updated by its package manager: /usr/bin stays
+// read-only, and the unit is the packaged one exactly.
+func TestAPackagedAgentLeavesItsDirectoryReadOnly(t *testing.T) {
+	unit, err := Definition{Executable: "/usr/bin/dssone-agent", DataDir: "/var/lib/dataspace-dlp"}.SystemdUnit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(unit, "ReadWritePaths=/usr/bin") || strings.Count(unit, "ReadWritePaths=") != 1 {
+		t.Errorf("a packaged agent's unit opens more than its data directory:\n%s", unit)
+	}
+}
+
+// systemd splits ReadWritePaths= on whitespace like ExecStart, so a spaced
+// data directory has to be quoted there too.
+func TestReadWritePathsQuotesASpacedDirectory(t *testing.T) {
+	unit, err := Definition{Executable: "/usr/bin/dssone-agent", DataDir: "/var/lib/Dataspace One"}.SystemdUnit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(unit, `ReadWritePaths="/var/lib/Dataspace One"`) {
+		t.Errorf("unquoted:\n%s", unit)
+	}
+}
+
 // A per-user unit runs in the user's own systemd instance. It must start at the
 // user's sign-in (default.target; multi-user.target does not exist there), and
 // must not carry the system unit's sandboxing, which needs privileges a user's

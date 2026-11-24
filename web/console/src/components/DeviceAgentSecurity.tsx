@@ -31,18 +31,28 @@ export function DeviceAgentSecurity({
   deviceId,
   os,
   canReveal,
+  canReadTamper = true,
 }: {
   deviceId: string;
   os: string;
   /** Owners and admins: revealing a code takes protection off a machine. */
   canReveal?: boolean;
+  /**
+   * Owners, admins and auditors: the server answers anyone else's request
+   * for tamper state with 403, so the section is left out rather than shown
+   * as an error.
+   */
+  canReadTamper?: boolean;
 }) {
   const upd = useAsync(() => agentUpdateApi.device(deviceId), [deviceId], {
     refreshMs: 60_000,
   });
   const tam = useAsync(
-    () => agentSecurityApi.deviceTamper(deviceId),
-    [deviceId],
+    () =>
+      canReadTamper
+        ? agentSecurityApi.deviceTamper(deviceId)
+        : Promise.resolve(undefined),
+    [deviceId, canReadTamper],
     {
       refreshMs: 60_000,
     },
@@ -80,51 +90,58 @@ export function DeviceAgentSecurity({
         </p>
       ) : null}
 
-      <h3 className="card-title" style={{ marginTop: 12 }}>
-        Tamper protection
-        {headline ? (
-          <span
-            className="badge"
-            data-tone={headline.tone}
-            style={{ marginLeft: 8 }}
-          >
-            <span className="badge-dot" aria-hidden="true" />
-            {headline.label}
-          </span>
-        ) : null}
-      </h3>
-      {tam.error && !t ? (
-        <p className="tile-note attention" style={{ margin: 0 }}>
-          Could not read this device's tamper state: {tam.error}
-        </p>
-      ) : null}
-      {t && headline ? (
+      {canReadTamper ? (
         <>
-          <p className="tile-note" style={{ margin: 0 }}>
-            {headline.note}
-          </p>
-          {open.length > 0 ? (
-            <ul
-              className="tile-note"
-              style={{ margin: "6px 0 0", paddingLeft: 18 }}
-            >
-              {open.slice(0, 3).map((r) => (
-                <li key={r.id}>
-                  <span className="badge" data-tone={tamperKindTone(r.kind)}>
-                    <span className="badge-dot" aria-hidden="true" />
-                    {tamperKindLabel(r.kind)}
-                  </span>{" "}
-                  {relativeTime(r.occurred_at)}
-                  {r.detail ? ` — ${r.detail}` : ""}
-                </li>
-              ))}
-            </ul>
+          <h3 className="card-title" style={{ marginTop: 12 }}>
+            Tamper protection
+            {headline ? (
+              <span
+                className="badge"
+                data-tone={headline.tone}
+                style={{ marginLeft: 8 }}
+              >
+                <span className="badge-dot" aria-hidden="true" />
+                {headline.label}
+              </span>
+            ) : null}
+          </h3>
+          {tam.error && !t ? (
+            <p className="tile-note attention" style={{ margin: 0 }}>
+              Could not read this device's tamper state: {tam.error}
+            </p>
           ) : null}
-          {canReveal && open.length > 0 ? (
-            <Acknowledge deviceId={deviceId} onDone={tam.reload} />
-          ) : null}
-          {canReveal && hasUninstallCode(t) ? (
-            <UninstallCode deviceId={deviceId} />
+          {t && headline ? (
+            <>
+              <p className="tile-note" style={{ margin: 0 }}>
+                {headline.note}
+              </p>
+              {open.length > 0 ? (
+                <ul
+                  className="tile-note"
+                  style={{ margin: "6px 0 0", paddingLeft: 18 }}
+                >
+                  {open.slice(0, 3).map((r) => (
+                    <li key={r.id}>
+                      <span
+                        className="badge"
+                        data-tone={tamperKindTone(r.kind)}
+                      >
+                        <span className="badge-dot" aria-hidden="true" />
+                        {tamperKindLabel(r.kind)}
+                      </span>{" "}
+                      {relativeTime(r.occurred_at)}
+                      {r.detail ? ` — ${r.detail}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {canReveal && open.length > 0 ? (
+                <Acknowledge deviceId={deviceId} onDone={tam.reload} />
+              ) : null}
+              {canReveal && hasUninstallCode(t) ? (
+                <UninstallCode deviceId={deviceId} />
+              ) : null}
+            </>
           ) : null}
         </>
       ) : null}

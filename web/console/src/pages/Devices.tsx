@@ -781,6 +781,7 @@ export function Devices({
             canRevealUninstallCode={
               session.role === "owner" || session.role === "admin"
             }
+            canReadTamper={["owner", "admin", "auditor"].includes(session.role)}
           />
         ) : null}
       </div>
@@ -998,6 +999,7 @@ function DeviceDrawer({
   onClose,
   canIssueCode,
   canRevealUninstallCode,
+  canReadTamper,
 }: {
   device: Device;
   quarantined: boolean;
@@ -1008,6 +1010,8 @@ function DeviceDrawer({
   canIssueCode?: boolean;
   /** Whether to offer "Show uninstall code" (enforcement.kill_switch). */
   canRevealUninstallCode?: boolean;
+  /** Whether this role may read tamper state (owner, admin, auditor). */
+  canReadTamper?: boolean;
 }) {
   const detail = useAsync(() => api.getDevice(device.ID), [device.ID]);
 
@@ -1162,6 +1166,7 @@ function DeviceDrawer({
           deviceId={device.ID}
           os={device.OS}
           canReveal={canRevealUninstallCode}
+          canReadTamper={canReadTamper}
         />
         {canIssueCode ? <OfflineExceptionCode deviceId={device.ID} /> : null}
         <DeviceScriptRuns deviceId={device.ID} />

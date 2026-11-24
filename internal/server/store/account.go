@@ -330,39 +330,93 @@ func (db *DB) SetOTPFallback(ctx context.Context, tenantID uuid.UUID, until *tim
 	})
 }
 
-// SetOIDCRecoveryCode stores the hash of the break-glass code minted when
-// SSO was configured. System-scoped because tenant_oidc is not readable or
-// writable by dlp_app (0007_oidc.sql), the same as every other access to it.
-func (db *DB) SetOIDCRecoveryCode(ctx context.Context, tenantID uuid.UUID, hash []byte) error {
+// ErrNoRecoveryCode is SignInRecoveryCodeHash's answer when the workspace has
+// no unspent recovery code -- none was ever minted, or it has been used. The
+// caller answers exactly as it would for a wrong code.
+var ErrNoRecoveryCode = errors.New("store: no recovery code")
+
+// SetSignInRecoveryCode stores the hash of a freshly minted owner recovery
+// (break-glass) code, replacing any earlier one. The code is a workspace
+// sign-in setting, not part of either SSO configuration: saving OIDC or SAML
+// mints one, and so can an owner directly, so a SAML-only workspace has one
+// too. createdBy is the person minting it (uuid.Nil for none).
+//
+// System-scoped because tenant_signin_recovery, like tenant_oidc, is not
+// readable or writable by dlp_app (0116). The legacy tenant_oidc column is
+// cleared in the same transaction, so an older code cannot outlive its
+// replacement through the fallback in SignInRecoveryCodeHash.
+func (db *DB) SetSignInRecoveryCode(ctx context.Context, tenantID, createdBy uuid.UUID, hash []byte) error {
+	var by *uuid.UUID
+	if createdBy != uuid.Nil {
+		by = &createdBy
+	}
 	return db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx,
-			`update tenant_oidc set recovery_code_hash = $2 where tenant_id = $1`, tenantID, hash)
-		if err != nil {
+		if _, err := tx.Exec(ctx, `
+			insert into tenant_signin_recovery (tenant_id, code_hash, created_at, created_by)
+			values ($1, $2, now(), $3)
+			on conflict (tenant_id) do update
+			set code_hash = excluded.code_hash, created_at = excluded.created_at, created_by = excluded.created_by`,
+			tenantID, hash, by); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNoOIDCConfig
-		}
-		return nil
+		_, err := tx.Exec(ctx,
+			`update tenant_oidc set recovery_code_hash = null where tenant_id = $1`, tenantID)
+		return err
 	})
 }
 
-// OIDCRecoveryCodeHash resolves a slug to the tenant and its stored
-// recovery hash. ErrNoOIDCConfig when the tenant has no SSO, or SSO was set
-// up before recovery codes existed and never re-saved -- both are "there is
-// no code to check", and the caller answers exactly as it would for a
-// wrong code.
-func (db *DB) OIDCRecoveryCodeHash(ctx context.Context, slug string) (uuid.UUID, []byte, error) {
+// RecoveryCodeStatus is what the settings page may know about the code:
+// whether one is waiting to be used, and when and by whom it was minted.
+// Never the hash.
+type RecoveryCodeStatus struct {
+	Set       bool       `json:"set"`
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+}
+
+// SignInRecoveryCodeStatus reports whether the workspace holds an unspent
+// recovery code. A code carried only in the legacy tenant_oidc column (minted
+// by a replica on the previous release) counts, with no date.
+func (db *DB) SignInRecoveryCodeStatus(ctx context.Context, tenantID uuid.UUID) (RecoveryCodeStatus, error) {
+	var st RecoveryCodeStatus
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select r.created_at, r.created_by, (r.code_hash is not null or o.recovery_code_hash is not null)
+			from tenants t
+			left join tenant_signin_recovery r on r.tenant_id = t.id
+			left join tenant_oidc o on o.tenant_id = t.id
+			where t.id = $1`, tenantID).Scan(&st.CreatedAt, &st.CreatedBy, &st.Set)
+	})
+	if err != nil {
+		return RecoveryCodeStatus{}, fmt.Errorf("store: recovery code status: %w", err)
+	}
+	if !st.Set {
+		st.CreatedAt, st.CreatedBy = nil, nil
+	}
+	return st, nil
+}
+
+// SignInRecoveryCodeHash resolves a slug to the tenant and its stored
+// recovery hash, whichever SSO the workspace uses. ErrNoRecoveryCode when
+// there is none to check.
+//
+// Falls back to the legacy tenant_oidc column: 0116 copies every code it
+// finds there, but a replica still on the previous release during an
+// upgrade writes only that column, and a code it has just shown an owner
+// must work.
+func (db *DB) SignInRecoveryCodeHash(ctx context.Context, slug string) (uuid.UUID, []byte, error) {
 	var id uuid.UUID
 	var hash []byte
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			select o.tenant_id, o.recovery_code_hash
-			from tenant_oidc o join tenants t on t.id = o.tenant_id
+			select t.id, coalesce(r.code_hash, o.recovery_code_hash)
+			from tenants t
+			left join tenant_signin_recovery r on r.tenant_id = t.id
+			left join tenant_oidc o on o.tenant_id = t.id
 			where t.slug = $1 and t.deleted_at is null`, slug).Scan(&id, &hash)
 	})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && len(hash) == 0) {
-		return uuid.Nil, nil, ErrNoOIDCConfig
+		return uuid.Nil, nil, ErrNoRecoveryCode
 	}
 	if err != nil {
 		return uuid.Nil, nil, fmt.Errorf("store: recovery code: %w", err)
@@ -409,14 +463,17 @@ func (db *DB) CreateBreakGlassSession(ctx context.Context, tenantID, userID uuid
 var ErrRecoveryCodeSpent = errors.New("store: recovery code already used")
 
 // RedeemRecoveryCode is CreateBreakGlassSession with the code spent in the
-// same transaction: recovery_code_hash is nulled where it still equals
-// codeHash, and the session is issued only when that update landed. A
-// break-glass code is a key to the whole workspace that bypasses the
-// identity provider, and a key that keeps working after it has been used
-// once is a standing bypass, not a recovery path. Saving the fixed SSO
-// configuration mints the next one (SetOIDCRecoveryCode).
+// same transaction: the stored hash is removed where it still equals
+// codeHash, and the session is issued only when that landed. A break-glass
+// code is a key to the whole workspace that bypasses the identity provider,
+// and a key that keeps working after it has been used once is a standing
+// bypass, not a recovery path. Saving the fixed SSO configuration, or an
+// owner under Sign-in settings, mints the next one (SetSignInRecoveryCode).
 //
-// System-scoped because tenant_oidc is not readable or writable by dlp_app;
+// Both places a code can be are spent: the workspace row (0116) and the
+// legacy tenant_oidc column SignInRecoveryCodeHash falls back to.
+//
+// System-scoped because neither table is readable or writable by dlp_app;
 // the sessions row is written in that same transaction so a failure between
 // the two cannot leave the code spent with no session issued, or the
 // reverse.
@@ -430,13 +487,19 @@ func (db *DB) RedeemRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID
 		ExpiresAt: now.Add(BreakGlassSessionLifetime),
 	}
 	err = db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
+		spent, err := tx.Exec(ctx, `
+			delete from tenant_signin_recovery
+			where tenant_id = $1 and code_hash = $2`, tenantID, codeHash)
+		if err != nil {
+			return err
+		}
+		legacy, err := tx.Exec(ctx, `
 			update tenant_oidc set recovery_code_hash = null
 			where tenant_id = $1 and recovery_code_hash = $2`, tenantID, codeHash)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
+		if spent.RowsAffected()+legacy.RowsAffected() == 0 {
 			return ErrRecoveryCodeSpent
 		}
 		return tx.QueryRow(ctx, `
