@@ -169,6 +169,50 @@ describe("renderPanel", () => {
     expect(host.shadowRoot.getElementById("ask").hidden).toBe(true);
   });
 
+  it("links the employee notice, and only a safe one", () => {
+    const host = renderPanel(
+      document,
+      explanationOf({
+        ...BLOCK,
+        notice_url: "https://console.bank.example/notice/bank",
+      }),
+      { shadowMode: "open" },
+    );
+    const a = host.shadowRoot.getElementById("notice");
+    expect(a.hidden).toBe(false);
+    expect(a.textContent).toBe("What DSS ONE records on this device");
+    expect(a.getAttribute("href")).toBe(
+      "https://console.bank.example/notice/bank",
+    );
+    expect(a.getAttribute("target")).toBe("_blank");
+    expect(a.getAttribute("rel")).toContain("noopener");
+    expect(a.getAttribute("rel")).toContain("noreferrer");
+
+    for (const bad of [
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "http://console.bank.example/notice/bank",
+      "https://user:pw@console.bank.example/notice/bank",
+      "",
+      undefined,
+    ]) {
+      const h = renderPanel(
+        document,
+        explanationOf({ ...BLOCK, notice_url: bad }),
+        { shadowMode: "open" },
+      );
+      const link = h.shadowRoot.getElementById("notice");
+      expect(link.hidden).toBe(true);
+      expect(link.getAttribute("href")).toBeNull();
+    }
+    expect(
+      explanationOf({
+        ...BLOCK,
+        notice_url: "http://localhost:8080/notice/bank",
+      }).notice,
+    ).toBe("http://localhost:8080/notice/bank");
+  });
+
   it("links the approved tool", () => {
     const host = renderPanel(
       document,

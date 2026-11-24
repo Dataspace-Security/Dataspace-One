@@ -117,3 +117,20 @@ check-in, Event delivery, Agent stability and Installation. *Browser extension*
 says whether the extension has reported from that machine and, if not, what
 the agent found (no force-install policy, a machine that is not managed, a
 per-user install that cannot write policy).
+
+### Tell employees what is recorded
+
+Before rolling out, publish the employee notice from **Settings › Employee
+notice** in the console. It is a plain-language page anyone can open without a
+console account, at `https://<your-console-host>/notice/<workspace-slug>`, and
+it is what to link from the install announcement, the intranet and the
+acceptable-use policy. Once published, the block and warn messages in the
+browser link to it as well ("What DSS ONE records on this device").
+
+The page says what the agent records — policy events only: which policy
+matched, the kinds of data, masked snippets, the channel and the destination —
+and what it never collects: screens, keystrokes, browsing history, location or
+process lists. It states how long each kind of record is kept (your retention
+settings) and whom to contact, with the address and short note you add on the
+settings page. Until it is published, the address shows the generic DSS ONE
+notice without your organisation's name.

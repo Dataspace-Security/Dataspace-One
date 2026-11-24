@@ -212,6 +212,11 @@ type Explanation struct {
 	// in English and Hindi, already in the tenant's wording; nil when the
 	// tenant switched coaching off or no note fits. See internal/coaching.
 	Coaching []coaching.Note
+	// NoticeURL is the tenant's published "What DSS ONE records on this
+	// device" page, from the bundle; empty when none is published, when the
+	// bundle's value is not a safe link (see noticeURL), or when there is
+	// no deciding policy to explain.
+	NoticeURL string
 
 	// detectors are the detector ids DataTypes was named from, in the same
 	// order; topics are the coaching notes chosen for this decision before
@@ -231,6 +236,9 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	bundle := l.bundles.Bundle()
 	r, err := l.evaluateWith(bundle, obs)
 	r.Explain.Coaching = coachingNotes(bundle, r.Explain.topics)
+	if r.Explain.PolicyID != "" {
+		r.Explain.NoticeURL = noticeURL(bundle)
+	}
 	if bundle != nil {
 		r.Event.Agent.BundleVersion = bundle.Version
 	}

@@ -75,6 +75,8 @@ type Result struct {
 	EventID string
 	// Coaching is the notes the message links to; see internal/coaching.
 	Coaching []coaching.Note
+	// NoticeURL is the tenant's employee notice; see Response.NoticeURL.
+	NoticeURL string
 }
 
 // Decider evaluates an observation and records the event it produced -- with

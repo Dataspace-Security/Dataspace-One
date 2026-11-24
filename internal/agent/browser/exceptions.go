@@ -219,6 +219,7 @@ func (s *Server) explained(req Request, obs collector.Observation, result Result
 	resp.ExceptionToken = s.offerException(obs, result)
 	resp.ReportToken = s.offerReport(result)
 	resp.Coaching = result.Coaching
+	resp.NoticeURL = result.NoticeURL
 	return resp
 }
 

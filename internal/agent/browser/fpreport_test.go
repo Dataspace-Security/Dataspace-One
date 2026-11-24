@@ -144,3 +144,17 @@ func TestCoachingNotesRideTheExplanation(t *testing.T) {
 		t.Error("the kill switch must explain nothing, coaching included")
 	}
 }
+
+func TestNoticeLinkRidesTheExplanation(t *testing.T) {
+	d := reportableBlock()
+	d.result.NoticeURL = "https://console.example/notice/acme"
+	resp := newServer(d).Handle(context.Background(), uploadRequest("a.csv", "a,b\n", "https://x.example/"))
+	if resp.NoticeURL != "https://console.example/notice/acme" {
+		t.Fatalf("NoticeURL = %q", resp.NoticeURL)
+	}
+
+	d.result.Suppressed = true
+	if r := newServer(d).Handle(context.Background(), uploadRequest("a.csv", "a,b\n", "https://x.example/")); r.NoticeURL != "" {
+		t.Error("the kill switch must explain nothing, the notice link included")
+	}
+}

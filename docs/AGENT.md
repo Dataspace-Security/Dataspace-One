@@ -166,6 +166,15 @@ install commands rather than ones that cannot work.
 dssone-agent.exe uninstall
 ```
 
+Tell the people whose machines you enrol what the agent records: publish the employee
+notice (console **Settings › Employee notice**) and link
+`https://<your-console-host>/notice/<workspace-slug>` from the install announcement. It
+lists what is recorded (policy events only: which policy, data types, masked snippets,
+channel, destination), what is never collected (screens, keystrokes, browsing history,
+location, process lists), how long records are kept, and whom to contact. The browser's
+block and warn messages link to it too. See
+[deploy/README.md](deploy/README.md#tell-employees-what-is-recorded).
+
 `uninstall` deliberately keeps the enrolled identity. That is what lets a machine come back
 as *itself* after a reinstall rather than as a new device consuming a second licence seat
 and orphaning its history; `-purge` removes it when that is genuinely what you want.
