@@ -592,7 +592,7 @@ func (s *Server) remoteTechnicianSession(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, r, http.StatusGone, protocol.RemoteSignalBatch{Signals: []protocol.RemoteSignal{}, State: sess.State})
 		return store.RemoteSession{}, false
 	}
-	if !remote.CheckToken(sess, r.Header.Get(RemoteGrantHeader)) {
+	if err := remote.CheckToken(sess, r.Header.Get(RemoteGrantHeader)); err != nil {
 		writeError(w, r, http.StatusForbidden, "the grant token does not match this session")
 		return store.RemoteSession{}, false
 	}

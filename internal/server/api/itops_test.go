@@ -141,8 +141,15 @@ func TestCapabilitiesStartOffAndOnlyTheOwnerSwitchesThem(t *testing.T) {
 		if c.Enabled {
 			t.Errorf("%s starts on", c.Name)
 		}
-		if len(c.Held) != 0 {
-			t.Errorf("an admin holds %v of %s by default", c.Held, c.Name)
+		// The script library is a shared admin capability, so an admin holds
+		// its permission by default; the other four stay the owner's alone,
+		// so an admin holds none of their permissions.
+		wantHeld := 0
+		if c.Name == "script.run" {
+			wantHeld = 1
+		}
+		if len(c.Held) != wantHeld {
+			t.Errorf("an admin holds %v of %s, want %d", c.Held, c.Name, wantHeld)
 		}
 		if got, ok := want[c.Name]; !ok || len(got) != len(c.Permissions) {
 			t.Errorf("%s permissions = %v", c.Name, c.Permissions)
