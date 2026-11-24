@@ -124,6 +124,7 @@ func (d browserDecider) wrap(result decision.Result) browser.Result {
 		Instead:          result.Explain.Instead,
 		ApprovedAITool:   result.Explain.ApprovedAITool,
 		Coaching:         result.Explain.Coaching,
+		NoticeURL:        result.Explain.NoticeURL,
 	}
 }
 

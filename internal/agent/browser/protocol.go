@@ -271,6 +271,10 @@ type Response struct {
 	// the tenant's own wording where it has one. Empty when the tenant
 	// switched coaching off. See internal/coaching.
 	Coaching []coaching.Note `json:"coaching,omitempty"`
+	// NoticeURL is the tenant's published "What DSS ONE records on this
+	// device" page, which the message links to. Empty when none is
+	// published; already checked to be https (decision.noticeURL).
+	NoticeURL string `json:"notice_url,omitempty"`
 
 	// Notices answers KindNotices: what to tell the person about their
 	// exception requests, each once.
