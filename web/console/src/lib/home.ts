@@ -3,12 +3,12 @@ import type {
   EnforcementCapability,
   Incident,
   OnboardingState,
-  PatchNeeded,
   PolicyEvidence,
   PolicyInput,
   PlanFeature,
   Summary,
 } from "./api";
+import type { PatchCompliance } from "./patchLive";
 
 /**
  * Home's rules, as plain functions: the "Get started" checklist, the first-run
@@ -322,7 +322,10 @@ export function posture(input: {
   enabledPolicyIds?: ReadonlySet<string>;
   enforcement?: EnforcementCapability;
   incidents?: readonly Incident[];
-  patches?: PatchNeeded;
+  /** GET /api/v1/patch/compliance: the figure the Patches page header
+   *  shows, computed once on the server from each device's reported
+   *  state. Home never recomputes it. */
+  patches?: PatchCompliance;
   /** Ids of devices with a coverage gap (GET /devices/coverage). When given,
    *  a device with a gap does not count as protected. */
   gapped?: ReadonlySet<string>;
@@ -383,21 +386,7 @@ export function posture(input: {
   }
 
   if (input.patches) {
-    const t = input.patches.total_endpoints;
-    const ok = t - input.patches.total_needed;
-    const p = pct(ok, t);
-    cards.push({
-      id: "patches",
-      label: "Patch compliance",
-      percent: p,
-      value: t === 0 ? "No devices" : `${p}%`,
-      sub:
-        t === 0
-          ? "no endpoints report patches yet"
-          : `${input.patches.total_needed} missing an approved patch`,
-      href: "/patches/needed",
-      tone: t === 0 ? "neutral" : toneFor(p),
-    });
+    cards.push(patchCard(input.patches));
   }
 
   if (input.incidents) {
@@ -422,4 +411,35 @@ export function posture(input: {
   }
 
   return cards;
+}
+
+/**
+ * The "Patch compliance" card: the server's figure as it is (Home and the
+ * Patches page header read the same endpoint), and the reasons it is not
+ * higher, unknown devices included -- silence never counts as patched.
+ */
+export function patchCard(c: PatchCompliance): PostureCard {
+  const percent = c.percent ?? undefined;
+  const parts: string[] = [];
+  if (c.missing > 0) parts.push(`${c.missing} missing an approved patch`);
+  if (c.unknown > 0) parts.push(`${c.unknown} not confirmed`);
+  if (c.kev_outstanding > 0)
+    parts.push(
+      `${c.kev_outstanding} known-exploited fix${c.kev_outstanding === 1 ? "" : "es"} outstanding`,
+    );
+  return {
+    id: "patches",
+    label: "Patch compliance",
+    percent,
+    value:
+      c.total === 0 || percent === undefined ? "No devices" : `${percent}%`,
+    sub:
+      c.total === 0
+        ? "no devices enrolled yet"
+        : parts.length > 0
+          ? parts.join(" · ")
+          : `all ${c.total} devices have every approved patch`,
+    href: "/patches/needed",
+    tone: c.total === 0 ? "neutral" : toneFor(percent),
+  };
 }

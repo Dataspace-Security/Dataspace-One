@@ -135,7 +135,8 @@ func (s *Service) activateDeployment(ctx context.Context, tx pgx.Tx, tenantID uu
 	now := s.nowStr()
 	reason := "approved by " + strings.Join(names, " and ")
 	if _, err := tx.Exec(ctx, `
-		update patch_deployments set state = 'active', state_reason = $2, activated_at = $3, updated_at = $3
+		update patch_deployments set state = 'active', state_reason = $2, activated_at = $3, updated_at = $3,
+			ring_entered_at = $3
 		where deployment_id = $1`, d.DeploymentID, reason, now); err != nil {
 		return err
 	}

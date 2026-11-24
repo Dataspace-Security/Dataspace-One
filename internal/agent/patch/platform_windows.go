@@ -442,11 +442,26 @@ var msiGUID = regexp.MustCompile(`^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4
 // Reboot schedules a planned restart in 10 minutes with a visible warning
 // (shutdown reason p:2:17 = planned, operating system: hot fix).
 func (w *Windows) Reboot(ctx context.Context, reason string) error {
-	msg := "offpatch: this computer will restart in 10 minutes to finish installing updates. " + reason
+	return w.RebootIn(ctx, reason, 10*time.Minute)
+}
+
+// RebootIn schedules a planned restart after the given warning (the tenant
+// reboot policy's countdown, or one minute when the user asked for it).
+// shutdown.exe shows its own countdown notice in every session.
+func (w *Windows) RebootIn(ctx context.Context, reason string, after time.Duration) error {
+	secs := int(after / time.Second)
+	if secs < 30 {
+		secs = 30
+	}
+	if secs > 315360000 {
+		secs = 315360000
+	}
+	mins := (secs + 59) / 60
+	msg := fmt.Sprintf("This computer will restart in %d minute(s) to finish installing updates. %s", mins, reason)
 	if len(msg) > 500 {
 		msg = msg[:500]
 	}
-	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/r", "/t", "600", "/d", "p:2:17", "/c", msg)
+	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/r", "/t", strconv.Itoa(secs), "/d", "p:2:17", "/c", msg)
 	out, err := cmd.CombinedOutput()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && ee.ExitCode() == 1190 {

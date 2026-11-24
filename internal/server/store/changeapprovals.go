@@ -26,6 +26,10 @@ const (
 	// emergency-speed publish always needs a second person; a tenant can put
 	// every publish behind one.
 	ChangeActionBundlePublish = "bundle.publish"
+	// ChangeActionPatchExpedite is "expedite this KEV patch now" (0112): an
+	// emergency deployment that skips the ring waits. A tenant can put it
+	// behind a second person.
+	ChangeActionPatchExpedite = "patch.expedite"
 )
 
 // Approval modes.
@@ -49,7 +53,7 @@ func ChangeAction(a string) bool {
 	switch a {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
 		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
-		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended:
+		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite:
 		return true
 	}
 	return false
@@ -133,6 +137,7 @@ func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (m
 		ChangeActionBilling:            ChangeModeDirect,
 		ChangeActionBundlePublish:      ChangeModeDirect,
 		ChangeActionAgentSecretsRotate: ChangeModeDirect,
+		ChangeActionPatchExpedite:      ChangeModeDirect,
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select action, mode from change_approval_settings`)

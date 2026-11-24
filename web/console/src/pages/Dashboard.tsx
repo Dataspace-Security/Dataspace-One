@@ -11,6 +11,7 @@ import {
 import { api, type SessionInfo, type SummaryRange } from "../lib/api";
 import { emergencyStop, fleetMode } from "../lib/protection";
 import { coverageApi, gappedIds } from "../lib/coverage";
+import { patchLiveApi } from "../lib/patchLive";
 import { PlanContext } from "../components/PlanNotice";
 import {
   checklist,
@@ -126,7 +127,8 @@ export function Dashboard({
   });
   const holdsPatcher = !!useContext(PlanContext).account?.products?.patcher;
   const patches = useAsync(
-    () => (holdsPatcher ? api.patchNeeded() : Promise.resolve(undefined)),
+    () =>
+      holdsPatcher ? patchLiveApi.compliance() : Promise.resolve(undefined),
     [holdsPatcher],
     { refreshMs: POLL_MS, onUnauthenticated },
   );

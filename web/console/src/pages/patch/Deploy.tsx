@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   api,
   type PatchDeployment,
@@ -24,26 +24,38 @@ import {
   rolloutActions,
   type RolloutAction,
 } from "../../lib/patch";
+import { FLEET_RINGS, patchLiveApi } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import {
   ConfirmReason,
   EmptyState,
   Loading,
   Notice,
-  PageHead,
 } from "../../components/ui";
 import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
 
 /**
- * Patches · Deploy.
+ * Deployments, on the Patches page.
  *
  * Deployments, their delivery policy and the two-phase state of every target
  * (download and stage first, install later). Owner/admin can create a
  * deployment and ask staged devices to install now; the API enforces both
  * again. A deployment that end users may defer needs a deadline, so the form
- * says so up front rather than waiting for the server to refuse it.
+ * says so up front rather than waiting for the server to refuse it. A new
+ * deployment travels the fleet rings (pilot first) unless named device-group
+ * rings are chosen.
  */
-export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
+export function DeploymentsPanel({
+  session,
+  onUnauthenticated,
+  deployFor,
+  onChanged,
+}: PatchPageProps & {
+  /** A package the list asked to deploy: opens the form with it chosen. */
+  deployFor?: string;
+  /** Something changed that the patch list should re-read. */
+  onChanged?: () => void;
+}) {
   const isAdmin = isPatchAdmin(session);
   const list = useAsync(() => api.patchDeployments(), [], {
     refreshMs: 30_000,
@@ -52,6 +64,9 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
   const [selected, setSelected] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
+  useEffect(() => {
+    if (deployFor) setCreating(true);
+  }, [deployFor]);
 
   const rows = list.data?.deployments ?? [];
 
@@ -59,30 +74,35 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
   if (list.error && !list.data) return <Notice>{list.error}</Notice>;
 
   return (
-    <>
-      <PageHead
-        title="Deploy patches"
-        subtitle="Approved patches rolling out to the fleet, and the history of past deployments."
-        actions={
-          isAdmin ? (
-            <button
-              className="button button-primary"
-              onClick={() => setCreating((v) => !v)}
-            >
+    <section aria-label="Deployments" id="deployments">
+      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
+        <div>
+          <h2 className="card-title">Deployments</h2>
+          <p>
+            Approved patches rolling out ring by ring, and the history of past
+            deployments.
+          </p>
+        </div>
+        {isAdmin ? (
+          <div>
+            <button className="button" onClick={() => setCreating((v) => !v)}>
               {creating ? "Close form" : "New deployment"}
             </button>
-          ) : undefined
-        }
-      />
+          </div>
+        ) : null}
+      </div>
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {creating && isAdmin ? (
         <CreateDeployment
+          key={deployFor ?? ""}
+          initialPackageId={deployFor}
           onCreated={(d) => {
             setCreating(false);
             setNotice(
               `Deployment ${d.name} created. It waits for approval before any device is told to download.`,
             );
             list.reload();
+            onChanged?.();
           }}
         />
       ) : null}
@@ -111,8 +131,11 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
                   <td data-label="Deployment">
                     <strong>{d.name}</strong>
                     <div className="muted">
-                      {d.operation} · ring {d.current_ring + 1} of{" "}
-                      {d.rings.length}
+                      {d.operation} · {d.rings[d.current_ring]?.name ?? "ring"}{" "}
+                      ({d.current_ring + 1} of {d.rings.length})
+                      {d.source && d.source !== "manual"
+                        ? ` · ${d.source === "rule" ? "auto-approve rule" : "expedited"}`
+                        : ""}
                     </div>
                   </td>
                   <td data-label="State">
@@ -163,10 +186,13 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
           id={selected}
           isAdmin={isAdmin}
           onUnauthenticated={onUnauthenticated}
-          onChanged={() => list.reload()}
+          onChanged={() => {
+            list.reload();
+            onChanged?.();
+          }}
         />
       ) : null}
-    </>
+    </section>
   );
 }
 
@@ -210,6 +236,7 @@ function DeploymentDetail({
   // request is in flight.
   const [pending, setPending] = useState<RolloutAction | undefined>();
   const [working, setWorking] = useState(false);
+  const [pullTo, setPullTo] = useState<number | undefined>();
 
   if (detail.loading && !detail.data) return <Loading />;
   if (detail.error && !detail.data) return <Notice>{detail.error}</Notice>;
@@ -253,8 +280,70 @@ function DeploymentDetail({
         {d.window_start ? `, window ${d.window_start}-${d.window_end} UTC` : ""}
         .
       </p>
+      {d.promotion ? (
+        <p className="tile-note" style={{ marginTop: -4 }}>
+          {d.promotion.ring_name || `Ring ${d.current_ring + 1}`}:{" "}
+          {d.promotion.reason}
+        </p>
+      ) : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {failure ? <Notice>{failure}</Notice> : null}
+
+      {isAdmin &&
+      (d.state === "active" || d.state === "paused") &&
+      d.current_ring > 0 ? (
+        <div className="filters" style={{ margin: "8px 0" }}>
+          <label htmlFor="pull-ring" className="muted">
+            Pull back to
+          </label>
+          <select
+            id="pull-ring"
+            className="select"
+            value={pullTo ?? ""}
+            onChange={(e) =>
+              setPullTo(
+                e.target.value === "" ? undefined : Number(e.target.value),
+              )
+            }
+          >
+            <option value="">choose a ring</option>
+            {d.rings.slice(0, d.current_ring).map((r, i) => (
+              <option key={i} value={i}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+      {pullTo !== undefined ? (
+        <ConfirmReason
+          title={`Pull ${d.name} back to ${d.rings[pullTo]?.name ?? "that ring"}`}
+          body="It pauses there, and machines in the later rings that have not started installing are cancelled; a device that already downloaded the patch is told to drop it. Installs already running or done stay. The reason goes to the audit log."
+          confirmLabel="Pull back"
+          busy={working}
+          onConfirm={(reason) => {
+            setWorking(true);
+            setFailure(undefined);
+            patchLiveApi
+              .pull(d.deployment_id, pullTo, reason)
+              .then((res) => {
+                setNotice(
+                  `Pulled back: ${res.cancelled} pending install${res.cancelled === 1 ? "" : "s"} cancelled${res.kept ? `, ${res.kept} already started or done` : ""}.`,
+                );
+                setPullTo(undefined);
+                detail.reload();
+                onChanged();
+              })
+              .catch((err) =>
+                setFailure(
+                  err instanceof Error ? err.message : "Could not pull back",
+                ),
+              )
+              .finally(() => setWorking(false));
+          }}
+          onCancel={() => setPullTo(undefined)}
+        />
+      ) : null}
 
       {controls.length > 0 ? (
         <div
@@ -537,12 +626,16 @@ function InstallStaged({
 
 function CreateDeployment({
   onCreated,
+  initialPackageId,
 }: {
   onCreated: (d: PatchDeployment) => void;
+  initialPackageId?: string;
 }) {
   const approved = useAsync(() => api.patchPackages("approved"), []);
-  const [packageId, setPackageId] = useState("");
+  const [packageId, setPackageId] = useState(initialPackageId ?? "");
   const [name, setName] = useState("");
+  const [ringMode, setRingMode] = useState<"fleet" | "groups">("fleet");
+  const [speed, setSpeed] = useState("standard");
   const [operation, setOperation] = useState("install");
   const [ringsText, setRingsText] = useState("");
   const [windowStart, setWindowStart] = useState("");
@@ -562,10 +655,11 @@ function CreateDeployment({
   const rollback = operation === "rollback";
   const forcedAdminOnly = rollback || adminOnly;
   const needsDeadline = operation === "install" && !adminOnly && !deadline;
+  const fleet = ringMode === "fleet";
   const ready =
     packageId !== "" &&
     name.trim() !== "" &&
-    rings.length > 0 &&
+    (fleet || rings.length > 0) &&
     !needsDeadline &&
     (!rollback || justification.trim() !== "");
 
@@ -573,7 +667,9 @@ function CreateDeployment({
     const body: PatchNewDeployment = {
       package_id: packageId,
       name: name.trim(),
-      rings,
+      rings: fleet ? [] : rings,
+      ring_mode: ringMode,
+      speed: fleet ? speed : "",
       max_failure_pct: 20,
       max_retries: 2,
       window_start: windowStart,
@@ -650,18 +746,52 @@ function CreateDeployment({
         </select>
       </div>
       <div className="field">
-        <label htmlFor="dep-rings">
-          Rings: one per line, as name: group, group
-        </label>
-        <textarea
-          id="dep-rings"
-          className="input"
-          rows={3}
-          value={ringsText}
-          onChange={(e) => setRingsText(e.target.value)}
-          placeholder={"Pilot: it-staff\nEveryone: all-devices"}
-        />
+        <label htmlFor="dep-ringmode">Rings</label>
+        <select
+          id="dep-ringmode"
+          className="select"
+          value={ringMode}
+          onChange={(e) => setRingMode(e.target.value as "fleet" | "groups")}
+        >
+          <option value="fleet">Fleet rings: {FLEET_RINGS.join(", ")}</option>
+          <option value="groups">Named rings of device groups</option>
+        </select>
       </div>
+      {fleet ? (
+        <div className="field">
+          <label htmlFor="dep-speed">Speed</label>
+          <select
+            id="dep-speed"
+            className="select"
+            value={speed}
+            onChange={(e) => setSpeed(e.target.value)}
+          >
+            <option value="standard">
+              Standard: a day in each ring, widens when 90% installed
+            </option>
+            <option value="cautious">
+              Cautious: same gates, a person widens every ring
+            </option>
+            <option value="emergency">
+              Emergency: no ring waits, still halts on failures
+            </option>
+          </select>
+        </div>
+      ) : (
+        <div className="field">
+          <label htmlFor="dep-rings">
+            Rings: one per line, as name: group, group
+          </label>
+          <textarea
+            id="dep-rings"
+            className="input"
+            rows={3}
+            value={ringsText}
+            onChange={(e) => setRingsText(e.target.value)}
+            placeholder={"Pilot: it-staff\nEveryone: all-devices"}
+          />
+        </div>
+      )}
       <div className="field">
         <label htmlFor="dep-deadline">
           Install deadline
@@ -752,14 +882,16 @@ function CreateDeployment({
         />
         Allow administrators to install outside the maintenance window
       </label>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={autoAdvance}
-          onChange={(e) => setAutoAdvance(e.target.checked)}
-        />
-        Advance to the next ring automatically
-      </label>
+      {fleet ? null : (
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={autoAdvance}
+            onChange={(e) => setAutoAdvance(e.target.checked)}
+          />
+          Advance to the next ring automatically
+        </label>
+      )}
       {rollback ? (
         <div className="field">
           <label htmlFor="dep-just">

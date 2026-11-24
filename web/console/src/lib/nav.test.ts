@@ -246,7 +246,9 @@ describe("pageTitle", () => {
     expect(pageTitle("/inventory")).toBe("Data at rest · DSS ONE");
   });
   it("names a tab inside a page with the page", () => {
-    expect(pageTitle("/patches/deploy")).toBe("Deploy · Patches · DSS ONE");
+    // Patches is one page now; its old sub-pages redirect into its filters.
+    expect(pageTitle("/patches/deploy")).toBe("Patches · DSS ONE");
+    expect(pageTitle("/patches/needed")).toBe("Patches · DSS ONE");
     expect(pageTitle("/data-types/datasets")).toBe(
       "Your records · Data types · DSS ONE",
     );

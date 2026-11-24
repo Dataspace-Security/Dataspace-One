@@ -1,0 +1,332 @@
+import { useState } from "react";
+import {
+  controlStatusLabel,
+  controlStatusTone,
+  patchLiveApi,
+  type CompensatingControl,
+  type ControlInput,
+  type PatchUpdate,
+} from "../../lib/patchLive";
+import { useAsync } from "../../lib/useAsync";
+import { ConfirmReason, EmptyState, Notice } from "../../components/ui";
+import { ToneBadge } from "./shared";
+
+/**
+ * The register of compensating controls, on the Patches page.
+ *
+ * For a vulnerability that cannot be patched yet: the CVE or patch, which
+ * devices, what stands in for the patch, who owns it and when it is looked at
+ * again. An active control keeps the patch from counting against those
+ * devices' compliance; once the review date passes it counts again, and the
+ * register says the review is overdue.
+ */
+export function ControlsPanel({
+  isAdmin,
+  updates,
+  onChanged,
+}: {
+  isAdmin: boolean;
+  /** The patch list, to name packages and offer them in the form. */
+  updates: readonly PatchUpdate[];
+  onChanged: () => void;
+}) {
+  const [all, setAll] = useState(false);
+  const list = useAsync(() => patchLiveApi.controls(all), [all]);
+  const [adding, setAdding] = useState(false);
+  const [retiring, setRetiring] = useState<CompensatingControl | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const kinds = list.data?.kinds ?? {};
+  const rows = list.data?.controls ?? [];
+  const title = (id: string) =>
+    updates.find((u) => u.package_id === id)?.title ?? id;
+
+  const done = () => {
+    list.reload();
+    onChanged();
+  };
+
+  return (
+    <section aria-label="Compensating controls" id="controls">
+      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
+        <div>
+          <h2 className="card-title">Compensating controls</h2>
+          <p>
+            What stands in for a patch that cannot be installed yet, on which
+            devices, who owns it and when it is reviewed.
+          </p>
+        </div>
+        <div className="chips">
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={all}
+              onChange={(e) => setAll(e.target.checked)}
+            />
+            Show retired
+          </label>
+          {isAdmin ? (
+            <button
+              type="button"
+              className="button"
+              onClick={() => setAdding((v) => !v)}
+            >
+              {adding ? "Close form" : "Record a control"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {error ? <Notice>{error}</Notice> : null}
+      {list.error && !list.data ? <Notice>{list.error}</Notice> : null}
+      {adding && isAdmin ? (
+        <ControlForm
+          kinds={kinds}
+          updates={updates}
+          onSaved={() => {
+            setAdding(false);
+            done();
+          }}
+        />
+      ) : null}
+      {retiring ? (
+        <ConfirmReason
+          title={`Retire the control on ${retiring.cve || title(retiring.package_id)}`}
+          body="It stays in the register as history and stops standing in for the patch. The reason goes to the audit log."
+          confirmLabel="Retire"
+          busy={busy}
+          onConfirm={(reason) => {
+            setBusy(true);
+            setError(undefined);
+            patchLiveApi
+              .retireControl(retiring.id, reason)
+              .then(() => {
+                setRetiring(undefined);
+                done();
+              })
+              .catch((err) =>
+                setError(
+                  err instanceof Error ? err.message : "Could not retire it",
+                ),
+              )
+              .finally(() => setBusy(false));
+          }}
+          onCancel={() => setRetiring(undefined)}
+        />
+      ) : null}
+      {list.data && rows.length === 0 ? (
+        <EmptyState>
+          No compensating controls. Record one for a vulnerability that cannot
+          be patched yet, so the exception has an owner and a review date.
+        </EmptyState>
+      ) : null}
+      {rows.length > 0 ? (
+        <div className="table-wrap">
+          <table className="table-cards">
+            <thead>
+              <tr>
+                <th>Vulnerability</th>
+                <th>Control</th>
+                <th>Devices</th>
+                <th>Owner</th>
+                <th>Review</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => (
+                <tr key={c.id}>
+                  <td data-label="Vulnerability">
+                    <strong className="mono">{c.cve || "—"}</strong>
+                    {c.package_id ? (
+                      <div className="muted">{title(c.package_id)}</div>
+                    ) : null}
+                  </td>
+                  <td data-label="Control">
+                    {kinds[c.control] ?? c.control}
+                    {c.description ? (
+                      <div className="muted">{c.description}</div>
+                    ) : null}
+                  </td>
+                  <td data-label="Devices">
+                    {c.endpoint_ids.length === 0
+                      ? "every affected device"
+                      : `${c.endpoint_ids.length} device${c.endpoint_ids.length === 1 ? "" : "s"}`}
+                  </td>
+                  <td data-label="Owner">{c.owner}</td>
+                  <td data-label="Review">
+                    <ToneBadge tone={controlStatusTone(c.status)}>
+                      {controlStatusLabel(c.status)}
+                    </ToneBadge>
+                    <div className="muted">{c.review_date}</div>
+                  </td>
+                  <td data-label="Actions">
+                    {isAdmin && c.status !== "retired" ? (
+                      <button
+                        type="button"
+                        className="button button-small"
+                        onClick={() => setRetiring(c)}
+                      >
+                        Retire
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ControlForm({
+  kinds,
+  updates,
+  onSaved,
+}: {
+  kinds: Record<string, string>;
+  updates: readonly PatchUpdate[];
+  onSaved: () => void;
+}) {
+  const inAMonth = new Date(Date.now() + 30 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const [c, setC] = useState<ControlInput>({
+    cve: "",
+    package_id: "",
+    endpoint_ids: [],
+    control: "isolated_network",
+    description: "",
+    owner: "",
+    review_date: inAMonth,
+  });
+  const [devices, setDevices] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const ready =
+    (c.cve.trim() !== "" || c.package_id !== "") &&
+    c.owner.trim() !== "" &&
+    c.review_date !== "";
+
+  const submit = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await patchLiveApi.createControl({
+        ...c,
+        endpoint_ids: devices
+          .split(/[\s,]+/)
+          .map((d) => d.trim())
+          .filter(Boolean),
+      });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not record it");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="card"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) void submit();
+      }}
+    >
+      <h3 className="card-title">Record a compensating control</h3>
+      {error ? <Notice>{error}</Notice> : null}
+      <div className="field">
+        <label htmlFor="ctl-cve">CVE</label>
+        <input
+          id="ctl-cve"
+          className="input mono"
+          placeholder="CVE-2026-12345"
+          value={c.cve}
+          onChange={(e) => setC({ ...c, cve: e.target.value })}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="ctl-pkg">or the patch it stands in for</label>
+        <select
+          id="ctl-pkg"
+          className="select"
+          value={c.package_id}
+          onChange={(e) => setC({ ...c, package_id: e.target.value })}
+        >
+          <option value="">None</option>
+          {updates.map((u) => (
+            <option key={u.package_id} value={u.package_id}>
+              {u.title}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="ctl-kind">Control</label>
+        <select
+          id="ctl-kind"
+          className="select"
+          value={c.control}
+          onChange={(e) => setC({ ...c, control: e.target.value })}
+        >
+          {Object.entries(kinds).map(([k, label]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="ctl-desc">What exactly is done</label>
+        <input
+          id="ctl-desc"
+          className="input"
+          value={c.description}
+          onChange={(e) => setC({ ...c, description: e.target.value })}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="ctl-devices">
+          Device ids (blank: every affected device)
+        </label>
+        <textarea
+          id="ctl-devices"
+          className="input mono"
+          rows={2}
+          value={devices}
+          onChange={(e) => setDevices(e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="ctl-owner">Owner</label>
+        <input
+          id="ctl-owner"
+          className="input"
+          value={c.owner}
+          onChange={(e) => setC({ ...c, owner: e.target.value })}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="ctl-review">Review by (within a year)</label>
+        <input
+          id="ctl-review"
+          className="input"
+          type="date"
+          value={c.review_date}
+          onChange={(e) => setC({ ...c, review_date: e.target.value })}
+        />
+      </div>
+      <button
+        type="submit"
+        className="button button-primary"
+        disabled={busy || !ready}
+      >
+        {busy ? "Saving…" : "Record control"}
+      </button>
+    </form>
+  );
+}

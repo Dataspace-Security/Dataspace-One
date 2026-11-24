@@ -96,6 +96,11 @@ type Service struct {
 	quarantineDir  string
 	maxBundleBytes int64
 	vendor         VendorChecker
+	// onHalt announces an automatic halt (fleetrings.go); nil means nobody.
+	onHalt func(ctx context.Context, tenantID uuid.UUID, title, body, link string)
+	// detect is the optional detection hook (hooks.go); nil means inventory
+	// alone decides whether a patch is present.
+	detect DetectHook
 }
 
 // Download modes for Options.DownloadMode.

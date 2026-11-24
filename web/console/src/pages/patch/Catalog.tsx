@@ -7,19 +7,19 @@ import {
   vendorSignatureTone,
 } from "../../lib/patch";
 import { useAsync } from "../../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../../components/ui";
+import { EmptyState, Loading, Notice } from "../../components/ui";
 import { ToneBadge, type PatchPageProps } from "./shared";
 
 const STATES = ["", "quarantined", "approved", "rejected", "revoked"] as const;
 
 /**
- * Patches · Catalog.
+ * Catalogue history, on the Patches page.
  *
  * Packages that intake has accepted, with the vendor signature intake itself
  * verified (a bundle's own claim is never shown as verified). Approval lives
  * on the Approve page.
  */
-export function PatchesCatalog({ onUnauthenticated }: PatchPageProps) {
+export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
   const [state, setState] = useState<string>("");
   const list = useAsync(() => api.patchPackages(state || undefined), [state], {
     onUnauthenticated,
@@ -27,11 +27,16 @@ export function PatchesCatalog({ onUnauthenticated }: PatchPageProps) {
   const packages = list.data?.packages ?? [];
 
   return (
-    <>
-      <PageHead
-        title="Patch catalog"
-        subtitle="Packages the Patcher domain has acquired, ready to approve and deploy."
-        actions={
+    <section aria-label="Catalogue" id="catalogue">
+      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
+        <div>
+          <h2 className="card-title">Catalogue</h2>
+          <p>
+            Every package intake accepted, rejected and revoked ones included,
+            with the vendor signature intake verified.
+          </p>
+        </div>
+        <div>
           <select
             className="select"
             aria-label="Filter by state"
@@ -44,8 +49,8 @@ export function PatchesCatalog({ onUnauthenticated }: PatchPageProps) {
               </option>
             ))}
           </select>
-        }
-      />
+        </div>
+      </div>
       {list.loading && !list.data ? <Loading /> : null}
       {list.error && !list.data ? <Notice>{list.error}</Notice> : null}
       {list.data && packages.length === 0 ? (
@@ -111,6 +116,6 @@ export function PatchesCatalog({ onUnauthenticated }: PatchPageProps) {
           </table>
         </div>
       ) : null}
-    </>
+    </section>
   );
 }

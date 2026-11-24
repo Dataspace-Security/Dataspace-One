@@ -112,6 +112,12 @@ type Manager struct {
 	lastSync  time.Time
 	lastClean time.Time
 	invAt     time.Time
+	// osReboot is the restart-pending flag of the last inventory, re-sent on
+	// syncs that do not collect one; started is when this manager started
+	// (a restart pending since before then has happened if the OS no longer
+	// reports one).
+	osReboot bool
+	started  time.Time
 }
 
 // NewManager opens the staging store and builds the manager.
@@ -139,7 +145,7 @@ func NewManager(opt ManagerOptions) (*Manager, error) {
 	return &Manager{
 		opt: opt, store: store, dl: dl, log: opt.Log,
 		wake: make(chan struct{}, 1), dlWake: make(chan struct{}, 1), syncWake: make(chan struct{}, 1),
-		prompting: map[string]bool{},
+		prompting: map[string]bool{}, started: opt.Now(),
 	}, nil
 }
 
@@ -259,6 +265,8 @@ func (m *Manager) evaluatePass(ctx context.Context) {
 			}
 		}
 	}
+	// A restart an install left pending, under the tenant's reboot policy.
+	m.rebootPass(ctx)
 	if now := m.now(); now.Sub(m.lastClean) >= time.Hour {
 		m.lastClean = now
 		if n, err := m.store.Cleanup(nil, now); err != nil {
@@ -673,6 +681,14 @@ func (m *Manager) runPlatform(ctx context.Context, tk protocol.PatchTicket, pkg 
 
 // maybeReboot restarts only if the signed reboot policy allows it right now.
 func (m *Manager) maybeReboot(ctx context.Context, tk protocol.PatchTicket) {
+	if tk.Policy.RebootPolicy != protocol.RebootNever && m.rebootManaged() {
+		// The tenant's reboot policy decides when (reboot.go): ask, defer,
+		// then force in the window.
+		m.noteRebootPending()
+		m.log.Info("restart required; handled by the tenant reboot policy")
+		m.Wake()
+		return
+	}
 	if !rebootAllowed(tk.Policy, m.now()) {
 		m.log.Info("restart required; withheld by the reboot policy", "policy", tk.Policy.RebootPolicy)
 		return
@@ -901,7 +917,18 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 			req.Hostname, req.OS, req.OSVersion, req.Build, req.Arch = f.Hostname, f.OS, f.OSVersion, f.Build, f.Arch
 		}
 		if inv, reboot, err := plat.Inventory(); err == nil {
-			req.RebootPending = reboot
+			m.osReboot = reboot
+			if !reboot {
+				// The OS no longer reports a restart pending: if ours was
+				// scheduled, or pending since before this agent started,
+				// it has happened.
+				m.mu.Lock()
+				st := m.loadReboot()
+				m.mu.Unlock()
+				if !st.PendingSince.IsZero() && (!st.ForcedAt.IsZero() || st.PendingSince.Before(m.started)) {
+					m.noteRebootDone()
+				}
+			}
 			req.Inventory = make([]protocol.PatchInventoryItem, 0, len(inv))
 			for _, it := range inv {
 				req.Inventory = append(req.Inventory, protocol.PatchInventoryItem{
@@ -914,6 +941,9 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 		}
 		m.invAt = now // retry after the TTL either way
 	}
+
+	req.RebootPending = m.osReboot
+	m.rebootReport(&req)
 
 	var sent []sentReport
 	items, _ := m.store.List()
@@ -980,6 +1010,7 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 		}
 	}
 	m.applyCancel(resp.Cancel)
+	m.setRebootPolicy(resp.RebootPolicy)
 	// Rotations first: a re-issued ticket may be signed by a key this very
 	// response introduces.
 	m.applyKeyRotations(resp.KeyRotations)

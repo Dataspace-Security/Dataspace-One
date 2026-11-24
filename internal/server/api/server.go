@@ -744,6 +744,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/patch/keys", s.authenticated(s.handleListPatchKeys))
 	s.mux.Handle("POST /api/v1/patch/keys", s.authenticated(s.handleRegisterPatchKey))
 	s.mux.Handle("POST /api/v1/patch/keys/{key_id}/retire", s.authenticated(s.handleRetirePatchKey))
+	// Patching live: compliance, the one Patches list, KEV, rules, rings,
+	// reboots and compensating controls (patch_live.go).
+	s.patchLiveRoutes()
 
 	// Whether the fleet *can* block, as distinct from whether it is *willing* to.
 	// The kill switch above answers the second; only this one answers the first,

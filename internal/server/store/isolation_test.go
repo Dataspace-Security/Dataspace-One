@@ -105,6 +105,10 @@ var tenantScopedTables = []string{
 	// Remote connect: the workspace switch, server/kiosk tags, sessions and
 	// the signalling mailbox (0115).
 	"remote_connect_settings", "device_remote_tags", "remote_sessions", "remote_session_signals",
+	// Patching live: package CVEs, the imported KEV catalogue, deferrals,
+	// auto-approve rules, reboot settings and compensating controls (0112).
+	"patch_package_cves", "patch_kev", "patch_kev_imports", "patch_package_deferrals",
+	"patch_auto_approve_rules", "patch_settings", "patch_compensating_controls",
 }
 
 func pgCode(err error) string {

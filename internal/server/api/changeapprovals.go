@@ -632,6 +632,8 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 	case store.ChangeActionScriptRunHigh:
 		// Whoever approves a high-tier script could have run it (scripts.go).
 		return scriptApprovePermission(), true
+	case store.ChangeActionPatchExpedite:
+		return rbac.PatchApprove, true
 	case store.ChangeActionAgentSecretsRotate:
 		// Owner-only to ask, like billing, so the approver is held to the
 		// level billing's is: approval.configure, an administrator.

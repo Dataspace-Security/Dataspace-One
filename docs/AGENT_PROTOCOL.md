@@ -686,6 +686,29 @@ after the deadline. An accepted time is clamped to now plus the deployment's def
 (default 240 minutes). A failed attempt returns to `pending` while attempts do not exceed the
 deployment's retries.
 
+A target can also be `cancelled` by the server when a deployment is pulled back from its outer
+rings: a device that had been assigned it is told once through `cancel`, and widening the
+deployment again puts the target back to `pending`.
+
+#### Reboot policy
+
+When the tenant has set a reboot policy, the response carries `reboot_policy`:
+`{ "mode": "never" | "window" | "deferrable", "max_deferrals", "max_defer_hours",
+"defer_step_minutes", "window_start", "window_end", "countdown_minutes" }` (window times are
+UTC `HH:MM`; absent fields are zero). It is not in the signed ticket: it is a tenant setting,
+not part of what an approver signed off. A device that receives none follows each ticket's own
+`reboot_policy`; a ticket whose `reboot_policy` is `never` is never restarted by the tenant
+policy either. Under `deferrable` the agent asks the user (Windows: the session message box the
+install prompt uses), counts each "later" as a deferral of one step, and once `max_deferrals`
+or `max_defer_hours` (from when the restart became pending) is used up restarts in the window,
+or at once without one, after `countdown_minutes`. No answer is neither consent nor a
+deferral.
+
+While a restart is pending the request carries `reboot_pending: true` and, from agents that
+know the policy, `reboot_pending_since` (RFC 3339), `reboot_deferrals` and `reboot_forced_at`
+(when a restart was scheduled). The server keeps them for the device page and clears them when
+the device reports no restart pending.
+
 #### Patch signing key rotation
 
 The sync request may carry `key_rotation_seq` (the last rotation the device applied, 0 if

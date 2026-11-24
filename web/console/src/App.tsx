@@ -76,10 +76,8 @@ import { ScimGroups } from "./pages/ScimGroups";
 import { ChangeApprovals } from "./pages/ChangeApprovals";
 import { BreakGlass } from "./pages/BreakGlass";
 import { SecurityControls } from "./pages/SecurityControls";
-import { PatchesNeeded } from "./pages/patch/Needed";
-import { PatchesCatalog } from "./pages/patch/Catalog";
-import { PatchesApprove } from "./pages/patch/Approve";
-import { PatchesDeploy } from "./pages/patch/Deploy";
+import { Patches } from "./pages/patch/Patches";
+import { legacyRedirect } from "./lib/patchLive";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
@@ -775,11 +773,12 @@ function Shell({
                     />
                   }
                 />
-                {/* The Patcher pillar. The routes exist for every tenant --
-                a route table is not a permission -- but the sidebar only
-                offers them when the tenant holds Patcher (lib/nav.ts's
-                "patches" group gate), the same way other product views are
-                reached by path but listed only when entitled. */}
+                {/* The Patcher pillar: one page. The routes exist for every
+                tenant -- a route table is not a permission -- but the sidebar
+                only offers it when the tenant holds Patcher (lib/nav.ts's
+                "patches" gate), the same way other product views are reached
+                by path but listed only when entitled. The four sub-pages it
+                replaced redirect into the matching filter. */}
                 <Route
                   path="/patches"
                   element={<Navigate to="/patches/needed" replace />}
@@ -787,39 +786,19 @@ function Shell({
                 <Route
                   path="/patches/needed"
                   element={
-                    <PatchesNeeded
+                    <Patches
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
                   }
                 />
-                <Route
-                  path="/patches/catalog"
-                  element={
-                    <PatchesCatalog
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
-                />
-                <Route
-                  path="/patches/approve"
-                  element={
-                    <PatchesApprove
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
-                />
-                <Route
-                  path="/patches/deploy"
-                  element={
-                    <PatchesDeploy
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
-                />
+                {(["catalog", "approve", "deploy"] as const).map((view) => (
+                  <Route
+                    key={view}
+                    path={`/patches/${view}`}
+                    element={<Navigate to={legacyRedirect(view)} replace />}
+                  />
+                ))}
                 {/* Every role: the bell in the Topbar lands here, and personal
                 preferences are each person's own. Only the sidebar entry is
                 admin-gated, through the Organization group. */}

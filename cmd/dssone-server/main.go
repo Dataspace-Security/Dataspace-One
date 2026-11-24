@@ -1051,6 +1051,13 @@ func run(cfg config, log *slog.Logger) error {
 		// loops: a failed pass is logged and retried, and never stops them.
 		if r.ServesConsole() {
 			go patchSvc.RunDispatcher(ctx, patchDispatchInterval)
+			// Auto-approve rules, ring promotion and the verification
+			// sweeps, under their own advisory lock. A deployment that halts
+			// itself is announced like any other rollout halt.
+			patchSvc.SetHaltHook(func(ctx context.Context, tenantID uuid.UUID, title, body, link string) {
+				notifySvc.Emit(ctx, tenantID, notify.RolloutHalted, notify.Payload{Title: title, Body: body, Link: link})
+			})
+			go patchSvc.RunAutomation(ctx, patchsvc.AutomationInterval)
 		}
 		log.Info("patch control plane available", "content_backend", patchBackend,
 			"download_mode", patchMode, "presign_ttl", patchTTL.String())
