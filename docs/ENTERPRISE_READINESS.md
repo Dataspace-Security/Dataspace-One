@@ -38,7 +38,7 @@ A CISO at a bank or a hospital runs roughly the same evaluation:
 | 5 | Agent hardening | No tamper or uninstall protection, no self-update, unsigned binary, MSI built but never installed, agent never run on real Windows. | **Blocking gap** for any production rollout. |
 | 6 | Compliance | DPDP, RBI CSF, CERT-In, ISO 27001, PCI DSS v4, GDPR, CCPA, LGPD, HIPAA (safeguards subset) -- each mapped to live probes, not checkboxes. SHA-256 hash-chained audit log. Evidence is masked values only, and every view is audited. | Strong for India BFSI and now healthcare. **No SOC 2, SEBI, IRDAI.** |
 | 7 | Integration | OIDC SSO, email codes, **SCIM 2.0 user provisioning** (Okta, Entra ID), 4 fixed roles, scoped API keys, CEF/syslog, signed-webhook and **Splunk HEC** SIEM, webhook ticketing, Slack/Teams/PagerDuty notifications. | No SAML, SCIM groups, custom roles, native Sentinel/ServiceNow/Jira, no Purview labels. |
-| 8 | Scale | Sandbox benchmarks only (~4k events/s ingest). No pilot yet. | Needs a measured pilot before any enterprise claim. |
+| 8 | Scale | Sandbox benchmarks only (~4k events/s ingest, in process). No pilot yet; the measurement kit and a local sandbox run are in `pilot/`, the targets in `docs/SLO.md`. | Needs a measured pilot before any enterprise claim. |
 
 What is genuinely strong and should be kept as the selling point: detection
 precision (checksums, context, test-data penalty, corroboration), record-level

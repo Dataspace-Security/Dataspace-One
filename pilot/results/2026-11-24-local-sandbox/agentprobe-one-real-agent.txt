@@ -1,0 +1,6 @@
+device                                 hostname                     samples  cpu p50  cpu p95  cpu max   rss p50   rss p95   rss max
+01a20bce-37f5-7ac4-a9e5-e24c0cddd856   sandbox-host         5    1.74%    2.01%    2.01%     26 MiB     27 MiB     27 MiB
+fleet: 1 devices, 5 samples; cpu p50 1.74% p95 2.01% max 2.01%; rss p50 26 MiB p95 27 MiB max 27 MiB
+device                                 hostname                     samples  cpu p50  cpu p95  cpu max   rss p50   rss p95   rss max
+pid-867759                             sandbox-host        50    0.00%    4.40%    6.20%     25 MiB     26 MiB     27 MiB
+fleet: 1 devices, 50 samples; cpu p50 0.00% p95 4.40% max 6.20%; rss p50 25 MiB p95 26 MiB max 27 MiB

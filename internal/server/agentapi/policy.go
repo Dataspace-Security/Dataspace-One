@@ -56,6 +56,16 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The listener's WriteTimeout (60 s, cmd/dssone-server) is far shorter
+	// than the hold. Over HTTP/1.1, which the agent speaks, a response written
+	// after it -- the 204 at the end of the hold, or a bundle promoted while the
+	// poll was held -- is lost on the wire and the agent sees a broken
+	// connection instead. So this request gets a deadline that covers its own
+	// hold, and every other route keeps the listener's.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.pollFor() + time.Minute)); err != nil {
+		s.log.Warn("could not extend the write deadline for a policy poll", "err", err)
+	}
+
 	// The version the agent holds. Not trusted for anything but comparison: the
 	// bundle it receives is signed, and the agent re-checks monotonicity itself
 	// before installing it.
