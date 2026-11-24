@@ -229,9 +229,10 @@ type identitySettingsRequest struct {
 // The one rule that keeps an owner from locking the workspace out of
 // itself: a list that does not contain the address the save came from is
 // refused (400 ip_not_in_allowlist). The other ways back in, should the
-// network change under a saved list, are the SSO recovery code -- a
-// break-glass session is not held to the list -- and the platform
-// operator's POST /api/v1/account/ip-allowlist/clear.
+// network change under a saved list, are the owner recovery code -- a
+// break-glass session is not held to the list, whichever SSO the workspace
+// uses (recoverycode.go) -- and the platform operator's
+// POST /api/v1/account/ip-allowlist/clear.
 func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAdmin(w, r)
 	if !ok {
@@ -429,6 +430,8 @@ func (s *Server) identityRoutes() {
 	s.mux.Handle("GET /api/v1/security/identity", s.authenticated(s.handleGetIdentitySettings))
 	s.mux.Handle("PUT /api/v1/security/identity", s.authenticated(s.handlePutIdentitySettings))
 	s.mux.Handle("GET /api/v1/security/mfa-coverage", s.authenticated(s.handleMFACoverage))
+	s.mux.Handle("GET /api/v1/security/recovery-code", s.authenticated(s.handleGetRecoveryCode))
+	s.mux.Handle("POST /api/v1/security/recovery-code", s.authenticated(s.handleMintRecoveryCode))
 	s.mux.Handle("DELETE /api/v1/users/{id}/mfa", s.authenticated(s.handleResetUserMFA))
 	s.mux.HandleFunc("POST /api/v1/account/ip-allowlist/clear", s.handlePlatformClearIPAllowlist)
 

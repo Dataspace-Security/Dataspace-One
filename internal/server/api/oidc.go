@@ -468,7 +468,7 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.db.SetOIDCRecoveryCode(r.Context(), p.TenantID, hashRecoveryCode(recovery)); err != nil {
+	if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
 		s.fail(w, r, err)
 		return
 	}

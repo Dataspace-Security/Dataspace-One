@@ -11,6 +11,7 @@ import {
   parseAllowlist,
   type IdentitySecurity,
   type MfaPolicy,
+  recoveryCodeSummary,
 } from "../lib/identity";
 import { stepUpChallenge } from "../lib/stepUp";
 import { absoluteTime, relativeTime } from "../lib/format";
@@ -39,8 +40,11 @@ const POLICIES: { value: MfaPolicy; label: string }[] = [
  */
 export function SignInSecurityCard({
   onUnauthenticated,
+  isOwner = false,
 }: {
   onUnauthenticated: () => void;
+  /** Owners may mint a new recovery code; admins see whether one exists. */
+  isOwner?: boolean;
 }) {
   const settings = useAsync(() => identityApi.securityIdentity(), [], {
     onUnauthenticated,
@@ -58,6 +62,7 @@ export function SignInSecurityCard({
       ) : (
         <SignInSecurityForm data={settings.data} onSaved={settings.reload} />
       )}
+      <RecoveryCode onUnauthenticated={onUnauthenticated} isOwner={isOwner} />
       <MfaCoverage onUnauthenticated={onUnauthenticated} />
     </section>
   );
@@ -205,8 +210,8 @@ function SignInSecurityForm({
       <p className="tile-note" style={{ marginTop: 0 }}>
         One address or CIDR range per line; empty means no restriction. It
         applies to the console and the API, never to agents. A list that
-        excludes your own address is refused, and the SSO recovery (break-glass)
-        code still signs an owner in from anywhere.
+        excludes your own address is refused, and the owner recovery
+        (break-glass) code below still signs an owner in from anywhere.
       </p>
       <textarea
         className="input mono"
@@ -254,6 +259,93 @@ function SignInSecurityForm({
       >
         {busy ? "Saving…" : "Save sign-in security"}
       </button>
+    </>
+  );
+}
+
+/**
+ * The owner recovery (break-glass) code: a workspace sign-in setting, not
+ * part of either SSO configuration, so a SAML-only workspace (or one locked
+ * to an IP allow-list) has a way back in that does not need the platform
+ * operator. Saving OIDC or SAML mints one too; here an owner can mint a new
+ * one after using it, or when whoever stored it leaves.
+ */
+function RecoveryCode({
+  onUnauthenticated,
+  isOwner,
+}: {
+  onUnauthenticated: () => void;
+  isOwner: boolean;
+}) {
+  const status = useAsync(() => identityApi.recoveryCodeStatus(), [], {
+    onUnauthenticated,
+  });
+  const [code, setCode] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const mint = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await identityApi.mintRecoveryCode();
+      setCode(r.recovery_code);
+      status.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create a code");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h3 className="identity-subhead">Owner recovery code</h3>
+      <p className="tile-note" style={{ marginTop: 0 }}>
+        {recoveryCodeSummary(status.data)} It signs an owner in for 60 minutes
+        without the identity provider and from outside the IP allow-list, and
+        works once.
+      </p>
+      {status.error && !status.data ? (
+        <LoadError message={status.error} onRetry={status.reload} />
+      ) : null}
+      {code ? (
+        <div className="notice notice-warning account-recovery-code">
+          <strong>Owner recovery code — shown once.</strong> Store it with your
+          other break-glass secrets. Any earlier code no longer works.
+          <code className="secret">{code}</code>
+          <button
+            type="button"
+            className="button button-small"
+            onClick={() => setCode(undefined)}
+          >
+            I have stored it
+          </button>
+        </div>
+      ) : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      {isOwner ? (
+        status.data?.set ? (
+          <ConfirmButton
+            className="button button-small"
+            label={busy ? "Creating…" : "Replace the recovery code"}
+            armedLabel="Confirm: the current code stops working"
+            disabled={busy}
+            onConfirm={() => void mint()}
+          />
+        ) : (
+          <button
+            type="button"
+            className="button button-small"
+            disabled={busy || !status.data}
+            onClick={() => void mint()}
+          >
+            {busy ? "Creating…" : "Create a recovery code"}
+          </button>
+        )
+      ) : (
+        <p className="tile-note">Only an owner can create a new one.</p>
+      )}
     </>
   );
 }

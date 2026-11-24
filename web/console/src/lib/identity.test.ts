@@ -13,6 +13,7 @@ import {
   isMfaRequired,
   needsMfaGate,
   parseAllowlist,
+  recoveryCodeSummary,
   type SessionMfa,
 } from "./identity";
 
@@ -162,5 +163,18 @@ describe("SAML settings", () => {
       "acme.in",
       "acme.co.uk",
     ]);
+  });
+});
+
+describe("recoveryCodeSummary", () => {
+  it("says plainly whether an unused code is waiting", () => {
+    expect(recoveryCodeSummary(undefined)).toBe("");
+    expect(recoveryCodeSummary({ set: false })).toBe(
+      "There is no unused recovery code.",
+    );
+    expect(recoveryCodeSummary({ set: true })).toBe("A recovery code is set.");
+    expect(
+      recoveryCodeSummary({ set: true, created_at: new Date().toISOString() }),
+    ).toMatch(/^A recovery code was created /);
   });
 });
