@@ -138,6 +138,10 @@ type Agent struct {
 	exceptionKick      chan struct{}
 	exceptionFastUntil atomic.Int64
 	exceptionInterval  time.Duration
+
+	// scripts runs the console's signed script jobs (scripts.go); built on
+	// the first one.
+	scripts *scriptJobs
 }
 
 // Options assemble an agent.

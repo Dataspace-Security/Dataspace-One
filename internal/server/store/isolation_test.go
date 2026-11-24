@@ -95,6 +95,8 @@ var tenantScopedTables = []string{
 	// data-at-rest clean-up tasks (0111).
 	"incident_tickets", "playbooks", "playbook_runs", "incident_automation_queue",
 	"cleanup_tasks", "cleanup_link_keys",
+	// The script library, its settings, runs and per-device results (0114).
+	"scripts", "script_versions", "script_settings", "script_runs", "script_run_targets",
 }
 
 func pgCode(err error) string {

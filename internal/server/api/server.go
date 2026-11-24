@@ -119,6 +119,8 @@ type Server struct {
 	// exceptions grants approved exception requests and issues offline
 	// codes (exception_grants.go). Nil-safe through Ready.
 	exceptions *exceptions.Service
+	// scripts is the script library and its runs (scripts.go).
+	scripts scriptState
 	// mail answers the Outlook add-in's on-send checks (mail_addin.go). Nil
 	// without a bundle service, when the route answers 503.
 	mail *mailcheck.Service
@@ -454,6 +456,7 @@ func New(db *store.DB, opt Options) *Server {
 	if s.exceptions == nil && s.sealer != nil && s.bundles != nil {
 		s.exceptions = exceptions.New(s.db, s.sealer, s.bundles, s.log)
 	}
+	s.setupScripts()
 	if s.bundles != nil {
 		rec := opt.MailRecorder
 		if rec == nil {
@@ -656,6 +659,8 @@ func (s *Server) routes() {
 	// The triage inbox: tags, bulk actions, escalation to the subject's
 	// manager, tuning and trusted activity (triage_inbox.go).
 	s.registerTriageInbox()
+	// The script library, runs and their history (scripts.go).
+	s.registerScripts()
 
 	// The one endpoint gated on a grant beyond tenancy, and audited on every
 	// read including the refusals.

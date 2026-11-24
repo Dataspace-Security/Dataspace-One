@@ -69,6 +69,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/retention"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
+	"github.com/dataspace-security/dssone/internal/server/scripts"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/simulate"
 	"github.com/dataspace-security/dssone/internal/server/status"
@@ -743,6 +744,10 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, consoleURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
 		go automationSvc.Run(ctx)
+		// Script runs: settle targets whose signed job expired unanswered,
+		// and clear output past each workspace's retention. Plain updates
+		// guarded by their own predicates, so safe on every replica.
+		go scripts.RunSweeps(ctx, db, log)
 
 		go maintenance.RunFleetGauges(ctx, db, log, reg)
 		// Account clocks: dunning steps, read-only marks, day-30 suspension.

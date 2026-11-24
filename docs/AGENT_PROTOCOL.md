@@ -708,3 +708,28 @@ before using them. A refused document leaves the keys unchanged and the sync con
 An administrator can ask staged devices to install now (`POST
 /api/v1/patch/deployments/{id}/install`). That queues an `install_staged` command only for
 targets already in `staged` or `deferred`; it never installs anything that is not staged.
+
+### Scripts: `script`
+
+An administrator's script reaches a device as `kind: "script"`, whose payload is a
+`protocol.SignedScriptJob`: the job and an Ed25519 signature by the tenant key the agent pinned
+at enrolment, over `"dssone-script-job:v1\n"` followed by the payload bytes. The agent runs
+nothing that does not verify, names another device, is outside its `issued_at`..`expires_at`
+lifetime (at most seven days), or carries a `run_id` it has already run (the ledger lives in
+`<data dir>/scripts/ran.json` and is written before the script starts). A per-user install
+refuses every job unless the job says the workspace allows it (`allow_user_install`).
+
+The job names the shell (`powershell` on Windows only, started by full path with
+`-NoProfile -NonInteractive -ExecutionPolicy Bypass`; `bash` and `zsh` elsewhere, without
+startup files), a per-step timeout of 5 seconds to an hour, and a mode:
+
+- `run`: one script;
+- `detect_fix`: detect, then fix only when detect exits 1 (0 means compliant);
+- `dry_run`: detect alone. The job carries no fix, and one that did would be refused.
+
+Scripts run one at a time under the agent's own account, in a fresh directory under the data
+directory, with a minimal environment; stdout is kept to 16 KB and stderr to 4 KB per step. The
+answer is a `protocol.ScriptResult` with one step (`script`) or two (`detect`, `fix`), each with
+its exit code, output, duration and whether it timed out or was cut. A refusal is the command's
+`error`. The server moves the output onto the run's target row and clears the command row's
+copy, so the workspace's output retention applies in one place.

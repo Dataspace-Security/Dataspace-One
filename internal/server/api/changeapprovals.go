@@ -570,6 +570,10 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "unknown action")
 		return
 	}
+	if body.Action == store.ChangeActionScriptRunHigh {
+		writeError(w, r, http.StatusBadRequest, "a high-tier script always needs a second person; there is no mode to set")
+		return
+	}
 	if body.Mode != store.ChangeModeDirect && body.Mode != store.ChangeModeTwoPerson {
 		writeError(w, r, http.StatusBadRequest, "mode must be direct or two_person")
 		return
@@ -621,6 +625,9 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		return rbac.EnforcementKillSw, true
 	case store.ChangeActionBundlePublish:
 		return rbac.PolicyPublish, true
+	case store.ChangeActionScriptRunHigh:
+		// Whoever approves a high-tier script could have run it (scripts.go).
+		return scriptApprovePermission(), true
 	case store.ChangeActionAgentSecretsRotate:
 		// Owner-only to ask, like billing, so the approver is held to the
 		// level billing's is: approval.configure, an administrator.
