@@ -48,6 +48,7 @@ func (s *Server) handleGetRetention(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	planCap := billing.TenantRetentionCap(r.Context(), s.db, tenantID)
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"retention": settings,
 		// The most days of history the tenant's plan keeps, 0 for no cap. The
@@ -55,7 +56,10 @@ func (s *Server) handleGetRetention(w http.ResponseWriter, r *http.Request) {
 		// a window longer than the plan's is a setting that takes no effect;
 		// the console says so rather than show 400 days beside a plan that
 		// keeps 30.
-		"plan_cap_days": billing.TenantRetentionCap(r.Context(), s.db, tenantID),
+		"plan_cap_days": planCap,
+		// Every kind of data, configurable or not, with what applies to it:
+		// Settings > Data retention.
+		"classes": retentionClasses(settings, planCap),
 		// The bounds, so the console can label the field rather than let the
 		// user discover the floor by being refused.
 		"limits": map[string]int{
