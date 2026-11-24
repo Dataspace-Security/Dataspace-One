@@ -202,3 +202,51 @@ func TestCoachingNotesFollowTheBundle(t *testing.T) {
 		t.Errorf("coaching switched off still chose %+v", ex.Coaching)
 	}
 }
+
+func TestNoticeLinkFollowsTheBundle(t *testing.T) {
+	bundle := &policy.Bundle{Version: 1, DefaultVerdict: policy.Log, Policies: []policy.Policy{{
+		ID: "p", Version: 1, Name: "No cards to AI", Enabled: true,
+		Match: policy.Condition{All: []policy.Condition{
+			{Channel: []policy.Channel{policy.AIPrompt}},
+			{Data: &policy.DataCondition{Detector: "payment_card"}},
+		}},
+		Action: policy.Action{Verdict: policy.Block},
+	}}}
+	card := collector.Observation{Channel: collector.ChannelAIPrompt, Operation: "prompt",
+		Inline:      []byte("please check why card 4111 1111 1111 1111 was declined"),
+		Destination: collector.Destination{Kind: "web", Domain: "chat.assistant.example"}}
+	evaluate := func(obs collector.Observation) Explanation {
+		t.Helper()
+		loop := New(staticBundle{bundle}, Options{DeviceID: "dev-1", Now: func() time.Time { return time.Now().UTC() }})
+		got, err := loop.Evaluate(obs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Explain
+	}
+
+	if ex := evaluate(card); ex.NoticeURL != "" {
+		t.Errorf("no notice published, yet NoticeURL = %q", ex.NoticeURL)
+	}
+
+	for raw, want := range map[string]string{
+		"https://console.example/notice/acme": "https://console.example/notice/acme",
+		"http://localhost:8080/notice/acme":   "http://localhost:8080/notice/acme",
+		"http://console.example/notice/acme":  "",
+		"javascript:alert(1)":                 "",
+		"https://user:pw@console.example/x":   "",
+		"data:text/html,hi":                   "",
+	} {
+		bundle.NoticeURL = raw
+		if got := evaluate(card).NoticeURL; got != want {
+			t.Errorf("bundle NoticeURL %q: explanation carries %q, want %q", raw, got, want)
+		}
+	}
+
+	bundle.NoticeURL = "https://console.example/notice/acme"
+	plain := card
+	plain.Inline = []byte("nothing sensitive here")
+	if ex := evaluate(plain); ex.NoticeURL != "" {
+		t.Errorf("no deciding policy, yet NoticeURL = %q", ex.NoticeURL)
+	}
+}

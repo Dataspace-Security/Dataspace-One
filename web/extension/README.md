@@ -15,6 +15,13 @@ interception; this is that decision made concrete.
   browser coverage, which is how a user disabling the extension becomes visible
   rather than silent.
 
+- **What is recorded.** Once the organisation publishes its employee notice
+  (console: Settings, Employee notice), the block/warn panel links to it —
+  "What DSS ONE records on this device", the server's `/notice/<workspace>`
+  page. The link arrives in the agent's answer (`notice_url`, from the signed
+  bundle) and is shown only if it is https (or http to localhost, for
+  development); reading it makes no request through the extension.
+
 ## What it does not do
 
 - It cannot see native applications. A desktop client posting a file is covered

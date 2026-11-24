@@ -50,6 +50,9 @@ import { CleanupConfirm } from "./pages/CleanupConfirm";
 import { Audit } from "./pages/Audit";
 import { pageTitle } from "./lib/nav";
 import { Compliance } from "./pages/Compliance";
+import { ReportPacks } from "./pages/ReportPacks";
+import { RetentionSettings } from "./pages/RetentionSettings";
+import { EmployeeNotice } from "./pages/EmployeeNotice";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
 import { Settings as SignInSettings } from "./pages/Settings";
@@ -524,6 +527,33 @@ function Shell({
                   path="/compliance"
                   element={
                     <Compliance
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/report-packs"
+                  element={
+                    <ReportPacks
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/retention"
+                  element={
+                    <RetentionSettings
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/employee-notice"
+                  element={
+                    <EmployeeNotice
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />

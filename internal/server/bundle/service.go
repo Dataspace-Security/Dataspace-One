@@ -53,6 +53,9 @@ type Service struct {
 	// grant is consulted instead. A product absent from the map (e.g. patcher
 	// under a dslic1-derived grant) resolves to defaults only.
 	licenceGrants map[string][]string
+	// noticeBase is the public origin the employee notice is served from
+	// (SetNoticeBase); empty means bundles carry no notice link.
+	noticeBase string
 }
 
 // WithLicenceGrant attaches the on-prem entitlement authority: a per-product
@@ -369,6 +372,9 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 		return store.Bundle{}, err
 	}
 	if b.Coaching, err = s.coachingFor(ctx, tenantID); err != nil {
+		return store.Bundle{}, err
+	}
+	if b.NoticeURL, err = s.noticeURLFor(ctx, tenantID); err != nil {
 		return store.Bundle{}, err
 	}
 

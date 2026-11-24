@@ -2,9 +2,13 @@ package api
 
 import (
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // Data-subject access requests -- see internal/server/store/dsar.go for the
@@ -12,6 +16,44 @@ import (
 
 type dsarRequest struct {
 	Identifier string `json:"identifier"`
+}
+
+// dsarCategory is one line of the readable summary.
+type dsarCategory struct {
+	Key       string `json:"key"`
+	Label     string `json:"label"`
+	Count     int    `json:"count"`
+	Truncated bool   `json:"truncated"`
+}
+
+// dsarSummary is the export in a form a person can read: what was found, by
+// category, and a plain-text version to hand to the data principal.
+type dsarSummary struct {
+	Categories []dsarCategory `json:"categories"`
+	Text       string         `json:"text"`
+}
+
+func (s *Server) readSubject(w http.ResponseWriter, r *http.Request) (tenancy.Principal, store.SubjectRecord, bool) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return p, store.SubjectRecord{}, false
+	}
+	var req dsarRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return p, store.SubjectRecord{}, false
+	}
+	identifier := strings.ToLower(strings.TrimSpace(req.Identifier))
+	if identifier == "" {
+		writeError(w, r, http.StatusBadRequest, "identifier is required")
+		return p, store.SubjectRecord{}, false
+	}
+	rec, err := s.db.FindSubjectData(r.Context(), p.TenantID, identifier)
+	if err != nil {
+		s.fail(w, r, err)
+		return p, store.SubjectRecord{}, false
+	}
+	return p, rec, true
 }
 
 // handleDSARExport finds and returns everything this tenant's database holds
@@ -26,26 +68,11 @@ type dsarRequest struct {
 // metrics, which is a narrower and more sensitive read than the audit log
 // itself, in the same spirit as requireAuditor's own doc comment about what
 // an analyst is deliberately kept outside of.
+//
+// ?download=1 sends the same JSON as an attachment, the file to hand over.
 func (s *Server) handleDSARExport(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireAdmin(w, r)
+	p, rec, ok := s.readSubject(w, r)
 	if !ok {
-		return
-	}
-
-	var req dsarRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "malformed request")
-		return
-	}
-	identifier := strings.ToLower(strings.TrimSpace(req.Identifier))
-	if identifier == "" {
-		writeError(w, r, http.StatusBadRequest, "identifier is required")
-		return
-	}
-
-	rec, err := s.db.FindSubjectData(r.Context(), p.TenantID, identifier)
-	if err != nil {
-		s.fail(w, r, err)
 		return
 	}
 
@@ -71,23 +98,112 @@ func (s *Server) handleDSARExport(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	summary := summariseSubject(rec, account != nil)
+
 	// Searching for a person is itself sensitive metadata worth recording
 	// even when nothing matches -- an admin building a dossier on a
 	// colleague is exactly the pattern this audit entry exists to surface.
-	s.auditOn(r, p, "dsar.export", "subject", identifier, map[string]any{
-		"account_found": account != nil,
-		"events":        len(rec.Events), "incidents": len(rec.Incidents),
-		"incident_notes": len(rec.IncidentNotes), "approval_requests": len(rec.ApprovalRequests),
-		"audit_entries": len(rec.AuditEntries), "truncated": rec.Truncated,
-	})
+	detail := map[string]any{"account_found": account != nil, "truncated": rec.Truncated}
+	for _, c := range summary.Categories {
+		detail[c.Key] = c.Count
+	}
+	s.auditOn(r, p, "dsar.export", "subject", rec.Identifier, detail)
 
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dsar-%s.json"`,
+			rec.GeneratedAt.Format(time.DateOnly)))
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"identifier": rec.Identifier, "generated_at": rec.GeneratedAt.Format(time.RFC3339Nano),
 		"coverage_note": rec.CoverageNote, "account": account,
 		"events": rec.Events, "incidents": rec.Incidents,
 		"incident_notes": rec.IncidentNotes, "approval_requests": rec.ApprovalRequests,
 		"audit_entries": auditRows, "truncated": rec.Truncated,
+		"exception_grants":       rec.ExceptionGrants,
+		"false_positive_reports": rec.FalsePositiveReports,
+		"adaptive_escalations":   rec.AdaptiveEscalations,
+		"incident_tags":          rec.IncidentTags,
+		"pseudonym_reveals":      rec.PseudonymReveals,
+		"tamper_reports":         rec.TamperReports,
+		"mail_check_events":      rec.MailCheckEvents,
+		"erasures":               rec.Erasures,
+		"summary":                summary,
 	})
+}
+
+// handleDSARSummary returns the readable summary alone, as a text file: the
+// version of the export a data principal can read without a JSON viewer.
+func (s *Server) handleDSARSummary(w http.ResponseWriter, r *http.Request) {
+	p, rec, ok := s.readSubject(w, r)
+	if !ok {
+		return
+	}
+	summary := summariseSubject(rec, rec.Account != nil)
+	s.auditOn(r, p, "dsar.summary", "subject", rec.Identifier, map[string]any{"categories": len(summary.Categories)})
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dsar-summary-%s.txt"`,
+		rec.GeneratedAt.Format(time.DateOnly)))
+	w.Header().Set("Cache-Control", "private, no-store")
+	_, _ = w.Write([]byte(summary.Text))
+}
+
+// summariseSubject counts each category and writes the plain-language
+// summary. Every category is listed, including the empty ones: "none found"
+// is an answer the data principal is owed.
+func summariseSubject(rec store.SubjectRecord, hasAccount bool) dsarSummary {
+	truncated := map[string]bool{}
+	for _, t := range rec.Truncated {
+		truncated[t] = true
+	}
+	cats := []dsarCategory{
+		{"events", "Policy events (what happened, when, on which device and channel)", len(rec.Events), false},
+		{"mail_check_events", "  of which: email checks by the Outlook add-in", len(rec.MailCheckEvents), false},
+		{"incidents", "Incidents opened from those events", len(rec.Incidents), false},
+		{"incident_tags", "Tags on those incidents", len(rec.IncidentTags), false},
+		{"pseudonym_reveals", "Times an analyst was shown your name on a case while names were hidden", len(rec.PseudonymReveals), false},
+		{"incident_notes", "Investigation notes you wrote", len(rec.IncidentNotes), false},
+		{"approval_requests", "Exception requests you made", len(rec.ApprovalRequests), false},
+		{"exception_grants", "Exceptions granted to you", len(rec.ExceptionGrants), false},
+		{"false_positive_reports", "False-positive reports you made, with your comments", len(rec.FalsePositiveReports), false},
+		{"adaptive_escalations", "Temporary stricter blocks after repeated overrides", len(rec.AdaptiveEscalations), false},
+		{"tamper_reports", "Tamper-protection reports from devices you used", len(rec.TamperReports), false},
+		{"audit_entries", "Actions you took in the console (audit log)", len(rec.AuditEntries), false},
+	}
+	for i := range cats {
+		cats[i].Truncated = truncated[cats[i].Key]
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "Data held by DSS ONE about %s\n", rec.Identifier)
+	fmt.Fprintf(&b, "Prepared %s UTC\n\n", rec.GeneratedAt.UTC().Format("2 January 2006 15:04"))
+	if hasAccount {
+		b.WriteString("You have a console account in this workspace.\n\n")
+	} else {
+		b.WriteString("You have no console account in this workspace.\n\n")
+	}
+	b.WriteString("What was found:\n")
+	for _, c := range cats {
+		line := fmt.Sprintf("- %s: %d", strings.TrimSpace(c.Label), c.Count)
+		if c.Key == "mail_check_events" {
+			line = fmt.Sprintf("    of these, email checks by the Outlook add-in: %d", c.Count)
+		}
+		if c.Truncated {
+			line += " (more exist than one export lists; ask for the rest)"
+		}
+		b.WriteString(line + "\n")
+	}
+	if len(rec.Erasures) > 0 {
+		fmt.Fprintf(&b, "\nThis address was erased %d time(s) before, most recently on %s. "+
+			"Anything listed above was recorded after that, or could not be linked to the address then.\n",
+			len(rec.Erasures), rec.Erasures[0].ErasedAt.UTC().Format("2 January 2006"))
+	}
+	b.WriteString("\nWhat DSS ONE records: policy events only -- which policy matched, the kinds of data " +
+		"found, a masked snippet, the channel and the destination. It never records screens, keystrokes, " +
+		"browsing history, location or the list of programs you run.\n")
+	b.WriteString("\nWhat this export does not include: the masked match evidence itself (it is about the " +
+		"records that matched, not about you) and " + rec.CoverageNote + ".\n")
+	b.WriteString("\nThe full detail is in the accompanying JSON file.\n")
+	return dsarSummary{Categories: cats, Text: b.String()}
 }
 
 // handleDSARErase redacts identifier out of every free-text column that
@@ -99,6 +215,11 @@ func (s *Server) handleDSARExport(w http.ResponseWriter, r *http.Request) {
 // same reasons -- this is a narrower, more consequential action than either
 // requireAuditor's read-only governance views or the export above: it
 // changes data, irreversibly, on one named person.
+//
+// The audit chain is kept intact: nothing in it is rewritten. The erasure is
+// recorded beside it (dsar_erasures) and as a dsar.erase entry whose target
+// is the identifier's hash, not the identifier -- writing the erased address
+// into a new, permanent row would undo the erasure it records.
 func (s *Server) handleDSARErase(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAdmin(w, r)
 	if !ok {
@@ -116,7 +237,8 @@ func (s *Server) handleDSARErase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	counts, err := s.db.EraseSubjectData(r.Context(), p.TenantID, identifier)
+	by := p.UserID
+	counts, err := s.db.EraseSubjectDataBy(r.Context(), p.TenantID, identifier, &by)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -125,12 +247,15 @@ func (s *Server) handleDSARErase(w http.ResponseWriter, r *http.Request) {
 	// The counts are exactly what changed -- safe to audit in full, unlike
 	// the export's own entry, which only ever recorded how many rows a
 	// search found, never their content.
-	s.auditOn(r, p, "dsar.erase", "subject", identifier, map[string]any{
+	s.auditOn(r, p, "dsar.erase", "subject_hash", hex.EncodeToString(store.SubjectHash(p.TenantID, identifier)), map[string]any{
 		"events": counts.Events, "incidents": counts.Incidents,
 		"incident_notes": counts.IncidentNotes, "approval_requests": counts.ApprovalRequests,
+		"exception_grants": counts.ExceptionGrants, "false_positive_reports": counts.FalsePositiveReports,
+		"adaptive_escalations": counts.AdaptiveEscalations, "tamper_reports": counts.TamperReports,
 	})
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"identifier": identifier, "erased": counts,
+		"audit_note": "the audit log was not rewritten; this erasure is recorded beside it, so its hash chain still verifies",
 	})
 }
