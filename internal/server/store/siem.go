@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -18,6 +19,10 @@ type SIEMDestination struct {
 	URL      string    `json:"url"`
 	MinRisk  int       `json:"min_risk"`
 	Enabled  bool      `json:"enabled"`
+	// Config is the non-secret settings a kind needs beyond its URL -- for
+	// Sentinel, the directory, application, rule and streams. '{}' for the
+	// kinds that need none.
+	Config json.RawMessage `json:"config"`
 
 	// SecretSealed never leaves the server and is omitted from JSON. A console
 	// that could read back a webhook signing key would make the seal pointless.
@@ -25,6 +30,10 @@ type SIEMDestination struct {
 
 	CursorAt time.Time  `json:"-"`
 	CursorID *uuid.UUID `json:"-"`
+	// IncidentCursorAt/ID is the incident counterpart, for kinds that also
+	// take incidents (Sentinel).
+	IncidentCursorAt time.Time  `json:"-"`
+	IncidentCursorID *uuid.UUID `json:"-"`
 
 	LastOKAt    *time.Time `json:"last_ok_at,omitempty"`
 	LastError   string     `json:"last_error,omitempty"`
@@ -36,13 +45,14 @@ type SIEMDestination struct {
 
 const siemColumns = `id, tenant_id, name, kind, url, secret_sealed, min_risk, enabled,
 	cursor_at, cursor_id, last_ok_at, coalesce(last_error, ''), last_error_at,
-	sent_total, created_at`
+	sent_total, created_at, config, incident_cursor_at, incident_cursor_id`
 
 func scanSIEM(row pgx.Row) (SIEMDestination, error) {
 	var d SIEMDestination
 	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Kind, &d.URL, &d.SecretSealed,
 		&d.MinRisk, &d.Enabled, &d.CursorAt, &d.CursorID, &d.LastOKAt,
-		&d.LastError, &d.LastErrorAt, &d.SentTotal, &d.CreatedAt)
+		&d.LastError, &d.LastErrorAt, &d.SentTotal, &d.CreatedAt,
+		&d.Config, &d.IncidentCursorAt, &d.IncidentCursorID)
 	return d, err
 }
 
@@ -52,20 +62,24 @@ func scanSIEM(row pgx.Row) (SIEMDestination, error) {
 // destination that replayed six months of history would flood a SOC on its
 // first minute and bury whatever they were actually watching.
 func (db *DB) PutSIEMDestination(ctx context.Context, d SIEMDestination, by *uuid.UUID) (SIEMDestination, error) {
+	if len(d.Config) == 0 {
+		d.Config = json.RawMessage(`{}`)
+	}
 	err := db.InTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into siem_destinations
-				(id, tenant_id, name, kind, url, secret_sealed, min_risk, enabled, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+				(id, tenant_id, name, kind, url, secret_sealed, min_risk, enabled, created_by, config)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			on conflict (tenant_id, name) do update
 			set kind          = excluded.kind,
 			    url           = excluded.url,
+			    config        = excluded.config,
 			    secret_sealed = coalesce(excluded.secret_sealed, siem_destinations.secret_sealed),
 			    min_risk      = excluded.min_risk,
 			    enabled       = excluded.enabled
 			returning id, created_at`,
 			NewID(), d.TenantID, d.Name, d.Kind, d.URL, d.SecretSealed,
-			d.MinRisk, d.Enabled, by,
+			d.MinRisk, d.Enabled, by, d.Config,
 		).Scan(&d.ID, &d.CreatedAt)
 	})
 	if err != nil {
@@ -291,4 +305,99 @@ func clip(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// SIEMIncidentCursor reads where a destination's incident feed stands. Read
+// after the lease is taken, for the reason LeaseSIEMDestination returns the
+// event cursor from inside its own statement: the previous holder may have
+// moved it.
+func (db *DB) SIEMIncidentCursor(ctx context.Context, tenantID, destID uuid.UUID) (at time.Time, id *uuid.UUID, err error) {
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx,
+			`select incident_cursor_at, incident_cursor_id from siem_destinations where id = $1`,
+			destID).Scan(&at, &id)
+	})
+	return at, id, err
+}
+
+// ForwardedIncident is an incident as a SIEM receives it: its state at the
+// moment it last changed. UpdatedAt is the cursor key.
+type ForwardedIncident struct {
+	Incident
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// IncidentsChangedAfter returns incidents that changed after the cursor, in
+// (updated_at, id) order and no newer than lag -- the same ordering and the
+// same margin EventsAfter uses, for the same reason: updated_at is a
+// transaction's start time and a commit can land behind the cursor.
+//
+// An incident is sent each time it changes (opened, grew, assigned,
+// escalated, resolved). A SIEM keeps the latest row per incident id; the
+// history in between is what an analyst there filters on.
+func (db *DB) IncidentsChangedAfter(ctx context.Context, tenantID uuid.UUID, after time.Time,
+	afterID *uuid.UUID, lag time.Duration, limit int) ([]ForwardedIncident, error) {
+
+	if limit <= 0 || limit > 1000 {
+		limit = 250
+	}
+	var out []ForwardedIncident
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select i.id, i.status, i.resolution, i.severity, i.risk_score, coalesce(i.channel, ''),
+			       i.device_id, coalesce(d.hostname, ''), coalesce(i.user_ref, ''), i.policy_id, i.policy_version,
+			       i.first_seen, i.last_seen, i.event_count,
+			       i.assigned_to, coalesce(a.email, ''),
+			       i.resolved_at, i.sla_due_at, i.escalated_at,
+			       coalesce(pol.name, ''),
+			       array(select t.tag from incident_tags t
+			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
+			       i.updated_at
+			from incidents i
+			left join users a on a.id = i.assigned_to
+			left join devices d on d.id = i.device_id
+			left join policies pol on pol.id = i.policy_id
+			where (i.updated_at, i.id) > ($1, coalesce($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid))
+			  and i.updated_at <= now() - $3::interval
+			order by i.updated_at, i.id
+			limit $4`,
+			after, afterID, lag.String(), limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var i ForwardedIncident
+			if err := rows.Scan(&i.ID, &i.Status, &i.Resolution, &i.Severity, &i.RiskScore,
+				&i.Channel, &i.DeviceID, &i.Hostname, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
+				&i.FirstSeen, &i.LastSeen, &i.EventCount,
+				&i.AssignedTo, &i.AssignedEmail,
+				&i.ResolvedAt, &i.SLADueAt, &i.EscalatedAt,
+				&i.PolicyName, &i.Tags, &i.UpdatedAt); err != nil {
+				return err
+			}
+			out = append(out, i)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// AdvanceSIEMIncidentCursor records incident-feed progress. Counted into
+// sent_total with the events, and clears the failure state the same way.
+func (db *DB) AdvanceSIEMIncidentCursor(ctx context.Context, tenantID, destID uuid.UUID,
+	at time.Time, id uuid.UUID, sent int) error {
+
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update siem_destinations
+			set incident_cursor_at = $2,
+			    incident_cursor_id = $3,
+			    sent_total    = sent_total + $4,
+			    last_ok_at    = now(),
+			    last_error    = null,
+			    last_error_at = null
+			where id = $1`, destID, at, id, sent)
+		return err
+	})
 }
