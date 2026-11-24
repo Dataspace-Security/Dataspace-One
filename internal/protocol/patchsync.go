@@ -90,6 +90,46 @@ type PatchSyncRequest struct {
 	// KeyRotationSeq is the last patch-key rotation sequence this device has
 	// applied. The server sends only documents with a higher sequence.
 	KeyRotationSeq int64 `json:"key_rotation_seq,omitempty"`
+	// Reboot state under the tenant's reboot policy (PatchRebootPolicy):
+	// since when a restart has been pending (RFC 3339), how many times the
+	// user put it off, and when a forced restart was scheduled (RFC 3339,
+	// empty when none). Older agents leave them out.
+	RebootPendingSince string `json:"reboot_pending_since,omitempty"`
+	RebootDeferrals    int    `json:"reboot_deferrals,omitempty"`
+	RebootForcedAt     string `json:"reboot_forced_at,omitempty"`
+}
+
+// Reboot modes of a PatchRebootPolicy.
+const (
+	// RebootModeNever: the device never restarts on its own.
+	RebootModeNever = "never"
+	// RebootModeWindow: it restarts in the maintenance window after a
+	// countdown, without asking.
+	RebootModeWindow = "window"
+	// RebootModeDeferrable: the user is asked and may defer within the
+	// limits; after them the restart is forced (in the window, if any).
+	RebootModeDeferrable = "deferrable"
+)
+
+// PatchRebootPolicy is the tenant's rule for restarting after an update. It
+// rides on the sync response rather than in the signed ticket because it is
+// a tenant setting, not part of what an approver signed off, and a device
+// that has never heard it simply follows each ticket's own reboot rule.
+type PatchRebootPolicy struct {
+	Mode string `json:"mode"`
+	// MaxDeferrals and MaxDeferHours bound the user's deferrals; 0 is no
+	// bound of that kind (the server refuses a deferrable policy with
+	// neither).
+	MaxDeferrals  int `json:"max_deferrals,omitempty"`
+	MaxDeferHours int `json:"max_defer_hours,omitempty"`
+	// DeferStepMinutes is how long one deferral lasts.
+	DeferStepMinutes int `json:"defer_step_minutes,omitempty"`
+	// WindowStart/WindowEnd is the UTC HH:MM maintenance window; empty is
+	// none (a forced restart then happens as soon as it is due).
+	WindowStart string `json:"window_start,omitempty"`
+	WindowEnd   string `json:"window_end,omitempty"`
+	// CountdownMinutes is the warning before a forced restart.
+	CountdownMinutes int `json:"countdown_minutes,omitempty"`
 }
 
 // PatchSyncResponse tells the device what to do next.
@@ -105,4 +145,7 @@ type PatchSyncResponse struct {
 	// above the request's KeyRotationSeq, in ascending order. The device
 	// applies each only if a key it already pins signed it.
 	KeyRotations []SignedPatchKeyRotation `json:"key_rotations,omitempty"`
+	// RebootPolicy is the tenant's reboot policy; absent when the tenant has
+	// none, and the device then follows each ticket's own reboot rule.
+	RebootPolicy *PatchRebootPolicy `json:"reboot_policy,omitempty"`
 }

@@ -70,6 +70,10 @@ type SyncRequest struct {
 	Targets       []ReportTarget  `json:"targets,omitempty"`
 	// KeyRotationSeq is the last patch-key rotation the device has applied.
 	KeyRotationSeq int64 `json:"key_rotation_seq,omitempty"`
+	// Reboot state under the tenant's reboot policy (protocol.PatchSyncRequest).
+	RebootPendingSince string `json:"reboot_pending_since,omitempty"`
+	RebootDeferrals    int    `json:"reboot_deferrals,omitempty"`
+	RebootForcedAt     string `json:"reboot_forced_at,omitempty"`
 }
 
 // SyncResponse tells the device what to do next.
@@ -84,6 +88,8 @@ type SyncResponse struct {
 	// KeyRotations are signed patch-key rotation documents newer than the
 	// device's KeyRotationSeq, in ascending order.
 	KeyRotations []protocol.SignedPatchKeyRotation `json:"key_rotations,omitempty"`
+	// RebootPolicy is the tenant's reboot policy (settings.go), nil when none.
+	RebootPolicy *protocol.PatchRebootPolicy `json:"reboot_policy,omitempty"`
 }
 
 // reportable are the states a device may report. pending, assigned, verified
@@ -142,6 +148,11 @@ func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req Sy
 			return err
 		}
 		resp.Cancel = cancel
+		rs, err := rebootSettingsTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		resp.RebootPolicy = rs.wire()
 		return s.refreshTickets(ctx, tx, tenantID, deviceID, &resp)
 	})
 	if err != nil {
@@ -185,14 +196,29 @@ func (s *Service) upsertEndpoint(ctx context.Context, tx pgx.Tx, tenantID, devic
 	if req.RebootPending {
 		reboot = 1
 	}
+	// The reboot detail only means something while a restart is pending; a
+	// device that restarted clears it by reporting no restart pending.
+	since, forced, deferrals := "", "", 0
+	if req.RebootPending {
+		if t, ok := parseStamp(req.RebootPendingSince); ok {
+			since = t.UTC().Format(time.RFC3339)
+		}
+		if t, ok := parseStamp(req.RebootForcedAt); ok {
+			forced = t.UTC().Format(time.RFC3339)
+		}
+		deferrals = max(0, min(req.RebootDeferrals, 1000))
+	}
 	_, err = tx.Exec(ctx, `
 		insert into patch_endpoints (id, tenant_id, endpoint_id, hostname, os, os_version, build, arch, groups,
-			site, last_seen, inventory_at, reboot_pending, agent_version, enrolled_at, secret_hash, inventory)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'',$10,$11,$12,$13,$10,$14,$15)
+			site, last_seen, inventory_at, reboot_pending, agent_version, enrolled_at, secret_hash, inventory,
+			reboot_pending_since, reboot_deferrals, reboot_forced_at)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'',$10,$11,$12,$13,$10,$14,$15,$16,$17,$18)
 		on conflict (tenant_id, endpoint_id) do update set
 			hostname = excluded.hostname, os = excluded.os, os_version = excluded.os_version,
 			build = excluded.build, arch = excluded.arch, groups = excluded.groups,
 			last_seen = excluded.last_seen, reboot_pending = excluded.reboot_pending,
+			reboot_pending_since = excluded.reboot_pending_since, reboot_deferrals = excluded.reboot_deferrals,
+			reboot_forced_at = excluded.reboot_forced_at,
 			agent_version = excluded.agent_version,
 			inventory_at = case when excluded.inventory_at <> '' then excluded.inventory_at else patch_endpoints.inventory_at end,
 			inventory = case when excluded.inventory_at <> '' then excluded.inventory else patch_endpoints.inventory end,
@@ -200,7 +226,8 @@ func (s *Service) upsertEndpoint(ctx context.Context, tx pgx.Tx, tenantID, devic
 		store.NewID(), tenantID, deviceID.String(),
 		truncate(firstNonEmpty(req.Hostname, host), 255), strings.ToLower(truncate(firstNonEmpty(req.OS, osName), 64)),
 		truncate(firstNonEmpty(req.OSVersion, osVer), 255), req.Build, truncate(req.Arch, 32), string(mustJSON(groups)),
-		now, invAt, reboot, truncate(firstNonEmpty(req.AgentVersion, agent), 64), "device:"+deviceID.String(), inv)
+		now, invAt, reboot, truncate(firstNonEmpty(req.AgentVersion, agent), 64), "device:"+deviceID.String(), inv,
+		since, deferrals, forced)
 	return err
 }
 
@@ -527,10 +554,12 @@ func (s *Service) cancellations(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 		from patch_targets t
 		  join patch_deployments d on d.deployment_id = t.deployment_id
 		  join patch_packages p on p.package_id = t.package_id
-		where t.endpoint_id = $1 and t.state in ('assigned','downloading','staged','downloaded','deferred')
-		  and t.detail <> $2
-		  and (d.state not in ('active','paused')
-		       or (p.state <> 'approved' and not (d.operation = 'rollback' and p.state = 'revoked')))`,
+		where t.endpoint_id = $1 and t.detail <> $2
+		  and ((t.state in ('assigned','downloading','staged','downloaded','deferred')
+		        and (d.state not in ('active','paused')
+		             or (p.state <> 'approved' and not (d.operation = 'rollback' and p.state = 'revoked'))))
+		       -- pulled back from an outer ring after the device was told
+		       or (t.state = 'cancelled' and t.assigned_at <> ''))`,
 		epID, cancelDetail)
 	if err != nil {
 		return nil, err
