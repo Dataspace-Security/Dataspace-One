@@ -50,6 +50,22 @@ const (
 	BreakglassView    Permission = "breakglass.view"
 	BreakglassRevoke  Permission = "breakglass.revoke"
 	PeopleIdentify    Permission = "people.identify"
+
+	// IT operations (Phase 8). Each is the owner's alone by default and is
+	// inert until the owner also switches its capability on under Security
+	// controls (internal/server/itops): the permission says who may, the
+	// switch says whether anyone may. One right per act, so isolating and
+	// releasing, or seeing a screen and taking control of it, can be given
+	// to different people.
+	DeviceIsolate Permission = "device.isolate"
+	DeviceRelease Permission = "device.release"
+	FileRetrieve  Permission = "file.retrieve"
+	RemoteView    Permission = "remote.view"
+	RemoteControl Permission = "remote.control"
+	RemoteFiles   Permission = "remote.files"
+	RemoteShell   Permission = "remote.shell"
+	ScriptRun     Permission = "script.run"
+	FIMView       Permission = "fim.view"
 )
 
 const (
@@ -88,6 +104,23 @@ var catalogue = []Info{
 	{BreakglassView, "View elevation grants", "breakglass"},
 	{BreakglassRevoke, "Revoke another person's elevation grant", "breakglass"},
 	{PeopleIdentify, "See real user names in lists while pseudonyms are on, without opening a case", "privacy"},
+	{DeviceIsolate, "Cut a device off the network, except the management server, until a set time", "operations"},
+	{DeviceRelease, "Release an isolated device, and issue its offline release code", "operations"},
+	{FileRetrieve, "Request the original file behind an open incident's event, and download it", "operations"},
+	{RemoteView, "See a device's screen in a remote session", "operations"},
+	{RemoteControl, "Control a device's mouse and keyboard in a remote session", "operations"},
+	{RemoteFiles, "Move files to and from a device in a remote session", "operations"},
+	{RemoteShell, "Open a command shell on a device in a remote session", "operations"},
+	{ScriptRun, "Run a script from the library on devices", "operations"},
+	{FIMView, "See file-integrity changes on devices", "operations"},
+}
+
+// Operations is every IT-operations permission (Phase 8): the owner's by
+// default, never an administrator's, and never added by an elevation.
+var Operations = []Permission{
+	DeviceIsolate, DeviceRelease, FileRetrieve,
+	RemoteView, RemoteControl, RemoteFiles, RemoteShell,
+	ScriptRun, FIMView,
 }
 
 // Catalogue returns every permission the product knows, in a stable order.
@@ -165,7 +198,11 @@ func IsBuiltIn(role string) bool {
 //     billing.go), and people.identify: seeing real names while the tenant
 //     shows pseudonyms is the owner's by default and anyone else's only by a
 //     custom role, which an elevation never adds. Not breakglass.request:
-//     an owner has no use for elevation.
+//     an owner has no use for elevation. And every IT-operations permission
+//     (Operations): isolating a device, retrieving a file, remote sessions,
+//     scripts and FIM stay the owner's until the owner gives them to someone
+//     through a custom role, and none of them does anything until the owner
+//     has also switched its capability on.
 //   - admin: whatever IsAdmin / adminOr403 / requireAdmin let through, and
 //     incident.triage and approval.decide as investigatorOr403 / triageOr403
 //     admit every non-auditor. Not the owner-only acts.
@@ -178,6 +215,9 @@ func BuiltIn(role string) Set {
 	case builtinOwner:
 		s := adminSet()
 		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify} {
+			s[p] = struct{}{}
+		}
+		for _, p := range Operations {
 			s[p] = struct{}{}
 		}
 		return s

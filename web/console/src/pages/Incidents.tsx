@@ -19,6 +19,7 @@ import {
 import { withoutRecordLink } from "../lib/palette";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import { EvidencePanel, TriagePanel } from "../components/triage";
+import { FileRetrievals } from "../components/FileRetrievals";
 import {
   BulkBar,
   EscalateControl,
@@ -724,6 +725,10 @@ function IncidentPanel({
             events={events}
           />
         </section>
+        <FileRetrievals
+          incidentId={incident.id}
+          resolved={incident.status === "resolved"}
+        />
       </div>
 
       <div className="triage-aside-foot">

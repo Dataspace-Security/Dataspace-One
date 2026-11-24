@@ -159,3 +159,40 @@ func TestLegacyEquivalenceMatrix(t *testing.T) {
 		}
 	}
 }
+
+// TestOperationsPermissionsAreTheOwnersAlone: Phase 8's rights -- isolating a
+// device, retrieving a file, remote sessions, scripts, FIM -- belong to the
+// owner by default and to nobody else, are each separate (isolating is not
+// releasing, seeing a screen is not controlling it), and an elevation never
+// adds one.
+func TestOperationsPermissionsAreTheOwnersAlone(t *testing.T) {
+	want := []rbac.Permission{
+		"device.isolate", "device.release", "file.retrieve",
+		"remote.view", "remote.control", "remote.files", "remote.shell",
+		"script.run", "fim.view",
+	}
+	if len(rbac.Operations) != len(want) {
+		t.Fatalf("operations = %v", rbac.Operations)
+	}
+	for i, p := range want {
+		if rbac.Operations[i] != p || !rbac.Known(p) {
+			t.Errorf("operations[%d] = %q, want %q in the catalogue", i, rbac.Operations[i], p)
+		}
+		if !rbac.BuiltIn("owner").Has(p) {
+			t.Errorf("owner lacks %s", p)
+		}
+		for _, role := range []string{"admin", "analyst", "auditor"} {
+			if rbac.BuiltIn(role).Has(p) {
+				t.Errorf("%s holds %s by default", role, p)
+			}
+			if rbac.Effective(role, nil, true).Has(p) {
+				t.Errorf("an elevated %s gains %s", role, p)
+			}
+		}
+	}
+	// One right does not bring another.
+	eff := rbac.Effective("analyst", []string{"device.release", "remote.view"}, false)
+	if eff.Has(rbac.DeviceIsolate) || eff.Has(rbac.RemoteControl) || !eff.Has(rbac.DeviceRelease) || !eff.Has(rbac.RemoteView) {
+		t.Errorf("custom-role set = %v", eff.Slice())
+	}
+}

@@ -201,6 +201,16 @@ var sealedColumns = []struct {
 			where previous_secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
 		reseal: `update webhook_endpoints set previous_secret_sealed = $2 where id = $1`,
 	},
+	{
+		kind: "retrieved file",
+		// A file a device uploaded for an incident (0113), held until its
+		// retrieval expires (at most 30 days) and then cleared. Left behind
+		// by a rekey, an analyst could no longer open one still in date.
+		list: `
+			select tenant_id, path, content_sealed, false, id from file_retrievals
+			where content_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update file_retrievals set content_sealed = $2 where id = $1`,
+	},
 }
 
 func (db *DB) sealedValues(ctx context.Context, only uuid.UUID) ([]SealedValue, error) {

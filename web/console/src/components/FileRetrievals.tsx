@@ -1,0 +1,238 @@
+import { useState } from "react";
+import {
+  baseName,
+  downloadRetrieval,
+  itOpsApi,
+  reasonProblem,
+  retrievalStatusLabel,
+  retrievalTerms,
+  retrievalTone,
+  REASON_MAX,
+  shortHash,
+  type Retrieval,
+  type RetrievalCandidate,
+} from "../lib/itOps";
+import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+
+/**
+ * "Original files", for the incident panel: ask the device for the file an
+ * event in this incident named, and fetch the copy once it arrives.
+ *
+ * Only inside an open incident, only for a path the event recorded, only with
+ * a reason, and only for someone holding file.retrieve once the owner has
+ * switched file retrieval on. The copy is size-capped, encrypted at rest and
+ * deleted when it expires; downloading it also needs the evidence grant, and
+ * every request and download is audited.
+ */
+export function FileRetrievals({
+  incidentId,
+  resolved,
+}: {
+  incidentId: string;
+  resolved: boolean;
+}) {
+  const st = useAsync(() => itOpsApi.retrievals(incidentId), [incidentId], {
+    refreshMs: 30_000,
+  });
+  const [asking, setAsking] = useState<RetrievalCandidate>();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const s = st.data;
+  if (!s || !s.capability_enabled) return null;
+  if (!s.can_retrieve && s.retrievals.length === 0) return null;
+
+  const pending = new Set(
+    s.retrievals
+      .filter((r) => r.status === "requested" || r.status === "uploaded")
+      .map((r) => r.event_id),
+  );
+  const candidates = s.candidates.filter((c) => !pending.has(c.event_id));
+
+  const submit = async () => {
+    if (!asking) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await itOpsApi.requestRetrieval(incidentId, asking.event_id, reason);
+      setAsking(undefined);
+      setReason("");
+      st.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not ask the device");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label="Original files">
+      <h3 className="eyebrow">Original files</h3>
+      {s.can_retrieve && !resolved ? (
+        <p className="tile-note" style={{ marginTop: 0 }}>
+          {retrievalTerms(s)}
+        </p>
+      ) : null}
+
+      {s.can_retrieve && !resolved && candidates.length > 0 ? (
+        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          {candidates.map((c) => (
+            <li
+              key={c.event_id}
+              className="tile-note"
+              style={{ margin: "4px 0" }}
+            >
+              <span className="path" title={c.path}>
+                {baseName(c.path) || c.path}
+              </span>
+              {c.hostname ? ` on ${c.hostname}` : ""},{" "}
+              <span title={absoluteTime(c.occurred_at)}>
+                {relativeTime(c.occurred_at)}
+              </span>{" "}
+              {asking?.event_id === c.event_id ? null : (
+                <button
+                  type="button"
+                  className="linklike"
+                  onClick={() => {
+                    setAsking(c);
+                    setReason("");
+                    setError(undefined);
+                  }}
+                >
+                  Request the original
+                </button>
+              )}
+              {asking?.event_id === c.event_id ? (
+                <div
+                  className="approval-actions"
+                  role="group"
+                  aria-label="Request the original file"
+                  style={{ marginTop: 4, flexWrap: "wrap" }}
+                >
+                  <input
+                    className="input"
+                    type="text"
+                    aria-label="Reason (recorded in the audit log)"
+                    placeholder="Reason (recorded in the audit log)"
+                    maxLength={REASON_MAX}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="button button-small button-primary"
+                    disabled={busy || !!reasonProblem(reason)}
+                    onClick={() => void submit()}
+                  >
+                    {busy ? "Asking…" : "Ask the device"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-small"
+                    disabled={busy}
+                    onClick={() => setAsking(undefined)}
+                  >
+                    Cancel
+                  </button>
+                  {reason && reasonProblem(reason) ? (
+                    <p
+                      className="tile-note attention"
+                      style={{ margin: 0, width: "100%" }}
+                    >
+                      {reasonProblem(reason)}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {error ? (
+        <p className="tile-note attention" style={{ margin: "4px 0 0" }}>
+          {error}
+        </p>
+      ) : null}
+
+      {s.retrievals.length > 0 ? (
+        <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
+          {s.retrievals.map((r) => (
+            <RetrievalRow key={r.id} r={r} canDownload={s.can_download} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+function RetrievalRow({
+  r,
+  canDownload,
+}: {
+  r: Retrieval;
+  canDownload: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  return (
+    <li className="tile-note" style={{ margin: "6px 0" }}>
+      <span className="badge" data-tone={retrievalTone(r.status)}>
+        <span className="badge-dot" aria-hidden="true" />
+        {retrievalStatusLabel(r.status)}
+      </span>{" "}
+      <span className="path" title={r.path}>
+        {baseName(r.path) || r.path}
+      </span>
+      {r.hostname ? ` from ${r.hostname}` : ""}
+      {r.size_bytes !== undefined ? ` · ${formatBytes(r.size_bytes)}` : ""}
+      {r.sha256 ? (
+        <>
+          {" · "}
+          <span className="mono" title={`SHA-256 ${r.sha256}`}>
+            {shortHash(r.sha256)}
+          </span>
+        </>
+      ) : null}
+      <br />
+      Asked{" "}
+      <span title={absoluteTime(r.requested_at)}>
+        {relativeTime(r.requested_at)}
+      </span>
+      {r.requested_by_email ? ` by ${r.requested_by_email}` : ""}: {r.reason}.{" "}
+      {r.status !== "expired" ? `Deleted ${absoluteTime(r.expires_at)}.` : null}
+      {r.employee_notified ? " The person at the device was told." : ""}
+      {r.error ? <span className="attention"> {r.error}</span> : null}
+      {r.status === "uploaded" && canDownload ? (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="linklike"
+            disabled={busy}
+            onClick={() =>
+              void (async () => {
+                setBusy(true);
+                setError(undefined);
+                try {
+                  await downloadRetrieval(r);
+                } catch (err) {
+                  setError(
+                    err instanceof Error ? err.message : "Download failed",
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              })()
+            }
+          >
+            {busy ? "Downloading…" : "Download"}
+          </button>
+        </>
+      ) : null}
+      {error ? <span className="attention"> {error}</span> : null}
+    </li>
+  );
+}

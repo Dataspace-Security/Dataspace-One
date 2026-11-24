@@ -99,6 +99,9 @@ var tenantScopedTables = []string{
 	"scripts", "script_versions", "script_settings", "script_runs", "script_run_targets",
 	// The owner recovery code as a workspace sign-in setting (0116).
 	"tenant_signin_recovery",
+	// IT operations: capability switches, device isolations, file
+	// retrievals and the quiet-FIM roll-up (0113).
+	"tenant_capabilities", "device_isolations", "file_retrievals", "fim_changes",
 }
 
 func pgCode(err error) string {
