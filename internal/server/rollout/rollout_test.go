@@ -382,19 +382,103 @@ func TestMemoryCeilingHaltsTheRollout(t *testing.T) {
 	}
 }
 
-// TestTinyRingPromotesOnTimeAlone: a tenant with two laptops must not have
-// every rollout stall for want of a statistically meaningful canary.
-func TestTinyRingPromotesOnTimeAlone(t *testing.T) {
+// TestTheReportingFloorDecidesWhetherARingWidensOnItsOwn: a soaked ring
+// widens on its own only once two or more of its devices have reported on the
+// bundle. None, or one, and it waits for a person; it is not halted.
+func TestTheReportingFloorDecidesWhetherARingWidensOnItsOwn(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		reporting int
+		promote   bool
+	}{
+		{"no devices", 0, false},
+		{"one reporting device", 1, false},
+		{"two reporting devices", 2, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			ctx := context.Background()
+			record := h.publish(t)
+			for i := 0; i < c.reporting; i++ {
+				h.heartbeat(t, h.device(t, fmt.Sprintf("pilot-%d", i), store.RingInternal), record.Version, store.DeviceHealth{})
+			}
+			h.now = h.now.Add(rollout.Soak + time.Minute)
+
+			rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, err := h.svc.Promote(ctx, rl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.Promote != c.promote || a.AwaitingDevices == c.promote {
+				t.Fatalf("promote %v awaiting devices %v (%s), want promote %v",
+					a.Promote, a.AwaitingDevices, a.Reason, c.promote)
+			}
+			if a.Health.ReportingOnVersion != c.reporting {
+				t.Errorf("reporting on version = %d, want %d", a.Health.ReportingOnVersion, c.reporting)
+			}
+			after, err := h.db.RolloutByID(ctx, h.tenant.ID, rl.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := store.RingInternal
+			if c.promote {
+				want = store.RingCanary
+			}
+			if after.Status != "rolling" || after.Ring != int16(want) {
+				t.Errorf("rollout is %s at ring %d, want rolling at %d", after.Status, after.Ring, want)
+			}
+			if !c.promote && !strings.Contains(a.Reason, "manual promote") {
+				t.Errorf("reason %q does not tell the operator to promote by hand", a.Reason)
+			}
+		})
+	}
+}
+
+// Devices in the ring that are still on the old bundle, or that took the new
+// one and have not reported for hours, are not the evidence the floor counts.
+func TestOnlyRecentReportsOnTheBundleCountTowardsTheFloor(t *testing.T) {
 	h := newHarness(t)
 	record := h.publish(t)
+	h.heartbeat(t, h.device(t, "on-bundle", store.RingInternal), record.Version, store.DeviceHealth{})
+	h.heartbeat(t, h.device(t, "old-bundle", store.RingInternal), record.Version-1, store.DeviceHealth{})
+	dark := h.device(t, "went-dark", store.RingInternal)
+	h.heartbeat(t, dark, record.Version, store.DeviceHealth{})
 
-	d := h.device(t, "only-machine", store.RingInternal)
-	h.heartbeat(t, d, record.Version, store.DeviceHealth{})
-	h.now = h.now.Add(rollout.Soak + time.Minute)
+	// Three hours on, only one of them is still reporting.
+	h.now = h.now.Add(3 * time.Hour)
+	h.heartbeat(t, h.device(t, "on-bundle", store.RingInternal), record.Version, store.DeviceHealth{})
+	h.heartbeat(t, h.device(t, "old-bundle", store.RingInternal), record.Version-1, store.DeviceHealth{})
 
 	a := h.assess(t)
-	if !a.Promote {
-		t.Errorf("a one-device ring stalled the rollout: %s", a.Reason)
+	if a.Promote || !a.AwaitingDevices || a.Health.ReportingOnVersion != 1 {
+		t.Fatalf("promote %v awaiting %v reporting %d (%s): want one reporting device and a wait",
+			a.Promote, a.AwaitingDevices, a.Health.ReportingOnVersion, a.Reason)
+	}
+}
+
+// An emergency publish exists to reach a fleet now and has no soak; the floor
+// would stop it at an empty pilot ring, so it does not apply.
+func TestAnEmergencyRolloutIsNotHeldByTheReportingFloor(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.publish(t)
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rl.Speed = rollout.SpeedEmergency
+	zero := 0
+	rl.SoakSeconds = &zero
+	h.now = rl.RingEnteredAt.Add(time.Second)
+	a, err := h.svc.Assess(ctx, rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Promote || a.AwaitingDevices {
+		t.Fatalf("emergency with an empty ring: promote %v awaiting %v (%s)", a.Promote, a.AwaitingDevices, a.Reason)
 	}
 }
 
@@ -731,31 +815,28 @@ func TestAMonitorModeRingIsNotGatedOnShims(t *testing.T) {
 	}
 }
 
-// A ring with nobody in it has nothing to soak. A tenant whose few laptops all
-// hash into one ring used to wait the full soak in every ring before theirs,
-// hours in all, for a bundle that could not reach anyone in them.
-func TestAnEmptyRingDoesNotSoak(t *testing.T) {
+// An empty ring used to pass at once, so the first publish to a tenant with
+// an empty pilot ring went everywhere in minutes. It now soaks, and then
+// waits for a person: no device reported, so there is no evidence to widen on.
+func TestAnEmptyRingDoesNotWidenOnItsOwn(t *testing.T) {
 	h := newHarness(t)
 	h.publish(t)
 
-	// The bundle starts in the pilot ring, which has no devices.
 	a := h.assess(t)
-	if !a.Promote || !a.Soaked {
-		t.Fatalf("an empty pilot ring was not passed at once: promote=%v soaked=%v (%s)", a.Promote, a.Soaked, a.Reason)
+	if a.Promote || a.Soaked {
+		t.Fatalf("an empty pilot ring: promote=%v soaked=%v (%s), want it soaking", a.Promote, a.Soaked, a.Reason)
 	}
-
-	// A ring with a device in it still serves its time.
-	h.device(t, "only-laptop", store.RingInternal)
-	if a := h.assess(t); a.Promote {
-		t.Errorf("a ring with a device in it was promoted before its soak: %s", a.Reason)
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+	a = h.assess(t)
+	if a.Promote || !a.AwaitingDevices || a.Hold {
+		t.Fatalf("an empty soaked pilot ring: promote=%v awaiting=%v hold=%v (%s)", a.Promote, a.AwaitingDevices, a.Hold, a.Reason)
 	}
 }
 
-// The promoter used to ask only for rollouts whose soak had elapsed, so a fresh
-// rollout was not looked at for thirty minutes even when Assess would have
-// passed its (empty) ring at once. Asked for the way Run now asks, the rollout
-// is there, and Promote moves it on.
-func TestThePromoterSeesAFreshRolloutAndPassesAnEmptyRing(t *testing.T) {
+// The promoter sees a fresh rollout at once (Run does not filter on the soak),
+// and a soaked empty ring stays where it is, still rolling: waiting for
+// devices is not a halt.
+func TestThePromoterLeavesAnEmptyRingRollingWhereItIs(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	h.publish(t)
@@ -774,16 +855,48 @@ func TestThePromoterSeesAFreshRolloutAndPassesAnEmptyRing(t *testing.T) {
 	if len(mine) != 1 {
 		t.Fatalf("the promoter sees %d of this tenant's rollouts, want the fresh one", len(mine))
 	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
 	a, err := h.svc.Promote(ctx, mine[0])
-	if err != nil || !a.Promote {
-		t.Fatalf("promote = %+v, %v; want the empty ring passed", a, err)
+	if err != nil || a.Promote || !a.AwaitingDevices {
+		t.Fatalf("promote = %+v, %v; want the empty ring left waiting", a, err)
 	}
 	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
 	if err != nil {
 		t.Fatalf("active rollout: %v", err)
 	}
-	if rl.Ring != store.RingCanary {
-		t.Errorf("the rollout is at ring %d, want canary (%d)", rl.Ring, store.RingCanary)
+	if rl.Ring != store.RingInternal || rl.Status != "rolling" {
+		t.Errorf("the rollout is %s at ring %d, want rolling at the pilot ring", rl.Status, rl.Ring)
+	}
+}
+
+// A device that lands in a ring the rollout has already passed just receives
+// the bundle: the floor holds the frontier, not the rings behind it.
+func TestADeviceLandingInAPassedRingReceivesTheBundle(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	record := h.publish(t)
+	for _, name := range []string{"pilot-1", "pilot-2"} {
+		h.heartbeat(t, h.device(t, name, store.RingInternal), record.Version, store.DeviceHealth{})
+	}
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := h.svc.Promote(ctx, rl); err != nil || !a.Promote {
+		t.Fatalf("promote = %+v, %v", a, err)
+	}
+
+	// A new machine joins the pilot ring after the rollout left it.
+	late := h.device(t, "late-pilot", store.RingInternal)
+	got, err := h.db.LatestBundleForRing(ctx, h.tenant.ID, nil, late.RolloutRing)
+	if err != nil || got.Version != record.Version {
+		t.Fatalf("a device in the passed pilot ring got version %d (%v), want %d", got.Version, err, record.Version)
+	}
+	// And the canary ring, where the rollout now waits with nobody in it,
+	// has it too.
+	if got, err := h.db.LatestBundleForRing(ctx, h.tenant.ID, nil, store.RingCanary); err != nil || got.Version != record.Version {
+		t.Fatalf("the canary ring got version %d (%v), want %d", got.Version, err, record.Version)
 	}
 }
 
@@ -937,8 +1050,10 @@ func TestAClosedWindowHoldsPromotionWithoutHalting(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	record := h.publish(t)
-	d := h.device(t, "pilot-1", store.RingInternal)
-	h.heartbeat(t, d, record.Version, store.DeviceHealth{})
+	// Two reporting devices: the floor for widening on its own.
+	for _, name := range []string{"pilot-1", "pilot-2"} {
+		h.heartbeat(t, h.device(t, name, store.RingInternal), record.Version, store.DeviceHealth{})
+	}
 	h.now = h.now.Add(rollout.Soak + time.Minute)
 	h.closedWindow(t)
 
@@ -966,8 +1081,13 @@ func TestAFreezeHoldsPromotionUntilItEnds(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	record := h.publish(t)
-	d := h.device(t, "pilot-1", store.RingInternal)
-	h.heartbeat(t, d, record.Version, store.DeviceHealth{})
+	// Two reporting devices: the floor for widening on its own.
+	var pilots []store.Device
+	for _, name := range []string{"pilot-1", "pilot-2"} {
+		d := h.device(t, name, store.RingInternal)
+		pilots = append(pilots, d)
+		h.heartbeat(t, d, record.Version, store.DeviceHealth{})
+	}
 	h.now = h.now.Add(rollout.Soak + time.Minute)
 
 	until := h.now.Add(48 * time.Hour)
@@ -981,6 +1101,11 @@ func TestAFreezeHoldsPromotionUntilItEnds(t *testing.T) {
 		t.Fatalf("during a freeze: promote %v frozen %v (%s)", a.Promote, a.Frozen, a.Reason)
 	}
 	h.now = until.Add(time.Minute)
+	// The devices kept reporting through the freeze; the floor counts recent
+	// reports, so report again at the new clock.
+	for _, d := range pilots {
+		h.heartbeat(t, d, record.Version, store.DeviceHealth{})
+	}
 	if a := h.assess(t); !a.Promote {
 		t.Errorf("after the freeze: %s", a.Reason)
 	}

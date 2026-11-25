@@ -158,6 +158,8 @@ export function rolloutState(r: RollingRollout): {
       tone: "warning",
       text: `Held for review. ${capitalise(a.reason.replace(/^held for review: /, ""))}. Promote it anyway if this is what the change was meant to do, or halt or roll it back.`,
     };
+  if (a.awaiting_devices)
+    return { tone: "warning", text: awaitingDevicesText(r.ring_name) };
   if (a.awaiting_approval)
     return {
       tone: "info",
@@ -172,6 +174,15 @@ export function rolloutState(r: RollingRollout): {
     return { tone: "success", text: `Ready to widen: ${a.reason}.` };
   if (a.soaked) return { tone: "warning", text: `Held back: ${a.reason}.` };
   return { tone: "info", text: `Waiting: ${a.reason}.` };
+}
+
+/**
+ * A soaked ring with fewer than two devices reporting on the bundle does not
+ * widen on its own (the server's reporting floor); this is what the operator
+ * reads, wherever the rollout is shown.
+ */
+export function awaitingDevicesText(ringName: string): string {
+  return `Waiting at ${ringName}: needs 2+ reporting devices to advance, or promote it manually.`;
 }
 
 function capitalise(s: string): string {
