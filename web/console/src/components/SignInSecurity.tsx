@@ -30,6 +30,13 @@ import {
   Switch,
 } from "./ui";
 import { buttonVariants } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
+
+/** handleMintRecoveryCode: owners only, shown once, replaces any earlier code. */
+export const CREATE_RECOVERY_HINT =
+  "Makes an owner recovery code and shows it here once, for you to store with your other break-glass secrets.";
+export const REPLACE_RECOVERY_HINT =
+  "Makes a new owner recovery code, shown here once, and the code stored now stops working.";
 
 const POLICIES: { value: MfaPolicy; label: string }[] = [
   { value: "off", label: "Not required" },
@@ -326,21 +333,32 @@ function RecoveryCode({
       {error ? <Notice tone="error">{error}</Notice> : null}
       {isOwner ? (
         status.data?.set ? (
-          <ConfirmButton
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            label={busy ? "Creating…" : "Replace the recovery code"}
-            armedLabel="Confirm: the current code stops working"
-            disabled={busy}
-            onConfirm={() => void mint()}
-          />
+          <Hint text={REPLACE_RECOVERY_HINT}>
+            <span className="inline-flex" tabIndex={busy ? 0 : undefined}>
+              <ConfirmButton
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                label={busy ? "Creating…" : "Replace the recovery code"}
+                armedLabel="Confirm: the current code stops working"
+                disabled={busy}
+                onConfirm={() => void mint()}
+              />
+            </span>
+          </Hint>
         ) : (
-          <Button variant="outline" size="sm"
-            type="button"
-            disabled={busy || !status.data}
-            onClick={() => void mint()}
-          >
-            {busy ? "Creating…" : "Create a recovery code"}
-          </Button>
+          <Hint text={CREATE_RECOVERY_HINT}>
+            <span
+              className="inline-flex"
+              tabIndex={busy || !status.data ? 0 : undefined}
+            >
+              <Button variant="outline" size="sm"
+                type="button"
+                disabled={busy || !status.data}
+                onClick={() => void mint()}
+              >
+                {busy ? "Creating…" : "Create a recovery code"}
+              </Button>
+            </span>
+          </Hint>
         )
       ) : (
         <p className="text-xs text-muted-foreground mt-1.5">Only an owner can create a new one.</p>

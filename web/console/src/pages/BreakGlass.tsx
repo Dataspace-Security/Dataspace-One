@@ -14,6 +14,13 @@ import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
+
+/** breakglass.Activate and Revoke: no approver, owners told both times. */
+export const REQUEST_ELEVATION_HINT =
+  "Gives you the elevated permissions at once, with no approver, until the time you pick runs out, and every owner is notified.";
+export const END_GRANT_HINT =
+  "Asks why, then takes the elevated permissions away from this holder at once, and every owner is notified that it ended.";
 
 /**
  * Break-glass elevation: a time-boxed, reason-required grant of the admin
@@ -185,13 +192,20 @@ export function BreakGlass({
                   ))}
                 </select>
               </div>
-              <button
-                className={buttonVariants({ variant: "default" })}
-                disabled={busy || !!problem || !!myLive}
-                onClick={() => void request()}
-              >
-                {busy ? "Requesting…" : "Request elevation"}
-              </button>
+              <Hint text={REQUEST_ELEVATION_HINT}>
+                <span
+                  className="inline-flex"
+                  tabIndex={busy || !!problem || !!myLive ? 0 : undefined}
+                >
+                  <button
+                    className={buttonVariants({ variant: "default" })}
+                    disabled={busy || !!problem || !!myLive}
+                    onClick={() => void request()}
+                  >
+                    {busy ? "Requesting…" : "Request elevation"}
+                  </button>
+                </span>
+              </Hint>
               {myLive ? (
                 <span
                   className="tile-note attention"
@@ -278,16 +292,18 @@ export function BreakGlass({
                       {isAuditor ? null : (
                         <td style={{ textAlign: "right" }}>
                           {mayRevoke(g, session.user_id, isOwner) ? (
-                            <button
-                              type="button"
-                              className={buttonVariants({ variant: "destructive", size: "sm" })}
-                              onClick={() => {
-                                setRevoking(g);
-                                setRevokeWhy("");
-                              }}
-                            >
-                              End
-                            </button>
+                            <Hint text={END_GRANT_HINT}>
+                              <button
+                                type="button"
+                                className={buttonVariants({ variant: "destructive", size: "sm" })}
+                                onClick={() => {
+                                  setRevoking(g);
+                                  setRevokeWhy("");
+                                }}
+                              >
+                                End
+                              </button>
+                            </Hint>
                           ) : null}
                         </td>
                       )}
