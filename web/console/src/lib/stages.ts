@@ -196,9 +196,10 @@ export function rolloutState(r: RollingRollout): {
 }
 
 /**
- * A soaked ring with fewer than two devices reporting on the bundle does not
- * widen on its own (the server's reporting floor); this is what the operator
- * reads, wherever the rollout is shown.
+ * A soaked ring short of its reporting floor does not widen on its own; this
+ * is what the operator reads, wherever the rollout is shown. The floor: the
+ * pilot ring needs 2 reporting devices; a later ring with 0 devices is
+ * skipped; any other later ring needs min(2, devices) reporting.
  */
 export function awaitingDevicesText(ringName: string, needed = 2): string {
   const need =
