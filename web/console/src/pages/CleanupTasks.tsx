@@ -11,6 +11,7 @@ import {
 } from "../lib/integrations";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, Switch } from "../components/ui";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Clean-up tasks: files from the data-at-rest scan, sent to the person they
@@ -85,7 +86,11 @@ export function CleanupTasks({
         {(["open", "done", "dismissed"] as CleanupStatus[]).map((s) => (
           <button
             key={s}
-            className={s === status ? "button button-primary" : "button"}
+            className={
+              s === status
+                ? buttonVariants({ variant: "default" })
+                : buttonVariants({ variant: "outline" })
+            }
             onClick={() => setStatus(s)}
           >
             {s.charAt(0).toUpperCase() + s.slice(1)}
@@ -171,7 +176,7 @@ export function CleanupTasks({
                       {t.status === "open" ? (
                         <>
                           <button
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             disabled={busy === t.id}
                             onClick={() =>
                               void act(
@@ -188,7 +193,7 @@ export function CleanupTasks({
                             Done
                           </button>{" "}
                           <button
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             disabled={busy === t.id}
                             onClick={() =>
                               void act(
@@ -206,7 +211,7 @@ export function CleanupTasks({
                           </button>{" "}
                           {t.owner_email ? (
                             <button
-                              className="button button-small"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
                               disabled={busy === t.id}
                               onClick={() => void resend(t)}
                             >
@@ -216,7 +221,7 @@ export function CleanupTasks({
                         </>
                       ) : (
                         <button
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           disabled={busy === t.id}
                           onClick={() =>
                             void act(
@@ -300,13 +305,13 @@ export function CleanupToolbar({
       </select>
       <Switch checked={notify} onChange={setNotify} label="Email the owners" />
       <button
-        className="button button-primary"
+        className={buttonVariants({ variant: "default" })}
         disabled={busy}
         onClick={() => void create()}
       >
         {busy ? "Creating…" : "Create clean-up tasks"}
       </button>
-      <button className="button" onClick={onClear} disabled={busy}>
+      <button className={buttonVariants({ variant: "outline" })} onClick={onClear} disabled={busy}>
         Clear
       </button>
       {error ? <span className="attention">{error}</span> : null}

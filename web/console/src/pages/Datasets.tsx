@@ -10,6 +10,8 @@ import {
   ConfirmButton,
 } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Exact-match datasets.
@@ -119,10 +121,9 @@ export function Datasets({
           <form className="inline-form" onSubmit={upload}>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="dataset-name">Name</label>
-              <input
+              <Input
                 id="dataset-name"
                 name="name"
-                className="input"
                 placeholder="customers"
                 pattern="[a-z0-9][a-z0-9_\-]{1,62}"
                 title="Lowercase letters, digits, hyphen or underscore"
@@ -131,17 +132,16 @@ export function Datasets({
             </div>
             <div className="field" style={{ margin: 0, flex: 1 }}>
               <label htmlFor="dataset-file">CSV, with a header row</label>
-              <input
+              <Input
                 id="dataset-file"
                 name="file"
-                className="input"
                 type="file"
                 accept=".csv,text/csv"
                 required
               />
             </div>
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               type="submit"
               disabled={busy}
             >
@@ -206,7 +206,7 @@ export function Datasets({
                     {isAdmin ? (
                       <td>
                         <ConfirmButton
-                          className="button button-small button-danger"
+                          className={buttonVariants({ variant: "destructive", size: "sm" })}
                           label="Delete"
                           onConfirm={() => remove(d.name)}
                         />

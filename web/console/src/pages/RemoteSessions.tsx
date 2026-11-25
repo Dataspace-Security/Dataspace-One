@@ -9,6 +9,7 @@ import {
 } from "../lib/remote";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
 import {
   EmptyState,
   LoadError,
@@ -111,13 +112,13 @@ export function RemoteSessions({
                       {s.unattended ? " · unattended" : ""}
                     </td>
                     <td>
-                      <span
+                      <Badge
                         className="badge"
                         data-tone={consentTone(s.consent)}
                       >
                         <span className="badge-dot" aria-hidden="true" />
                         {CONSENT_LABEL[s.consent]}
-                      </span>
+                      </Badge>
                       {s.local_user ? (
                         <span className="tile-note"> {s.local_user}</span>
                       ) : null}

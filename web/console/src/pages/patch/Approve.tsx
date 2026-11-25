@@ -8,6 +8,7 @@ import {
   vendorSignatureTone,
 } from "../../lib/patch";
 import { useAsync } from "../../lib/useAsync";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
@@ -248,7 +249,7 @@ function PackageRows({
                   ? actions.map(([action, text]) => (
                       <button
                         key={action}
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         onClick={() =>
                           onAct(p, action, `${text} ${p.title} ${p.version}`)
                         }
@@ -316,13 +317,13 @@ function DeploymentRows({
                 {isAdmin ? (
                   <div style={{ display: "flex", gap: 8 }}>
                     <button
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={() => onAct(d, "approve", `Approve ${d.name}`)}
                     >
                       Approve
                     </button>
                     <button
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={() => onAct(d, "reject", `Reject ${d.name}`)}
                     >
                       Reject

@@ -25,6 +25,9 @@ import {
 } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import { AgentVersionCard } from "../components/AgentVersionCard";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
@@ -187,13 +190,13 @@ function PromotionWindow({
   return (
     <div className="card" style={{ marginBottom: 16 }}>
       <h2 className="card-title">Promotion window</h2>
-      <span
+      <Badge
         className="badge"
         data-tone={w.open_now ? "good" : frozen ? "critical" : "warning"}
       >
         <span className="badge-dot" aria-hidden="true" />
         {w.open_now ? "Open now" : frozen ? "Frozen" : "Closed now"}
-      </span>
+      </Badge>
       <p className="tile-note" style={{ marginTop: 8 }}>
         {windowSummary(w)}
         {frozen
@@ -208,7 +211,7 @@ function PromotionWindow({
       </p>
       {isAdmin && !editing ? (
         <button
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={() => setEditing(true)}
         >
           Change
@@ -314,9 +317,8 @@ function WindowForm({
       <div className="window-times">
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="window-start">From</label>
-          <input
+          <Input
             id="window-start"
-            className="input"
             value={start}
             disabled={!enabled}
             onChange={(e) => setStart(e.target.value)}
@@ -324,9 +326,8 @@ function WindowForm({
         </div>
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="window-end">Until</label>
-          <input
+          <Input
             id="window-end"
-            className="input"
             value={end}
             disabled={!enabled}
             onChange={(e) => setEnd(e.target.value)}
@@ -335,9 +336,8 @@ function WindowForm({
       </div>
       <div className="field" style={{ margin: 0 }}>
         <label htmlFor="window-zone">Timezone</label>
-        <input
+        <Input
           id="window-zone"
-          className="input"
           value={zone}
           disabled={!enabled}
           onChange={(e) => setZone(e.target.value)}
@@ -348,9 +348,8 @@ function WindowForm({
         <label htmlFor="window-freeze">
           Freeze all promotion until (optional)
         </label>
-        <input
+        <Input
           id="window-freeze"
-          className="input"
           type="date"
           value={freeze}
           onChange={(e) => setFreeze(e.target.value)}
@@ -359,9 +358,8 @@ function WindowForm({
       {freeze ? (
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="window-reason">Why</label>
-          <input
+          <Input
             id="window-reason"
-            className="input"
             value={reason}
             maxLength={500}
             onChange={(e) => setReason(e.target.value)}
@@ -371,14 +369,14 @@ function WindowForm({
       ) : null}
       <div className="triage-actions">
         <button
-          className="button button-primary button-small"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           onClick={save}
           disabled={busy || (enabled && days === 0)}
         >
           {busy ? "Saving…" : "Save"}
         </button>
         <button
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={onCancel}
           disabled={busy}
         >
@@ -397,10 +395,10 @@ function StopState({ state }: { state: RolloutStatus["enforcement"] }) {
     <div className={state.disabled ? "card card-alarm" : "card"}>
       <h2 className="card-title">Emergency stop</h2>
       <p style={{ margin: 0 }}>
-        <span className="badge" data-tone={badge.tone}>
+        <Badge className="badge" data-tone={badge.tone}>
           <span className="badge-dot" aria-hidden="true" />
           {badge.label}
-        </span>
+        </Badge>
       </p>
       <p className="tile-note">
         {state.disabled
@@ -443,7 +441,7 @@ function RollBackControl({
       {!open ? (
         <button
           type="button"
-          className="button button-danger"
+          className={buttonVariants({ variant: "destructive" })}
           onClick={() => setOpen(true)}
           disabled={busy !== undefined}
         >
@@ -552,13 +550,13 @@ function RingLadder({ data }: { data: RolloutStatus }) {
                   <span className="muted"> {share.toFixed(0)}%</span>
                 </td>
                 <td data-label="Current bundle">
-                  <span
+                  <Badge
                     className="badge"
                     data-tone={reached ? "good" : "neutral"}
                   >
                     <span className="badge-dot" aria-hidden="true" />
                     {reached ? "delivered" : "waiting"}
-                  </span>
+                  </Badge>
                 </td>
               </tr>
             );
@@ -608,7 +606,7 @@ function ActiveRollout({
       <h2 className="card-title">
         Bundle v{row.bundle_version} · {scope} · {row.ring_name}
         {speed !== "standard" ? (
-          <span
+          <Badge
             className="badge"
             data-tone={speed === "emergency" ? "critical" : "info"}
             title={SPEED_INFO[speed].description}
@@ -616,7 +614,7 @@ function ActiveRollout({
           >
             <span className="badge-dot" aria-hidden="true" />
             {SPEED_INFO[speed].label}
-          </span>
+          </Badge>
         ) : null}
       </h2>
       <p className="tile-note" style={{ marginTop: -6 }}>
@@ -747,10 +745,10 @@ function ImpactTable({ impact }: { impact: RolloutImpact }) {
               <td data-label="Measure" data-wide>
                 <div>{METRIC_LABEL[m.name] ?? m.name}</div>
                 {m.tripped ? (
-                  <span className="badge" data-tone="warning">
+                  <Badge className="badge" data-tone="warning">
                     <span className="badge-dot" aria-hidden="true" />
                     {impactComparison(m)}
-                  </span>
+                  </Badge>
                 ) : (
                   <span className="tile-note" style={{ margin: 0 }}>
                     {impactComparison(m)}
@@ -812,14 +810,14 @@ function RolloutControls({
     <div style={{ marginTop: 16 }}>
       <div className="rollout-actions">
         <button
-          className="button button-primary"
+          className={buttonVariants({ variant: "default" })}
           onClick={() => onPromote(false)}
           disabled={busy !== undefined || needsForce}
         >
           {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
         </button>
         <button
-          className="button"
+          className={buttonVariants({ variant: "outline" })}
           onClick={() => setHalting((open) => !open)}
           disabled={busy !== undefined}
         >
@@ -835,7 +833,7 @@ function RolloutControls({
               ? "Policy impact is well above earlier versions. If that is what this change was meant to do, promote it anyway; it is recorded as an override in the audit log."
               : "The fleet's health is over a threshold. Promoting anyway is recorded as an override in the audit log."}{" "}
           <button
-            className="button button-small button-danger"
+            className={buttonVariants({ variant: "destructive", size: "sm" })}
             onClick={() => onPromote(true)}
             disabled={busy !== undefined}
           >
@@ -857,16 +855,15 @@ function RolloutControls({
         >
           <div className="field" style={{ margin: 0, flex: 1 }}>
             <label htmlFor="halt-reason">What did you see?</label>
-            <input
+            <Input
               id="halt-reason"
-              className="input"
               type="text"
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               placeholder="e.g. agents restarting on the finance laptops"
             />
           </div>
-          <button className="button button-danger" type="submit">
+          <button className={buttonVariants({ variant: "destructive" })} type="submit">
             Halt
           </button>
         </form>
@@ -913,7 +910,7 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                   v{row.bundle_version}
                 </td>
                 <td data-label="Status">
-                  <span
+                  <Badge
                     className="badge"
                     data-tone={
                       row.status === "complete"
@@ -935,7 +932,7 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                       : row.status === "rolled_back"
                         ? "rolled back"
                         : row.status}
-                  </span>
+                  </Badge>
                 </td>
                 <td data-label="Reached" className="muted">
                   {row.status === "complete" ? "every ring" : row.ring_name}

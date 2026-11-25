@@ -36,6 +36,8 @@ import {
 } from "../lib/dashboard";
 import { useAsync } from "../lib/useAsync";
 import { UserName } from "../components/UserName";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   LoadError,
@@ -230,7 +232,7 @@ export function Dashboard({
             <UpdatedStamp updatedAt={updatedAt} pollMs={POLL_MS} />
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={refresh}
             >
               <RefreshCw size={14} strokeWidth={2.25} aria-hidden="true" />{" "}
@@ -263,10 +265,10 @@ export function Dashboard({
         </div>
         {needs.map((n) => (
           <Link key={n.key} to={n.href} className="needs-row">
-            <span className="badge" data-tone={n.tone}>
+            <Badge className="badge" data-tone={n.tone}>
               <span className="badge-dot" aria-hidden="true" />
               {n.label}
-            </span>
+            </Badge>
             <span>
               <strong>{n.title}</strong> <span className="muted">{n.sub}</span>
             </span>
@@ -610,8 +612,8 @@ function GetStarted({
               <Link
                 className={
                   x === next
-                    ? "button button-small button-primary"
-                    : "button button-small"
+                    ? buttonVariants({ variant: "default", size: "sm" })
+                    : buttonVariants({ variant: "outline", size: "sm" })
                 }
                 to={x.href}
               >

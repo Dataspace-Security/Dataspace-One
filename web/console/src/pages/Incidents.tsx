@@ -29,6 +29,7 @@ import {
   TrustedActivityView,
   TuningView,
 } from "../components/inbox";
+import { Badge } from "@/components/ui/badge";
 import {
   Chip,
   Destination,
@@ -73,6 +74,7 @@ import { UserName } from "../components/UserName";
 import { RevealButton } from "../components/RevealButton";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { AllowDeviceLink } from "../components/AllowDevice";
+import { buttonVariants } from "@/components/ui/button";
 
 type View = "queue" | "tuning" | "trusted";
 
@@ -245,7 +247,7 @@ function Queue({
           {done}{" "}
           <button
             type="button"
-            className="link-button"
+            className={buttonVariants({ variant: "link" })}
             onClick={() => setDone(undefined)}
           >
             dismiss
@@ -290,7 +292,7 @@ function Queue({
         {anyFilter ? (
           <button
             type="button"
-            className="link-button"
+            className={buttonVariants({ variant: "link" })}
             onClick={() => {
               setHighOnly(false);
               setOverdueOnly(false);
@@ -303,7 +305,7 @@ function Queue({
         <span className="muted filters-status">
           Showing {rows.length} of {total}
         </span>
-        <button className="button button-small" onClick={reload}>
+        <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={reload}>
           Refresh
         </button>
       </div>
@@ -472,9 +474,9 @@ function IncidentRow({
         {(incident.tags ?? []).length > 0 ? (
           <div className="inbox-row-tags">
             {(incident.tags ?? []).map((t) => (
-              <span key={t} className="badge" data-tone="neutral">
+              <Badge key={t} className="badge" data-tone="neutral">
                 {t}
-              </span>
+              </Badge>
             ))}
           </div>
         ) : null}
@@ -495,7 +497,7 @@ function IncidentRow({
       <td data-wide>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={(e) => {
             e.stopPropagation();
             onSelect();
@@ -617,7 +619,7 @@ function IncidentPanel({
           </span>
           <button
             type="button"
-            className="button button-small button-icon"
+            className={buttonVariants({ variant: "outline", size: "icon-sm" })}
             onClick={onClose}
             aria-label="Close incident panel"
           >
@@ -748,7 +750,7 @@ function IncidentPanel({
             {incident.status !== "waiting" && incident.status !== "resolved" ? (
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 disabled={busy}
                 title="Parked on someone outside the security team. Still open, still on the SLA clock."
                 onClick={() =>
@@ -764,7 +766,7 @@ function IncidentPanel({
             {incident.status === "waiting" ? (
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 disabled={busy}
                 onClick={() =>
                   act(
@@ -779,7 +781,7 @@ function IncidentPanel({
             {isAdmin && host && incident.policy_id ? (
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 disabled={busy}
                 title={`Events to ${host} under this policy will still be recorded but will no longer open incidents. Reversible under Trusted activity.`}
                 onClick={() =>
@@ -830,7 +832,7 @@ function IncidentPanel({
           session.role === "admin" ||
           session.role === "auditor" ? (
             <a
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               href={`/api/v1/incidents/${incident.id}/breach-notification`}
               title="A starting point for the regulator-facing report a severe incident may require -- review with counsel before sending anything."
             >
@@ -855,7 +857,7 @@ function IncidentPanel({
           {canTriage ? (
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={createTicket}
               disabled={ticketBusy || (pickDestination && !ticketDestination)}
               title="Open a ServiceNow or Jira record for this incident, or send it to your ticketing webhook (see Settings › Ticketing)."

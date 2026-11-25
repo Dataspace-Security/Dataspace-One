@@ -32,6 +32,9 @@ import { RemoteConnectAction } from "../components/RemoteConnect";
 import { DevicePatches } from "../components/DevicePatches";
 import { PlanContext } from "../components/PlanNotice";
 import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 const RING_NAMES = [
   "internal",
@@ -440,7 +443,7 @@ export function Devices({
         actions={
           <div style={{ display: "flex", gap: 8 }}>
             <button
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               onClick={() => {
                 devices.reload();
                 quarantined.reload();
@@ -448,7 +451,7 @@ export function Devices({
             >
               Refresh
             </button>
-            <Link className="button button-primary" to="/devices/add">
+            <Link className={buttonVariants({ variant: "default" })} to="/devices/add">
               Add devices
             </Link>
           </div>
@@ -539,7 +542,7 @@ export function Devices({
       ) : null}
 
       <div className="filters">
-        <input
+        <Input
           className="input input-search"
           type="search"
           value={query_}
@@ -579,7 +582,7 @@ export function Devices({
         {anyFilter ? (
           <button
             type="button"
-            className="link-button"
+            className={buttonVariants({ variant: "link" })}
             onClick={() => {
               setQuery("");
               setActiveOnly(false);
@@ -674,16 +677,16 @@ export function Devices({
                       </td>
                       <td data-label="Web channel">
                         {device.ExtensionOK ? (
-                          <span className="badge" data-tone="good">
+                          <Badge className="badge" data-tone="good">
                             <span className="badge-dot" aria-hidden="true" />
                             watched
-                          </span>
+                          </Badge>
                         ) : (
                           <>
-                            <span className="badge" data-tone="warning">
+                            <Badge className="badge" data-tone="warning">
                               <span className="badge-dot" aria-hidden="true" />
                               no extension
-                            </span>
+                            </Badge>
                             <div className="tile-note" style={{ margin: 0 }}>
                               uploads and pastes are not inspected
                             </div>
@@ -823,10 +826,10 @@ function ContentCell({
   if (device.ContentRejected) {
     return (
       <>
-        <span className="badge" data-tone="critical">
+        <Badge className="badge" data-tone="critical">
           <span className="badge-dot" aria-hidden="true" />
           refused
-        </span>
+        </Badge>
         <div className="tile-note" style={{ margin: 0 }}>
           running built-in detectors
         </div>
@@ -842,18 +845,18 @@ function ContentCell({
 
   if (device.ContentVersion === distributing) {
     return (
-      <span className="badge" data-tone="good">
+      <Badge className="badge" data-tone="good">
         <span className="badge-dot" aria-hidden="true" />v{distributing}
-      </span>
+      </Badge>
     );
   }
 
   return (
     <>
-      <span className="badge" data-tone="warning">
+      <Badge className="badge" data-tone="warning">
         <span className="badge-dot" aria-hidden="true" />
         {device.ContentVersion > 0 ? `v${device.ContentVersion}` : "built-in"}
-      </span>
+      </Badge>
       <div className="tile-note" style={{ margin: 0 }}>
         behind v{distributing}
       </div>
@@ -878,14 +881,14 @@ function ContentCell({
 function UserModeBadge({ device }: { device: Device }) {
   if (!device.UserMode || device.RetiredAt) return null;
   return (
-    <span
+    <Badge
       className="badge"
       data-tone="warning"
       title="Installed without administrator rights: runs only while the user is signed in, sees only their files, and they can stop it. Install the MSI or run the installer as administrator for full coverage."
     >
       <span className="badge-dot" aria-hidden="true" />
       user mode
-    </span>
+    </Badge>
   );
 }
 
@@ -904,18 +907,18 @@ function EnforcementCell({ device }: { device: Device }) {
   }
   if (device.ShimHealthy) {
     return (
-      <span className="badge" data-tone="good">
+      <Badge className="badge" data-tone="good">
         <span className="badge-dot" aria-hidden="true" />
         enforce
-      </span>
+      </Badge>
     );
   }
   return (
     <>
-      <span className="badge" data-tone="critical">
+      <Badge className="badge" data-tone="critical">
         <span className="badge-dot" aria-hidden="true" />
         not blocking
-      </span>
+      </Badge>
       <div className="tile-note" style={{ margin: 0 }}>
         set to enforce, no kernel shim
       </div>
@@ -944,10 +947,10 @@ function DeliveryCell({ device }: { device: Device }) {
   if (device.EventsDropped > 0) {
     return (
       <>
-        <span className="badge" data-tone="critical">
+        <Badge className="badge" data-tone="critical">
           <span className="badge-dot" aria-hidden="true" />
           {device.EventsDropped.toLocaleString()} lost
-        </span>
+        </Badge>
         {/* The long form goes in the title. This table already carries twelve
           columns, and a four-line note here pushed the admin controls off a
           laptop screen. */}
@@ -964,10 +967,10 @@ function DeliveryCell({ device }: { device: Device }) {
   if (device.SpoolDepth > 0) {
     return (
       <>
-        <span className="badge" data-tone="warning">
+        <Badge className="badge" data-tone="warning">
           <span className="badge-dot" aria-hidden="true" />
           {device.SpoolDepth.toLocaleString()} queued
-        </span>
+        </Badge>
         <div
           className="tile-note"
           style={{ margin: 0 }}
@@ -979,10 +982,10 @@ function DeliveryCell({ device }: { device: Device }) {
     );
   }
   return (
-    <span className="badge" data-tone="good">
+    <Badge className="badge" data-tone="good">
       <span className="badge-dot" aria-hidden="true" />
       delivered
-    </span>
+    </Badge>
   );
 }
 
@@ -1032,7 +1035,7 @@ function DeviceDrawer({
           </span>
           <button
             type="button"
-            className="button button-small button-icon"
+            className={buttonVariants({ variant: "outline", size: "icon-sm" })}
             onClick={onClose}
             aria-label="Close device panel"
           >
@@ -1043,21 +1046,21 @@ function DeviceDrawer({
         <div className="device-badges">
           <ModeCell device={device} />
           {device.RetiredAt ? (
-            <span className="badge" data-tone="neutral">
+            <Badge className="badge" data-tone="neutral">
               <span className="badge-dot" aria-hidden="true" />
               retired
-            </span>
+            </Badge>
           ) : quarantined ? (
-            <span className="badge" data-tone="warning">
+            <Badge className="badge" data-tone="warning">
               <span className="badge-dot" aria-hidden="true" />
               quarantined
-            </span>
+            </Badge>
           ) : null}
           {device.InsecureTransport && !device.RetiredAt ? (
-            <span className="badge" data-tone="critical">
+            <Badge className="badge" data-tone="critical">
               <span className="badge-dot" aria-hidden="true" />
               insecure transport
-            </span>
+            </Badge>
           ) : null}
         </div>
       </div>

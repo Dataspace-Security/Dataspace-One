@@ -27,6 +27,9 @@ import {
 import { SignInSecurityCard } from "../components/SignInSecurity";
 import { CapabilitiesCard } from "../components/CapabilitiesCard";
 import { RemoteConnectSettings } from "../components/RemoteConnectSettings";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -195,8 +198,8 @@ function TamperProtectionCard({
               type="button"
               className={
                 asking
-                  ? "button button-small button-primary"
-                  : "button button-small button-danger"
+                  ? buttonVariants({ variant: "default", size: "sm" })
+                  : buttonVariants({ variant: "destructive", size: "sm" })
               }
               disabled={busy}
               onClick={() => void apply(asking!)}
@@ -205,7 +208,7 @@ function TamperProtectionCard({
             </button>
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               disabled={busy}
               onClick={() => setAsking(undefined)}
             >
@@ -341,7 +344,7 @@ function RotateCard({
       ) : !asking ? (
         <button
           type="button"
-          className="button button-danger"
+          className={buttonVariants({ variant: "destructive" })}
           disabled={!sec.available || busy}
           onClick={() => setAsking(true)}
         >
@@ -359,8 +362,7 @@ function RotateCard({
           <strong>Rotate every agent secret?</strong>
           <span>{rotateConfirm(sec)}</span>
           <div className="confirm-inline-row">
-            <input
-              className="input"
+            <Input
               type="text"
               aria-label={gated ? "Reason (required)" : "Reason (optional)"}
               placeholder={
@@ -375,14 +377,14 @@ function RotateCard({
             />
             <button
               type="submit"
-              className="button button-small button-danger"
+              className={buttonVariants({ variant: "destructive", size: "sm" })}
               disabled={busy || !!problem}
             >
               {busy ? "Working…" : gated ? "Ask for approval" : "Rotate now"}
             </button>
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               disabled={busy}
               onClick={() => setAsking(false)}
             >
@@ -455,13 +457,13 @@ function TamperReports({
                       {r.hostname || r.device_id.slice(0, 8)}
                     </td>
                     <td data-label="What happened">
-                      <span
+                      <Badge
                         className="badge"
                         data-tone={tamperKindTone(r.kind)}
                       >
                         <span className="badge-dot" aria-hidden="true" />
                         {tamperKindLabel(r.kind)}
-                      </span>
+                      </Badge>
                       {r.detail ? (
                         <span className="muted"> {r.detail}</span>
                       ) : null}
@@ -473,7 +475,7 @@ function TamperReports({
                       <td>
                         <button
                           type="button"
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           disabled={busy}
                           onClick={() => void acknowledge(r.device_id)}
                         >
@@ -490,7 +492,7 @@ function TamperReports({
             <p className="tile-note">
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 disabled={busy}
                 onClick={() => void acknowledge()}
               >

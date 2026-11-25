@@ -37,6 +37,9 @@ import { useAsync } from "../lib/useAsync";
 import { Loading, Notice, PageHead } from "../components/ui";
 import { usePlanIncludes } from "../components/PlanNotice";
 import { AgentInstall } from "../components/AgentInstall";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /**
  * The first-run checklist, at /welcome.
@@ -212,13 +215,13 @@ export function Onboarding({
 
         <div className="onboarding-foot">
           {state.data?.complete ? (
-            <Link className="button button-primary" to="/">
+            <Link className={buttonVariants({ variant: "default" })} to="/">
               Go to Home
             </Link>
           ) : null}
           <button
             type="button"
-            className="button"
+            className={buttonVariants({ variant: "outline" })}
             onClick={skip}
             disabled={skipping}
           >
@@ -316,7 +319,7 @@ function InstallStep({
             </span>
             <button
               type="button"
-              className="button button-small button-primary"
+              className={buttonVariants({ variant: "default", size: "sm" })}
               onClick={next}
             >
               Next: choose what to protect
@@ -338,9 +341,8 @@ function InstallStep({
             <div className="onboarding-fields">
               <div className="field">
                 <label htmlFor="ob-label">Label</label>
-                <input
+                <Input
                   id="ob-label"
-                  className="input"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   placeholder="Pilot laptops"
@@ -348,9 +350,8 @@ function InstallStep({
               </div>
               <div className="field">
                 <label htmlFor="ob-max">Max uses</label>
-                <input
+                <Input
                   id="ob-max"
-                  className="input"
                   type="number"
                   min={1}
                   value={maxUses}
@@ -361,9 +362,8 @@ function InstallStep({
               </div>
               <div className="field">
                 <label htmlFor="ob-days">Expires in (days)</label>
-                <input
+                <Input
                   id="ob-days"
-                  className="input"
                   type="number"
                   min={1}
                   max={90}
@@ -380,7 +380,7 @@ function InstallStep({
             {!token ? (
               <button
                 type="button"
-                className="button button-primary onboarding-self-start"
+                className={cn(buttonVariants({ variant: "default" }), "onboarding-self-start")}
                 onClick={mint}
                 disabled={busy || !label.trim()}
               >
@@ -396,7 +396,7 @@ function InstallStep({
                     </code>
                     <button
                       type="button"
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={copy}
                     >
                       {copied ? "Copied" : "Copy"}
@@ -541,7 +541,7 @@ function ProtectStep({
         <div className="onboarding-row">
           <button
             type="button"
-            className="button button-primary"
+            className={buttonVariants({ variant: "default" })}
             onClick={switchOn}
             disabled={busy || toCreate.length === 0}
           >
@@ -576,7 +576,7 @@ function ProtectStep({
             </span>
             <button
               type="button"
-              className="button button-small button-primary"
+              className={buttonVariants({ variant: "default", size: "sm" })}
               onClick={next}
             >
               Next: send a test event
@@ -650,12 +650,12 @@ function TestStep({
         <div className="onboarding-row">
           <button
             type="button"
-            className="button button-primary"
+            className={buttonVariants({ variant: "default" })}
             onClick={download}
           >
             Download {TEST_FILE_NAME}
           </button>
-          <button type="button" className="button" onClick={copy}>
+          <button type="button" className={buttonVariants({ variant: "outline" })} onClick={copy}>
             {copied ? "Copied" : "Copy the text"}
           </button>
         </div>
@@ -668,7 +668,7 @@ function TestStep({
           <span className="onboarding-grow">
             <strong>{stepDetail(state, "first_event")}</strong>
           </span>
-          <Link className="button button-small" to="/events">
+          <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/events">
             See all events
           </Link>
         </div>
@@ -679,7 +679,7 @@ function TestStep({
       </div>
 
       <div className="onboarding-row">
-        <button type="button" className="button button-primary" onClick={next}>
+        <button type="button" className={buttonVariants({ variant: "default" })} onClick={next}>
           Next: invite a colleague
         </button>
       </div>
@@ -705,7 +705,7 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
             <span className="onboarding-grow">
               <strong>{stepDetail(state, "invite_team")}</strong>
             </span>
-            <Link className="button button-small button-primary" to="/">
+            <Link className={buttonVariants({ variant: "default", size: "sm" })} to="/">
               Go to Home
             </Link>
           </div>
@@ -721,7 +721,7 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
           already exist.
         </p>
         <div className="onboarding-row">
-          <Link className="button button-primary" to={TEAM_PATH}>
+          <Link className={buttonVariants({ variant: "default" })} to={TEAM_PATH}>
             Open sign-in settings
           </Link>
           <span className="muted">

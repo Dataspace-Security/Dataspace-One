@@ -18,6 +18,10 @@ import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { destinationsApi } from "../lib/destinations";
 import { Notice, Segmented } from "../components/ui";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   APPROVE_SAFE_CHANNELS,
   CHANNEL_LABELS,
@@ -193,9 +197,8 @@ function ListInput({
           ))}
         </ul>
       ) : null}
-      <input
+      <Input
         id={id}
-        className="input"
         value={draft}
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
@@ -391,9 +394,8 @@ export function PolicyEditor({
           <div className="editor-grid">
             <div className="field">
               <label htmlFor="pname">Name</label>
-              <input
+              <Input
                 id="pname"
-                className="input"
                 value={state.name}
                 onChange={(e) => set("name", e.target.value)}
                 placeholder="Block Aadhaar to removable media"
@@ -417,9 +419,8 @@ export function PolicyEditor({
 
             <div className="field">
               <label htmlFor="porder">Evaluation order</label>
-              <input
+              <Input
                 id="porder"
-                className="input"
                 type="number"
                 min={1}
                 value={state.evalOrder}
@@ -496,7 +497,7 @@ export function PolicyEditor({
                     {p.step !== step ? (
                       <button
                         type="button"
-                        className="link-button"
+                        className={buttonVariants({ variant: "link" })}
                         onClick={() => setStep(p.step)}
                       >
                         {STEP_LABELS[p.step]}:
@@ -513,7 +514,7 @@ export function PolicyEditor({
             {stepIndex > 0 ? (
               <button
                 type="button"
-                className="button"
+                className={buttonVariants({ variant: "outline" })}
                 onClick={() => setStep(EDITOR_STEPS[stepIndex - 1]!)}
                 disabled={busy !== undefined}
               >
@@ -523,7 +524,7 @@ export function PolicyEditor({
             {stepIndex < EDITOR_STEPS.length - 1 ? (
               <button
                 type="button"
-                className="button"
+                className={buttonVariants({ variant: "outline" })}
                 onClick={() => setStep(EDITOR_STEPS[stepIndex + 1]!)}
                 disabled={busy !== undefined}
               >
@@ -531,7 +532,7 @@ export function PolicyEditor({
               </button>
             ) : null}
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               onClick={save}
               disabled={busy !== undefined}
             >
@@ -542,7 +543,7 @@ export function PolicyEditor({
                   : `Create policy in ${RUNG_INFO[rungOf(state.verdict, stage)].label}`}
             </button>
             <button
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               onClick={onCancel}
               disabled={busy !== undefined}
             >
@@ -558,7 +559,7 @@ export function PolicyEditor({
                 Simulate against recent events
               </h3>
               <button
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 onClick={simulate}
                 disabled={busy !== undefined}
               >
@@ -686,9 +687,8 @@ function WhatStep({
             </div>
             <div className="field">
               <label htmlFor={`pcount-${i}`}>Minimum matches</label>
-              <input
+              <Input
                 id={`pcount-${i}`}
-                className="input"
                 type="number"
                 min={0}
                 value={row.minCount}
@@ -699,9 +699,8 @@ function WhatStep({
             </div>
             <div className="field">
               <label htmlFor={`pconf-${i}`}>Minimum confidence</label>
-              <input
+              <Input
                 id={`pconf-${i}`}
-                className="input"
                 type="number"
                 step={0.05}
                 min={0}
@@ -718,7 +717,7 @@ function WhatStep({
             </div>
             <button
               type="button"
-              className="button button-small detector-remove"
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "detector-remove")}
               aria-label={`Remove detector ${i + 1}`}
               onClick={() =>
                 set(
@@ -735,7 +734,7 @@ function WhatStep({
         <div>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() =>
               set("detectors", [...state.detectors, emptyDetectorRow()])
             }
@@ -791,9 +790,8 @@ function WhatStep({
         <div className="editor-grid">
           <div className="field">
             <label htmlFor="pdataset">Dataset</label>
-            <input
+            <Input
               id="pdataset"
-              className="input"
               value={state.dataset}
               placeholder="customers"
               onChange={(e) => set("dataset", e.target.value)}
@@ -801,9 +799,8 @@ function WhatStep({
           </div>
           <div className="field">
             <label htmlFor="pminrecords">Minimum records</label>
-            <input
+            <Input
               id="pminrecords"
-              className="input"
               type="number"
               min={0}
               value={state.minRecords}
@@ -813,9 +810,8 @@ function WhatStep({
           </div>
           <div className="field">
             <label htmlFor="pminfields">Fields per record</label>
-            <input
+            <Input
               id="pminfields"
-              className="input"
               type="number"
               min={0}
               value={state.minFields}
@@ -832,9 +828,8 @@ function WhatStep({
         <div className="editor-grid">
           <div className="field">
             <label htmlFor="pfingerprint">Document fingerprint</label>
-            <input
+            <Input
               id="pfingerprint"
-              className="input"
               value={state.fingerprint}
               placeholder="board-minutes-2026"
               onChange={(e) => set("fingerprint", e.target.value)}
@@ -842,9 +837,8 @@ function WhatStep({
           </div>
           <div className="field">
             <label htmlFor="pminsim">Minimum similarity</label>
-            <input
+            <Input
               id="pminsim"
-              className="input"
               type="number"
               step={0.05}
               min={0}
@@ -1350,9 +1344,8 @@ function ThenStep({
         <legend>What the employee sees</legend>
         <div className="field">
           <label htmlFor="pmessage">Message shown to the user</label>
-          <input
+          <Input
             id="pmessage"
-            className="input"
             value={state.message}
             onChange={(e) => set("message", e.target.value)}
             placeholder="Aadhaar data cannot be copied to removable media."
@@ -1360,9 +1353,8 @@ function ThenStep({
         </div>
         <div className="field">
           <label htmlFor="pinstead">What to do instead</label>
-          <input
+          <Input
             id="pinstead"
-            className="input"
             value={state.instead}
             maxLength={300}
             onChange={(e) => set("instead", e.target.value)}
@@ -1375,9 +1367,8 @@ function ThenStep({
         {state.channels.length === 0 || state.channels.includes("ai_prompt") ? (
           <div className="field">
             <label htmlFor="paitool">Approved AI tool (optional)</label>
-            <input
+            <Input
               id="paitool"
-              className="input"
               type="url"
               value={state.approvedAITool}
               onChange={(e) => set("approvedAITool", e.target.value)}
@@ -1644,12 +1635,12 @@ function EnforcementNotes({
               <th scope="row">{n.label}</th>
               {OSES.map((os) => (
                 <td key={os}>
-                  <span
+                  <Badge
                     className="badge"
                     data-tone={outcomeTone(n.outcomes[os])}
                   >
                     {outcomeLabel(n.outcomes[os], verdict)}
-                  </span>
+                  </Badge>
                 </td>
               ))}
               <td className="muted">{n.note}</td>

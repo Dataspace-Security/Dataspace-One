@@ -8,6 +8,9 @@ import {
   type SignupStarted,
 } from "../lib/api";
 import { Notice, ThemeToggle } from "../components/ui";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   PERSONAL_MAILBOX_MESSAGE,
   PLANS,
@@ -255,7 +258,7 @@ export function Signup({
               />
               <div className="field">
                 <label htmlFor="su-name">Your name</label>
-                <input
+                <Input
                   id="su-name"
                   className="input signup-input"
                   autoFocus
@@ -267,7 +270,7 @@ export function Signup({
               </div>
               <div className="field">
                 <label htmlFor="su-email">Work email</label>
-                <input
+                <Input
                   id="su-email"
                   className="input signup-input"
                   type="email"
@@ -289,7 +292,7 @@ export function Signup({
                 from then on, alongside single sign-on once it is set up.
               </p>
               <button
-                className="button button-primary signup-primary"
+                className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
                 type="submit"
                 disabled={accountStepBlocked({ name, email, offered })}
               >
@@ -328,7 +331,7 @@ export function Signup({
               />
               <div className="field">
                 <label htmlFor="su-org">Organization</label>
-                <input
+                <Input
                   id="su-org"
                   className="input signup-input"
                   autoFocus
@@ -344,7 +347,7 @@ export function Signup({
               <div className="field">
                 <label htmlFor="su-slug">Workspace URL</label>
                 <div className="signup-slug" data-state={availability.status}>
-                  <input
+                  <Input
                     id="su-slug"
                     className="mono"
                     value={slug}
@@ -414,13 +417,13 @@ export function Signup({
               <div className="signup-actions">
                 <button
                   type="button"
-                  className="button signup-primary"
+                  className={cn(buttonVariants({ variant: "outline" }), "signup-primary")}
                   onClick={() => setPhase("account")}
                 >
                   Back
                 </button>
                 <button
-                  className="button button-primary signup-primary"
+                  className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
                   type="submit"
                   disabled={workspaceStepBlocked({
                     org,
@@ -473,14 +476,14 @@ export function Signup({
               <div className="signup-actions">
                 <button
                   type="button"
-                  className="button signup-primary"
+                  className={cn(buttonVariants({ variant: "outline" }), "signup-primary")}
                   onClick={() => setPhase("workspace")}
                   disabled={busy}
                 >
                   Back
                 </button>
                 <button
-                  className="button button-primary signup-primary"
+                  className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
                   type="submit"
                   disabled={busy || offered === false}
                 >
@@ -503,7 +506,7 @@ export function Signup({
               />
               <div className="field">
                 <label htmlFor="su-code">6-digit code</label>
-                <input
+                <Input
                   id="su-code"
                   className="input login-code-input"
                   autoFocus
@@ -520,7 +523,7 @@ export function Signup({
               </div>
               {error ? <Notice>{error}</Notice> : null}
               <button
-                className="button button-primary signup-primary"
+                className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
                 type="submit"
                 disabled={busy || code.length !== 6}
               >
@@ -530,7 +533,7 @@ export function Signup({
               <div className="signup-actions signup-actions-quiet">
                 <button
                   type="button"
-                  className="button button-small login-link-button"
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
                   onClick={() => {
                     setError(undefined);
                     setPhase("plan");
@@ -541,7 +544,7 @@ export function Signup({
                 </button>
                 <button
                   type="button"
-                  className="button button-small login-link-button"
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
                   onClick={() => void startSignup()}
                   disabled={busy}
                 >
@@ -566,8 +569,7 @@ export function Signup({
               <div className="signup-invites">
                 {invites.map((row, i) => (
                   <div className="signup-invite-row" key={i}>
-                    <input
-                      className="input"
+                    <Input
                       type="email"
                       value={row.email}
                       onChange={(e) =>
@@ -603,7 +605,7 @@ export function Signup({
                     </select>
                     <button
                       type="button"
-                      className="button button-small button-icon"
+                      className={buttonVariants({ variant: "outline", size: "icon-sm" })}
                       aria-label="Remove row"
                       onClick={() =>
                         setInvites(invites.filter((_, j) => j !== i))
@@ -633,7 +635,7 @@ export function Signup({
               </div>
               {inviteNote ? <Notice tone="warning">{inviteNote}</Notice> : null}
               <button
-                className="button button-primary signup-primary"
+                className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
                 type="submit"
                 disabled={busy}
               >

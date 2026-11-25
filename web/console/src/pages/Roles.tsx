@@ -9,6 +9,9 @@ import {
   roleNameProblem,
 } from "../lib/rbac";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Chip,
   ConfirmButton,
@@ -246,7 +249,7 @@ function RolesCard({
         {canEdit ? (
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             aria-expanded={creating}
             onClick={() => setCreating((v) => !v)}
           >
@@ -303,14 +306,14 @@ function RolesCard({
               <div className="hooks-actions">
                 <button
                   type="button"
-                  className="button button-small"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
                   disabled={busy !== undefined}
                   onClick={() => setEditing(role)}
                 >
                   <Pencil size={14} aria-hidden="true" /> Edit
                 </button>
                 <ConfirmButton
-                  className="button button-small button-danger"
+                  className={buttonVariants({ variant: "destructive", size: "sm" })}
                   disabled={busy !== undefined}
                   label="Delete"
                   armedLabel="Confirm delete"
@@ -436,7 +439,7 @@ function RoleForm({
       {role ? null : (
         <div className="field" style={{ margin: "0 0 10px" }}>
           <label htmlFor="role-name">Name</label>
-          <input
+          <Input
             id="role-name"
             className="input mono"
             value={name}
@@ -456,9 +459,8 @@ function RoleForm({
 
       <div className="field" style={{ margin: "0 0 10px" }}>
         <label htmlFor="role-description">Description</label>
-        <input
+        <Input
           id="role-description"
-          className="input"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="What this role is for"
@@ -488,14 +490,14 @@ function RoleForm({
       <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
         <button
           type="submit"
-          className="button button-primary"
+          className={buttonVariants({ variant: "default" })}
           disabled={!canSave}
         >
           {busy ? "Saving…" : role ? "Save" : "Create role"}
         </button>
         <button
           type="button"
-          className="button"
+          className={buttonVariants({ variant: "outline" })}
           onClick={onCancel}
           disabled={busy !== undefined}
         >
@@ -631,23 +633,23 @@ function AssignmentCard({
               gap: 4,
             }}
           >
-            <span
+            <Badge
               className="badge"
               data-tone="neutral"
               title="The role from the Members page; a custom role only adds to it."
             >
               <span className="badge-dot" aria-hidden="true" />
               built-in: {d.built_in}
-            </span>
+            </Badge>
             {d.group_roles.length ? (
-              <span
+              <Badge
                 className="badge"
                 data-tone="info"
                 title="Added by the groups this person is in (see SCIM groups); not changed here."
               >
                 <span className="badge-dot" aria-hidden="true" />
                 via groups: {d.group_roles.join(", ")}
-              </span>
+              </Badge>
             ) : null}
           </div>
 
@@ -679,7 +681,7 @@ function AssignmentCard({
             <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
               <button
                 type="button"
-                className="button button-primary button-small"
+                className={buttonVariants({ variant: "default", size: "sm" })}
                 disabled={busy !== undefined}
                 onClick={() => void save()}
               >

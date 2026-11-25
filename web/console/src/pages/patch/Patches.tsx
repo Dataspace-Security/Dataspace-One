@@ -25,6 +25,8 @@ import {
   type UpdateFilter,
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
+import { Textarea } from "@/components/ui/textarea";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
@@ -409,7 +411,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                       {isAdmin ? (
                         <button
                           type="button"
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           onClick={() => setEditing(r)}
                           title="What kind of update this is and which CVEs it fixes"
                         >
@@ -419,7 +421,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                       {isAdmin && r.status === "deferred" ? (
                         <button
                           type="button"
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           disabled={busy}
                           onClick={() => start("undefer", r)}
                         >
@@ -562,19 +564,19 @@ function MetaEditor({
           CVEs it fixes (comma or space separated; ones in the title always
           count)
         </label>
-        <textarea
+        <Textarea
           id="meta-cves"
-          className="input mono"
+          className="mono"
           rows={2}
           value={cves}
           onChange={(e) => setCves(e.target.value)}
         />
       </div>
       <div className="chips">
-        <button type="submit" className="button button-primary" disabled={busy}>
+        <button type="submit" className={buttonVariants({ variant: "default" })} disabled={busy}>
           {busy ? "Saving…" : "Save"}
         </button>
-        <button type="button" className="button" onClick={() => onDone()}>
+        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={() => onDone()}>
           Cancel
         </button>
       </div>

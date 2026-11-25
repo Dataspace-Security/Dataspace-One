@@ -13,6 +13,10 @@ import {
 } from "../lib/destinations";
 import { relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
   EmptyState,
@@ -89,7 +93,7 @@ export function Destinations({
           canEdit && !editing ? (
             <button
               type="button"
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               onClick={() =>
                 setEditing({
                   slug: "",
@@ -160,7 +164,7 @@ export function Destinations({
                     <td className="row-actions">
                       <button
                         type="button"
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         onClick={() =>
                           setEditing({
                             slug: g.slug,
@@ -200,7 +204,7 @@ export function Destinations({
                 </span>
                 <button
                   type="button"
-                  className="button button-small"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
                   disabled={busy}
                   onClick={() => save(s)}
                 >
@@ -256,9 +260,8 @@ function GroupForm({
       </h2>
       <div className="field">
         <label htmlFor="dg-name">Name</label>
-        <input
+        <Input
           id="dg-name"
-          className="input"
           value={name}
           required
           maxLength={80}
@@ -269,7 +272,7 @@ function GroupForm({
       {isNew ? (
         <div className="field">
           <label htmlFor="dg-slug">Name in policies</label>
-          <input
+          <Input
             id="dg-slug"
             className="input mono"
             value={slug}
@@ -282,9 +285,9 @@ function GroupForm({
       ) : null}
       <div className="field">
         <label htmlFor="dg-domains">Websites</label>
-        <textarea
+        <Textarea
           id="dg-domains"
-          className="input mono"
+          className="mono"
           rows={5}
           value={domains}
           onChange={(e) => setDomains(e.target.value)}
@@ -314,26 +317,35 @@ function GroupForm({
         </div>
         <div className="field">
           <label htmlFor="dg-account">Whose account</label>
-          <select
-            id="dg-account"
-            className="input"
+          <Select
             value={account}
-            onChange={(e) => setAccount(e.target.value)}
+            onValueChange={(v) => setAccount(v)}
           >
-            <option value="mixed">Either</option>
-            <option value="personal">Personal</option>
-            <option value="corporate">The company's</option>
-          </select>
+            <SelectTrigger id="dg-account">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="mixed">
+                Either
+              </SelectItem>
+              <SelectItem value="personal">
+                Personal
+              </SelectItem>
+              <SelectItem value="corporate">
+                The company's
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
       <div className="filters" style={{ marginBottom: 0 }}>
         <button
-          className="button button-primary"
+          className={buttonVariants({ variant: "default" })}
           disabled={busy || !name.trim() || parsed.length === 0}
         >
           {busy ? "Saving…" : "Save list"}
         </button>
-        <button type="button" className="button" onClick={onCancel}>
+        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onCancel}>
           Cancel
         </button>
       </div>
@@ -361,14 +373,14 @@ function UrlTester() {
     <form className="card" style={{ marginBottom: 20 }} onSubmit={run}>
       <h2 className="card-title">Test an address</h2>
       <div className="onboarding-row">
-        <input
+        <Input
           className="input onboarding-grow"
           aria-label="Address to test"
           placeholder="https://drive.google.com/drive/my-drive"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
         />
-        <button className="button" disabled={!url.trim()}>
+        <button className={buttonVariants({ variant: "outline" })} disabled={!url.trim()}>
           Test
         </button>
       </div>

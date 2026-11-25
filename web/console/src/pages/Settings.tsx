@@ -26,6 +26,9 @@ import { PlanNotice } from "../components/PlanNotice";
 import { TwoStepCard } from "../components/TwoStep";
 import { SamlCard } from "../components/SamlCard";
 import { identityApi, type WorkspaceSession } from "../lib/identity";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Presets for the identity providers a tenant is most likely to already run:
@@ -157,7 +160,7 @@ function UsersCard({
             ? users.error
             : `${rows.length} human account${rows.length === 1 ? "" : "s"} on this tenant. Roles, invitations, suspensions and removals are managed on the Members page.`}
       </p>
-      <Link className="button button-small" to="/members">
+      <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/members">
         Manage members →
       </Link>
     </div>
@@ -272,7 +275,7 @@ function SessionsCard({
                 <td>
                   {entry.current ? null : (
                     <button
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={() => revoke(entry.id)}
                       disabled={revoking === entry.id}
                     >
@@ -361,7 +364,7 @@ function WorkspaceSessions({
                 <td>
                   {entry.current ? null : (
                     <ConfirmButton
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       label={revoking === entry.id ? "Ending…" : "Revoke"}
                       armedLabel="Confirm revoke"
                       disabled={revoking === entry.id}
@@ -496,7 +499,7 @@ function SSOCard({
           <code className="secret">{recoveryCode}</code>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() => setRecoveryCode(undefined)}
           >
             I have stored it
@@ -534,9 +537,8 @@ function SSOCard({
 
       <div className="field">
         <label htmlFor="sso-issuer">Issuer URL</label>
-        <input
+        <Input
           id="sso-issuer"
-          className="input"
           value={issuer}
           onChange={(e) => setIssuer(e.target.value)}
           placeholder={activePreset.placeholder}
@@ -547,9 +549,8 @@ function SSOCard({
       <div className="inline-form">
         <div className="field" style={{ margin: 0, flex: 1 }}>
           <label htmlFor="sso-client-id">Client ID</label>
-          <input
+          <Input
             id="sso-client-id"
-            className="input"
             value={clientID}
             onChange={(e) => setClientID(e.target.value)}
             autoComplete="off"
@@ -564,10 +565,9 @@ function SSOCard({
               </span>
             ) : null}
           </label>
-          <input
+          <Input
             id="sso-client-secret"
             type="password"
-            className="input"
             value={clientSecret}
             onChange={(e) => setClientSecret(e.target.value)}
             autoComplete="new-password"
@@ -580,9 +580,8 @@ function SSOCard({
         <label htmlFor="sso-domains">
           Allowed email domains <span className="tile-note">(optional)</span>
         </label>
-        <input
+        <Input
           id="sso-domains"
-          className="input"
           value={domains}
           onChange={(e) => setDomains(e.target.value)}
           placeholder="alpha-bank.example, alpha-bank.co.in"
@@ -615,23 +614,32 @@ function SSOCard({
       {provision ? (
         <div className="field">
           <label htmlFor="sso-role">Role for new accounts</label>
-          <select
-            id="sso-role"
-            className="select"
+          <Select
             value={role}
-            onChange={(e) => setRole(e.target.value)}
+            onValueChange={(v) => setRole(v)}
           >
-            <option value="analyst">Analyst</option>
-            <option value="auditor">Auditor</option>
-            <option value="admin">Admin</option>
-          </select>
+            <SelectTrigger id="sso-role">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="analyst">
+                Analyst
+              </SelectItem>
+              <SelectItem value="auditor">
+                Auditor
+              </SelectItem>
+              <SelectItem value="admin">
+                Admin
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       ) : null}
 
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
 
       <button
-        className="button button-primary"
+        className={buttonVariants({ variant: "default" })}
         onClick={save}
         disabled={saving}
         style={{ marginTop: 8 }}
@@ -736,20 +744,18 @@ function ServiceAccountsCard({
           >
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="sa-email">Identifier</label>
-              <input
+              <Input
                 id="sa-email"
                 name="email"
-                className="input"
                 placeholder="ci-integration@service.internal"
                 required
               />
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="sa-name">Display name</label>
-              <input
+              <Input
                 id="sa-name"
                 name="display_name"
-                className="input"
                 placeholder="CI pipeline"
               />
             </div>
@@ -767,7 +773,7 @@ function ServiceAccountsCard({
               </select>
             </div>
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               type="submit"
               disabled={creating}
             >
@@ -834,7 +840,7 @@ function ServiceAccountRow({
         <td>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={onToggle}
             style={{ marginRight: 8 }}
           >
@@ -857,7 +863,7 @@ function ServiceAccountRow({
           <td>
             {account.disabled ? null : (
               <ConfirmButton
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 label="Disable"
                 armedLabel="Confirm disable"
                 onConfirm={onDisable}
@@ -953,10 +959,9 @@ function TokenManager({
         >
           <div className="field" style={{ margin: 0 }}>
             <label htmlFor={`token-label-${accountID}`}>Label</label>
-            <input
+            <Input
               id={`token-label-${accountID}`}
               name="label"
-              className="input"
               placeholder="prod ci runner"
             />
           </div>
@@ -964,10 +969,9 @@ function TokenManager({
             <label htmlFor={`token-expires-${accountID}`}>
               Expires in (days)
             </label>
-            <input
+            <Input
               id={`token-expires-${accountID}`}
               name="expires_in_days"
-              className="input"
               type="number"
               min={1}
               max={400}
@@ -975,7 +979,7 @@ function TokenManager({
             />
           </div>
           <button
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             type="submit"
             disabled={minting}
           >
@@ -1028,7 +1032,7 @@ function TokenManager({
                   <td>
                     {token.revoked_at ? null : (
                       <ConfirmButton
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         label="Revoke"
                         armedLabel="Confirm revoke"
                         onConfirm={() => revoke(token.id)}

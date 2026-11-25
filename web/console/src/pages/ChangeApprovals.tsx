@@ -12,6 +12,9 @@ import {
   statusTone,
 } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -230,10 +233,10 @@ function OutcomeBadge({ a }: { a: ChangeApproval }) {
       ? "approved, apply failed"
       : statusLabel(a.status);
   return (
-    <span className="badge" data-tone={tone}>
+    <Badge className="badge" data-tone={tone}>
       <span className="badge-dot" aria-hidden="true" />
       {label}
-    </span>
+    </Badge>
   );
 }
 
@@ -297,15 +300,14 @@ function PendingRow({
           </span>
         ) : actionable ? (
           <div className="approval-actions">
-            <input
-              className="input"
+            <Input
               type="text"
               placeholder="Note (optional)"
               value={note}
               onChange={(e) => onNoteChange(e.target.value)}
             />
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               data-decision="approve"
               disabled={!mayApprove}
               title={
@@ -318,7 +320,7 @@ function PendingRow({
               Approve
             </button>
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               data-decision="deny"
               onClick={() => onDecide(a, false)}
             >
@@ -333,7 +335,7 @@ function PendingRow({
         {mine ? (
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             style={{ marginTop: 6 }}
             onClick={onCancel}
           >

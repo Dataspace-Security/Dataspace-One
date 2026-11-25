@@ -32,6 +32,11 @@ import {
 } from "../lib/protection";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, Sheet } from "../components/ui";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /*
  * Publishing, on the Policies page.
@@ -79,7 +84,7 @@ export function PendingBar({
     >
       <div className="publish-bar-text">
         <div className="publish-bar-headline">
-          <span
+          <Badge
             className="badge"
             data-tone={
               scope.pending === null ? "neutral" : ready ? "warning" : "good"
@@ -87,7 +92,7 @@ export function PendingBar({
           >
             <span className="badge-dot" aria-hidden="true" />
             {pendingHeadline(scope)}
-          </span>
+          </Badge>
           {ready && pending.changes.length > 0 ? (
             <span className="muted">{changeBreakdown(pending.changes)}</span>
           ) : null}
@@ -108,7 +113,7 @@ export function PendingBar({
         <div className="publish-bar-actions">
           <button
             type="button"
-            className="button"
+            className={buttonVariants({ variant: "outline" })}
             onClick={onPreview}
             disabled={previewBusy || pending.policy_count === 0}
             title="Replay recent events against every enabled policy."
@@ -121,7 +126,7 @@ export function PendingBar({
           </button>
           <button
             type="button"
-            className="button button-primary"
+            className={buttonVariants({ variant: "default" })}
             onClick={onReview}
             disabled={!ready}
           >
@@ -213,10 +218,10 @@ function ChangeRow({ change }: { change: BundleChange }) {
   return (
     <li className="change-row">
       <div className="change-row-head">
-        <span className="badge" data-tone={badge.tone}>
+        <Badge className="badge" data-tone={badge.tone}>
           <span className="badge-dot" aria-hidden="true" />
           {badge.label}
-        </span>
+        </Badge>
         <span className="change-kind">{KIND_LABEL[change.kind]}</span>
         <strong className="change-name">{change.name}</strong>
         {change.summary ? (
@@ -225,7 +230,7 @@ function ChangeRow({ change }: { change: BundleChange }) {
         {hasRule ? (
           <button
             type="button"
-            className="button button-small change-toggle"
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "change-toggle")}
             aria-expanded={open}
             onClick={() => setOpen((o) => !o)}
           >
@@ -355,7 +360,7 @@ export function ReviewPublishSheet({
           <span>Policies · publish</span>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={onClose}
             disabled={busy}
           >
@@ -471,9 +476,8 @@ export function ReviewPublishSheet({
 
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor={noteId}>Change note (required)</label>
-              <textarea
+              <Textarea
                 id={noteId}
-                className="input"
                 rows={3}
                 maxLength={2000}
                 value={note}
@@ -503,7 +507,7 @@ export function ReviewPublishSheet({
             <div className="triage-actions">
               <button
                 type="button"
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 onClick={publish}
                 disabled={!ready}
                 autoFocus
@@ -518,7 +522,7 @@ export function ReviewPublishSheet({
               </button>
               <button
                 type="button"
-                className="button"
+                className={buttonVariants({ variant: "outline" })}
                 onClick={() => setStep("review")}
                 disabled={busy}
               >
@@ -530,7 +534,7 @@ export function ReviewPublishSheet({
           <div className="triage-actions">
             <button
               type="button"
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               onClick={() => setStep("confirm")}
               disabled={!ready}
             >
@@ -618,9 +622,8 @@ function RestoreForm({
         Why restore this version? (required)
       </label>
       <div className="confirm-inline-row">
-        <input
+        <Input
           id={noteId}
-          className="input"
           autoFocus
           required
           maxLength={2000}
@@ -631,14 +634,14 @@ function RestoreForm({
         />
         <button
           type="submit"
-          className="button button-small button-primary"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           disabled={busy || !note.trim()}
         >
           {busy ? "Restoring…" : `Restore as v${version}`}
         </button>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={onCancel}
           disabled={busy}
         >
@@ -854,10 +857,10 @@ function VersionRow({
         <td data-label="Version" className="num">
           v{b.version}
           {live ? (
-            <span className="badge version-live" data-tone="good">
+            <Badge className="badge version-live" data-tone="good">
               <span className="badge-dot" aria-hidden="true" />
               newest
-            </span>
+            </Badge>
           ) : null}
         </td>
         <td data-label="Scope" className="muted">
@@ -885,7 +888,7 @@ function VersionRow({
             {live ? null : (
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 aria-expanded={restoring}
                 onClick={onRestore}
               >

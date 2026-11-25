@@ -19,6 +19,8 @@ import {
   type ExceptionGrant,
 } from "../lib/exceptions";
 import { useLayout } from "../lib/useMediaQuery";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
   EmptyState,
@@ -377,8 +379,7 @@ function ApprovalRow({
                 ) : null}
               </>
             ) : null}
-            <input
-              className="input"
+            <Input
               type="text"
               aria-label="Note for this decision (optional)"
               placeholder="Note (optional)"
@@ -386,14 +387,14 @@ function ApprovalRow({
               onChange={(e) => onNoteChange(e.target.value)}
             />
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               data-decision="approve"
               onClick={() => onDecide(request.id, true)}
             >
               Approve
             </button>
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               data-decision="deny"
               onClick={() => onDecide(request.id, false)}
             >
@@ -498,7 +499,7 @@ function ActiveExceptions({
                       <ConfirmButton
                         label="Revoke"
                         armedLabel="Confirm revoke"
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         onConfirm={() => onRevoke(g)}
                       />
                     </td>
