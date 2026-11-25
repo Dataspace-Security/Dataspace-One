@@ -358,35 +358,37 @@ function Quotas({ u }: { u: UsageReport }) {
         <h2 className="card-title">Quotas</h2>
         <span className="muted">per workspace</span>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Limit</th>
-            <th>Plan</th>
-            <th>Peak</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {u.quotas.map((q) => (
-            <tr key={q.id} title={q.note}>
-              <td>{q.name}</td>
-              <td className="mono">
-                {formatQuotaValue(q.limit, q.unit, "limit")}
-              </td>
-              <td className="mono">
-                {formatQuotaValue(q.peak, q.unit, "peak")}
-              </td>
-              <td>
-                <Badge className="badge" data-tone={quotaTone(q.state)}>
-                  <span className="badge-dot" aria-hidden="true" />
-                  {STATE_LABELS[q.state]}
-                </Badge>
-              </td>
+      <div className="max-w-full overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Limit</th>
+              <th>Plan</th>
+              <th>Peak</th>
+              <th></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {u.quotas.map((q) => (
+              <tr key={q.id} title={q.note}>
+                <td>{q.name}</td>
+                <td className="mono">
+                  {formatQuotaValue(q.limit, q.unit, "limit")}
+                </td>
+                <td className="mono">
+                  {formatQuotaValue(q.peak, q.unit, "peak")}
+                </td>
+                <td>
+                  <Badge className="badge" data-tone={quotaTone(q.state)}>
+                    <span className="badge-dot" aria-hidden="true" />
+                    {STATE_LABELS[q.state]}
+                  </Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="tile-note" style={{ margin: 0 }}>
         {u.ingest.throttle_drops_events
           ? "Hitting the ingest limit drops the batch that crossed it."
@@ -422,26 +424,28 @@ function Metered({ u }: { u: UsageReport }) {
           with its endpoint count at zero until one runs it.
         </p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Feature</th>
-              <th>Endpoints</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l) => (
-              <tr key={`${l.product}-${l.feature}`}>
-                <td>
-                  <span className="mono">
-                    {humanize(l.product)} · {humanize(l.feature)}
-                  </span>
-                </td>
-                <td className="mono num">{l.distinct_endpoints}</td>
+        <div className="max-w-full overflow-x-auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>Endpoints</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {lines.map((l) => (
+                <tr key={`${l.product}-${l.feature}`}>
+                  <td>
+                    <span className="mono">
+                      {humanize(l.product)} · {humanize(l.feature)}
+                    </span>
+                  </td>
+                  <td className="mono num">{l.distinct_endpoints}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <p className="tile-note" style={{ margin: 0 }}>
         Endpoints count distinct machines with the feature on. Pricing is agreed
