@@ -95,9 +95,11 @@ func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 			    os            = excluded.os,
 			    os_version    = excluded.os_version,
 			    agent_version = excluded.agent_version,
-			    -- A machine that re-enrolls is back; clear any quarantine.
+			    -- A machine that re-enrolls is back; clear any quarantine,
+			    -- and any uninstall tombstone (0122).
 			    quarantined_at    = null,
-			    quarantine_reason = null
+			    quarantine_reason = null,
+			    uninstalled_at    = null
 			where devices.retired_at is null
 			returning id, enrolled_at, bundle_version`,
 			NewID(), d.TenantID, d.DeviceGroupID, d.MachineID, d.Hostname,
@@ -155,7 +157,7 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 			       health_spool_depth, health_spool_bytes, health_events_dropped,
 			       health_insecure_transport, health_user_mode,
 			       retired_at, coalesce(retirement_reason, ''), retired_by,
-			       coalesce(rb.email, '')
+			       coalesce(rb.email, ''), uninstalled_at
 			from devices
 			left join users rb on rb.id = retired_by
 			order by retired_at nulls first, hostname`)
@@ -174,7 +176,7 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 				&d.SpoolDepth, &d.SpoolBytes, &d.EventsDropped,
 				&d.InsecureTransport, &d.UserMode,
 				&d.RetiredAt, &d.RetirementReason, &d.RetiredBy,
-				&d.RetiredByEmail); err != nil {
+				&d.RetiredByEmail, &d.UninstalledAt); err != nil {
 				return err
 			}
 			out = append(out, d)
@@ -277,6 +279,10 @@ func (b *BrowserInstall) json() []byte {
 	return raw
 }
 
+// UninstallTombstoneGrace is how long after an uninstall tombstone (0122) a
+// heartbeat leaves it standing; a heartbeat later than that clears it.
+const UninstallTombstoneGrace = 5 * time.Minute
+
 // Heartbeat records liveness and health. Returns pgx.ErrNoRows when the device
 // does not belong to the tenant, because RLS hides the row from the UPDATE.
 //
@@ -307,7 +313,14 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
 			    health_browser_install = $19::jsonb,
 			    health_ocr = case when $20::text in ('available', 'unavailable') then $20::text end,
-			    health_reported_at = $2
+			    health_reported_at = $2,
+			    -- The uninstall tombstone (0122) stands while the device is
+			    -- quiet. Heard from well after it -- a reinstall that kept the
+			    -- identity, or an uninstall that stopped after the code was
+			    -- checked -- the agent is evidently still here. The grace
+			    -- covers the beat a still-running agent sends between the
+			    -- report and its service being removed.
+			    uninstalled_at = case when uninstalled_at > $2::timestamptz - $21::interval then uninstalled_at end
 			where id = $1`,
 			deviceID, at, bundleVersion,
 			health.Crashes, health.VerdictTimeouts, health.RSSBytes,
@@ -315,7 +328,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.ContentVersion, health.ContentRejected,
 			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
 			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode,
-			health.BrowserInstall.json(), health.OCR)
+			health.BrowserInstall.json(), health.OCR, UninstallTombstoneGrace)
 		if err != nil {
 			return err
 		}

@@ -20,7 +20,14 @@ type AgentUpdateDescriptor struct {
 	Version  string `json:"version"`
 	// Rollback marks an explicit roll back: the one case in which an agent
 	// accepts a version older than its own.
-	Rollback bool      `json:"rollback"`
+	Rollback bool `json:"rollback"`
+	// Seq is this tenant's strictly-increasing sequence number for the update
+	// or rollback, assigned when the control plane records it and signed here
+	// so a device cannot be shown a stale or replayed offer. The agent acts
+	// on offers in seq order and refuses any it has already passed: a
+	// lower-or-equal seq is out of order and is dropped rather than rolled
+	// backwards. Zero on descriptors signed before the column existed.
+	Seq      int64     `json:"seq"`
 	IssuedAt time.Time `json:"issued_at"`
 	// Files maps a release file name (dssone-agent-<os>-<arch>[.exe]) to its
 	// lowercase hex SHA-256. A rollback may carry none, when the server no

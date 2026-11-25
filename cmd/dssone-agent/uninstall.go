@@ -92,20 +92,50 @@ func refusalDetail(err error) string {
 // report files a tamper report directly, or queues it for the running agent
 // when the control plane cannot be reached. Never fails the uninstall: the
 // decision has been made, and a report is a record of it, not a condition.
+//
+// An authorised uninstall first writes the uninstall tombstone and reports
+// that: the control plane records it on the device, so the console can tell
+// a machine whose agent was removed with its code from one that went silent.
+// Undelivered, the tombstone itself waits in the data directory for an agent
+// still running from it (see tamper.Tombstone); the queue is the fallback
+// only when the tombstone could not be written.
 func report(u tamper.Uninstall, dataDir, kind, detail string, log *slog.Logger) {
 	r := protocol.TamperReport{Kind: kind, Detail: detail, OccurredAt: time.Now().UTC(), Generation: u.Generation}
-	if u.Config.ServerURL != "" {
-		if err := client.SetProxy(proxyOr(u.Config.Proxy)); err == nil {
-			if api, err := client.New(u.Config.ServerURL, u.Identity, u.Config.InsecureSkipVerify); err == nil {
-				ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
-				defer cancel()
-				if err := api.ReportTamper(ctx, r); err == nil {
-					return
-				}
+	if kind == protocol.TamperUninstallAuthorized {
+		ts := tamper.Tombstone{UninstalledAt: r.OccurredAt, Generation: u.Generation, Detail: detail}
+		err := tamper.WriteTombstone(dataDir, ts)
+		if err == nil {
+			if _, err := tamper.DeliverTombstone(dataDir, func(r protocol.TamperReport) error {
+				return sendReport(u, r)
+			}); err != nil {
+				log.Info("uninstall tombstone kept for the agent to report", "err", err)
 			}
+			return
 		}
+		log.Warn("could not write the uninstall tombstone", "err", err)
+	}
+	if sendReport(u, r) == nil {
+		return
 	}
 	if err := tamper.QueueReport(dataDir, r); err != nil {
 		log.Warn("could not record the uninstall attempt for the console", "err", err)
 	}
+}
+
+// sendReport files r with the control plane directly, with the identity and
+// proxy in u.
+func sendReport(u tamper.Uninstall, r protocol.TamperReport) error {
+	if u.Config.ServerURL == "" {
+		return errors.New("no control plane configured")
+	}
+	if err := client.SetProxy(proxyOr(u.Config.Proxy)); err != nil {
+		return err
+	}
+	api, err := client.New(u.Config.ServerURL, u.Identity, u.Config.InsecureSkipVerify)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	defer cancel()
+	return api.ReportTamper(ctx, r)
 }

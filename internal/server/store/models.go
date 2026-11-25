@@ -111,6 +111,13 @@ type Device struct {
 	// that retired the device has since been deleted -- the retirement itself
 	// still happened and stays on the row; only the name of who did it is gone.
 	RetiredByEmail string
+
+	// UninstalledAt is the uninstall tombstone (0122): when the control plane
+	// received this device's report that its agent was uninstalled with a
+	// valid uninstall code. Set, the device's silence since is deliberate; nil
+	// with a stale LastSeenAt, it went quiet on its own. A heartbeat more than
+	// UninstallTombstoneGrace after it, or a re-enrolment, clears it.
+	UninstalledAt *time.Time
 }
 
 // Retired reports whether the device has been taken out of service.
