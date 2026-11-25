@@ -129,7 +129,7 @@ func TestEffectivePreferenceAppliesDefaultsAndTheLockedRule(t *testing.T) {
 }
 
 func TestRiskBandAndDescribeSubject(t *testing.T) {
-	for score, want := range map[int]string{95: "Critical", 80: "Critical", 79: "High", 60: "High", 59: "Medium", 40: "Medium", 39: "Low", 0: "Low"} {
+	for score, want := range map[int]string{95: "Critical", 81: "Critical", 80: "High", 61: "High", 60: "Medium", 31: "Medium", 30: "Low", 0: "Low"} {
 		if got := RiskBand(score); got != want {
 			t.Errorf("RiskBand(%d) = %s, want %s", score, got, want)
 		}

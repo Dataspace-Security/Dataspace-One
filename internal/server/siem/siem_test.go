@@ -133,7 +133,7 @@ func TestNewlinesNeverBreakTheFrame(t *testing.T) {
 
 func TestSeverityTracksRisk(t *testing.T) {
 	for _, tc := range []struct{ score, want int }{
-		{0, 1}, {10, 3}, {50, 5}, {75, 8}, {90, 10},
+		{0, 1}, {10, 3}, {30, 3}, {31, 5}, {60, 5}, {61, 8}, {80, 8}, {81, 10}, {90, 10},
 	} {
 		if got := siem.Severity(tc.score); got != tc.want {
 			t.Errorf("Severity(%d) = %d, want %d", tc.score, got, tc.want)
