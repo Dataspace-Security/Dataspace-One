@@ -14,6 +14,28 @@ import {
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+// Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
+// status badge keeps its meaning on the new primitives.
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+  switch (tone) {
+    case "good":
+    case "success":
+      return "success";
+    case "warning":
+    case "serious":
+      return "warning";
+    case "critical":
+      return "destructive";
+    case "info":
+      return "secondary";
+    default:
+      return "muted";
+  }
+}
 
 /**
  * "Agent version", on Publish & rollout: which agent versions the fleet runs
@@ -57,10 +79,10 @@ export function AgentVersionCard({
   const s = status.data;
   if (!s) {
     return status.error ? (
-      <div className="card" style={{ marginTop: 16 }}>
+      <Card className="card" style={{ marginTop: 16 }}>
         <h2 className="card-title">Agent version</h2>
-        <p className="tile-note attention">{status.error}</p>
-      </div>
+        <p className="text-xs font-semibold text-destructive mt-1.5">{status.error}</p>
+      </Card>
     ) : null;
   }
 
@@ -76,9 +98,9 @@ export function AgentVersionCard({
   const startable = startableVersions(s);
 
   return (
-    <div className="card" style={{ marginTop: 16 }}>
+    <Card className="card" style={{ marginTop: 16 }}>
       <h2 className="card-title">Agent version</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6 }}>
         {s.general_version
           ? `The general ring is on ${s.general_version}. `
           : "No device has reported an agent version yet. "}
@@ -117,7 +139,7 @@ export function AgentVersionCard({
 
       {rollbackable ? (
         <div style={{ marginTop: 12 }}>
-          <p className="tile-note" style={{ margin: 0 }}>
+          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
             Agent {rollbackable.version}{" "}
             {rollbackable.status === "halted"
               ? `was halted at the ${rollbackable.ring_name} ring${rollbackable.halt_reason ? `: ${rollbackable.halt_reason}` : ""}.`
@@ -177,10 +199,10 @@ export function AgentVersionCard({
                     </span>
                   </>
                 ) : (
-                  <span className="badge" data-tone="neutral">
-                    <span className="badge-dot" aria-hidden="true" />
+                  <Badge variant="muted" className="rounded-full border-0">
+                    <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
                     no update offered
-                  </span>
+                  </Badge>
                 )}
               </td>
             </tr>
@@ -189,7 +211,7 @@ export function AgentVersionCard({
       </table>
 
       {!s.configured ? (
-        <p className="tile-note" style={{ marginTop: 12 }}>
+        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
           This server has no agent releases to offer. Put the release binaries
           and their SHA256SUMS in the server's agent distribution directory to
           start an update from here.
@@ -206,12 +228,12 @@ export function AgentVersionCard({
           }
         />
       ) : !isAdmin ? (
-        <p className="tile-note" style={{ marginTop: 12 }}>
+        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
           Starting, promoting, halting or rolling back an agent update requires
           an admin role.
         </p>
       ) : null}
-    </div>
+    </Card>
   );
 }
 
@@ -246,18 +268,16 @@ function ActiveUpdate({
       <h3 className="card-title">
         Agent {row.version} · {row.ring_name}
         {row.speed !== "standard" ? (
-          <span
-            className="badge"
-            data-tone={row.speed === "emergency" ? "critical" : "info"}
+          <Badge variant={badgeVariant(row.speed === "emergency" ? "critical" : "info")} className="rounded-full border-0"
             title={AGENT_SPEED_INFO[row.speed].description}
             style={{ marginLeft: 8 }}
           >
-            <span className="badge-dot" aria-hidden="true" />
+            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {AGENT_SPEED_INFO[row.speed].label}
-          </span>
+          </Badge>
         ) : null}
       </h3>
-      <p className="tile-note" style={{ marginTop: -6 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6 }}>
         In this ring since{" "}
         <span title={absoluteTime(row.ring_entered_at)}>
           {relativeTime(row.ring_entered_at)}
@@ -270,7 +290,7 @@ function ActiveUpdate({
           <div className="tile">
             <div className="tile-label">On this version</div>
             <div className="tile-value">{h.on_version}</div>
-            <div className="tile-note">
+            <div className="text-xs text-muted-foreground mt-1.5">
               of {h.devices} in the ring · {h.updating} updating
             </div>
           </div>
@@ -288,14 +308,14 @@ function ActiveUpdate({
           <div className="tile">
             <div className="tile-label">Agents that crashed</div>
             <div className="tile-value">{h.crashed_devices}</div>
-            <div className="tile-note">
+            <div className="text-xs text-muted-foreground mt-1.5">
               {h.others_crashed} of {h.others} on other versions
             </div>
           </div>
           <div className="tile">
             <div className="tile-label">Updated by package manager</div>
             <div className="tile-value">{h.managed ?? managed}</div>
-            <div className="tile-note">
+            <div className="text-xs text-muted-foreground mt-1.5">
               deb and rpm installs; not counted for or against it
               {h.refused > 0 ? ` · ${h.refused} do not update themselves` : ""}
             </div>
@@ -306,33 +326,30 @@ function ActiveUpdate({
       {isAdmin ? (
         <div style={{ marginTop: 12 }}>
           <div className="rollout-actions">
-            <button
-              className="button button-primary"
+            <Button variant="default"
               onClick={() => onPromote(false)}
               disabled={busy !== undefined || needsForce}
             >
               {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
-            </button>
-            <button
-              className="button"
+            </Button>
+            <Button variant="outline"
               onClick={() => setHalting((open) => !open)}
               disabled={busy !== undefined}
             >
               Halt this update
-            </button>
+            </Button>
           </div>
           {needsForce ? (
-            <p className="tile-note attention" style={{ marginTop: 8 }}>
+            <p className="text-xs font-semibold text-destructive mt-1.5" style={{ marginTop: 8 }}>
               {a?.frozen
                 ? "Promotion is frozen. Promoting anyway is recorded as an override in the audit log."
                 : "This ring failed its health check. Promoting anyway is recorded as an override in the audit log."}{" "}
-              <button
-                className="button button-small button-danger"
+              <Button variant="destructive" size="sm"
                 onClick={() => onPromote(true)}
                 disabled={busy !== undefined}
               >
                 Promote anyway
-              </button>
+              </Button>
             </p>
           ) : null}
           {halting ? (
@@ -348,18 +365,17 @@ function ActiveUpdate({
             >
               <div className="field" style={{ margin: 0, flex: 1 }}>
                 <label htmlFor="agent-halt-reason">What did you see?</label>
-                <input
+                <Input
                   id="agent-halt-reason"
-                  className="input"
                   type="text"
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
                   placeholder="e.g. agents not coming back on the finance laptops"
                 />
               </div>
-              <button className="button button-danger" type="submit">
+              <Button variant="destructive" type="submit">
                 Halt
-              </button>
+              </Button>
             </form>
           ) : null}
           {row.rollback_to ? (
@@ -391,14 +407,13 @@ function RollBack({
   const [asking, setAsking] = useState(false);
   if (!asking)
     return (
-      <p className="tile-note" style={{ marginTop: 12 }}>
-        <button
-          className="button button-small"
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
+        <Button variant="outline" size="sm"
           onClick={() => setAsking(true)}
           disabled={busy !== undefined}
         >
           Roll back to {to}
-        </button>
+        </Button>
       </p>
     );
   return (
@@ -411,8 +426,7 @@ function RollBack({
         Every ring is offered {to} again and {version} is withdrawn. Devices
         that kept {to} on disk restore it; the rest download it.
       </span>{" "}
-      <button
-        className="button button-small button-danger"
+      <Button variant="destructive" size="sm"
         onClick={() => {
           setAsking(false);
           onConfirm();
@@ -420,10 +434,10 @@ function RollBack({
         disabled={busy !== undefined}
       >
         {busy === "rollback" ? "Rolling back…" : `Roll back to ${to}`}
-      </button>{" "}
-      <button className="button button-small" onClick={() => setAsking(false)}>
+      </Button>{" "}
+      <Button variant="outline" size="sm" onClick={() => setAsking(false)}>
         Cancel
-      </button>
+      </Button>
     </div>
   );
 }
@@ -444,7 +458,7 @@ function StartUpdate({
 
   if (versions.length === 0)
     return (
-      <p className="tile-note" style={{ marginTop: 12 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
         Every agent release on this server is already offered to the whole
         fleet.
       </p>
@@ -483,15 +497,14 @@ function StartUpdate({
             </option>
           ))}
         </select>
-        <button
-          className="button button-small"
+        <Button variant="outline" size="sm"
           onClick={() => setAsking(true)}
           disabled={busy !== undefined || !chosen}
         >
           Start update
-        </button>
+        </Button>
       </div>
-      <p className="tile-note" style={{ marginTop: 6 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 6 }}>
         {AGENT_SPEED_INFO[speed].description}
       </p>
       {asking ? (
@@ -505,8 +518,7 @@ function StartUpdate({
             devices download it, check it, swap it in and restart; deb and rpm
             installs leave it to their package manager.
           </span>{" "}
-          <button
-            className="button button-small button-primary"
+          <Button variant="default" size="sm"
             onClick={() => {
               setAsking(false);
               onStart(chosen, speed);
@@ -514,13 +526,12 @@ function StartUpdate({
             disabled={busy !== undefined}
           >
             {busy === "start" ? "Starting…" : `Start ${chosen}`}
-          </button>{" "}
-          <button
-            className="button button-small"
+          </Button>{" "}
+          <Button variant="outline" size="sm"
             onClick={() => setAsking(false)}
           >
             Cancel
-          </button>
+          </Button>
         </div>
       ) : null}
     </section>

@@ -17,6 +17,7 @@ import {
 } from "../lib/idle";
 import { MfaGate } from "./MfaGate";
 import { StepUpPrompt } from "./StepUpPrompt";
+import { Button } from "@/components/ui/button";
 
 /**
  * What stands between a signed-in session and the console: the
@@ -196,17 +197,15 @@ function IdleWatch({
             unless you stay.
           </p>
           <div className="identity-actions">
-            <button
+            <Button variant="default"
               type="button"
-              className="button button-primary"
               autoFocus
               onClick={stay}
             >
               Stay signed in
-            </button>
-            <button
+            </Button>
+            <Button variant="outline"
               type="button"
-              className="button"
               onClick={() => {
                 out.current = true;
                 api
@@ -216,7 +215,7 @@ function IdleWatch({
               }}
             >
               Sign out
-            </button>
+            </Button>
           </div>
         </div>
       </div>

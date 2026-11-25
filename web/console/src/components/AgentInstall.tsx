@@ -9,6 +9,7 @@ import {
   type InstallerFile,
 } from "../lib/format";
 import { zipOneFile } from "../lib/zip";
+import { Button } from "@/components/ui/button";
 
 /** Saves one installer: the script, or for macOS the script zipped executable. */
 export function downloadInstaller(file: InstallerFile): void {
@@ -45,13 +46,13 @@ export function AgentInstall({
   groupName?: string;
 }) {
   const unavailable = enrolmentUnavailable(token);
-  if (unavailable) return <div className="tile-note">{unavailable}</div>;
+  if (unavailable) return <div className="text-xs text-muted-foreground mt-1.5">{unavailable}</div>;
 
   const manual = manualInstallCommand(token);
   if (manual) {
     return (
       <div className="agent-install">
-        <div className="tile-note">
+        <div className="text-xs text-muted-foreground mt-1.5">
           This server does not host the agent. Install it from your release
           bundle, then run as administrator (or with sudo):
         </div>
@@ -66,7 +67,7 @@ export function AgentInstall({
 
   return (
     <div className="agent-install">
-      <div className="tile-note">
+      <div className="text-xs text-muted-foreground mt-1.5">
         Run one of these on the device. It downloads the agent, checks it,
         installs it and enrols the device
         {groupName ? (
@@ -79,11 +80,11 @@ export function AgentInstall({
       </div>
       {commands.map((c) => (
         <div key={c.platform} className="agent-install-command">
-          <span className="tile-note">{c.platform}</span>
+          <span className="text-xs text-muted-foreground mt-1.5">{c.platform}</span>
           <div className="secret command">{c.command}</div>
         </div>
       ))}
-      <div className="tile-note">
+      <div className="text-xs text-muted-foreground mt-1.5">
         Run PowerShell as administrator, or keep <code>sudo</code>, to protect
         the whole machine. Without it the agent installs for the signed-in user
         only.
@@ -95,19 +96,18 @@ export function AgentInstall({
       <div className="agent-install-files">
         {files.map((f) => (
           <div key={f.platform} className="agent-install-file">
-            <button
+            <Button variant="outline"
               type="button"
-              className="button"
               onClick={() => downloadInstaller(f)}
             >
               <Download size={15} aria-hidden="true" />
               {f.platform}
-            </button>
-            <span className="tile-note">{f.howTo}</span>
+            </Button>
+            <span className="text-xs text-muted-foreground mt-1.5">{f.howTo}</span>
           </div>
         ))}
       </div>
-      <div className="tile-note">
+      <div className="text-xs text-muted-foreground mt-1.5">
         The files contain this token: delete them once the device shows up.
       </div>
 
@@ -118,7 +118,7 @@ export function AgentInstall({
           </summary>
           <div className="secret command">{fleet}</div>
           {fleet.includes("EXTENSION_UPDATE_URL") ? (
-            <div className="tile-note">
+            <div className="text-xs text-muted-foreground mt-1.5">
               EXTENSION_UPDATE_URL also installs the DSS ONE browser extension
               in Chrome and Edge. They honour it only on machines joined to a
               domain or Entra ID, or enrolled in Intune.

@@ -14,6 +14,27 @@ import {
 } from "../lib/itOps";
 import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+// Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
+// status badge keeps its meaning on the new primitives.
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+  switch (tone) {
+    case "good":
+    case "success":
+      return "success";
+    case "warning":
+    case "serious":
+      return "warning";
+    case "critical":
+      return "destructive";
+    case "info":
+      return "secondary";
+    default:
+      return "muted";
+  }
+}
 
 /**
  * "Original files", for the incident panel: ask the device for the file an
@@ -71,7 +92,7 @@ export function FileRetrievals({
     <section aria-label="Original files">
       <h3 className="eyebrow">Original files</h3>
       {s.can_retrieve && !resolved ? (
-        <p className="tile-note" style={{ marginTop: 0 }}>
+        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
           {retrievalTerms(s)}
         </p>
       ) : null}
@@ -81,7 +102,7 @@ export function FileRetrievals({
           {candidates.map((c) => (
             <li
               key={c.event_id}
-              className="tile-note"
+              className="text-xs text-muted-foreground mt-1.5"
               style={{ margin: "4px 0" }}
             >
               <span className="path" title={c.path}>
@@ -111,8 +132,7 @@ export function FileRetrievals({
                   aria-label="Request the original file"
                   style={{ marginTop: 4, flexWrap: "wrap" }}
                 >
-                  <input
-                    className="input"
+                  <Input
                     type="text"
                     aria-label="Reason (recorded in the audit log)"
                     placeholder="Reason (recorded in the audit log)"
@@ -120,25 +140,23 @@ export function FileRetrievals({
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                   />
-                  <button
+                  <Button variant="default" size="sm"
                     type="button"
-                    className="button button-small button-primary"
                     disabled={busy || !!reasonProblem(reason)}
                     onClick={() => void submit()}
                   >
                     {busy ? "Asking…" : "Ask the device"}
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="outline" size="sm"
                     type="button"
-                    className="button button-small"
                     disabled={busy}
                     onClick={() => setAsking(undefined)}
                   >
                     Cancel
-                  </button>
+                  </Button>
                   {reason && reasonProblem(reason) ? (
                     <p
-                      className="tile-note attention"
+                      className="text-xs font-semibold text-destructive mt-1.5"
                       style={{ margin: 0, width: "100%" }}
                     >
                       {reasonProblem(reason)}
@@ -152,7 +170,7 @@ export function FileRetrievals({
       ) : null}
 
       {error ? (
-        <p className="tile-note attention" style={{ margin: "4px 0 0" }}>
+        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: "4px 0 0" }}>
           {error}
         </p>
       ) : null}
@@ -178,11 +196,11 @@ function RetrievalRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   return (
-    <li className="tile-note" style={{ margin: "6px 0" }}>
-      <span className="badge" data-tone={retrievalTone(r.status)}>
-        <span className="badge-dot" aria-hidden="true" />
+    <li className="text-xs text-muted-foreground mt-1.5" style={{ margin: "6px 0" }}>
+      <Badge variant={badgeVariant(retrievalTone(r.status))} className="rounded-full border-0">
+        <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
         {retrievalStatusLabel(r.status)}
-      </span>{" "}
+      </Badge>{" "}
       <span className="path" title={r.path}>
         {baseName(r.path) || r.path}
       </span>

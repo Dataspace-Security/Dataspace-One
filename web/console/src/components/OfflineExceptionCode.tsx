@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api, type OfflineExceptionCode as Code } from "../lib/api";
 import { absoluteTime } from "../lib/format";
 import { DURATIONS, durationWords } from "../lib/exceptions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /**
  * "Generate offline code", for the device drawer.
@@ -59,7 +61,7 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
 
   if (!open) {
     return (
-      <p className="tile-note" style={{ margin: "8px 0 0" }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "8px 0 0" }}>
         <button type="button" className="linklike" onClick={start}>
           Generate offline code
         </button>{" "}
@@ -71,7 +73,7 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
   if (code) {
     return (
       <section aria-label="Offline exception code" style={{ marginTop: 8 }}>
-        <p className="tile-note" style={{ margin: 0 }}>
+        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
           Read this to the person. It works once, on this device only, for “
           {code.policy_name}” until {absoluteTime(code.expires_at)}. It is not
           shown again.
@@ -83,9 +85,8 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
         >
           {code.code}
         </p>
-        <button
+        <Button variant="outline" size="sm"
           type="button"
-          className="button button-small"
           onClick={() => {
             setCode(undefined);
             setOpen(false);
@@ -93,7 +94,7 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
           }}
         >
           Done
-        </button>
+        </Button>
       </section>
     );
   }
@@ -126,8 +127,7 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
             </option>
           ))}
         </select>
-        <input
-          className="input"
+        <Input
           type="text"
           aria-label="Reason (recorded in the audit log)"
           placeholder="Reason (recorded in the audit log)"
@@ -135,24 +135,22 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-        <button
+        <Button variant="outline" size="sm"
           type="button"
-          className="button button-small"
           disabled={busy || !policyId || !reason.trim()}
           onClick={generate}
         >
           Generate
-        </button>
-        <button
+        </Button>
+        <Button variant="outline" size="sm"
           type="button"
-          className="button button-small"
           onClick={() => setOpen(false)}
         >
           Cancel
-        </button>
+        </Button>
       </div>
       {error ? (
-        <p className="tile-note attention" style={{ margin: "6px 0 0" }}>
+        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: "6px 0 0" }}>
           {error}
         </p>
       ) : null}

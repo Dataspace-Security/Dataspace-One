@@ -12,6 +12,10 @@ import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { ConfirmButton, EmptyState, Loading, Notice } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 
 const errorText = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback;
@@ -20,9 +24,8 @@ const errorText = (err: unknown, fallback: string) =>
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   return (
-    <button
+    <Button variant="outline" size="sm"
       type="button"
-      className="button button-small"
       aria-label={`Copy ${label}`}
       onClick={async () => {
         try {
@@ -43,7 +46,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         : state === "failed"
           ? "Could not copy"
           : "Copy"}
-    </button>
+    </Button>
   );
 }
 
@@ -64,9 +67,8 @@ export function CodeInput({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input
+      <Input className="login-code-input"
         id={id}
-        className="input login-code-input"
         autoFocus={autoFocus}
         inputMode="numeric"
         pattern="[0-9]*"
@@ -132,24 +134,23 @@ export function TotpEnrol({
     return (
       <div className="identity-steps">
         {error ? <Notice>{error}</Notice> : null}
-        <p className="tile-note" style={{ margin: 0 }}>
+        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
           Use any authenticator app: Google Authenticator, Microsoft
           Authenticator, 1Password, Authy and the like.
         </p>
         <div className="identity-actions">
-          <button
+          <Button variant="default"
             type="button"
-            className="button button-primary"
             disabled={busy}
             onClick={() => void start()}
           >
             <Smartphone size={15} strokeWidth={2} />
             {busy ? "Starting…" : "Set up an authenticator app"}
-          </button>
+          </Button>
           {onCancel ? (
-            <button type="button" className="button" onClick={onCancel}>
+            <Button variant="outline" type="button" onClick={onCancel}>
               Cancel
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
@@ -158,7 +159,7 @@ export function TotpEnrol({
 
   return (
     <form className="identity-steps" onSubmit={confirm}>
-      <p className="tile-note" style={{ margin: 0 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
         1. Scan this with your authenticator app, or type the key by hand.
       </p>
       {enrolment.qr_data_url ? (
@@ -176,28 +177,26 @@ export function TotpEnrol({
         </code>
         <CopyButton text={enrolment.secret} label="set-up key" />
       </div>
-      <p className="tile-note" style={{ margin: 0 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
         2. Enter the 6-digit code the app now shows.
       </p>
       <CodeInput id="totp-confirm" value={code} onChange={setCode} autoFocus />
       {error ? <Notice>{error}</Notice> : null}
       <div className="identity-actions">
-        <button
+        <Button variant="default"
           type="submit"
-          className="button button-primary"
           disabled={busy || code.length !== 6}
         >
           {busy ? "Checking…" : "Confirm and turn on"}
-        </button>
+        </Button>
         {onCancel ? (
-          <button
+          <Button variant="outline"
             type="button"
-            className="button"
             disabled={busy}
             onClick={onCancel}
           >
             Cancel
-          </button>
+          </Button>
         ) : null}
       </div>
     </form>
@@ -235,9 +234,8 @@ export function PasskeyAdd({
     <form className="identity-steps" onSubmit={add}>
       <div className="field" style={{ margin: 0 }}>
         <label htmlFor="passkey-name">Name for this passkey</label>
-        <input
+        <Input
           id="passkey-name"
-          className="input"
           maxLength={64}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -246,19 +244,18 @@ export function PasskeyAdd({
       </div>
       {error ? <Notice>{error}</Notice> : null}
       <div className="identity-actions">
-        <button type="submit" className="button button-primary" disabled={busy}>
+        <Button variant="default" type="submit" disabled={busy}>
           <Fingerprint size={15} strokeWidth={2} />
           {busy ? "Waiting for your device…" : "Add a passkey"}
-        </button>
+        </Button>
         {onCancel ? (
-          <button
+          <Button variant="outline"
             type="button"
-            className="button"
             disabled={busy}
             onClick={onCancel}
           >
             Cancel
-          </button>
+          </Button>
         ) : null}
       </div>
     </form>
@@ -321,12 +318,12 @@ export function TwoStepCard({
   const passkeysOffered = !!data?.webauthn && webauthnSupported();
 
   return (
-    <div className="card" style={{ marginTop: 20 }}>
+    <Card className="card" style={{ marginTop: 20 }}>
       <h2 className="card-title">
         <Fingerprint size={16} strokeWidth={2} />
         Two-step verification
       </h2>
-      <p className="tile-note" style={{ marginTop: -6, marginBottom: 12 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6, marginBottom: 12 }}>
         A second factor after your usual sign-in: an authenticator app or a
         passkey. High-risk actions, such as the emergency stop or rotating agent
         secrets, also ask for it again.
@@ -350,10 +347,10 @@ export function TwoStepCard({
           {data.totp.enrolled ? (
             <div className="identity-row">
               <span>
-                <span className="badge" data-tone="good">
-                  <span className="badge-dot" aria-hidden="true" />
+                <Badge variant="success" className="rounded-full border-0">
+                  <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
                   On
-                </span>{" "}
+                </Badge>{" "}
                 {data.totp.confirmed_at ? (
                   <span
                     className="muted"
@@ -390,13 +387,12 @@ export function TwoStepCard({
           ) : (
             <div className="identity-row">
               <span className="muted">Not set up.</span>
-              <button
+              <Button variant="outline" size="sm"
                 type="button"
-                className="button button-small"
                 onClick={() => setAdding("totp")}
               >
                 Set up
-              </button>
+              </Button>
             </div>
           )}
 
@@ -419,7 +415,7 @@ export function TwoStepCard({
                     <td>
                       {p.name || <span className="muted">unnamed</span>}
                       {p.backed_up ? (
-                        <div className="tile-note" style={{ margin: 0 }}>
+                        <div className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
                           synced across devices
                         </div>
                       ) : null}
@@ -449,7 +445,7 @@ export function TwoStepCard({
             </table>
           )}
           {!passkeysOffered ? (
-            <p className="tile-note">
+            <p className="text-xs text-muted-foreground mt-1.5">
               {data.webauthn
                 ? "This browser cannot create passkeys."
                 : "Passkeys are not available on this deployment."}
@@ -464,17 +460,16 @@ export function TwoStepCard({
               onCancel={() => setAdding(undefined)}
             />
           ) : (
-            <button
+            <Button variant="outline" size="sm"
               type="button"
-              className="button button-small"
               style={{ marginTop: 8 }}
               onClick={() => setAdding("passkey")}
             >
               Add a passkey
-            </button>
+            </Button>
           )}
         </>
       ) : null}
-    </div>
+    </Card>
   );
 }

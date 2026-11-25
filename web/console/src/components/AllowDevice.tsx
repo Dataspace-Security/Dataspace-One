@@ -22,7 +22,7 @@ export function AllowDeviceLink({
     <div>
       <Link
         to={href}
-        className="tile-note"
+        className="text-xs text-muted-foreground mt-1.5"
         title="Open an Allow rule for this device's serial on Device control"
       >
         Allow this device

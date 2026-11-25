@@ -15,6 +15,8 @@ import {
 import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
 import { Notice, Sheet } from "./ui";
 import { CodeInput } from "./TwoStep";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 
 interface Pending {
   challenge: StepUpChallenge;
@@ -144,14 +146,13 @@ function StepUpDialog({
             <ShieldAlert size={14} strokeWidth={2} aria-hidden="true" />{" "}
             High-risk action{label ? ` · ${label}` : ""}
           </span>
-          <button
+          <Button variant="outline" size="icon-sm"
             type="button"
-            className="button button-small button-icon"
             onClick={cancel}
             aria-label="Cancel"
           >
             <X size={14} strokeWidth={2.25} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
         <h2 className="platform-sheet-title" style={{ margin: 0 }}>
           Confirm it&rsquo;s you
@@ -169,23 +170,22 @@ function StepUpDialog({
             , then try again.
           </Notice>
           <div className="identity-actions">
-            <button type="button" className="button" onClick={cancel}>
+            <Button variant="outline" type="button" onClick={cancel}>
               Close
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
         <form className="triage-aside-body" onSubmit={submit}>
-          <p className="tile-note" style={{ margin: 0 }}>
+          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
             {fresh
               ? "Say why, for the audit log."
               : "Say why, for the audit log, and confirm with your second factor."}
           </p>
           <div className="field" style={{ margin: 0 }}>
             <label htmlFor="step-up-reason">Reason</label>
-            <textarea
+            <Textarea
               id="step-up-reason"
-              className="input"
               rows={3}
               autoFocus
               maxLength={REASON_MAX}
@@ -194,7 +194,7 @@ function StepUpDialog({
               placeholder="e.g. Rotating after an administrator left the company"
             />
             {problem && reason ? (
-              <span className="tile-note">{problem}</span>
+              <span className="text-xs text-muted-foreground mt-1.5">{problem}</span>
             ) : null}
           </div>
           {!fresh && offerCode ? (
@@ -203,33 +203,30 @@ function StepUpDialog({
           {error ? <Notice>{error}</Notice> : null}
           <div className="identity-actions">
             {fresh || offerCode ? (
-              <button
+              <Button variant="default"
                 type="submit"
-                className="button button-primary"
                 disabled={busy || !!problem || (!fresh && code.length !== 6)}
               >
                 {busy ? "Checking…" : "Confirm"}
-              </button>
+              </Button>
             ) : null}
             {!fresh && offerPasskey ? (
-              <button
+              <Button variant="outline"
                 type="button"
-                className="button"
                 disabled={busy || !!problem}
                 onClick={() => void withPasskey()}
               >
                 <Fingerprint size={15} strokeWidth={2} />
                 Use a passkey
-              </button>
+              </Button>
             ) : null}
-            <button
+            <Button variant="outline"
               type="button"
-              className="button"
               disabled={busy}
               onClick={cancel}
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}

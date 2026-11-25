@@ -10,7 +10,7 @@ export function EmployeeReportNote({ report }: { report?: EmployeeReport }) {
   if (!report) return null;
   return (
     <div
-      className="tile-note"
+      className="text-xs text-muted-foreground mt-1.5"
       style={{ margin: 0 }}
       title={report.comment || undefined}
     >

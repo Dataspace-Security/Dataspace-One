@@ -6,6 +6,8 @@ import { noteFactorVerified } from "../lib/stepUp";
 import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
 import { Notice } from "./ui";
 import { CodeInput, PasskeyAdd, TotpEnrol } from "./TwoStep";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 /**
  * The second-factor gate: shown instead of the console when the workspace
@@ -65,7 +67,7 @@ export function MfaGate({
           </span>
           DSS ONE
         </div>
-        <div className="card login-card">
+        <Card className="card login-card">
           <h1>Two-step verification</h1>
           <p className="sub">
             {enrolled
@@ -82,14 +84,13 @@ export function MfaGate({
           ) : (
             <EnrolFactor passkey={webauthn && passkeysHere} onEnrolled={done} />
           )}
-          <button
+          <Button variant="outline" size="sm" className="login-link-button"
             type="button"
-            className="button button-small login-link-button"
             onClick={onSignOut}
           >
             Sign out
-          </button>
-        </div>
+          </Button>
+        </Card>
       </div>
     </div>
   );
@@ -149,13 +150,12 @@ function VerifyFactor({
       {totp ? (
         <form onSubmit={verifyCode}>
           <CodeInput id="gate-code" value={code} onChange={setCode} autoFocus />
-          <button
-            className="button button-primary"
+          <Button variant="default"
             type="submit"
             disabled={busy || code.length !== 6}
           >
             {busy ? "Checking…" : "Verify"}
-          </button>
+          </Button>
         </form>
       ) : null}
       {passkey ? (
@@ -205,22 +205,20 @@ function EnrolFactor({
     );
   return (
     <div className="identity-steps">
-      <button
+      <Button variant="default"
         type="button"
-        className="button button-primary"
         onClick={() => setChoice("passkey")}
       >
         <Fingerprint size={15} strokeWidth={2} />
         Use a passkey on this device
-      </button>
-      <button
+      </Button>
+      <Button variant="outline"
         type="button"
-        className="button"
         onClick={() => setChoice("totp")}
       >
         <Smartphone size={15} strokeWidth={2} />
         Use an authenticator app
-      </button>
+      </Button>
     </div>
   );
 }
