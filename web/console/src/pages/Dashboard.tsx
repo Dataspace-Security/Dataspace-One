@@ -38,6 +38,7 @@ import { useAsync } from "../lib/useAsync";
 import { UserName } from "../components/UserName";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import {
   EmptyState,
   LoadError,
@@ -360,12 +361,15 @@ export function Dashboard({
               label="Resolved this week"
               value={String(s.incidents_resolved_week)}
             />
-            {mode ? <Row label="Fleet mode" value={mode.label} /> : null}
+            {mode ? (
+              <Row label="Fleet mode" value={mode.label} hint={FLEET_MODE_HINT} />
+            ) : null}
             {stop ? (
               <Row
                 label="Emergency stop"
                 value={stop.label}
                 attention={rollout.data?.enforcement.disabled}
+                hint={EMERGENCY_STOP_ROW_HINT}
               />
             ) : null}
           </dl>
@@ -550,18 +554,38 @@ function EventsTrend({
   );
 }
 
+/** The Protection card's two less obvious rows (lib/protection.ts fleetMode
+ *  counts live devices by their set mode; the stop is the card above). */
+export const FLEET_MODE_HINT =
+  "What the devices checking in are set to do: Enforcing when at least one is set to enforce and Monitoring when every one only records, while the Devices page shows which actually block.";
+export const EMERGENCY_STOP_ROW_HINT =
+  "The workspace-wide switch on the card at the top of this page: while it is engaged no agent blocks anything, and every agent keeps reporting.";
+
 function Row({
   label,
   value,
   attention,
+  hint,
 }: {
   label: string;
   value: string;
   attention?: boolean;
+  /** A one-sentence tooltip on the label, on hover and focus. */
+  hint?: string;
 }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-      <dt style={{ color: "var(--text-secondary)" }}>{label}</dt>
+      <dt style={{ color: "var(--text-secondary)" }}>
+        {hint ? (
+          <Hint text={hint}>
+            <span tabIndex={0} className="cursor-help">
+              {label}
+            </span>
+          </Hint>
+        ) : (
+          label
+        )}
+      </dt>
       <dd
         style={{
           margin: 0,
