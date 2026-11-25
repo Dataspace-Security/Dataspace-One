@@ -1903,10 +1903,7 @@ input[type="checkbox"] {
  * a column beside the list: the list stays full width and scannable, the
  * sheet carries the detail and the fixed foot keeps the actions where they
  * were. .dialog-* is the geometry (ui.tsx's Sheet); .triage-aside-* is the
- * head/body/foot layout the incident and device drawers share. The device
- * drawer still sits in its own grid column, so .triage-aside keeps the sticky
- * treatment it needs there; the sheet is what the compound rule below makes
- * float.
+ * head/body/foot layout the incident and device sheets share.
  */
 tr.clickable {
   cursor: pointer;
@@ -1953,12 +1950,9 @@ tbody tr[aria-selected="true"]:hover {
   overflow: hidden;
 }
 
-/* The column variant, still used by the device drawer. */
-/* The class styles two surfaces: the in-flow device drawer beside its
-   table, and the fixed shadcn Sheet (Incidents, Review & publish, …) that
-   carries it in panelClassName. The shared chrome is what sits below; the
-   position-specific bits are theirs -- the drawer's sticky offset is
-   applied where it flows, and the Sheet's height comes from h-full. */
+/* The chrome of the fixed Sheet (Incidents, Devices, Review & publish, …)
+   that carries this class in panelClassName; its position and height come
+   from the Sheet itself. */
 .triage-aside {
   display: flex;
   flex-direction: column;
@@ -1966,12 +1960,6 @@ tbody tr[aria-selected="true"]:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
-}
-/* The drawer: the sticky, scroll-clamped column beside the device table. */
-.devices-layout .triage-aside {
-  position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
 }
 .triage-aside-head {
   display: flex;
@@ -4372,25 +4360,7 @@ table[data-compact="true"] .col-opt {
   border-top: 1px solid var(--border);
   margin: 4px 0;
 }
-/* The list and the selected device side by side. Its own grid rather than
-   the incident one, whose open state hides the fourth column of whatever
-   table it wraps. */
-.devices-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.devices-layout[data-open="true"] {
-  grid-template-columns: minmax(0, 1fr) 400px;
-}
-@media (max-width: 1100px) {
-  .devices-layout[data-open="true"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* The device drawer reuses the incident panel's chrome (sticky, scrolling
+/* The device sheet reuses the incident panel's chrome (head, scrolling
    body); only the field list is its own. */
 .device-title {
   margin: 0;
@@ -4481,11 +4451,6 @@ table[data-compact="true"] .col-opt {
   cursor: pointer;
   color: var(--text-muted);
   margin-bottom: 8px;
-}
-/* With the drawer open the list narrows; the drawer shows the enrolment
-   date, so that column goes rather than the actions scrolling off-screen. */
-.devices-layout[data-open="true"] .col-aside {
-  display: none;
 }
 
 /* --- Members -------------------------------------------------------------- */

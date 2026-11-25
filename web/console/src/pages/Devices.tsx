@@ -1,6 +1,6 @@
 import { Fragment, useContext, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Copy, X } from "lucide-react";
+import { CalendarClock, Copy, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
 import {
   describeDeviceInfo,
@@ -18,6 +18,7 @@ import {
   Loading,
   Notice,
   PageHead,
+  Sheet,
 } from "../components/ui";
 import { RowMenu } from "../components/RowMenu";
 import {
@@ -35,6 +36,21 @@ import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
+import { IconTile } from "@/components/ui/icon-tile";
+import { NoticeCard } from "@/components/ui/notice-card";
+import { StatusChip } from "@/components/ui/status-chip";
+import { OsMark } from "../components/OsMark";
+import { osDisplay } from "../lib/agentInstall";
+
+// The columns that go first when the table's card is too narrow for all of
+// them, so the rest fit without scrolling sideways; the drawer still has
+// them all. Enrolled goes below a 1144 px card. Detection and Rollout ring
+// go under a 1280 px window (the sidebar leaves the card about 970 px) and
+// below a 1056 px card, which is the same thing on a wider screen with a
+// narrower main column.
+const WIDE_ONLY = "max-[1280px]:hidden @max-[66rem]:hidden";
+const ENROLLED_COL = "@max-[71.5rem]:hidden";
 
 const RING_NAMES = [
   "internal",
@@ -462,12 +478,15 @@ export function Devices({
       {note ? <Notice tone="success">{note}</Notice> : null}
 
       {quarantinedCount > 0 ? (
-        <Notice tone="warning">
-          {quarantinedCount} device
-          {quarantinedCount === 1 ? " has" : "s have"} not checked in for 60
-          days. They keep enforcing the policy they last received — quarantine
-          is an alert, not an enforcement action.
-        </Notice>
+        <NoticeCard
+          className="mb-3"
+          icon={<CalendarClock />}
+          title={`${quarantinedCount} device${quarantinedCount === 1 ? " has" : "s have"} not checked in for 60 days.`}
+        >
+          {quarantinedCount === 1 ? "It keeps" : "They keep"} enforcing the
+          policy {quarantinedCount === 1 ? "it" : "they"} last received —
+          quarantine is an alert, not an enforcement action.
+        </NoticeCard>
       ) : null}
 
       {(enforcement.data?.silent ?? 0) > 0 ? (
@@ -598,8 +617,8 @@ export function Devices({
         </span>
       </div>
 
-      <div className="devices-layout" data-open={selected ? "true" : "false"}>
-        <div className="table-wrap">
+      <div>
+        <div className="table-wrap @container">
           {all.length === 0 ? (
             <EmptyState>
               No devices yet. <Link to="/devices/add">Add devices</Link>: run
@@ -614,7 +633,7 @@ export function Devices({
             </EmptyState>
           ) : (
             <table
-              className="table-cards"
+              className="table-cards [&_td]:px-3 [&_th]:px-3"
               data-compact={allCols ? "false" : "true"}
             >
               <thead>
@@ -624,12 +643,12 @@ export function Devices({
                   <th className="col-opt">Agent</th>
                   <th>Mode</th>
                   <th>Web channel</th>
-                  <th>Detection</th>
+                  <th className={WIDE_ONLY}>Detection</th>
                   <th>Delivery</th>
                   <th className="num col-opt">Bundle</th>
-                  <th>Rollout ring</th>
+                  <th className={WIDE_ONLY}>Rollout ring</th>
                   <th>Last seen</th>
-                  <th className="col-aside">Enrolled</th>
+                  <th className={ENROLLED_COL}>Enrolled</th>
                   <th>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -645,7 +664,7 @@ export function Devices({
                       <td data-label="Hostname" data-wide>
                         <button
                           type="button"
-                          className="linklike"
+                          className="linklike whitespace-nowrap"
                           onClick={() => setSelectedId(device.ID)}
                           title="Open this device's details"
                         >
@@ -665,9 +684,8 @@ export function Devices({
                           <div className="tile-note attention">quarantined</div>
                         ) : null}
                       </td>
-                      <td data-label="OS" className="muted">
-                        {device.OS}
-                        {device.OSVersion ? ` ${device.OSVersion}` : ""}
+                      <td data-label="OS">
+                        <OsCell device={device} />
                       </td>
                       <td data-label="Agent" className="muted col-opt">
                         {device.AgentVersion || "—"}
@@ -676,24 +694,9 @@ export function Devices({
                         <ModeCell device={device} />
                       </td>
                       <td data-label="Web channel">
-                        {device.ExtensionOK ? (
-                          <Badge className="badge" data-tone="good">
-                            <span className="badge-dot" aria-hidden="true" />
-                            watched
-                          </Badge>
-                        ) : (
-                          <>
-                            <Badge className="badge" data-tone="warning">
-                              <span className="badge-dot" aria-hidden="true" />
-                              no extension
-                            </Badge>
-                            <div className="tile-note" style={{ margin: 0 }}>
-                              uploads and pastes are not inspected
-                            </div>
-                          </>
-                        )}
+                        <WebChannelCell device={device} />
                       </td>
-                      <td data-label="Detection">
+                      <td data-label="Detection" className={WIDE_ONLY}>
                         <ContentCell
                           device={device}
                           distributing={content.data?.distributing.version ?? 0}
@@ -707,7 +710,7 @@ export function Devices({
                           ? `v${device.BundleVersion}`
                           : "—"}
                       </td>
-                      <td data-label="Rollout ring">
+                      <td data-label="Rollout ring" className={WIDE_ONLY}>
                         {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
                         {device.RingPinned ? (
                           <span className="muted"> · pinned</span>
@@ -718,14 +721,14 @@ export function Devices({
                       </td>
                       <td
                         data-label="Last seen"
-                        className="muted"
+                        className="muted whitespace-nowrap"
                         title={absoluteTime(device.LastSeenAt)}
                       >
                         {relativeTime(device.LastSeenAt)}
                       </td>
                       <td
                         data-label="Enrolled"
-                        className="muted col-aside"
+                        className={`muted whitespace-nowrap ${ENROLLED_COL}`}
                         title={absoluteTime(device.EnrolledAt)}
                       >
                         {relativeTime(device.EnrolledAt)}
@@ -804,6 +807,44 @@ export function Devices({
         onSaved={coverage.reload}
       />
     </>
+  );
+}
+
+/**
+ * The system as people say it ("Windows 11", "macOS 14", "Linux") beside its
+ * tile, on one line; the raw version string is the hover text and is in the
+ * drawer.
+ */
+function OsCell({ device }: { device: Device }) {
+  const os = osDisplay(device.OS, device.OSVersion);
+  const raw = `${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`;
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap" title={raw}>
+      {os.tone ? (
+        <IconTile tone={os.tone} size="sm">
+          <OsMark os={os.tone} />
+        </IconTile>
+      ) : null}
+      {os.name}
+    </span>
+  );
+}
+
+/**
+ * Whether the browser extension is reporting. The consequence of "no
+ * extension" is a tooltip rather than a second line, so the row stays one
+ * line tall; the chip takes focus so a keyboard user can read it.
+ */
+function WebChannelCell({ device }: { device: Device }) {
+  if (device.ExtensionOK) {
+    return <StatusChip tone="success">watched</StatusChip>;
+  }
+  return (
+    <Hint text="Uploads and pastes on this device are not inspected: its browser extension is not reporting.">
+      <StatusChip tone="warning" tabIndex={0} className="cursor-help">
+        no extension
+      </StatusChip>
+    </Hint>
   );
 }
 
@@ -990,7 +1031,8 @@ function DeliveryCell({ device }: { device: Device }) {
 }
 
 /**
- * One device, beside the table.
+ * One device, in a 480 px sheet over the table (theme §3: fixed, with an
+ * overlay; Escape or a click outside closes it).
  *
  * Everything the row shows plus what the row has no room for: the full
  * identifiers, the spool in bytes, who retired it and why, and the live
@@ -1024,7 +1066,11 @@ function DeviceDrawer({
   const holdsPatcher = !!useContext(PlanContext).account?.products?.patcher;
 
   return (
-    <aside className="triage-aside" aria-label="Selected device">
+    <Sheet
+      label={`Device: ${device.Hostname}`}
+      panelClassName="triage-aside outline-none"
+      onClose={onClose}
+    >
       <div className="triage-aside-head">
         <div className="triage-aside-topline">
           <span className="mono">
@@ -1193,6 +1239,6 @@ function DeviceDrawer({
           </p>
         ) : null}
       </div>
-    </aside>
+    </Sheet>
   );
 }
