@@ -149,8 +149,17 @@ export const EXPIRY_CHOICES: readonly {
 export const EXPIRY_HINT =
   "Counted from when you save the rule; at that moment each device stops applying it by its own clock, with no publish needed, and an agent too old to read an expiry never applies the rule at all.";
 
+/** Only an Allow can expire: an agent too old to read an expiry never
+ *  applies a rule that carries one, which for anything but an Allow would
+ *  mean it stops nothing there. The server refuses the rest
+ *  (policy.DeviceRule.Validate). */
+export function canExpire(action: DeviceAction): boolean {
+  return action === "allow";
+}
+
 /** The end date a form gives its rule, or undefined for none. */
 export function expiresAt(f: DeviceRuleForm, now: Date): string | undefined {
+  if (!canExpire(f.action)) return undefined;
   if (f.expiry === "keep") return f.expiresAt || undefined;
   const c = EXPIRY_CHOICES.find((x) => x.value === f.expiry);
   if (!c?.ms) return undefined;

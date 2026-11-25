@@ -68,6 +68,7 @@ type DeviceRule struct {
 	// not the next publish -- and a later rule that it took devices away
 	// from gets them back at the same moment (ApplyDeviceControlOrder
 	// excludes the scope, expiry included). Nil: the rule does not expire.
+	// Only an allow may carry one (Validate says why).
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
@@ -225,6 +226,17 @@ func (r DeviceRule) Validate() error {
 	}
 	if r.ExpiresAt != nil && r.ExpiresAt.IsZero() {
 		return errors.New("device_control.expires_at is not a time; leave it out for a rule that does not expire")
+	}
+	if r.ExpiresAt != nil && r.Action != DeviceAllow {
+		// The expiry compiles to a Condition.Before in the rule's scope, and
+		// an agent that predates that node reads it as matching nothing. For
+		// an allow that is the safe side: it exempts nothing. For anything
+		// that restricts a device it means the rule never applies on that
+		// agent at all -- "block USB until Friday" would block nothing.
+		return fmt.Errorf("device_control.expires_at: only an allow rule can expire, and this "+
+			"one is %s. An agent too old to read an expiry would never apply a %s rule that "+
+			"carries one, so on those devices it would stop nothing. Leave expires_at out, and "+
+			"change or remove the rule when it should end", r.Action, r.Action)
 	}
 	return nil
 }

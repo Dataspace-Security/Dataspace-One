@@ -69,6 +69,9 @@ func (r policyRequest) validate() error {
 	if conditionIsEmpty(r.Document.Match) {
 		return errors.New("the match condition is empty, so this policy could never fire")
 	}
+	if err := conditionBeforeFailsSafe(r.Document.Match, r.Document.Action.Verdict); err != nil {
+		return err
+	}
 	switch r.Document.Action.CaptureEvidence {
 	case "", policy.EvidenceNone, policy.EvidenceRedacted:
 	case policy.EvidenceFull:
@@ -488,6 +491,52 @@ func conditionIsEmpty(c policy.Condition) bool {
 		conditionDataEmpty(c.Data) && conditionSubjectEmpty(c.Subject) &&
 		conditionDeviceEmpty(c.Device) && conditionDestinationEmpty(c.Destination) &&
 		conditionApplicationEmpty(c.Application) && conditionBeforeEmpty(c.Before)
+}
+
+// conditionBeforeFailsSafe refuses a "before" that an agent predating it
+// would turn into a hole. Such an agent decodes the node as an empty
+// condition, which matches nothing. Where that only shrinks an allow's match
+// it is harmless -- the allow exempts less -- and where it only widens a
+// restricting rule's match (a "before" under an odd number of nots) the rule
+// stops more. The other two cases fail open: a block whose match needs a
+// "before" never fires there, and an allow whose match needs "not before"
+// fires from the day it is published. A device-control rule's expiry
+// compiles to the safe kind (policy.DeviceRule.Validate refuses one on
+// anything but an allow), so this only ever stops a hand-written match.
+func conditionBeforeFailsSafe(c policy.Condition, verdict policy.Verdict) error {
+	if !beforeFailsOpen(c, true, verdict == policy.Allow) {
+		return nil
+	}
+	if verdict == policy.Allow {
+		return errors.New("match: this allow depends on a \"before\" being false (it sits under a " +
+			"not). An agent too old to read \"before\" treats it as matching nothing, so there the " +
+			"allow would apply from the moment it is published. Give the allow's own window with " +
+			"before, not the time around it")
+	}
+	return fmt.Errorf("match: this %s rule only fires while its \"before\" holds. An agent too "+
+		"old to read \"before\" treats it as matching nothing, so on those devices the rule would "+
+		"never fire. Only an allow can end by itself; change or remove this rule when it should end",
+		verdict)
+}
+
+// beforeFailsOpen reports whether c holds a "before" whose reading as false
+// on an older agent would widen an allow or narrow anything else. positive
+// is false under an odd number of nots.
+func beforeFailsOpen(c policy.Condition, positive, allow bool) bool {
+	if c.Before != nil && positive != allow {
+		return true
+	}
+	for _, sub := range c.All {
+		if beforeFailsOpen(sub, positive, allow) {
+			return true
+		}
+	}
+	for _, sub := range c.Any {
+		if beforeFailsOpen(sub, positive, allow) {
+			return true
+		}
+	}
+	return c.Not != nil && beforeFailsOpen(*c.Not, !positive, allow)
 }
 
 // conditionBeforeEmpty: a "before" with no time (the zero instant) matches

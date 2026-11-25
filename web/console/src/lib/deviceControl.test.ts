@@ -5,6 +5,7 @@ import {
   allowLinkHint,
   allowSerialHref,
   allowableSerial,
+  canExpire,
   describeExpiry,
   prefillFromQuery,
   stageNote,
@@ -360,6 +361,22 @@ describe("expiry", () => {
     expect(f.expiry).toBe("keep");
     expect(toRule(f, now).expires_at).toBe("2026-12-01T00:00:00Z");
     expect(toRule({ ...f, expiry: "none" }, now).expires_at).toBeUndefined();
+  });
+
+  it("sends an end date only for an Allow", () => {
+    expect(canExpire("allow")).toBe(true);
+    for (const action of ["block", "read_only", "encrypted_only"] as const) {
+      expect(canExpire(action)).toBe(false);
+      expect(
+        toRule(form({ ...serial, action, expiry: "7d" }), now).expires_at,
+      ).toBeUndefined();
+      const kept = formFromRule("x", {
+        match: { kind: "serial", serial: "S1" },
+        action,
+        expires_at: "2026-12-01T00:00:00Z",
+      });
+      expect(toRule(kept, now).expires_at).toBeUndefined();
+    }
   });
 
   it("says when a rule expires or has expired", () => {

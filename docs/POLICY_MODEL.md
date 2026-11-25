@@ -80,7 +80,10 @@ and `before`, an RFC 3339 time the operation must precede, read from the
 endpoint's decision time (the event time in a replay). A device-control rule's
 `expires_at` compiles to it, so an expiring rule stops on each device at that
 moment with no publish; an agent older than the field reads the node as empty
-and never applies such a rule.
+and never applies such a rule. That is safe only for an allow, so only an allow
+device rule may carry `expires_at`, and a hand-written match is refused where
+reading `before` as false would make a restricting rule fire less or an allow
+fire more.
 `device.os` and the USB vendor and product only began working recently; before
 that they were part of the same silent set. A fingerprint condition fails open
 the same way a dataset condition does: a name absent from the bundle's scan
