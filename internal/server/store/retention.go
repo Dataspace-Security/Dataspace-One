@@ -283,14 +283,25 @@ func (db *DB) ExpireEvidenceBefore(ctx context.Context, tenantID uuid.UUID, cuto
 // it was never meant to make an expired investigation immortal.
 //
 // Matched on last_seen rather than created_at: an incident that was still
-// collecting events last month is a month old, not as old as its first sighting.
+// collecting events last month is a month old, not as old as its first
+// sighting.
+//
+// Two guards in the query, not the service, so they hold even if a caller
+// forgets them: an OPEN incident (status not resolved) is never a deletion
+// candidate -- an investigation that is still being worked is not something a
+// retention clock may finish -- and no incident is deleted while a legal hold
+// is in force for the tenant, whatever its status. The service still checks the
+// hold too, for its log line, but the database is the guarantee.
 func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			with doomed as (
 				select id from incidents
-				where tenant_id = $1 and last_seen < $2
+				where tenant_id = $1
+				  and last_seen < $2
+				  and status = 'resolved'
+				  and not exists (select 1 from legal_holds lh where lh.tenant_id = $1)
 				order by last_seen
 				limit $3
 				for update skip locked
@@ -307,6 +318,89 @@ func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cuto
 		return 0, fmt.Errorf("store: purge incidents: %w", err)
 	}
 	return n, nil
+}
+
+// LegalHold is one tenant's active hold on incident deletion.
+type LegalHold struct {
+	TenantID uuid.UUID
+	HeldAt   time.Time
+	HeldBy   *uuid.UUID
+	Reason   string
+}
+
+// SetLegalHold freezes the tenant's incident deletion: while a hold is in
+// force PurgeIncidentsBefore matches no row at all, and the incident window
+// stops being meaningful to the sweep. One hold per tenant (the table's
+// unique key); setting one while another is in force refreshes it in place
+// rather than stacking a second.
+func (db *DB) SetLegalHold(ctx context.Context, tenantID, heldBy uuid.UUID, reason string) (LegalHold, error) {
+	var out LegalHold
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into legal_holds (tenant_id, held_by, reason)
+			values ($1, $2, $3)
+			on conflict (tenant_id) do update
+				set held_by = excluded.held_by, reason = excluded.reason, held_at = now()`,
+			tenantID, nullUUIDPtr(heldBy), reason)
+		if err != nil {
+			return err
+		}
+		return db.readLegalHold(ctx, tx, tenantID, &out)
+	})
+	if err != nil {
+		return LegalHold{}, fmt.Errorf("store: set legal hold: %w", err)
+	}
+	return out, nil
+}
+
+// ReleaseLegalHold lifts the tenant's hold; a no-op when there is none.
+func (db *DB) ReleaseLegalHold(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	var removed bool
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `delete from legal_holds where tenant_id = $1`, tenantID)
+		if err != nil {
+			return err
+		}
+		removed = tag.RowsAffected() > 0
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: release legal hold: %w", err)
+	}
+	return removed, nil
+}
+
+// GetLegalHold returns the tenant's active hold, or ErrNoLegalHold.
+var ErrNoLegalHold = errors.New("store: no legal hold in force")
+
+func (db *DB) GetLegalHold(ctx context.Context, tenantID uuid.UUID) (LegalHold, error) {
+	var out LegalHold
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return db.readLegalHold(ctx, tx, tenantID, &out)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LegalHold{}, ErrNoLegalHold
+	}
+	if err != nil {
+		return LegalHold{}, fmt.Errorf("store: read legal hold: %w", err)
+	}
+	return out, nil
+}
+
+func (db *DB) readLegalHold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, out *LegalHold) error {
+	return tx.QueryRow(ctx,
+		`select held_at, held_by, reason from legal_holds where tenant_id = $1`, tenantID,
+	).Scan(&out.HeldAt, &out.HeldBy, &out.Reason)
+}
+
+// nullUUIDPtr is the inverse of the way the tenant id is passed: a zero
+// holder means the hold was set by a role, not a named user, and is stored
+// as null rather than an all-zero uuid that would fail the users reference.
+func nullUUIDPtr(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }
 
 // OldestIncidentAge returns how old the tenant's oldest incident is, or zero if

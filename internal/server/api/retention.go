@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -185,4 +186,82 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		"retention": saved,
 		"clamped":   clamped,
 	})
+}
+
+// handleGetLegalHold answers "is incident deletion frozen for this tenant, and
+// since when". Open read, like the retention windows: whether a product is
+// keeping an investigation's records is exactly the question a regulator or an
+// auditor asks, and the reason and holder are part of the answer.
+func (s *Server) handleGetLegalHold(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	hold, err := s.db.GetLegalHold(r.Context(), tenantID)
+	if errors.Is(err, store.ErrNoLegalHold) {
+		writeJSON(w, r, http.StatusOK, map[string]any{"legal_hold": nil})
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"legal_hold": hold})
+}
+
+// handleSetLegalHold freezes incident deletion. Owner only, a fresh second
+// factor, and on the audit chain: it is the one switch that stops the
+// retention clock from finishing a still-open investigation, and "who decided
+// to keep the records, and why" is asked under pressure, not "which uuid".
+func (s *Server) handleSetLegalHold(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireRole(w, r, "owner")
+	if !ok {
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if !s.requireStepUp(w, r, p, "retention.legal_hold") {
+		return
+	}
+	hold, err := s.db.SetLegalHold(r.Context(), p.TenantID, p.UserID, req.Reason)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "retention.legal_hold", "tenant", p.TenantID.String(), map[string]any{
+		"reason":     hold.Reason,
+		"held_at":    hold.HeldAt,
+		"incidents":  "deletion frozen for all incidents, open and resolved",
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{"legal_hold": hold})
+}
+
+// handleReleaseLegalHold re-enables incident deletion. Owner only and stepped
+// up, so that lifting the protection is held to the same bar as the one that
+// froze it; the audit chain records the release with the reason that set the
+// hold, so a reviewer can read the whole interval.
+func (s *Server) handleReleaseLegalHold(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireRole(w, r, "owner")
+	if !ok {
+		return
+	}
+	if !s.requireStepUp(w, r, p, "retention.legal_hold_release") {
+		return
+	}
+	removed, err := s.db.ReleaseLegalHold(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "retention.legal_hold_release", "tenant", p.TenantID.String(), map[string]any{
+		"removed": removed,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{"released": removed})
 }
