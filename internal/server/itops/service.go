@@ -88,6 +88,33 @@ func CapabilityCheck(db *store.DB, name string) func(context.Context, uuid.UUID)
 // Ready reports whether the service can sign and seal. Nil-safe.
 func (s *Service) Ready() bool { return s != nil && s.sealer != nil && s.keys != nil }
 
+// RetrievalGrant signs the bounded grant one file-retrieval command carries:
+// the one path the device may read for that retrieval. It is sealed under the
+// tenant's active bundle signing key -- the key the device pinned at
+// enrolment and verifies every signed document with -- so a forged or
+// captured command names no path the agent will read. The grant is per
+// retrieval: its retrieval id and device must match the command, which is
+// what the agent's Open enforces on the other end.
+func (s *Service) RetrievalGrant(ctx context.Context, tenantID, deviceID, retrievalID uuid.UUID) (protocol.SignedRetrievalGrant, error) {
+	if !s.Ready() {
+		return protocol.SignedRetrievalGrant{}, ErrNotConfigured
+	}
+	ret, err := s.db.GetRetrieval(ctx, tenantID, retrievalID)
+	if err != nil {
+		return protocol.SignedRetrievalGrant{}, fmt.Errorf("itops: retrieval grant: %w", err)
+	}
+	signer, err := s.signer(ctx, tenantID)
+	if err != nil {
+		return protocol.SignedRetrievalGrant{}, err
+	}
+	return protocol.SignRetrievalGrant(protocol.RetrievalGrant{
+		Retrieval: retrievalID.String(),
+		DeviceID:  deviceID.String(),
+		Allowed:   []string{ret.Path},
+		IssuedAt:  s.now().UTC(),
+	}, signer.Sign)
+}
+
 // Document builds and signs one device's ops document.
 func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (protocol.SignedOpsSettings, error) {
 	if !s.Ready() {
