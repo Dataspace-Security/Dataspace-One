@@ -70,9 +70,18 @@ beforeEach(() => {
     contentFeatures: allShipping,
   });
   m.putCustomDetector.mockResolvedValue({ id: "custom_falcon" });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
