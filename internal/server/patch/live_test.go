@@ -158,8 +158,30 @@ func TestAssessPromotion(t *testing.T) {
 	if p := assessPromotion(base, ringCounts{total: 10, verified: 7, restart: 2}, day, open); !p.Promote {
 		t.Fatalf("installed and waiting for a restart counts: %+v", p)
 	}
-	if p := assessPromotion(base, ringCounts{}, liveNow, open); !p.Promote {
-		t.Fatalf("an empty ring has nothing to soak: %+v", p)
+	// The reporting floor: a soaked ring widens on its own only once two or
+	// more of its machines have reported an outcome. None (an empty ring, or
+	// one where no machine needs the patch) or one, and a person advances it.
+	for _, c := range []struct {
+		name    string
+		counts  ringCounts
+		promote bool
+	}{
+		{"empty ring", ringCounts{}, false},
+		{"no machine needs it", ringCounts{total: 4, skipped: 4}, false},
+		{"one installed", ringCounts{total: 1, verified: 1}, false},
+		{"one failed, one still pending", ringCounts{total: 2, exhausted: 1}, false},
+		{"two installed", ringCounts{total: 2, verified: 1, restart: 1}, true},
+	} {
+		if p := assessPromotion(base, c.counts, liveNow, open); p.Promote || p.AwaitingDevices {
+			t.Fatalf("%s, not soaked: %+v", c.name, p)
+		}
+		p := assessPromotion(base, c.counts, day, open)
+		if p.Promote != c.promote || p.AwaitingDevices == c.promote || p.AwaitingPerson == c.promote {
+			t.Fatalf("%s, soaked: %+v, want promote %v", c.name, p, c.promote)
+		}
+	}
+	if p := assessPromotion(base, ringCounts{}, day, open); p.Reporting != 0 || p.Reason == "" {
+		t.Fatalf("an empty ring's reason: %+v", p)
 	}
 	capped := base
 	capped.AutoRingLimit = &limit0
@@ -179,6 +201,9 @@ func TestAssessPromotion(t *testing.T) {
 	emergency.Speed, emergency.SoakMinutes, emergency.MinSuccessPct = rollout.SpeedEmergency, 0, 0
 	if p := assessPromotion(emergency, ringCounts{total: 3}, liveNow, frozen); !p.Promote {
 		t.Fatalf("emergency skips the ring wait and the window: %+v", p)
+	}
+	if p := assessPromotion(emergency, ringCounts{}, liveNow, open); !p.Promote || p.AwaitingDevices {
+		t.Fatalf("emergency is not held by the reporting floor: %+v", p)
 	}
 	last := base
 	last.CurrentRing = len(last.Rings) - 1
@@ -571,15 +596,17 @@ func TestFleetRingPromotionAndPullBack(t *testing.T) {
 	f := newLive(t)
 	ctx := context.Background()
 	pilot := f.device(t, "pilot", store.RingInternal, "")
+	pilot2 := f.device(t, "pilot2", store.RingInternal, "")
+	pilot3 := f.device(t, "pilot3", store.RingInternal, "")
 	canary := f.device(t, "canary", store.RingCanary, "")
 	general := f.device(t, "general", store.RingGeneral, "")
-	for _, d := range []uuid.UUID{pilot, canary, general} {
+	for _, d := range []uuid.UUID{pilot, pilot2, pilot3, canary, general} {
 		f.sync(t, d, "KB0000001")
 	}
 	f.pkg(t, "fix", "KB5080001", "important", "approved", liveNow)
 
 	d, err := f.s.CreateDeployment(ctx, f.tenant, "user:alice", NewDeployment{PackageID: "fix", Name: "fleet",
-		RingMode: RingModeFleet, Speed: rollout.SpeedStandard, SoakMinutes: 60, MaxFailurePct: 50, AdminOnly: true})
+		RingMode: RingModeFleet, Speed: rollout.SpeedStandard, SoakMinutes: 60, MinSuccessPct: 60, MaxFailurePct: 50, AdminOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -609,8 +636,22 @@ func TestFleetRingPromotionAndPullBack(t *testing.T) {
 	if err := f.s.PromoteDeployments(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Soaked, but one machine reporting is below the floor: it waits.
+	if d, _, _ = f.s.GetDeployment(ctx, f.tenant, d.DeploymentID); d.CurrentRing != 0 || d.Promotion == nil ||
+		!d.Promotion.AwaitingDevices || d.Promotion.Reporting != 1 {
+		t.Fatalf("one reporting machine after the soak: ring %d %+v", d.CurrentRing, d.Promotion)
+	}
+	f.exec(t, `update patch_targets set state = 'verified' where deployment_id = $1 and endpoint_id = $2`, d.DeploymentID, pilot2.String())
+	if err := f.s.PromoteDeployments(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if d, _, _ = f.s.GetDeployment(ctx, f.tenant, d.DeploymentID); d.CurrentRing != 1 || target(canary) != "pending" {
 		t.Fatalf("after the soak: ring %d, canary %q", d.CurrentRing, target(canary))
+	}
+	// The pilot machine that had not installed yet when the ring widened is
+	// not left behind by the floor: it keeps its target.
+	if target(pilot3) != "pending" {
+		t.Fatalf("the pilot machine still to install after the ring passed = %q, want pending", target(pilot3))
 	}
 	// The canary stages it; then the release is pulled back to the pilot ring.
 	f.exec(t, `update patch_targets set state = 'staged', assigned_at = 'x' where deployment_id = $1 and endpoint_id = $2`,

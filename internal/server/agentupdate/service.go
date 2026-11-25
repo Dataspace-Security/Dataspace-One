@@ -134,10 +134,15 @@ type Assessment struct {
 	SoakEndsAt time.Time `json:"soak_ends_at"`
 	// AwaitingApproval is a cautious update whose ring passed and is waiting
 	// for a person to widen it.
-	AwaitingApproval bool       `json:"awaiting_approval"`
-	OutsideWindow    bool       `json:"outside_window,omitempty"`
-	Frozen           bool       `json:"frozen,omitempty"`
-	WindowOpensAt    *time.Time `json:"window_opens_at,omitempty"`
+	AwaitingApproval bool `json:"awaiting_approval"`
+	// AwaitingDevices: the ring has soaked, but fewer than
+	// rollout.MinReportingForAutoPromote of its devices reported running the
+	// version, so it does not widen on its own. A person promotes it by hand
+	// (PromoteByHand), or more devices report.
+	AwaitingDevices bool       `json:"awaiting_devices"`
+	OutsideWindow   bool       `json:"outside_window,omitempty"`
+	Frozen          bool       `json:"frozen,omitempty"`
+	WindowOpensAt   *time.Time `json:"window_opens_at,omitempty"`
 	// Reason is written for the operator reading it.
 	Reason string `json:"reason"`
 }
@@ -196,43 +201,56 @@ func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Asses
 		Soaked:     now.Sub(u.RingEnteredAt) >= soak,
 		SoakEndsAt: u.RingEnteredAt.Add(soak),
 	}
-	h, err := s.db.AgentRingHealthFor(ctx, u.TenantID, u.Ring, u.Version, now.Add(-SilentAfter))
+	h, err := s.db.AgentRingHealthFor(ctx, u.TenantID, u.Ring, u.Version, now.Add(-SilentAfter), u.RingEnteredAt)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("agentupdate: read ring health: %w", err)
 	}
 	a.Health = h
 
+	// Health first, and whether or not the soak is over: a ring whose
+	// devices are failing to come back is evidence now, and soaking on
+	// for the rest of the hour would only reach more of them.
+	if ok, why := Judge(h); !ok {
+		a.Unhealthy = true
+		a.Reason = why
+		return a, nil
+	}
 	switch {
-	case h.Devices == 0 && h.Silent == 0:
-		// Nothing can take the version here, so waiting proves nothing.
-		a.Soaked, a.Promote = true, true
-		a.Reason = "no devices in this ring, so there is nothing to soak"
+	case !a.Soaked:
+		a.Reason = fmt.Sprintf("soaking for another %s", (soak - now.Sub(u.RingEnteredAt)).Round(time.Minute))
+		return a, nil
+	case u.Speed != rollout.SpeedEmergency && h.Reporting < rollout.MinReportingForAutoPromote:
+		// The policy rollout's reporting floor: a ring widens on its own
+		// only once two or more of its devices have checked in running
+		// the version since the update entered it. An empty ring used to
+		// pass at once, so the first update reached the whole fleet with
+		// no pilot at all. Emergency speed is exempt, as for a policy
+		// publish. A device that lands later in a ring the update has
+		// passed is still offered it (AgentUpdateCheckIn offers whatever
+		// has reached the device's ring).
+		a.AwaitingDevices = true
+		if h.Devices == 0 {
+			a.Reason = fmt.Sprintf("no devices in the %s ring, so it will not advance on its own; "+
+				"it needs %d or more reporting devices, or a manual promote",
+				rollout.RingName(u.Ring), rollout.MinReportingForAutoPromote)
+		} else {
+			a.Reason = fmt.Sprintf("%d device(s) in the %s ring have reported running %s; "+
+				"it needs %d or more to advance on its own, or a manual promote",
+				h.Reporting, rollout.RingName(u.Ring), u.Version, rollout.MinReportingForAutoPromote)
+		}
+		return a, nil
+	case h.Taken() < MinTaken:
+		a.Promote = true
+		a.Reason = fmt.Sprintf("only %d device(s) here have taken %s — too few to judge, promoting on soak time alone",
+			h.Taken(), u.Version)
 	default:
-		// Health first, and whether or not the soak is over: a ring whose
-		// devices are failing to come back is evidence now, and soaking on
-		// for the rest of the hour would only reach more of them.
-		if ok, why := Judge(h); !ok {
-			a.Unhealthy = true
-			a.Reason = why
-			return a, nil
-		}
-		switch {
-		case !a.Soaked:
-			a.Reason = fmt.Sprintf("soaking for another %s", (soak - now.Sub(u.RingEnteredAt)).Round(time.Minute))
-			return a, nil
-		case h.Taken() < MinTaken:
-			a.Promote = true
-			a.Reason = fmt.Sprintf("only %d device(s) here have taken %s — too few to judge, promoting on soak time alone",
-				h.Taken(), u.Version)
-		default:
-			a.Promote = true
-			a.Reason = fmt.Sprintf("%d device(s) healthy on %s", h.OnVersion, u.Version)
-		}
-		if h.Managed > 0 {
-			// Not evidence either way: they take the version from their
-			// package repository, whenever that carries it.
-			a.Reason += fmt.Sprintf("; %d updated by package manager", h.Managed)
-		}
+		a.Promote = true
+		a.Reason = fmt.Sprintf("%d device(s) healthy on %s", h.OnVersion, u.Version)
+	}
+	if h.Managed > 0 {
+		// Not evidence either way: they take the version from their
+		// package repository, whenever that carries it.
+		a.Reason += fmt.Sprintf("; %d updated by package manager", h.Managed)
 	}
 
 	if !u.AutoPromote {
@@ -389,9 +407,10 @@ func (s *Service) Promote(ctx context.Context, u store.AgentUpdateRollout) (Asse
 	return a, nil
 }
 
-// PromoteByHand widens a rolling update now. Not soaked, outside the window
-// and waiting for approval are all "not yet", which the person promoting
-// overrides; a failed health check or a freeze needs force.
+// PromoteByHand widens a rolling update now. Not soaked, outside the window,
+// waiting for approval and too few reporting devices (AwaitingDevices) are
+// all "not yet", which the person promoting overrides; a failed health check
+// or a freeze needs force.
 func (s *Service) PromoteByHand(ctx context.Context, tenantID, id uuid.UUID, force bool) (Assessment, int16, error) {
 	u, err := s.db.AgentUpdateByID(ctx, tenantID, id)
 	if err != nil {
@@ -407,8 +426,18 @@ func (s *Service) PromoteByHand(ctx context.Context, tenantID, id uuid.UUID, for
 	if a.Unhealthy && !force {
 		return a, 0, fmt.Errorf("%w: %s", ErrUnhealthy, a.Reason)
 	}
-	if a.Frozen && !force {
-		return a, 0, fmt.Errorf("%w: %s", ErrFrozen, a.Reason)
+	if !force {
+		// A freeze holds a promote by hand whatever the ring is waiting for
+		// (its soak, reporting devices, or a person). Assess reads the
+		// window only for a ring that would otherwise widen, so read it here.
+		w, err := s.db.GetRolloutWindow(ctx, tenantID)
+		if err != nil {
+			return a, 0, fmt.Errorf("agentupdate: read promotion window: %w", err)
+		}
+		if now := s.now(); w.FreezeUntil != nil && now.Before(*w.FreezeUntil) {
+			_, why, _ := w.Allows(now)
+			return a, 0, fmt.Errorf("%w: %s", ErrFrozen, why)
+		}
 	}
 	// u.Ring, not the row's ring when the advance lands: a second operator
 	// may have widened it while this assessment was in flight, and the

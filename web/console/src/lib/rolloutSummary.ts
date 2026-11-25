@@ -1,4 +1,5 @@
-import type { RolloutRow, RolloutStatus } from "./api";
+import type { RollingRollout, RolloutRow, RolloutStatus } from "./api";
+import { awaitingDevicesText } from "./stages";
 
 export interface RolloutLine {
   tone: "good" | "info" | "warning" | "critical" | "neutral";
@@ -19,7 +20,8 @@ export function rolloutSummary(
   st: Pick<RolloutStatus, "rolling" | "recent" | "active"> | undefined,
 ): RolloutLine | undefined {
   if (!st) return undefined;
-  const rolling = st.rolling ?? (st.active ? [st.active] : []);
+  const rolling: RollingRollout[] =
+    st.rolling ?? (st.active ? [st.active] : []);
   const more =
     rolling.length > 1 ? ` (and ${rolling.length - 1} more rolling)` : "";
   const first = rolling[0];
@@ -36,6 +38,13 @@ export function rolloutSummary(
         tone: "warning",
         label: "Held",
         text: `v${first.bundle_version} is waiting at the ${first.ring_name} ring for a decision${first.held_reason ? `: ${first.held_reason}` : ""}${more}.`,
+      };
+    }
+    if (first.assessment?.awaiting_devices) {
+      return {
+        tone: "warning",
+        label: "Waiting",
+        text: `v${first.bundle_version}: ${awaitingDevicesText(first.ring_name)}${more ? ` ${more.trim()}` : ""}`,
       };
     }
     return {
