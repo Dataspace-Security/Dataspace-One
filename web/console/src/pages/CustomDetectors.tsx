@@ -15,12 +15,22 @@ import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { RowMenu, type RowMenuItem } from "../components/RowMenu";
+import {
   EmptyState,
   Loading,
   Notice,
   PageHead,
   Segmented,
-  ConfirmButton,
 } from "../components/ui";
 
 /**
@@ -55,6 +65,8 @@ export function CustomDetectors({
   const [slugTouched, setSlugTouched] = useState(false);
   // The slug of the detector opened with Edit, which is the only one a save may overwrite.
   const [editingSlug, setEditingSlug] = useState<string | undefined>();
+  // The detector whose Delete was chosen, while its confirm is open.
+  const [deleting, setDeleting] = useState<CustomDetector | undefined>();
   const [sample, setSample] = useState("");
   const [tried, setTried] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -381,19 +393,15 @@ export function CustomDetectors({
                     {relativeTime(d.updated_at)}
                   </td>
                   {isAdmin ? (
-                    <td>
-                      <button
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
-                        onClick={() => edit(d)}
-                      >
-                        Edit
-                      </button>{" "}
-                      <ConfirmButton
-                        className={buttonVariants({ variant: "destructive", size: "sm" })}
-                        label="Delete"
-                        onConfirm={() => remove(d.slug)}
-                      />
-                    </td>
+                    // Edit and Delete behind the row's ⋯ (theme §4): the
+                    // filled red is only in the confirm.
+                    <RowMenu
+                      subject={d.name}
+                      items={DETECTOR_ACTIONS}
+                      onAction={(id) =>
+                        id === "edit" ? edit(d) : setDeleting(d)
+                      }
+                    />
                   ) : null}
                 </tr>
               ))}
@@ -401,6 +409,52 @@ export function CustomDetectors({
           </table>
         </div>
       )}
+
+      <AlertDialog
+        open={!!deleting}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{deleting?.name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It is removed from this list now, and devices stop running it
+              from the next publish. If an enabled policy still uses it,
+              nothing is deleted and you are told which policy.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (deleting) void remove(deleting.slug);
+                setDeleting(undefined);
+              }}
+            >
+              Delete detector
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
+
+/** A detector row's ⋯ menu: Edit, then Delete behind a rule. */
+const DETECTOR_ACTIONS: readonly RowMenuItem<"edit" | "delete">[] = [
+  {
+    id: "edit",
+    label: "Edit",
+    title: "Open this detector in the form above to change it.",
+  },
+  {
+    id: "delete",
+    label: "Delete…",
+    danger: true,
+    dividerBefore: true,
+    title: "Delete this detector, after a confirmation.",
+  },
+];
