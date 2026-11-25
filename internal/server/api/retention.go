@@ -227,6 +227,13 @@ func (s *Server) handleSetLegalHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Reason = strings.TrimSpace(req.Reason)
+	// The reason is the part of the hold a reviewer reads later ("why were
+	// these records kept?"), so a hold without one is refused rather than
+	// stored blank.
+	if req.Reason == "" {
+		writeError(w, r, http.StatusBadRequest, "a legal hold needs a reason")
+		return
+	}
 	if !s.requireStepUp(w, r, p, "retention.legal_hold") {
 		return
 	}

@@ -31,20 +31,21 @@ import {
 
 const PLAN_KEYS = ["trial", "starter", "team", "enterprise", "cancelled"];
 /** The suspension's tooltips (SuspendTenant, UnsuspendTenant, SignInAllowed).
- *  The reason is a label only: a "legal hold" suspension writes no row to
+ *  The reason is a label only: a "legal request" suspension writes no row to
  *  legal_holds, so the retention purges carry on; and reinstating clears
  *  suspended_at only, not a dunning step that suspends on its own. */
 export const SUSPEND_HINT =
   "Opens a choice of reason, then suspending stops everyone except the workspace's owners signing in until it is reinstated.";
 export const SUSPEND_REASON_HINT =
-  "This is only the reason the owners are shown: choosing Legal hold does not stop retention deleting the workspace's data, which only a legal hold set by its own owner does.";
+  "This is only the reason the owners are shown: choosing Legal request does not stop retention deleting the workspace's data, which only a legal hold set by its own owner does.";
 export const REINSTATE_HINT =
   "Clears this suspension, but if an unpaid bill has also run its dunning clock to suspension, the workspace stays suspended until the payment recovers.";
 
 const SUSPEND_REASONS = [
   { value: "non_payment", label: "Non-payment" },
   { value: "terms", label: "Breach of terms" },
-  { value: "legal_hold", label: "Legal hold" },
+  // Stored as legal_hold, labelled apart from the owner-set retention hold.
+  { value: "legal_hold", label: "Legal request" },
 ];
 
 /**
@@ -574,7 +575,7 @@ function Account({
     return (
       <Section
         title="Account"
-        note={`Suspended ${t.suspended_at ? absoluteTime(t.suspended_at) : ""} for ${t.suspended_reason.replace(/_/g, " ")}. Members are shown that reason.`}
+        note={`Suspended ${t.suspended_at ? absoluteTime(t.suspended_at) : ""} for ${(SUSPEND_REASONS.find((r) => r.value === t.suspended_reason)?.label ?? t.suspended_reason.replace(/_/g, " ")).toLowerCase()}. Members are shown that reason.`}
       >
         <div className="platform-actions">
           <Hint text={REINSTATE_HINT}>

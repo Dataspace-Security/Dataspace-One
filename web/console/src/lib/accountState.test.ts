@@ -50,7 +50,7 @@ describe("accountBanner", () => {
       mode: "suspended",
       banner: {
         tone: "crit",
-        text: "Suspended for a legal hold.",
+        text: "Suspended for a legal request.",
         action: "Contact support",
         audience: "all",
       },
@@ -193,8 +193,12 @@ describe("gate", () => {
       "",
     );
     expect(hold?.title).toBe("This workspace is suspended");
-    expect(hold?.body).toContain("for a legal hold.");
-    expect(hold?.note).toContain("Data is frozen, not deleted.");
+    expect(hold?.body).toContain("for a legal request.");
+    expect(hold?.note).toContain("suspended because of a legal request");
+    expect(hold?.note).toContain("Only owners can sign in");
+    // A platform suspension writes no legal_holds row: nothing is frozen.
+    expect(hold?.note).not.toMatch(/frozen|queue behind/);
+    expect(hold?.note).toContain("does not pause retention");
   });
 });
 
