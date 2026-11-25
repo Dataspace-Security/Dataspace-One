@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -121,6 +122,11 @@ type Loop struct {
 	// content caches the detector set built from the bundle's content pack, so
 	// that a regex is compiled when content changes rather than per file.
 	content contentHolder
+	// serverTime is the latest time the control plane reported, in unix
+	// nanoseconds, 0 for none: decisions are never taken earlier (clock.go).
+	serverTime atomic.Int64
+	// deadlines makes a passed expiry a verdict-cache miss (clock.go).
+	deadlines deadlineIndex
 }
 
 func New(bundles BundleSource, opt Options) *Loop {
@@ -365,7 +371,7 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// evaluator is about to look at. The fingerprint is taken from the very
 	// Input that is evaluated, so the key cannot drift out of step with the
 	// matchers the way a hand-picked field list did.
-	in := l.input(obs, found, datasets, fingerprints)
+	in := l.input(bundle, obs, found, datasets, fingerprints)
 	key := cacheKey{hash: hash, context: in.CacheFingerprint()}
 	if hash != "" && bundle != nil {
 		key.bundleVersion = bundle.Version
@@ -374,6 +380,10 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		key.overrides = bundle.OverrideEpoch(in)
 		if g := bundle.GrantEpoch(in); g != "" {
 			key.overrides += "|grants:" + g
+		}
+		// So does an expiring rule or policy exception.
+		if n := l.deadlines.passed(bundle, in.At); n > 0 {
+			key.overrides += "|passed:" + strconv.Itoa(n)
 		}
 		if cached, ok := l.cache.get(key); ok {
 			return l.result(obs, found, cached, hash, true, datasets, fingerprints, userFloored), nil
@@ -478,7 +488,7 @@ func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found 
 	if bundle == nil {
 		return policy.Decision{Verdict: policy.Log}
 	}
-	return policy.Evaluate(bundle, l.input(obs, found, datasets, fingerprints))
+	return policy.Evaluate(bundle, l.input(bundle, obs, found, datasets, fingerprints))
 }
 
 // input assembles what the evaluator sees.
@@ -487,7 +497,7 @@ func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found 
 // rather than on a hand-picked subset of it. A key assembled independently is a
 // second, silent definition of "what determines a verdict", and it was wrong:
 // see policy.Input.CacheFingerprint.
-func (l *Loop) input(obs collector.Observation, found detection.Result,
+func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found detection.Result,
 	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) policy.Input {
 
 	user := obs.Actor.User
@@ -496,7 +506,9 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 	}
 
 	return policy.Input{
-		At:         l.opt.Now(),
+		// Never earlier than the control plane has vouched for: a clock set
+		// back must not revive an expired allow (clock.go).
+		At:         l.decisionTime(bundle),
 		Channel:    policy.Channel(obs.Channel),
 		Operation:  obs.Operation,
 		Label:      found.Label.Name,

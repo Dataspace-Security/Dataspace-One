@@ -684,3 +684,82 @@ func TestPublishLetsALiveTrialUseAnyPaidFeatureAndNotAnEndedOne(t *testing.T) {
 		t.Error("the trial overlay stored a Patcher entitlement")
 	}
 }
+
+// addDeviceRule stores an enabled device-control rule compiled the way the
+// API compiles it.
+func (h *harness) addDeviceRule(t *testing.T, name string, order int, r policy.DeviceRule) store.Policy {
+	t.Helper()
+	ctx := context.Background()
+	p, err := h.env.DB.CreatePolicy(ctx, store.Policy{
+		TenantID: h.tenant.ID, Name: name, Enabled: true, Severity: "medium", EvalOrder: order,
+	})
+	if err != nil {
+		t.Fatalf("create policy: %v", err)
+	}
+	doc, err := r.Compile(name)
+	if err != nil {
+		t.Fatalf("compile %s: %v", name, err)
+	}
+	if _, err := h.env.DB.PublishVersion(ctx, h.tenant.ID, p.ID, doc, nil); err != nil {
+		t.Fatalf("publish version: %v", err)
+	}
+	return p
+}
+
+// A device-control allow whose end date has passed by the server's clock is
+// not in the next bundle at all, so a device whose own clock has been set
+// back cannot keep applying it; one that has not expired is there as before.
+func TestAnExpiredDeviceRuleIsLeftOutOfTheNextBundle(t *testing.T) {
+	h := newHarness(t)
+	expired, live := time.Now().Add(-time.Hour).UTC(), time.Now().Add(24*time.Hour).UTC()
+	gone := h.addDeviceRule(t, "visitor stick, yesterday", 10, policy.DeviceRule{
+		Match:  policy.DeviceMatch{Kind: policy.DeviceMatchSerial, Serial: "OLD-VISITOR"},
+		Action: policy.DeviceAllow, ExpiresAt: &expired,
+	})
+	kept := h.addDeviceRule(t, "visitor stick, today", 20, policy.DeviceRule{
+		Match:  policy.DeviceMatch{Kind: policy.DeviceMatchSerial, Serial: "NEW-VISITOR"},
+		Action: policy.DeviceAllow, ExpiresAt: &live,
+	})
+	block := h.addDeviceRule(t, "block usb", 1000, policy.DeviceRule{
+		Match: policy.DeviceMatch{Kind: policy.DeviceMatchAnyRemovable}, Action: policy.DeviceBlock,
+	})
+
+	record := h.publish(t, nil)
+	if record.PolicyCount != 2 {
+		t.Errorf("policy count = %d, want 2", record.PolicyCount)
+	}
+	signed, err := h.svc.Latest(context.Background(), h.tenant.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := signed.Verify(h.publicKey(t), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, p := range b.Policies {
+		ids[p.ID] = true
+	}
+	if ids[gone.ID.String()] {
+		t.Error("the expired allow is in the bundle")
+	}
+	if !ids[kept.ID.String()] || !ids[block.ID.String()] {
+		t.Errorf("the unexpired allow or the block is missing: %v", ids)
+	}
+
+	// With the device's clock an hour before the expired allow's end, the
+	// stick it named is blocked: nothing in the bundle exempts it any more.
+	// The unexpired allow still applies.
+	write := func(serial string) policy.Decision {
+		return policy.Evaluate(b, policy.Input{
+			At: expired.Add(-time.Hour), Channel: policy.USB, Operation: "file_copy",
+			Destination: policy.Destination{Kind: "removable", Serial: serial},
+		})
+	}
+	if d := write("OLD-VISITOR"); d.Verdict != policy.Block {
+		t.Errorf("expired allow's stick on a set-back clock: %q from %q, want block", d.Verdict, d.PolicyID)
+	}
+	if d := write("NEW-VISITOR"); d.Verdict != policy.Allow || d.PolicyID != kept.ID.String() {
+		t.Errorf("unexpired allow's stick: %q from %q, want allow", d.Verdict, d.PolicyID)
+	}
+}

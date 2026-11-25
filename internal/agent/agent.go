@@ -858,6 +858,10 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		// beat was in flight are still counted.
 		a.spool.CommitOverflow(beat.Health.EventsDropped)
 
+		// Rules are never judged at a time earlier than this: a clock set
+		// back must not keep an expired allow alive.
+		a.loop.ObserveServerTime(resp.ServerTime)
+
 		if resp.RenewCertificate || renewSoon {
 			if err := a.renew(ctx); err != nil {
 				a.log.Warn("certificate renewal failed", "err", err)

@@ -83,7 +83,10 @@ moment with no publish; an agent older than the field reads the node as empty
 and never applies such a rule. That is safe only for an allow, so only an allow
 device rule may carry `expires_at`, and a hand-written match is refused where
 reading `before` as false would make a restricting rule fire less or an allow
-fire more.
+fire more. The endpoint's decision time is its clock, but never earlier than
+the signed bundle's `compiled_at` or the last heartbeat's `server_time`, so
+setting the clock back does not revive an expired allow; and a publish leaves
+out any device rule whose `expires_at` has passed by the server's clock.
 `device.os` and the USB vendor and product only began working recently; before
 that they were part of the same silent set. A fingerprint condition fails open
 the same way a dataset condition does: a name absent from the bundle's scan

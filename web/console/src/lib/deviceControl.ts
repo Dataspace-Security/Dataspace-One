@@ -45,7 +45,9 @@ export interface DeviceRule {
   message?: string;
   /** When the rule stops applying, RFC 3339; absent means never. Compiled
    *  into the rule's match, so each device stops applying it at that moment
-   *  by its own clock, with no publish in between (policy.Condition.Before). */
+   *  by its own clock -- never earlier than the last time the server gave it
+   *  -- with no publish in between (policy.Condition.Before); a publish after
+   *  it leaves the rule out. Only an Allow can carry one. */
   expires_at?: string;
 }
 
@@ -147,7 +149,7 @@ export const EXPIRY_CHOICES: readonly {
 ];
 
 export const EXPIRY_HINT =
-  "Counted from when you save the rule; at that moment each device stops applying it by its own clock, with no publish needed, and an agent too old to read an expiry never applies the rule at all.";
+  "Counted from when you save the rule; at that moment each device stops applying it with no publish needed, by its own clock or the last time the server gave it if that is later, and an agent too old to read an expiry never applies the rule at all.";
 
 /** Only an Allow can expire: an agent too old to read an expiry never
  *  applies a rule that carries one, which for anything but an Allow would
