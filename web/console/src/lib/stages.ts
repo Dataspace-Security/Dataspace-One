@@ -144,6 +144,22 @@ export function speedSentence(speed: PublishSpeed): string {
   }
 }
 
+/**
+ * The confirm dialog's warning when the pilot ring has no devices: a pilot
+ * ring always needs 2 reporting devices or a manual promote, so with none the
+ * publish waits there until someone promotes it. Undefined when the pilot ring
+ * has devices, is not listed, or the speed skips the wait (emergency).
+ */
+export function pilotEmptyWarning(
+  rings: readonly { ring: number; devices: number }[] | undefined,
+  speed: PublishSpeed,
+): string | undefined {
+  if (speed === "emergency") return undefined;
+  const pilot = rings?.find((r) => r.ring === 0);
+  if (!pilot || pilot.devices > 0) return undefined;
+  return "The pilot ring has 0 devices (across all scopes), so this publish will wait at the pilot ring until someone promotes it.";
+}
+
 /* --- Rollout state --------------------------------------------------------- */
 
 /** The one-line state of a moving rollout, for its card. */
@@ -180,9 +196,10 @@ export function rolloutState(r: RollingRollout): {
 }
 
 /**
- * A soaked ring with fewer than two devices reporting on the bundle does not
- * widen on its own (the server's reporting floor); this is what the operator
- * reads, wherever the rollout is shown.
+ * A soaked ring short of its reporting floor does not widen on its own; this
+ * is what the operator reads, wherever the rollout is shown. The floor: the
+ * pilot ring needs 2 reporting devices; a later ring with 0 devices is
+ * skipped; any other later ring needs min(2, devices) reporting.
  */
 export function awaitingDevicesText(ringName: string, needed = 2): string {
   const need =
