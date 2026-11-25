@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -40,6 +41,7 @@ import {
   legacyRedirect,
   patchLiveApi,
   type PatchCompliance,
+  type PatchUpdate,
 } from "../../lib/patchLive";
 import { Patches } from "./Patches";
 
@@ -57,6 +59,39 @@ const compliance: PatchCompliance = {
   freshness_hours: 72,
   computed_at: "",
 };
+
+function update(
+  id: string,
+  title: string,
+  status: PatchUpdate["status"],
+): PatchUpdate {
+  return {
+    package_id: id,
+    title,
+    vendor: "Contoso",
+    kind: "msu",
+    version: "1",
+    kb: "",
+    severity: "important",
+    classification: "security",
+    package_state: status === "approved" ? "approved" : "quarantined",
+    approvals: 0,
+    approved_by: [],
+    approvals_required: 1,
+    release_date: "",
+    created_at: "",
+    cves: [],
+    kev: [],
+    status,
+    applicable: 1,
+    missing: 1,
+    unconfirmed: 0,
+    installed: 0,
+    excepted: 0,
+    groups: [],
+    controls: 0,
+  };
+}
 
 function Where() {
   return <output data-testid="where">{useLocation().pathname}</output>;
@@ -169,6 +204,50 @@ describe("Patches tabs", () => {
       expect(card.className).toMatch(/(^|\s)px-4(\s|$)/);
       expect(card.querySelector('[data-slot="icon-tile"]')).not.toBeNull();
     }
+  });
+
+  it("filters by status with a select, so no second row of tabs starts with Needed", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        update("p1", "Needed one", "needed"),
+        update("p2", "Approved one", "approved"),
+        update("p3", "Approved two", "approved"),
+      ],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed?severity=");
+    const status = (await screen.findByRole("combobox", {
+      name: "Status",
+    })) as HTMLSelectElement;
+    // The only tab list on the page is the five sections.
+    expect(
+      screen.getAllByRole("tablist").map((t) => t.getAttribute("aria-label")),
+    ).toEqual(["Patches"]);
+    expect([...status.options].map((o) => o.textContent)).toEqual([
+      "Status: Needed (1)",
+      "Status: Approved (2)",
+      "Status: Deploying (0)",
+      "Status: Installed (0)",
+      "Status: Failed (0)",
+      "Status: Deferred (0)",
+      "Every status",
+    ]);
+    expect(status.value).toBe("needed");
+    expect(screen.getByText("Needed one")).toBeTruthy();
+    expect(screen.queryByText("Approved one")).toBeNull();
+    fireEvent.change(status, { target: { value: "approved" } });
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+          .value,
+      ).toBe("approved"),
+    );
+    expect(screen.getByText("Approved one")).toBeTruthy();
+    expect(screen.getByText("Approved two")).toBeTruthy();
+    expect(screen.queryByText("Needed one")).toBeNull();
   });
 
   it("says — and 'No catalogue yet' while nothing is approved", async () => {
