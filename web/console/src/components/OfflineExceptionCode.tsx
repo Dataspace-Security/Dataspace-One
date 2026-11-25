@@ -4,6 +4,12 @@ import { absoluteTime } from "../lib/format";
 import { DURATIONS, durationWords } from "../lib/exceptions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Hint } from "@/components/ui/hint";
+
+/** handleExceptionCode and the agent's offline check: one device, one
+ *  policy, one use, until the chosen expiry. */
+export const OFFLINE_CODE_HINT =
+  "Makes a one-use code that, typed into the block panel on this device, lifts one policy there until the time you pick, without the device reaching the server.";
 
 /**
  * "Generate offline code", for the device drawer.
@@ -62,9 +68,11 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
   if (!open) {
     return (
       <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "8px 0 0" }}>
-        <button type="button" className="linklike" onClick={start}>
-          Generate offline code
-        </button>{" "}
+        <Hint text={OFFLINE_CODE_HINT}>
+          <button type="button" className="linklike" onClick={start}>
+            Generate offline code
+          </button>
+        </Hint>{" "}
         — an exception for this device when it cannot reach the server.
       </p>
     );
