@@ -483,7 +483,10 @@ func New(db *store.DB, opt Options) *Server {
 			svc.SetWebhooks(opt.Webhooks)
 			rec = svc
 		}
-		s.mail = mailcheck.New(s.bundles, rec, time.Now)
+		// db resolves each add-in device's rollout ring so the add-in enforces the
+		// same rollout-gated bundle the endpoints in that ring run (mailcheck's
+		// BundleSource is LatestForRing, not Latest).
+		s.mail = mailcheck.New(s.bundles, db, rec, time.Now)
 	}
 	s.breakglass = opt.BreakGlass
 	if s.breakglass == nil {

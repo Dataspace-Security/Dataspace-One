@@ -14,9 +14,20 @@
 // -- the endpoint's own pipeline: content extraction, the detection engine
 // with the tenant's content pack and custom detectors, exact data matching,
 // document fingerprints, recipients classified against the corporate
-// domains, and policy.Evaluate over the tenant's latest published bundle. A
-// rule that blocks a PAN to an outside recipient in Gmail blocks it in
-// Outlook for the same reason, with the same message.
+// domains, and policy.Evaluate over the tenant's rollout-gated bundle -- the
+// same newest bundle the add-in's own ring may receive that the endpoints
+// there run. A rule that blocks a PAN to an outside recipient in Gmail
+// blocks it in Outlook for the same reason, with the same message.
+//
+// The rollout gate matters because a bundle can be signed and not yet in
+// force for everyone: it is still moving through the rings, halted, or
+// waiting in the pilot ring. Until it has reached a device's ring, the
+// endpoints in that ring still run the last bundle that reached it. Serving
+// the add-in the raw newest bundle would make mail enforce content the
+// endpoints have not been given -- a block rule would stop a send that the
+// recipient's own machine is still logging. The add-in therefore resolves the
+// stand-in device's ring and enforces the rollout-gated bundle for that ring,
+// exactly the way the endpoints do.
 //
 // The event it produces is recorded through ingest, exactly as an agent's
 // would be, against the tenant's stand-in "Outlook add-in" device, with the
@@ -46,6 +57,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Limits on one check.
@@ -128,9 +140,23 @@ type Response struct {
 	Recorded bool `json:"recorded"`
 }
 
-// BundleSource is the tenant's latest compiled bundle.
+// BundleSource is the tenant's compiled bundle the add-in may enforce.
+//
+// It is LatestForRing, not Latest: the add-in must enforce the same
+// rollout-gated bundle the endpoints in the add-in's own device ring receive. A
+// bundle that is still rolling out, or halted, or sitting in the pilot ring, is
+// not yet in force for the whole tenant; serving it to the add-in anyway would
+// block mail on content the endpoints have not been given. See the package note.
 type BundleSource interface {
-	Latest(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID) (policy.SignedBundle, error)
+	// LatestForRing returns the newest bundle a device in `ring` may receive,
+	// the tenant-wide bundle (the add-in device group is nil) when none.
+	LatestForRing(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID, ring int16) (policy.SignedBundle, error)
+}
+
+// RingResolver reports which rollout ring a device sits in, so the add-in can
+// gate its bundle the way the endpoints do. store.DB implements it.
+type RingResolver interface {
+	DeviceRing(ctx context.Context, tenantID, deviceID uuid.UUID) (int16, error)
 }
 
 // Recorder takes the event a check produced. ingest.Service implements it.
@@ -141,6 +167,7 @@ type Recorder interface {
 // Service checks messages.
 type Service struct {
 	bundles BundleSource
+	rings   RingResolver
 	record  Recorder
 	now     func() time.Time
 
@@ -157,11 +184,15 @@ type tenantLoop struct {
 	loop    *decision.Loop
 }
 
-func New(bundles BundleSource, record Recorder, now func() time.Time) *Service {
+// New builds a Service. rings reports a device's rollout ring so the add-in
+// serves the rollout-gated bundle the endpoints in that ring receive; a nil
+// rings serves the general-population bundle (every completed rollout), which
+// is the strictest position an add-in may take.
+func New(bundles BundleSource, rings RingResolver, record Recorder, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{bundles: bundles, record: record, now: now,
+	return &Service{bundles: bundles, rings: rings, record: record, now: now,
 		loops: map[uuid.UUID]tenantLoop{}, busy: map[uuid.UUID]int{}}
 }
 
@@ -331,13 +362,38 @@ func worthRecording(r decision.Result) bool {
 	return false
 }
 
-// loopFor returns the decision loop over the tenant's latest bundle, built
-// when the version changes. A tenant with no published bundle gets a loop
-// with none, which logs and allows -- the endpoint's own stance.
+// ringsFor is the add-in's own device ring, the one its events are recorded
+// against and the one the stand-in device is enrolled in. A resolver that is
+// not configured -- or that has lost the device -- serves the
+// general-population bundle: every rollout that completed, so the add-in never
+// enforces more than the whole fleet does, and a transient error never blocks
+// a send because it widened the add-in past where the endpoints actually are.
+func (s *Service) ringsFor(ctx context.Context, who store.MailAddinPrincipal) (int16, error) {
+	if s.rings == nil {
+		return store.MaxRing, nil
+	}
+	ring, err := s.rings.DeviceRing(ctx, who.TenantID, who.DeviceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.MaxRing, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("mailcheck: device ring: %w", err)
+	}
+	return ring, nil
+}
+
+// loopFor returns the decision loop over the tenant's rollout-gated bundle for
+// the add-in device's ring, built when the version changes. A tenant with no
+// published bundle gets a loop with none, which logs and allows -- the
+// endpoint's own stance.
 func (s *Service) loopFor(ctx context.Context, who store.MailAddinPrincipal) (*decision.Loop, error) {
 	var b *policy.Bundle
 	var version int64
-	signed, err := s.bundles.Latest(ctx, who.TenantID, nil)
+	ring, err := s.ringsFor(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	signed, err := s.bundles.LatestForRing(ctx, who.TenantID, nil, ring)
 	switch {
 	case errors.Is(err, bundle.ErrNoBundle):
 	case err != nil:
