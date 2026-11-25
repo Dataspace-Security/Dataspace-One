@@ -481,31 +481,25 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.db.PutOIDCConfig(r.Context(), store.OIDCConfig{
-		TenantID: p.TenantID, Issuer: issuer, ClientID: strings.TrimSpace(req.ClientID),
-		ClientSecret: sealed, AllowedDomains: req.AllowedDomains,
-		ProvisionUsers: req.ProvisionUsers, DefaultRole: req.DefaultRole,
-	}); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-
 	// The save is owner-only, so it is always a break-glass mint: rotating the
 	// owner recovery code and handing that freshly-minted code back to the
 	// owner who proved the step-up. That code is the one way in that skips the
 	// IP allow-list, so it is minted only here, by an owner.
+	//
+	// Minted BEFORE anything is written, and written in the same transaction
+	// as the configuration (and the fallback close): a failure anywhere leaves
+	// the old IdP and the old code exactly as they were, never a live new IdP
+	// beside a code the owner was not shown.
 	recovery, err := mintRecoveryCode()
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	// Saving also closes any email-code fallback a break-glass session
-	// opened -- the fix is what ends the fallback.
-	if err := s.db.SetOTPFallback(r.Context(), p.TenantID, nil); err != nil {
+	if err := s.db.PutOIDCConfigWithRecoveryCode(r.Context(), store.OIDCConfig{
+		TenantID: p.TenantID, Issuer: issuer, ClientID: strings.TrimSpace(req.ClientID),
+		ClientSecret: sealed, AllowedDomains: req.AllowedDomains,
+		ProvisionUsers: req.ProvisionUsers, DefaultRole: req.DefaultRole,
+	}, p.UserID, hashRecoveryCode(recovery)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
