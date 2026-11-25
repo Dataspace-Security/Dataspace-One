@@ -88,13 +88,15 @@ export function ProviderIcon({
 
 /**
  * A person, reduced to one or two initials on a solid fill -- no photo to
- * fetch, cache, or leave broken when it 404s.
+ * fetch, cache, or leave broken when it 404s. The initials are
+ * --foreground-secondary on --muted: --muted-foreground there was 4.34:1 in
+ * light at 12px (the UI gate flagged it on every page).
  */
 export function Avatar({ email }: { email: string }) {
   const initials = initialsOf(email);
   return (
     <span
-      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground-secondary"
       aria-hidden="true"
     >
       {initials}
