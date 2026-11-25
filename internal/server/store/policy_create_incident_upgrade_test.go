@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
@@ -43,15 +44,26 @@ func TestCreateIncidentSaysWhatEachPolicyAlreadyDid(t *testing.T) {
 		})
 		return string(b)
 	}
-	// The bundle live at the upgrade: compiled from the old values.
-	manifest, _ := json.Marshal(map[string]any{
-		"policies": []any{
-			map[string]any{"id": logTrue.String(), "name": "record-usb", "version": 1, "hash": "x",
-				"rule": map[string]any{"id": logTrue.String(), "version": 1,
-					"action": map[string]any{"verdict": "log", "create_incident": true}}},
-		},
-		"classifiers": []any{},
-	})
+	// The bundle live at the upgrade: compiled from the old values, the way
+	// the bundle service compiles an enabled policy (name, the default
+	// severity and order of the rows seeded below, version 1, enforcing).
+	compiled := func(id uuid.UUID, name, verdict string, create bool) policy.Policy {
+		var d policy.PolicyDocument
+		if err := json.Unmarshal([]byte(doc(verdict, create)), &d); err != nil {
+			t.Fatal(err)
+		}
+		return policy.ApplyStage(policy.Policy{ID: id.String(), Version: 1, Name: name, Enabled: true,
+			Severity: "medium", Order: 100, Match: d.Match, Action: d.Action, Exceptions: d.Exceptions},
+			policy.StageEnforce)
+	}
+	manifest, err := json.Marshal(bundle.ManifestOf(policy.Bundle{Policies: []policy.Policy{
+		compiled(logTrue, "record-usb", "log", true),
+		compiled(blockFalse, "quiet-block", "block", false),
+		compiled(blockTrue, "loud-block", "block", true),
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, q := range []struct {
 		sql  string
 		args []any
@@ -71,7 +83,7 @@ func TestCreateIncidentSaysWhatEachPolicyAlreadyDid(t *testing.T) {
 		  values ($2, $1, 'pub', 'sealed', now())`, []any{tenant, key}},
 		{`insert into policy_bundles (id, tenant_id, version, payload, signature, signing_key_id,
 		                              policy_count, manifest)
-		  values ($3, $1, 1, '{}', 'sig', $2, 1, $4::jsonb)`,
+		  values ($3, $1, 1, '{}', 'sig', $2, 3, $4::jsonb)`,
 			[]any{tenant, key, store.NewID(), string(manifest)}},
 	} {
 		if _, err := admin.Exec(ctx, q.sql, q.args...); err != nil {
@@ -147,7 +159,34 @@ func TestCreateIncidentSaysWhatEachPolicyAlreadyDid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := bundle.New(db, sealer, time.Now).Publish(ctx, tenant, nil, nil)
+	bundles := bundle.New(db, sealer, time.Now)
+
+	// Nothing is pending straight after the upgrade. The rewrite changed
+	// the stored values the draft compiles from, so the raw manifests
+	// differ for the two policies 0124 rewrote; the comparison the Policies
+	// page and the pending count make (AlignPreCutover on a pre-cutover
+	// bundle) must not call that a change, because it is what the live
+	// bundle already does.
+	draft, err := bundles.Draft(ctx, tenant)
+	if err != nil {
+		t.Fatalf("draft: %v", err)
+	}
+	liveRow, err := db.BundleByVersion(ctx, tenant, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, ok := bundle.ManifestFor(liveRow)
+	if !ok {
+		t.Fatal("the live bundle's manifest does not read")
+	}
+	if raw := bundle.Diff(live, draft); len(raw) != 2 {
+		t.Errorf("raw changes = %d, want the 2 policies 0124 rewrote: %+v", len(raw), raw)
+	}
+	if aligned := bundle.Diff(bundle.AlignPreCutover(live, draft), draft); len(aligned) != 0 {
+		t.Errorf("straight after the upgrade, %d change(s) pending: %+v", len(aligned), aligned)
+	}
+
+	next, err := bundles.Publish(ctx, tenant, nil, nil)
 	if err != nil {
 		t.Fatalf("publish after the upgrade: %v", err)
 	}
