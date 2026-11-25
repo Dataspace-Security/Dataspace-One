@@ -44,6 +44,7 @@ import {
   ChannelTag,
 } from "../components/ui";
 import { usePlanIncludes } from "../components/PlanNotice";
+import { LegalHoldBanner } from "../components/LegalHold";
 import {
   autoTicketPossible,
   ticketDestinationChoices,
@@ -124,6 +125,7 @@ export function Incidents({
         title="Incidents"
         subtitle="Grouped by user, channel, and policy within an hour — one burst is one incident."
       />
+      <LegalHoldBanner onUnauthenticated={onUnauthenticated} />
       <div className="filters">
         <Segmented
           label="Incidents view"
