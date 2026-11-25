@@ -10,6 +10,7 @@ import {
   PROTECT_PACKS,
   TEST_TEXT,
   checklist,
+  fleetFigures,
   isProtected,
   outdatedCount,
   packChannels,
@@ -297,5 +298,57 @@ describe("posture", () => {
     });
     expect(devices).toMatchObject({ href: "/devices/add", tone: "neutral" });
     expect(policies).toMatchObject({ href: "/welcome?step=protect" });
+  });
+});
+
+describe("Home's one denominator (CL-1b)", () => {
+  const counts = {
+    live: 11,
+    protected: 9,
+    enforcing: 9,
+    monitoring: 2,
+    offline: 2,
+    no_policies: 0,
+    os_cannot_block: 0,
+    emergency_stop: 0,
+    uninstalled: 1,
+  };
+
+  it("leaves an uninstalled device out of the fleet, reporting and protected", () => {
+    // 14 rows: 11 live, 2 offline, 1 uninstalled.
+    expect(fleetFigures(counts)).toEqual({
+      fleet: 13,
+      reporting: 11,
+      protected: 9,
+    });
+    // The same device uninstalled or never enrolled: the figures are equal.
+    expect(fleetFigures({ ...counts, uninstalled: 0 })).toEqual(
+      fleetFigures(counts),
+    );
+  });
+
+  it("puts the protected card over that same fleet", () => {
+    const [card] = posture({
+      summary: { bundle_version: 3 },
+      protected: fleetFigures(counts),
+      now: new Date(),
+    });
+    expect(card!.value).toBe("9 of 13");
+    expect(card!.percent).toBe(69);
+  });
+
+  it("shows an empty fleet as none yet, even with an uninstalled device", () => {
+    const [card] = posture({
+      summary: { bundle_version: 3 },
+      protected: fleetFigures({
+        ...counts,
+        live: 0,
+        protected: 0,
+        offline: 0,
+        uninstalled: 1,
+      }),
+      now: new Date(),
+    });
+    expect(card!.value).toBe("None yet");
   });
 });

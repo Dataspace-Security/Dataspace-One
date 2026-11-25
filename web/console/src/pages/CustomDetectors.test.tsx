@@ -140,3 +140,36 @@ describe("what the devices and the server report", () => {
     ).toBeTruthy();
   });
 });
+
+describe("row actions (D-1)", () => {
+  it("puts Edit and Delete behind the row's ⋯, and Delete asks in a dialog first", async () => {
+    const del = (api as unknown as { deleteCustomDetector: ReturnType<typeof vi.fn> })
+      .deleteCustomDetector;
+    del.mockResolvedValue(undefined);
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    const row = (await screen.findByText("Falcon", { selector: "td" })).closest("tr")!;
+    // No free-standing Edit or red Delete in the row any more.
+    expect(row.querySelectorAll("button")).toHaveLength(1);
+    expect(row.querySelector(".bg-destructive")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Falcon" }));
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Edit", "Delete…"]);
+    expect(items[1]!.getAttribute("data-danger")).toBe("true");
+
+    fireEvent.click(items[1]!);
+    expect(del).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Delete “Falcon”?");
+    fireEvent.click(screen.getByRole("button", { name: "Delete detector" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("falcon"));
+  });
+
+  it("opens Edit from the menu into the form", async () => {
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    await screen.findByText("Falcon", { selector: "td" });
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Falcon" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Falcon");
+  });
+});

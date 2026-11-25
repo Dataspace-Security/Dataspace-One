@@ -137,7 +137,10 @@ export function StatTile({
   tileTone?: IconTileTone;
 }) {
   return (
-    <Card className="gap-2 py-4" data-attention={attention ? "true" : undefined}>
+    <Card
+      className="gap-2 px-4 py-4"
+      data-attention={attention ? "true" : undefined}
+    >
       {icon || attention ? (
         <div className="flex items-start justify-between gap-2">
           {icon ? (

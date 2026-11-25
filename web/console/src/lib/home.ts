@@ -1,6 +1,7 @@
 import type {
   Device,
   EnforcementCapability,
+  Home,
   Incident,
   OnboardingState,
   PolicyEvidence,
@@ -315,6 +316,29 @@ export function outdatedCount(
   ).length;
 }
 
+/**
+ * Home's one denominator, from the server's home.Compute (GET /home): the
+ * enrolled fleet is the live devices plus the offline ones. A device removed
+ * with the uninstall code is in neither, so it never counts towards "devices
+ * reporting" or against "devices protected", and the header, the reporting
+ * tile and the protected card all count the same devices.
+ */
+export interface FleetFigures {
+  /** Enrolled and not uninstalled: live + offline. */
+  fleet: number;
+  /** Checked in within the server's window (a day): `live`. */
+  reporting: number;
+  protected: number;
+}
+
+export function fleetFigures(c: Home["counts"]): FleetFigures {
+  return {
+    fleet: c.live + c.offline,
+    reporting: c.live,
+    protected: c.protected,
+  };
+}
+
 export function posture(input: {
   summary: Pick<Summary, "bundle_version">;
   devices?: readonly Device[];
@@ -332,28 +356,27 @@ export function posture(input: {
   /** The server's "how many devices are protected" (GET /home). When present
    *  it is the answer for the card: one definition of protected, computed on
    *  the server, so Home and the Devices page cannot disagree. */
-  protected?: { protected: number; live: number };
+  protected?: Pick<FleetFigures, "protected" | "fleet">;
   now: Date;
 }): PostureCard[] {
   const cards: PostureCard[] = [];
   const latest = input.summary.bundle_version;
 
   if (input.protected) {
-    const p = pct(input.protected.protected, input.protected.live);
+    const { fleet } = input.protected;
+    const p = pct(input.protected.protected, fleet);
     cards.push({
       id: "devices",
       label: "Devices protected",
       percent: p,
       value:
-        input.protected.live === 0
-          ? "None yet"
-          : `${input.protected.protected} of ${input.protected.live}`,
+        fleet === 0 ? "None yet" : `${input.protected.protected} of ${fleet}`,
       sub:
-        input.protected.live === 0
+        fleet === 0
           ? "Add your first device"
           : "checked in, on a live policy, able to enforce it, stop off",
-      href: input.protected.live === 0 ? "/devices/add" : "/devices",
-      tone: input.protected.live === 0 ? "neutral" : toneFor(p),
+      href: fleet === 0 ? "/devices/add" : "/devices",
+      tone: fleet === 0 ? "neutral" : toneFor(p),
     });
   } else if (input.devices) {
     const live = liveDevices(input.devices);

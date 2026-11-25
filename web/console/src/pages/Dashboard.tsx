@@ -15,6 +15,7 @@ import { patchLiveApi } from "../lib/patchLive";
 import { PlanContext } from "../components/PlanNotice";
 import {
   checklist,
+  fleetFigures,
   outdatedCount,
   posture,
   showsChecklist,
@@ -162,6 +163,7 @@ export function Dashboard({
     tokens.reload();
     onboarding.reload();
     devices.reload();
+    home.reload();
     coverage.reload();
     evidence.reload();
     exceptions.reload();
@@ -185,9 +187,17 @@ export function Dashboard({
   const top = (incidents.data ?? [])
     .filter((i) => i.status === "new")
     .slice(0, 8);
-  const staleFleet = s.devices > 0 && s.devices_seen_today < s.devices;
+  // One denominator for the header, the reporting tile and the protected
+  // card: the enrolled fleet from GET /home, uninstalled devices left out.
+  // Until it loads, the older summary figures.
+  const fleet = home.data ? fleetFigures(home.data.counts) : undefined;
+  const enrolled = fleet ? fleet.fleet : s.devices;
+  const reporting = fleet ? fleet.reporting : s.devices_seen_today;
+  const staleFleet = enrolled > 0 && reporting < enrolled;
   const needs = needsYou({
-    summary: s,
+    // The same figures as the tile, so "Not reporting" counts what the
+    // tile's denominator leaves unreported.
+    summary: { ...s, devices: enrolled, devices_seen_today: reporting },
     incidents: incidents.data,
     tokens: tokens.data,
     rollout: rollout.data?.active,
@@ -208,12 +218,7 @@ export function Dashboard({
     gapped: coverage.data ? gappedIds(coverage.data) : undefined,
     // The server's protected figure (live counts a device it has heard from
     // in the day; an empty fleet is still a fact, so pass it through).
-    protected: home.data
-      ? {
-          protected: home.data.counts.protected,
-          live: home.data.counts.live,
-        }
-      : undefined,
+    protected: fleet,
     evidence: evidence.data,
     enabledPolicyIds: policies.data
       ? new Set(policies.data.filter((p) => p.Enabled).map((p) => p.ID))
@@ -234,7 +239,7 @@ export function Dashboard({
       ) : null}
       <PageHead
         title="Home"
-        subtitle={`${s.devices} ${pluralize(s.devices, "device")} enrolled · policy bundle v${s.bundle_version}`}
+        subtitle={`${enrolled} ${pluralize(enrolled, "device")} enrolled · policy bundle v${s.bundle_version}`}
         actions={
           <div className="page-tools">
             <Segmented
@@ -323,9 +328,13 @@ export function Dashboard({
         <StatTile
           label="Devices reporting"
           icon={<Laptop size={16} strokeWidth={2} />}
-          value={`${s.devices_seen_today}/${s.devices}`}
+          value={`${reporting}/${enrolled}`}
           note={
-            staleFleet ? "some have not checked in" : "all checked in today"
+            staleFleet
+              ? "some have not checked in"
+              : fleet
+                ? "all checked in within a day"
+                : "all checked in today"
           }
           attention={staleFleet}
         />
