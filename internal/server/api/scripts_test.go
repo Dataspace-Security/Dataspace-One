@@ -325,6 +325,16 @@ func TestAHighTierScriptWaitsForASecondPerson(t *testing.T) {
 		map[string]any{"action": "script.run.high", "mode": "direct"}); rec.Code != http.StatusBadRequest {
 		t.Errorf("set script.run.high direct = %d", rec.Code)
 	}
+	// Approving runs the script, so it owes the step-up the request did: an
+	// owner signed in with no fresh factor is refused and nothing runs.
+	plain := az.sessionFor(t, az.owner(t))
+	if rec := az.idReq(t, http.MethodPost, "/api/v1/change-approvals/"+approval+"/approve", plain,
+		map[string]any{"note": "checked the path"}, nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "step_up_required") {
+		t.Fatalf("approval without step-up = %d %s, want 403 step_up_required", rec.Code, rec.Body)
+	}
+	if runs, _ := az.env.DB.ListScriptRuns(context.Background(), az.tenantA.ID, store.ScriptRunFilter{}); len(runs) != 0 {
+		t.Fatalf("a refused approval started %d runs", len(runs))
+	}
 	if rec := az.sendJSON(t, http.MethodPost, "/api/v1/change-approvals/"+approval+"/approve", "token-a-owner",
 		map[string]any{"note": "checked the path"}); rec.Code != http.StatusOK {
 		t.Fatalf("owner approval = %d %s", rec.Code, rec.Body)
