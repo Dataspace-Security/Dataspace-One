@@ -139,10 +139,10 @@ func TestAccountState(t *testing.T) {
 			banner: "Suspended for a terms-of-service review", tone: "crit", audience: "all",
 		},
 		{
-			name:   "suspended for a legal hold outranks a healthy trial",
+			name:   "suspended for a legal request outranks a healthy trial",
 			tenant: Tenant{Plan: "trial", TrialEndsAt: at(10 * day), SuspendedAt: at(-day), SuspendedReason: "legal_hold"},
 			mode:   ModeSuspended, write: false, enroll: false,
-			banner: "Suspended for a legal hold", tone: "crit", audience: "all",
+			banner: "Suspended for a legal request", tone: "crit", audience: "all",
 		},
 	}
 
