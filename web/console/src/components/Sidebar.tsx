@@ -21,9 +21,9 @@ import { Avatar } from "./ui";
  *
  * Home, Incidents, Protect, Devices, Reports and Settings -- nothing folds
  * and nothing hides in a "More". A section's own pages are the tabs across
- * the top of the page (SectionTabs), so any page is two clicks away. Each
- * section carries its own tint (styles.css, `[data-section]`), the same on
- * its icon here and on its tab strip, so the colour says where you are.
+ * the top of the page (SectionTabs), so any page is two clicks away. Icons
+ * are neutral; the section you are in is the row with the indigo bar
+ * (styles.css, `[data-section]`, theme §4).
  *
  * On a tablet the same navigation is an icon rail (see Rail below); on a
  * phone it is a bottom tab bar of the same six (see PhoneTabs).
