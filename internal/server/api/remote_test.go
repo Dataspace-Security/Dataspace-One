@@ -311,7 +311,13 @@ func TestUnattendedNeedsATaggedDeviceAndASecondPerson(t *testing.T) {
 		t.Error("an approver without remote.view approved")
 	}
 	rf.grant(t, "remote.view", "approval.decide")
-	if rec := rf.idReq(t, http.MethodPost, "/api/v1/change-approvals/"+approval+"/approve", rf.techCookie, map[string]string{"note": "Confirmed with the store manager"}, nil); rec.Code != 200 {
+	// Approving opens the unattended session, so it owes the step-up the
+	// request did: a session with no fresh factor is refused.
+	if rec := rf.idReq(t, http.MethodPost, "/api/v1/change-approvals/"+approval+"/approve", rf.techCookie, map[string]string{"note": "Confirmed with the store manager"}, nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "step_up_required") {
+		t.Fatalf("approve without step-up = %d %s, want 403 step_up_required", rec.Code, rec.Body)
+	}
+	rf.enrolTOTP(t, rf.techCookie)
+	if rec := rf.idReq(t, http.MethodPost, "/api/v1/change-approvals/"+approval+"/approve", rf.techCookie, map[string]string{"note": "Confirmed with the store manager"}, reason(goodReason)); rec.Code != 200 {
 		t.Fatalf("approve = %d %s", rec.Code, rec.Body)
 	}
 	if d := rf.auditDetails(t, "remote.session.approve"); len(d) != 1 || !strings.Contains(d[0], approval) {
