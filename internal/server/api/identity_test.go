@@ -373,6 +373,7 @@ func TestEveryHighRiskActionAsksForStepUp(t *testing.T) {
 		"break-glass":              {http.MethodPost, "/api/v1/break-glass", map[string]any{"reason": "incident 42 needs it", "minutes": 30}, analyst},
 		"delete a policy":          {http.MethodDelete, "/api/v1/policies/" + pid, nil, nil},
 		"exception for a week":     {http.MethodPost, "/api/v1/approvals/" + week.ID.String() + "/decide", map[string]any{"approve": true}, nil},
+		"mint a recovery code":     {http.MethodPost, "/api/v1/security/recovery-code", nil, nil},
 		"reset a member's factors": {http.MethodDelete, "/api/v1/users/" + f.userIn(t, "analyst@alpha.example").ID.String() + "/mfa", nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {

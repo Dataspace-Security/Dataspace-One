@@ -220,6 +220,14 @@ func (s *Server) handleSetCapability(w http.ResponseWriter, r *http.Request) {
 		// rather than whenever each device next reports.
 		s.releaseAllIsolations(r, p)
 	}
+	if action == "capability.disable" && name == protocol.CapabilityRemoteConnect && s.remote != nil {
+		// Switching remote connect off ends every session in flight, as
+		// switching its settings off does; devices refuse new ones from
+		// their next ops document, and the server already does.
+		if err := s.remote.CapabilitySwitchedOff(r.Context(), p.TenantID, remoteActor(r, p)); err != nil {
+			s.log.Error("end remote sessions after the capability was switched off", "err", err)
+		}
+	}
 	set, _, err := s.effectivePermissions(r.Context(), p)
 	if err != nil {
 		s.fail(w, r, err)

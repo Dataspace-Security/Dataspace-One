@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"net"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/browser"
 	agentremote "github.com/dataspace-security/dssone/internal/agent/remote"
@@ -22,12 +23,35 @@ func newRemoteManager(a *Agent) *agentremote.Manager {
 		Pinned:   ed25519.PublicKey(a.id.BundleSigningKey),
 		API:      func() agentremote.API { return a.api() },
 		Log:      a.log,
-		// A helper that is not the user at the active desktop session is
-		// refused: the channel hands the session grant and WebRTC description
-		// to whoever reaches it, and another local account's helper must not
-		// be the one asked.
-		ActiveSessionUser: agentremote.ActiveSessionUser,
+		// A helper whose process the OS does not place in the active
+		// desktop session is refused: the channel hands the session grant
+		// and WebRTC description to whoever reaches it, and another local
+		// account's helper must not be the one asked.
+		Sessions: agentremote.DefaultSessions(),
+		// The tenant's switch, as the signed ops document says it.
+		RemoteConnectOn: a.remoteConnectOn,
 	})
+}
+
+// remoteConnectOn reports whether remote connect is on in the signed ops
+// document. A document that says off (or no document at all) is looked at
+// once more, fetched and verified as any polled document is, since it may
+// predate the owner switching the capability on; anything but a verified
+// "on" is off.
+func (a *Agent) remoteConnectOn(ctx context.Context) bool {
+	if a.ops == nil {
+		return false
+	}
+	if a.ops.Settings().Capabilities.RemoteConnect {
+		return true
+	}
+	if a.api() == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_ = a.refreshOps(ctx)
+	return a.ops.Settings().Capabilities.RemoteConnect
 }
 
 // remoteLoop serves the helper channel until ctx ends. A failure to open it

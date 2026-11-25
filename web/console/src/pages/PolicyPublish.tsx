@@ -37,6 +37,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /*
  * Publishing, on the Policies page.
@@ -75,6 +76,7 @@ export function PendingBar({
 
   const scope = pending.scope;
   const ready = canPublish(scope);
+  const allLive = scope.pending === 0 && !!scope.live;
   return (
     <div
       className="card publish-bar"
@@ -84,15 +86,19 @@ export function PendingBar({
     >
       <div className="publish-bar-text">
         <div className="publish-bar-headline">
-          <Badge
-            className="badge"
-            data-tone={
-              scope.pending === null ? "neutral" : ready ? "warning" : "good"
-            }
-          >
-            <span className="badge-dot" aria-hidden="true" />
-            {pendingHeadline(scope)}
-          </Badge>
+          {/* "Everything is live" is said once, by the rollout line above
+              (C8); here a chip appears only when there is something to say. */}
+          {allLive ? null : (
+            <Badge
+              className="badge"
+              data-tone={
+                scope.pending === null ? "neutral" : ready ? "warning" : "neutral"
+              }
+            >
+              <span className="badge-dot" aria-hidden="true" />
+              {pendingHeadline(scope)}
+            </Badge>
+          )}
           {ready && pending.changes.length > 0 ? (
             <span className="muted">{changeBreakdown(pending.changes)}</span>
           ) : null}
@@ -124,14 +130,28 @@ export function PendingBar({
                 ? "Preview again"
                 : "Preview effect"}
           </button>
-          <button
-            type="button"
-            className={buttonVariants({ variant: "default" })}
-            onClick={onReview}
-            disabled={!ready}
-          >
-            {ready ? "Review & publish" : "Everything is live"}
-          </button>
+          {/* The wrapper carries the tooltip: a disabled button takes no
+              pointer events or focus, so the wrapper is what hovers and what
+              a keyboard user tabs to while there is nothing to publish. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex" tabIndex={ready ? undefined : 0}>
+                <button
+                  type="button"
+                  className={buttonVariants({ variant: "default" })}
+                  onClick={onReview}
+                  disabled={!ready}
+                >
+                  Review &amp; publish
+                </button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {ready
+                ? "See exactly what this publish changes, then publish it."
+                : "Nothing to publish: every change is already live."}
+            </TooltipContent>
+          </Tooltip>
         </div>
       ) : null}
     </div>

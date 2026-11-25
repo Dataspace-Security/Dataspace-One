@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,6 +38,13 @@ import (
 // exists to re-ask a person who is: console sessions that carry a fresh
 // second factor. A service-account token has none, and the person who minted
 // it uses their own session for step-up-gated acts.
+//
+// Three acts are stricter for a token, not looser: the emergency stop,
+// switching tamper protection off and revealing an uninstall code take
+// protection off the fleet. requireProtectionStepUp refuses them to every
+// service-account token except an owner-role one minted carrying
+// protection:disable -- an admin-role token included, which requireStepUp
+// alone would let through.
 
 const (
 	// StepUpReasonHeader carries the typed reason, percent-encoded so any
@@ -150,6 +158,43 @@ func (s *Server) requireStepUp(w http.ResponseWriter, r *http.Request, p tenancy
 	// service (break-glass) or in their own transaction, and the step-up
 	// must be on the record whichever way the act is.
 	s.auditOn(r, p, "stepup.authorise", "action", action, nil)
+	return true
+}
+
+// requireProtectionStepUp is requireStepUp for the acts that take protection
+// off the fleet: the emergency stop, tamper protection off and the uninstall
+// code reveal. A console session is asked exactly what requireStepUp asks.
+// A service-account token has no second factor, so it stands in for one only
+// as an explicit grant: an owner-role token minted carrying
+// scopeProtectionDisable, which only the owner can mint and only behind
+// step-up. Any other token -- admin-role, or owner-role without the scope,
+// including a legacy unscoped one -- is refused and the refusal audited. The
+// token still owes the typed reason, so the record says why either way.
+func (s *Server) requireProtectionStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) bool {
+	if p.ServiceAccountTokenID == uuid.Nil {
+		return s.requireStepUp(w, r, p, action)
+	}
+	if p.Role != "owner" || !slices.Contains(p.Scopes, scopeProtectionDisable) {
+		s.auditOn(r, p, "authz.denied", "action", action, map[string]any{
+			"credential": "service_account_token", "token_id": p.ServiceAccountTokenID.String(),
+			"role": p.Role, "required_scope": scopeProtectionDisable,
+		})
+		writeErrorCode(w, r, http.StatusForbidden, "token_scope_required",
+			"Only an owner-role token carrying the "+scopeProtectionDisable+" scope can do this; sign in to the console to do it with step-up.",
+			map[string]any{"action": action, "scope": scopeProtectionDisable})
+		return false
+	}
+	reason := stepUpReason(r)
+	if n := utf8.RuneCountInString(reason); n < stepUpReasonMinLen || n > stepUpReasonMaxLen {
+		writeErrorCode(w, r, http.StatusForbidden, "step_up_required",
+			"Say why you are doing this in the "+StepUpReasonHeader+" header; the reason goes in the audit log.",
+			map[string]any{"action": action, "reason_min_length": stepUpReasonMinLen})
+		return false
+	}
+	s.auditOn(r, p, "stepup.authorise", "action", action, map[string]any{
+		"method": "token_scope", "scope": scopeProtectionDisable,
+		"token_id": p.ServiceAccountTokenID.String(), "reason": reason,
+	})
 	return true
 }
 

@@ -232,6 +232,9 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 	d := Decide(offer, env)
 	switch d.Action {
 	case Nothing:
+		if offer.Version == u.opt.Running {
+			u.recordSeq(offer.Seq)
+		}
 		return nil
 	case Refuse:
 		u.setStatus(protocol.UpdateRefused, offer.Version, d.Reason)
@@ -266,6 +269,21 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 	}
 	u.opt.Restart()
 	return nil
+}
+
+// recordSeq raises the persisted high-water mark to seq for an offer of the
+// version already running: the machine is at that step without a swap, so an
+// older signed offer replayed later is out of order here too.
+func (u *Updater) recordSeq(seq int64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if seq <= u.st.HighestSeq {
+		return
+	}
+	u.st.HighestSeq = seq
+	if err := SaveState(u.opt.DataDir, u.st); err != nil {
+		u.opt.Log.Warn("could not record the agent update sequence", "err", err)
+	}
 }
 
 // install downloads, verifies, stages and swaps in offer.
@@ -319,6 +337,13 @@ func (u *Updater) swap(offer Offer, prevSum string, do func() error, undo func()
 	u.st.Previous, u.st.PreviousSHA256 = u.opt.Running, prevSum
 	u.st.Starts = 0
 	u.st.SwappedAt = u.opt.Now().UTC()
+	// Recorded with the pending swap, before it: once the swap is under way
+	// this offer is the step the machine is on, and anything signed earlier
+	// is out of order. A failed swap restores before, and with it the old
+	// mark, so the same offer can be retried.
+	if offer.Seq > u.st.HighestSeq {
+		u.st.HighestSeq = offer.Seq
+	}
 	u.st.Status = protocol.AgentUpdateStatus{State: protocol.UpdateRestarting, Target: offer.Version,
 		Previous: u.opt.Running, At: u.opt.Now().UTC()}
 	err := SaveState(u.opt.DataDir, u.st)

@@ -48,6 +48,18 @@ func TestRequiredScope(t *testing.T) {
 		{http.MethodGet, "/api/v1/patch/bundles", "patch:intake", false},
 		{http.MethodPost, "/api/v1/patch/packages/x/approve", "", false},
 
+		// The acts that take protection off the fleet, and the state they
+		// change: protection:disable, which the handler also insists be on
+		// an owner-role token.
+		{http.MethodPut, "/api/v1/enforcement", "protection:disable", true},
+		{http.MethodGet, "/api/v1/enforcement", "protection:disable", true},
+		{http.MethodPut, "/api/v1/security/agent", "protection:disable", true},
+		{http.MethodPost, "/api/v1/devices/0193/uninstall-code", "protection:disable", true},
+		// Rotation is not one of them; nor is a deeper path that only ends
+		// the same way.
+		{http.MethodPost, "/api/v1/security/agent/rotate", "", false},
+		{http.MethodPost, "/api/v1/devices/0193/x/uninstall-code", "devices:read", false},
+
 		// Nothing script-shaped names these.
 		{http.MethodGet, "/api/v1/tenant", "", false},
 		{http.MethodGet, "/api/v1/users", "", false},

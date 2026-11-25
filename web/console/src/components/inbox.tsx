@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { StatusChip } from "@/components/ui/status-chip";
 
 function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -64,7 +65,12 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
   const shown = rows.slice(0, 3);
   return (
     <section className="inbox-strip" aria-label="Needs a decision">
-      <span className="eyebrow">Needs a decision · {rows.length}</span>
+      <StatusChip
+        tone="warning"
+        title="Exception and approval requests waiting for someone to decide them."
+      >
+        Needs a decision · {rows.length}
+      </StatusChip>
       <ul>
         {shown.map((r) => (
           <li key={r.id}>

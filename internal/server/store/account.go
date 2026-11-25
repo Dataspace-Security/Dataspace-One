@@ -346,23 +346,40 @@ var ErrNoRecoveryCode = errors.New("store: no recovery code")
 // cleared in the same transaction, so an older code cannot outlive its
 // replacement through the fallback in SignInRecoveryCodeHash.
 func (db *DB) SetSignInRecoveryCode(ctx context.Context, tenantID, createdBy uuid.UUID, hash []byte) error {
+	return db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return setSignInRecoveryCodeTx(ctx, tx, tenantID, createdBy, hash)
+	})
+}
+
+func setSignInRecoveryCodeTx(ctx context.Context, tx pgx.Tx, tenantID, createdBy uuid.UUID, hash []byte) error {
 	var by *uuid.UUID
 	if createdBy != uuid.Nil {
 		by = &createdBy
 	}
-	return db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
-			insert into tenant_signin_recovery (tenant_id, code_hash, created_at, created_by)
-			values ($1, $2, now(), $3)
-			on conflict (tenant_id) do update
-			set code_hash = excluded.code_hash, created_at = excluded.created_at, created_by = excluded.created_by`,
-			tenantID, hash, by); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx,
-			`update tenant_oidc set recovery_code_hash = null where tenant_id = $1`, tenantID)
+	if _, err := tx.Exec(ctx, `
+		insert into tenant_signin_recovery (tenant_id, code_hash, created_at, created_by)
+		values ($1, $2, now(), $3)
+		on conflict (tenant_id) do update
+		set code_hash = excluded.code_hash, created_at = excluded.created_at, created_by = excluded.created_by`,
+		tenantID, hash, by); err != nil {
 		return err
-	})
+	}
+	_, err := tx.Exec(ctx,
+		`update tenant_oidc set recovery_code_hash = null where tenant_id = $1`, tenantID)
+	return err
+}
+
+// closeOTPFallbackTx is SetOTPFallback(tenant, nil) inside a caller's
+// transaction: a sign-in save is what ends a break-glass email fallback.
+func closeOTPFallbackTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `update tenants set otp_fallback_until = null where id = $1`, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 // RecoveryCodeStatus is what the settings page may know about the code:
