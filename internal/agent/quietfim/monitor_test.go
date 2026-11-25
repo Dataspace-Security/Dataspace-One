@@ -20,6 +20,13 @@ type clock struct{ t time.Time }
 
 func (c *clock) now() time.Time { return c.t }
 
+// fixedStart is where the tests' clocks begin. Not time.Now(): the monitor
+// groups changes by UTC day, and these tests advance the clock by up to
+// about three hours, so a wall-clock start failed whenever that window
+// crossed midnight UTC (e.g. TestBaselineGroupAndReport, 'posted 2', from
+// 21:00 UTC on).
+var fixedStart = time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+
 func write(t *testing.T, path, body string, at time.Time) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -96,7 +103,7 @@ func TestSuppression(t *testing.T) {
 func TestBaselineGroupAndReport(t *testing.T) {
 	root := t.TempDir()
 	data := t.TempDir()
-	c := &clock{t: time.Now().UTC().Truncate(time.Second)}
+	c := &clock{t: fixedStart}
 	hosts := filepath.Join(root, "hosts")
 	cron := filepath.Join(root, "cron.d")
 	_ = os.Mkdir(cron, 0o700)
@@ -187,7 +194,7 @@ func TestBaselineGroupAndReport(t *testing.T) {
 
 func TestPackageManagerRunIsSuppressedNotHidden(t *testing.T) {
 	root := t.TempDir()
-	c := &clock{t: time.Now().UTC().Truncate(time.Second)}
+	c := &clock{t: fixedStart}
 	marker := filepath.Join(root, "dpkg.log")
 	unit := filepath.Join(root, "dssone.service")
 	dir := filepath.Join(root, "system")
@@ -220,7 +227,7 @@ func TestPackageManagerRunIsSuppressedNotHidden(t *testing.T) {
 
 func TestOffMeansNothingAndFailedPostRetries(t *testing.T) {
 	root := t.TempDir()
-	c := &clock{t: time.Now().UTC().Truncate(time.Second)}
+	c := &clock{t: fixedStart}
 	f := filepath.Join(root, "sudoers")
 	write(t, f, "root ALL=(ALL) ALL", c.t.Add(-time.Hour))
 	on := false
