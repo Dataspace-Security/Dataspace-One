@@ -9,6 +9,7 @@ import type {
   Summary,
 } from "./api";
 import type { PatchCompliance } from "./patchLive";
+import { incidentByDefault } from "./policyForm";
 
 /**
  * Home's rules, as plain functions: the "Get started" checklist, the first-run
@@ -222,7 +223,7 @@ export function packPolicy(
         verdict: pack.verdict,
         notify_user: true,
         message: pack.message,
-        create_incident: true,
+        create_incident: incidentByDefault(pack.verdict),
         capture_evidence: "redacted",
       },
     },
