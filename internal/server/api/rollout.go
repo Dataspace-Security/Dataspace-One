@@ -275,6 +275,59 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handlePromoteRolloutThroughRings widens a rollout through every remaining
+// ring in one action, after its pilot ring has passed: the same permission as
+// a promote by hand (rollout.manage) and no force flag. It stops at the first
+// ring a freeze, a closed promotion window, a failed health check or the
+// impact gate holds (rollout.Service.PromoteThroughRings), and answers where
+// it stopped and why. 409 when it could not widen even the first ring.
+func (s *Server) handlePromoteRolloutThroughRings(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	if s.rollouts == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "staged rollout is not configured")
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed rollout id")
+		return
+	}
+	walk, active, err := s.rollouts.PromoteThroughRings(r.Context(), p.TenantID, id)
+	switch {
+	case errors.Is(err, store.ErrNoRollout):
+		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+		return
+	case errors.Is(err, store.ErrStaleRollout):
+		writeError(w, r, http.StatusConflict, "the rollout moved on while this was being assessed; check its ring and promote again")
+		return
+	case errors.Is(err, rollout.ErrPilotNotPassed), errors.Is(err, rollout.ErrAtLastRing):
+		writeError(w, r, http.StatusConflict, err.Error())
+		return
+	case errors.Is(err, rollout.ErrWalkBlocked):
+		writeError(w, r, http.StatusConflict, walk.StopReason)
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+
+	if s.bundles != nil {
+		s.bundles.Notifier().NotifyTenant(p.TenantID, active.BundleVersion)
+	}
+	s.auditOn(r, p, "rollout.promote_all", "rollout", id.String(), map[string]any{
+		"bundle_version": active.BundleVersion,
+		"from_ring":      walk.FromRing,
+		"to_ring":        walk.Ring,
+		"steps":          walk.Steps,
+		"stopped":        walk.Stopped,
+		"stop_reason":    walk.StopReason,
+	})
+	writeJSON(w, r, http.StatusOK, walk)
+}
+
 // handleHaltRollout stops a rollout where it stands.
 //
 // Halting does not recall the bundle from the rings it already reached. Pulling

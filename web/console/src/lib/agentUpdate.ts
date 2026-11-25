@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { request, type RingWalk } from "./api";
 
 /**
  * Agent self-update through the rollout rings, on Publish & rollout
@@ -63,6 +63,12 @@ export interface AgentUpdateAssessment {
   soaked: boolean;
   soak_ends_at: string;
   awaiting_approval: boolean;
+  /** Soaked, but fewer devices reported running it than reporting_needed. */
+  awaiting_devices?: boolean;
+  /** 2 for the pilot ring; for a later ring 2, or every device if fewer. */
+  reporting_needed?: number;
+  /** A ring after the pilot with no devices: passed without a soak. */
+  skipped?: boolean;
   outside_window?: boolean;
   frozen?: boolean;
   window_opens_at?: string;
@@ -133,6 +139,11 @@ export const agentUpdateApi = {
       `${base}/${encodeURIComponent(id)}/promote`,
       { method: "POST", body: JSON.stringify({ force }) },
     ),
+  /** Promote through every remaining ring, after the pilot ring passed. */
+  promoteAll: (id: string) =>
+    request<RingWalk>(`${base}/${encodeURIComponent(id)}/promote-all`, {
+      method: "POST",
+    }),
   halt: (id: string, reason: string) =>
     request<{ status: string; reason: string }>(
       `${base}/${encodeURIComponent(id)}/halt`,

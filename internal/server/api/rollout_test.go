@@ -434,3 +434,55 @@ func TestPromotingAnAgentUpdateNeedsRolloutManage(t *testing.T) {
 		t.Errorf("analyst POST %s = %d, want 403", path, rec.Code)
 	}
 }
+
+// Promote through every remaining ring: the promote's permission
+// (rollout.manage; 403 and no audit row without it), refused at the pilot
+// ring, and audited as rollout.promote_all with the rings it passed.
+func TestPromotingARolloutThroughEveryRemainingRing(t *testing.T) {
+	f := newFixture(t)
+	f.policy(t, "Block USB", true)
+	f.publish(t, map[string]any{"note": "first"})
+	rolling := f.rollingRollouts(t)
+	if len(rolling) != 1 {
+		t.Fatalf("rolling = %v", rolling)
+	}
+	id := rolling[0]["id"].(string)
+	path := "/api/v1/rollouts/" + id + "/promote-all"
+
+	if rec := f.postJSON(t, path, "token-a", nil); rec.Code != http.StatusConflict {
+		t.Fatalf("promote-all at the pilot ring = %d %s, want 409", rec.Code, rec.Body)
+	}
+	if _, err := f.env.AdminConn(t).Exec(t.Context(),
+		`update policy_rollouts set ring = $2 where id = $1`, id, store.RingCanary); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.postJSON(t, path, "token-a-analyst", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("analyst promote-all = %d, want 403", rec.Code)
+	}
+	if n := f.countAudit(t, "rollout.promote_all"); n != 0 {
+		t.Fatalf("a refused promote-all left %d audit rows", n)
+	}
+	rec := f.postJSON(t, path, "token-a", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin promote-all = %d %s", rec.Code, rec.Body)
+	}
+	if body := decode(t, rec.Body); body["ring"] != float64(store.MaxRing) || body["stopped"] != false {
+		t.Errorf("promote-all answered %v, want the general ring", body)
+	}
+	if n := f.countAudit(t, "rollout.promote_all"); n != 1 {
+		t.Fatalf("rollout.promote_all audit rows = %d, want 1", n)
+	}
+	detail := f.lastAuditDetail(t, "rollout.promote_all")
+	if detail["from_ring"] != float64(store.RingCanary) || detail["to_ring"] != float64(store.MaxRing) {
+		t.Errorf("audit detail = %v", detail)
+	}
+}
+
+// The agent-update promote through every ring is gated on the same permission.
+func TestPromotingAnAgentUpdateThroughEveryRingNeedsRolloutManage(t *testing.T) {
+	f := newFixture(t)
+	path := "/api/v1/agent-update/" + store.NewID().String() + "/promote-all"
+	if rec := f.postJSON(t, path, "token-a-analyst", nil); rec.Code != http.StatusForbidden {
+		t.Errorf("analyst POST %s = %d, want 403", path, rec.Code)
+	}
+}

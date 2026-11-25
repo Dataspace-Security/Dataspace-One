@@ -44,7 +44,7 @@ export function rolloutSummary(
       return {
         tone: "warning",
         label: "Waiting",
-        text: `v${first.bundle_version}: ${awaitingDevicesText(first.ring_name)}${more ? ` ${more.trim()}` : ""}`,
+        text: `v${first.bundle_version}: ${awaitingDevicesText(first.ring_name, first.assessment.reporting_needed)}${more ? ` ${more.trim()}` : ""}`,
       };
     }
     return {
