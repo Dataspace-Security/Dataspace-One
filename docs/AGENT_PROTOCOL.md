@@ -232,8 +232,8 @@ empty, which the policy evaluator already handles.
 The driver is told about exactly two outcomes, `allow` and `deny`. It does not need the
 difference between warn and justify — both permit the operation and hand the user
 experience to the service — and every distinction the driver does not encode is one it
-cannot get wrong. Only `block` produces a deny; `quarantine` permits the copy and acts on
-the file afterwards.
+cannot get wrong. Both `block` and `quarantine` produce a deny; `quarantine` blocks the
+operation and records it, keeping no copy of the file.
 
 ### Two deadlines, and why
 

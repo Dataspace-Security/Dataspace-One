@@ -75,6 +75,7 @@ import { RevealButton } from "../components/RevealButton";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { AllowDeviceLink } from "../components/AllowDevice";
 import { buttonVariants } from "@/components/ui/button";
+import { StatusChip } from "@/components/ui/status-chip";
 
 type View = "queue" | "tuning" | "trusted";
 
@@ -439,19 +440,23 @@ function IncidentRow({
         <RiskBadge score={incident.risk_score} />
       </td>
       <td data-label="Status">
-        <StatusBadge status={incident.status} />
+        {/* Status and Overdue side by side, both chips (C11): overdue is a
+            state, not a footnote in red text. */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatusBadge status={incident.status} />
+          {isOverdue(incident) ? (
+            <StatusChip
+              tone="danger"
+              title={`Past its SLA: it was due ${absoluteTime(incident.sla_due_at)}`}
+            >
+              Overdue
+            </StatusChip>
+          ) : null}
+        </div>
         {incident.resolution ? (
           <div className="tile-note">
             {incident.resolution.replace("_", " ")}
             {incident.fp_detector ? ` · ${incident.fp_detector}` : ""}
-          </div>
-        ) : null}
-        {isOverdue(incident) ? (
-          <div
-            className="tile-note attention"
-            title={`SLA was due ${absoluteTime(incident.sla_due_at)}`}
-          >
-            overdue
           </div>
         ) : null}
         {autoTicket &&
@@ -466,7 +471,7 @@ function IncidentRow({
       </td>
       <td data-label="User">
         <UserName
-          className="path"
+          className="path font-sans"
           user={incident.user_ref}
           pseudonymous={incident.user_pseudonymous}
           max={28}
@@ -643,7 +648,7 @@ function IncidentPanel({
         <dl className="triage-meta">
           <div>
             <dt>User</dt>
-            <dd className="mono">
+            <dd>
               <UserName
                 user={incident.user_ref}
                 pseudonymous={incident.user_pseudonymous}

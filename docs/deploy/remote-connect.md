@@ -42,11 +42,15 @@ recorded when they are not.
 
 ## Turning it on
 
-1. The **owner** opens Settings → Security controls → Remote connect and
-   switches it on. This asks for step-up (a fresh second factor and a reason).
-   While it is off, no role can start a session — the owner's included —
-   whatever permissions say. Switching it off needs no step-up and ends every
-   session in progress.
+1. The **owner** opens Settings → Security controls and switches on both the
+   Remote connect capability and the Remote connect card's "Allow remote
+   connect in this workspace". Each asks for step-up (a fresh second factor
+   and a reason). While either is off, no role can start a session — the
+   owner's included — whatever permissions say. Switching either off ends
+   every session in progress. The capability is also what each device holds
+   in its signed ops document: a device refuses a session while its copy says
+   off, and the server stops handing a device grants, signals and TURN
+   credentials the moment it is off.
 2. Decide who may ask. The permissions are `remote.view`, `remote.control`,
    `remote.files` and `remote.shell`. Among the built-in roles only the
    owner holds them; give a help-desk team a custom role (Settings → Roles)
@@ -87,6 +91,15 @@ session:
 - does nothing until the agent hands it a grant the agent has verified under
   the tenant key it pinned at enrolment, and nothing more until the person
   says yes.
+
+The agent only talks to a helper the operating system places in the session
+active at the console, and refuses when it cannot tell. On Linux that is the
+active seat0 session according to logind (`loginctl`): a local X11 or Wayland
+user session, whose uid must be the socket peer's. No logind, a login screen
+or no graphical session means no helper. On Windows the helper pipe's client
+process must run in the session attached to the console
+(`WTSGetActiveConsoleSessionId`). What the helper says about its own account
+is never believed.
 
 Check a desktop with `dssone-remote-helper -check`.
 

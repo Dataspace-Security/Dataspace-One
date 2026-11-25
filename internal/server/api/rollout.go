@@ -344,9 +344,11 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The emergency stop is a step-up action. Turning enforcement back on
-	// never is, so recovery stays as short as ever.
-	if req.Disabled && !s.requireStepUp(w, r, p, "enforcement.disable") {
+	// The emergency stop is a step-up action, and a service-account token
+	// reaches it only as an owner-role token carrying protection:disable
+	// (requireProtectionStepUp). Turning enforcement back on never is, so
+	// recovery stays as short as ever.
+	if req.Disabled && !s.requireProtectionStepUp(w, r, p, "enforcement.disable") {
 		return
 	}
 

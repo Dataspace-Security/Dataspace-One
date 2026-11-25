@@ -154,14 +154,16 @@ func (s *Server) remoteFail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// remoteEnabled refuses while the workspace has remote connect off.
+// remoteEnabled refuses while the workspace has remote connect off: the
+// settings switch here, or (checked first, by requireCapability) the Security
+// controls capability every device holds in its ops document.
 func (s *Server) remoteEnabled(w http.ResponseWriter, r *http.Request, p tenancy.Principal) bool {
-	settings, err := s.remote.Settings(r.Context(), p.TenantID)
+	on, err := s.remote.Enabled(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return false
 	}
-	if !settings.Enabled {
+	if !on {
 		s.remoteFail(w, r, remote.ErrDisabled)
 		return false
 	}
@@ -201,6 +203,9 @@ type remoteSettingsResponse struct {
 func (s *Server) remoteCan(r *http.Request, p tenancy.Principal, settings store.RemoteSettings) []string {
 	out := []string{}
 	if !settings.Enabled || p.SessionID == uuid.Nil {
+		return out
+	}
+	if on, err := s.capabilityEnabled(r.Context(), p.TenantID, protocol.CapabilityRemoteConnect); err != nil || !on {
 		return out
 	}
 	set, _, err := s.effectivePermissions(r.Context(), p)
@@ -359,7 +364,7 @@ func capabilityPermission(c string) rbac.Permission {
 }
 
 func (s *Server) handleCreateRemoteSession(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.require(w, r, rbac.RemoteView)
+	p, _, ok := s.requireCapability(w, r, rbac.RemoteView, protocol.CapabilityRemoteConnect)
 	if !ok {
 		return
 	}
@@ -542,7 +547,7 @@ func (s *Server) handleEndRemoteSession(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleDispatchRemoteSession(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.require(w, r, rbac.RemoteView)
+	p, _, ok := s.requireCapability(w, r, rbac.RemoteView, protocol.CapabilityRemoteConnect)
 	if !ok {
 		return
 	}
@@ -566,7 +571,7 @@ func (s *Server) handleDispatchRemoteSession(w http.ResponseWriter, r *http.Requ
 // interactive session, remote connect on, the session's own technician, and
 // the grant token that was handed to them.
 func (s *Server) remoteTechnicianSession(w http.ResponseWriter, r *http.Request) (store.RemoteSession, bool) {
-	p, ok := s.require(w, r, rbac.RemoteView)
+	p, _, ok := s.requireCapability(w, r, rbac.RemoteView, protocol.CapabilityRemoteConnect)
 	if !ok {
 		return store.RemoteSession{}, false
 	}
