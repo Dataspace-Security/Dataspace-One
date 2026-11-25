@@ -62,3 +62,37 @@ describe("CodeBlock", () => {
     ).toBe("true");
   });
 });
+
+describe("CodeBlock, copy refused", () => {
+  it("disables copy and says why, without running onCopy", async () => {
+    // Radix positions the tooltip with a ResizeObserver jsdom lacks.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const onCopy = vi.fn();
+    render(
+      <CodeBlock
+        code="dsone1.…"
+        onCopy={onCopy}
+        disabledReason="Ask an admin to create an enrolment code"
+      />,
+    );
+    const copy = screen.getByRole("button", { name: "Copy Command" });
+    expect((copy as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(copy);
+    expect(onCopy).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.focus(copy.parentElement!);
+    });
+    expect(
+      (await screen.findAllByText("Ask an admin to create an enrolment code"))
+        .length,
+    ).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
+  });
+});
