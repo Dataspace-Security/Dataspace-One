@@ -13,6 +13,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // oidcStateCookie holds the in-flight sign-in. Distinct from the session
@@ -458,28 +459,52 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Every save mints a fresh break-glass code and shows it this once. A
-	// new code on every save rather than only the first: the person saving
-	// is the person who will need it, and the one minted two admins ago is
-	// in nobody's drawer. Saving also closes any email-code fallback a
-	// break-glass session opened -- the fix is what ends the fallback.
-	recovery, err := mintRecoveryCode()
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	// Saving the sign-in configuration is a break-glass mint: it can rotate
+	// the owner recovery code and hand that freshly-minted code back to
+	// whoever saved -- and that code is the one way in that skips the IP
+	// allow-list. An administrator re-saving the configuration would
+	// otherwise reach the owner's break-glass credential unattended, so the
+	// save owes the step-up, and the code is minted only when the owner
+	// proved it.
+	gotStepUp := s.signingSaveStepUp(w, r, p, "oidc.configure")
+	out := map[string]any{"configured": true}
+	if p.Role == "owner" && gotStepUp {
+		recovery, err := mintRecoveryCode()
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		out["recovery_code"] = recovery
 	}
-	if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
-		s.fail(w, r, err)
-		return
-	}
+	// Saving also closes any email-code fallback a break-glass session
+	// opened -- the fix is what ends the fallback.
 	if err := s.db.SetOTPFallback(r.Context(), p.TenantID, nil); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	rotationNote := "rotated"
+	if p.Role != "owner" || !gotStepUp {
+		rotationNote = "kept"
+	}
 	s.auditOn(r, p, "oidc.configure", "tenant", p.TenantID.String(), map[string]any{
-		"issuer": issuer, "recovery_code_rotated": true,
+		"issuer": issuer, "recovery_code": rotationNote,
 	})
 
 	s.log.Info("identity provider configured", "tenant", p.TenantID, "issuer", issuer)
-	writeJSON(w, r, http.StatusOK, map[string]any{"configured": true, "recovery_code": recovery})
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+// signingSaveStepUp is the step-up a sign-in configuration save owes, with
+// the break-glass exemption: a break-glass session is the owner's way back
+// in when SSO is broken, and it has to be able to save the fixed
+// configuration without the second factor it exists to bypass.
+func (s *Server) signingSaveStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) bool {
+	if p.BreakGlass {
+		return true
+	}
+	return s.requireStepUp(w, r, p, action)
 }

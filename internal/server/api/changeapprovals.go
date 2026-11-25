@@ -571,7 +571,11 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if body.Action == store.ChangeActionScriptRunHigh {
+		// A high-tier script is always two-person; the 400 above is the whole
+		// answer, and the return is what keeps the second response from
+		// being written on top of it.
 		writeError(w, r, http.StatusBadRequest, "a high-tier script always needs a second person; there is no mode to set")
+		return
 	}
 	if body.Action == store.ChangeActionRemoteUnattended {
 		// Not a tenant's choice: nobody is at the device to say no (remote.go).

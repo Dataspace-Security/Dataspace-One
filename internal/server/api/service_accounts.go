@@ -76,6 +76,19 @@ func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Reque
 		writeError(w, r, http.StatusBadRequest, "unknown role")
 		return
 	}
+	// An owner-role service account is an owner's credentials on a machine:
+	// it holds every right the owner has and no second factor at all. Only
+	// the owner -- signing in as a person, not over a token -- may mint one,
+	// the same rule the invitations and role-change handlers keep. An admin
+	// who could mint it would hold the owner's power with no step-up and no
+	// audit identity of its own; the invitation path is where a second owner
+	// is added.
+	if req.Role == "owner" && p.Role != "owner" {
+		s.auditOn(r, p, "authz.denied", "service_account.create", p.TenantID.String(),
+			map[string]any{"role": req.Role, "email": req.Email})
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can create an owner-role service account")
+		return
+	}
 
 	sa, err := s.db.CreateServiceAccount(r.Context(), p.TenantID, req.Email, req.DisplayName, req.Role)
 	if errors.Is(err, store.ErrUserExists) {
