@@ -101,6 +101,12 @@ process must run in the session attached to the console
 (`WTSGetActiveConsoleSessionId`). What the helper says about its own account
 is never believed.
 
+The check is per account, not per process: any program running as the person
+signed in at the console can connect as the helper. That is the operating
+system's own boundary -- the same account can already read that person's screen
+and files -- so it is accepted, not closed. Anything running as a different
+account, or as root/SYSTEM, is refused.
+
 Check a desktop with `dssone-remote-helper -check`.
 
 If no helper able to show the banner is connected (nobody signed in, a

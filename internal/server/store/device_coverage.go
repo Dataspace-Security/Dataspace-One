@@ -76,6 +76,10 @@ type DeviceCoverage struct {
 
 	Quarantined bool
 	Retired     bool
+	// Uninstalled is set while the device carries an uninstall tombstone
+	// (devices.uninstalled_at, 0122): the agent was removed with the code, so
+	// it is out of the fleet the console counts, not silent.
+	Uninstalled bool
 }
 
 // DeviceCoverageStates reads every device that is still in the fleet, or the
@@ -103,7 +107,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			             where s.tenant_id = d.tenant_id and s.device_id = d.id
 			               and s.name ~* '(chrome|edge|firefox|brave|opera|vivaldi|chromium)'
 			             order by s.name),
-			       d.quarantined_at is not null, d.retired_at is not null
+			       d.quarantined_at is not null, d.retired_at is not null, d.uninstalled_at is not null
 			from devices d
 			left join device_groups g on g.id = d.device_group_id
 			where ($1::uuid is null and d.retired_at is null) or d.id = $1
@@ -121,7 +125,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.ExtensionOK, &c.ShimHealthy, &c.ContentVersion, &c.ContentRejected,
 				&c.InsecureTransport, &c.UserMode, &browserInstall, &c.OCR, &c.SpoolDepth, &c.SpoolBytes,
 				&c.EventsDropped, &c.Crashes, &c.VerdictTimeouts, &c.SoftwareReportedAt,
-				&c.Browsers, &c.Quarantined, &c.Retired); err != nil {
+				&c.Browsers, &c.Quarantined, &c.Retired, &c.Uninstalled); err != nil {
 				return err
 			}
 			if len(browserInstall) > 0 {

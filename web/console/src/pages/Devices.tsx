@@ -5,6 +5,7 @@ import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
 import {
   describeDeviceInfo,
   deviceActions,
+  isUninstalled,
   liveQuarantined,
   type DeviceActionId,
 } from "../lib/deviceActions";
@@ -112,6 +113,7 @@ export function Devices({
   const [activeOnly, setActiveOnly] = useState(false);
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [gapsOnly, setGapsOnly] = useState(false);
+  const [uninstalledOnly, setUninstalledOnly] = useState(false);
 
   // ?q= pre-fills the filter -- how the command palette lands on one
   // hostname. An effect, not initial state: the page does not remount for a
@@ -360,13 +362,16 @@ export function Devices({
   const insecureDevices = all.filter(
     (d) => d.InsecureTransport && !d.RetiredAt,
   );
-  const active = all.length - retiredCount;
+  // Removed with the uninstall code: listed, but out of the enrolled count.
+  const uninstalledCount = all.filter(isUninstalled).length;
+  const active = all.length - retiredCount - uninstalledCount;
 
   // "Needs attention" is every per-row warning the table already shows, as one
   // filter: an operator working the exceptions should not have to scan 140
   // rows for the badge that is not green.
   const needsAttention = (d: Device) =>
     !d.RetiredAt &&
+    !isUninstalled(d) &&
     (!d.ExtensionOK ||
       d.EventsDropped > 0 ||
       d.SpoolDepth > 0 ||
@@ -383,10 +388,11 @@ export function Devices({
         `${d.OS} ${d.OSVersion ?? ""}`.toLowerCase().includes(needle)) &&
       (!activeOnly || !d.RetiredAt) &&
       (!attentionOnly || needsAttention(d)) &&
-      (!gapsOnly || gapped.has(d.ID)),
+      (!gapsOnly || gapped.has(d.ID)) &&
+      (!uninstalledOnly || isUninstalled(d)),
   );
   const anyFilter =
-    needle.length > 0 || activeOnly || attentionOnly || gapsOnly;
+    needle.length > 0 || activeOnly || attentionOnly || gapsOnly || uninstalledOnly;
 
   // Nominating a machine for the pilot ring is the one place a human overrides
   // the hash. Everything else about a ring is derived, so this is deliberately
@@ -455,7 +461,7 @@ export function Devices({
         // Retired machines are counted separately, not folded into "enrolled".
         // A fleet size that includes laptops nobody has any more is the number
         // that makes coverage look worse every year for no reason.
-        subtitle={`${active} enrolled${quarantinedCount > 0 ? ` · ${quarantinedCount} quarantined` : ""}${retiredCount > 0 ? ` · ${retiredCount} retired` : ""}`}
+        subtitle={`${active} enrolled${quarantinedCount > 0 ? ` · ${quarantinedCount} quarantined` : ""}${uninstalledCount > 0 ? ` · ${uninstalledCount} uninstalled` : ""}${retiredCount > 0 ? ` · ${retiredCount} retired` : ""}`}
         actions={
           <div style={{ display: "flex", gap: 8 }}>
             <button
@@ -591,6 +597,15 @@ export function Devices({
           Coverage gaps
           {coverage.data ? ` (${coverage.data.with_gaps})` : ""}
         </Chip>
+        {uninstalledCount > 0 ? (
+          <Chip
+            on={uninstalledOnly}
+            onClick={() => setUninstalledOnly(!uninstalledOnly)}
+            title="Devices whose agent reported it was removed with the uninstall code"
+          >
+            Uninstalled ({uninstalledCount})
+          </Chip>
+        ) : null}
         <Chip
           on={allCols}
           onClick={() => setAllCols(!allCols)}
@@ -607,6 +622,7 @@ export function Devices({
               setActiveOnly(false);
               setAttentionOnly(false);
               setGapsOnly(false);
+              setUninstalledOnly(false);
             }}
           >
             clear
@@ -670,6 +686,15 @@ export function Devices({
                         >
                           {device.Hostname}
                         </button>
+                        {isUninstalled(device) ? (
+                          <div>
+                            <Hint text="The agent reported it was removed with the uninstall code. It is out of the fleet and not counted as enrolled or reporting.">
+                              <StatusChip tone="neutral" tabIndex={0}>
+                                Uninstalled · {relativeTime(device.UninstalledAt)}
+                              </StatusChip>
+                            </Hint>
+                          </div>
+                        ) : null}
                         {device.RetiredAt ? (
                           <div className="tile-note attention">
                             retired {relativeTime(device.RetiredAt)}
@@ -1095,6 +1120,11 @@ function DeviceDrawer({
             <Badge className="badge" data-tone="neutral">
               <span className="badge-dot" aria-hidden="true" />
               retired
+            </Badge>
+          ) : isUninstalled(device) ? (
+            <Badge className="badge" data-tone="neutral" title={absoluteTime(device.UninstalledAt)}>
+              <span className="badge-dot" aria-hidden="true" />
+              Uninstalled · {relativeTime(device.UninstalledAt)}
             </Badge>
           ) : quarantined ? (
             <Badge className="badge" data-tone="warning">

@@ -146,3 +146,26 @@ func TestTheFleetFiguresPassThrough(t *testing.T) {
 }
 
 func ptr(t time.Time) *time.Time { return &t }
+
+// A device removed with the uninstall code is out of the fleet: its own
+// state, counted on its own, and never part of Live, so it does not drag the
+// protected share down (it is not "offline") nor prop it up.
+func TestAnUninstalledDeviceIsOutOfTheFleet(t *testing.T) {
+	gone := base()
+	gone.Uninstalled = true
+	got := Compute(Input{Devices: []Device{base(), gone}, Now: time.Now()})
+	if got.Devices[1].State != StateUninstalled || got.Devices[1].Reason == "" {
+		t.Fatalf("uninstalled device: %+v, want state uninstalled with a reason", got.Devices[1])
+	}
+	if got.Counts.Live != 1 || got.Counts.Protected != 1 || got.Counts.Uninstalled != 1 || got.Counts.Offline != 0 {
+		t.Errorf("counts = %+v, want live 1, protected 1, uninstalled 1, offline 0", got.Counts)
+	}
+	// Even long silent, the tombstone wins over "offline".
+	gone.LastSeenAt = ptr(time.Now().Add(-30 * 24 * time.Hour))
+	if s, _ := StateOf(gone, false, time.Now()); s != StateUninstalled {
+		t.Errorf("a long-silent uninstalled device is %q, want uninstalled", s)
+	}
+	if Label(StateUninstalled) != "Uninstalled" {
+		t.Errorf("label = %q", Label(StateUninstalled))
+	}
+}
