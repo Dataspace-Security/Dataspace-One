@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/detection"
@@ -153,12 +154,18 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // that version number. An incident can then cite exactly what was in force,
 // and a policy edited after a bundle was cut does not retroactively change what
 // the fleet was enforcing.
+//
+// A device-control rule whose expires_at has passed by the server's clock is
+// left out. The endpoint stops applying it at that moment anyway, but by its
+// own clock, and a device whose clock has been set back would otherwise keep
+// an expired allow alive for as long as it held a bundle carrying it.
 func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]policy.Policy, error) {
 	policies, err := s.db.EnabledPolicies(ctx, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("bundle: read policies: %w", err)
 	}
 
+	now := s.now()
 	compiled := make([]policy.Policy, 0, len(policies))
 	deviceRules := map[string]policy.DeviceRule{}
 	for _, p := range policies {
@@ -168,6 +175,11 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 				p.ID, p.Version, err)
 		}
 		if doc.DeviceControl != nil {
+			if exp := doc.DeviceControl.ExpiresAt; exp != nil && !now.Before(*exp) {
+				slog.Debug("bundle: leaving out an expired device rule", "tenant", tenantID,
+					"policy", p.ID, "name", p.Name, "expired_at", exp.UTC())
+				continue
+			}
 			deviceRules[p.ID.String()] = *doc.DeviceControl
 		}
 		compiled = append(compiled, policy.ApplyStage(policy.Policy{

@@ -470,3 +470,37 @@ func TestAZeroExpiryIsRefused(t *testing.T) {
 		t.Errorf("zero expiry: %v, want an expires_at error", err)
 	}
 }
+
+// Only an allow can expire. An agent that predates the expiry reads it as a
+// condition matching nothing, so a block, read-only or encrypted-only rule
+// carrying one would never apply on that agent: "block USB until Friday"
+// would block nothing there. Refused rather than stored.
+func TestOnlyAnAllowCanExpire(t *testing.T) {
+	expires := time.Date(2026, 11, 27, 18, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		action DeviceAction
+		ok     bool
+	}{
+		{DeviceAllow, true},
+		{DeviceBlock, false},
+		{DeviceReadOnly, false},
+		{DeviceEncryptedOnly, false},
+	} {
+		r := DeviceRule{Match: anyRemovable, Action: c.action, ExpiresAt: &expires}
+		err := r.Validate()
+		if c.ok && err != nil {
+			t.Errorf("%s with an expiry: %v, want accepted", c.action, err)
+		}
+		if !c.ok && (err == nil || !strings.Contains(err.Error(), "only an allow rule can expire")) {
+			t.Errorf("%s with an expiry: %v, want refused", c.action, err)
+		}
+		if _, err := r.Compile("r"); (err == nil) != c.ok {
+			t.Errorf("%s with an expiry compiles: %v", c.action, err)
+		}
+		// Without the expiry every one of them is fine.
+		r.ExpiresAt = nil
+		if err := r.Validate(); err != nil {
+			t.Errorf("%s without an expiry: %v", c.action, err)
+		}
+	}
+}

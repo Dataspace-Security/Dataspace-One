@@ -3,6 +3,7 @@ package api
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
 	"github.com/dataspace-security/dssone/internal/policy"
@@ -158,6 +159,42 @@ func TestAnUnknownOperationIsRefused(t *testing.T) {
 	} {
 		if err := policyDocument(policy.Condition{Operation: []string{op}}, policy.Block).validate(); err != nil {
 			t.Errorf("validate refused the collector's own %q: %v", op, err)
+		}
+	}
+}
+
+// An agent that predates "before" reads it as matching nothing. Refused
+// where that fails open -- a restricting rule that needs it to hold, an
+// allow that needs it not to -- and accepted where it only makes an allow
+// exempt less or a restricting rule stop more.
+func TestABeforeThatFailsOpenOnAnOlderAgentIsRefused(t *testing.T) {
+	at := time.Date(2026, 11, 27, 18, 0, 0, 0, time.UTC)
+	usb := policy.Condition{Channel: []policy.Channel{policy.USB}}
+	before := policy.Condition{Before: &at}
+	whileBefore := policy.Condition{All: []policy.Condition{usb, before}}
+	unlessBefore := policy.Condition{All: []policy.Condition{usb, {Not: &before}}}
+	doubleNot := policy.Condition{All: []policy.Condition{usb, {Not: &policy.Condition{Not: &before}}}}
+	for _, c := range []struct {
+		name    string
+		match   policy.Condition
+		verdict policy.Verdict
+		refused bool
+	}{
+		{"block while before", whileBefore, policy.Block, true},
+		{"warn while before", whileBefore, policy.Warn, true},
+		{"log while before", whileBefore, policy.Log, true},
+		{"block under two nots", doubleNot, policy.Block, true},
+		{"block unless before", unlessBefore, policy.Block, false},
+		{"allow while before", whileBefore, policy.Allow, false},
+		{"allow unless before", unlessBefore, policy.Allow, true},
+		{"allow under two nots", doubleNot, policy.Allow, false},
+	} {
+		err := policyDocument(c.match, c.verdict).validate()
+		if c.refused && (err == nil || !strings.Contains(err.Error(), "before")) {
+			t.Errorf("%s: %v, want a refusal naming before", c.name, err)
+		}
+		if !c.refused && err != nil {
+			t.Errorf("%s: %v, want accepted", c.name, err)
 		}
 	}
 }

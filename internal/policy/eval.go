@@ -365,6 +365,39 @@ func (c Condition) eval(in Input) bool {
 	return false
 }
 
+// Deadlines lists, oldest first, every instant at which one of these
+// policies can decide differently with nothing changed but the time: each
+// "before" in a match and each exception's expiry. A verdict cache that
+// leaves Input.At out of its key keys on how many of them have passed.
+func Deadlines(policies []Policy) []time.Time {
+	var out []time.Time
+	var walk func(c Condition)
+	walk = func(c Condition) {
+		if c.Before != nil {
+			out = append(out, *c.Before)
+		}
+		for _, sub := range c.All {
+			walk(sub)
+		}
+		for _, sub := range c.Any {
+			walk(sub)
+		}
+		if c.Not != nil {
+			walk(*c.Not)
+		}
+	}
+	for _, p := range policies {
+		walk(p.Match)
+		for _, ex := range p.Exceptions {
+			if ex.Expires != nil {
+				out = append(out, *ex.Expires)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Before(out[j]) })
+	return out
+}
+
 func (d DataCondition) matches(in Input) bool {
 	if d.Label != "" && !strings.EqualFold(d.Label, in.Label) {
 		return false
