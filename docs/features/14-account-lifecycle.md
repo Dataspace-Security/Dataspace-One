@@ -147,6 +147,13 @@ returns it once as `recovery_code`, and stores only its hash. Every save rotates
 audited as `oidc.configure` / `saml.configure`. The Settings page shows the code once with
 "I have stored it".
 
+Either save is owner-only (403 for anyone else): an administrator who could point sign-in
+at an identity provider they control could assert the owner's email and, with
+`accept_idp_mfa` on, get an owner session. The save owes a step-up (fresh second factor and a
+reason), checked before anything is written: a refused step-up stores no configuration,
+writes no audit row, and leaves the recovery code and any email-code fallback as they were.
+A break-glass session is exempt from that step-up, so the owner can save the fix.
+
 The code is a workspace sign-in setting (`tenant_signin_recovery`, 0116), not part of either
 SSO configuration, so a SAML-only workspace has one too. `GET /api/v1/security/recovery-code`
 (owners and admins) says whether an unused code exists and when it was minted, never the
