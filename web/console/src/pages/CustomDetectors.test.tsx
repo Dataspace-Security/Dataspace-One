@@ -25,6 +25,14 @@ vi.mock("../lib/api", async () => {
 import { api } from "../lib/api";
 import { CustomDetectors } from "./CustomDetectors";
 
+// The D-1 row menu renders a Radix primitive that measures its panel; jsdom
+// has no ResizeObserver, so stub it like the sibling page tests do.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 const m = api as unknown as {
   customDetectorsWithStatus: ReturnType<typeof vi.fn>;
   putCustomDetector: ReturnType<typeof vi.fn>;
