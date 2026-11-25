@@ -162,7 +162,9 @@ func noPoliciesGap() Gap {
 // has none: it is out of the fleet. A device that enrolled moments ago and has
 // not reported yet has none until it is overdue.
 func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
-	if d.Retired {
+	if d.Retired || d.Uninstalled {
+		// Retired, or removed with the uninstall code (the tombstone): out of
+		// the fleet, not a coverage gap -- in particular not "silent".
 		return nil
 	}
 	if opt.SilentAfter <= 0 {

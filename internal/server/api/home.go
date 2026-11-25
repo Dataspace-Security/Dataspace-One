@@ -69,20 +69,21 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := home.Input{
-		Devices:             make([]home.Device, 0, len(devices)),
-		EmergencyStop:       stop.Disabled,
-		Now:                 now,
-		EventsEnforcedDay:   summary.EventsEnforcedDay,
-		IncidentsOpen:       summary.IncidentsOpen,
-		IncidentsOverdue:    summary.IncidentsOverdue,
+		Devices:               make([]home.Device, 0, len(devices)),
+		EmergencyStop:         stop.Disabled,
+		Now:                   now,
+		EventsEnforcedDay:     summary.EventsEnforcedDay,
+		IncidentsOpen:         summary.IncidentsOpen,
+		IncidentsOverdue:      summary.IncidentsOverdue,
 		IncidentsResolvedWeek: summary.IncidentsResolvedWeek,
-		PoliciesEnabled:     summary.PoliciesEnabled,
-		BundleVersion:       summary.BundleVersion,
+		PoliciesEnabled:       summary.PoliciesEnabled,
+		BundleVersion:         summary.BundleVersion,
 	}
 	for _, d := range devices {
 		in.Devices = append(in.Devices, home.Device{
 			ID: d.ID, Hostname: d.Hostname, OS: d.OS, Mode: d.Mode,
 			LastSeenAt: d.LastSeenAt, EnrolledAt: d.EnrolledAt, HasPolicy: hasPolicy(d),
+			Uninstalled: d.Uninstalled,
 		})
 	}
 	writeJSON(w, r, http.StatusOK, home.Compute(in))
