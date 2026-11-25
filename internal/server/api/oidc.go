@@ -419,6 +419,18 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 	if !s.requireFeature(w, r, p, billing.FeatureSSO) {
 		return
 	}
+	// The save itself is owner-only, after the paid gate: an administrator who
+	// can point SSO at an identity provider they control could assert the
+	// owner's email, and with accept_idp_mfa (default on) that mints a full
+	// owner session -- an escalation past the owner-lock rule with no owner
+	// involved afterwards. Only the owner may save the sign-in configuration.
+	// The break-glass session (the way back in when SSO is the thing that is
+	// broken) is the owner's, so it passes this gate and its own step-up
+	// exemption below.
+	if p.Role != "owner" {
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can do this")
+		return
+	}
 	if s.sealer == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "no key encryption key is configured")
 		return
@@ -442,15 +454,24 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The settings page is admin-reachable, so the stored values must be
-	// checked here: DefaultRole is stamped onto every account ResolveUser
-	// auto-creates when provisioning is on. An admin that could name "owner"
+	// The stored values are checked as well: DefaultRole is stamped onto
+	// every account ResolveUser auto-creates when provisioning is on. An
+	// admin that could name "owner"
 	// would mint owner accounts straight from the IdP login -- an escalation
 	// past the owner-lock rule, with no admin involved afterwards. Unknown
 	// role names are rejected so the value stays inside the migration's
 	// CHECK constraint, and owner is only one an owner may set.
 	if err := validateOIDCConfigSettings(p.Role, req); err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// The step-up runs before anything is written: a refused step-up writes
+	// no configuration, no audit row, and no second response -- the save is
+	// not merely annotated, it is blocked. This is the fail-open the previous
+	// order allowed: PutOIDCConfig ran first, then a failed step-up was only
+	// recorded, and the handler kept going to a second write.
+	if !s.signingSaveStepUp(w, r, p, "oidc.configure") {
 		return
 	}
 
@@ -469,26 +490,18 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Saving the sign-in configuration is a break-glass mint: it can rotate
-	// the owner recovery code and hand that freshly-minted code back to
-	// whoever saved -- and that code is the one way in that skips the IP
-	// allow-list. An administrator re-saving the configuration would
-	// otherwise reach the owner's break-glass credential unattended, so the
-	// save owes the step-up, and the code is minted only when the owner
-	// proved it.
-	gotStepUp := s.signingSaveStepUp(w, r, p, "oidc.configure")
-	out := map[string]any{"configured": true}
-	if p.Role == "owner" && gotStepUp {
-		recovery, err := mintRecoveryCode()
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		out["recovery_code"] = recovery
+	// The save is owner-only, so it is always a break-glass mint: rotating the
+	// owner recovery code and handing that freshly-minted code back to the
+	// owner who proved the step-up. That code is the one way in that skips the
+	// IP allow-list, so it is minted only here, by an owner.
+	recovery, err := mintRecoveryCode()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	// Saving also closes any email-code fallback a break-glass session
 	// opened -- the fix is what ends the fallback.
@@ -496,16 +509,12 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	rotationNote := "rotated"
-	if p.Role != "owner" || !gotStepUp {
-		rotationNote = "kept"
-	}
 	s.auditOn(r, p, "oidc.configure", "tenant", p.TenantID.String(), map[string]any{
-		"issuer": issuer, "recovery_code": rotationNote,
+		"issuer": issuer, "recovery_code": "rotated",
 	})
 
 	s.log.Info("identity provider configured", "tenant", p.TenantID, "issuer", issuer)
-	writeJSON(w, r, http.StatusOK, out)
+	writeJSON(w, r, http.StatusOK, map[string]any{"configured": true, "recovery_code": recovery})
 }
 
 // signingSaveStepUp is the step-up a sign-in configuration save owes, with
