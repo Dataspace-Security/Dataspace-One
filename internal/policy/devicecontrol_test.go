@@ -369,3 +369,104 @@ func TestEncryptionChangesTheCacheFingerprint(t *testing.T) {
 		t.Error("unknown, unencrypted and encrypted share a cache key")
 	}
 }
+
+// An Allow with an end date stops applying at that moment on the endpoint,
+// by the endpoint's own decision time -- no publish in between -- and the
+// later rule it had taken the device away from gets it back at the same
+// moment.
+func TestAnExpiredAllowNoLongerApplies(t *testing.T) {
+	expires := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
+	b := dcBundle(t, nil,
+		dcSpec{"allow-for-a-day", "", DeviceRule{
+			Match:     DeviceMatch{Kind: DeviceMatchSerial, Serial: "4C530001"},
+			Action:    DeviceAllow,
+			ExpiresAt: &expires,
+		}},
+		dcSpec{"block-all", "", DeviceRule{Match: anyRemovable, Action: DeviceBlock}},
+	)
+	at := func(when time.Time) Input {
+		in := stick("4C530001", "0781", "5583", "write", nil)
+		in.At = when
+		return in
+	}
+	for _, c := range []struct {
+		name   string
+		when   time.Time
+		want   Verdict
+		policy string
+	}{
+		{"a day before", expires.Add(-24 * time.Hour), Allow, "allow-for-a-day"},
+		{"a second before", expires.Add(-time.Second), Allow, "allow-for-a-day"},
+		{"at the moment it expires", expires, Block, "block-all"},
+		{"an hour after", expires.Add(time.Hour), Block, "block-all"},
+	} {
+		if d := Evaluate(b, at(c.when)); d.Verdict != c.want || d.PolicyID != c.policy {
+			t.Errorf("%s: %q from %q, want %q from %q", c.name, d.Verdict, d.PolicyID, c.want, c.policy)
+		}
+	}
+	// An input with no time is not before anything: the allow does not apply.
+	if d := Evaluate(b, at(time.Time{})); d.Verdict != Block {
+		t.Errorf("no time: %q, want block", d.Verdict)
+	}
+}
+
+// A rule with no end date is unchanged: it carries no "before" at all.
+func TestAnAllowWithoutExpiryNeverExpires(t *testing.T) {
+	b := dcBundle(t, nil,
+		dcSpec{"allow", "", DeviceRule{Match: DeviceMatch{Kind: DeviceMatchSerial, Serial: "S1"}, Action: DeviceAllow}},
+		dcSpec{"block-all", "", DeviceRule{Match: anyRemovable, Action: DeviceBlock}},
+	)
+	in := stick("S1", "", "", "write", nil)
+	in.At = time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+	if d := Evaluate(b, in); d.Verdict != Allow {
+		t.Errorf("far future: %q, want allow", d.Verdict)
+	}
+	raw, _ := json.Marshal(b)
+	if strings.Contains(string(raw), `"before"`) {
+		t.Errorf("a rule with no expiry compiled a before node: %s", raw)
+	}
+}
+
+// What the agent gets is the signed JSON: the expiry survives it, and an
+// agent that predates the field -- which decodes the node as an empty
+// condition -- applies the allow nowhere, so it exempts nothing.
+func TestExpiryOnTheWireAndOnAnOlderAgent(t *testing.T) {
+	expires := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
+	b := dcBundle(t, nil,
+		dcSpec{"allow", "", DeviceRule{
+			Match: DeviceMatch{Kind: DeviceMatchSerial, Serial: "S1"}, Action: DeviceAllow, ExpiresAt: &expires,
+		}},
+		dcSpec{"block-all", "", DeviceRule{Match: anyRemovable, Action: DeviceBlock}},
+	)
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := stick("S1", "", "", "write", nil)
+	before.At = expires.Add(-time.Minute)
+
+	var decoded Bundle
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if d := Evaluate(&decoded, before); d.Verdict != Allow {
+		t.Errorf("decoded bundle, before expiry: %q, want allow", d.Verdict)
+	}
+
+	older := strings.ReplaceAll(string(raw), `"before":`, `"unknown_to_this_agent":`)
+	var old Bundle
+	if err := json.Unmarshal([]byte(older), &old); err != nil {
+		t.Fatal(err)
+	}
+	if d := Evaluate(&old, before); d.Verdict != Block || d.PolicyID != "block-all" {
+		t.Errorf("older agent: %q from %q, want block from block-all", d.Verdict, d.PolicyID)
+	}
+}
+
+func TestAZeroExpiryIsRefused(t *testing.T) {
+	var zero time.Time
+	r := DeviceRule{Match: DeviceMatch{Kind: DeviceMatchSerial, Serial: "S1"}, Action: DeviceAllow, ExpiresAt: &zero}
+	if err := r.Validate(); err == nil || !strings.Contains(err.Error(), "expires_at") {
+		t.Errorf("zero expiry: %v, want an expires_at error", err)
+	}
+}

@@ -305,3 +305,64 @@ func TestPoliciesAsCodeRoundTripsADeviceRule(t *testing.T) {
 		t.Errorf("re-importing the export changes something: %v", plan)
 	}
 }
+
+// An Allow with an end date goes through the API, is listed with it, and
+// reaches the published bundle as something the endpoint stops applying
+// at that moment by itself: before it the stick is allowed, from it the
+// block below takes the stick back -- with no publish in between.
+func TestAnExpiringAllowStopsApplyingInThePublishedBundle(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	expires := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
+
+	_, blk := f.createDeviceRule(t, "token-a", "block all", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "block",
+	})
+	code, allow := f.createDeviceRule(t, "token-a", "visitor stick for a day", map[string]any{
+		"match": map[string]any{"kind": "serial", "serial": "VISITOR-01"}, "action": "allow",
+		"expires_at": expires.Format(time.RFC3339),
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create expiring allow = %d %v", code, allow)
+	}
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/device-control/order", "token-a",
+		map[string]any{"policy_ids": []string{allow["ID"].(string), blk["ID"].(string)}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reorder = %d %s", rec.Code, rec.Body)
+	}
+	var listed *listedRule
+	for _, r := range f.deviceRules(t, "token-a") {
+		if r.PolicyID == allow["ID"].(string) {
+			listed = &r
+		}
+	}
+	if listed == nil || listed.Rule.ExpiresAt == nil || !listed.Rule.ExpiresAt.Equal(expires) {
+		t.Fatalf("listed rule does not carry its expiry %s: %+v", expires, listed)
+	}
+
+	f.publish(t, map[string]any{})
+	stored, err := f.env.DB.LatestBundle(ctx, f.tenantA.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := bundle.DecodePolicies(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &policy.Bundle{Version: 1, Policies: compiled, DefaultVerdict: policy.Log}
+	write := func(at time.Time) policy.Decision {
+		return policy.Evaluate(b, policy.Input{
+			At: at, Channel: policy.USB, Operation: "file_copy", DeviceID: "dev-1",
+			Destination: policy.Destination{Kind: "removable", Serial: "VISITOR-01"},
+		})
+	}
+	if d := write(expires.Add(-time.Minute)); d.Verdict != policy.Allow {
+		t.Errorf("a minute before expiry: %q from %q, want allow", d.Verdict, d.PolicyID)
+	}
+	if d := write(expires); d.Verdict != policy.Block || d.PolicyID != blk["ID"].(string) {
+		t.Errorf("at expiry: %q from %q, want block from the block-all rule", d.Verdict, d.PolicyID)
+	}
+	if d := write(expires.Add(48 * time.Hour)); d.Verdict != policy.Block {
+		t.Errorf("two days after expiry: %q, want block", d.Verdict)
+	}
+}

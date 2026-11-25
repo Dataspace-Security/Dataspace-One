@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { EventRow } from "./api";
 import {
+  EXPIRY_CHOICES,
+  allowLinkHint,
   allowSerialHref,
   allowableSerial,
+  describeExpiry,
+  prefillFromQuery,
+  stageNote,
   describeMatch,
   emptyForm,
   enforcedOn,
@@ -255,7 +260,7 @@ describe("enforcedOn", () => {
   });
 });
 
-describe("Allow this device from an event", () => {
+describe("Allow this USB device from an event", () => {
   it("links a USB event with a serial to a prefilled allow rule", () => {
     const href = allowSerialHref(event({}))!;
     expect(href.startsWith("/device-control?")).toBe(true);
@@ -306,5 +311,141 @@ describe("describeMatch", () => {
       }),
     ).toBe("USB vendor 0781, any product");
     expect(normaliseUSBID(" 0X0781 ")).toBe("0781");
+  });
+});
+
+describe("expiry", () => {
+  const now = new Date("2026-11-26T10:00:00Z");
+  const serial = {
+    serial: "S1",
+    kind: "serial" as const,
+    action: "allow" as const,
+  };
+
+  it("offers No expiry and 1, 7 and 30 days", () => {
+    expect(EXPIRY_CHOICES.map((c) => c.label)).toEqual([
+      "No expiry",
+      "1 day",
+      "7 days",
+      "30 days",
+    ]);
+    expect(emptyForm().expiry).toBe("none");
+  });
+
+  it("counts the end date from when the rule is saved", () => {
+    expect(
+      toRule(form({ ...serial, expiry: "none" }), now).expires_at,
+    ).toBeUndefined();
+    expect(toRule(form({ ...serial, expiry: "1d" }), now).expires_at).toBe(
+      "2026-11-27T10:00:00.000Z",
+    );
+    expect(toRule(form({ ...serial, expiry: "7d" }), now).expires_at).toBe(
+      "2026-12-03T10:00:00.000Z",
+    );
+    expect(toRule(form({ ...serial, expiry: "30d" }), now).expires_at).toBe(
+      "2026-12-26T10:00:00.000Z",
+    );
+    const doc = toPolicyInput(form({ ...serial, expiry: "1d" }), 10, true, now)
+      .document as { device_control: DeviceRule };
+    expect(doc.device_control.expires_at).toBe("2026-11-27T10:00:00.000Z");
+  });
+
+  it("keeps an edited rule's own end date unless another is picked", () => {
+    const r: DeviceRule = {
+      match: { kind: "serial", serial: "S1" },
+      action: "allow",
+      expires_at: "2026-12-01T00:00:00Z",
+    };
+    const f = formFromRule("x", r);
+    expect(f.expiry).toBe("keep");
+    expect(toRule(f, now).expires_at).toBe("2026-12-01T00:00:00Z");
+    expect(toRule({ ...f, expiry: "none" }, now).expires_at).toBeUndefined();
+  });
+
+  it("says when a rule expires or has expired", () => {
+    const r: DeviceRule = { match: { kind: "any_removable" }, action: "allow" };
+    expect(describeExpiry(r, now)).toBe("");
+    expect(
+      describeExpiry({ ...r, expires_at: "2026-12-01T00:00:00Z" }, now),
+    ).toMatch(/^Expires /);
+    expect(
+      describeExpiry({ ...r, expires_at: "2026-11-01T00:00:00Z" }, now),
+    ).toMatch(/^Expired .*: devices no longer apply it$/);
+  });
+
+  it("an expired enforcing rule shadows nothing", () => {
+    const all: DeviceRule = {
+      match: { kind: "any_removable" },
+      action: "allow",
+    };
+    const one: DeviceRule = {
+      match: { kind: "serial", serial: "S1" },
+      action: "block",
+    };
+    const rules = [
+      listed("a", { ...all, expires_at: "2026-11-01T00:00:00Z" }),
+      listed("b", one),
+    ];
+    expect(shadowedBy(rules, 1, now)).toBeUndefined();
+    rules[0] = listed("a", { ...all, expires_at: "2026-12-01T00:00:00Z" });
+    expect(shadowedBy(rules, 1, now)?.policy_id).toBe("a");
+  });
+});
+
+describe("Allow this USB device: scope and stage", () => {
+  const G = "11111111-1111-4111-8111-111111111111";
+  const block = listed(
+    "block-1",
+    { match: { kind: "any_removable" }, action: "block" },
+    { stage: "notify" },
+  );
+
+  it("links with the computer's group and the deciding policy", () => {
+    const href = allowSerialHref(
+      event({ device_group_id: G, policy_id: "block-1" }),
+    )!;
+    const q = new URLSearchParams(href.slice(href.indexOf("?")));
+    expect(q.get("group")).toBe(G);
+    expect(q.get("policy")).toBe("block-1");
+  });
+
+  it("scopes to the group and starts in the deciding rule's stage", () => {
+    const p = prefillFromQuery(
+      `?allow_serial=S1&group=${G}&policy=block-1`,
+      [block],
+      [G],
+    )!;
+    expect(p.form.group).toBe(G);
+    expect(p.groupFromDevice).toBe(true);
+    expect(p.form.stage).toBe("notify");
+    expect(p.stageFrom?.policy_id).toBe("block-1");
+    expect(p.form.name).toBe("Allow USB device S1");
+  });
+
+  it("falls back to all devices and Simulate", () => {
+    const p = prefillFromQuery(
+      `?allow_serial=S1&group=${G}&policy=content-9`,
+      [block],
+      [],
+    )!;
+    expect(p.form.group).toBe("");
+    expect(p.groupFromDevice).toBe(false);
+    expect(p.form.stage).toBe("simulate");
+    expect(p.stageFrom).toBeUndefined();
+  });
+
+  it("the link's tooltip says where the scope starts", () => {
+    expect(allowLinkHint(event({ device_group_id: G }))).toContain(
+      "scoped to this computer's device group",
+    );
+    expect(allowLinkHint(event({}))).toContain(
+      "as this computer is in no device group",
+    );
+  });
+
+  it("says what a stage short of Enforce does", () => {
+    expect(stageNote("enforce")).toBe("");
+    expect(stageNote("simulate")).toContain("exempts no device");
+    expect(stageNote("notify")).toContain("warns the person");
   });
 });
