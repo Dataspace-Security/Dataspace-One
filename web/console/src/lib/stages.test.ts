@@ -124,6 +124,30 @@ describe("rollout state", () => {
     );
   });
 
+  it("says a ring short of reporting devices waits for a manual promote", () => {
+    const s = rolloutState(
+      row({
+        ring: 0,
+        health: {
+          ...health,
+          devices: 1,
+          reporting: 1,
+          on_version: 1,
+          reporting_on_version: 1,
+        },
+        promote: false,
+        soaked: true,
+        awaiting_devices: true,
+        reason:
+          "1 device(s) in the pilot ring have reported on this bundle; it needs 2 or more to advance on its own, or a manual promote",
+      }),
+    );
+    expect(s.tone).toBe("warning");
+    expect(s.text).toBe(
+      "Waiting at pilot: needs 2+ reporting devices to advance, or promote it manually.",
+    );
+  });
+
   it("says a cautious rollout waits for a person", () => {
     const s = rolloutState(
       row({

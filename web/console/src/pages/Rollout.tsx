@@ -25,6 +25,7 @@ import {
 } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import { AgentVersionCard } from "../components/AgentVersionCard";
+import { RingAwaitingDevices } from "../components/RingAwaitingDevices";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
@@ -122,6 +123,7 @@ export function Rollout({
               row={row}
               scope={scopeLabel(groups.data ?? [], row.device_group_id)}
               isAdmin={isAdmin}
+              canPromote={data.can_promote ?? isAdmin}
               busy={busy}
               onPromote={(force) =>
                 act("promote", async () => {
@@ -583,6 +585,7 @@ function ActiveRollout({
   row,
   scope,
   isAdmin,
+  canPromote,
   busy,
   onPromote,
   onHalt,
@@ -591,6 +594,7 @@ function ActiveRollout({
   row: RollingRollout;
   scope: string;
   isAdmin: boolean;
+  canPromote: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
   onHalt: (reason: string) => void;
@@ -629,7 +633,16 @@ function ActiveRollout({
         .
       </p>
 
-      {assessment ? <Notice tone={state.tone}>{state.text}</Notice> : null}
+      {assessment?.awaiting_devices ? (
+        <RingAwaitingDevices
+          ringName={row.ring_name}
+          canPromote={canPromote}
+          busy={busy !== undefined}
+          onPromote={() => onPromote(false)}
+        />
+      ) : assessment ? (
+        <Notice tone={state.tone}>{state.text}</Notice>
+      ) : null}
 
       {health ? (
         <div className="tile-row" style={{ marginBottom: 0 }}>
@@ -697,8 +710,10 @@ function ActiveRollout({
       {isAdmin ? (
         <RolloutControls
           row={row}
+          showPromote={!(assessment?.awaiting_devices && canPromote)}
           canPromoteCleanly={
             assessment?.promote !== false ||
+            !!assessment?.awaiting_devices ||
             (!!assessment?.outside_window && !assessment.frozen)
           }
           soaked={assessment?.soaked ?? false}
@@ -780,6 +795,7 @@ function ImpactTable({ impact }: { impact: RolloutImpact }) {
 
 function RolloutControls({
   row,
+  showPromote,
   canPromoteCleanly,
   soaked,
   held,
@@ -790,6 +806,9 @@ function RolloutControls({
   onRollBack,
 }: {
   row: RolloutRow;
+  /** False when "Promote now" is already offered above (a ring waiting for
+   *  reporting devices), so the card has one promote button, not two. */
+  showPromote: boolean;
   canPromoteCleanly: boolean;
   soaked: boolean;
   held: boolean;
@@ -809,13 +828,15 @@ function RolloutControls({
   return (
     <div style={{ marginTop: 16 }}>
       <div className="rollout-actions">
-        <button
-          className={buttonVariants({ variant: "default" })}
-          onClick={() => onPromote(false)}
-          disabled={busy !== undefined || needsForce}
-        >
-          {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
-        </button>
+        {showPromote ? (
+          <button
+            className={buttonVariants({ variant: "default" })}
+            onClick={() => onPromote(false)}
+            disabled={busy !== undefined || needsForce}
+          >
+            {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
+          </button>
+        ) : null}
         <button
           className={buttonVariants({ variant: "outline" })}
           onClick={() => setHalting((open) => !open)}
