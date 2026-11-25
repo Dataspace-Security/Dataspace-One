@@ -157,7 +157,7 @@ export function pilotEmptyWarning(
   if (speed === "emergency") return undefined;
   const pilot = rings?.find((r) => r.ring === 0);
   if (!pilot || pilot.devices > 0) return undefined;
-  return "The pilot ring has 0 devices, so this publish will wait at the pilot ring until someone promotes it.";
+  return "The pilot ring has 0 devices (across all scopes), so this publish will wait at the pilot ring until someone promotes it.";
 }
 
 /* --- Rollout state --------------------------------------------------------- */

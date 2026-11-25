@@ -96,7 +96,7 @@ describe("ReviewPublishSheet", () => {
     await toConfirm();
     expect(
       await screen.findByText(
-        /pilot ring has 0 devices, so this publish will wait at the pilot ring until someone promotes it/,
+        /pilot ring has 0 devices \(across all scopes\), so this publish will wait at the pilot ring until someone promotes it/,
       ),
     ).toBeTruthy();
   });
