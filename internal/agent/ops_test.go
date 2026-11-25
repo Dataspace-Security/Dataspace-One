@@ -39,7 +39,8 @@ func TestRetrieveFile(t *testing.T) {
 		}
 		return nil
 	}
-	res, err := retrieveFile(context.Background(), protocol.RetrieveFilePayload{RetrievalID: "r1", Path: path, MaxBytes: 1 << 20}, upload)
+	allow := []string{path}
+	res, err := retrieveFile(context.Background(), protocol.RetrieveFilePayload{RetrievalID: "r1", Path: path, MaxBytes: 1 << 20}, allow, upload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +48,10 @@ func TestRetrieveFile(t *testing.T) {
 		t.Fatalf("res %+v sum %s", res, gotSum)
 	}
 
-	refused := func(p protocol.RetrieveFilePayload, why string) {
+	refused := func(p protocol.RetrieveFilePayload, grant []string, why string) {
 		t.Helper()
 		called := false
-		_, err := retrieveFile(context.Background(), p, func(context.Context, io.Reader, int64, string) error {
+		_, err := retrieveFile(context.Background(), p, grant, func(context.Context, io.Reader, int64, string) error {
 			called = true
 			return nil
 		})
@@ -58,17 +59,20 @@ func TestRetrieveFile(t *testing.T) {
 			t.Errorf("%s: err %v, uploaded %v", p.Path, err, called)
 		}
 	}
+	// A path the grant does not name is refused before it is read.
+	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: path}, nil, "not in this retrieval's grant")
 	// Bigger than the cap: refused, never truncated.
-	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: path, MaxBytes: 5}, "over the 5-byte limit")
-	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: filepath.Join(dir, "gone")}, "no longer on this device")
-	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: dir}, "not a regular file")
+	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: path, MaxBytes: 5}, allow, "over the 5-byte limit")
+	gone := filepath.Join(dir, "gone")
+	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: gone}, []string{gone}, "no longer on this device")
+	refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: dir}, []string{dir}, "not a regular file")
 	link := filepath.Join(dir, "link")
 	if err := os.Symlink("/etc/shadow", link); err == nil {
-		refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: link}, "symbolic link")
+		refused(protocol.RetrieveFilePayload{RetrievalID: "r", Path: link}, []string{link}, "symbolic link")
 	}
-	refused(protocol.RetrieveFilePayload{Path: path}, "required")
+	refused(protocol.RetrieveFilePayload{Path: path}, allow, "required")
 
-	_, err = retrieveFile(context.Background(), protocol.RetrieveFilePayload{RetrievalID: "r", Path: path},
+	_, err = retrieveFile(context.Background(), protocol.RetrieveFilePayload{RetrievalID: "r", Path: path}, allow,
 		func(context.Context, io.Reader, int64, string) error { return errors.New("server said 410") })
 	if err == nil || !strings.Contains(err.Error(), "410") {
 		t.Errorf("upload failure not reported: %v", err)
@@ -156,5 +160,26 @@ func TestRetrieveRefusedWhileSwitchedOff(t *testing.T) {
 	_ = a.answerIsolation(context.Background(), signOps(t, priv, protocol.OpsSettings{IssuedAt: time.Now()}))
 	if res := a.answerRetrieveFile(context.Background(), payload); !strings.Contains(res.Error, "switched off") {
 		t.Fatalf("switch off in the document: %+v", res)
+	}
+}
+
+// The agent's own key material is never retrievable, even named by a valid
+// grant: the device key, the offline-code key and the spool key.
+func TestRetrievalRefusesKeyMaterial(t *testing.T) {
+	dir := t.TempDir()
+	for _, key := range []string{"identity.json", "exceptions.json", "spool.key", "config.json"} {
+		p := filepath.Join(dir, key)
+		_ = os.WriteFile(p, []byte("secret"), 0o600)
+		if why := isRetrievalDenied(dir, []string{p}); why == "" {
+			t.Errorf("%s was not refused: it is the agent's own key material", key)
+		}
+	}
+	// A grant pointing anywhere under the data directory is refused whole.
+	if why := isRetrievalDenied(dir, []string{dir}); why == "" {
+		t.Error("the data directory itself was not refused")
+	}
+	// A path outside the tree is not key material.
+	if why := isRetrievalDenied(dir, []string{"/var/tmp/incident-evidence.xlsx"}); why != "" {
+		t.Errorf("an ordinary evidence path was refused: %q", why)
 	}
 }
