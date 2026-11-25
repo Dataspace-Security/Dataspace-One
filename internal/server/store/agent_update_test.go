@@ -39,7 +39,7 @@ func TestManagedDevicesAreNotCountedAsFailures(t *testing.T) {
 	report("win-3", "1.2.0", "updated")
 	failed := report("win-4", "1.1.0", "failed")
 
-	h, err := testDB.AgentRingHealthFor(ctx, tenant.ID, store.RingInternal, "1.2.0", now.Add(-time.Hour))
+	h, err := testDB.AgentRingHealthFor(ctx, tenant.ID, store.RingInternal, "1.2.0", now.Add(-time.Hour), now.Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestManagedDevicesAreNotCountedAsFailures(t *testing.T) {
 	// Once the package repository carries the version, a managed device
 	// runs it and counts as on it like any other.
 	deb := report("deb-4", "1.2.0", "managed")
-	h, err = testDB.AgentRingHealthFor(ctx, tenant.ID, store.RingInternal, "1.2.0", now.Add(-time.Hour))
+	h, err = testDB.AgentRingHealthFor(ctx, tenant.ID, store.RingInternal, "1.2.0", now.Add(-time.Hour), now.Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

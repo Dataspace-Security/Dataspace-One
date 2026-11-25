@@ -510,11 +510,12 @@ type RingHealth struct {
 	Enforcing int `json:"enforcing"`
 	Blocking  int `json:"blocking"`
 
-	// ReportingOnVersion is devices that both took the bundle and have
-	// checked in since the rollout entered this ring. It is the population a
-	// ring has actual evidence from: a device that never reported back has
-	// not told us anything about the bundle it was offered, so it does not
-	// count a ring as one that may advance on its own.
+	// ReportingOnVersion is devices on the bundle that have reported since
+	// the cutoff. A device's bundle_version comes from its own heartbeat, and
+	// a ring can fetch the bundle only once the rollout has entered it, so
+	// these are devices that reported on this bundle within the ring's soak.
+	// It is the reporting floor for automatic promotion
+	// (rollout.MinReportingForAutoPromote).
 	ReportingOnVersion int `json:"reporting_on_version"`
 }
 

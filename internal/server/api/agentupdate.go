@@ -258,7 +258,8 @@ func (s *Server) handlePromoteAgentUpdate(w http.ResponseWriter, r *http.Request
 	}
 	s.auditOn(r, p, "agent_update.promote", "agent_update", id.String(), map[string]any{
 		"from_ring": a.Ring, "to_ring": ring, "forced": req.Force,
-		"soaked": a.Soaked, "outside_window": a.OutsideWindow, "health": a.Health,
+		"soaked": a.Soaked, "outside_window": a.OutsideWindow, "awaiting_devices": a.AwaitingDevices,
+		"health": a.Health,
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"ring": ring, "ring_name": rollout.RingName(ring)})
 }
