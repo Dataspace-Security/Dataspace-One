@@ -4,6 +4,7 @@ import {
   APPROVE_SAFE_CHANNELS,
   DETECTORS,
   POLICY_CHANNELS,
+  POLICY_VERDICTS,
   REDACT_SAFE_CHANNELS,
   SANITIZE_SAFE_CHANNELS,
   buildDocument,
@@ -902,5 +903,27 @@ describe("the stored policy's own envelope is not reported as unsupported", () =
       detail(doc({ channel: ["usb"] }, { id: "p-1", notes: "keep me" })),
     );
     expect(state.passthrough.kept).toEqual(["notes"]);
+  });
+});
+
+// Quarantine is a plain block on the endpoint: it denies the operation and
+// records it, and keeps no copy of the file. The editor label must keep saying
+// that. This is what stops the copy drifting back to "quarantined to a vault"
+// the way docs/AGENT_PROTOCOL.md and a stale code comment once promised.
+describe("the quarantine verdict label stays honest", () => {
+  const quarantine = POLICY_VERDICTS.find((v) => v.value === "quarantine");
+
+  it("states it blocks and keeps no copy", () => {
+    expect(quarantine, "the quarantine verdict must still be offered").toBeDefined();
+    const label = quarantine!.label.toLowerCase();
+    expect(label).toContain("block");
+    expect(label).toContain("no copy");
+  });
+
+  it("does not promise a kept copy, move, or vault", () => {
+    const label = quarantine!.label.toLowerCase();
+    for (const marker of ["vault", "moved", "move the", "folder", "relocat"]) {
+      expect(label).not.toContain(marker);
+    }
   });
 });
