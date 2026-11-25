@@ -175,6 +175,7 @@
 
   /* `font-sans` is Geist, the console's text face (styles.css --font). */
   --font-sans: var(--font);
+  --font-mono: var(--mono);
 
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius);
