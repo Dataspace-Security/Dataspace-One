@@ -89,7 +89,9 @@ export function emergencyStop(state?: EnforcementState): Badge | undefined {
       }
     : {
         label: "Not engaged",
-        tone: "good",
+        // Neutral, not green: "not engaged" is the resting state, not an
+        // achievement (theme §4).
+        tone: "neutral",
         title: "Devices apply verdicts according to the fleet mode.",
       };
 }

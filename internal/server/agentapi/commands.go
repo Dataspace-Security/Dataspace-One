@@ -95,6 +95,16 @@ func (s *Server) tryServeCommands(w http.ResponseWriter, r *http.Request, device
 		Cursor:   time.Now().UTC(),
 	}
 	for _, c := range cmds {
+		if c.Kind == protocol.CommandKindRemoteSession && s.withholdRemoteCommand(r, device, c.Payload) {
+			// Remote connect is off: the grant is never handed over. The
+			// command is answered here so a later poll does not offer it
+			// again.
+			if err := s.db.CompleteCommand(r.Context(), device.TenantID, device.DeviceID, c.ID, nil,
+				"remote connect is switched off for this workspace"); err != nil && !errors.Is(err, store.ErrCommandNotFound) {
+				s.log.Error("withhold remote session command", "err", err, "device_id", device.DeviceID)
+			}
+			continue
+		}
 		batch.Commands = append(batch.Commands, protocol.Command{
 			ID: c.ID.String(), Kind: c.Kind, Payload: c.Payload, CreatedAt: c.CreatedAt,
 		})

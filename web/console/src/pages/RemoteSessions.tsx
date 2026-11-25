@@ -1,14 +1,18 @@
 import { Link, useSearchParams } from "react-router-dom";
+import { MonitorOff } from "lucide-react";
 import type { SessionInfo } from "../lib/api";
 import {
   CONSENT_LABEL,
   consentTone,
   endedBy,
+  isCapabilityOff,
   remoteApi,
   sessionLength,
 } from "../lib/remote";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { itOpsApi } from "../lib/itOps";
+import { IconTile } from "@/components/ui/icon-tile";
 import { Badge } from "@/components/ui/badge";
 import {
   EmptyState,
@@ -23,6 +27,11 @@ import {
  * which device, why, what the person answered, what was used and for how
  * long. Owners, administrators and auditors see everyone's; a technician
  * sees their own. The audit log holds the same record.
+ *
+ * When the Remote connect capability is off (the server answers 409
+ * capability_off, or the capability reads off), the page says so first and
+ * points at Security controls: the owner can switch it on, everyone else is
+ * told who can.
  */
 export function RemoteSessions({
   session,
@@ -33,11 +42,22 @@ export function RemoteSessions({
 }) {
   const [params] = useSearchParams();
   const device = params.get("device") ?? undefined;
-  const list = useAsync(() => remoteApi.list(device), [device], {
-    refreshMs: 15_000,
-    onUnauthenticated,
-  });
+  const list = useAsync(
+    () =>
+      remoteApi.list(device).catch((err: unknown) => {
+        if (isCapabilityOff(err)) return "capability_off" as const;
+        throw err;
+      }),
+    [device],
+    { refreshMs: 15_000, onUnauthenticated },
+  );
   const settings = useAsync(() => remoteApi.settings(), []);
+  const caps = useAsync(() => itOpsApi.capabilities(), []);
+  const capabilityOff =
+    list.data === "capability_off" ||
+    caps.data?.capabilities.find((c) => c.name === "remote_connect")
+      ?.enabled === false;
+  const rows = Array.isArray(list.data) ? list.data : undefined;
   const everyone =
     session.role === "owner" ||
     session.role === "admin" ||
@@ -53,7 +73,10 @@ export function RemoteSessions({
             : "Your remote connect sessions, with each person's answer."
         }
       />
-      {settings.data && !settings.data.enabled ? (
+      {capabilityOff ? (
+        <CapabilityOff owner={session.role === "owner"} />
+      ) : null}
+      {!capabilityOff && settings.data && !settings.data.enabled ? (
         <Notice tone="info">
           Remote connect is off for this workspace.{" "}
           {session.role === "owner" ? (
@@ -75,10 +98,10 @@ export function RemoteSessions({
         <LoadError message={list.error} onRetry={list.reload} />
       ) : null}
       {list.loading && !list.data ? <Loading /> : null}
-      {list.data && list.data.length === 0 ? (
+      {rows && rows.length === 0 && !capabilityOff ? (
         <EmptyState>No remote sessions yet.</EmptyState>
       ) : null}
-      {list.data && list.data.length > 0 ? (
+      {rows && rows.length > 0 ? (
         <section className="card">
           <div className="table-wrap">
             <table>
@@ -95,7 +118,7 @@ export function RemoteSessions({
                 </tr>
               </thead>
               <tbody>
-                {list.data.map((s) => (
+                {rows.map((s) => (
                   <tr key={s.id}>
                     <td title={absoluteTime(s.requested_at)}>
                       <Link to={`/remote/${s.id}`}>
@@ -138,5 +161,40 @@ export function RemoteSessions({
         </section>
       ) : null}
     </>
+  );
+}
+
+/** The empty state while the Remote connect capability is switched off. */
+function CapabilityOff({ owner }: { owner: boolean }) {
+  return (
+    <section
+      className="mb-4 flex flex-col items-center gap-3 rounded-lg border border-dashed p-8 text-center"
+      role="status"
+      aria-label="Remote connect is switched off"
+    >
+      <IconTile tone="orange">
+        <MonitorOff aria-hidden="true" />
+      </IconTile>
+      <h2 className="m-0 text-base font-medium">
+        Remote connect is switched off for this workspace
+      </h2>
+      <p className="m-0 max-w-prose text-sm text-muted-foreground">
+        {owner ? (
+          <>
+            No session can start until you switch on the Remote connect
+            capability under{" "}
+            <Link to="/settings/security">Settings › Security controls</Link>
+            , and allow remote connect on the same page.
+          </>
+        ) : (
+          <>
+            No session can start until the workspace owner switches it on
+            under{" "}
+            <Link to="/settings/security">Settings › Security controls</Link>.
+            Only the owner can.
+          </>
+        )}
+      </p>
+    </section>
   );
 }

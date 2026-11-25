@@ -15,15 +15,23 @@ import { unreadCount } from "../lib/status";
 import { useAsync } from "../lib/useAsync";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { Avatar } from "./ui";
+import { buttonVariants } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 /**
  * The sidebar: brand, the six sections, and the person.
  *
  * Home, Incidents, Protect, Devices, Reports and Settings -- nothing folds
  * and nothing hides in a "More". A section's own pages are the tabs across
- * the top of the page (SectionTabs), so any page is two clicks away. Each
- * section carries its own tint (styles.css, `[data-section]`), the same on
- * its icon here and on its tab strip, so the colour says where you are.
+ * the top of the page (SectionTabs), so any page is two clicks away. Icons
+ * are neutral; the section you are in is the row with the indigo bar
+ * (styles.css, `[data-section]`, theme §4).
  *
  * On a tablet the same navigation is an icon rail (see Rail below); on a
  * phone it is a bottom tab bar of the same six (see PhoneTabs).
@@ -162,28 +170,39 @@ function VersionRow() {
 
   return (
     <div className="sidebar-footer-row sidebar-version-row">
-      <button
-        type="button"
-        className="sidebar-version"
-        onClick={() => setOpen(true)}
-        disabled={!releases.data}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={
-          unread > 0
+      {/* A ghost button at the sm size, like the other quiet controls; the
+          version itself is a chip inside it, not a button style of its own. */}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              "-ml-2 px-2 text-foreground",
+            )}
+            onClick={() => setOpen(true)}
+            disabled={!releases.data}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+          >
+            {unread > 0 ? (
+              <span
+                className="sidebar-unread"
+                role="img"
+                aria-label={`${unread} unread release notes`}
+              />
+            ) : null}
+            <Badge variant="neutral" className="font-mono">
+              {current || "—"}
+            </Badge>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {unread > 0
             ? `What changed — ${unread} unread`
-            : "What changed in this release"
-        }
-      >
-        {unread > 0 ? (
-          <span
-            className="sidebar-unread"
-            role="img"
-            aria-label={`${unread} unread release notes`}
-          />
-        ) : null}
-        <span className="mono">{current || "—"}</span>
-      </button>
+            : "What changed in this release"}
+        </TooltipContent>
+      </Tooltip>
       <NavLink
         className="sidebar-footer-link"
         to="/status"

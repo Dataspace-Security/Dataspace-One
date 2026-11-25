@@ -20,7 +20,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -31,7 +31,7 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
     case "critical":
       return "destructive";
     case "info":
-      return "secondary";
+      return "info";
     default:
       return "muted";
   }
@@ -199,7 +199,7 @@ export function AgentVersionCard({
                     </span>
                   </>
                 ) : (
-                  <Badge variant="muted" className="rounded-full border-0">
+                  <Badge variant="muted">
                     <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
                     no update offered
                   </Badge>
@@ -268,7 +268,7 @@ function ActiveUpdate({
       <h3 className="card-title">
         Agent {row.version} · {row.ring_name}
         {row.speed !== "standard" ? (
-          <Badge variant={badgeVariant(row.speed === "emergency" ? "critical" : "info")} className="rounded-full border-0"
+          <Badge variant={badgeVariant(row.speed === "emergency" ? "critical" : "info")}
             title={AGENT_SPEED_INFO[row.speed].description}
             style={{ marginLeft: 8 }}
           >

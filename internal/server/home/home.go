@@ -46,6 +46,9 @@ const (
 	StateOSCantBlock = "os_cannot_block"
 	// The tenant-wide kill switch is engaged: nothing blocks anywhere.
 	StateEmergencyStop = "emergency_stop"
+	// Removed with the uninstall code (the uninstall tombstone). Out of the
+	// fleet: counted on its own, never in the live or protected figures.
+	StateUninstalled = "uninstalled"
 )
 
 // Device is one device's facts as the computation needs them. The API
@@ -66,11 +69,13 @@ type Device struct {
 	// scope: read from its scope's due bundle, so it is the policy the device
 	// actually gets, not the newest published somewhere else.
 	HasPolicy bool
+	// Uninstalled is the uninstall tombstone: removed with the code.
+	Uninstalled bool
 }
 
 // Input is every fact the answer depends on.
 type Input struct {
-	Devices       []Device
+	Devices []Device
 	// EmergencyStop is the tenant-wide kill switch position.
 	EmergencyStop bool
 	// Now is the clock the "checked in within 24 hours" test runs against.
@@ -100,6 +105,9 @@ type Counts struct {
 	NoPolicies    int `json:"no_policies"`
 	OSCantBlock   int `json:"os_cannot_block"`
 	EmergencyStop int `json:"emergency_stop"`
+	// Uninstalled devices are listed but are not part of Live, so they never
+	// count against (or towards) the protected share.
+	Uninstalled int `json:"uninstalled"`
 }
 
 // Home is one tenant's picture of how protected it is.
@@ -164,6 +172,8 @@ func Compute(in Input) Home {
 		case StateEmergencyStop:
 			out.Counts.Live++
 			out.Counts.EmergencyStop++
+		case StateUninstalled:
+			out.Counts.Uninstalled++
 		case StateOffline:
 			out.Counts.Offline++
 		}
@@ -185,6 +195,8 @@ func (d Device) isOnline(now time.Time) bool {
 // the fleet's, and the kill switch outranks a per-device setting.
 func StateOf(d Device, emergencyStop bool, now time.Time) (state, reason string) {
 	switch {
+	case d.Uninstalled:
+		return StateUninstalled, "Removed with the uninstall code. It is no longer part of the fleet; re-enrol it to protect it again."
 	case !d.isOnline(now):
 		return StateOffline, "Not checked in within the last day, so everything shown about it is as old as its last heartbeat."
 	case emergencyStop:
@@ -220,6 +232,8 @@ func Label(state string) string {
 	switch state {
 	case StateProtected:
 		return "Protected"
+	case StateUninstalled:
+		return "Uninstalled"
 	case StateOffline:
 		return "Offline"
 	case StateNoPolicies:

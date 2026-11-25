@@ -43,7 +43,7 @@ import { Chip } from "./ui";
 import { Badge } from "@/components/ui/badge";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -54,7 +54,7 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
     case "critical":
       return "destructive";
     case "info":
-      return "secondary";
+      return "info";
     default:
       return "muted";
   }
@@ -431,7 +431,7 @@ function Row({
       </span>
       <span className="palette-row-meta">
         {item.badge ? (
-          <Badge variant={badgeVariant(item.badge.tone)} className="rounded-full border-0">
+          <Badge variant={badgeVariant(item.badge.tone)}>
             <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {item.badge.label}
           </Badge>

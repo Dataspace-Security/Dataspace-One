@@ -214,17 +214,56 @@ func (db *DB) AllTenantIDs(ctx context.Context) ([]uuid.UUID, error) {
 // the same reasoning as a work queue, and the sweep needs no lease for the same
 // reason -- deleting a row that is already gone is not an error.
 
-// PurgeEventsBefore deletes up to limit events older than cutoff.
+// # What no purge may take
+//
+// A legal hold (0120) and an open investigation both outrank the retention
+// clock, and the guarantee is in the SQL of every purge path, not in the
+// sweeper that calls them: a caller that forgets to check the hold cannot get
+// round it.
+//
+//   - While the tenant has a legal hold in force, none of PurgeEventsBefore,
+//     ExpireEvidenceBefore, PurgeEmployeeReportsBefore or PurgeIncidentsBefore
+//     touches a row of that tenant. The hold is on the tenant's record as a
+//     whole: an incident kept without the events behind it is a case nobody
+//     can reconstruct.
+//   - An event behind an OPEN incident (events.incident_id naming one whose
+//     status is not 'resolved') is never purged, never has its evidence
+//     expired, and the employee report on it is kept. The investigation is
+//     still reading them.
+//
+// The partition drop (EventPartitionHasLiveRows, DropEventPartition) holds the
+// same line: a partition that holds one protected event is not dropped.
+
+// eventIsProtected is the per-row form of the rule above, over an events row
+// aliased e. Correlated on e.tenant_id so it works across tenants (the
+// partition paths); the per-tenant purges use the cheaper $1 form.
+const eventIsProtected = `(exists (select 1 from legal_holds lh where lh.tenant_id = e.tenant_id)
+	or exists (select 1 from incidents i
+	           where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status <> 'resolved'))`
+
+// tenantNotHeld is the hold guard for a purge scoped to the tenant bound as $1.
+const tenantNotHeld = `not exists (select 1 from legal_holds lh where lh.tenant_id = $1)`
+
+// eventNotBehindOpenIncident is the open-investigation guard over an events
+// row aliased e.
+const eventNotBehindOpenIncident = `not exists (select 1 from incidents i
+	          where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status <> 'resolved')`
+
+// PurgeEventsBefore deletes up to limit events older than cutoff. It deletes
+// nothing while the tenant has a legal hold, and never an event behind an open
+// incident; see "What no purge may take" above.
 func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			with doomed as (
-				select id from events
-				where tenant_id = $1 and occurred_at < $2
-				order by occurred_at
+				select e.id from events e
+				where e.tenant_id = $1 and e.occurred_at < $2
+				  and `+tenantNotHeld+`
+				  and `+eventNotBehindOpenIncident+`
+				order by e.occurred_at
 				limit $3
-				for update skip locked
+				for update of e skip locked
 			)
 			delete from events where id in (select id from doomed)`,
 			tenantID, cutoff, limit)
@@ -248,16 +287,22 @@ func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff 
 // thing stored, while the event row around it -- who, when, which channel, how
 // many matches -- is what the reports and the risk history are built from. The
 // two expire at different times because they are different in kind.
+//
+// The same two guards as PurgeEventsBefore: nothing while a legal hold is in
+// force, and never the evidence behind an open incident -- the matched content
+// is what the analyst working the case has to look at.
 func (db *DB) ExpireEvidenceBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			with doomed as (
-				select id from events
-				where tenant_id = $1 and occurred_at < $2 and evidence is not null
-				order by occurred_at
+				select e.id from events e
+				where e.tenant_id = $1 and e.occurred_at < $2 and e.evidence is not null
+				  and `+tenantNotHeld+`
+				  and `+eventNotBehindOpenIncident+`
+				order by e.occurred_at
 				limit $3
-				for update skip locked
+				for update of e skip locked
 			)
 			update events set evidence = null where id in (select id from doomed)`,
 			tenantID, cutoff, limit)
@@ -301,7 +346,7 @@ func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cuto
 				where tenant_id = $1
 				  and last_seen < $2
 				  and status = 'resolved'
-				  and not exists (select 1 from legal_holds lh where lh.tenant_id = $1)
+				  and `+tenantNotHeld+`
 				order by last_seen
 				limit $3
 				for update skip locked
@@ -320,7 +365,10 @@ func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cuto
 	return n, nil
 }
 
-// LegalHold is one tenant's active hold on incident deletion.
+// LegalHold is one tenant's active hold. While it is in force no retention
+// purge deletes anything of the tenant's (events, evidence, employee reports,
+// incidents and their notes), and DSAR erasure leaves incidents, their notes
+// and the events behind them as they are; see EraseSubjectDataBy.
 type LegalHold struct {
 	TenantID uuid.UUID
 	HeldAt   time.Time
@@ -328,9 +376,9 @@ type LegalHold struct {
 	Reason   string
 }
 
-// SetLegalHold freezes the tenant's incident deletion: while a hold is in
-// force PurgeIncidentsBefore matches no row at all, and the incident window
-// stops being meaningful to the sweep. One hold per tenant (the table's
+// SetLegalHold freezes the tenant's retention deletion: while a hold is in
+// force every purge (see "What no purge may take") matches no row at all, and
+// the retention windows stop being meaningful to the sweep. One hold per tenant (the table's
 // unique key); setting one while another is in force refreshes it in place
 // rather than stacking a second.
 func (db *DB) SetLegalHold(ctx context.Context, tenantID, heldBy uuid.UUID, reason string) (LegalHold, error) {

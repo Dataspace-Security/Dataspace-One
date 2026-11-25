@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -30,7 +30,7 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
     case "critical":
       return "destructive";
     case "info":
-      return "secondary";
+      return "info";
     default:
       return "muted";
   }
@@ -197,7 +197,7 @@ function RetrievalRow({
   const [error, setError] = useState<string>();
   return (
     <li className="text-xs text-muted-foreground mt-1.5" style={{ margin: "6px 0" }}>
-      <Badge variant={badgeVariant(retrievalTone(r.status))} className="rounded-full border-0">
+      <Badge variant={badgeVariant(retrievalTone(r.status))}>
         <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
         {retrievalStatusLabel(r.status)}
       </Badge>{" "}

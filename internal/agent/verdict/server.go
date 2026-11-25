@@ -347,7 +347,8 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 //
 // Warn and justify do not: both permit the operation and hand the user
 // experience to the service, which is why the shim is never told about them.
-// Quarantine permits the copy and acts on the file afterwards.
+// Quarantine stops the operation and records it; it keeps no copy of the
+// file, so to the kernel it is a deny exactly like block.
 func blocks(v policy.Verdict) bool { return v.Blocks() }
 
 // shouldFailClosed consults the optional fail-closed hook. Any panic in it is

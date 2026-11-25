@@ -21,7 +21,13 @@ import { useThemeStore, type Theme } from "../store/theme";
 import { useModalFocus } from "../lib/useModalFocus";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Badge, type BadgeVariant } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
+import {
+  SeverityChip,
+  StatusChip,
+  type StatusTone,
+} from "@/components/ui/status-chip";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -108,88 +114,65 @@ function initialsOf(email: string): string {
 }
 
 /** A headline number. The form heuristic: a handful of numbers is a KPI row,
- *  not a chart. The optional icon is decoration only. */
+ *  not a chart. The KPI card of theme §6: an icon tile top-left, a 12 px
+ *  label, a 24 px number and one neutral caption. Colour comes from the tile
+ *  and never from the caption; a tile that needs attention says so with a
+ *  warning chip, not amber text. */
 export function StatTile({
   label,
   value,
   note,
   attention,
   icon,
+  tileTone = "indigo",
 }: {
   label: string;
   value: number | string;
   note?: string;
   attention?: boolean;
   icon?: ReactNode;
+  tileTone?: IconTileTone;
 }) {
   return (
-    <Card className="gap-2 py-4">
-      {icon ? (
-        <span aria-hidden="true" className="text-muted-foreground">
-          {icon}
-        </span>
+    <Card className="gap-2 py-4" data-attention={attention ? "true" : undefined}>
+      {icon || attention ? (
+        <div className="flex items-start justify-between gap-2">
+          {icon ? (
+            <IconTile tone={tileTone} size="sm">
+              {icon}
+            </IconTile>
+          ) : (
+            <span />
+          )}
+          {attention ? (
+            <StatusChip
+              tone="warning"
+              title="Something behind this number wants someone to look at it."
+            >
+              Needs attention
+            </StatusChip>
+          ) : null}
+        </div>
       ) : null}
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className="text-2xl font-semibold tracking-tight tabular-nums">
         {value}
       </div>
       {note ? (
-        <div
-          className={cn(
-            "text-xs",
-            attention ? "text-warning" : "text-muted-foreground",
-          )}
-        >
-          {note}
-        </div>
+        <div className="text-xs text-muted-foreground">{note}</div>
       ) : null}
     </Card>
   );
 }
 
-type BadgeTone =
-  | "low"
-  | "medium"
-  | "high"
-  | "critical"
-  | "good"
-  | "warning"
-  | "info"
-  | "neutral";
-
-const TONE_BADGE: Record<BadgeTone, BadgeVariant> = {
-  low: "secondary",
-  medium: "warning",
-  high: "warning",
-  critical: "destructive",
-  good: "success",
-  warning: "warning",
-  info: "secondary",
-  neutral: "muted",
-};
-
-function toneBadge(tone: BadgeTone, label: string, dot?: boolean) {
-  return (
-    <Badge
-      variant={TONE_BADGE[tone]}
-      className={cn(
-        "capitalize",
-        dot &&
-          "gap-1.5 before:mr-0 before:size-1.5 before:rounded-full before:bg-current",
-      )}
-    >
-      {label}
-    </Badge>
-  );
-}
-
 /**
- * Risk badge: status colour plus its label, always together. A reader with
- * any form of colour vision deficiency reads the word, not the dot.
+ * Risk chip: the band's word and the score ("High · 78"), the same
+ * SeverityChip the Policies list uses, so one scale reads the same
+ * everywhere. A reader with any form of colour vision deficiency reads the
+ * word, not the colour.
  */
 export function RiskBadge({ score }: { score: number }) {
-  const band = bandOf(score);
-  return toneBadge(toneOf(band), `${bandLabel(band)} ${score}`, true);
+  return <SeverityChip level={toneOf(bandOf(score))} score={score} />;
 }
 
 /** A channel's name beside its fixed palette colour. The word carries the
@@ -214,33 +197,35 @@ export function ChannelTag({
   );
 }
 
-/** A policy's or finding's severity, in its colour and always with its word. */
+/** A policy's or finding's severity, in its step and always with its word. */
 export function SeverityBadge({ severity }: { severity: string }) {
   const tone = severityTone(severity);
-  const label = severity
-    ? severity.charAt(0).toUpperCase() + severity.slice(1)
-    : "—";
-  const map: Record<string, BadgeVariant> = {
-    critical: "destructive",
-    high: "destructive",
-    medium: "warning",
-    low: "secondary",
-  };
-  return <Badge variant={map[tone] ?? "muted"}>{label}</Badge>;
+  if (tone === "neutral") {
+    return (
+      <StatusChip tone="neutral" dot={false}>
+        {severity
+          ? severity.charAt(0).toUpperCase() + severity.slice(1)
+          : "—"}
+      </StatusChip>
+    );
+  }
+  return <SeverityChip level={tone} />;
 }
 
+const INCIDENT_STATUS_TONE: Record<string, StatusTone> = {
+  resolved: "success",
+  investigating: "warning",
+  new: "info",
+};
+
 export function StatusBadge({ status }: { status: string }) {
-  const tone: BadgeTone =
-    status === "resolved"
-      ? "good"
-      : status === "investigating"
-        ? "warning"
-        : status === "new"
-          ? "info"
-          : "neutral";
   const label =
     status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ");
-  return toneBadge(tone, label, true);
+  return (
+    <StatusChip tone={INCIDENT_STATUS_TONE[status] ?? "neutral"}>
+      {label}
+    </StatusChip>
+  );
 }
 
 /**
@@ -312,10 +297,10 @@ export function Notice({
   children: ReactNode;
 }) {
   const cls: Record<typeof tone, string> = {
-    error: "border-destructive/40 bg-destructive/10 text-foreground",
-    success: "border-success/40 bg-success/10 text-foreground",
-    warning: "border-warning/50 bg-warning/10 text-foreground",
-    info: "border-border bg-muted/40 text-foreground",
+    error: "border-tone-danger-dot/40 bg-tone-danger-bg text-tone-danger-fg",
+    success: "border-tone-success-dot/40 bg-tone-success-bg text-tone-success-fg",
+    warning: "border-tone-warning-dot/40 bg-tone-warning-bg text-tone-warning-fg",
+    info: "border-border bg-muted text-foreground",
   };
   const icon: Record<typeof tone, string> = {
     error: "✕",
@@ -347,15 +332,27 @@ export function PageHead({
   subtitle?: string;
   actions?: ReactNode;
 }) {
+  // Under 640 px the actions drop below the title and wrap among
+  // themselves, instead of squeezing the title or pushing the page sideways.
   return (
-    <div className="mb-4 flex items-start justify-between gap-4">
-      <div>
+    <div
+      data-slot="page-head"
+      className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+    >
+      <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {subtitle ? (
           <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>
         ) : null}
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div
+          data-slot="page-head-actions"
+          className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+        >
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -413,8 +410,8 @@ export function Switch({
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         className={cn(
-          "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-input bg-muted transition-colors checked:border-primary checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-          "after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform checked:after:translate-x-4",
+          "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-transparent bg-muted-foreground transition-colors checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
+          "after:absolute after:top-0.5 after:left-0.5 after:size-3.5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:after:translate-x-4",
         )}
       />
       <span className="text-sm">{label}</span>
@@ -477,7 +474,7 @@ export function Destination({
       <>
         <button
           type="button"
-          className="text-primary underline-offset-4 hover:underline"
+          className="text-link underline-offset-4 hover:underline"
           title={
             event.destination_vid
               ? `Show everything sent to devices from vendor ${event.destination_vid}`
@@ -540,10 +537,7 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
-      className={cn(
-        "inline-flex items-center gap-1 rounded-lg bg-muted p-1",
-        options.length > 5 && "flex-wrap",
-      )}
+      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-1"
       role={kind === "tabs" ? "tablist" : "group"}
       aria-label={label}
     >
@@ -553,6 +547,9 @@ export function Segmented<T extends string>({
           <button
             key={option.value}
             type="button"
+            // A segment of the control, not a free-standing button: it is
+            // styled (and audited) with the tabs and segments.
+            data-slot="toggle-group-item"
             role={kind === "tabs" ? "tab" : undefined}
             aria-selected={kind === "tabs" ? on : undefined}
             aria-pressed={kind === "group" ? on : undefined}
@@ -560,13 +557,13 @@ export function Segmented<T extends string>({
             className={cn(
               "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
               on
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
+                ? "bg-card text-foreground shadow-sm"
+                : "bg-transparent text-foreground-secondary hover:text-foreground",
             )}
           >
             {option.label}
             {option.count !== undefined ? (
-              <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">
+              <span className="rounded-full bg-tone-neutral-bg px-1.5 text-[11px] text-foreground-secondary tabular-nums">
                 {option.count}
               </span>
             ) : null}
@@ -576,6 +573,17 @@ export function Segmented<T extends string>({
     </div>
   );
 }
+
+/**
+ * A toggle filter button: the outline button at the sm height (32 px) with
+ * the theme radius -- not a pill -- and, when aria-pressed is true, the info
+ * tone with a primary border. The pressed state is the attribute, so the one
+ * class serves every filter chip.
+ */
+export const filterChipClass = cn(
+  buttonVariants({ variant: "outline", size: "sm" }),
+  "aria-pressed:border-primary aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg aria-pressed:hover:bg-tone-info-bg aria-pressed:hover:text-tone-info-fg",
+);
 
 /** A filter chip: a toggle button whose pressed state is the filter. */
 export function Chip({
@@ -595,12 +603,7 @@ export function Chip({
       aria-pressed={on}
       onClick={onClick}
       title={title}
-      className={cn(
-        "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-        on
-          ? "border-transparent bg-primary text-primary-foreground"
-          : "border-input bg-background text-foreground hover:bg-accent",
-      )}
+      className={filterChipClass}
     >
       {children}
     </button>
@@ -735,7 +738,7 @@ export function Sheet({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/40"
+        className="fixed inset-0 z-40 bg-overlay"
         onClick={onClose}
         aria-hidden="true"
       />

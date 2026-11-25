@@ -43,6 +43,10 @@ type AgentUpdateRollout struct {
 	CompletedAt   *time.Time `json:"completed_at,omitempty"`
 	// Files is file name -> SHA-256 of every platform's binary.
 	Files map[string]string `json:"files"`
+	// Seq is the number signed into the descriptor (0122): strictly
+	// increasing per tenant, 0 on rows signed before it existed. Devices
+	// refuse an offer numbered at or below the highest they have acted on.
+	Seq int64 `json:"seq"`
 	// Descriptor and Signature are handed to devices unchanged; never sent to
 	// the console, which has no use for them.
 	Descriptor []byte `json:"-"`
@@ -51,13 +55,13 @@ type AgentUpdateRollout struct {
 
 const agentUpdateColumns = `u.id, u.tenant_id, u.version, u.previous_version, u.rollback, u.ring,
 	u.status, u.speed, u.auto_promote, u.soak_seconds, u.halt_reason, u.started_by,
-	u.started_at, u.ring_entered_at, u.completed_at, u.files, u.descriptor, u.signature`
+	u.started_at, u.ring_entered_at, u.completed_at, u.files, u.descriptor, u.signature, u.seq`
 
 func scanAgentUpdate(row pgx.Row) (AgentUpdateRollout, error) {
 	var u AgentUpdateRollout
 	err := row.Scan(&u.ID, &u.TenantID, &u.Version, &u.PreviousVersion, &u.Rollback, &u.Ring,
 		&u.Status, &u.Speed, &u.AutoPromote, &u.SoakSeconds, &u.HaltReason, &u.StartedBy,
-		&u.StartedAt, &u.RingEnteredAt, &u.CompletedAt, &u.Files, &u.Descriptor, &u.Signature)
+		&u.StartedAt, &u.RingEnteredAt, &u.CompletedAt, &u.Files, &u.Descriptor, &u.Signature, &u.Seq)
 	if u.Files == nil {
 		u.Files = map[string]string{}
 	}
@@ -106,12 +110,13 @@ func (db *DB) CreateAgentUpdate(ctx context.Context, u AgentUpdateRollout, rolle
 		return tx.QueryRow(ctx, `
 			insert into agent_update_rollouts (id, tenant_id, version, previous_version, rollback,
 			    ring, status, speed, auto_promote, soak_seconds, files, descriptor, signature,
-			    started_by, completed_at)
+			    started_by, completed_at, seq)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-			        case when $7 = 'complete' then now() end)
+			        case when $7 = 'complete' then now() end, $15)
 			returning started_at, ring_entered_at, completed_at`,
 			u.ID, u.TenantID, u.Version, u.PreviousVersion, u.Rollback, u.Ring, u.Status,
 			u.Speed, u.AutoPromote, u.SoakSeconds, u.Files, u.Descriptor, u.Signature, u.StartedBy,
+			u.Seq,
 		).Scan(&u.StartedAt, &u.RingEnteredAt, &u.CompletedAt)
 	})
 	if err != nil {
@@ -121,6 +126,20 @@ func (db *DB) CreateAgentUpdate(ctx context.Context, u AgentUpdateRollout, rolle
 		return AgentUpdateRollout{}, fmt.Errorf("store: create agent update: %w", err)
 	}
 	return u, nil
+}
+
+// NextAgentUpdateSeq draws the number for an agent update about to be
+// signed (0122). One sequence serves every tenant, so the numbers a tenant
+// sees have gaps but only ever increase.
+func (db *DB) NextAgentUpdateSeq(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	var seq int64
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select nextval('agent_update_seq')`).Scan(&seq)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: next agent update sequence: %w", err)
+	}
+	return seq, nil
 }
 
 // AgentUpdateByID reads one agent update rollout.
@@ -147,7 +166,7 @@ func (db *DB) ListAgentUpdates(ctx context.Context, tenantID uuid.UUID, limit in
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select `+agentUpdateColumns+` from agent_update_rollouts u
-			order by u.started_at desc, u.id
+			order by u.seq desc, u.started_at desc, u.id
 			limit $1`, limit)
 		if err != nil {
 			return err
@@ -166,8 +185,8 @@ func (db *DB) ListAgentUpdates(ctx context.Context, tenantID uuid.UUID, limit in
 }
 
 // AgentUpdateTargetForRing is the version a device in ring is offered: the
-// newest update, not rolled back, that has reached the ring. ErrNoAgentUpdate
-// when none has.
+// newest update (highest seq, then latest start), not rolled back, that has
+// reached the ring. ErrNoAgentUpdate when none has.
 func (db *DB) AgentUpdateTargetForRing(ctx context.Context, tenantID uuid.UUID, ring int16) (AgentUpdateRollout, error) {
 	var u AgentUpdateRollout
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -175,7 +194,7 @@ func (db *DB) AgentUpdateTargetForRing(ctx context.Context, tenantID uuid.UUID, 
 		u, err = scanAgentUpdate(tx.QueryRow(ctx, `
 			select `+agentUpdateColumns+` from agent_update_rollouts u
 			where u.ring >= $1 and u.status <> 'rolled_back'
-			order by u.started_at desc, u.id
+			order by u.seq desc, u.started_at desc, u.id
 			limit 1`, ring))
 		return err
 	})
@@ -290,9 +309,9 @@ var validUpdateStates = map[string]bool{
 // it should be offered, if any: in one transaction, so a heartbeat costs one
 // more round trip and not two.
 //
-// The offer is the newest update, not rolled back, whose ring has reached the
-// device's ring. ok is false when there is none, or when the device already
-// runs it.
+// The offer is the newest update (highest seq, then latest start), not rolled
+// back, whose ring has reached the device's ring. ok is false when there is
+// none, or when the device already runs it.
 func (db *DB) AgentUpdateCheckIn(ctx context.Context, tenantID, deviceID uuid.UUID, rep AgentUpdateReport) (AgentUpdateRollout, bool, error) {
 	var (
 		offer AgentUpdateRollout
@@ -331,7 +350,7 @@ func (db *DB) AgentUpdateCheckIn(ctx context.Context, tenantID, deviceID uuid.UU
 		offer, err = scanAgentUpdate(tx.QueryRow(ctx, `
 			select `+agentUpdateColumns+` from agent_update_rollouts u
 			where u.ring >= $1 and u.status <> 'rolled_back'
-			order by u.started_at desc, u.id
+			order by u.seq desc, u.started_at desc, u.id
 			limit 1`, ring))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil

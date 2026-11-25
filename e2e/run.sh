@@ -215,12 +215,35 @@ E2E_OUT="$OUT" \
 E2E_SEED="$OUT/seed.json" \
 E2E_NAV="$ROOT/web/console/src/lib/nav.ts" \
   node e2e/smoke.mjs
-STATUS=$?
+SMOKE_STATUS=$?
 set -e
 
-if [ "$STATUS" -ne 0 ]; then
-  log "FAILED (exit ${STATUS}); screenshots in $OUT, server log in $OUT/server.log"
+# --- UI gate ----------------------------------------------------------------
+# The all-routes layout and consistency gate: overflow at 375/1024/1568,
+# open panels fixed and in the viewport, contrast, fonts, style counts.
+# Skippable for a fast flow-only run (DLP_E2E_SKIP_UI_GATE=1); a failure
+# classifies the same way the smoke test does -- the run fails, the details
+# sit in e2e/out/ui-gate/result.json. Set E2E_UI_GATE_PENDING to newline-
+# separated notes for failures the in-flight theme-token work is expected to
+# clear: they are reported, not re-classified.
+GATE_STATUS=0
+if [ "${DLP_E2E_SKIP_UI_GATE:-0}" = 1 ]; then
+  log "skipping the UI gate (DLP_E2E_SKIP_UI_GATE=1)"
 else
-  log "passed; screenshots in $OUT"
+  log "running e2e/ui-gate.mjs"
+  set +e
+  E2E_BASE_URL="$BASE_URL" \
+  E2E_TOKEN="$DEV_TOKEN" \
+  E2E_OUT="$OUT" \
+  E2E_NAV="$ROOT/web/console/src/lib/nav.ts" \
+  node e2e/ui-gate.mjs
+  GATE_STATUS=$?
+  set -e
 fi
-exit "$STATUS"
+
+if [ "$SMOKE_STATUS" -ne 0 ] || [ "$GATE_STATUS" -ne 0 ]; then
+  log "FAILED (smoke ${SMOKE_STATUS}, ui-gate ${GATE_STATUS}); screenshots in $OUT, gate details in $OUT/ui-gate/result.json, server log in $OUT/server.log"
+else
+  log "passed; screenshots in $OUT, gate details in $OUT/ui-gate/result.json"
+fi
+exit $(( SMOKE_STATUS + GATE_STATUS > 0 ? 1 : 0 ))

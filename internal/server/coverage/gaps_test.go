@@ -41,16 +41,16 @@ func TestEachReportedFactIsItsOwnGap(t *testing.T) {
 		mutate func(*store.DeviceCoverage)
 		want   string
 	}{
-		"extension":      {func(d *store.DeviceCoverage) { d.ExtensionOK = false }, GapExtension},
-		"user mode":      {func(d *store.DeviceCoverage) { d.UserMode = true }, GapUserMode},
-		"insecure":       {func(d *store.DeviceCoverage) { d.InsecureTransport = true }, GapInsecure},
-		"content":      {func(d *store.DeviceCoverage) { d.ContentRejected = true }, GapContentRejected},
+		"extension": {func(d *store.DeviceCoverage) { d.ExtensionOK = false }, GapExtension},
+		"user mode": {func(d *store.DeviceCoverage) { d.UserMode = true }, GapUserMode},
+		"insecure":  {func(d *store.DeviceCoverage) { d.InsecureTransport = true }, GapInsecure},
+		"content":   {func(d *store.DeviceCoverage) { d.ContentRejected = true }, GapContentRejected},
 		// A hook that exists on the platform but is not attached: only Linux
 		// has a shipping hook (fanotify), so "cannot block" is a Linux fact.
-		"no hook":     {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSLinux, false }, GapCannotBlock},
-		"macOS":       {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSMac, false }, GapPlatformCannotBlock},
-		"Windows":     {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSWindows, false }, GapPlatformCannotBlock},
-		"no OCR":      {func(d *store.DeviceCoverage) { d.OCR = "unavailable" }, GapOCRUnavailable},
+		"no hook": {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSLinux, false }, GapCannotBlock},
+		"macOS":   {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSMac, false }, GapPlatformCannotBlock},
+		"Windows": {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSWindows, false }, GapPlatformCannotBlock},
+		"no OCR":  {func(d *store.DeviceCoverage) { d.OCR = "unavailable" }, GapOCRUnavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := healthy()
@@ -281,5 +281,16 @@ func TestOptionsForFallsBackToTheDefault(t *testing.T) {
 	}
 	if got := OptionsFor(store.CoverageSettings{SilentHours: 6}); got.SilentAfter != 6*time.Hour {
 		t.Errorf("6h = %v", got.SilentAfter)
+	}
+}
+
+// An uninstalled device (the tombstone) has no coverage gaps -- in
+// particular it is not "silent", however long ago it last checked in.
+func TestAnUninstalledDeviceHasNoGaps(t *testing.T) {
+	d := healthy()
+	seen := now.Add(-40 * 24 * time.Hour)
+	d.LastSeenAt, d.ExtensionOK, d.Uninstalled = &seen, false, true
+	if got := kinds(d, DefaultOptions()); len(got) != 0 {
+		t.Fatalf("uninstalled device gaps = %v, want none", got)
 	}
 }

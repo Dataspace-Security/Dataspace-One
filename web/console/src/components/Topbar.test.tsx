@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { PageHead, Segmented } from "./ui";
+import { SEARCH_ICON_QUERY, Topbar } from "./Topbar";
+
+// Nothing here is about the network: every call fails quietly.
+vi.stubGlobal(
+  "fetch",
+  vi.fn(() => Promise.reject(new Error("offline"))),
+);
+
+function viewport(matching: string[]) {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string) =>
+      ({
+        matches: matching.includes(query),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}
+
+function renderTopbar(onSearch = vi.fn()) {
+  render(
+    <TooltipProvider>
+      <MemoryRouter>
+        <Topbar
+          session={{
+            user_id: "u",
+            tenant_id: "t",
+            email: "o@example.com",
+            role: "owner",
+            may_view_evidence: true,
+          }}
+          onSignOut={() => {}}
+          onSearch={onSearch}
+        />
+      </MemoryRouter>
+    </TooltipProvider>,
+  );
+  return onSearch;
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("Top-bar search", () => {
+  it("is an icon button with a name under 640 px, and opens the palette", () => {
+    viewport([SEARCH_ICON_QUERY]);
+    const onSearch = renderTopbar();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const button = screen.getByRole("button", {
+      name: "Search devices, users, incidents",
+    });
+    fireEvent.click(button);
+    expect(onSearch).toHaveBeenCalledWith("");
+  });
+
+  it("is the search box from 640 px up", () => {
+    viewport([]);
+    renderTopbar();
+    expect(
+      screen.getByRole("textbox", { name: "Search devices, users, incidents" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("PageHead", () => {
+  it("stacks the actions under the title below 640 px", () => {
+    render(<PageHead title="Add devices" actions={<button>Tokens</button>} />);
+    const head = screen
+      .getByRole("heading", { name: "Add devices" })
+      .closest('[data-slot="page-head"]')!;
+    // Column by default (phones), a row from sm (640 px) up.
+    expect(head.className).toContain("flex-col");
+    expect(head.className).toContain("sm:flex-row");
+    const actions = head.querySelector('[data-slot="page-head-actions"]')!;
+    expect(actions.className).toContain("flex-wrap");
+  });
+});
+
+describe("Segmented", () => {
+  it("wraps inside the page width whatever the number of options", () => {
+    render(
+      <Segmented
+        label="Status"
+        value="a"
+        onChange={() => {}}
+        options={[
+          { value: "a", label: "New" },
+          { value: "b", label: "Investigating" },
+        ]}
+      />,
+    );
+    const track = screen.getByRole("group", { name: "Status" });
+    expect(track.className).toContain("flex-wrap");
+    expect(track.className).toContain("max-w-full");
+  });
+});

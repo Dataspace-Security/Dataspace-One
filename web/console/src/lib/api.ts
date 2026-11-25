@@ -240,7 +240,8 @@ export type DeviceProtectionState =
   | "no_policies"
   | "monitoring_only"
   | "os_cannot_block"
-  | "emergency_stop";
+  | "emergency_stop"
+  | "uninstalled";
 
 /**
  * The fleet's protection picture, computed once on the server so Home and
@@ -262,6 +263,8 @@ export interface Home {
     no_policies: number;
     os_cannot_block: number;
     emergency_stop: number;
+    /** Removed with the uninstall code; not part of `live`. */
+    uninstalled: number;
   };
   emergency_stop: boolean;
   events_enforced_day: number;
@@ -481,6 +484,8 @@ export interface RiskFactor {
 export interface Device {
   ID: string;
   TenantID: string;
+  /** The group its enrolment token put it in; null for tenant-wide. */
+  DeviceGroupID?: string | null;
   MachineID: string;
   Hostname: string;
   OS: string;
@@ -512,6 +517,10 @@ export interface Device {
   RetiredBy?: string | null;
   /** Resolved from RetiredBy server-side. Empty when RetiredBy is unset. */
   RetiredByEmail?: string;
+  /** The uninstall tombstone: when the agent reported it was removed with the
+   *  uninstall code. Null for a device still in the fleet. Cleared by a later
+   *  heartbeat or a re-enrolment. */
+  UninstalledAt?: string | null;
 
   /**
    * Whether the endpoint reported its kernel enforcement shim attached.
@@ -1125,6 +1134,23 @@ export interface CustomDetector {
   label: "" | "CONFIDENTIAL" | "RESTRICTED";
   created_at: string;
   updated_at: string;
+  /**
+   * Present when live devices reported, in their last heartbeat, that they
+   * could not run this detector (usually an agent too old for it). The
+   * reason is the most recent reporter's own error.
+   */
+  rejected?: { devices: number; reason: string; reported_at: string };
+}
+
+/**
+ * Which content features this deployment ships to devices, read off the same
+ * server fields that gate publishing, uploads and the bundle builder.
+ */
+export interface ContentFeatures {
+  key_encryption_key: boolean;
+  custom_detectors: boolean;
+  datasets: boolean;
+  fingerprints: boolean;
 }
 
 export interface CustomDetectorInput {
@@ -2585,6 +2611,16 @@ export const api = {
     request<{ detectors: CustomDetector[] | null }>(
       "/api/v1/detectors/custom",
     ).then((r) => r.detectors ?? []),
+
+  /** The list plus the per-detector device rejections and content-feature state. */
+  customDetectorsWithStatus: () =>
+    request<{
+      detectors: CustomDetector[] | null;
+      content_features?: ContentFeatures;
+    }>("/api/v1/detectors/custom").then((r) => ({
+      detectors: r.detectors ?? [],
+      contentFeatures: r.content_features,
+    })),
 
   putCustomDetector: (input: CustomDetectorInput) =>
     request<CustomDetector>("/api/v1/detectors/custom", {

@@ -13,7 +13,7 @@ import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -24,7 +24,7 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
     case "critical":
       return "destructive";
     case "info":
-      return "secondary";
+      return "info";
     default:
       return "muted";
   }
@@ -37,7 +37,7 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
 
 export function OutcomeBadge({ outcome }: { outcome: RunTarget["outcome"] }) {
   return (
-    <Badge variant={badgeVariant(outcomeTone(outcome))} className="rounded-full border-0">
+    <Badge variant={badgeVariant(outcomeTone(outcome))}>
       <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
       {OUTCOME_LABEL[outcome] ?? outcome}
     </Badge>

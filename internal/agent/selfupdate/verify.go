@@ -22,6 +22,11 @@ var ErrBadOffer = errors.New("selfupdate: the update offer did not verify")
 type Offer struct {
 	Version  string
 	Rollback bool
+	// Seq is the control plane's sequence number for this offer, signed in
+	// the descriptor: the device acts on offers in seq order and drops any
+	// it has already passed, so a replayed or out-of-order document cannot
+	// roll it backwards.
+	Seq int64
 	// File is this platform's release file, and SHA256 its hash from the
 	// signed descriptor; "" when the release has no file for this platform
 	// (or, for a rollback, when the server no longer has it).
@@ -52,13 +57,16 @@ func VerifyOffer(u protocol.AgentUpdate, key ed25519.PublicKey, file string) (Of
 	if !agentversion.ValidName(d.Version) {
 		return Offer{}, fmt.Errorf("%w: version %q is not a usable name", ErrBadOffer, d.Version)
 	}
+	if d.Seq < 0 {
+		return Offer{}, fmt.Errorf("%w: negative sequence %d", ErrBadOffer, d.Seq)
+	}
 	sum := strings.ToLower(d.Files[file])
 	if sum != "" {
 		if b, err := hex.DecodeString(sum); err != nil || len(b) != sha256.Size {
 			return Offer{}, fmt.Errorf("%w: malformed SHA-256 for %s", ErrBadOffer, file)
 		}
 	}
-	return Offer{Version: d.Version, Rollback: d.Rollback, File: file, SHA256: sum}, nil
+	return Offer{Version: d.Version, Rollback: d.Rollback, Seq: d.Seq, File: file, SHA256: sum}, nil
 }
 
 // FileSHA256 is the hex SHA-256 of a file.
