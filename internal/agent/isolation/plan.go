@@ -62,7 +62,13 @@ type Target struct {
 }
 
 // ControlPlaneTargets turns the agent's server URL and proxy setting into
-// the targets that must survive isolation.
+// the targets that must survive isolation. proxy is the setting the control
+// plane connection will actually ride: the explicit one, or, when that is
+// empty, the environment and system proxy the connection falls back to
+// (client.EffectiveProxy). A device whose control plane goes through either
+// would otherwise be cut off from the one thing that can let it back on.
+// Isolation still means nothing else: the proxy target is the only extra
+// destination kept reachable besides the control plane itself.
 func ControlPlaneTargets(serverURL, proxy string) ([]Target, error) {
 	u, err := url.Parse(serverURL)
 	if err != nil || u.Hostname() == "" {

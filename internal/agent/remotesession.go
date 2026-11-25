@@ -22,6 +22,11 @@ func newRemoteManager(a *Agent) *agentremote.Manager {
 		Pinned:   ed25519.PublicKey(a.id.BundleSigningKey),
 		API:      func() agentremote.API { return a.api() },
 		Log:      a.log,
+		// A helper that is not the user at the active desktop session is
+		// refused: the channel hands the session grant and WebRTC description
+		// to whoever reaches it, and another local account's helper must not
+		// be the one asked.
+		ActiveSessionUser: agentremote.ActiveSessionUser,
 	})
 }
 

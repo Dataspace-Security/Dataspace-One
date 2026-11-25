@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,6 +51,17 @@ type Options struct {
 	Now func() time.Time
 	// ConsentTimeout overrides protocol.RemoteConsentTimeout. Tests only.
 	ConsentTimeout time.Duration
+	// ActiveSessionUser reports the user signed in to the active desktop
+	// session. When it is set and names someone, a helper that connects as a
+	// different local user is refused: the helper channel is what hands a
+	// verified session grant and the WebRTC description to the desktop, and
+	// a helper planted by another account on the machine must not be the one
+	// asked. Where the channel names its peer to the kernel (a unix socket,
+	// SO_PEERCRED / LOCAL_PEERCRED) that word is what is checked; on Windows
+	// the pipe does not identify the peer, so the helper tells the agent the
+	// account it runs as and it is checked against this. nil, or one that
+	// reports nobody, keeps the channel open to every local user as before.
+	ActiveSessionUser func() (string, bool)
 }
 
 // Manager runs remote sessions on this device.
@@ -117,8 +129,19 @@ func (m *Manager) serveHelper(ctx context.Context, c net.Conn) {
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	h := &helper{conn: conn, hello: *first.Hello, connected: m.opt.Now(), closed: make(chan struct{})}
+	// Whose helper is this: the kernel's word, where the channel names its
+	// peer, else the account the helper told us it runs as. The helper's own
+	// claim is the fallback, not the source -- on a unix socket the kernel's
+	// word is unspoofable, and it is what a connection is attributed to.
 	if peer, ok := browser.PeerOf(c); ok {
 		h.user = peer.User
+	} else {
+		h.user = strings.TrimSpace(first.Hello.LocalUser)
+	}
+	if !m.helperIsExpected(h.user) {
+		m.opt.Log.Warn("refused a remote helper that is not the active desktop session user",
+			"claimed", h.user)
+		return
 	}
 	m.mu.Lock()
 	m.helpers = append(m.helpers, h)
@@ -156,6 +179,32 @@ func (m *Manager) serveHelper(ctx context.Context, c net.Conn) {
 			// The session has stopped listening; never hold the channel up.
 		}
 	}
+}
+
+// helperIsExpected reports whether a helper connected as user is the one a
+// session may be offered to: the user signed in to the active desktop
+// session, where that user is known. Where the active session user cannot be
+// established -- or where the caller does not ask (ActiveSessionUser unset,
+// tests) -- the channel stays open to every local user, as before.
+//
+// The check matters on Windows, where the helper pipe does not name its peer:
+// an unbound named pipe anyone can reach is worth the grant and the WebRTC
+// description it is handed, so a helper planted by another local account must
+// not be the one asked. On a unix socket the kernel already named the
+// connection (SO_PEERCRED / LOCAL_PEERCRED), and the check is a belt beside
+// that suspender: it also refuses a helper that is not at the screen.
+func (m *Manager) helperIsExpected(user string) bool {
+	if m.opt.ActiveSessionUser == nil {
+		return true
+	}
+	active, ok := m.opt.ActiveSessionUser()
+	if !ok || active == "" {
+		return true
+	}
+	if user == "" {
+		return false
+	}
+	return strings.EqualFold(user, active)
 }
 
 // pick chooses the helper to ask: one that can show the banner and capture

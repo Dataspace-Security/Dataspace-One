@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/client"
@@ -48,6 +50,17 @@ func (a *Agent) newOps(exe string) {
 		Pinned:    a.id.BundleSigningKey,
 		ServerURL: a.cfg.ServerURL,
 		Proxy:     a.cfg.Proxy,
+		// When no explicit proxy is set the control plane rides the
+		// environment and system proxies; those must stay reachable too.
+		EffectiveProxy: func() string {
+			if a.cfg.Proxy != "" {
+				return ""
+			}
+			if p := client.EffectiveProxy(a.cfg.ServerURL); p != nil {
+				return p.String()
+			}
+			return ""
+		},
 		Report: func(ctx context.Context, r protocol.IsolationReport) error {
 			return a.api().ReportIsolation(ctx, r)
 		},
@@ -160,8 +173,11 @@ func (a *Agent) answerIsolation(ctx context.Context, payload json.RawMessage) pr
 // maxRetrievalBytes is the most the device sends whatever a command asks.
 const maxRetrievalBytes = 512 << 20
 
-// answerRetrieveFile uploads one file an incident named, refusing anything
-// that is not a regular file within the size the server will take.
+// answerRetrieveFile uploads one file an incident named. The command carries
+// no authority of its own: the one path it may read arrives sealed in a
+// retrieval grant signed under the key the agent pinned at enrolment, and
+// key material the agent holds (the mTLS device key, the offline-code key)
+// is denied outright, whatever the grant says.
 func (a *Agent) answerRetrieveFile(ctx context.Context, payload json.RawMessage) protocol.CommandResult {
 	var p protocol.RetrieveFilePayload
 	if err := json.Unmarshal(payload, &p); err != nil {
@@ -171,7 +187,13 @@ func (a *Agent) answerRetrieveFile(ctx context.Context, payload json.RawMessage)
 	if !settings.Capabilities.FileRetrieval {
 		return protocol.CommandResult{Error: "file retrieval is switched off for this organisation"}
 	}
-	res, err := retrieveFile(ctx, p, func(ctx context.Context, body io.Reader, size int64, sum string) error {
+	// The grant is the only path the agent will read: a retrieval without one
+	// that verifies under the pinned key is refused, whatever the command says.
+	allow, why, err := a.authorizeRetrieval(p)
+	if err != nil {
+		return protocol.CommandResult{Error: why}
+	}
+	res, err := retrieveFile(ctx, p, allow, func(ctx context.Context, body io.Reader, size int64, sum string) error {
 		return a.api().UploadRetrieval(ctx, p.RetrievalID, body, size, sum)
 	})
 	if err != nil {
@@ -197,15 +219,94 @@ func (a *Agent) answerRetrieveFile(ctx context.Context, payload json.RawMessage)
 	return protocol.CommandResult{Result: body}
 }
 
+// authorizeRetrieval verifies the retrieval grant and returns the one path
+// it allows, refused when the grant is missing, does not verify, names
+// another device or retrieval, or reaches for key material the agent holds.
+// Returns the allow-set to pass to retrieveFile and a human refusal when the
+// retrieval must not run.
+func (a *Agent) authorizeRetrieval(p protocol.RetrieveFilePayload) ([]string, string, error) {
+	if p.Grant == nil {
+		return nil, "the retrieval has no sealed grant, so it is refused", errors.New("no retrieval grant")
+	}
+	g, err := p.Grant.Open(ed25519.PublicKey(a.id.BundleSigningKey), a.id.DeviceID, p.RetrievalID)
+	if err != nil {
+		return nil, "the retrieval grant does not verify under the pinned key", err
+	}
+	if len(g.Allowed) == 0 {
+		return nil, "the retrieval grant allows no path", errors.New("the grant names no path")
+	}
+	// The device key and the offline-code key must never be exfiltrated,
+	// even under a valid grant. The agent refuses the whole retrieval when
+	// its path, or a grant entry, is one of those.
+	secret := isRetrievalDenied(a.cfg.DataDir, append([]string{p.Path}, g.Allowed...))
+	if secret != "" {
+		return nil, "the retrieval names key material the agent will not read: " + secret, errors.New("refused")
+	}
+	return g.Allowed, "", nil
+}
+
+// isRetrievalDenied reports the first path that is the agent's own key
+// material -- the mTLS device key and certificate, the spool key, or the
+// offline-code key -- and why. "" when none is.
+func isRetrievalDenied(dataDir string, paths []string) string {
+	// The agent's identity: the device key and its certificate. The offline-
+	// code key sits in exceptions.json beside the exceptions store, and the
+	// spool key guards the event spool.
+	denied := map[string]string{
+		filepath.Join(dataDir, "identity.json"):  "the device key and certificate",
+		filepath.Join(dataDir, "spool.key"):      "the spool encryption key",
+		filepath.Join(dataDir, "exceptions.json"): "the offline-code key and exceptions",
+		filepath.Join(dataDir, "exceptions.json.tmp"): "the offline-code key and exceptions",
+		filepath.Join(dataDir, "config.json"):    "the agent configuration",
+		filepath.Join(dataDir, "config.json.tmp"): "the agent configuration",
+	}
+	for _, p := range paths {
+		// Refuse the path itself and anything beneath the agent's data
+		// directory: the whole tree is key material and agent state, not
+		// incident evidence.
+		clean := filepath.Clean(p)
+		if clean == dataDir || strings.HasPrefix(clean, dataDir+string(filepath.Separator)) {
+			if m, ok := denied[clean]; ok {
+				return m
+			}
+			return "the agent's own data directory"
+		}
+		if m, ok := denied[p]; ok {
+			return m
+		}
+	}
+	return ""
+}
+
+// retrievalAllowed reports whether path is one of allow: the path the
+// command asks for, cleaned the way the grant names it. An allow-set that is
+// nil or empty allows nothing -- the caller's refusal already covers it, but
+// this is the last gate before a read.
+func retrievalAllowed(path string, allow []string) bool {
+	clean := filepath.Clean(path)
+	for _, a := range allow {
+		if filepath.Clean(a) == clean {
+			return true
+		}
+	}
+	return false
+}
+
 // uploadFunc sends the file's bytes.
 type uploadFunc func(ctx context.Context, body io.Reader, size int64, sum string) error
 
-// retrieveFile checks, hashes and uploads one file. The file is hashed in a
-// first pass and sent in a second; a file that changes in between is
-// refused rather than sent with a hash that does not match it.
-func retrieveFile(ctx context.Context, p protocol.RetrieveFilePayload, upload uploadFunc) (protocol.RetrieveFileResult, error) {
+// retrieveFile checks, hashes and uploads one file against allow, the
+// retrieval grant's bounded list of paths. The file is hashed in a first
+// pass and sent in a second; a file that changes in between is refused
+// rather than sent with a hash that does not match it. A path that is not
+// in allow, or that is key material the agent holds, is refused before it
+// is read.
+func retrieveFile(ctx context.Context, p protocol.RetrieveFilePayload, allow []string, upload uploadFunc) (protocol.RetrieveFileResult, error) {
 	if p.RetrievalID == "" || p.Path == "" {
 		return protocol.RetrieveFileResult{}, errors.New("retrieval_id and path are required")
+	}
+	if !retrievalAllowed(p.Path, allow) {
+		return protocol.RetrieveFileResult{}, errors.New("the path is not in this retrieval's grant")
 	}
 	limit := p.MaxBytes
 	if limit <= 0 || limit > maxRetrievalBytes {
