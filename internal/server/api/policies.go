@@ -109,6 +109,24 @@ func (r policyRequest) validate() error {
 			"to send a disarmed copy back to, so it is evaluated and has no observable effect. " +
 			"Scope this rule's condition to that channel, or turn sanitize_attachment off")
 	}
+	// A warn notice or a justify prompt can only be shown where there is a
+	// surface to show it (promptSafeChannels: the browser host and the webmail
+	// add-in). A rule whose condition can reach anything else -- a USB copy,
+	// a print job, a clipboard paste the extension never sees -- would let
+	// the data through and say nothing to the person, so the verdict must not
+	// be asked for there. Confinement to the prompt channels is the test:
+	// a condition that names only those channels keeps the rule honest, and
+	// an unscoped or a channel the list excludes (a leaf, or an OR branch, or
+	// a bare data selector) is refused.
+	if (r.Document.Action.Verdict == policy.Warn || r.Document.Action.Verdict == policy.Justify) &&
+		!conditionIsChannelSafe(r.Document.Match, promptSafeChannels) {
+		return errors.New("action.verdict: " + string(r.Document.Action.Verdict) +
+			" shows the employee a notice or asks them why, which only the browser " +
+			"(an upload or paste) and the webmail add-in can do; on every other channel " +
+			"the operation goes ahead and nobody is told, so the verdict silently becomes a " +
+			"plain allow. Scope this rule's condition to the browser_upload, ai_prompt or " +
+			"email channel, or use a different verdict")
+	}
 	if r.Document.Action.RedactContent && !conditionIsChannelSafe(r.Document.Match, redactSafeChannels) {
 		return errors.New("action.redact_content: only has synchronous rewrite machinery on the " +
 			"ai_prompt and browser_upload channels; on every other channel the endpoint has " +
@@ -312,6 +330,30 @@ var sanitizeSafeChannels = map[policy.Channel]bool{
 var redactSafeChannels = map[policy.Channel]bool{
 	policy.AIPrompt:      true,
 	policy.BrowserUpload: true,
+}
+
+// promptSafeChannels is the only channels where an employee actually sees a
+// warn notice or a justify prompt. Both verdicts are permit-with-UI: they let
+// the operation through and hand the experience to the service. That service
+// only exists where the browser extension (an upload or paste, and the AI
+// reply it renders) or the webmail add-in (an attachment check or a send) can
+// draw it. Every other channel -- a USB copy, a print job, a clipboard paste
+// the extension never sees, a cloud-sync or git push -- has no surface to
+// show the notice on: the operation happens and nobody is told, so "warn" and
+// "justify" there silently degrade to a plain allow that only records the
+// event. Refusing them at save time is the difference between a policy an
+// administrator believes asks the person something and one that does not.
+//
+// ai_response is in the set even though the dedicated justify check below
+// still refuses it for justify specifically: a warn notice on an AI reply
+// renders in the extension (TestPlainVerdictsAreAcceptedOnAIResponse), so the
+// channel is prompt-capable -- it just cannot *hold* the reply open for a
+// justification, which is the narrower, separate rule.
+var promptSafeChannels = map[policy.Channel]bool{
+	policy.BrowserUpload: true,
+	policy.AIPrompt:      true,
+	policy.AIResponse:    true,
+	policy.Email:         true,
 }
 
 // conditionIsChannelSafe reports whether c can only ever match on a channel

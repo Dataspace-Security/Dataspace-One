@@ -37,10 +37,15 @@ func adaptiveFixture(t *testing.T) *fixture {
 
 func (f *fixture) policyWith(t *testing.T, name, verdict string) string {
 	t.Helper()
+	// browser_upload, not usb: a warn or justify verdict can only be asked on
+	// a channel where the employee sees the prompt (the browser host), so the
+	// save-time channel check rejects these verdicts on usb. These tests are
+	// about the watchlist / escalation / strict-repeat machinery, which does
+	// not care which channel the rule fires on.
 	rec := f.postJSON(t, "/api/v1/policies", "token-a", map[string]any{
 		"name": name, "severity": "high", "eval_order": 10, "enabled": true,
 		"document": map[string]any{
-			"match":  map[string]any{"channel": []string{"usb"}},
+			"match":  map[string]any{"channel": []string{"browser_upload"}},
 			"action": map[string]any{"verdict": verdict},
 		},
 	})
@@ -109,8 +114,8 @@ func TestAdaptiveSettingsAreOffByDefaultAndTheOwnersToChange(t *testing.T) {
 func TestWatchlistLifecycle(t *testing.T) {
 	f := adaptiveFixture(t)
 	ctx := context.Background()
-	warnID := f.policyWith(t, "Warn on USB", "warn")
-	blockID := f.policyWith(t, "Block on USB", "block")
+	warnID := f.policyWith(t, "Warn on uploads", "warn")
+	blockID := f.policyWith(t, "Block on uploads", "block")
 	group, err := f.env.DB.CreateDeviceGroup(ctx, f.tenantA.ID, "Notice period")
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +228,7 @@ func TestWatchlistLifecycle(t *testing.T) {
 func TestEscalationsListAndLift(t *testing.T) {
 	f := adaptiveFixture(t)
 	ctx := context.Background()
-	pid := f.policyWith(t, "Justify on USB", "justify")
+	pid := f.policyWith(t, "Justify on uploads", "justify")
 	f.publish(t, map[string]any{"note": "first"})
 	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/adaptive/settings", "token-a-owner",
 		map[string]any{"strict_repeat_enabled": true}); rec.Code != http.StatusOK {
@@ -242,7 +247,7 @@ func TestEscalationsListAndLift(t *testing.T) {
 	}
 	list := decode(t, rec.Body)["escalations"].([]any)
 	if len(list) != 1 || list[0].(map[string]any)["actor_user"] != "samiran@bank.example" ||
-		list[0].(map[string]any)["policy_name"] != "Justify on USB" {
+		list[0].(map[string]any)["policy_name"] != "Justify on uploads" {
 		t.Errorf("list = %v", list)
 	}
 	if rec := f.do(t, http.MethodGet, "/api/v1/adaptive/escalations", "token-b"); len(decode(t, rec.Body)["escalations"].([]any)) != 0 {
@@ -292,7 +297,7 @@ func TestEscalationsListAndLift(t *testing.T) {
 func TestStrictRepeatSwitchControlsWhatShips(t *testing.T) {
 	f := adaptiveFixture(t)
 	ctx := context.Background()
-	pid := f.policyWith(t, "Justify on USB", "justify")
+	pid := f.policyWith(t, "Justify on uploads", "justify")
 	f.publish(t, map[string]any{"note": "first"})
 	if _, _, err := f.env.DB.OpenEscalation(ctx, f.tenantA.ID, store.RepeatCandidate{
 		PolicyID: uuid.MustParse(pid), ActorUser: "samiran@bank.example", Count: 3,

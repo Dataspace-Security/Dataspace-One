@@ -126,7 +126,7 @@ func TestPendingCountsPoliciesAndClassifiersUntilPublished(t *testing.T) {
 	}
 
 	// Editing the rule: changed, with both forms for the reviewer's diff.
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	body = f.pending(t, "token-a", "")
 	c := changeFor(t, body, id)
 	if c["change"] != "changed" || c["before"] == nil || c["after"] == nil {
@@ -291,7 +291,7 @@ func TestRestoreRepublishesAnOldVersionAsANewOne(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.policy(t, "Block USB", true)
 	v1 := f.publish(t, map[string]any{"note": "block"})["version"].(float64)
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	v2 := f.publish(t, map[string]any{"note": "warn"})["version"].(float64)
 
 	path := fmt.Sprintf("/api/v1/bundles/%d/restore", int64(v1))
@@ -395,7 +395,7 @@ func TestRollbackRestoresThePreviousVersionAndClosesTheRollout(t *testing.T) {
 		t.Errorf("rolling back the first bundle = %d %s, want 409", rec.Code, rec.Body)
 	}
 
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	v2 := f.publish(t, map[string]any{"note": "warn"})["version"].(float64)
 	active := f.rolloutStatus(t)["active"].(map[string]any)
 	if active["bundle_version"] != v2 || active["rollback_to"] != v1 {
@@ -460,7 +460,7 @@ func TestRollbackOfAHaltedRolloutSkipsBadVersions(t *testing.T) {
 	id, _ := f.policy(t, "Block USB", true)
 	v1 := f.publish(t, map[string]any{"note": "good"})["version"].(float64)
 
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	f.publish(t, map[string]any{"note": "bad"})
 	bad := f.rolloutStatus(t)["active"].(map[string]any)["id"].(string)
 	if rec := f.postJSON(t, "/api/v1/rollouts/"+bad+"/halt", "token-a", map[string]any{"reason": "crashes"}); rec.Code != http.StatusOK {
@@ -492,7 +492,7 @@ func TestAHaltedRolloutCanBeRolledBack(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.policy(t, "Block USB", true)
 	v1 := f.publish(t, map[string]any{"note": "good"})["version"].(float64)
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	f.publish(t, map[string]any{"note": "bad"})
 	bad := f.rolloutStatus(t)["active"].(map[string]any)["id"].(string)
 	if rec := f.postJSON(t, "/api/v1/rollouts/"+bad+"/halt", "token-a", map[string]any{"reason": "crashes"}); rec.Code != http.StatusOK {
