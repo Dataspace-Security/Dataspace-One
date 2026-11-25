@@ -366,3 +366,106 @@ func TestAnExpiringAllowStopsApplyingInThePublishedBundle(t *testing.T) {
 		t.Errorf("two days after expiry: %q, want block", d.Verdict)
 	}
 }
+
+// Only an allow can carry an expiry, on every path that writes one: an
+// agent too old to read it would never apply a block or read-only rule that
+// carries one. Create and update answer 400, an import's plan names the
+// rule, and a hand-written match that leans on "before" the unsafe way is
+// refused the same.
+func TestOnlyAnAllowDeviceRuleCanExpireThroughTheAPI(t *testing.T) {
+	f := newFixture(t)
+	expires := time.Now().Add(72 * time.Hour).UTC().Truncate(time.Second).Format(time.RFC3339)
+	rule := func(action string) map[string]any {
+		return map[string]any{
+			"match": map[string]any{"kind": "any_removable"}, "action": action, "expires_at": expires,
+		}
+	}
+
+	for _, action := range []string{"block", "read_only", "encrypted_only"} {
+		code, body := f.createDeviceRule(t, "token-a", "until friday "+action, rule(action))
+		if code != http.StatusBadRequest {
+			t.Errorf("create %s with an expiry = %d %v, want 400", action, code, body)
+			continue
+		}
+		if msg, _ := body["error"].(string); !strings.Contains(msg, "only an allow rule can expire") {
+			t.Errorf("create %s with an expiry: %q, want it to say only an allow can expire", action, msg)
+		}
+	}
+	if code, body := f.createDeviceRule(t, "token-a", "visitor stick", rule("allow")); code != http.StatusCreated {
+		t.Fatalf("create allow with an expiry = %d %v, want 201", code, body)
+	}
+
+	// An existing block cannot gain one on edit either.
+	code, blk := f.createDeviceRule(t, "token-a", "block usb", map[string]any{
+		"match": map[string]any{"kind": "any_removable"}, "action": "block",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create block = %d %v", code, blk)
+	}
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/policies/"+blk["ID"].(string), "token-a", map[string]any{
+		"name": "block usb", "severity": "medium", "enabled": true,
+		"document": map[string]any{
+			"match": map[string]any{"channel": []string{"usb"}}, "action": map[string]any{"verdict": "block"},
+			"device_control": rule("block"),
+		},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("update block to expire = %d %s, want 400", rec.Code, rec.Body)
+	}
+
+	// Policies as code: the plan is invalid and says why; apply refuses.
+	doc := f.exportPolicies(t, "token-a")
+	doc["policies"] = append(doc["policies"].([]any), map[string]any{
+		"name": "imported read-only until friday", "severity": "medium", "eval_order": 50, "enabled": true,
+		"document": map[string]any{
+			"match": map[string]any{"channel": []string{"usb"}}, "action": map[string]any{"verdict": "block"},
+			"device_control": rule("read_only"),
+		},
+	})
+	status, plan := f.importPolicies(t, "plan", doc)
+	if status != http.StatusOK || plan["valid"] != false {
+		t.Fatalf("plan = %d %v, want an invalid plan", status, plan)
+	}
+	var named bool
+	for _, c := range plan["changes"].([]any) {
+		c := c.(map[string]any)
+		if c["name"] == "imported read-only until friday" {
+			msg, _ := c["error"].(string)
+			named = strings.Contains(msg, "only an allow rule can expire")
+		}
+	}
+	if !named {
+		t.Errorf("the plan does not say why the imported rule is refused: %v", plan)
+	}
+	doc["base"] = plan["base"]
+	if status, body := f.importPolicies(t, "apply", doc); status != http.StatusUnprocessableEntity {
+		t.Errorf("apply = %d %v, want 422", status, body)
+	}
+
+	// A hand-written match: "block while before X" and "allow unless before
+	// X" both fail open on an older agent; "allow while before X" does not.
+	raw := func(name, verdict string, match map[string]any) int {
+		return f.sendJSON(t, http.MethodPost, "/api/v1/policies", "token-a", map[string]any{
+			"name": name, "severity": "medium", "enabled": true,
+			"document": map[string]any{"match": match, "action": map[string]any{"verdict": verdict}},
+		}).Code
+	}
+	usbBefore := map[string]any{"all": []any{
+		map[string]any{"channel": []string{"usb"}}, map[string]any{"before": expires},
+	}}
+	usbNotBefore := map[string]any{"all": []any{
+		map[string]any{"channel": []string{"usb"}}, map[string]any{"not": map[string]any{"before": expires}},
+	}}
+	if c := raw("raw block before", "block", usbBefore); c != http.StatusBadRequest {
+		t.Errorf("block with before = %d, want 400", c)
+	}
+	if c := raw("raw allow not before", "allow", usbNotBefore); c != http.StatusBadRequest {
+		t.Errorf("allow with not before = %d, want 400", c)
+	}
+	if c := raw("raw allow before", "allow", usbBefore); c != http.StatusCreated {
+		t.Errorf("allow with before = %d, want 201", c)
+	}
+	if c := raw("raw block not before", "block", usbNotBefore); c != http.StatusCreated {
+		t.Errorf("block with not before = %d, want 201", c)
+	}
+}
