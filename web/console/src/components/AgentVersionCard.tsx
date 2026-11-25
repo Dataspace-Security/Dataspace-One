@@ -14,6 +14,12 @@ import {
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
+import {
+  PROMOTE_AGENT_THROUGH_RINGS_HINT,
+  PromoteThroughRingsButton,
+  canWalkRings,
+  walkNotice,
+} from "./PromoteThroughRings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -121,6 +127,14 @@ export function AgentVersionCard({
               const r = await agentUpdateApi.promote(active.id, force);
               return `Agent ${active.version} is now offered to the ${r.ring_name} ring.`;
             })
+          }
+          onPromoteAll={() =>
+            act("promote-all", async () =>
+              walkNotice(
+                `Agent ${active.version}`,
+                await agentUpdateApi.promoteAll(active.id),
+              ),
+            )
           }
           onHalt={(reason) =>
             act("halt", async () => {
@@ -237,12 +251,16 @@ export function AgentVersionCard({
   );
 }
 
+/** Pilot, canary, early, broad and general: the policy rollout's rings. */
+const AGENT_RINGS = 5;
+
 function ActiveUpdate({
   row,
   managed,
   isAdmin,
   busy,
   onPromote,
+  onPromoteAll,
   onHalt,
   onRollBack,
 }: {
@@ -251,6 +269,8 @@ function ActiveUpdate({
   isAdmin: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
+  /** Promote through every remaining ring (pilot passed, a later ring left). */
+  onPromoteAll: () => void;
   onHalt: (reason: string) => void;
   onRollBack: () => void;
 }) {
@@ -332,6 +352,14 @@ function ActiveUpdate({
             >
               {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
             </Button>
+            {canWalkRings(row.ring, AGENT_RINGS) ? (
+              <PromoteThroughRingsButton
+                hint={PROMOTE_AGENT_THROUGH_RINGS_HINT}
+                busy={busy === "promote-all"}
+                disabled={busy !== undefined}
+                onClick={onPromoteAll}
+              />
+            ) : null}
             <Button variant="outline"
               onClick={() => setHalting((open) => !open)}
               disabled={busy !== undefined}

@@ -1010,9 +1010,15 @@ export interface RolloutAssessment {
   hold?: boolean;
   /** A cautious rollout that passed every gate and waits to be widened. */
   awaiting_approval?: boolean;
-  /** Soaked, but fewer than 2 devices in the ring reported on the bundle:
-   *  it does not widen on its own, and waits for a manual promote. */
+  /** Soaked, but fewer devices in the ring reported on the bundle than its
+   *  reporting floor: it does not widen on its own, and waits for a manual
+   *  promote. */
   awaiting_devices?: boolean;
+  /** The ring's reporting floor: 2 for the pilot ring; for a later ring 2,
+   *  or every device when it has fewer. */
+  reporting_needed?: number;
+  /** A ring after the pilot with no devices: passed without a soak. */
+  skipped?: boolean;
   /** Ready, but the promotion window is closed or a freeze is on. */
   outside_window?: boolean;
   frozen?: boolean;
@@ -1022,6 +1028,18 @@ export interface RolloutAssessment {
 }
 
 export type RollingRollout = RolloutRow & { assessment?: RolloutAssessment };
+
+/** What a promote through every remaining ring did: where the rollout now
+ *  stands, the rings it passed, and why it stopped early if it did. */
+export interface RingWalk {
+  from_ring: number;
+  ring: number;
+  ring_name: string;
+  steps: { from_ring: number; to_ring: number; from_ring_name: string; to_ring_name: string }[];
+  stopped: boolean;
+  stop_reason?: string;
+  frozen?: boolean;
+}
 
 /** When rollouts may widen on their own. Days is a mask, Monday = bit 0. */
 export interface RolloutWindow {
@@ -2373,6 +2391,10 @@ export const api = {
       { method: "POST", body: JSON.stringify({ force }) },
     ),
 
+  /** Promote through every remaining ring, after the pilot ring passed. */
+  promoteRolloutThroughRings: (id: string) =>
+    request<RingWalk>(`/api/v1/rollouts/${id}/promote-all`, { method: "POST" }),
+
   haltRollout: (id: string, reason: string) =>
     request<{ status: string; reason: string }>(`/api/v1/rollouts/${id}/halt`, {
       method: "POST",
@@ -2423,6 +2445,13 @@ export const api = {
     request<PatchDeployment>(
       `/api/v1/patch/deployments/${encodeURIComponent(id)}/${action}`,
       { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  /** Advance through every remaining ring, after the first ring passed. */
+  advancePatchDeploymentThroughRings: (id: string) =>
+    request<{ deployment: PatchDeployment; walk: RingWalk }>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}/advance-all`,
+      { method: "POST", body: "{}" },
     ),
 
   installStagedPatch: (id: string, scope: PatchInstallScope, reason: string) =>

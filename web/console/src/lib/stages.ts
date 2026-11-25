@@ -159,7 +159,10 @@ export function rolloutState(r: RollingRollout): {
       text: `Held for review. ${capitalise(a.reason.replace(/^held for review: /, ""))}. Promote it anyway if this is what the change was meant to do, or halt or roll it back.`,
     };
   if (a.awaiting_devices)
-    return { tone: "warning", text: awaitingDevicesText(r.ring_name) };
+    return {
+      tone: "warning",
+      text: awaitingDevicesText(r.ring_name, a.reporting_needed),
+    };
   if (a.awaiting_approval)
     return {
       tone: "info",
@@ -181,8 +184,10 @@ export function rolloutState(r: RollingRollout): {
  * widen on its own (the server's reporting floor); this is what the operator
  * reads, wherever the rollout is shown.
  */
-export function awaitingDevicesText(ringName: string): string {
-  return `Waiting at ${ringName}: needs 2+ reporting devices to advance, or promote it manually.`;
+export function awaitingDevicesText(ringName: string, needed = 2): string {
+  const need =
+    needed === 1 ? "needs its 1 device to report" : `needs ${needed}+ reporting devices`;
+  return `Waiting at ${ringName}: ${need} to advance, or promote it manually.`;
 }
 
 function capitalise(s: string): string {
