@@ -431,7 +431,7 @@ function Row({
       </span>
       <span className="palette-row-meta">
         {item.badge ? (
-          <Badge variant={badgeVariant(item.badge.tone)} className="rounded-full border-0">
+          <Badge variant={badgeVariant(item.badge.tone)}>
             <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {item.badge.label}
           </Badge>

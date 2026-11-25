@@ -232,42 +232,44 @@ function FrameworkCard({ fw }: { fw: ComplianceFramework }) {
         {fw.summary.gaps > 0 ? ` · ${fw.summary.gaps} gaps` : ""}
       </p>
 
-      <table>
-        <thead>
-          <tr>
-            <th>Reference</th>
-            <th>Control</th>
-            <th>Status</th>
-            <th>Evidence</th>
-          </tr>
-        </thead>
-        <tbody>
-          {fw.controls.map((c) => {
-            const key = `${fw.id}:${c.ref}`;
-            return (
-              <tr key={key}>
-                <td className="path">{c.ref}</td>
-                <td>
-                  {c.title}
-                  <div className="tile-note" style={{ margin: 0 }}>
-                    {c.requirement}
-                  </div>
-                </td>
-                <td>
-                  <StatusBadge status={c.status} />
-                </td>
-                <td>
-                  <Evidence
-                    control={c}
-                    expanded={open === key}
-                    onToggle={() => setOpen(open === key ? null : key)}
-                  />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="max-w-full overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Reference</th>
+              <th>Control</th>
+              <th>Status</th>
+              <th>Evidence</th>
+            </tr>
+          </thead>
+          <tbody>
+            {fw.controls.map((c) => {
+              const key = `${fw.id}:${c.ref}`;
+              return (
+                <tr key={key}>
+                  <td className="path">{c.ref}</td>
+                  <td>
+                    {c.title}
+                    <div className="tile-note" style={{ margin: 0 }}>
+                      {c.requirement}
+                    </div>
+                  </td>
+                  <td>
+                    <StatusBadge status={c.status} />
+                  </td>
+                  <td>
+                    <Evidence
+                      control={c}
+                      expanded={open === key}
+                      onToggle={() => setOpen(open === key ? null : key)}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -433,46 +435,48 @@ function Retention({
       </p>
       {capNote(data) ? <Notice tone="warning">{capNote(data)}</Notice> : null}
 
-      <table>
-        <thead>
-          <tr>
-            <th>Class</th>
-            <th>Kept for</th>
-            <th>What it covers</th>
-          </tr>
-        </thead>
-        <tbody>
-          {fields.map((f) => (
-            <tr key={f.key}>
-              <td>{f.label}</td>
-              <td>
-                {canEdit ? (
-                  <>
-                    <Input
-                      type="number"
-                      min={f.min}
-                      max={data.limits.max_days}
-                      value={draft[f.key] ?? ""}
-                      onChange={(e) =>
-                        setDraft({ ...draft, [f.key]: e.target.value })
-                      }
-                      style={{ width: 90 }}
-                      aria-label={`${f.label} retention in days`}
-                    />{" "}
-                    days
-                    <div className="tile-note" style={{ margin: 0 }}>
-                      no less than {f.min}
-                    </div>
-                  </>
-                ) : (
-                  `${data.retention[f.key]} days`
-                )}
-              </td>
-              <td className="tile-note">{f.note}</td>
+      <div className="max-w-full overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Class</th>
+              <th>Kept for</th>
+              <th>What it covers</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {fields.map((f) => (
+              <tr key={f.key}>
+                <td>{f.label}</td>
+                <td>
+                  {canEdit ? (
+                    <>
+                      <Input
+                        type="number"
+                        min={f.min}
+                        max={data.limits.max_days}
+                        value={draft[f.key] ?? ""}
+                        onChange={(e) =>
+                          setDraft({ ...draft, [f.key]: e.target.value })
+                        }
+                        style={{ width: 90 }}
+                        aria-label={`${f.label} retention in days`}
+                      />{" "}
+                      days
+                      <div className="tile-note" style={{ margin: 0 }}>
+                        no less than {f.min}
+                      </div>
+                    </>
+                  ) : (
+                    `${data.retention[f.key]} days`
+                  )}
+                </td>
+                <td className="tile-note">{f.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       {canEdit && gated ? (
         <div className="field">
@@ -719,37 +723,39 @@ function DataSubjectRequests() {
             </Notice>
           ) : null}
 
-          <table>
-            <tbody>
-              <tr>
-                <td>Console account</td>
-                <td>
-                  {result.account
-                    ? `${result.account.email} (${result.account.role}${result.account.disabled ? ", disabled" : ""})`
-                    : "none — not a console user"}
-                </td>
-              </tr>
-              {counts.map(([label, n, cut]) => (
-                <tr key={label}>
-                  <td>{label}</td>
-                  <td className="num">
-                    {n}
-                    {cut ? " (cut off at the page cap)" : ""}
-                  </td>
-                </tr>
-              ))}
-              {result.erasures && result.erasures.length > 0 ? (
+          <div className="max-w-full overflow-x-auto">
+            <table>
+              <tbody>
                 <tr>
-                  <td>Earlier erasures</td>
+                  <td>Console account</td>
                   <td>
-                    {result.erasures
-                      .map((e) => relativeTime(e.erased_at))
-                      .join(", ")}
+                    {result.account
+                      ? `${result.account.email} (${result.account.role}${result.account.disabled ? ", disabled" : ""})`
+                      : "none — not a console user"}
                   </td>
                 </tr>
-              ) : null}
-            </tbody>
-          </table>
+                {counts.map(([label, n, cut]) => (
+                  <tr key={label}>
+                    <td>{label}</td>
+                    <td className="num">
+                      {n}
+                      {cut ? " (cut off at the page cap)" : ""}
+                    </td>
+                  </tr>
+                ))}
+                {result.erasures && result.erasures.length > 0 ? (
+                  <tr>
+                    <td>Earlier erasures</td>
+                    <td>
+                      {result.erasures
+                        .map((e) => relativeTime(e.erased_at))
+                        .join(", ")}
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
 
           <p style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={download}>
@@ -1211,42 +1217,44 @@ function Remediation({
           evidence from outside this product.
         </EmptyState>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Severity</th>
-              <th>Finding</th>
-              <th>Unblocks</th>
-            </tr>
-          </thead>
-          <tbody>
-            {gaps.map((g) => (
-              <tr key={g.probe_id}>
-                <td>
-                  <Badge className="badge" data-tone={severityTone(g.severity)}>
-                    <span className="badge-dot" aria-hidden="true" />
-                    {g.severity}
-                  </Badge>
-                </td>
-                <td>
-                  {sentence(g.summary)}
-                  <div className="tile-note" style={{ margin: 0 }}>
-                    Check: {humanize(g.probe_id).toLowerCase()}
-                  </div>
-                </td>
-                <td>
-                  {g.controls.length} control
-                  {g.controls.length === 1 ? "" : "s"}
-                  <div className="tile-note" style={{ margin: 0 }}>
-                    {g.controls
-                      .map((c) => `${c.framework} ${c.ref}`)
-                      .join(" · ")}
-                  </div>
-                </td>
+        <div className="max-w-full overflow-x-auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Severity</th>
+                <th>Finding</th>
+                <th>Unblocks</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {gaps.map((g) => (
+                <tr key={g.probe_id}>
+                  <td>
+                    <Badge className="badge" data-tone={severityTone(g.severity)}>
+                      <span className="badge-dot" aria-hidden="true" />
+                      {g.severity}
+                    </Badge>
+                  </td>
+                  <td>
+                    {sentence(g.summary)}
+                    <div className="tile-note" style={{ margin: 0 }}>
+                      Check: {humanize(g.probe_id).toLowerCase()}
+                    </div>
+                  </td>
+                  <td>
+                    {g.controls.length} control
+                    {g.controls.length === 1 ? "" : "s"}
+                    <div className="tile-note" style={{ margin: 0 }}>
+                      {g.controls
+                        .map((c) => `${c.framework} ${c.ref}`)
+                        .join(" · ")}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
@@ -1369,33 +1377,35 @@ function History({
         were you doing on the 12th" — a question the live page cannot, because
         the evidence behind it has its own retention.
       </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th className="num">Evidenced</th>
-            <th className="num">Gaps</th>
-            <th className="num">Not verifiable</th>
-            <th>Recorded</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((s) => {
-            const date = s.taken_on.slice(0, 10);
-            return (
-              <SnapshotRow
-                key={s.id}
-                row={s}
-                date={date}
-                expanded={expanded === date}
-                onToggle={() => setExpanded(expanded === date ? null : date)}
-                onUnauthenticated={onUnauthenticated}
-              />
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="max-w-full overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th className="num">Evidenced</th>
+              <th className="num">Gaps</th>
+              <th className="num">Not verifiable</th>
+              <th>Recorded</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => {
+              const date = s.taken_on.slice(0, 10);
+              return (
+                <SnapshotRow
+                  key={s.id}
+                  row={s}
+                  date={date}
+                  expanded={expanded === date}
+                  onToggle={() => setExpanded(expanded === date ? null : date)}
+                  onUnauthenticated={onUnauthenticated}
+                />
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

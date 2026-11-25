@@ -244,11 +244,11 @@ export const SECTIONS: readonly NavSection[] = [
         also: ["/enrollment"],
       },
       {
-        // The Patcher pillar, one page: compliance, one list of patches,
-        // then deployments, approvals, controls and automation. Gated on
-        // the whole product: a tenant without Patcher sees it greyed, never
-        // opens it. The old sub-pages (/patches/catalog, approve, deploy)
-        // redirect into the page's filters (App.tsx).
+        // The Patcher pillar, one page: compliance, then tabs (Needed,
+        // Deployments, Approvals, Automation, Catalogue), each its own
+        // /patches/ address. Gated on the whole product: a tenant without
+        // Patcher sees it greyed, never opens it. The old sub-pages
+        // (/patches/catalog, approve, deploy) redirect to their tab (App.tsx).
         to: "/patches/needed",
         label: "Patches",
         icon: Wrench,

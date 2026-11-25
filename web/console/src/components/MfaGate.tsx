@@ -8,6 +8,7 @@ import { Notice } from "./ui";
 import { CodeInput, PasskeyAdd, TotpEnrol } from "./TwoStep";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * The second-factor gate: shown instead of the console when the workspace
@@ -161,7 +162,7 @@ function VerifyFactor({
       {passkey ? (
         <button
           type="button"
-          className={totp ? "button" : "button button-primary"}
+          className={buttonVariants({ variant: totp ? "outline" : "default" })}
           style={totp ? { marginTop: 10 } : undefined}
           disabled={busy}
           onClick={() => void verifyWithPasskey()}

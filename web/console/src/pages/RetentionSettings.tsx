@@ -136,70 +136,72 @@ export function RetentionSettings({
 
       {classes.length > 0 ? (
         <div className="card" style={{ marginBottom: 20 }}>
-          <table>
-            <thead>
-              <tr>
-                <th>Data type</th>
-                <th>You set</th>
-                <th>Default</th>
-                <th>Plan cap</th>
-                <th>Applies</th>
-                <th>Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {classes.map((c) => (
-                <tr key={c.key}>
-                  <td>
-                    <strong>{c.label}</strong>
-                    <div className="tile-note" style={{ margin: 0 }}>
-                      {c.description}
-                    </div>
-                  </td>
-                  <td>
-                    {c.field && canEdit ? (
-                      <>
-                        <Input
-                          type="number"
-                          min={c.min_days}
-                          max={c.max_days}
-                          value={draft[c.field] ?? ""}
-                          onChange={(e) =>
-                            setDraft({ ...draft, [c.field!]: e.target.value })
-                          }
-                          style={{ width: 90 }}
-                          aria-label={`${c.label} retention in days`}
-                        />{" "}
-                        days
-                        {c.min_days !== undefined ? (
-                          <div className="tile-note" style={{ margin: 0 }}>
-                            {c.min_days} to {c.max_days ?? "…"}
-                          </div>
-                        ) : null}
-                      </>
-                    ) : c.set_days !== null ? (
-                      daysLabel(c.set_days)
-                    ) : c.field ? (
-                      "Default"
-                    ) : (
-                      <span className="tile-note">Not adjustable</span>
-                    )}
-                  </td>
-                  <td>{daysLabel(c.default_days)}</td>
-                  <td>{c.field ? capLabel(c.plan_cap_days) : "—"}</td>
-                  <td>
-                    {daysLabel(c.effective_days)}
-                    {cappedByPlan(c) ? (
-                      <div className="tile-note" style={{ margin: 0 }}>
-                        cut to the plan's cap
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="tile-note">{c.note}</td>
+          <div className="max-w-full overflow-x-auto">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data type</th>
+                  <th>You set</th>
+                  <th>Default</th>
+                  <th>Plan cap</th>
+                  <th>Applies</th>
+                  <th>Note</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {classes.map((c) => (
+                  <tr key={c.key}>
+                    <td>
+                      <strong>{c.label}</strong>
+                      <div className="tile-note" style={{ margin: 0 }}>
+                        {c.description}
+                      </div>
+                    </td>
+                    <td>
+                      {c.field && canEdit ? (
+                        <>
+                          <Input
+                            type="number"
+                            min={c.min_days}
+                            max={c.max_days}
+                            value={draft[c.field] ?? ""}
+                            onChange={(e) =>
+                              setDraft({ ...draft, [c.field!]: e.target.value })
+                            }
+                            style={{ width: 90 }}
+                            aria-label={`${c.label} retention in days`}
+                          />{" "}
+                          days
+                          {c.min_days !== undefined ? (
+                            <div className="tile-note" style={{ margin: 0 }}>
+                              {c.min_days} to {c.max_days ?? "…"}
+                            </div>
+                          ) : null}
+                        </>
+                      ) : c.set_days !== null ? (
+                        daysLabel(c.set_days)
+                      ) : c.field ? (
+                        "Default"
+                      ) : (
+                        <span className="tile-note">Not adjustable</span>
+                      )}
+                    </td>
+                    <td>{daysLabel(c.default_days)}</td>
+                    <td>{c.field ? capLabel(c.plan_cap_days) : "—"}</td>
+                    <td>
+                      {daysLabel(c.effective_days)}
+                      {cappedByPlan(c) ? (
+                        <div className="tile-note" style={{ margin: 0 }}>
+                          cut to the plan's cap
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="tile-note">{c.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {canEdit && gated ? (
             <div className="field">

@@ -37,7 +37,7 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
 
 export function OutcomeBadge({ outcome }: { outcome: RunTarget["outcome"] }) {
   return (
-    <Badge variant={badgeVariant(outcomeTone(outcome))} className="rounded-full border-0">
+    <Badge variant={badgeVariant(outcomeTone(outcome))}>
       <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
       {OUTCOME_LABEL[outcome] ?? outcome}
     </Badge>

@@ -132,7 +132,7 @@ var packMetaOrder = []packMeta{
 	},
 	{
 		ID: PackCode, Label: "Source code & secrets",
-		Blurb: "Keys, tokens, private keys and database passwords -- and the " +
+		Blurb: "Keys, tokens, private keys and database passwords — and the " +
 			"channels they must not leave on.",
 	},
 	{
@@ -319,7 +319,7 @@ var dpdpPack = []policyTemplate{
 	{
 		ID: "dpdp_block_aadhaar", Pack: PackDPDP, Country: "india",
 		Title: "Block Aadhaar numbers from leaving",
-		Sentence: "Stop an Aadhaar number moving on any channel -- it is the " +
+		Sentence: "Stop an Aadhaar number moving on any channel — it is the " +
 			"personal identifier the Act puts on a data fiduciary, and one " +
 			"number is enough.",
 		Severity: "critical", Verdict: VerdictBlock,
@@ -343,7 +343,7 @@ var dpdpPack = []policyTemplate{
 		ID: "dpdp_record_master", Pack: PackDPDP, Country: "india",
 		Title: "Record customer-master files",
 		Sentence: "Watch for a page that carries a customer's details together " +
-			"-- a mobile number beside an Aadhaar -- and record it before " +
+			"— a mobile number beside an Aadhaar — and record it before " +
 			"anything is blocked.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record customer-master files",
@@ -412,7 +412,7 @@ var dpdpPack = []policyTemplate{
 	{
 		ID: "dpdp_warn_pii", Pack: PackDPDP, Country: "india",
 		Title:    "Record personal contact data",
-		Sentence: "Record when a person's contact data leaves -- a mobile number, a PAN or a UPI handle are the fields a customer record is built from. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
+		Sentence: "Record when a person's contact data leaves — a mobile number, a PAN or a UPI handle are the fields a customer record is built from. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
 		Name: "Record personal contact data",
 		Message: "This looks like a customer's personal data. Check that it is " +
@@ -765,7 +765,7 @@ var emailPack = []policyTemplate{
 	{
 		ID: "chat_block_pii", Pack: PackEmail,
 		Title: "Block identifiers in chat",
-		Sentence: "Stop an identifier being pasted into a messaging app -- " +
+		Sentence: "Stop an identifier being pasted into a messaging app — " +
 			"the app list is the pre-fill, and the editor is where it is " +
 			"made the workspace's own.",
 		Severity: "critical", Verdict: VerdictBlock,
