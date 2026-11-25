@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
@@ -42,6 +43,12 @@ func newRemoteFixture(t *testing.T) *remoteFixture {
 	}
 	if err := conn.QueryRow(context.Background(), `select id::text from devices where tenant_id = $1 limit 1`,
 		f.tenantB.ID).Scan(&rf.otherDevice); err != nil {
+		t.Fatal(err)
+	}
+	// The Security controls capability is on, so these tests are about the
+	// remote connect settings; TestRemoteConnectCapabilityOff... switches it.
+	if _, err := f.env.DB.SetTenantCapability(context.Background(), f.tenantA.ID, protocol.CapabilityRemoteConnect,
+		true, nil, ownerU.ID); err != nil {
 		t.Fatal(err)
 	}
 	return rf
@@ -334,5 +341,45 @@ func TestUnattendedNeedsATaggedDeviceAndASecondPerson(t *testing.T) {
 	if rec := rf.idReq(t, http.MethodPut, "/api/v1/change-approvals/settings", rf.owner,
 		map[string]string{"action": "remote.unattended", "mode": "direct"}, nil); rec.Code != http.StatusBadRequest {
 		t.Errorf("unattended made direct = %d", rec.Code)
+	}
+}
+
+// The Security controls capability is the authoritative switch: with the
+// remote connect settings on but the capability off, no session is started
+// or dispatched and no signalling is served; switching it off ends the
+// sessions in flight.
+func TestRemoteConnectCapabilityOffRefusesSessionsAndEndsThem(t *testing.T) {
+	rf := newRemoteFixture(t)
+	rf.enable(t, map[string]any{"enabled": true})
+	view := map[string]any{"device_id": rf.deviceID, "reason": "Outlook profile is corrupt"}
+	code, body := rf.start(t, rf.owner, view, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("start = %d %v", code, body)
+	}
+	id, token := sessionOf(t, body)
+	base := "/api/v1/remote/sessions/" + id
+
+	if rec := rf.idReq(t, http.MethodPut, "/api/v1/security/capabilities/"+protocol.CapabilityRemoteConnect, rf.owner,
+		map[string]any{"enabled": false}, reason(goodReason)); rec.Code != http.StatusOK {
+		t.Fatalf("switching the capability off = %d %s", rec.Code, rec.Body)
+	}
+	rec := rf.idReq(t, http.MethodGet, base, rf.owner, nil, nil)
+	if got := decode(t, rec.Body); got["state"] != protocol.RemoteStateEnded || got["end_reason"] != "remote_connect_disabled" {
+		t.Errorf("session after the switch = %v", got)
+	}
+
+	// The settings still say on; the capability is what decides.
+	if code, body := rf.start(t, rf.owner, view, nil); code != http.StatusConflict || body["code"] != "capability_off" {
+		t.Errorf("start while the capability is off = %d %v", code, body)
+	}
+	if rec := rf.idReq(t, http.MethodGet, base+"/signal", rf.owner, nil, map[string]string{api.RemoteGrantHeader: token}); rec.Code != http.StatusConflict {
+		t.Errorf("signalling while the capability is off = %d", rec.Code)
+	}
+	if rec := rf.idReq(t, http.MethodPost, base+"/dispatch", rf.owner, nil, nil); rec.Code != http.StatusConflict {
+		t.Errorf("dispatch while the capability is off = %d", rec.Code)
+	}
+	rec = rf.idReq(t, http.MethodGet, "/api/v1/remote/settings", rf.owner, nil, nil)
+	if body := rec.Body.String(); !strings.Contains(body, `"enabled":true`) || !strings.Contains(body, `"can":[]`) {
+		t.Errorf("settings while the capability is off = %s", body)
 	}
 }

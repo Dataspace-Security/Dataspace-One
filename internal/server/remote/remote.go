@@ -184,6 +184,41 @@ type Actor struct {
 
 // --- Settings ------------------------------------------------------------------
 
+// Remote connect is on for a workspace only while both of its switches are:
+// the Security controls capability (protocol.CapabilityRemoteConnect, the
+// switch every device holds in its signed ops document and checks before it
+// accepts a session) and these settings. Every path that hands a session, a
+// grant or a signal to a device or a technician checks both, inside the
+// transaction that acts on them.
+
+// enabledTx reads the settings and reports whether remote connect is on.
+func enabledTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (store.RemoteSettings, bool, error) {
+	settings, err := store.RemoteSettingsTx(ctx, tx, tenantID)
+	if err != nil {
+		return store.RemoteSettings{}, false, err
+	}
+	if !settings.Enabled {
+		return settings, false, nil
+	}
+	on, err := store.TenantCapabilityEnabledTx(ctx, tx, tenantID, protocol.CapabilityRemoteConnect)
+	if err != nil {
+		return store.RemoteSettings{}, false, err
+	}
+	return settings, on, nil
+}
+
+// Enabled reports whether remote connect is on for the workspace: the
+// Security controls capability and the settings both.
+func (s *Service) Enabled(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	var on bool
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		_, on, err = enabledTx(ctx, tx, tenantID)
+		return err
+	})
+	return on, err
+}
+
 // Settings returns the workspace's remote connect settings.
 func (s *Service) Settings(ctx context.Context, tenantID uuid.UUID) (store.RemoteSettings, error) {
 	return s.db.RemoteSettingsFor(ctx, tenantID)
@@ -223,23 +258,8 @@ func (s *Service) SetSettings(ctx context.Context, tenantID uuid.UUID, in store.
 		}
 		if before.Enabled && !in.Enabled {
 			// Switching remote connect off ends every session in flight.
-			ids, err := store.LiveRemoteSessionIDsTx(ctx, tx, tenantID)
-			if err != nil {
+			if ended, err = s.endAllTx(ctx, tx, tenantID, by); err != nil {
 				return err
-			}
-			for _, id := range ids {
-				sess, err := store.RemoteSessionTx(ctx, tx, tenantID, id, true)
-				if err != nil {
-					return err
-				}
-				consent := ""
-				if sess.Consent == "pending" {
-					consent = "cancelled"
-				}
-				if err := s.closeTx(ctx, tx, &sess, protocol.RemoteStateEnded, consent, "remote_connect_disabled", "system", by); err != nil {
-					return err
-				}
-				ended = append(ended, id)
 			}
 		}
 		return s.audit(ctx, tx, tenantID, by, "remote.settings.update", "remote_connect_settings", tenantID.String(), map[string]any{
@@ -256,6 +276,115 @@ func (s *Service) SetSettings(ctx context.Context, tenantID uuid.UUID, in store.
 		s.mailbox.notify(id)
 	}
 	return s.db.RemoteSettingsFor(ctx, tenantID)
+}
+
+// endAllTx ends every live session in the workspace because remote connect
+// was switched off.
+func (s *Service) endAllTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, by Actor) ([]uuid.UUID, error) {
+	ids, err := store.LiveRemoteSessionIDsTx(ctx, tx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	var ended []uuid.UUID
+	for _, id := range ids {
+		sess, err := store.RemoteSessionTx(ctx, tx, tenantID, id, true)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.closeDisabledTx(ctx, tx, &sess, by); err != nil {
+			return nil, err
+		}
+		ended = append(ended, id)
+	}
+	return ended, nil
+}
+
+// closeDisabledTx ends one live session because remote connect is off.
+func (s *Service) closeDisabledTx(ctx context.Context, tx pgx.Tx, sess *store.RemoteSession, by Actor) error {
+	consent := ""
+	if sess.Consent == "pending" {
+		consent = "cancelled"
+	}
+	return s.closeTx(ctx, tx, sess, protocol.RemoteStateEnded, consent, "remote_connect_disabled", "system", by)
+}
+
+// CapabilitySwitchedOff ends every session in flight when the owner switches
+// the remote connect capability off under Security controls, as switching
+// the settings off does.
+func (s *Service) CapabilitySwitchedOff(ctx context.Context, tenantID uuid.UUID, by Actor) error {
+	var ended []uuid.UUID
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		ended, err = s.endAllTx(ctx, tx, tenantID, by)
+		return err
+	})
+	for _, id := range ended {
+		s.mailbox.notify(id)
+	}
+	return err
+}
+
+// DeviceGate is the check every device-side path makes before it hands the
+// device a session, a signal or ICE credentials: remote connect must be on.
+// While it is off, a live session of this device's is ended
+// (remote_connect_disabled) and ErrDisabled is returned with the session as
+// it now stands, so the device can be told where it is. A session that is
+// not this device's is ErrSessionNotFound, never distinguished.
+func (s *Service) DeviceGate(ctx context.Context, tenantID, deviceID, sessionID uuid.UUID) (store.RemoteSession, error) {
+	var out store.RemoteSession
+	var off, ended bool
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, on, err := enabledTx(ctx, tx, tenantID)
+		if err != nil || on {
+			return err
+		}
+		off = true
+		sess, err := store.RemoteSessionTx(ctx, tx, tenantID, sessionID, true)
+		if err != nil {
+			return err
+		}
+		if sess.DeviceID != deviceID {
+			return ErrSessionNotFound
+		}
+		if live(sess.State) {
+			// Committed: the session ends whatever the device is told.
+			if err := s.closeDisabledTx(ctx, tx, &sess, Actor{}); err != nil {
+				return err
+			}
+			ended = true
+		}
+		out = sess
+		return nil
+	})
+	if ended {
+		s.mailbox.notify(sessionID)
+	}
+	if err != nil {
+		return store.RemoteSession{}, err
+	}
+	if off {
+		return out, ErrDisabled
+	}
+	return out, nil
+}
+
+// SessionOfCommand reads the session id out of a queued remote_session
+// command's payload (the signed grant this service wrote). Not a
+// verification: the row is the server's own; the device verifies the grant.
+func SessionOfCommand(payload json.RawMessage) (uuid.UUID, error) {
+	var signed protocol.SignedRemoteGrant
+	if err := json.Unmarshal(payload, &signed); err != nil {
+		return uuid.Nil, fmt.Errorf("%w: malformed remote session command", ErrInvalid)
+	}
+	var g protocol.RemoteGrant
+	if err := json.Unmarshal(signed.Payload, &g); err != nil {
+		return uuid.Nil, fmt.Errorf("%w: malformed remote grant", ErrInvalid)
+	}
+	id, err := uuid.Parse(g.SessionID)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("%w: malformed session id", ErrInvalid)
+	}
+	return id, nil
 }
 
 // SetTag tags a device server or kiosk, or clears the tag with "".
@@ -360,11 +489,11 @@ func (s *Service) Request(ctx context.Context, tenantID uuid.UUID, in RequestInp
 	var out store.RemoteSession
 	var token string
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		settings, err := store.RemoteSettingsTx(ctx, tx, tenantID)
+		settings, on, err := enabledTx(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}
-		if !settings.Enabled {
+		if !on {
 			return ErrDisabled
 		}
 		parties, err := store.RemotePartiesTx(ctx, tx, tenantID, by.UserID, in.DeviceID)
@@ -497,11 +626,11 @@ func (s *Service) Dispatch(ctx context.Context, tenantID, sessionID uuid.UUID, b
 		if !sess.Unattended || sess.State != protocol.RemoteStateRequested || sess.Consent != "unattended" || sess.DispatchedAt != nil {
 			return ErrState
 		}
-		settings, err := store.RemoteSettingsTx(ctx, tx, tenantID)
+		settings, on, err := enabledTx(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}
-		if !settings.Enabled || !settings.UnattendedEnabled {
+		if !on || !settings.UnattendedEnabled {
 			return ErrDisabled
 		}
 		parties, err := store.RemotePartiesTx(ctx, tx, tenantID, by.UserID, sess.DeviceID)
