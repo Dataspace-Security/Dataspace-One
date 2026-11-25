@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { cn } from "cn"
-import { Tooltip as TooltipPrimitive } from "radix-ui"
+import { Slot, Tooltip as TooltipPrimitive } from "radix-ui"
 
 function TooltipProvider({
   delayDuration = 0,
@@ -23,10 +23,37 @@ function Tooltip({
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
+/**
+ * With `asChild`, radix stamps the tooltip's own `data-state` ("closed",
+ * "delayed-open") onto the child, and a Switch or a Tab that spreads its
+ * props last loses its own `data-state` ("checked", "active") -- and with it
+ * every style keyed on that state. Here the child keeps its state (and its
+ * own `data-slot`); the tooltip's state goes on `data-tooltip-state`.
+ */
+const KeepChildState = React.forwardRef<
+  HTMLElement,
+  React.HTMLAttributes<HTMLElement> & { "data-state"?: string }
+>(function KeepChildState({ "data-state": tooltipState, ...props }, ref) {
+  return <Slot.Root ref={ref} data-tooltip-state={tooltipState} {...props} />
+})
+
 function TooltipTrigger({
+  asChild,
+  children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+  if (!asChild) {
+    return (
+      <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props}>
+        {children}
+      </TooltipPrimitive.Trigger>
+    )
+  }
+  return (
+    <TooltipPrimitive.Trigger asChild {...props}>
+      <KeepChildState>{children}</KeepChildState>
+    </TooltipPrimitive.Trigger>
+  )
 }
 
 function TooltipContent({
