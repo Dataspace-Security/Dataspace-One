@@ -18,6 +18,11 @@ import (
 // the wire, and neither is persisted: the bundle's time is on disk with the
 // bundle already, and the heartbeat's comes back within one beat of a
 // restart.
+//
+// The heartbeat floor is held in memory only and starts again from nothing
+// when the agent restarts. Until the next heartbeat succeeds, the floor is
+// the compiled_at of the signed bundle on disk, so how far back a clock can
+// be set to revive an expired allow is bounded by that bundle's last publish.
 
 // ObserveServerTime records a time the control plane reported, such as a
 // heartbeat response's server_time. Decisions are never taken at an earlier
