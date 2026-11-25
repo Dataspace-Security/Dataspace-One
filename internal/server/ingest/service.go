@@ -113,13 +113,12 @@ var validVerdicts = map[string]bool{
 	"approve": true, "block": true, "quarantine": true, "encrypt": true,
 }
 
-// incidentWorthy verdicts are the ones that produce an incident. An allowed or
-// merely logged operation is telemetry; it becomes an incident only through
-// correlation rules that do not exist yet.
-var incidentWorthy = map[string]bool{
-	"warn": true, "justify": true, "approve": true,
-	"block": true, "quarantine": true, "encrypt": true,
-}
+// incidentWorthy reports whether a verdict opens an incident under the
+// verdict rule: an allowed or merely logged operation is telemetry. It is
+// what an event starts with; the policy's own create_incident replaces it
+// where that can be trusted (see incident_rule.go). One source of truth with
+// the policy package: policy.Verdict.OpensIncidentByDefault.
+func incidentWorthy(verdict string) bool { return opensIncidentByDefault(verdict) }
 
 type Clock func() time.Time
 
@@ -149,6 +148,10 @@ type Service struct {
 	// tiered mode over mirror. See SetLake.
 	lake       *lake.Sink
 	lakeTiered bool
+
+	// incidentRules caches each published bundle's per-policy incident
+	// choices; see incident_rule.go.
+	incidentRules incidentRuleCache
 }
 
 // SetLake wires the optional log lake. Set once at startup, before the first
@@ -160,11 +163,14 @@ type Service struct {
 //	mirror  every valid event is also appended to the lake, best effort: a
 //	        full buffer or an object-store outage costs lake records, never
 //	        ingest, and Postgres is untouched.
-//	tiered  events that do not open an incident (allow/log verdicts) are
-//	        written ONLY to the lake and the batch is not acknowledged until
-//	        they are durable, so an outage makes the agent retry rather than
-//	        lose them. Incident-worthy events still go to Postgres, and are
-//	        mirrored to the lake best effort.
+//	tiered  events that do not open an incident are written ONLY to the
+//	        lake and the batch is not acknowledged until they are durable,
+//	        so an outage makes the agent retry rather than lose them. Events
+//	        that open one still go to Postgres, and are mirrored to the lake
+//	        best effort. Which events open an incident is decided before the
+//	        split: the policy's own "Open an incident" choice where it can be
+//	        trusted, the verdict rule (warn and stronger) otherwise -- see
+//	        incident_rule.go.
 func (s *Service) SetLake(sink *lake.Sink, mode string) {
 	s.lake = sink
 	s.lakeTiered = sink != nil && mode == lake.ModeTiered
@@ -399,6 +405,9 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	// One policy lookup per policy per batch: a burst of a hundred blocks
 	// under one rule is a hundred events and one query.
 	policySeverities := severityCache{}
+	// Same reasoning for the bundle an event names: one read per bundle per
+	// batch at most, and none once the service has it cached.
+	incidentChoices := batchIncidentRules{}
 
 	// Read once per batch, not per event: it is one row and it does not change
 	// between two events that arrived together. A tenant whose row cannot be
@@ -447,6 +456,9 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 				incoming.Severity = sev
 			}
 		}
+		// Whether this event opens an incident, decided before the lake
+		// split below routes on it.
+		s.applyIncidentChoice(ctx, device.TenantID, &incoming, incidentChoices)
 
 		// The log lake. After validation, so only events that would have been
 		// stored are ever offered, and built from the validated form, which
@@ -650,7 +662,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		Declined:          ev.Verdict.Declined,
 		Approved:          ev.Verdict.Approved,
 		Severity:          severityFor(verdict, ev.Classification.Label),
-		CreateIncident:    incidentWorthy[verdict],
+		CreateIncident:    incidentWorthy(verdict),
 	}
 
 	if id, err := uuid.Parse(ev.Verdict.PolicyID); err == nil {

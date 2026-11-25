@@ -564,13 +564,14 @@ func (db *DB) ServedBundlesInScope(ctx context.Context, tenantID uuid.UUID, grou
 		var b Bundle
 		err = tx.QueryRow(ctx, `
 			select b.id, b.tenant_id, b.device_group_id, b.version, b.payload, b.signature,
-			       b.signing_key_id, b.policy_count, b.compiled_at
+			       b.signing_key_id, b.policy_count, b.compiled_at, b.honours_create_incident
 			from policy_bundles b
 			join policy_rollouts r on r.bundle_id = b.id
 			where b.device_group_id is not distinct from $1 and r.status = 'complete'
 			order by b.version desc
 			limit 1`, groupID).Scan(&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version,
-			&b.Payload, &b.Signature, &b.SigningKeyID, &b.PolicyCount, &b.CompiledAt)
+			&b.Payload, &b.Signature, &b.SigningKeyID, &b.PolicyCount, &b.CompiledAt,
+			&b.HonoursCreateIncident)
 		switch {
 		case err == nil:
 			s.Complete = &b
@@ -598,10 +599,10 @@ func (db *DB) ServedBundlesInScope(ctx context.Context, tenantID uuid.UUID, grou
 		var rb Bundle
 		if err := tx.QueryRow(ctx, `
 			select id, tenant_id, device_group_id, version, payload, signature,
-			       signing_key_id, policy_count, compiled_at
+			       signing_key_id, policy_count, compiled_at, honours_create_incident
 			from policy_bundles where id = $1`, r.BundleID).Scan(&rb.ID, &rb.TenantID,
 			&rb.DeviceGroupID, &rb.Version, &rb.Payload, &rb.Signature, &rb.SigningKeyID,
-			&rb.PolicyCount, &rb.CompiledAt); err != nil {
+			&rb.PolicyCount, &rb.CompiledAt, &rb.HonoursCreateIncident); err != nil {
 			return err
 		}
 		s.Rolling, s.RollingBundle = &r, &rb
