@@ -98,10 +98,32 @@ func (db *DB) AgentSecurityKeysFor(ctx context.Context, tenantID uuid.UUID) (Age
 // SetTamperProtection switches tamper protection for a tenant and bumps the
 // settings version so every agent is sent a new signed document. sealedKey is
 // used only if the tenant has no row yet: it becomes the first uninstall key.
+//
+// With no sealedKey (every switch after the first) the existing row is
+// updated in place and its uninstall key is kept. It used to go through the
+// same upsert, and Postgres checks a row's NOT NULL columns before it looks
+// for a conflict: a nil key failed the insert half with a not-null violation
+// on uninstall_key_sealed, so the second switch of protection returned 500.
+// A nil key for a tenant with no row is ErrAgentSecurityUnset -- there is no
+// key to keep.
 func (db *DB) SetTamperProtection(ctx context.Context, tenantID uuid.UUID, on bool, sealedKey []byte, by *uuid.UUID) (AgentSecurity, error) {
 	var out AgentSecurity
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
+		if sealedKey == nil {
+			tag, err := tx.Exec(ctx, `
+				update agent_security_settings
+				set tamper_protection = $2,
+				    version = version + 1,
+				    updated_by = $3, updated_at = now()
+				where tenant_id = $1`,
+				tenantID, on, by)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return ErrAgentSecurityUnset
+			}
+		} else if _, err := tx.Exec(ctx, `
 			insert into agent_security_settings (tenant_id, tamper_protection, uninstall_key_sealed, updated_by)
 			values ($1, $2, $3, $4)
 			on conflict (tenant_id) do update
@@ -116,6 +138,9 @@ func (db *DB) SetTamperProtection(ctx context.Context, tenantID uuid.UUID, on bo
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, ErrAgentSecurityUnset) {
+			return AgentSecurity{}, ErrAgentSecurityUnset
+		}
 		return AgentSecurity{}, fmt.Errorf("store: set tamper protection: %w", err)
 	}
 	return out, nil
