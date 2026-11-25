@@ -409,9 +409,16 @@ func (s *Service) approveAs(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if need < 1 {
 		need = 1
 	}
-	if len(approvals) < need {
+	humans, total, err := s.approverTally(ctx, tx, d)
+	if err != nil {
+		return false, err
+	}
+	// A rule's own vote is a standing authorization, not a person: it starts the
+	// default one-approval requirement, but for a two-person requirement it
+	// waits for people instead of counting the rule as one of them.
+	if !mayStart(need, total, humans) {
 		_, err := tx.Exec(ctx, `update patch_deployments set state_reason = $2, updated_at = $3 where deployment_id = $1`,
-			d.DeploymentID, awaitingReason(len(approvals), need), now)
+			d.DeploymentID, startWaitReason(need, total, humans), now)
 		return false, err
 	}
 	return true, s.activateDeployment(ctx, tx, tenantID, d, approvals)

@@ -55,6 +55,12 @@ func RingFor(deviceID uuid.UUID) int16 {
 
 var ErrNoRollout = errors.New("store: no rollout for that bundle")
 
+// ErrStaleRollout is the refusal of an advance whose expected ring no longer
+// matches the row: another promoter widened it in between the caller's read
+// and its advance, and the caller's soak evidence belongs to a ring the row
+// no longer holds.
+var ErrStaleRollout = errors.New("store: the rollout moved on; its ring no longer matches the one you read")
+
 // Rollout is one bundle's progress through the rings.
 type Rollout struct {
 	ID            uuid.UUID `json:"id"`
@@ -283,17 +289,39 @@ func (db *DB) ListRollouts(ctx context.Context, tenantID uuid.UUID, limit int) (
 	return out, err
 }
 
-// AdvanceRollout moves a rollout to the next ring, or completes it.
-func (db *DB) AdvanceRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, now time.Time) (int16, error) {
+// AdvanceRollout moves a rollout to the next ring, or completes it, but only
+// when the row still holds expectedRing, the ring the caller read when it
+// judged the ring soaked.
+//
+// The row lock alone is not enough on its own: it orders two promoters, it
+// does not stop the second from applying evidence the first one's ring
+// gathered. A second replica's promoter can read ring 2, soak, and be
+// scheduled late; by the time it advances, the first replica has already put
+// the row at ring 3. Without the guard it would move ring 3 to 4 on the
+// strength of ring 2's soak -- a ring entered a moment ago and never soaked.
+// Guarding the advance on the ring it was read at makes that stale advance a
+// refusal (ErrStaleRollout), not a skipped ring.
+func (db *DB) AdvanceRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, expectedRing int16, now time.Time) (int16, error) {
 	var ring int16
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		// Locked so two promoters -- one per replica -- cannot both advance the
-		// same rollout and skip a ring.
+		// same rollout and skip a ring; the guard below makes a late one a
+		// refusal rather than the second advance.
+		var status string
 		if err := tx.QueryRow(ctx,
-			`select ring from policy_rollouts where id = $1 and status = 'rolling' for update`,
-			rolloutID).Scan(&ring); err != nil {
+			`select ring, status from policy_rollouts where id = $1 for update`,
+			rolloutID).Scan(&ring, &status); err != nil {
 			return err
+		}
+		if status != "rolling" {
+			return ErrNoRollout
+		}
+		if ring != expectedRing {
+			// The row moved on since the caller read it: its soak evidence is
+			// for a ring that is no longer the row's, and widening on it would
+			// skip the ring now in place.
+			return ErrStaleRollout
 		}
 
 		if ring >= MaxRing {

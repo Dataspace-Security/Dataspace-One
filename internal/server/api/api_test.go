@@ -85,6 +85,15 @@ type fixture struct {
 	sealer  pki.Sealer
 	cmds    *commands.Service
 	mailer  *stubMailer
+	// ssoStepUpSession caches the owner's step-up-proven console session so a
+	// test that saves SSO more than once proves the factor only on the first
+	// save (a confirmed TOTP enrolment cannot be re-enrolled).
+	ssoStepUpSession *http.Cookie
+	// ssoTotpSecret / ssoTotpStep are the owner's confirmed TOTP, stashed so a
+	// test can prove the same factor on a *different* session (a break-glass
+	// session) with /me/mfa/verify rather than re-enrolling.
+	ssoTotpSecret []byte
+	ssoTotpStep   int64
 }
 
 func newFixture(t *testing.T) *fixture {

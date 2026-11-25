@@ -212,7 +212,7 @@ type Status struct {
 func Install(o Options) (Status, error) {
 	dir := o.dir()
 	st := Status{Dir: dir}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := SecureHooksDir(dir); err != nil {
 		return st, fmt.Errorf("githook: %w", err)
 	}
 	script := []byte(Script(o.HostPath))

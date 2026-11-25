@@ -18,16 +18,38 @@ import (
 )
 
 type fakeBundles struct {
-	b   *policy.Bundle
-	err error
+	latest *policy.Bundle
+	// gate stands in for the rollout gate: when set, LatestForRing returns the
+	// bundle it says is visible at that ring (nil: none), the way
+	// store.LatestBundleForRing does.
+	gate func(ring int16) *policy.Bundle
+	err  error
 }
 
-func (f fakeBundles) Latest(context.Context, uuid.UUID, *uuid.UUID) (policy.SignedBundle, error) {
+func (f fakeBundles) LatestForRing(_ context.Context, _ uuid.UUID, _ *uuid.UUID, ring int16) (policy.SignedBundle, error) {
 	if f.err != nil {
 		return policy.SignedBundle{}, f.err
 	}
-	raw, _ := json.Marshal(f.b)
-	return policy.SignedBundle{Version: f.b.Version, Payload: raw}, nil
+	b := f.latest
+	if f.gate != nil {
+		b = f.gate(ring)
+	}
+	if b == nil {
+		return policy.SignedBundle{}, bundle.ErrNoBundle
+	}
+	raw, _ := json.Marshal(b)
+	return policy.SignedBundle{Version: b.Version, Payload: raw}, nil
+}
+
+// fakeRings stands in for store.DB's DeviceRing: which rollout ring an add-in
+// device sits in.
+type fakeRings map[uuid.UUID]int16
+
+func (f fakeRings) DeviceRing(_ context.Context, _ uuid.UUID, deviceID uuid.UUID) (int16, error) {
+	if r, ok := f[deviceID]; ok {
+		return r, nil
+	}
+	return store.MaxRing, nil
 }
 
 type fakeRecorder struct {
@@ -63,8 +85,11 @@ func service(t *testing.T, policies ...policy.Policy) (*Service, *fakeRecorder, 
 	rec := &fakeRecorder{}
 	b := &policy.Bundle{Version: 7, DefaultVerdict: policy.Log, Policies: policies,
 		CorporateDomains: []string{"bank.example"}}
-	s := New(fakeBundles{b: b}, rec, func() time.Time { return time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC) })
-	return s, rec, store.MailAddinPrincipal{TenantID: uuid.New(), DeviceID: uuid.New(), TokenID: uuid.New()}
+	who := store.MailAddinPrincipal{TenantID: uuid.New(), DeviceID: uuid.New(), TokenID: uuid.New()}
+	s := New(fakeBundles{latest: b, gate: func(int16) *policy.Bundle { return b }},
+		fakeRings{who.DeviceID: store.MaxRing}, rec,
+		func() time.Time { return time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC) })
+	return s, rec, who
 }
 
 const pan = "Customer PAN ABCPE1234F, please process."
@@ -176,11 +201,66 @@ func TestAttachmentsAreRead(t *testing.T) {
 
 func TestNoBundleAllows(t *testing.T) {
 	rec := &fakeRecorder{}
-	s := New(fakeBundles{err: bundle.ErrNoBundle}, rec, nil)
+	s := New(fakeBundles{err: bundle.ErrNoBundle}, nil, rec, nil)
 	got, err := s.Check(context.Background(), store.MailAddinPrincipal{TenantID: uuid.New(), DeviceID: uuid.New()},
 		Request{Mailbox: "a@bank.example", Body: pan, Recipients: []string{"gmail.com"}})
 	if err != nil || !got.Allow {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+// A bundle still moving through the rings (or halted) must not be enforced by
+// the add-in for a device whose ring it has not reached: the add-in serves the
+// same rollout-gated bundle the endpoints in that ring run, not the raw newest
+// signed bundle.
+func TestTheAddInEnforcesTheRolloutGatedBundle(t *testing.T) {
+	rec := &fakeRecorder{}
+	tenant := uuid.New()
+	pilotDev := uuid.New()
+	generalDev := uuid.New()
+
+	// The published bundle everyone has had: nothing about email.
+	// The new bundle (v9) has a rule that blocks a PAN to an outside recipient
+	// in Gmail; it is still in the pilot ring, so it is not yet in force for
+	// the canary or the general population.
+	old := &policy.Bundle{Version: 7, DefaultVerdict: policy.Log,
+		CorporateDomains: []string{"bank.example"}}
+	strict := &policy.Bundle{Version: 9, DefaultVerdict: policy.Log,
+		CorporateDomains: []string{"bank.example"},
+		Policies: []policy.Policy{rule("ext", policy.Block, "external")}}
+
+	s := New(
+		fakeBundles{gate: func(ring int16) *policy.Bundle {
+			if ring >= store.MaxRing {
+				return strict
+			}
+			return old
+		}},
+		fakeRings{pilotDev: store.RingCanary, generalDev: store.MaxRing}, rec, nil)
+
+	// The add-in for a device in the canary ring runs v7: a PAN to Gmail is
+	// not blocked. This is the exact shape of the bug -- the raw-newest
+	// bundle (v9) would block it.
+	got, err := s.Check(context.Background(),
+		store.MailAddinPrincipal{TenantID: tenant, DeviceID: pilotDev},
+		Request{Mailbox: "asha@bank.example", Body: pan, Recipients: []string{"gmail.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != VerdictAllow || !got.Allow {
+		t.Fatalf("a canary-ring add-in enforced the pilot-ring bundle: %+v, want allow", got)
+	}
+
+	// The add-in for a device in the general ring runs v9: the same message
+	// blocks there.
+	got, err = s.Check(context.Background(),
+		store.MailAddinPrincipal{TenantID: tenant, DeviceID: generalDev},
+		Request{Mailbox: "asha@bank.example", Body: pan, Recipients: []string{"gmail.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != VerdictBlock || got.Allow {
+		t.Fatalf("the general-ring add-in did not enforce the rollout-completed bundle: %+v, want block", got)
 	}
 }
 

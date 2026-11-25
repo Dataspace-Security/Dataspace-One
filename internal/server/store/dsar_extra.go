@@ -61,6 +61,35 @@ type SubjectErasure struct {
 	Counts   map[string]int `json:"counts"`
 }
 
+// SubjectCleanupTask is a data-at-rest clean-up task whose owner is the
+// person being exported (0111): the file on their device, what they were
+// asked to do with it, and the account it was matched to.
+type SubjectCleanupTask struct {
+	ID         uuid.UUID `json:"id"`
+	Hostname   string    `json:"hostname"`
+	Path       string    `json:"path"`
+	Label      string    `json:"label"`
+	Action     string    `json:"action"`
+	Status     string    `json:"status"`
+	OwnerRef   string    `json:"owner_ref,omitempty"`
+	OwnerEmail string    `json:"owner_email,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// SubjectRemoteSession is a remote-connect session whose desktop account is
+// the person being exported (0115): who viewed the screen, under what
+// capability, and when. The grant token is never in the record.
+type SubjectRemoteSession struct {
+	ID              uuid.UUID  `json:"id"`
+	Hostname        string     `json:"hostname"`
+	TechnicianEmail string     `json:"technician_email"`
+	State           string     `json:"state"`
+	Consent         string     `json:"consent"`
+	LocalUser       string     `json:"local_user"`
+	RequestedAt     time.Time  `json:"requested_at"`
+	EndedAt         *time.Time `json:"ended_at,omitempty"`
+}
+
 // SubjectHash is how an erased identifier is referred to afterwards: the
 // sha256 of the tenant id and the lower-cased identifier. Salted with the
 // tenant so the same person erased in two workspaces does not share a
@@ -74,6 +103,18 @@ func SubjectHash(tenantID uuid.UUID, identifier string) []byte {
 	return h.Sum(nil)
 }
 
+// refNamesTheSubject is the predicate, over a free-text user reference (a
+// device owner, a desktop account), that the reference names the person being
+// exported. The identifier is their email; a user reference is that email,
+// the account's local part, or a backslash domain\user form. Any of the three
+// naming the person is a match. The identifier is bound as parameter idx.
+func refNamesTheSubject(col string, idx int) string {
+	return fmt.Sprintf(`(lower(%[1]s) = lower($%[2]d)
+	      or lower(split_part(%[1]s, '@', 1)) = lower(split_part($%[2]d, '@', 1))
+	      or lower(split_part(replace(%[1]s, chr(92), '@'), '@', 2)) = lower(split_part($%[2]d, '@', 1)))`,
+		col, idx)
+}
+
 func findSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, identifier string, rec *SubjectRecord) error {
 	capped := func(n int, category string) {
 		if n == subjectPageSize {
@@ -81,9 +122,68 @@ func findSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ide
 		}
 	}
 
+	// Clean-up tasks (0111) whose owner is the person: the file on their
+	// device and the account it was matched to. Matched by the owner's email
+	// or the device-reported owner reference, the same ref shape subjectAccounts
+	// resolves elsewhere.
+	rows, err := tx.Query(ctx, `
+		select t.id, coalesce(d.hostname, ''), t.path, t.label, t.action, t.status,
+		       t.owner_ref, coalesce(t.owner_email, ''), t.created_at
+		from cleanup_tasks t
+		left join devices d on d.tenant_id = t.tenant_id and d.id = t.device_id
+		where lower(t.owner_email) = lower($1) or `+refNamesTheSubject("t.owner_ref", 1)+`
+		order by t.created_at desc
+		limit $2`, identifier, subjectPageSize)
+	if err != nil {
+		return fmt.Errorf("find clean-up tasks: %w", err)
+	}
+	for rows.Next() {
+		var c SubjectCleanupTask
+		if err := rows.Scan(&c.ID, &c.Hostname, &c.Path, &c.Label, &c.Action,
+			&c.Status, &c.OwnerRef, &c.OwnerEmail, &c.CreatedAt); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan clean-up task: %w", err)
+		}
+		rec.CleanupTasks = append(rec.CleanupTasks, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	capped(len(rec.CleanupTasks), "cleanup_tasks")
+
+	// Remote sessions (0115) whose desktop account answered the consent:
+	// local_user is the account the kernel named. Matched the way a user
+	// reference is matched elsewhere in this export.
+	rows, err = tx.Query(ctx, `
+		select s.id, coalesce(d.hostname, ''), s.technician_email, s.state, s.consent,
+		       s.local_user, s.requested_at, s.ended_at
+		from remote_sessions s
+		left join devices d on d.tenant_id = s.tenant_id and d.id = s.device_id
+		where `+refNamesTheSubject("s.local_user", 1)+`
+		order by s.requested_at desc
+		limit $2`, identifier, subjectPageSize)
+	if err != nil {
+		return fmt.Errorf("find remote sessions: %w", err)
+	}
+	for rows.Next() {
+		var s SubjectRemoteSession
+		if err := rows.Scan(&s.ID, &s.Hostname, &s.TechnicianEmail, &s.State, &s.Consent,
+			&s.LocalUser, &s.RequestedAt, &s.EndedAt); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan remote session: %w", err)
+		}
+		rec.RemoteSessions = append(rec.RemoteSessions, s)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	capped(len(rec.RemoteSessions), "remote_sessions")
+
 	// False-positive reports: keyed by the event, not the person, so they
 	// are attributed through the event that names them.
-	rows, err := tx.Query(ctx, `
+	rows, err = tx.Query(ctx, `
 		select f.device_id, f.event_id, f.policy_id, coalesce(f.comment, ''), f.reported_at
 		from false_positive_reports f
 		where exists (
@@ -295,6 +395,35 @@ func eraseSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id
 		return fmt.Errorf("erase tamper report detail: %w", err)
 	}
 	counts.TamperReports = int(tag.RowsAffected())
+
+	// Clean-up tasks about the person's files: blank the identifying owner
+	// columns to the erasure placeholder (the task's file and the action
+	// asked of it stay: they are about the file, not the person). The same
+	// ref predicate the export used, so erasure reaches exactly the rows an
+	// export would have found.
+	tag, err = tx.Exec(ctx, `
+		update cleanup_tasks t
+		set owner_ref = $2, owner_email = $2
+		where (lower(t.owner_email) = lower($1) or `+refNamesTheSubject("t.owner_ref", 1)+`)
+		  and t.owner_ref <> $2`,
+		identifier, erasedPlaceholder)
+	if err != nil {
+		return fmt.Errorf("erase clean-up task owner: %w", err)
+	}
+	counts.CleanupTasks = int(tag.RowsAffected())
+
+	// Remote sessions the person's desktop account answered: blank local_user
+	// to the placeholder, keep the session (the technician's visit, not the
+	// person's).
+	tag, err = tx.Exec(ctx, `
+		update remote_sessions s
+		set local_user = $2
+		where `+refNamesTheSubject("s.local_user", 1)+`
+		  and s.local_user <> $2`, identifier, erasedPlaceholder)
+	if err != nil {
+		return fmt.Errorf("erase remote session local user: %w", err)
+	}
+	counts.RemoteSessions = int(tag.RowsAffected())
 	return nil
 }
 

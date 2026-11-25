@@ -283,7 +283,8 @@ func TestAWiderRingDoesNotReceiveAFreshBundle(t *testing.T) {
 		t.Fatalf("active rollout: %v", err)
 	}
 	for ring := int16(store.RingCanary); ring <= store.MaxRing; ring++ {
-		if _, err := f.env.DB.AdvanceRollout(t.Context(), f.tenant.ID, rl.ID, time.Now()); err != nil {
+		// expected is the ring the row holds: one below the target this advance moves to.
+		if _, err := f.env.DB.AdvanceRollout(t.Context(), f.tenant.ID, rl.ID, ring-1, time.Now()); err != nil {
 			t.Fatalf("advance to ring %d: %v", ring, err)
 		}
 	}

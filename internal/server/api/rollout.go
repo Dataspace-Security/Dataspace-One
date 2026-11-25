@@ -196,10 +196,18 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ring, err := s.db.AdvanceRollout(r.Context(), p.TenantID, id, time.Now())
+	// active.Ring is the ring the assessment above was made on: if a sibling
+	// operator widened the rollout between the read and this call, the advance
+	// is refused and the operator re-assesses the new ring instead of
+	// widening it on the strength of evidence for a ring it no longer holds.
+	ring, err := s.db.AdvanceRollout(r.Context(), p.TenantID, id, active.Ring, time.Now())
 	if err != nil {
 		if errors.Is(err, store.ErrNoRollout) {
 			writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+			return
+		}
+		if errors.Is(err, store.ErrStaleRollout) {
+			writeError(w, r, http.StatusConflict, "the rollout moved on while this was being assessed; check its ring and promote again")
 			return
 		}
 		s.fail(w, r, err)

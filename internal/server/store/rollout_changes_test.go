@@ -63,7 +63,7 @@ func TestRolloutChangesSinceNamesOnlyTenantsWhoseRolloutChanged(t *testing.T) {
 		}
 	}
 
-	if _, err := env.DB.AdvanceRollout(ctx, changed.ID, rolloutA.ID, time.Now()); err != nil {
+	if _, err := env.DB.AdvanceRollout(ctx, changed.ID, rolloutA.ID, store.RingInternal, time.Now()); err != nil {
 		t.Fatalf("advance rollout: %v", err)
 	}
 
