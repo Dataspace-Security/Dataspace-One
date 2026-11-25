@@ -240,7 +240,8 @@ export type DeviceProtectionState =
   | "no_policies"
   | "monitoring_only"
   | "os_cannot_block"
-  | "emergency_stop";
+  | "emergency_stop"
+  | "uninstalled";
 
 /**
  * The fleet's protection picture, computed once on the server so Home and
@@ -262,6 +263,8 @@ export interface Home {
     no_policies: number;
     os_cannot_block: number;
     emergency_stop: number;
+    /** Removed with the uninstall code; not part of `live`. */
+    uninstalled: number;
   };
   emergency_stop: boolean;
   events_enforced_day: number;
@@ -514,6 +517,10 @@ export interface Device {
   RetiredBy?: string | null;
   /** Resolved from RetiredBy server-side. Empty when RetiredBy is unset. */
   RetiredByEmail?: string;
+  /** The uninstall tombstone: when the agent reported it was removed with the
+   *  uninstall code. Null for a device still in the fleet. Cleared by a later
+   *  heartbeat or a re-enrolment. */
+  UninstalledAt?: string | null;
 
   /**
    * Whether the endpoint reported its kernel enforcement shim attached.

@@ -196,6 +196,27 @@ protection back on if any machines keep it. Intune and similar tools cannot
 put a different code on each device's command line. See the deployment
 guides in [deploy/](deploy/README.md).
 
+#### The uninstall tombstone
+
+An authorised uninstall leaves a record the console can show, so a device that
+was removed on purpose reads **Uninstalled** rather than going silent. The agent
+writes `<data-dir>/uninstalled.json` after the code check and before the
+service is removed, then reports it once (immediately, or on the next
+heartbeat if the control plane was unreachable). The server records the time on
+the device (`uninstalled_at`) and the console shows "Uninstalled · <time>",
+leaves the device out of the enrolled and protected counts, and offers an
+Uninstalled filter. A heartbeat more than five minutes later, or a
+re-enrolment, clears it.
+
+Limits:
+
+- **No tamper protection, no tombstone.** Without protection no code is
+  checked, so an uninstall is indistinguishable from the agent stopping; the
+  device goes silent.
+- **`-purge` while offline loses it.** `uninstall -purge` deletes the data
+  directory. If the control plane cannot be reached at that moment, the
+  unreported tombstone is deleted with it and the device goes silent.
+
 ### When no code is needed
 
 These are the escape hatches the uninstall command allows:
