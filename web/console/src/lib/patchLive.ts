@@ -501,15 +501,24 @@ export function kevLine(r: Pick<PatchUpdate, "kev" | "kev_due">): string {
   return `Known exploited (CISA KEV): ${cves}${r.kev_due ? ` · CISA due ${r.kev_due}` : ""}${ransom}`;
 }
 
-/** The header's headline: "82% fully patched" or why there is no figure. */
+/**
+ * The header's headline: "82% fully patched" or why there is no figure.
+ * A figure only means something against a catalogue: with no approved
+ * package yet, every device is vacuously "compliant", and "100% fully
+ * patched" would be a 100 on an empty exam.
+ */
 export function complianceHeadline(c: PatchCompliance): string {
-  if (c.percent === null || c.total === 0) return "No devices yet";
+  if (c.total === 0) return "No devices yet";
+  if (c.approved_packages === 0) return "No catalogue yet";
+  if (c.percent === null) return "No figure yet";
   return `${c.percent}% fully patched`;
 }
 
 /** The header's detail line. */
 export function complianceDetail(c: PatchCompliance): string {
   if (c.total === 0) return "Devices appear here once they are enrolled.";
+  if (c.approved_packages === 0)
+    return "There is no approved patch to be missing yet: the catalogue is empty.";
   const parts = [
     `${c.compliant} of ${c.total} devices have every approved patch`,
   ];
@@ -524,7 +533,7 @@ export function complianceDetail(c: PatchCompliance): string {
 }
 
 export function complianceTone(c: PatchCompliance): PatchTone {
-  if (c.percent === null) return "info";
+  if (c.percent === null || c.approved_packages === 0) return "info";
   if (c.percent >= 90) return "good";
   if (c.percent >= 60) return "warning";
   return "critical";

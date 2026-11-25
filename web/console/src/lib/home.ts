@@ -329,12 +329,33 @@ export function posture(input: {
   /** Ids of devices with a coverage gap (GET /devices/coverage). When given,
    *  a device with a gap does not count as protected. */
   gapped?: ReadonlySet<string>;
+  /** The server's "how many devices are protected" (GET /home). When present
+   *  it is the answer for the card: one definition of protected, computed on
+   *  the server, so Home and the Devices page cannot disagree. */
+  protected?: { protected: number; live: number };
   now: Date;
 }): PostureCard[] {
   const cards: PostureCard[] = [];
   const latest = input.summary.bundle_version;
 
-  if (input.devices) {
+  if (input.protected) {
+    const p = pct(input.protected.protected, input.protected.live);
+    cards.push({
+      id: "devices",
+      label: "Devices protected",
+      percent: p,
+      value:
+        input.protected.live === 0
+          ? "None yet"
+          : `${input.protected.protected} of ${input.protected.live}`,
+      sub:
+        input.protected.live === 0
+          ? "Add your first device"
+          : "checked in, on a live policy, able to enforce it, stop off",
+      href: input.protected.live === 0 ? "/devices/add" : "/devices",
+      tone: input.protected.live === 0 ? "neutral" : toneFor(p),
+    });
+  } else if (input.devices) {
     const live = liveDevices(input.devices);
     const ok = live.filter(
       (d) => isProtected(d, latest, input.now) && !input.gapped?.has(d.ID),
@@ -419,6 +440,7 @@ export function posture(input: {
  * higher, unknown devices included -- silence never counts as patched.
  */
 export function patchCard(c: PatchCompliance): PostureCard {
+  const noCatalogue = c.approved_packages === 0;
   const percent = c.percent ?? undefined;
   const parts: string[] = [];
   if (c.missing > 0) parts.push(`${c.missing} missing an approved patch`);
@@ -430,16 +452,23 @@ export function patchCard(c: PatchCompliance): PostureCard {
   return {
     id: "patches",
     label: "Patch compliance",
-    percent,
+    percent: noCatalogue ? undefined : percent,
     value:
-      c.total === 0 || percent === undefined ? "No devices" : `${percent}%`,
+      c.total === 0 || percent === undefined
+        ? "No devices"
+        : noCatalogue
+          ? "No catalogue"
+          : `${percent}%`,
     sub:
       c.total === 0
         ? "no devices enrolled yet"
-        : parts.length > 0
-          ? parts.join(" · ")
-          : `all ${c.total} devices have every approved patch`,
+        : noCatalogue
+          ? "no approved patch yet, so there is nothing to be fully patched against"
+          : parts.length > 0
+            ? parts.join(" · ")
+            : `all ${c.total} devices have every approved patch`,
     href: "/patches/needed",
-    tone: c.total === 0 ? "neutral" : toneFor(percent),
+    // An empty catalogue is not a 100 to celebrate: it is "nothing to measure".
+    tone: c.total === 0 || noCatalogue ? "neutral" : toneFor(percent),
   };
 }

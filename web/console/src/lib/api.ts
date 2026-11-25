@@ -222,6 +222,47 @@ export interface Summary {
   risk_bands: Record<RiskBand, number>;
   events_day: number;
   events_block_day: number;
+  /** Events the endpoint actually carried out today, not merely verdicted. */
+  events_enforced_day: number;
+  policies_enabled: number;
+  bundle_version: number;
+}
+
+/** One device's specific protection state, from the server's home.Compute. */
+export type DeviceProtectionState =
+  | "protected"
+  | "offline"
+  | "no_policies"
+  | "monitoring_only"
+  | "os_cannot_block"
+  | "emergency_stop";
+
+/**
+ * The fleet's protection picture, computed once on the server so Home and
+ * Devices read the same "Protected" (GET /api/v1/home).
+ */
+export interface Home {
+  devices: {
+    id: string;
+    hostname: string;
+    state: DeviceProtectionState;
+    reason?: string;
+  }[];
+  counts: {
+    live: number;
+    protected: number;
+    enforcing: number;
+    monitoring: number;
+    offline: number;
+    no_policies: number;
+    os_cannot_block: number;
+    emergency_stop: number;
+  };
+  emergency_stop: boolean;
+  events_enforced_day: number;
+  incidents_open: number;
+  incidents_overdue: number;
+  incidents_resolved_week: number;
   policies_enabled: number;
   bundle_version: number;
 }
@@ -1877,6 +1918,7 @@ export const api = {
     }),
 
   summary: () => request<Summary>("/api/v1/summary"),
+  home: () => request<Home>("/api/v1/home"),
 
   license: () => request<LicenseState>("/api/v1/license"),
 

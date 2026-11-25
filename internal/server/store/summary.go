@@ -30,6 +30,11 @@ type Summary struct {
 
 	EventsDay      int `json:"events_day"`
 	EventsBlockDay int `json:"events_block_day"`
+	// EventsEnforcedDay counts events whose verdict the endpoint carried out
+	// (the enforced flag is set): "blocked today" is a count of operations
+	// stopped, not of verdicts that said block while a device in monitor mode
+	// let the operation go ahead.
+	EventsEnforcedDay int `json:"events_enforced_day"`
 
 	PoliciesEnabled int   `json:"policies_enabled"`
 	BundleVersion   int64 `json:"bundle_version"`
@@ -69,16 +74,17 @@ func (db *DB) summaryOver(ctx context.Context, tenantID uuid.UUID, now time.Time
 			  (select count(*) from devices where last_seen_at > $1 and retired_at is null),
 			  (select count(*) from incidents where status = 'new'),
 			  (select count(*) from incidents where status in ('investigating', 'waiting')),
-			  (select count(*) from incidents where status = 'resolved' and updated_at > $2),
+			  (select count(*) from incidents where status = 'resolved' and resolved_at > $2),
 			  (select count(*) from incidents where status <> 'resolved' and sla_due_at < $3),
 			  (select count(*) from events where occurred_at > $4),
 			  (select count(*) from events where occurred_at > $4 and verdict in ('block','quarantine')),
+			(select count(*) from events where occurred_at > $4 and enforced),
 			  (select count(*) from policies where enabled),
 			  (select coalesce(max(version), 0) from policy_bundles)`,
 			dayAgo, weekAgo, now, since,
 		).Scan(&s.Devices, &s.DevicesQuarantined, &s.DevicesSeenToday,
 			&s.IncidentsOpen, &s.IncidentsInvestigating, &s.IncidentsResolvedWeek, &s.IncidentsOverdue,
-			&s.EventsDay, &s.EventsBlockDay, &s.PoliciesEnabled, &s.BundleVersion)
+			&s.EventsDay, &s.EventsBlockDay, &s.EventsEnforcedDay, &s.PoliciesEnabled, &s.BundleVersion)
 		if err != nil {
 			return err
 		}

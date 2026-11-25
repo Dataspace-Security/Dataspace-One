@@ -1,0 +1,148 @@
+package home
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// One device, one fact at a time: each test flips a single input and checks
+// exactly which of the six states comes out, so a future change to the
+// definition shows up here rather than on a screen that quietly lies.
+
+func base() Device {
+	now := time.Now()
+	return Device{
+		ID:         uuid.New(),
+		Hostname:   "bank-ws-042",
+		OS:         "linux",
+		Mode:       "enforce",
+		LastSeenAt: &now,
+		EnrolledAt: now.Add(-time.Hour),
+		HasPolicy:  true,
+	}
+}
+
+func input(d Device, emergency bool, now time.Time) Input {
+	return Input{Devices: []Device{d}, EmergencyStop: emergency, Now: now}
+}
+
+func TestProtectedHoldsOnlyWhenEverythingHolds(t *testing.T) {
+	d := base()
+	got := Compute(input(d, false, time.Now()))
+	if got.Devices[0].State != StateProtected || got.Devices[0].Reason != "" {
+		t.Fatalf("a fully covered device: %+v, want protected with no reason", got.Devices[0])
+	}
+	if got.Counts.Protected != 1 || got.Counts.Enforcing != 1 || got.Counts.Live != 1 {
+		t.Errorf("counts %+v, want one in protected/enforcing/live", got.Counts)
+	}
+}
+
+func TestOfflineOutranksEverythingAboutTheStaleMachine(t *testing.T) {
+	d := base()
+	d.LastSeenAt = ptr(time.Now().Add(-48 * time.Hour))
+	d.Mode = "monitor" // even a monitor-mode fact is stale: last heartbeat wins
+	got := Compute(input(d, false, time.Now()))
+	if got.Devices[0].State != StateOffline {
+		t.Fatalf("state = %q, want offline", got.Devices[0].State)
+	}
+	if got.Counts.Offline != 1 || got.Counts.Live != 0 {
+		t.Errorf("counts %+v: an offline device is not live", got.Counts)
+	}
+}
+
+func TestTheEmergencyStopFreezesEveryLiveDevice(t *testing.T) {
+	d := base()
+	got := Compute(input(d, true, time.Now()))
+	if got.Devices[0].State != StateEmergencyStop || !got.EmergencyStop {
+		t.Fatalf("state = %q, want emergency_stop (and the flag passed through)", got.Devices[0].State)
+	}
+}
+
+func TestNoPoliciesIsNamedRatherThanHidden(t *testing.T) {
+	d := base()
+	d.HasPolicy = false
+	got := Compute(input(d, false, time.Now()))
+	if got.Devices[0].State != StateNoPolicies || got.Devices[0].Reason == "" {
+		t.Fatalf("state = %q reason = %q, want no_policies with the fix sentence", got.Devices[0].State, got.Devices[0].Reason)
+	}
+}
+
+func TestMonitorModeIsMonitoringOnly(t *testing.T) {
+	d := base()
+	d.Mode = "monitor"
+	got := Compute(input(d, false, time.Now()))
+	if got.Devices[0].State != StateMonitoringOnly {
+		t.Fatalf("state = %q, want monitoring_only", got.Devices[0].State)
+	}
+}
+
+// A device on an OS whose enforcement hook does not exist yet: set to enforce,
+// online, with a live policy, but its platform cannot carry out the block.
+// The state and the reason must name the platform, from one source.
+func TestAnOsWithNoHookIsNotProtected(t *testing.T) {
+	for _, os := range []string{"darwin", "windows"} {
+		d := base()
+		d.OS = os
+		got := Compute(input(d, false, time.Now()))
+		if got.Devices[0].State != StateOSCantBlock || got.Devices[0].Reason == "" {
+			t.Errorf("%s: state = %q reason = %q, want os_cannot_block with the platform's fix", os, got.Devices[0].State, got.Devices[0].Reason)
+		}
+	}
+	// Linux has a hook that exists today (fanotify), so the same device is
+	// protected: the matrix, not a second copy of it, decides.
+	d := base()
+	d.OS = "linux"
+	if got := Compute(input(d, false, time.Now())); got.Devices[0].State != StateProtected {
+		t.Errorf("linux: state = %q, want protected", got.Devices[0].State)
+	}
+}
+
+// A fresh device that has never heartbeated is not "offline" yet: it was just
+// enrolled, so the same 24-hour window that governs silence governs it.
+func TestAFreshEnrolledDeviceIsOnline(t *testing.T) {
+	d := base()
+	d.LastSeenAt = nil
+	d.EnrolledAt = time.Now().Add(-time.Hour)
+	if got := Compute(input(d, false, time.Now())); got.Devices[0].State != StateProtected {
+		t.Fatalf("state = %q, want protected (enrolled an hour ago)", got.Devices[0].State)
+	}
+	d.EnrolledAt = time.Now().Add(-48 * time.Hour)
+	if got := Compute(input(d, false, time.Now())); got.Devices[0].State != StateOffline {
+		t.Fatalf("state = %q, want offline (enrolled two days ago, never reported)", got.Devices[0].State)
+	}
+}
+
+func TestTheLabelsAreTheConsoleWording(t *testing.T) {
+	want := map[string]string{
+		StateProtected:      "Protected",
+		StateOffline:        "Offline",
+		StateNoPolicies:     "No policies",
+		StateMonitoringOnly: "Monitoring only",
+		StateOSCantBlock:    "OS can't block",
+		StateEmergencyStop:  "Emergency stop",
+	}
+	for state, label := range want {
+		if got := Label(state); got != label {
+			t.Errorf("Label(%q) = %q, want %q", state, got, label)
+		}
+	}
+}
+
+func TestTheFleetFiguresPassThrough(t *testing.T) {
+	in := input(base(), false, time.Now())
+	in.EventsEnforcedDay = 42
+	in.IncidentsOpen = 3
+	in.IncidentsOverdue = 1
+	in.IncidentsResolvedWeek = 5
+	in.PoliciesEnabled = 7
+	in.BundleVersion = 9
+	got := Compute(in)
+	if got.EventsEnforcedDay != 42 || got.IncidentsOpen != 3 || got.IncidentsOverdue != 1 ||
+		got.IncidentsResolvedWeek != 5 || got.PoliciesEnabled != 7 || got.BundleVersion != 9 {
+		t.Errorf("fleet figures not passed through: %+v", got)
+	}
+}
+
+func ptr(t time.Time) *time.Time { return &t }

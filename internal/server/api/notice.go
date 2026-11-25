@@ -356,9 +356,9 @@ footer{color:#444;font-size:.9rem;margin-top:2.5rem}
 <li>keystrokes;</li>
 <li>your browsing history &mdash; only the destination of an action that matched a policy;</li>
 <li>your location;</li>
-<li>lists of the programs or processes you run;</li>
-<li>the content of your messages or files beyond the masked snippet around a match.</li>
+<li>lists of the programs or processes you run.</li>
 </ul>
+<p>File contents are checked on your device and are not sent in normal operation: an event records the detector that matched, a count, and the file's name and type. Two separate features can move a file's contents &mdash; when an administrator retrieves a specific file from a device, and a remote-support session &mdash; and both are off by default and on the audit log.</p>
 
 <h2>How long it is kept</h2>
 <ul>
