@@ -204,6 +204,14 @@ type Promotion struct {
 	// rollout.MinReportingForAutoPromote of its machines reported an
 	// outcome, so it does not widen on its own; a person advances it.
 	AwaitingDevices bool `json:"awaiting_devices,omitempty"`
+	// ReportingNeeded is the ring's reporting floor (rollout.ReportingFloor
+	// over the machines in the ring that need the patch).
+	ReportingNeeded int `json:"reporting_needed"`
+	// Skipped: a ring after the first in which no machine needs the patch
+	// (none is in it, or it applies to none), passed without a soak.
+	// Promote is set; a cautious speed, the auto-ring limit and the window
+	// still apply. The promoter records the skip in the audit log.
+	Skipped bool `json:"skipped,omitempty"`
 	// OutsideWindow: it passed, but the tenant's promotion window is closed
 	// or promotion is frozen.
 	OutsideWindow bool   `json:"outside_window,omitempty"`
@@ -250,14 +258,23 @@ func assessPromotion(d Deployment, c ringCounts, now time.Time, w store.RolloutW
 		p.SuccessPct = p.Succeeded * 100 / p.Considered
 	}
 
+	// The machines of a ring that count are those that need the patch: one
+	// it does not apply to will never report an outcome. A ring after the
+	// first with none of them is skipped; the first ring never is.
+	floor, skip := rollout.ReportingFloor(d.CurrentRing == 0, p.Considered)
+	p.ReportingNeeded = floor
 	switch {
+	case skip:
+		p.Soaked, p.Skipped, p.Promote = true, true, true
+		p.Reason = fmt.Sprintf("no machine in the %s ring needs the patch, so there is nothing to soak", p.RingName)
 	case !p.Soaked:
 		p.Reason = fmt.Sprintf("soaking for another %s (%d of %d installed so far)",
 			end.Sub(now).Round(time.Minute), p.Succeeded, p.Considered)
 		return p
-	case d.Speed != rollout.SpeedEmergency && p.Reporting < rollout.MinReportingForAutoPromote:
+	case d.Speed != rollout.SpeedEmergency && p.Reporting < floor:
 		// The policy rollout's reporting floor: a ring widens on its own only
-		// once two or more of its machines have reported an outcome for the
+		// once its floor (two, or every machine of a smaller later ring that
+		// needs the patch) of its machines have reported an outcome for the
 		// patch. A ring where no machine needs it (or none is in it) used to
 		// pass at once, so a patch reached the wider rings with no pilot
 		// evidence at all. Emergency speed is exempt, as for a policy
@@ -268,11 +285,10 @@ func assessPromotion(d Deployment, c ringCounts, now time.Time, w store.RolloutW
 		p.AwaitingDevices, p.AwaitingPerson = true, true
 		if p.Considered == 0 {
 			p.Reason = fmt.Sprintf("no machine in the %s ring needs the patch, so it will not advance on its own; "+
-				"it needs %d or more reporting machines, or a manual advance", p.RingName, rollout.MinReportingForAutoPromote)
+				"it needs %d or more reporting machines, or a manual advance", p.RingName, floor)
 		} else {
-			p.Reason = fmt.Sprintf("%d machine(s) in the %s ring have reported on the patch; "+
-				"it needs %d or more to advance on its own, or a manual advance",
-				p.Reporting, p.RingName, rollout.MinReportingForAutoPromote)
+			p.Reason = rollout.AwaitingDevicesReason(p.RingName, p.Considered, p.Reporting, floor,
+				"machine", "on the patch", "manual advance")
 		}
 		return p
 	case p.SuccessPct < d.MinSuccessPct:
@@ -507,4 +523,111 @@ func (s *Service) announceHalt(ctx context.Context, tenantID uuid.UUID, n haltNo
 // promoter pass. Set once at startup.
 func (s *Service) SetHaltHook(f func(ctx context.Context, tenantID uuid.UUID, title, body, link string)) {
 	s.onHalt = f
+}
+
+// AdvanceThroughRings widens an active deployment ring by ring through every
+// remaining ring, into its last ring, where it completes as usual. It is a
+// person's action, like DeploymentAction's advance: an unfinished soak, the
+// success threshold, too few reporting machines and a cautious speed do not
+// stop it. It stops at the first ring where the tenant's promotion window is
+// frozen or closed, the ring is over its failure threshold, or machines are
+// still mid-install, and says which. Each ring passed is audited as
+// deployment.advanced, and the whole action as
+// deployment.advanced_through_rings.
+//
+// Only after the first ring has passed (rollout.ErrPilotNotPassed's words).
+func (s *Service) AdvanceThroughRings(ctx context.Context, tenantID uuid.UUID, actor, id string) (rollout.Walk, Deployment, error) {
+	var (
+		walk rollout.Walk
+		out  Deployment
+	)
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select 1 from patch_deployments where deployment_id = $1 for update`, id); err != nil {
+			return err
+		}
+		d, err := s.getDeploymentCounted(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if d.State != "active" {
+			return errf(ErrConflict, "can only advance an active deployment (is %s)", d.State)
+		}
+		last := len(d.Rings) - 1
+		if d.CurrentRing < 1 {
+			return errf(ErrConflict, "%s", rollout.ErrPilotNotPassed.Error())
+		}
+		if d.CurrentRing >= last {
+			return errf(ErrConflict, "already on the last ring")
+		}
+		w, err := store.RolloutWindowTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		walk = rollout.Walk{FromRing: d.CurrentRing, Ring: d.CurrentRing, RingName: d.Rings[d.CurrentRing].Name}
+		for d.CurrentRing < last {
+			name := d.Rings[d.CurrentRing].Name
+			if why, frozen := rollout.WindowStop(w, s.now()); why != "" {
+				walk.Stop(name, why, frozen)
+				break
+			}
+			c, err := ringCountsFor(ctx, tx, d, d.CurrentRing)
+			if err != nil {
+				return err
+			}
+			if c.overThreshold(d.MaxFailurePct) {
+				walk.Stop(name, fmt.Sprintf("%d of %d machines failed, over the %d%% failure threshold",
+					c.bad(), c.considered(), d.MaxFailurePct), false)
+				break
+			}
+			var busy int
+			if err := tx.QueryRow(ctx, `
+				select count(*) from patch_targets
+				where deployment_id = $1 and ring = $2
+				  and state in ('assigned','downloading','downloaded','staged','deferred','installing')`,
+				id, d.CurrentRing).Scan(&busy); err != nil {
+				return err
+			}
+			if busy > 0 {
+				walk.Stop(name, fmt.Sprintf("%d machine(s) are still downloading, staged or installing", busy), false)
+				break
+			}
+			from, ring := d.CurrentRing, d.CurrentRing+1
+			now := s.nowStr()
+			reason := fmt.Sprintf("advanced through the remaining rings by %s", actor)
+			if _, err := tx.Exec(ctx, `
+				update patch_deployments set current_ring = $2, state_reason = $3, updated_at = $4, ring_entered_at = $4
+				where deployment_id = $1 and state = 'active'`, id, ring, reason, now); err != nil {
+				return err
+			}
+			if err := s.restorePulled(ctx, tx, id, ring); err != nil {
+				return err
+			}
+			if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "deployment.advanced", ObjectType: "deployment",
+				ObjectID: id, PackageID: d.PackageID, Details: map[string]any{"from_ring": from, "ring": ring,
+					"ring_name": d.Rings[ring].Name, "through_remaining_rings": true}}); err != nil {
+				return err
+			}
+			d.CurrentRing, d.RingEnteredAt = ring, now
+			if err := s.ensureTargetsForDeployment(ctx, tx, tenantID, id); err != nil {
+				return err
+			}
+			walk.Step(from, ring, d.Rings[from].Name, d.Rings[ring].Name)
+		}
+		if len(walk.Steps) == 0 {
+			// Nothing widened: the refusal is the answer, and nothing to audit.
+			return errf(ErrConflict, "%s", walk.StopReason)
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "deployment.advanced_through_rings",
+			ObjectType: "deployment", ObjectID: id, PackageID: d.PackageID, Details: map[string]any{
+				"from_ring": walk.FromRing, "to_ring": walk.Ring, "steps": walk.Steps,
+				"stopped": walk.Stopped, "stop_reason": walk.StopReason}}); err != nil {
+			return err
+		}
+		if err := s.evaluate(ctx, tx, tenantID, id, -1); err != nil {
+			return err
+		}
+		out, err = s.getDeploymentCounted(ctx, tx, id)
+		return err
+	})
+	return walk, out, err
 }
