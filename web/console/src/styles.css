@@ -844,6 +844,9 @@ tbody tr[data-retired="true"] .badge {
   background: var(--rail);
   color: var(--text-primary);
   min-width: 0;
+  /* A select sizes to its longest option; a long email must not push the
+     page sideways on a phone. */
+  max-width: 100%;
 }
 textarea.input {
   height: auto;
@@ -1814,6 +1817,22 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
   font-size: 15px;
   text-align: right;
+}
+/* On a phone the fixed 150 px label and 170 px stats columns alone are wider
+   than the screen: the columns share the width, and the stats line wraps. */
+@media (max-width: 639.98px) {
+  .flow-row-cols {
+    grid-template-columns: minmax(0, 1.2fr) minmax(40px, 1fr) minmax(0, 104px);
+    column-gap: 8px;
+  }
+  .flow-row-stats {
+    white-space: normal;
+    text-align: right;
+  }
+  /* The track is too narrow for every tick label: keep the two ends. */
+  .flow-gridline:not(:first-child):not(:last-child) .flow-gridline-label {
+    display: none;
+  }
 }
 
 /* --- Segmented controls, chips in filter rows -------------------------- */
@@ -3765,9 +3784,10 @@ tr[aria-selected="true"] td {
    every percentage. */
 .usage-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  min-width: 0;
 }
 .usage-actions .seg {
   flex-wrap: nowrap;

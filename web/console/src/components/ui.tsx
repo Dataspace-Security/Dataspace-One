@@ -332,15 +332,27 @@ export function PageHead({
   subtitle?: string;
   actions?: ReactNode;
 }) {
+  // Under 640 px the actions drop below the title and wrap among
+  // themselves, instead of squeezing the title or pushing the page sideways.
   return (
-    <div className="mb-4 flex items-start justify-between gap-4">
-      <div>
+    <div
+      data-slot="page-head"
+      className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+    >
+      <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {subtitle ? (
           <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>
         ) : null}
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div
+          data-slot="page-head-actions"
+          className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+        >
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -525,10 +537,7 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
-      className={cn(
-        "inline-flex items-center gap-1 rounded-lg bg-muted p-1",
-        options.length > 5 && "flex-wrap",
-      )}
+      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-1"
       role={kind === "tabs" ? "tablist" : "group"}
       aria-label={label}
     >
