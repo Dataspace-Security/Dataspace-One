@@ -242,11 +242,18 @@ type liveFix struct {
 
 func newLive(t *testing.T) *liveFix {
 	t.Helper()
+	return newLiveWithDeploymentApprovals(t, 1)
+}
+
+// newLiveWithDeploymentApprovals builds a liveFix whose tenant requires the
+// given number of distinct human approvals for a deployment to start.
+func newLiveWithDeploymentApprovals(t *testing.T, deploymentApprovals int) *liveFix {
+	t.Helper()
 	env := storetest.Start(t)
 	f := &liveFix{db: env.DB, clock: liveNow}
 	f.tenant = env.NewTenant(t, "live-"+uuid.NewString()[:8]).ID
 	s, err := New(env.DB, newFS(t), nil, Options{Now: func() time.Time { return f.clock },
-		Policy: Policy{DeploymentApprovals: 1}})
+		Policy: Policy{DeploymentApprovals: deploymentApprovals}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -674,6 +681,195 @@ func TestExpediteKEVPatch(t *testing.T) {
 	st, _ := f.s.PatchState(ctx, f.tenant, "")
 	if st.Updates[0].PackageID != "exploited" || st.Updates[0].Status != StatusDeploying {
 		t.Fatalf("first row = %+v", st.Updates[0])
+	}
+}
+
+// Two matching auto-approve rules are standing votes, not two people: a
+// deployment the tenant set to need two distinct humans must not start on the
+// strength of two "rule:" approvals, no matter how many.
+func TestAutoApproveRulesDoNotStandInForTwoPeople(t *testing.T) {
+	f := newLiveWithDeploymentApprovals(t, 2)
+	ctx := context.Background()
+	dev := f.device(t, "a", store.RingInternal, "")
+	f.sync(t, dev, "KB0000001")
+	f.pkg(t, "p", "KB5110001", "important", "approved", liveNow)
+
+	d, err := f.s.CreateDeployment(ctx, f.tenant, "user:creator", NewDeployment{
+		PackageID: "p", Name: "two-person", Rings: []Ring{{Name: "all", Groups: []string{"all"}}},
+		MaxFailurePct: 10, AdminOnly: true})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	// A two-person deployment carries its requirement on the row.
+	if d.ApprovalsRequired != 2 {
+		t.Fatalf("ApprovalsRequired = %d, want 2", d.ApprovalsRequired)
+	}
+
+	// Record two auto-approve rules' standing votes on it, exactly as applyRule
+	// does. They are "rule:" actors: written authorizations, not people.
+	if err := f.db.InTenant(ctx, f.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		for _, by := range []string{"rule:Critical security", "rule:KEV fast"} {
+			if _, err := tx.Exec(ctx, `
+				insert into patch_deployment_approvals (tenant_id, deployment_id, approver, reason, at)
+				values ($1, $2, $3, $4, now())`, f.tenant, d.DeploymentID, by, "auto-approve"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("record rule votes: %v", err)
+	}
+
+	// Two rules, no person: the deployment is still waiting. This is the defect
+	// the finding describes -- two rules counted as two approvers started it.
+	if got, _, err := f.s.GetDeployment(ctx, f.tenant, d.DeploymentID); err != nil || got.State != "pending_approval" {
+		t.Fatalf("two rule votes started a two-person deployment: state=%s (%v), want pending_approval", got.State, err)
+	}
+
+	// One person is not enough for a two-person requirement either.
+	if got, err := f.s.ApproveDeployment(ctx, f.tenant, "user:carol", d.DeploymentID, "ok"); err != nil || got.State != "pending_approval" {
+		t.Fatalf("one of the two required people approved: state=%s (%v), want still pending", got.State, err)
+	}
+
+	// The second person completes it.
+	if got, err := f.s.ApproveDeployment(ctx, f.tenant, "user:dave", d.DeploymentID, "ok"); err != nil || got.State != "active" {
+		t.Fatalf("two of the two required people approved: state=%s (%v), want active", got.State, err)
+	}
+}
+
+// The engine path: an auto-approve rule creates a deployment for a critical
+// patch in a two-person tenant; it records its standing vote and the deployment
+// must wait for people. A second matching rule -- here, the same rule renamed
+// between runs, which is what used to count as a second approver -- does not
+// either. No human starts the deployment; two people do.
+func TestTwoMatchingRulesDoNotStartATwoPersonDeployment(t *testing.T) {
+	f := newLiveWithDeploymentApprovals(t, 2)
+	ctx := context.Background()
+	pilot := f.device(t, "pilot", store.RingInternal, "")
+	f.sync(t, pilot, "KB0000001")
+	f.pkg(t, "crit", "KB5120001", "critical", "quarantined", liveNow.Add(-48*time.Hour))
+
+	rule, err := f.s.CreateRule(ctx, f.tenant, "user:admin@example.test", RuleInput{
+		Name: "Critical security to pilot", Enabled: true, Severities: []string{"critical"}, DelayHours: 24, MaxRing: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.s.ApplyRules(ctx, f.tenant)
+	if err != nil || len(out) != 1 || out[0].DeploymentID == "" {
+		t.Fatalf("rule run = %+v (%v), want one outcome with a deployment", out, err)
+	}
+	d, _, err := f.s.GetDeployment(ctx, f.tenant, out[0].DeploymentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.State != "pending_approval" {
+		t.Fatalf("deployment state = %s, want pending_approval", d.State)
+	}
+	if len(d.Approvals) != 1 || d.Approvals[0].By != "rule:Critical security to pilot" {
+		t.Fatalf("rule's standing vote = %+v", d.Approvals)
+	}
+
+	// The same rule, renamed between runs: it no longer recognises its own
+	// vote, so it looks like a second matching rule. It must not start the
+	// deployment, whatever the second "rule:" vote says.
+	renamed := RuleInput{Name: "Critical security v2", Enabled: true, Severities: []string{"critical"}, DelayHours: 24, MaxRing: 0}
+	if _, err := f.s.UpdateRule(ctx, f.tenant, "user:admin@example.test", rule.ID, renamed); err != nil {
+		t.Fatalf("rename rule: %v", err)
+	}
+	if _, err := f.s.ApplyRules(ctx, f.tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.InTenant(ctx, f.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		// The renamed rule's pass: its vote, recorded exactly as applyRule's
+		// approveAs does it.
+		_, err := tx.Exec(ctx, `
+			insert into patch_deployment_approvals (tenant_id, deployment_id, approver, reason, at)
+			values ($1, $2, 'rule:Critical security v2', 'auto-approve', now())`, f.tenant, d.DeploymentID)
+		return err
+	}); err != nil {
+		t.Fatalf("record renamed rule's vote: %v", err)
+	}
+	if got, _, err := f.s.GetDeployment(ctx, f.tenant, d.DeploymentID); err != nil || got.State != "pending_approval" {
+		t.Fatalf("two rules (the same one renamed) started a two-person deployment: state=%s (%v), want pending_approval", got.State, err)
+	}
+
+	// People, not votes: two distinct humans besides the creator start it.
+	if got, err := f.s.ApproveDeployment(ctx, f.tenant, "user:erin", d.DeploymentID, "ok"); err != nil || got.State != "pending_approval" {
+		t.Fatalf("the first person started it: state=%s (%v), want still pending", got.State, err)
+	}
+	if got, err := f.s.ApproveDeployment(ctx, f.tenant, "user:frank", d.DeploymentID, "ok"); err != nil || got.State != "active" {
+		t.Fatalf("the second person completed it: state=%s (%v), want active", got.State, err)
+	}
+}
+
+// Finding 6: the creator of a deployment cannot be its sole approver. A KEV
+// expedite is an approval, and its approvers are recorded against the
+// deployment; a two-person requirement must still get two people besides the
+// one who asked.
+func TestExpediteCannotBeTheCreatorAloneForATwoPersonDeployment(t *testing.T) {
+	f := newLiveWithDeploymentApprovals(t, 2)
+	ctx := context.Background()
+	pilot := f.device(t, "pilot", store.RingInternal, "")
+	general := f.device(t, "general", store.RingGeneral, "")
+	f.sync(t, pilot, "KB0000001")
+	f.sync(t, general, "KB0000001")
+	f.pkg(t, "exploited", "KB5130001", "critical", "quarantined", liveNow)
+	f.kev(t, "CVE-2026-8888")
+	if _, err := f.s.SetPackageMeta(ctx, f.tenant, "user:x", "exploited", PackageMeta{CVEs: []string{"CVE-2026-8888"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// alice asks, and stands behind it alone: her vote is the creator's, and
+	// the creator cannot be one of the people the requirement wants.
+	res, err := f.s.Expedite(ctx, f.tenant, []string{"user:alice"}, "exploited", "exploited in the wild")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Deployment.State != "pending_approval" {
+		t.Fatalf("the creator was the sole expedite approver: deployment %s, want pending_approval", res.Deployment.State)
+	}
+	if res.Deployment.ApprovalsRequired != 2 {
+		t.Fatalf("expedite lowered approvals_required to %d, want the tenant's 2", res.Deployment.ApprovalsRequired)
+	}
+
+	// One person besides the creator is still not enough for a two-person
+	// requirement.
+	if got, err := f.s.ApproveDeployment(ctx, f.tenant, "user:bob", res.Deployment.DeploymentID, "ok"); err != nil || got.State != "pending_approval" {
+		t.Fatalf("one of the two required people approved: state=%s (%v), want still pending", got.State, err)
+	}
+	// The second person completes it.
+	if got, err := f.s.ApproveDeployment(ctx, f.tenant, "user:carol", res.Deployment.DeploymentID, "ok"); err != nil || got.State != "active" {
+		t.Fatalf("two of the two required people approved: state=%s (%v), want active", got.State, err)
+	}
+}
+
+// The same expedite stood behind by two people besides the creator: the
+// tally counts both, and the two-person deployment runs. This is the path a
+// tenant that put patch.expedite behind change approval takes -- the second
+// person's approval runs it with both people on it.
+func TestExpediteByTwoPeopleStartsInATwoPersonTenant(t *testing.T) {
+	f := newLiveWithDeploymentApprovals(t, 2)
+	ctx := context.Background()
+	pilot := f.device(t, "pilot", store.RingInternal, "")
+	general := f.device(t, "general", store.RingGeneral, "")
+	f.sync(t, pilot, "KB0000001")
+	f.sync(t, general, "KB0000001")
+	f.pkg(t, "exploited", "KB5130002", "critical", "quarantined", liveNow)
+	f.kev(t, "CVE-2026-7777")
+	if _, err := f.s.SetPackageMeta(ctx, f.tenant, "user:x", "exploited", PackageMeta{CVEs: []string{"CVE-2026-7777"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Two people who are not the deployment's creator (alice asks, bob and
+	// carol stand behind it, as change approval would file it): it runs.
+	res, err := f.s.Expedite(ctx, f.tenant, []string{"user:alice", "user:bob", "user:carol"}, "exploited", "exploited in the wild")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Deployment.State != "active" {
+		t.Fatalf("two people besides the creator did not start it: %s", res.Deployment.State)
+	}
+	if res.Deployment.ApprovalsRequired != 2 {
+		t.Fatalf("approvals_required = %d, want the tenant's 2", res.Deployment.ApprovalsRequired)
 	}
 }
 

@@ -49,7 +49,9 @@ func (g Grant) ActiveAt(t time.Time) bool {
 // policy it names. A grant that names no device covers nothing: unlike an
 // override, which may only tighten and so can safely mean "everyone", a
 // loosening with no scope is refused rather than read as fleet-wide.
-func (g Grant) appliesTo(in Input) bool {
+// corporate is the organisation's own domains (the bundle's), which decide
+// which recipients a domain restriction has to cover.
+func (g Grant) appliesTo(in Input, corporate []string) bool {
 	if !g.ActiveAt(in.At) || len(g.Devices) == 0 || !containsFold(g.Devices, in.DeviceID) {
 		return false
 	}
@@ -57,12 +59,59 @@ func (g Grant) appliesTo(in Input) bool {
 		return false
 	}
 	if len(g.Domains) > 0 {
+		// A domain restriction on the grant must fully cover the
+		// destination, not merely its first outside recipient. An email to
+		// partner.example and yahoo.com with a grant for partner.example:
+		// the yahoo recipient is outside and un-named, so the rule it waived
+		// still applies to this message. Non-email destinations have no
+		// recipients and are judged against the single Domain, as before.
+		if !g.destinationCovered(in.Destination, corporate) {
+			return false
+		}
+	}
+	return true
+}
+
+// destinationCovered reports whether a grant's domain restriction covers this
+// destination's whole outside footprint. corporate is the organisation's own
+// domains: a recipient inside it is not what the (external-recipient) rule the
+// grant waives cares about, so it needs no grant coverage. Every recipient
+// outside the organisation must match one of g.Domains; one that does not is
+// the reason the rule is not waived. corporate empty means nothing is known
+// to be inside, so every recipient must be named by the grant.
+func (g Grant) destinationCovered(d Destination, corporate []string) bool {
+	if len(g.Domains) == 0 {
+		return true
+	}
+	if len(d.Recipients) == 0 {
 		for _, pat := range g.Domains {
-			if domainMatch(pat, in.Destination.Domain) {
+			if domainMatch(pat, d.Domain) {
 				return true
 			}
 		}
 		return false
+	}
+	for _, r := range d.Recipients {
+		inside := false
+		for _, c := range corporate {
+			if accountDomainMatch(c, r) {
+				inside = true
+				break
+			}
+		}
+		if inside {
+			continue
+		}
+		covered := false
+		for _, pat := range g.Domains {
+			if domainMatch(pat, r) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return false
+		}
 	}
 	return true
 }
@@ -73,7 +122,7 @@ func (b *Bundle) grantFor(p Policy, in Input) (Grant, bool) {
 		return Grant{}, false
 	}
 	for _, g := range b.Grants {
-		if g.PolicyID != "" && g.PolicyID == p.ID && g.appliesTo(in) {
+		if g.PolicyID != "" && g.PolicyID == p.ID && g.appliesTo(in, b.CorporateDomains) {
 			return g, true
 		}
 	}
@@ -90,7 +139,7 @@ func (b *Bundle) GrantEpoch(in Input) string {
 	}
 	var ids []string
 	for _, g := range b.Grants {
-		if g.appliesTo(in) {
+		if g.appliesTo(in, b.CorporateDomains) {
 			ids = append(ids, g.ID+"/"+g.PolicyID)
 		}
 	}
