@@ -29,6 +29,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -520,19 +525,38 @@ export function Policies({
                       </td>
                       <td className="num">
                         {policy.CurrentVersion > 0 ? (
-                          <button
-                            className={buttonVariants({ variant: "outline", size: "sm" })}
-                            onClick={() =>
-                              setHistoryFor(
-                                historyFor === policy.ID
-                                  ? undefined
-                                  : policy.ID,
-                              )
-                            }
-                            title="Show every version this policy has published."
-                          >
-                            v{policy.CurrentVersion}
-                          </button>
+                          // The version is a label (a chip); the history is
+                          // the link-style button beside it.
+                          <span className="inline-flex items-center gap-1">
+                            <Badge variant="neutral" className="tabular-nums">
+                              v{policy.CurrentVersion}
+                            </Badge>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <button
+                                  type="button"
+                                  className={buttonVariants({
+                                    variant: "link",
+                                    size: "sm",
+                                  })}
+                                  aria-expanded={historyFor === policy.ID}
+                                  aria-label={`Version history of ${policy.Name}`}
+                                  onClick={() =>
+                                    setHistoryFor(
+                                      historyFor === policy.ID
+                                        ? undefined
+                                        : policy.ID,
+                                    )
+                                  }
+                                >
+                                  History
+                                </button>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                Show every version this policy has published.
+                              </TooltipContent>
+                            </Tooltip>
+                          </span>
                         ) : (
                           "—"
                         )}

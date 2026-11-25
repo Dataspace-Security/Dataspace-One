@@ -79,7 +79,7 @@ export function DeploymentsPanel({
 
   return (
     <section aria-label="Deployments" id="deployments">
-      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
+      <div className="page-head" style={{ marginTop: 8, marginBottom: 8 }}>
         <div>
           <h2 className="card-title">Deployments</h2>
           <p>
@@ -362,8 +362,8 @@ function DeploymentDetail({
               type="button"
               className={
                 c.action === "cancel"
-                  ? "button button-small button-danger"
-                  : "button button-small"
+                  ? buttonVariants({ variant: "destructive-outline", size: "sm" })
+                  : buttonVariants({ variant: "outline", size: "sm" })
               }
               disabled={working}
               onClick={() =>
@@ -572,6 +572,7 @@ function InstallStaged({
             <Input
               id="install-ring"
               type="number"
+              className="max-w-[120px]"
               min={1}
               max={Math.max(1, deployment.rings.length)}
               value={ring}
@@ -867,6 +868,7 @@ function CreateDeployment({
         <Input
           id="dep-bw"
           type="number"
+          className="max-w-[120px]"
           min={0}
           value={bandwidth}
           onChange={(e) => setBandwidth(Number(e.target.value))}
@@ -879,6 +881,7 @@ function CreateDeployment({
         <Input
           id="dep-defer"
           type="number"
+          className="max-w-[120px]"
           min={5}
           max={10080}
           value={deferStep}

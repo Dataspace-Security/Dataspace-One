@@ -340,24 +340,34 @@ export const DEFAULT_FILTER: UpdateFilter = {
   group: "",
 };
 
+/** The Patches page's tabs, each its own address under /patches/. */
+export const PATCH_TABS = [
+  "needed",
+  "deployments",
+  "approvals",
+  "automation",
+  "catalogue",
+] as const;
+export type PatchTab = (typeof PATCH_TABS)[number];
+
+export function isPatchTab(v: string | undefined): v is PatchTab {
+  return (PATCH_TABS as readonly string[]).includes(v ?? "");
+}
+
 /**
- * The old sub-pages, as filters on the one page. /patches/needed is the
- * page itself; the others redirect here with their filter, so a bookmark or
- * an old link still lands on what it meant.
+ * The old sub-pages, each onto the tab that now holds what it showed, so a
+ * bookmark or an old link still lands on what it meant.
  */
-export const LEGACY_VIEWS: Readonly<Record<string, Partial<UpdateFilter>>> = {
-  needed: { status: "needed" },
-  catalog: { status: "all" },
-  approve: { status: "needed" },
-  deploy: { status: "deploying" },
+export const LEGACY_VIEWS: Readonly<Record<string, PatchTab>> = {
+  needed: "needed",
+  catalog: "catalogue",
+  approve: "approvals",
+  deploy: "deployments",
 };
 
-/** The query string a legacy sub-page redirects to. */
+/** The address a legacy sub-page redirects to. */
 export function legacyRedirect(view: string): string {
-  const f = LEGACY_VIEWS[view] ?? { status: "needed" };
-  const q = new URLSearchParams();
-  if (f.status) q.set("status", f.status);
-  return `/patches/needed?${q.toString()}`;
+  return `/patches/${LEGACY_VIEWS[view] ?? "needed"}`;
 }
 
 /** The filter a URL's query string describes. */
@@ -512,6 +522,22 @@ export function complianceHeadline(c: PatchCompliance): string {
   if (c.approved_packages === 0) return "No catalogue yet";
   if (c.percent === null) return "No figure yet";
   return `${c.percent}% fully patched`;
+}
+
+/**
+ * The compliance tile: a percentage only when there is one to give. With
+ * no devices, no approved patch or no figure yet the value is "—" and the
+ * caption says why, in three words.
+ */
+export function complianceKpi(c: PatchCompliance): {
+  value: string;
+  note: string;
+} {
+  if (c.total === 0) return { value: "—", note: "No devices yet" };
+  if (c.approved_packages === 0)
+    return { value: "—", note: "No catalogue yet" };
+  if (c.percent === null) return { value: "—", note: "No figure yet" };
+  return { value: `${c.percent}%`, note: complianceDetail(c) };
 }
 
 /** The header's detail line. */

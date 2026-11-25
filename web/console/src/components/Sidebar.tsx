@@ -15,6 +15,14 @@ import { unreadCount } from "../lib/status";
 import { useAsync } from "../lib/useAsync";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { Avatar } from "./ui";
+import { buttonVariants } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 /**
  * The sidebar: brand, the six sections, and the person.
@@ -162,28 +170,39 @@ function VersionRow() {
 
   return (
     <div className="sidebar-footer-row sidebar-version-row">
-      <button
-        type="button"
-        className="sidebar-version"
-        onClick={() => setOpen(true)}
-        disabled={!releases.data}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={
-          unread > 0
+      {/* A ghost button at the sm size, like the other quiet controls; the
+          version itself is a chip inside it, not a button style of its own. */}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              "-ml-2 px-2 text-foreground",
+            )}
+            onClick={() => setOpen(true)}
+            disabled={!releases.data}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+          >
+            {unread > 0 ? (
+              <span
+                className="sidebar-unread"
+                role="img"
+                aria-label={`${unread} unread release notes`}
+              />
+            ) : null}
+            <Badge variant="neutral" className="font-mono">
+              {current || "—"}
+            </Badge>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {unread > 0
             ? `What changed — ${unread} unread`
-            : "What changed in this release"
-        }
-      >
-        {unread > 0 ? (
-          <span
-            className="sidebar-unread"
-            role="img"
-            aria-label={`${unread} unread release notes`}
-          />
-        ) : null}
-        <span className="mono">{current || "—"}</span>
-      </button>
+            : "What changed in this release"}
+        </TooltipContent>
+      </Tooltip>
       <NavLink
         className="sidebar-footer-link"
         to="/status"

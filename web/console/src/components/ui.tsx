@@ -332,15 +332,27 @@ export function PageHead({
   subtitle?: string;
   actions?: ReactNode;
 }) {
+  // Under 640 px the actions drop below the title and wrap among
+  // themselves, instead of squeezing the title or pushing the page sideways.
   return (
-    <div className="mb-4 flex items-start justify-between gap-4">
-      <div>
+    <div
+      data-slot="page-head"
+      className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+    >
+      <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {subtitle ? (
           <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>
         ) : null}
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div
+          data-slot="page-head-actions"
+          className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+        >
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -398,7 +410,7 @@ export function Switch({
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         className={cn(
-          "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-transparent bg-input transition-colors checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
+          "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-transparent bg-muted-foreground transition-colors checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
           "after:absolute after:top-0.5 after:left-0.5 after:size-3.5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:after:translate-x-4",
         )}
       />
@@ -525,10 +537,7 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
-      className={cn(
-        "inline-flex items-center gap-1 rounded-lg bg-muted p-1",
-        options.length > 5 && "flex-wrap",
-      )}
+      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-1"
       role={kind === "tabs" ? "tablist" : "group"}
       aria-label={label}
     >
@@ -538,6 +547,9 @@ export function Segmented<T extends string>({
           <button
             key={option.value}
             type="button"
+            // A segment of the control, not a free-standing button: it is
+            // styled (and audited) with the tabs and segments.
+            data-slot="toggle-group-item"
             role={kind === "tabs" ? "tab" : undefined}
             aria-selected={kind === "tabs" ? on : undefined}
             aria-pressed={kind === "group" ? on : undefined}
@@ -562,6 +574,17 @@ export function Segmented<T extends string>({
   );
 }
 
+/**
+ * A toggle filter button: the outline button at the sm height (32 px) with
+ * the theme radius -- not a pill -- and, when aria-pressed is true, the info
+ * tone with a primary border. The pressed state is the attribute, so the one
+ * class serves every filter chip.
+ */
+export const filterChipClass = cn(
+  buttonVariants({ variant: "outline", size: "sm" }),
+  "aria-pressed:border-primary aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg aria-pressed:hover:bg-tone-info-bg aria-pressed:hover:text-tone-info-fg",
+);
+
 /** A filter chip: a toggle button whose pressed state is the filter. */
 export function Chip({
   on,
@@ -580,12 +603,7 @@ export function Chip({
       aria-pressed={on}
       onClick={onClick}
       title={title}
-      className={cn(
-        "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-        on
-          ? "border-primary bg-tone-info-bg text-tone-info-fg"
-          : "border-input bg-card text-foreground hover:bg-accent",
-      )}
+      className={filterChipClass}
     >
       {children}
     </button>

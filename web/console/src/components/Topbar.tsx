@@ -17,12 +17,20 @@ import {
 import { onUnreadChanged } from "../lib/notifications";
 import { shortcutHint } from "../lib/palette";
 import { useAsync } from "../lib/useAsync";
-import { useLayout } from "../lib/useMediaQuery";
+import { useLayout, useMediaQuery } from "../lib/useMediaQuery";
 import { workspaceSummary } from "../lib/workspace";
 import { filterByQuery, switcherMeta } from "../lib/workspaces";
 import { WorkspaceMark } from "../pages/Workspaces";
 import { ThemeToggle } from "./ui";
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+
+/** Below this the search box would shrink to "Sear…": it becomes an icon. */
+export const SEARCH_ICON_QUERY = "(max-width: 639.98px)";
 
 /**
  * The strip above every page: which workspace this is, the theme, sign out.
@@ -59,6 +67,7 @@ export function Topbar({
   // the chip, the theme toggle and a third control do not fit in 390px at a
   // tappable size, and signing out is the rarest of the three.
   const layout = useLayout();
+  const searchIcon = useMediaQuery(SEARCH_ICON_QUERY);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,24 +123,43 @@ export function Topbar({
         </Link>
       )}
       <span className="topbar-spacer" />
-      <label className="topbar-search" title="Search, or press the shortcut">
-        <Search size={14} strokeWidth={2} aria-hidden="true" />
-        <input
-          type="text"
-          value=""
-          placeholder="Search devices, users, incidents…"
-          aria-label="Search devices, users, incidents"
-          autoComplete="off"
-          onChange={(e) => onSearch(e.target.value)}
-          onClick={() => onSearch("")}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") onSearch("");
-          }}
-        />
-        <kbd className="kbd" aria-hidden="true">
-          {shortcutHint(navigator.platform)}
-        </kbd>
-      </label>
+      {searchIcon ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Search devices, users, incidents"
+              onClick={() => onSearch("")}
+            >
+              <Search aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            Search devices, users, incidents and pages.
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        <label className="topbar-search" title="Search, or press the shortcut">
+          <Search size={14} strokeWidth={2} aria-hidden="true" />
+          <input
+            type="text"
+            value=""
+            placeholder="Search devices, users, incidents…"
+            aria-label="Search devices, users, incidents"
+            autoComplete="off"
+            onChange={(e) => onSearch(e.target.value)}
+            onClick={() => onSearch("")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onSearch("");
+            }}
+          />
+          <kbd className="kbd" aria-hidden="true">
+            {shortcutHint(navigator.platform)}
+          </kbd>
+        </label>
+      )}
       <NotificationBell />
       <ThemeToggle />
       {layout !== "phone" ? (

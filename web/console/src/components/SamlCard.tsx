@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import { buttonVariants } from "@/components/ui/button";
 
 /** The built-in roles a new or mapped account may be given; as SSOCard. */
 const ROLES = [
@@ -421,7 +422,7 @@ function SamlForm({
         </Button>
         {data?.configured ? (
           <ConfirmButton
-            className="button"
+            className={buttonVariants({ variant: "outline" })}
             label="Remove SAML"
             armedLabel="Confirm remove"
             onConfirm={() => void remove()}

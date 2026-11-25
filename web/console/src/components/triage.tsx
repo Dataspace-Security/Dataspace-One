@@ -224,7 +224,7 @@ export function EvidencePanel({
     return (
       <span className="evidence">
         {items.map((item) => (
-          <Badge variant="muted" className="rounded-full border-0" key={item.detector}>
+          <Badge variant="muted" key={item.detector}>
             <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {item.detector} {item.redacted}
             {item.count > 1 ? ` ×${item.count}` : ""}
