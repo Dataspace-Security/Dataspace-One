@@ -3,6 +3,7 @@ package retention
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -262,5 +263,68 @@ func TestAnEmptyPartitionInsideTheAcceptWindowIsKept(t *testing.T) {
 	}
 	if !exists {
 		t.Errorf("%s was dropped although it is inside the window ingest still accepts events for", name)
+	}
+}
+
+// A partition holding one event of a tenant under a legal hold is not dropped,
+// by the sweep or by a direct drop; released, the next pass drops it.
+func TestALegalHoldKeepsThePartition(t *testing.T) {
+	f := setupPartitions(t, "ret_hold")
+	a := f.tenant(t, "alpha")
+	f.ingest(t, a, "ancient", f.now.Add(-500*24*time.Hour))
+	ctx := context.Background()
+	if _, err := f.db.SetLegalHold(ctx, a.tenant.ID, uuid.Nil, "docket 9"); err != nil {
+		t.Fatal(err)
+	}
+
+	f.sweeper().Pass(ctx)
+	if !f.legacyExists(t) || !f.has(t, a, "ancient") {
+		t.Fatal("a partition holding a held tenant's event was dropped")
+	}
+	// The drop itself refuses, whatever its caller checked.
+	if err := f.db.DropEventPartition(ctx, "events_legacy"); !errors.Is(err, store.ErrPartitionProtected) {
+		t.Fatalf("direct drop of a partition holding held events: %v, want ErrPartitionProtected", err)
+	}
+	if !f.legacyExists(t) {
+		t.Fatal("the direct drop went through")
+	}
+
+	if _, err := f.db.ReleaseLegalHold(ctx, a.tenant.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.sweeper().Pass(ctx)
+	if f.legacyExists(t) {
+		t.Error("after the hold was released, the expired partition was not dropped")
+	}
+}
+
+// An event behind an open incident keeps its partition, with no hold at all.
+func TestAnOpenIncidentKeepsThePartition(t *testing.T) {
+	f := setupPartitions(t, "ret_open")
+	a := f.tenant(t, "alpha")
+	ctx := context.Background()
+	res, err := f.db.IngestEvent(ctx, a.tenant.ID, store.IncomingEvent{
+		EventID: "open-case", DeviceID: a.device.ID, OccurredAt: f.now.Add(-500 * 24 * time.Hour),
+		Channel: "usb", Operation: "write", ActorUser: "samiran@bank.example",
+		Verdict: "block", Matches: json.RawMessage(`{"aadhaar":{"count":3}}`), CreateIncident: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if res.IncidentID == nil {
+		t.Fatal("ingest opened no incident")
+	}
+
+	f.sweeper().Pass(ctx)
+	if !f.legacyExists(t) || !f.has(t, a, "open-case") {
+		t.Fatal("the event behind an open incident, or its partition, was purged")
+	}
+
+	if _, err := f.db.ResolveIncidentBySystem(ctx, a.tenant.ID, *res.IncidentID, "false_positive"); err != nil {
+		t.Fatal(err)
+	}
+	f.sweeper().Pass(ctx)
+	if f.has(t, a, "open-case") {
+		t.Error("once the incident was resolved, its expired event survived the pass")
 	}
 }

@@ -196,6 +196,10 @@ func summariseSubject(rec store.SubjectRecord, hasAccount bool) dsarSummary {
 		fmt.Fprintf(&b, "\nThis address was erased %d time(s) before, most recently on %s. "+
 			"Anything listed above was recorded after that, or could not be linked to the address then.\n",
 			len(rec.Erasures), rec.Erasures[0].ErasedAt.UTC().Format("2 January 2006"))
+		if rec.Erasures[0].Withheld != nil {
+			b.WriteString("A legal hold was in force at that erasure, so incidents, incident notes and the " +
+				"events behind incidents were kept as they were; they are listed above.\n")
+		}
 	}
 	b.WriteString("\nWhat DSS ONE records: policy events only -- which policy matched, the kinds of data " +
 		"found, a masked snippet, the channel and the destination. It never records screens, keystrokes, " +
@@ -247,12 +251,19 @@ func (s *Server) handleDSARErase(w http.ResponseWriter, r *http.Request) {
 	// The counts are exactly what changed -- safe to audit in full, unlike
 	// the export's own entry, which only ever recorded how many rows a
 	// search found, never their content.
-	s.auditOn(r, p, "dsar.erase", "subject_hash", hex.EncodeToString(store.SubjectHash(p.TenantID, identifier)), map[string]any{
+	detail := map[string]any{
 		"events": counts.Events, "incidents": counts.Incidents,
 		"incident_notes": counts.IncidentNotes, "approval_requests": counts.ApprovalRequests,
 		"exception_grants": counts.ExceptionGrants, "false_positive_reports": counts.FalsePositiveReports,
 		"adaptive_escalations": counts.AdaptiveEscalations, "tamper_reports": counts.TamperReports,
-	})
+	}
+	// A legal hold exempts incidents, their notes and the events behind
+	// them; the entry says what was left and why rather than reading as a
+	// complete erasure.
+	if counts.Withheld != nil {
+		detail["withheld"] = counts.Withheld
+	}
+	s.auditOn(r, p, "dsar.erase", "subject_hash", hex.EncodeToString(store.SubjectHash(p.TenantID, identifier)), detail)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"identifier": identifier, "erased": counts,
