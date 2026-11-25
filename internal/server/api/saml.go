@@ -294,6 +294,14 @@ func (s *Server) handlePutSAMLConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Saving the sign-in configuration rotates the break-glass code and
+	// closes any email-code fallback, and the response can hand the owner a
+	// freshly-minted one back -- an act an administrator must not be able to
+	// do unattended, so it owes the step-up like the other sign-in settings
+	// saves (identity.go).
+	if !s.signingSaveStepUp(w, r, p, "saml.configure") {
+		return
+	}
 	slug, err := s.workspaceSlug(r, p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -352,40 +360,62 @@ func (s *Server) handlePutSAMLConfig(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// As the OIDC save: every save mints a fresh owner recovery code, shown
-	// this once, and closes any email-code fallback a break-glass session
-	// opened. Before 0116 the code lived with OIDC, so a SAML-only workspace
-	// had none.
-	recovery, err := mintRecoveryCode()
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
-		s.fail(w, r, err)
-		return
-	}
+	// As the OIDC save, a save closes any email-code fallback a break-glass
+	// session opened -- the fix is what ends the fallback.
 	if err := s.db.SetOTPFallback(r.Context(), p.TenantID, nil); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	// Before 0116 the code lived with OIDC, so a SAML-only workspace had
+	// none. Every save mints a fresh owner recovery code. But the code is
+	// the owner's break-glass credential -- the one way in that skips the IP
+	// allow-list -- so it is handed back only to an owner who proved the
+	// step-up above, never to an administrator's save.
+	if p.Role == "owner" {
+		recovery, err := mintRecoveryCode()
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.auditOn(r, p, "saml.configure", "tenant", p.TenantID.String(), map[string]any{
+			"idp_entity_id": ed.EntityID, "enabled": cfg.Enabled, "provision_users": cfg.ProvisionUsers,
+			"default_role": cfg.DefaultRole, "group_roles": cfg.GroupRoles, "recovery_code_rotated": true,
+		})
+		saved, err := s.db.SAMLConfigByTenant(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		view := s.samlConfigView(slug, &saved)
+		view.RecoveryCode = recovery
+		writeJSON(w, r, http.StatusOK, view)
+		return
+	}
 	s.auditOn(r, p, "saml.configure", "tenant", p.TenantID.String(), map[string]any{
 		"idp_entity_id": ed.EntityID, "enabled": cfg.Enabled, "provision_users": cfg.ProvisionUsers,
-		"default_role": cfg.DefaultRole, "group_roles": cfg.GroupRoles, "recovery_code_rotated": true,
+		"default_role": cfg.DefaultRole, "group_roles": cfg.GroupRoles, "recovery_code_rotated": false,
 	})
 	saved, err := s.db.SAMLConfigByTenant(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	view := s.samlConfigView(slug, &saved)
-	view.RecoveryCode = recovery
-	writeJSON(w, r, http.StatusOK, view)
+	writeJSON(w, r, http.StatusOK, s.samlConfigView(slug, &saved))
 }
 
 func (s *Server) handleDeleteSAMLConfig(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	// Removing the sign-in configuration is the weakening direction of the
+	// same act: it takes the IdP away and, with it, the break-glass code the
+	// last save stored. It owes the step-up, as saving does.
+	if !s.signingSaveStepUp(w, r, p, "saml.remove") {
 		return
 	}
 	removed, err := s.db.DeleteSAMLConfig(r.Context(), p.TenantID)

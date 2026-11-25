@@ -14,6 +14,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/totp"
 	"github.com/google/uuid"
 )
 
@@ -52,8 +53,15 @@ func uncachedFixture(t *testing.T, customize func(*api.Options)) *fixture {
 	return f
 }
 
+// addOwner returns the tenant-A owner, creating it on first call. A test may
+// call it (for the break-glass assertions) and then let configureSSO call it
+// again; the second call is a no-op, so the two always agree on who the
+// owner is.
 func (f *fixture) addOwner(t *testing.T) store.User {
 	t.Helper()
+	if owner, err := f.env.DB.UserByEmail(context.Background(), f.tenantA.ID, "owner@alpha.example"); err == nil {
+		return owner
+	}
 	owner, err := f.env.DB.CreateUser(context.Background(), store.User{
 		TenantID: f.tenantA.ID, Email: "owner@alpha.example", Role: "owner",
 	})
@@ -391,12 +399,55 @@ func TestPlatformOperationsAreUnconfiguredWithoutAToken(t *testing.T) {
 
 var recoveryCodeShape = regexp.MustCompile(`^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$`)
 
-func (f *fixture) configureSSO(t *testing.T) string {
-	t.Helper()
-	rec := f.accountJSON(t, http.MethodPut, "/api/v1/auth/oidc/config", "token-a", map[string]any{
+// ssoBody is the fixed sign-in configuration the SSO save tests exchange; a
+// different issuer per fixture is not what they are asserting about.
+func ssoBody() map[string]any {
+	return map[string]any{
 		"issuer": "https://idp.example", "client_id": "console", "client_secret": "s3cret",
 		"allowed_domains": []string{}, "provision_users": false, "default_role": "analyst",
-	}, nil)
+	}
+}
+
+// ssoSession returns the tenant-A owner's step-up-proven console session,
+// enrolling the owner's TOTP on first use and caching it so a test that
+// saves SSO more than once proves the factor only once (a confirmed TOTP
+// enrolment cannot be re-enrolled). The owner's mfa_at stays fresh across the
+// test's short lifetime, so the cached session keeps passing step-up.
+func (f *fixture) ssoSession(t *testing.T) *http.Cookie {
+	t.Helper()
+	if f.ssoStepUpSession != nil {
+		return f.ssoStepUpSession
+	}
+	owner := f.addOwner(t)
+	cookie := f.sessionFor(t, owner)
+	f.enrolTOTP(t, cookie)
+	f.ssoStepUpSession = cookie
+	return cookie
+}
+
+// proveFactorOn proves the owner's confirmed TOTP on a session that does not
+// yet carry it -- the break-glass session, which is the owner's only way back
+// in when SSO is broken and so is held to the workspace's MFA requirement.
+// Each call spends a fresh time step (a code works once), advancing the
+// fixture's cached step so a later prove on yet another session is fresh too.
+func (f *fixture) proveFactorOn(t *testing.T, cookie *http.Cookie) {
+	t.Helper()
+	f.ssoSession(t)
+	f.ssoTotpStep++
+	rec := f.idReq(t, http.MethodPost, "/api/v1/me/mfa/verify", cookie,
+		map[string]string{"code": totp.HOTP(f.ssoTotpSecret, uint64(f.ssoTotpStep), totp.Digits)}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("prove factor on session = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// configureSSO saves the sign-in configuration the way the owner can: with a
+// fresh second factor and a typed reason. The save is what mints the
+// break-glass code, and the code is the owner's, so it is the owner who gets
+// it back.
+func (f *fixture) configureSSO(t *testing.T) string {
+	t.Helper()
+	rec := f.idReq(t, http.MethodPut, "/api/v1/auth/oidc/config", f.ssoSession(t), ssoBody(), reason(goodReason))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("configure SSO: %d %s", rec.Code, rec.Body)
 	}
@@ -407,18 +458,39 @@ func (f *fixture) configureSSO(t *testing.T) string {
 	return code
 }
 
+// ssoAdminSave returns the recorder of the same save attempted by the admin
+// bearer (no step-up): the regression probe for the escalation hole. The save
+// completes (200) but the response carries no recovery code, because the code
+// is minted only for an owner who proved the step-up.
+func (f *fixture) ssoAdminSave(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+	return f.accountJSON(t, http.MethodPut, "/api/v1/auth/oidc/config", "token-a", ssoBody(), nil)
+}
+
 func TestSSOSaveMintsARecoveryCodeShownOnce(t *testing.T) {
 	f := newFixture(t)
 	code := f.configureSSO(t)
+
+	// The same save by the admin, with no step-up, completes but hands no
+	// recovery code back: the escalation hole this test exists to close.
+	admin := f.ssoAdminSave(t)
+	if admin.Code != http.StatusOK {
+		t.Fatalf("admin save = %d %s, want 200 (the save itself is admin-reachable)", admin.Code, admin.Body)
+	}
+	if got, _ := decode(t, admin.Body)["recovery_code"].(string); got != "" {
+		t.Errorf("the admin's save returned a recovery code %q; it must be minted only for the owner", got)
+	}
 
 	rec := f.do(t, http.MethodGet, "/api/v1/auth/oidc/config", "token-a")
 	if strings.Contains(rec.Body.String(), code) || strings.Contains(rec.Body.String(), "recovery") {
 		t.Error("the recovery code is readable back from the configuration")
 	}
-	if f.countAudit(t, "oidc.configure") != 1 {
-		t.Error("configuring SSO was not audited")
+	// The owner's save and the admin's save are each audited; the admin's
+	// row is the kept-not-rotated one.
+	if f.countAudit(t, "oidc.configure") != 2 {
+		t.Error("configuring SSO was not audited for each save")
 	}
-	// Saving again rotates it.
+	// Saving again (as the owner) rotates it.
 	if again := f.configureSSO(t); again == code {
 		t.Error("a second save returned the same recovery code")
 	}
@@ -463,7 +535,12 @@ func TestBreakGlassRecovery(t *testing.T) {
 		t.Errorf("GET /session on a break-glass cookie = %d %s", rec.Code, rec.Body)
 	}
 
-	// The fallback: break-glass sessions only.
+	// The fallback: break-glass sessions only. The owner enrolled TOTP to save
+	// the SSO, so the owner has a confirmed factor and the break-glass session
+	// is held to the workspace's MFA requirement: it owes a fresh second
+	// factor before it may reach the (non-MFA-exempt) fallback endpoint.
+	f.proveFactorOn(t, cookie)
+
 	ordinary := f.signIn(t, "token-a")
 	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/oidc/fallback", "", nil,
 		map[string]string{"Cookie": ordinary.String(), "Sec-Fetch-Site": "same-origin"})

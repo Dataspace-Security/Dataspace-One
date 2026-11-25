@@ -275,8 +275,9 @@ func TestBundleVersionsForDeviceFollowsScopeAndRing(t *testing.T) {
 	}
 	finish := func(r store.Rollout) {
 		t.Helper()
-		for i := 0; i <= int(store.MaxRing); i++ {
-			if _, err := testDB.AdvanceRollout(ctx, tenant.ID, r.ID, time.Now()); err != nil {
+		// expected is the ring the row holds; an advance from MaxRing completes it.
+		for expected := r.Ring; expected <= store.MaxRing; expected++ {
+			if _, err := testDB.AdvanceRollout(ctx, tenant.ID, r.ID, expected, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 		}

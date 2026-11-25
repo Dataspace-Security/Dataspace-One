@@ -9,6 +9,12 @@ import (
 // into evaluation. A message to a thousand addresses is a mailing list, and
 // what a policy asks of it -- "is any of these outside the organisation" --
 // is answered long before the thousandth.
+//
+// The cap is applied only in ClassifyRecipients, and a list it cuts is marked
+// Truncated: the recipients past the cap were not classified, so the message
+// is not called "internal" on the strength of the cap full of the tenant's
+// own domains. Truncating at the boundary (a capping NormaliseRecipientDomains)
+// would lose that mark -- which is the whole point.
 const MaxRecipientDomains = 50
 
 // Recipients is how an email's destination reads to policy: whether every
@@ -30,6 +36,10 @@ type Recipients struct {
 	First string
 	// Domains are the normalised, de-duplicated recipient domains, sorted.
 	Domains []string
+	// Truncated is true when the message carried more recipient domains than
+	// the cap keeps: some recipients were not classified, so their being
+	// inside the organisation cannot be asserted.
+	Truncated bool
 }
 
 // ClassifyRecipients decides an email's destination from its recipients'
@@ -57,18 +67,28 @@ func ClassifyRecipients(domains []string, sender string, corporate []string) Rec
 			continue
 		}
 		seen[d] = true
-		out.Domains = append(out.Domains, d)
 		if len(out.Domains) == MaxRecipientDomains {
+			// The cap keeps the first MaxRecipientDomains; whatever came after
+			// was not classified, so the message must be treated as going
+			// somewhere unknown -- not the organisation's own domain that
+			// happened to fill the cap.
+			out.Truncated = true
 			break
 		}
+		out.Domains = append(out.Domains, d)
 	}
 	sort.Strings(out.Domains)
 
 	out.Kind = "external"
-	if len(out.Domains) == 0 {
+	if len(out.Domains) == 0 && !out.Truncated {
 		return out
 	}
-	internal := true
+	// internal is true only when every kept recipient is one of the
+	// organisation's own domains. A truncated list cannot be internal: the
+	// recipients past the cap were not classified, so at least one may be
+	// outside, and a rule that blocks an outside domain must not be fooled
+	// by a cap full of the tenant's own subdomains.
+	internal := !out.Truncated
 	for _, d := range out.Domains {
 		inside := false
 		for _, c := range own {
@@ -113,9 +133,12 @@ func normaliseRecipient(raw string) string {
 	return d
 }
 
-// NormaliseRecipientDomains is normaliseRecipient over a list, de-duplicated
-// and capped at MaxRecipientDomains, for a boundary (the browser channel, the
-// mail add-in endpoint) that must not carry anything that is not a domain.
+// NormaliseRecipientDomains is normaliseRecipient over a list, de-duplicated,
+// for a boundary (the browser channel, the mail add-in endpoint) that must not
+// carry anything that is not a domain. The cap is not applied here: it is a
+// classification decision, and the classifier must see that the message was
+// cut (ClassifyRecipients' Truncated) -- a boundary that truncates first would
+// hand it a list that is indistinguishable from one that was small.
 func NormaliseRecipientDomains(raw []string) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -126,9 +149,6 @@ func NormaliseRecipientDomains(raw []string) []string {
 		}
 		seen[d] = true
 		out = append(out, d)
-		if len(out) == MaxRecipientDomains {
-			break
-		}
 	}
 	return out
 }

@@ -28,9 +28,10 @@ func (h *harness) completeRollout(t *testing.T, groupID *uuid.UUID) {
 	if err != nil {
 		t.Fatalf("rolling in scope: %v", err)
 	}
-	for i := 0; i <= store.MaxRing; i++ {
-		if _, err := h.env.DB.AdvanceRollout(ctx, h.tenant.ID, r.ID, time.Now()); err != nil {
-			t.Fatalf("advance: %v", err)
+	// expected is the ring the row holds; an advance from MaxRing completes it.
+	for expected := r.Ring; expected <= store.MaxRing; expected++ {
+		if _, err := h.env.DB.AdvanceRollout(ctx, h.tenant.ID, r.ID, expected, time.Now()); err != nil {
+			t.Fatalf("advance from ring %d: %v", expected, err)
 		}
 	}
 }
@@ -258,7 +259,7 @@ func TestRefreshKeepsAnInFlightRolloutWhereItWas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.env.DB.AdvanceRollout(ctx, h.tenant.ID, before.ID, time.Now()); err != nil {
+	if _, err := h.env.DB.AdvanceRollout(ctx, h.tenant.ID, before.ID, before.Ring, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	before, _ = h.env.DB.RollingInScope(ctx, h.tenant.ID, nil)

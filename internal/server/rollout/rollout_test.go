@@ -232,7 +232,7 @@ func TestBundleReachesRingsInOrder(t *testing.T) {
 		t.Fatalf("active rollout: %v", err)
 	}
 	for target := int16(store.RingCanary); target <= store.MaxRing; target++ {
-		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, h.now); err != nil {
+		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, target-1, h.now); err != nil {
 			t.Fatalf("advance to ring %d: %v", target, err)
 		}
 		if _, err := h.db.LatestBundleForRing(ctx, h.tenant.ID, nil, target); err != nil {
@@ -257,8 +257,8 @@ func TestRolloutCompletesAtTheLastRing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("active rollout: %v", err)
 	}
-	for i := 0; i <= store.MaxRing; i++ {
-		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, h.now); err != nil {
+	for i := int16(0); i <= store.MaxRing; i++ {
+		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, i, h.now); err != nil {
 			t.Fatalf("advance %d: %v", i, err)
 		}
 	}
@@ -395,6 +395,75 @@ func TestTinyRingPromotesOnTimeAlone(t *testing.T) {
 	a := h.assess(t)
 	if !a.Promote {
 		t.Errorf("a one-device ring stalled the rollout: %s", a.Reason)
+	}
+}
+
+// TestOverrideRefreshDoesNotWidenAHeldRing: a watchlist or stricter-on-repeat
+// change re-signs the bundle under a NEW version while the ring clock and the
+// hold are carried forward (internal/server/store.RecordOverrideRefresh). The
+// new version has no health or impact evidence yet -- nothing has reported on
+// it -- so the "too few devices to judge" branch is exactly what would widen
+// the ring on soak time alone, wiping out the person's hold. It must not.
+func TestOverrideRefreshDoesNotWidenAHeldRing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.publish(t)
+
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("active rollout: %v", err)
+	}
+	// Move the rollout out of the pilot ring and hold it where it stands, the
+	// way the impact gate would.
+	if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, h.now); err != nil {
+		t.Fatalf("advance to canary: %v", err)
+	}
+	if _, err := h.db.HoldRollout(ctx, h.tenant.ID, rl.ID, "blocks at 4x the baseline rate", h.now); err != nil {
+		t.Fatalf("hold: %v", err)
+	}
+	if rl, err = h.db.ActiveRollout(ctx, h.tenant.ID); err != nil || rl.HeldAt == nil || rl.Ring != store.RingCanary {
+		t.Fatalf("held rollout = %+v (%v), want it held at the canary ring", rl, err)
+	}
+
+	// Two devices in that ring; they will report on the re-signed version.
+	devA := h.device(t, "canary-a", store.RingCanary)
+	devB := h.device(t, "canary-b", store.RingCanary)
+
+	// The override refresh, as the bundle service records it: a re-signed
+	// bundle at the next version, and the taking-over rollout row with the
+	// ring clock AND the hold carried forward.
+	key, err := h.db.ActiveSigningKey(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("signing key: %v", err)
+	}
+	reSigned, err := h.db.InsertBundleFunc(ctx, h.tenant.ID, nil, nil, key.ID, 0,
+		func(version int64) ([]byte, []byte, error) { return []byte("{}"), []byte{}, nil })
+	if err != nil {
+		t.Fatalf("re-sign: %v", err)
+	}
+	if err := h.db.RecordOverrideRefresh(ctx, h.tenant.ID, nil, &reSigned.ID, &rl, h.now); err != nil {
+		t.Fatalf("record refresh: %v", err)
+	}
+	refreshed, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil || refreshed.BundleVersion != reSigned.Version || refreshed.HeldAt == nil {
+		t.Fatalf("refreshed rollout = %+v (%v), want the re-signed version with the hold carried", refreshed, err)
+	}
+
+	// The two ring devices pick up the re-signed bundle. Nothing else reports
+	// on it, so its health reads two devices: below the floor of three.
+	h.heartbeat(t, devA, reSigned.Version, store.DeviceHealth{})
+	h.heartbeat(t, devB, reSigned.Version, store.DeviceHealth{})
+	h.now = h.now.Add(rollout.Soak + time.Minute) // well past the carried ring clock
+
+	a, err := h.svc.Assess(ctx, refreshed)
+	if err != nil {
+		t.Fatalf("assess refreshed: %v", err)
+	}
+	if a.Promote {
+		t.Fatalf("a held ring widened on soak time alone after an override refresh: %s", a.Reason)
+	}
+	if !a.Hold {
+		t.Errorf("assessment = %+v: the carried hold must keep the ring held", a)
 	}
 }
 

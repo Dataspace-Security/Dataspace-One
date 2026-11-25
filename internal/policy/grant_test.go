@@ -66,6 +66,37 @@ func TestAGrantNarrowedToADestinationCoversOnlyThat(t *testing.T) {
 	}
 }
 
+// A grant for one outside recipient does not waive the rule for another one
+// on the same message: the second is still outside and un-named, so the
+// policy it waived still applies.
+func TestAGrantDoesNotCoverASecondOutsideRecipient(t *testing.T) {
+	in := usbInput()
+	in.Channel = Email
+	p := aadhaarToUSB()
+	p.Match.All[0] = Condition{Channel: []Channel{Email}}
+	b := bundle(p).WithGrants([]Grant{grantFor(in)})
+	b.CorporateDomains = []string{"bank.example"}
+	g := b.Grants[0]
+	g.Domains = []string{"*.partner.example"}
+	covered := b.WithGrants([]Grant{g})
+
+	// Every recipient is the granted partner domain (or the organisation's
+	// own): the grant covers the whole message and waives the policy.
+	in.Destination = Destination{Kind: "external",
+		Domain: "mail.partner.example", Recipients: []string{"mail.partner.example", "sub.partner.example", "bank.example"}}
+	if d := Evaluate(covered, in); d.Verdict != Log {
+		t.Errorf("fully covered: %q, want log", d.Verdict)
+	}
+
+	// A second, different outside recipient on the same message: the grant
+	// does not reach it, so the policy still blocks.
+	in.Destination.Recipients = []string{"mail.partner.example", "yahoo.com"}
+	in.Destination.Domain = "mail.partner.example" // the first outside recipient, as classify sets it
+	if d := Evaluate(covered, in); d.Verdict != Block {
+		t.Errorf("grant for partner.example waived the rule for yahoo.com: %q, want block", d.Verdict)
+	}
+}
+
 func TestAGrantForAnyUserOnTheDevice(t *testing.T) {
 	in := usbInput()
 	g := grantFor(in)

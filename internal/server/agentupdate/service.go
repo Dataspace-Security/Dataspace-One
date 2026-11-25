@@ -367,7 +367,14 @@ func (s *Service) Promote(ctx context.Context, u store.AgentUpdateRollout) (Asse
 	if !a.Promote || !u.AutoPromote {
 		return a, nil
 	}
-	if _, err := s.db.AdvanceAgentUpdate(ctx, u.TenantID, u.ID, s.now()); err != nil {
+	// expectedRing is u.Ring: the ring the assessment above judged. A sibling
+	// promoter on another replica may have widened the row since; the advance
+	// then refuses and its evidence, not this late one's, is what the ring now
+	// rests on.
+	if _, err := s.db.AdvanceAgentUpdate(ctx, u.TenantID, u.ID, u.Ring, s.now()); err != nil {
+		if errors.Is(err, store.ErrStaleAgentUpdate) {
+			return a, nil
+		}
 		return a, fmt.Errorf("agentupdate: advance: %w", err)
 	}
 	return a, nil
@@ -394,7 +401,10 @@ func (s *Service) PromoteByHand(ctx context.Context, tenantID, id uuid.UUID, for
 	if a.Frozen && !force {
 		return a, 0, fmt.Errorf("%w: %s", ErrFrozen, a.Reason)
 	}
-	ring, err := s.db.AdvanceAgentUpdate(ctx, tenantID, id, s.now())
+	// u.Ring, not the row's ring when the advance lands: a second operator
+	// may have widened it while this assessment was in flight, and the
+	// advance must then be a refusal, not a skip of a freshly entered ring.
+	ring, err := s.db.AdvanceAgentUpdate(ctx, tenantID, id, u.Ring, s.now())
 	return a, ring, err
 }
 
@@ -464,7 +474,9 @@ func (s *Service) filesFor(version string, recent []store.AgentUpdateRollout) ma
 }
 
 // Run promotes and halts rolling updates until ctx ends. Safe on every
-// replica: AdvanceAgentUpdate takes a row lock.
+// replica: AdvanceAgentUpdate takes a row lock and guards on the ring the
+// assessment was made on, so a late promoter on one replica cannot widen a
+// ring its sibling on the other already moved past.
 func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	if log == nil {
 		log = slog.Default()

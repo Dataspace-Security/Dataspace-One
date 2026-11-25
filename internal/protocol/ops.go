@@ -222,9 +222,16 @@ type IsolationCommandResult struct {
 }
 
 // RetrieveFilePayload asks the agent for one file an incident's event named.
+// The command carries only the retrieval id; the one path an agent may read
+// arrives sealed in Grant, signed by the tenant key the agent pinned at
+// enrolment. A captured or forged command is refused: without a grant that
+// verifies under the pinned key, nothing is read.
 type RetrieveFilePayload struct {
 	RetrievalID string `json:"retrieval_id"`
-	Path        string `json:"path"`
+	// Path is the file the grant names, repeated here so the agent can say
+	// "the grant names X" in its refusal without carrying the grant. It is
+	// not trusted: Grant.Allowed is what is read.
+	Path string `json:"path"`
 	// MaxBytes is the most the server will take; a bigger file is refused on
 	// the device, not truncated.
 	MaxBytes int64 `json:"max_bytes"`
@@ -232,6 +239,74 @@ type RetrieveFilePayload struct {
 	// the tenant has switched that on.
 	NotifyUser bool   `json:"notify_user,omitempty"`
 	OrgName    string `json:"org_name,omitempty"`
+	// Grant seals the one incident-evidence path this retrieval may read.
+	Grant *SignedRetrievalGrant `json:"grant,omitempty"`
+}
+
+// RetrievalGrantContext prefixes the signed bytes of a retrieval grant.
+const RetrievalGrantContext = "dssone-retrieval-grant:v1\n"
+
+// RetrievalGrant is what the server says about one retrieval: the one file
+// the agent may read for it, sealed under the tenant's bundle signing key
+// like every other document the agent trusts. The path came from an
+// incident event on this device, so the grant is a bounded allow-list --
+// and the deny-list beside it makes sure that never reaches key material.
+type RetrievalGrant struct {
+	Purpose string `json:"purpose"`
+	// Retrieval is the command's retrieval id; a grant is for one retrieval.
+	Retrieval string    `json:"retrieval"`
+	DeviceID  string    `json:"device_id"`
+	// Allowed is the one path the agent may read for this retrieval.
+	Allowed []string `json:"allowed"`
+	IssuedAt time.Time `json:"issued_at"`
+}
+
+// SignedRetrievalGrant is a grant and its signature, exactly as signed.
+type SignedRetrievalGrant struct {
+	Payload   []byte `json:"payload"`
+	Signature []byte `json:"signature"`
+}
+
+// ErrRetrievalGrant means the retrieval grant does not verify.
+var ErrRetrievalGrant = errors.New("protocol: retrieval grant signature does not verify")
+
+// RetrievalGrantSigningBytes is what a grant signature covers.
+func RetrievalGrantSigningBytes(payload []byte) []byte {
+	return append([]byte(RetrievalGrantContext), payload...)
+}
+
+// SignRetrievalGrant encodes and signs a grant with sign, the tenant
+// signing key's Sign.
+func SignRetrievalGrant(g RetrievalGrant, sign func([]byte) []byte) (SignedRetrievalGrant, error) {
+	g.Purpose = "retrieval-grant"
+	payload, err := json.Marshal(g)
+	if err != nil {
+		return SignedRetrievalGrant{}, fmt.Errorf("protocol: encode retrieval grant: %w", err)
+	}
+	return SignedRetrievalGrant{Payload: payload, Signature: sign(RetrievalGrantSigningBytes(payload))}, nil
+}
+
+// Open verifies the grant under the pinned key and checks it names this
+// device and retrieval, then decodes it. Nothing in it may be used before
+// this returns nil.
+func (s SignedRetrievalGrant) Open(pinned ed25519.PublicKey, deviceID, retrieval string) (RetrievalGrant, error) {
+	if len(pinned) != ed25519.PublicKeySize || len(s.Payload) == 0 {
+		return RetrievalGrant{}, ErrRetrievalGrant
+	}
+	if !ed25519.Verify(pinned, RetrievalGrantSigningBytes(s.Payload), s.Signature) {
+		return RetrievalGrant{}, ErrRetrievalGrant
+	}
+	var out RetrievalGrant
+	if err := json.Unmarshal(s.Payload, &out); err != nil {
+		return RetrievalGrant{}, fmt.Errorf("protocol: decode retrieval grant: %w", err)
+	}
+	if out.Purpose != "retrieval-grant" {
+		return RetrievalGrant{}, ErrRetrievalGrant
+	}
+	if !strings.EqualFold(out.DeviceID, deviceID) || out.Retrieval != retrieval {
+		return RetrievalGrant{}, fmt.Errorf("protocol: retrieval grant is for retrieval %s on device %s, not this one", out.Retrieval, out.DeviceID)
+	}
+	return out, nil
 }
 
 // RetrieveFileResult answers a retrieve_file command once the upload is done.

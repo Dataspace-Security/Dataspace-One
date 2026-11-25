@@ -134,6 +134,28 @@ func ProxyFunc(req *http.Request) (*url.URL, error) {
 	return nil, nil
 }
 
+// EffectiveProxy is the proxy one target URL would go through under
+// ProxyFunc, or nil when it connects directly. Isolation keeps it reachable
+// too: a device whose control plane rides an environment or system proxy,
+// not the explicit setting, would otherwise be cut off from the one thing
+// that can let it back on.
+func EffectiveProxy(target string) *url.URL {
+	u, err := url.Parse(target)
+	if err != nil {
+		return nil
+	}
+	if u.Scheme == "" {
+		u.Scheme = "https"
+	}
+	if u.Host == "" {
+		return nil
+	}
+	if p, err := ProxyFunc(&http.Request{URL: u}); err == nil && p != nil {
+		return p
+	}
+	return nil
+}
+
 // bypassed reports whether host matches a NO_PROXY-style list: comma or
 // semicolon separated, "*" for everything, ".corp.example" or "*.corp.example"
 // for a domain and its hosts, "<local>" for names without a dot (the Windows

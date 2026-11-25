@@ -18,6 +18,13 @@ type Options struct {
 	Log     *slog.Logger
 	// Platform is what this desktop can do; opened once by the caller.
 	Platform Platform
+	// LocalUser is the account this helper runs as, told to the agent in its
+	// hello. Where the channel names the connecting account to the agent (the
+	// kernel's SO_PEERCRED / LOCAL_PEERCRED on a unix socket) this is
+	// ignored. On Windows, where the pipe does not identify the peer yet, the
+	// agent checks it against the active desktop session user so a helper
+	// planted by another local account is refused (internal/agent/remote).
+	LocalUser string
 	// Dial connects to the agent's helper channel.
 	Dial func() (net.Conn, error)
 	// ConsentTimeout overrides protocol.RemoteConsentTimeout. Tests only.
@@ -66,6 +73,7 @@ func (opt Options) Hello() remoteipc.Hello {
 	return remoteipc.Hello{
 		Version: opt.Version, Platform: p.Name, Display: p.Display,
 		UI: p.UI != nil, Capture: p.Screen != nil, Input: p.Input != nil, Why: p.Why,
+		LocalUser: opt.LocalUser,
 	}
 }
 
