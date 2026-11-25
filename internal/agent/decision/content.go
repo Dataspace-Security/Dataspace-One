@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 
@@ -87,14 +88,13 @@ func (l *Loop) detectorsFor(b policy.Bundle) *detection.Registry {
 				"err", err)
 		}
 	}
-	// Split the tenant's detectors into the ones that build on their own and
-	// the ones that do not. One bad spec must not take the other nineteen
-	// with it: the built-in set and every good tenant detector keep running,
-	// and each drop is named (by id, with the engine's own reason) so the
-	// endpoint can report it. A spec that passes alone but breaks the merged
-	// set (a duplicate id) is caught by the full build below, which drops all
-	// the tenant detectors rather than the pack.
-	valid, dropped := filterValidCustom(b.CustomDetectors)
+	// Split the tenant's detectors into the ones that build and the ones that
+	// do not. One bad spec must not take the other nineteen with it: the pack,
+	// the built-in set and every good tenant detector keep running, and each
+	// drop is named (by id, with the engine's own reason) so the endpoint can
+	// report it. The cache key above still hashes the full set, so a fixed
+	// detector arriving in the next bundle rebuilds and stops being dropped.
+	valid, dropped := filterValidPatterns(b.CustomDetectors)
 	for id, reason := range dropped {
 		// Named, not just counted: the report this feeds says which detector
 		// stopped working on which machines, and the reason is usually a
@@ -109,10 +109,10 @@ func (l *Loop) detectorsFor(b policy.Bundle) *detection.Registry {
 			"custom_detectors", len(b.CustomDetectors), "active_custom", len(valid),
 			"dropped_custom", len(dropped), "detectors", len(reg.IDs()))
 	} else if reg, err2 := detection.Extend(ext); err2 == nil {
-		// Even the individually-valid subset would not build against the pack --
-		// so drop every tenant detector, keep the pack, and say so per detector.
-		// The server validates each one, so this is a defect or version skew,
-		// not a user error.
+		// The filtered subset still would not build against the pack. Not
+		// expected -- filterValidPatterns applies the same checks -- so treat
+		// it as a defect: drop every tenant detector, keep the pack, and say
+		// so per detector.
 		set.reg = reg
 		set.rejectedCustom = allRejected(b.CustomDetectors, err.Error())
 		l.log().Error("custom detectors rejected; continuing without them",
@@ -125,20 +125,37 @@ func (l *Loop) detectorsFor(b policy.Bundle) *detection.Registry {
 	return set.reg
 }
 
-// filterValidCustom splits a tenant's detector set into the specs that build
-// on their own and the ones that do not, keeping the engine's reason for each
-// drop. The per-spec check is the very call the control plane runs when a
-// detector is saved, so a detector the server accepted builds here too -- a
-// drop therefore means version skew (this build is older than the detector
-// uses), not a fresh user error, which is why it is worth reporting.
-func filterValidCustom(specs []detection.PatternSpec) (valid []detection.PatternSpec, dropped map[string]string) {
+// filterValidPatterns splits a tenant's detector set into the specs this
+// build will run and the ones it drops, with the engine's reason for each drop.
+//
+// Each spec is built on its own -- the same check the control plane runs when a
+// detector is saved, so a detector the server accepted normally builds here
+// too, and a drop usually means version skew (this build is older than what
+// the detector uses). The two checks that only fail across the set are applied
+// here as well, per spec, so they cost one detector rather than all of them: a
+// second spec with an id already taken, and specs beyond the custom-detector
+// limit.
+func filterValidPatterns(specs []detection.PatternSpec) (valid []detection.PatternSpec, dropped map[string]string) {
 	dropped = map[string]string{}
+	seen := make(map[string]bool, len(specs))
 	for _, spec := range specs {
-		if _, err := detection.Extend(detection.Extension{Patterns: []detection.PatternSpec{spec}}); err == nil {
-			valid = append(valid, spec)
-		} else {
-			dropped[spec.ID] = err.Error()
+		switch {
+		case seen[spec.ID]:
+			// Keyed by id, so the first (kept) copy is not reported: the
+			// detector by that id is running.
+			continue
+		case len(valid) >= detection.MaxCustomDetectors:
+			dropped[spec.ID] = fmt.Sprintf("detection: more than %d custom detectors; this one is over the limit",
+				detection.MaxCustomDetectors)
+			continue
 		}
+		if _, err := detection.Extend(detection.Extension{Patterns: []detection.PatternSpec{spec}}); err != nil {
+			dropped[spec.ID] = err.Error()
+			continue
+		}
+		seen[spec.ID] = true
+		delete(dropped, spec.ID) // an earlier, broken copy under this id
+		valid = append(valid, spec)
 	}
 	return valid, dropped
 }
@@ -200,24 +217,29 @@ func (l *Loop) ContentVersion() int {
 }
 
 // CustomRejected reports, per tenant detector id, why this endpoint would not
-// run it -- or nil when everything it was given runs, so the heartbeat field
-// is empty and the server treats the record as clean.
+// run it. Never nil: an empty map is the explicit "every tenant detector runs"
+// report, which is what lets the control plane clear a drop it recorded once
+// the detector is fixed (a nil map is how it recognises an agent too old to
+// report the field at all).
 //
-// This is what turns "a detector the organisation defined" into a number the
-// console can show: one bad detector dropped on one machine is a defect worth
-// logging locally; the same drop on a third of the fleet is version skew an
-// administrator has to act on. Reported the same way the pack's version is --
-// resolved against the current bundle, not read off the last evaluation.
+// Resolved against the current bundle, like ContentState, so a quiet machine
+// reports what it would run rather than what its last evaluation left behind.
 func (l *Loop) CustomRejected() map[string]string {
-	l.detectorsFor(bundleOr(l.bundles.Bundle()))
-	if cur := l.content.Load(); cur != nil && len(cur.rejectedCustom) > 0 {
-		out := make(map[string]string, len(cur.rejectedCustom))
+	out := map[string]string{}
+	b := bundleOr(l.bundles.Bundle())
+	if len(b.CustomDetectors) == 0 {
+		// detectorsFor does not touch the cached set when the bundle has
+		// no tenant detectors, so the cache could still describe an
+		// earlier bundle's drops. Nothing to drop is nothing dropped.
+		return out
+	}
+	l.detectorsFor(b)
+	if cur := l.content.Load(); cur != nil {
 		for id, reason := range cur.rejectedCustom {
 			out[id] = reason
 		}
-		return out
 	}
-	return nil
+	return out
 }
 
 // ContentRejected reports that this endpoint was handed a content pack and
