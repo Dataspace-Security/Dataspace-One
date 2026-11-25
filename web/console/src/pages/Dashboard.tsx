@@ -40,7 +40,6 @@ import { UserName } from "../components/UserName";
 import { Badge } from "@/components/ui/badge";
 import { Hint } from "@/components/ui/hint";
 import { buttonVariants } from "@/components/ui/button";
-import { Hint } from "@/components/ui/hint";
 import {
   EmptyState,
   LoadError,
