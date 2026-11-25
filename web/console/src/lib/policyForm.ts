@@ -82,8 +82,9 @@ export const POLICY_VERDICTS = [
   { value: "justify", label: "Justify" },
   { value: "approve", label: "Approve" },
   { value: "block", label: "Block" },
-  // Blocks like Block. Named for the quarantine copy it will keep, which is
-  // not built yet -- the label says so rather than promise a folder.
+  // Blocks like Block. No copy of the file is kept -- the endpoint stops the
+  // operation and records it, and nothing is moved to a folder. The label
+  // says that plainly rather than promise a quarantine copy.
   { value: "quarantine", label: "Quarantine (blocks; no copy kept yet)" },
   // No "encrypt": the agent cannot encrypt files, and the server refuses it.
 ] as const;
