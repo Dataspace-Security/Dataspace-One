@@ -14,7 +14,7 @@ vi.mock("../lib/api", async () => {
   return {
     ...actual,
     api: {
-      customDetectors: vi.fn(),
+      customDetectorsWithStatus: vi.fn(),
       putCustomDetector: vi.fn(),
       tryCustomDetector: vi.fn(),
       deleteCustomDetector: vi.fn(),
@@ -26,7 +26,7 @@ import { api } from "../lib/api";
 import { CustomDetectors } from "./CustomDetectors";
 
 const m = api as unknown as {
-  customDetectors: ReturnType<typeof vi.fn>;
+  customDetectorsWithStatus: ReturnType<typeof vi.fn>;
   putCustomDetector: ReturnType<typeof vi.fn>;
 };
 const session = {
@@ -49,8 +49,18 @@ const existing = {
   updated_at: "2026-01-01T00:00:00Z",
 };
 
+const allShipping = {
+  key_encryption_key: true,
+  custom_detectors: true,
+  datasets: true,
+  fingerprints: true,
+};
+
 beforeEach(() => {
-  m.customDetectors.mockResolvedValue([existing]);
+  m.customDetectorsWithStatus.mockResolvedValue({
+    detectors: [existing],
+    contentFeatures: allShipping,
+  });
   m.putCustomDetector.mockResolvedValue({ id: "custom_falcon" });
 });
 afterEach(() => {
@@ -82,5 +92,51 @@ describe("saving a detector whose id is already in use", () => {
     await fillNewDetector("Kestrel", "kestrel");
     fireEvent.click(screen.getByRole("button", { name: /save detector/i }));
     await waitFor(() => expect(m.putCustomDetector).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("what the devices and the server report", () => {
+  it("shows a detector the devices rejected, with the count and reason", async () => {
+    m.customDetectorsWithStatus.mockResolvedValue({
+      detectors: [
+        {
+          ...existing,
+          rejected: {
+            devices: 3,
+            reason: "unsupported regex feature",
+            reported_at: "2026-01-02T00:00:00Z",
+          },
+        },
+      ],
+      contentFeatures: allShipping,
+    });
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    expect(
+      await screen.findByText("Rejected on 3 devices: unsupported regex feature"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Content features inactive/)).toBeNull();
+  });
+
+  it("says no rejections were reported when none were", async () => {
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    expect(await screen.findByText("No rejections reported")).toBeTruthy();
+  });
+
+  it("warns that content is inactive when the server has no KEK", async () => {
+    m.customDetectorsWithStatus.mockResolvedValue({
+      detectors: [existing],
+      contentFeatures: {
+        key_encryption_key: false,
+        custom_detectors: false,
+        datasets: false,
+        fingerprints: false,
+      },
+    });
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    expect(
+      await screen.findByText(
+        /^Content features inactive: no key encryption key configured\./,
+      ),
+    ).toBeTruthy();
   });
 });

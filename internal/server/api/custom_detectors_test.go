@@ -2,9 +2,14 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // An organisation's own detectors: keyword lists and patterns its admins
@@ -126,5 +131,91 @@ func TestADetectorInUseCannotBeDeleted(t *testing.T) {
 	f.postJSON(t, "/api/v1/policies/"+id+"/enabled", "token-a", map[string]any{"enabled": false})
 	if del := f.do(t, http.MethodDelete, "/api/v1/detectors/custom/project_falcon", "token-a"); del.Code != http.StatusOK {
 		t.Fatalf("delete after disabling = %d %s", del.Code, del.Body)
+	}
+}
+
+// The list carries what the devices report: a detector an older agent could
+// not run shows "rejected on N devices" with that device's reason, and the
+// content-feature state the console's KEK line reads.
+func TestTheListCarriesDeviceRejectionsAndContentFeatures(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/detectors/custom", "token-a", falconDetector()); rec.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", rec.Code, rec.Body)
+	}
+	for _, machine := range []string{"OLD-1", "OLD-2"} {
+		d, err := f.env.DB.EnrollDevice(ctx, store.Device{
+			TenantID: f.tenantA.ID, MachineID: machine, Hostname: machine, OS: "windows",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.env.DB.Heartbeat(ctx, f.tenantA.ID, d.ID, time.Now(), 1, store.DeviceHealth{
+			CustomRejected: map[string]string{"custom_project_falcon": "unsupported regex feature"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rec := f.do(t, http.MethodGet, "/api/v1/detectors/custom", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list = %d %s", rec.Code, rec.Body)
+	}
+	var got struct {
+		Detectors []struct {
+			ID       string `json:"id"`
+			Rejected *struct {
+				Devices int    `json:"devices"`
+				Reason  string `json:"reason"`
+			} `json:"rejected"`
+		} `json:"detectors"`
+		ContentFeatures map[string]bool `json:"content_features"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Detectors) != 1 || got.Detectors[0].Rejected == nil ||
+		got.Detectors[0].Rejected.Devices != 2 ||
+		got.Detectors[0].Rejected.Reason != "unsupported regex feature" {
+		t.Errorf("detectors = %+v, want custom_project_falcon rejected on 2 devices", got.Detectors)
+	}
+	// The fixture has a KEK, so everything ships.
+	for _, k := range []string{"key_encryption_key", "custom_detectors", "datasets", "fingerprints"} {
+		if !got.ContentFeatures[k] {
+			t.Errorf("content_features[%q] = false on a deployment with a KEK: %v", k, got.ContentFeatures)
+		}
+	}
+
+	// Tenant B's list says nothing about tenant A's devices.
+	if rec := f.do(t, http.MethodGet, "/api/v1/detectors/custom", "token-b"); strings.Contains(rec.Body.String(), "unsupported regex") {
+		t.Errorf("tenant B sees tenant A's device report: %s", rec.Body)
+	}
+}
+
+// Without a key encryption key the server builds no bundle, dataset or
+// fingerprint service, and content_features says so -- the same fields.
+func TestContentFeaturesFollowTheServicesAKEKEnables(t *testing.T) {
+	f := newFixtureWithOptions(t, func(o *api.Options) {
+		o.Sealer, o.Bundles, o.Datasets, o.Fingerprints = nil, nil, nil, nil
+	})
+	rec := f.do(t, http.MethodGet, "/api/v1/detectors/custom", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list = %d %s", rec.Code, rec.Body)
+	}
+	var got struct {
+		ContentFeatures map[string]bool `json:"content_features"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"key_encryption_key", "custom_detectors", "datasets", "fingerprints"} {
+		v, ok := got.ContentFeatures[k]
+		if !ok || v {
+			t.Errorf("content_features[%q] = %v (present %v), want false without a KEK", k, v, ok)
+		}
+	}
+	// And the behaviour agrees: a dataset upload is refused.
+	if rec := f.do(t, http.MethodPost, "/api/v1/datasets?name=x", "token-a"); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("dataset upload without a KEK = %d, want 503", rec.Code)
 	}
 }
