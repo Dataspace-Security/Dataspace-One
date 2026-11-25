@@ -10,8 +10,11 @@
 //
 // Fail-safe, the opposite of the DLP core's fail-open: anything in doubt ends
 // the session. A grant that does not verify, has expired or names another
-// device is refused; no helper able to show the banner means no session; no
-// answer within the minute is a refusal.
+// device is refused; so is any grant while the workspace's remote connect
+// capability is off in the device's signed ops document; a helper the OS
+// does not place in the active desktop session is refused (peer.go); no
+// helper able to show the banner means no session; no answer within the
+// minute is a refusal.
 package remote
 
 import (
@@ -22,11 +25,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/agent/browser"
 	"github.com/dataspace-security/dssone/internal/agent/client"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/remoteipc"
@@ -51,18 +52,19 @@ type Options struct {
 	Now func() time.Time
 	// ConsentTimeout overrides protocol.RemoteConsentTimeout. Tests only.
 	ConsentTimeout time.Duration
-	// ActiveSessionUser reports the user signed in to the active desktop
-	// session. When it is set and names someone, a helper that connects as a
-	// different local user is refused: the helper channel is what hands a
-	// verified session grant and the WebRTC description to the desktop, and
-	// a helper planted by another account on the machine must not be the one
-	// asked. Where the channel names its peer to the kernel (a unix socket,
-	// SO_PEERCRED / LOCAL_PEERCRED) that word is what is checked; on Windows
-	// the pipe does not identify the peer, so the helper tells the agent the
-	// account it runs as and it is checked against this. nil, or one that
-	// reports nobody, keeps the channel open to every local user as before.
-	ActiveSessionUser func() (string, bool)
+	// Sessions is the OS's word on who is at the console and whose process
+	// is on the far end of a helper connection (DefaultSessions in
+	// production). A helper is accepted only when its process is in the
+	// active graphical session; nil refuses every helper.
+	Sessions Sessions
+	// RemoteConnectOn reports whether the workspace's remote connect
+	// capability is on, as the device knows it from its signed ops
+	// document. A grant is refused while it is off; nil refuses every grant.
+	RemoteConnectOn func(ctx context.Context) bool
 }
+
+// ErrSwitchedOff is the refusal of a grant while remote connect is off.
+var ErrSwitchedOff = errors.New("remote session refused: remote connect is switched off for this organisation")
 
 // Manager runs remote sessions on this device.
 type Manager struct {
@@ -129,20 +131,14 @@ func (m *Manager) serveHelper(ctx context.Context, c net.Conn) {
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	h := &helper{conn: conn, hello: *first.Hello, connected: m.opt.Now(), closed: make(chan struct{})}
-	// Whose helper is this: the kernel's word, where the channel names its
-	// peer, else the account the helper told us it runs as. The helper's own
-	// claim is the fallback, not the source -- on a unix socket the kernel's
-	// word is unspoofable, and it is what a connection is attributed to.
-	if peer, ok := browser.PeerOf(c); ok {
-		h.user = peer.User
-	} else {
-		h.user = strings.TrimSpace(first.Hello.LocalUser)
-	}
-	if !m.helperIsExpected(h.user) {
-		m.opt.Log.Warn("refused a remote helper that is not the active desktop session user",
-			"claimed", h.user)
+	// Whose helper is this: the OS's word only. The account the helper says
+	// it runs as (hello.local_user) is never believed.
+	user, err := VerifyPeer(m.opt.Sessions, c)
+	if err != nil {
+		m.opt.Log.Warn("refused a remote helper: not in the active desktop session", "err", err)
 		return
 	}
+	h.user = user
 	m.mu.Lock()
 	m.helpers = append(m.helpers, h)
 	m.mu.Unlock()
@@ -179,32 +175,6 @@ func (m *Manager) serveHelper(ctx context.Context, c net.Conn) {
 			// The session has stopped listening; never hold the channel up.
 		}
 	}
-}
-
-// helperIsExpected reports whether a helper connected as user is the one a
-// session may be offered to: the user signed in to the active desktop
-// session, where that user is known. Where the active session user cannot be
-// established -- or where the caller does not ask (ActiveSessionUser unset,
-// tests) -- the channel stays open to every local user, as before.
-//
-// The check matters on Windows, where the helper pipe does not name its peer:
-// an unbound named pipe anyone can reach is worth the grant and the WebRTC
-// description it is handed, so a helper planted by another local account must
-// not be the one asked. On a unix socket the kernel already named the
-// connection (SO_PEERCRED / LOCAL_PEERCRED), and the check is a belt beside
-// that suspender: it also refuses a helper that is not at the screen.
-func (m *Manager) helperIsExpected(user string) bool {
-	if m.opt.ActiveSessionUser == nil {
-		return true
-	}
-	active, ok := m.opt.ActiveSessionUser()
-	if !ok || active == "" {
-		return true
-	}
-	if user == "" {
-		return false
-	}
-	return strings.EqualFold(user, active)
 }
 
 // pick chooses the helper to ask: one that can show the banner and capture
@@ -263,6 +233,17 @@ func (m *Manager) Offer(ctx context.Context, payload json.RawMessage) error {
 		// nothing in it is trustworthy either until it verifies.
 		m.opt.Log.Warn("refused a remote session grant", "err", err)
 		return fmt.Errorf("remote session refused: %w", err)
+	}
+	// The device's own switch, from the signed ops document: while remote
+	// connect is off here nothing is asked of anyone, whatever the grant.
+	if m.opt.RemoteConnectOn == nil || !m.opt.RemoteConnectOn(ctx) {
+		m.opt.Log.Warn("refused a remote session grant: remote connect is switched off", "session_id", g.SessionID)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			_, _ = m.report(ctx, g.SessionID, protocol.RemoteStateReport{State: protocol.RemoteStateEnded, Reason: "remote_connect_disabled"})
+		}()
+		return ErrSwitchedOff
 	}
 	m.mu.Lock()
 	if m.sessions[g.SessionID] {
@@ -424,7 +405,8 @@ func (m *Manager) relay(ctx context.Context, g protocol.RemoteGrant, h *helper, 
 		for ctx.Err() == nil {
 			batch, err := m.api().RemoteSignals(ctx, id, after)
 			if err != nil {
-				if errors.Is(err, client.ErrRemoteGone) || errors.Is(err, client.ErrUnauthorized) {
+				var conflict *client.RemoteConflictError
+				if errors.As(err, &conflict) || errors.Is(err, client.ErrRemoteGone) || errors.Is(err, client.ErrUnauthorized) {
 					end("ended")
 					return
 				}
