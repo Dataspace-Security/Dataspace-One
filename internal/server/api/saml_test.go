@@ -120,6 +120,23 @@ func (f *fixture) configureSAML(t *testing.T, idp *samlIdP, extra map[string]any
 	return decode(t, rec.Body)
 }
 
+// samlOwnerSave saves the SAML configuration the way the owner can: a fresh
+// second factor and a typed reason. That is the save that mints the
+// break-glass code and returns it; the admin's save of the same configuration
+// (configureSAML) completes but hands no code back.
+func (f *fixture) samlOwnerSave(t *testing.T, idp *samlIdP, extra map[string]any) map[string]any {
+	t.Helper()
+	body := map[string]any{"metadata_xml": idp.metadata(), "groups_attribute": "memberOf", "email_attribute": "mail"}
+	for k, v := range extra {
+		body[k] = v
+	}
+	rec := f.idReq(t, http.MethodPut, "/api/v1/auth/saml/config", f.ssoSession(t), body, reason(goodReason))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("configure SAML (owner) = %d %s", rec.Code, rec.Body)
+	}
+	return decode(t, rec.Body)
+}
+
 // samlSignIn runs start and the ACS, returning the ACS response.
 func (f *fixture) samlSignIn(t *testing.T, idp *samlIdP, email string, groups ...string) *httptest.ResponseRecorder {
 	t.Helper()

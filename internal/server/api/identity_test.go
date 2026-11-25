@@ -126,6 +126,9 @@ func (f *fixture) enrolTOTP(t *testing.T, cookie *http.Cookie) ([]byte, int64) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("confirm = %d %s", rec.Code, rec.Body)
 	}
+	// Stash the confirmed enrolment so a different session (the break-glass
+	// one) can prove the same factor without re-enrolling it.
+	f.ssoTotpSecret, f.ssoTotpStep = secret, step
 	return secret, step
 }
 

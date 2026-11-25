@@ -27,10 +27,16 @@ import (
 // not pass a stale reason to the next action. The audit row the handler
 // writes then carries both (auditOn reads stepUpRecord off the context).
 //
-// Only an interactive console session is asked. A service-account token is
-// a non-interactive credential with no second factor to give; it is scoped,
-// individually revocable, and every action it takes is audited under its
-// own identity.
+// Only an interactive console session is asked. A non-interactive credential
+// (an enrollment, dev-token or API key) has no second factor to give, is
+// scoped, and every action it takes is audited under its own identity. A
+// service-account token is the same: it is not refused step-up-gated actions
+// by pretending the check passed -- an owner-role key's owner rights are what
+// make that impossible -- but those rights reach no step-up-gated act,
+// because the only principals who can pass the check are the ones the step-up
+// exists to re-ask a person who is: console sessions that carry a fresh
+// second factor. A service-account token has none, and the person who minted
+// it uses their own session for step-up-gated acts.
 
 const (
 	// StepUpReasonHeader carries the typed reason, percent-encoded so any
@@ -105,7 +111,7 @@ func stepUpUntil(p tenancy.Principal, now time.Time) *time.Time {
 // requireStepUp is the opt-in check. It writes the refusal itself and
 // returns false, or records the step-up for the audit row and returns true.
 func (s *Server) requireStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) bool {
-	if p.SessionID == uuid.Nil {
+	if p.SessionID == uuid.Nil && !(p.Role == "owner" && p.ServiceAccountTokenID != uuid.Nil) {
 		return true
 	}
 	now := time.Now()
