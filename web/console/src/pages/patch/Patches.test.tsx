@@ -157,6 +157,20 @@ describe("Patches tabs", () => {
     expect(screen.queryByText("automation panel")).toBeNull();
   });
 
+  it("draws all five KPI cards the same way: padded, each with an icon tile", async () => {
+    renderAt("/patches/needed");
+    await screen.findByText("Patch compliance");
+    const row = screen.getByLabelText("Patch compliance", {
+      selector: "div.tile-row",
+    });
+    const cards = row.querySelectorAll('[data-slot="card"]');
+    expect(cards).toHaveLength(5);
+    for (const card of cards) {
+      expect(card.className).toMatch(/(^|\s)px-4(\s|$)/);
+      expect(card.querySelector('[data-slot="icon-tile"]')).not.toBeNull();
+    }
+  });
+
   it("says — and 'No catalogue yet' while nothing is approved", async () => {
     renderAt("/patches/needed");
     const tile = await screen.findByText("Patch compliance");
