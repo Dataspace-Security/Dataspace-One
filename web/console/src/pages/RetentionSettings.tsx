@@ -14,6 +14,7 @@ import { Loading, LoadError, Notice, PageHead } from "../components/ui";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { capNote } from "./Compliance";
+import { LegalHoldCard, LegalHoldNotice } from "../components/LegalHold";
 
 type Field = keyof RetentionWindows;
 
@@ -36,6 +37,9 @@ export function RetentionSettings({
 }) {
   const data = useAsync(() => api.retention(), [], { onUnauthenticated });
   const canEdit = session.role === "owner" || session.role === "admin";
+  // The legal hold is the owner's alone: the server refuses an admin.
+  const isOwner = session.role === "owner";
+  const hold = useAsync(() => api.legalHold(), [], { onUnauthenticated });
   const gate = useAsync(
     () => (canEdit ? api.changeSettings() : Promise.resolve(undefined)),
     [canEdit],
@@ -119,6 +123,7 @@ export function RetentionSettings({
         title="Data retention"
         subtitle="How long each kind of data is kept, the most your plan keeps, and what this workspace has chosen."
       />
+      <LegalHoldNotice hold={hold.data} />
       <p className="tile-note">
         {d.retention.is_default
           ? "Nothing has been configured for this workspace: the shipped defaults apply."
@@ -249,6 +254,8 @@ export function RetentionSettings({
           {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
         </div>
       ) : null}
+
+      <LegalHoldCard isOwner={isOwner} hold={hold} />
 
       {d.not_swept.length > 0 ? (
         <p className="tile-note">

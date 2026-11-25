@@ -2874,6 +2874,30 @@ export const api = {
       | { approval_id: string; status: string; message?: string }
     >("/api/v1/retention", { method: "PUT", body: JSON.stringify(change) }),
 
+  /** The workspace's legal hold, or null when none is in force. Readable by
+   *  every role. */
+  legalHold: () =>
+    request<{ legal_hold: LegalHold | null }>(
+      "/api/v1/retention/legal-hold",
+    ).then((r) => r.legal_hold),
+
+  /**
+   * Places (or, while one is in force, re-dates and re-words) the hold.
+   * Owner only and stepped up: the first attempt is refused with
+   * step_up_required and the console's step-up prompt retries it.
+   */
+  setLegalHold: (reason: string) =>
+    request<{ legal_hold: LegalHold }>("/api/v1/retention/legal-hold", {
+      method: "PUT",
+      body: JSON.stringify({ reason }),
+    }).then((r) => r.legal_hold),
+
+  /** Lifts the hold. Owner only and stepped up, like placing it. */
+  releaseLegalHold: () =>
+    request<{ released: boolean }>("/api/v1/retention/legal-hold", {
+      method: "DELETE",
+    }),
+
   /* --- Report packs, employee notice ------------------------------------ */
 
   reportPackFrameworks: () =>
@@ -3872,6 +3896,16 @@ export interface RetentionClass {
   min_days?: number;
   max_days?: number;
   note: string;
+}
+
+/** A tenant legal hold (GET/PUT /api/v1/retention/legal-hold). What it
+ *  protects is described, once, in lib/legalHold.ts. */
+export interface LegalHold {
+  held_at: string;
+  held_by?: string;
+  /** Empty when the holder's account has since been deleted. */
+  held_by_email?: string;
+  reason: string;
 }
 
 /* --- Report packs --------------------------------------------------------- */
