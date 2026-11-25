@@ -49,6 +49,9 @@ type rolloutStatusResponse struct {
 	// Enforcement is the kill switch, returned here so the console can render
 	// the rollout page as one picture of what the fleet is currently doing.
 	Enforcement store.EnforcementState `json:"enforcement"`
+	// CanPromote is whether the caller holds rollout.manage, the permission
+	// the promote and halt endpoints require.
+	CanPromote bool `json:"can_promote"`
 }
 
 type activeRollout struct {
@@ -127,6 +130,17 @@ func (s *Server) handleRolloutStatus(w http.ResponseWriter, r *http.Request) {
 		out.Assessment = first.Assessment
 	}
 
+	// Whether this caller may promote or halt: the console shows "Promote
+	// now" only to someone the promote endpoint would not refuse. Reading it
+	// is not an attempt, so it is not audited as a denial.
+	if p, err := tenancy.FromContext(r.Context()); err == nil {
+		if set, _, err := s.effectivePermissions(r.Context(), p); err == nil {
+			out.CanPromote = set.Has(rbac.RolloutManage)
+		} else {
+			s.log.Warn("could not read the caller's permissions", "err", err)
+		}
+	}
+
 	writeJSON(w, r, http.StatusOK, out)
 }
 
@@ -178,6 +192,23 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if !req.Force {
+		// A freeze holds a promote by hand whatever the ring is waiting for
+		// (its soak, reporting devices, or a person), and only force
+		// overrides it. Assess reads the window only for a ring that would
+		// otherwise widen, so a ring still soaking or below the reporting
+		// floor is checked here.
+		win, err := s.db.GetRolloutWindow(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if now := time.Now(); win.FreezeUntil != nil && now.Before(*win.FreezeUntil) {
+			_, why, _ := win.Allows(now)
+			writeError(w, r, http.StatusConflict, why)
+			return
+		}
+	}
 
 	if !assessment.Promote && assessment.OutsideWindow && !assessment.Frozen {
 		// The window keeps automatic promotion to hours someone is
@@ -192,13 +223,13 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		assessment.Reason = "promoted by " + p.Email + " before the soak elapsed"
 	}
 	if !assessment.Promote && assessment.AwaitingDevices {
-		// I7: a ring with fewer devices than the reporting floor does not
-		// advance on its own, and this is the designed way out of it, not an
-		// override of a failed gate (so a plain promote, no force flag):
-		// the operator watching is the evidence, exactly as with an unelapsed
-		// soak.
+		// A ring below the reporting floor (rollout.MinReportingForAutoPromote)
+		// does not advance on its own, and this is the designed way out of
+		// it, not an override of a failed gate, so a plain promote with no
+		// force flag: the operator promoting is the evidence, as with an
+		// unelapsed soak.
 		assessment.Promote = true
-		assessment.Reason = "promoted by " + p.Email + " on a ring with too few reporting devices"
+		assessment.Reason = "promoted by " + p.Email + " with too few reporting devices to advance on its own"
 	}
 	if !assessment.Promote && !req.Force {
 		writeError(w, r, http.StatusConflict, assessment.Reason)
@@ -228,12 +259,13 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.auditOn(r, p, "rollout.promote", "rollout", id.String(), map[string]any{
-		"bundle_version": active.BundleVersion,
-		"from_ring":      active.Ring,
-		"to_ring":        ring,
-		"forced":         req.Force,
-		"outside_window": assessment.OutsideWindow,
-		"health":         assessment.Health,
+		"bundle_version":   active.BundleVersion,
+		"from_ring":        active.Ring,
+		"to_ring":          ring,
+		"forced":           req.Force,
+		"outside_window":   assessment.OutsideWindow,
+		"awaiting_devices": assessment.AwaitingDevices,
+		"health":           assessment.Health,
 	})
 
 	writeJSON(w, r, http.StatusOK, map[string]any{

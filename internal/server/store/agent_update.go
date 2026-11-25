@@ -382,6 +382,10 @@ type AgentRingHealth struct {
 	// version: the baseline a crash rate is compared with.
 	Others        int `json:"others"`
 	OthersCrashed int `json:"others_crashed"`
+	// Reporting are devices running the version that have checked in since
+	// the cutoff (the time the update entered this ring): the reporting floor
+	// for automatic promotion (rollout.MinReportingForAutoPromote).
+	Reporting int `json:"reporting"`
 }
 
 // Taken is how many devices have tried the version: running it, failed on
@@ -392,8 +396,9 @@ func (h AgentRingHealth) Taken() int { return h.OnVersion + h.Failed + h.Silent 
 // is the last-seen cutoff below which a device that took the version counts
 // as silent; silent devices are counted even once quarantined, because the
 // quarantine sweep removing them from the ring must not make a ring look
-// healthier.
-func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring int16, version string, silentBefore time.Time) (AgentRingHealth, error) {
+// healthier. reportedSince is the cutoff for Reporting: a device on the
+// version counts once it has been seen at or after it.
+func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring int16, version string, silentBefore, reportedSince time.Time) (AgentRingHealth, error) {
 	h := AgentRingHealth{Ring: ring}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
@@ -415,7 +420,8 @@ func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring i
 			  coalesce(sum(health_crashes) filter (where active and on_version), 0),
 			  coalesce(sum(health_verdict_timeouts) filter (where active and on_version), 0),
 			  count(*) filter (where active and not on_version),
-			  count(*) filter (where active and not on_version and health_crashes > 0)
+			  count(*) filter (where active and not on_version and health_crashes > 0),
+			  count(*) filter (where active and on_version and last_seen_at >= $4)
 			from (
 			  select d.*,
 			         d.quarantined_at is null as active,
@@ -426,9 +432,9 @@ func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring i
 			  from devices d
 			  where d.rollout_ring = $1 and d.retired_at is null
 			) x`,
-			ring, version, silentBefore,
+			ring, version, silentBefore, reportedSince,
 		).Scan(&h.Devices, &h.OnVersion, &h.Updating, &h.Failed, &h.Silent, &h.Refused, &h.Managed,
-			&h.CrashedDevices, &h.TotalCrashes, &h.VerdictTimeouts, &h.Others, &h.OthersCrashed)
+			&h.CrashedDevices, &h.TotalCrashes, &h.VerdictTimeouts, &h.Others, &h.OthersCrashed, &h.Reporting)
 	})
 	return h, err
 }

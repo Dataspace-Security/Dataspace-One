@@ -18,7 +18,9 @@ import (
 // ring is devices.rollout_ring, pinned by hand for the pilot and derived from a
 // stable hash of the device id for the rest. A patch deployment in ring mode
 // "fleet" uses those rings too, so a pilot machine is a pilot machine for all
-// three, and it is promoted the way they are: a soak per ring, a health gate
+// three, and it is promoted the way they are: a soak per ring, the reporting
+// floor (rollout.MinReportingForAutoPromote machines must have reported an
+// outcome before a ring widens on its own), a health gate
 // (here: the share of the ring that installed, and the failure threshold that
 // auto-pauses), the tenant's promotion window and freeze, and the same three
 // speeds. What is reused from rollout is the vocabulary and the window, not a
@@ -192,9 +194,16 @@ type Promotion struct {
 	SuccessPct int `json:"success_pct"`
 	// Promote: the ring widens now.
 	Promote bool `json:"promote"`
-	// AwaitingPerson: the ring passed, and a person widens it (cautious
-	// speed, or beyond the last ring an auto-approve rule may reach).
+	// AwaitingPerson: a person widens the ring (cautious speed, beyond the
+	// last ring an auto-approve rule may reach, or AwaitingDevices).
 	AwaitingPerson bool `json:"awaiting_person,omitempty"`
+	// Reporting is how many of the ring's machines have reported an outcome
+	// for the patch (installed, waiting for a restart, or failed).
+	Reporting int `json:"reporting"`
+	// AwaitingDevices: the ring has soaked, but fewer than
+	// rollout.MinReportingForAutoPromote of its machines reported an
+	// outcome, so it does not widen on its own; a person advances it.
+	AwaitingDevices bool `json:"awaiting_devices,omitempty"`
 	// OutsideWindow: it passed, but the tenant's promotion window is closed
 	// or promotion is frozen.
 	OutsideWindow bool   `json:"outside_window,omitempty"`
@@ -217,7 +226,8 @@ func parseStamp(s string) (time.Time, bool) {
 // assessPromotion decides whether a gated deployment's current ring widens.
 // Pure: the counts, the clock and the tenant's window are inputs.
 func assessPromotion(d Deployment, c ringCounts, now time.Time, w store.RolloutWindow) Promotion {
-	p := Promotion{Ring: d.CurrentRing, Considered: c.considered(), Succeeded: c.good(), Failed: c.bad()}
+	p := Promotion{Ring: d.CurrentRing, Considered: c.considered(), Succeeded: c.good(), Failed: c.bad(),
+		Reporting: c.good() + c.bad()}
 	if d.CurrentRing >= 0 && d.CurrentRing < len(d.Rings) {
 		p.RingName = d.Rings[d.CurrentRing].Name
 	}
@@ -241,13 +251,29 @@ func assessPromotion(d Deployment, c ringCounts, now time.Time, w store.RolloutW
 	}
 
 	switch {
-	case p.Considered == 0:
-		// Nobody here needs it, so waiting proves nothing.
-		p.Soaked, p.Promote = true, true
-		p.Reason = "no machine in this ring needs the patch, so there is nothing to soak"
 	case !p.Soaked:
 		p.Reason = fmt.Sprintf("soaking for another %s (%d of %d installed so far)",
 			end.Sub(now).Round(time.Minute), p.Succeeded, p.Considered)
+		return p
+	case d.Speed != rollout.SpeedEmergency && p.Reporting < rollout.MinReportingForAutoPromote:
+		// The policy rollout's reporting floor: a ring widens on its own only
+		// once two or more of its machines have reported an outcome for the
+		// patch. A ring where no machine needs it (or none is in it) used to
+		// pass at once, so a patch reached the wider rings with no pilot
+		// evidence at all. Emergency speed is exempt, as for a policy
+		// publish. The floor holds only the ring being judged: a machine in
+		// a ring the deployment has passed keeps its target and still gets
+		// the patch (ensureTarget covers every ring up to the current one,
+		// within the approved scope).
+		p.AwaitingDevices, p.AwaitingPerson = true, true
+		if p.Considered == 0 {
+			p.Reason = fmt.Sprintf("no machine in the %s ring needs the patch, so it will not advance on its own; "+
+				"it needs %d or more reporting machines, or a manual advance", p.RingName, rollout.MinReportingForAutoPromote)
+		} else {
+			p.Reason = fmt.Sprintf("%d machine(s) in the %s ring have reported on the patch; "+
+				"it needs %d or more to advance on its own, or a manual advance",
+				p.Reporting, p.RingName, rollout.MinReportingForAutoPromote)
+		}
 		return p
 	case p.SuccessPct < d.MinSuccessPct:
 		p.Reason = fmt.Sprintf("%d of %d installed (%d%%); %d%% must have it before the next ring",
