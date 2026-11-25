@@ -8,9 +8,10 @@ export const PROMOTE_NOW_HINT =
   "Moves this rollout to the next ring now instead of waiting for its devices to report, and the promote is recorded in the audit log.";
 
 /**
- * A soaked ring with fewer than two devices reporting on the bundle: the
- * server will not widen it on its own (the reporting floor), so the way on is
- * a person. The button is shown only to a caller holding rollout.manage, the
+ * A soaked ring short of its reporting floor on the bundle: the server will
+ * not widen it on its own, so the way on is a person. The floor: the pilot
+ * ring needs 2 reporting devices; a later ring with 0 devices is skipped; any
+ * other later ring needs min(2, devices) reporting. The button is shown only to a caller holding rollout.manage, the
  * permission the promote endpoint checks; anyone else reads the state alone.
  */
 export function RingAwaitingDevices({
