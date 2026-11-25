@@ -137,7 +137,7 @@ function StepUpDialog({
   return (
     <Sheet
       label="Confirm a high-risk action"
-      panelClassName="triage-aside identity-dialog"
+      panelClassName="triage-aside identity-dialog sm:max-w-[460px] sm:w-[460px]"
       onClose={cancel}
     >
       <div className="triage-aside-head">

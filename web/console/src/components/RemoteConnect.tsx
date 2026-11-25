@@ -166,7 +166,7 @@ export function RemoteConnectDialog({
   return (
     <Sheet
       label="Remote connect"
-      panelClassName="triage-aside review-sheet"
+      panelClassName="triage-aside review-sheet sm:max-w-[640px] sm:w-[640px]"
       onClose={busy ? () => {} : onClose}
     >
       <div className="triage-aside-head">
