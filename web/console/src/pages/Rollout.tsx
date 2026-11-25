@@ -26,6 +26,12 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { AgentVersionCard } from "../components/AgentVersionCard";
 import { RingAwaitingDevices } from "../components/RingAwaitingDevices";
+import {
+  PROMOTE_BUNDLE_THROUGH_RINGS_HINT,
+  PromoteThroughRingsButton,
+  canWalkRings,
+  walkNotice,
+} from "../components/PromoteThroughRings";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
@@ -130,6 +136,14 @@ export function Rollout({
                   const result = await api.promoteRollout(row.id, force);
                   return `Bundle v${row.bundle_version} is now at the ${result.ring_name} ring.`;
                 })
+              }
+              onPromoteAll={() =>
+                act("promote-all", async () =>
+                  walkNotice(
+                    `Bundle v${row.bundle_version}`,
+                    await api.promoteRolloutThroughRings(row.id),
+                  ),
+                )
               }
               onHalt={(reason) =>
                 act("halt", async () => {
@@ -581,6 +595,9 @@ function scopeLabel(groups: readonly DeviceGroup[], id?: string): string {
   return groups.find((g) => g.ID === id)?.Name ?? "a device group";
 }
 
+/** Pilot, canary, early, broad and general (store.MaxRing + 1). */
+const ROLLOUT_RINGS = 5;
+
 function ActiveRollout({
   row,
   scope,
@@ -588,6 +605,7 @@ function ActiveRollout({
   canPromote,
   busy,
   onPromote,
+  onPromoteAll,
   onHalt,
   onRollBack,
 }: {
@@ -597,6 +615,7 @@ function ActiveRollout({
   canPromote: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
+  onPromoteAll: () => void;
   onHalt: (reason: string) => void;
   onRollBack: (note: string) => void;
 }) {
@@ -636,6 +655,7 @@ function ActiveRollout({
       {assessment?.awaiting_devices ? (
         <RingAwaitingDevices
           ringName={row.ring_name}
+          reportingNeeded={assessment.reporting_needed}
           canPromote={canPromote}
           busy={busy !== undefined}
           onPromote={() => onPromote(false)}
@@ -711,6 +731,7 @@ function ActiveRollout({
         <RolloutControls
           row={row}
           showPromote={!(assessment?.awaiting_devices && canPromote)}
+          showPromoteAll={canPromote && canWalkRings(row.ring, ROLLOUT_RINGS)}
           canPromoteCleanly={
             assessment?.promote !== false ||
             !!assessment?.awaiting_devices ||
@@ -721,6 +742,7 @@ function ActiveRollout({
           frozen={assessment?.frozen ?? false}
           busy={busy}
           onPromote={onPromote}
+          onPromoteAll={onPromoteAll}
           onHalt={onHalt}
           onRollBack={onRollBack}
         />
@@ -796,16 +818,22 @@ function ImpactTable({ impact }: { impact: RolloutImpact }) {
 function RolloutControls({
   row,
   showPromote,
+  showPromoteAll,
   canPromoteCleanly,
   soaked,
   held,
   frozen,
   busy,
   onPromote,
+  onPromoteAll,
   onHalt,
   onRollBack,
 }: {
   row: RolloutRow;
+  /** "Promote through all remaining rings": once the pilot ring has passed
+   *  and a later ring is left, for a caller who may promote. */
+  showPromoteAll: boolean;
+  onPromoteAll: () => void;
   /** False when "Promote now" is already offered above (a ring waiting for
    *  reporting devices), so the card has one promote button, not two. */
   showPromote: boolean;
@@ -836,6 +864,14 @@ function RolloutControls({
           >
             {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
           </button>
+        ) : null}
+        {showPromoteAll ? (
+          <PromoteThroughRingsButton
+            hint={PROMOTE_BUNDLE_THROUGH_RINGS_HINT}
+            busy={busy === "promote-all"}
+            disabled={busy !== undefined}
+            onClick={onPromoteAll}
+          />
         ) : null}
         <button
           className={buttonVariants({ variant: "outline" })}

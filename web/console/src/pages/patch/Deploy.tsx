@@ -37,6 +37,11 @@ import {
   Notice,
 } from "../../components/ui";
 import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
+import {
+  ADVANCE_PATCH_THROUGH_RINGS_HINT,
+  PromoteThroughRingsButton,
+  walkNotice,
+} from "../../components/PromoteThroughRings";
 
 /**
  * Deployments, on the Patches page.
@@ -207,6 +212,7 @@ const ROLLOUT_DONE: Record<RolloutAction, string> = {
   resume: "Resumed",
   cancel: "Cancelled",
   advance: "Advanced to the next ring:",
+  "advance-all": "Advanced through the remaining rings:",
 };
 
 const ROLLOUT_BODY: Record<RolloutAction, string> = {
@@ -217,6 +223,7 @@ const ROLLOUT_BODY: Record<RolloutAction, string> = {
   cancel:
     "Ends the deployment: nothing further is assigned and it cannot be restarted — create a new one to try again. The reason goes to the audit log.",
   advance: "",
+  "advance-all": "",
 };
 
 function DeploymentDetail({
@@ -257,8 +264,15 @@ function DeploymentDetail({
     setFailure(undefined);
     setNotice(undefined);
     try {
-      await api.patchDeploymentAction(d.deployment_id, action, reason);
-      setNotice(`${ROLLOUT_DONE[action]} ${d.name}.`);
+      if (action === "advance-all") {
+        const { walk } = await api.advancePatchDeploymentThroughRings(
+          d.deployment_id,
+        );
+        setNotice(walkNotice(d.name, walk));
+      } else {
+        await api.patchDeploymentAction(d.deployment_id, action, reason);
+        setNotice(`${ROLLOUT_DONE[action]} ${d.name}.`);
+      }
       setPending(undefined);
       detail.reload();
       onChanged();
@@ -356,23 +370,35 @@ function DeploymentDetail({
           aria-label="Rollout controls"
           style={{ margin: "8px 0" }}
         >
-          {controls.map((c) => (
-            <button
-              key={c.action}
-              type="button"
-              className={
-                c.action === "cancel"
-                  ? buttonVariants({ variant: "destructive-outline", size: "sm" })
-                  : buttonVariants({ variant: "outline", size: "sm" })
-              }
-              disabled={working}
-              onClick={() =>
-                c.needsReason ? setPending(c.action) : void run(c.action, "")
-              }
-            >
-              {c.label}
-            </button>
-          ))}
+          {controls.map((c) =>
+            c.action === "advance-all" ? (
+              <PromoteThroughRingsButton
+                key={c.action}
+                label={c.label}
+                hint={ADVANCE_PATCH_THROUGH_RINGS_HINT}
+                busy={false}
+                disabled={working}
+                size="sm"
+                onClick={() => void run(c.action, "")}
+              />
+            ) : (
+              <button
+                key={c.action}
+                type="button"
+                className={
+                  c.action === "cancel"
+                    ? buttonVariants({ variant: "destructive-outline", size: "sm" })
+                    : buttonVariants({ variant: "outline", size: "sm" })
+                }
+                disabled={working}
+                onClick={() =>
+                  c.needsReason ? setPending(c.action) : void run(c.action, "")
+                }
+              >
+                {c.label}
+              </button>
+            ),
+          )}
         </div>
       ) : null}
 
