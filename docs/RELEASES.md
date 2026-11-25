@@ -17,6 +17,20 @@ Format, which `internal/server/releases` parses:
 Agent releases are not listed here. They roll out per ring, a fleet is often on
 several versions at once, and the Software page already reports which.
 
+## 2026.11.1 — 2026-11-26
+
+### [feature] "Open an incident" decides whether a match opens an incident
+Until now only the verdict decided: Warn and stronger opened an incident, Allow
+and Log did not, whatever the policy's "Open an incident" box said. The box now
+decides, from the first publish after this upgrade. The upgrade sets every
+stored policy's box to what its verdict already did, so nothing changes until
+someone changes the box, and the bundle live at the upgrade keeps the verdict
+rule until a new publish replaces it. A policy in Simulate or Notify still
+follows its verdict. A publish approval that was waiting for a second person
+across the upgrade no longer matches what it was asked for and has to be
+requested again.
+Link: /policies | Review your policies
+
 ## 2026.10.1 — 2026-10-01
 
 ### [feature] Grouped sidebar, workspace chip and a split sign-in

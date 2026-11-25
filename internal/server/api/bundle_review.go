@@ -168,6 +168,13 @@ func (s *Server) handleBundlePending(w http.ResponseWriter, r *http.Request) {
 		h.Live = &sum
 		m, ok := bundle.ManifestFor(*b)
 		h.ContentsRecorded = ok
+		if ok && !b.HonoursCreateIncident {
+			// A bundle from before migration 0124: a create_incident that
+			// 0124 rewrote to the verdict rule is not a pending change,
+			// because that is what this bundle already does. The count, the
+			// change list and each policy's status all read m.
+			m = bundle.AlignPreCutover(m, draft)
+		}
 		if ok {
 			n := len(bundle.Diff(m, draft))
 			h.Pending = &n
