@@ -92,7 +92,18 @@ func TestAnOwnerMintsARecoveryCodeDirectly(t *testing.T) {
 		t.Errorf("analyst status = %d, want 403", rec.Code)
 	}
 
+	// Minting is a step-up act: the owner without a fresh second factor and
+	// a reason is asked for them, and nothing is minted.
 	rec = f.idReq(t, http.MethodPost, "/api/v1/security/recovery-code", ownerCookie, nil, nil)
+	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "step_up_required" {
+		t.Fatalf("owner mint without step-up = %d %s, want 403 step_up_required", rec.Code, rec.Body)
+	}
+	if f.countAudit(t, "signin.recovery_code_rotated") != 0 {
+		t.Fatal("a refused mint was recorded as a rotation")
+	}
+
+	f.enrolTOTP(t, ownerCookie)
+	rec = f.idReq(t, http.MethodPost, "/api/v1/security/recovery-code", ownerCookie, nil, reason(goodReason))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("owner mint = %d %s", rec.Code, rec.Body)
 	}
@@ -154,5 +165,45 @@ func TestTheOIDCSaveStillMintsTheWorkspaceCode(t *testing.T) {
 	if rec := f2.idReq(t, http.MethodGet, "/api/v1/security/recovery-code", f2.signIn(t, "token-a"), nil, nil);
 		decode(t, rec.Body)["set"] != false {
 		t.Errorf("after an admin-only save: %s, want no code set", rec.Body)
+	}
+}
+
+// The break-glass session is the owner back in after spending the code, and
+// minting the next one is part of getting out of that state: it is not asked
+// for the step-up reason a signed-in owner is, the same exemption the SSO
+// saves give it.
+func TestABreakGlassSessionMintsTheNextRecoveryCode(t *testing.T) {
+	f := newFixture(t)
+	owner := f.addOwner(t)
+	stepped := f.ssoSession(t)
+	rec := f.idReq(t, http.MethodPost, "/api/v1/security/recovery-code", stepped, nil, reason(goodReason))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner mint with step-up = %d %s", rec.Code, rec.Body)
+	}
+	code, _ := decode(t, rec.Body)["recovery_code"].(string)
+
+	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+		"tenant": f.tenantA.Slug, "email": owner.Email, "code": code,
+	}, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("recovery = %d %s", rec.Code, rec.Body)
+	}
+	var glass *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == api.SessionCookie {
+			glass = c
+		}
+	}
+	if glass == nil {
+		t.Fatal("no session cookie")
+	}
+	f.proveFactorOn(t, glass)
+
+	rec = f.idReq(t, http.MethodPost, "/api/v1/security/recovery-code", glass, nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("break-glass mint without a reason = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if next, _ := decode(t, rec.Body)["recovery_code"].(string); !recoveryCodeShape.MatchString(next) || next == code {
+		t.Errorf("break-glass minted %q", next)
 	}
 }
