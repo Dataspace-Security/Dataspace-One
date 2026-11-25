@@ -6,6 +6,9 @@ import {
   type PrivacySettings,
 } from "../lib/privacy";
 import { useAsync } from "../lib/useAsync";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Card } from "@/components/ui/card";
 
 /**
  * Employee privacy: pseudonyms until a case is opened, and the coaching
@@ -48,9 +51,9 @@ export function PrivacyCard({ role }: { role: string }) {
   };
 
   return (
-    <section className="card settings-group">
+    <Card className="card settings-group">
       <h2 className="card-title">Employee privacy</h2>
-      <p className="tile-note">
+      <p className="text-xs text-muted-foreground mt-1.5">
         DSS ONE records policy events, not people. These settings decide how
         much of a person the console shows, and what the people your policies
         stop are told.
@@ -73,7 +76,7 @@ export function PrivacyCard({ role }: { role: string }) {
             />
             Show pseudonyms until a case is opened
           </label>
-          <p className="tile-note">
+          <p className="text-xs text-muted-foreground mt-1.5">
             {s.pseudonyms_available
               ? "Lists, exports, the SIEM feed, webhooks and notifications show “User 7F3A2C” in place of the person. Opening or assigning a case shows its name and is audited as a reveal."
               : "Needs a key-encryption key on this deployment, which seals the pseudonym key."}
@@ -97,7 +100,7 @@ export function PrivacyCard({ role }: { role: string }) {
             />
             Link block and warn messages to a short coaching note
           </label>
-          <p className="tile-note">
+          <p className="text-xs text-muted-foreground mt-1.5">
             Two or three sentences in English and Hindi on why the data matters
             and what to do instead. The note is shown on the device; nobody is
             told who read it.
@@ -129,11 +132,11 @@ export function PrivacyCard({ role }: { role: string }) {
       ) : null}
 
       {message ? (
-        <p className="tile-note" role="status">
+        <p className="text-xs text-muted-foreground mt-1.5" role="status">
           {message}
         </p>
       ) : null}
-    </section>
+    </Card>
   );
 }
 
@@ -191,21 +194,19 @@ function CoachingNoteRow({
         {canEdit ? (
           <>
             {" · "}
-            <button
+            <Button variant="outline" size="sm"
               type="button"
-              className="button button-small"
               onClick={onToggle}
               aria-expanded={open}
             >
               {open ? "Close" : "Reword"}
-            </button>
+            </Button>
           </>
         ) : null}
       </span>
       {open ? (
         <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
-          <textarea
-            className="input"
+          <Textarea
             rows={3}
             aria-label={`${note.en.title}: English text`}
             placeholder={note.en.text}
@@ -213,8 +214,7 @@ function CoachingNoteRow({
             value={en}
             onChange={(e) => setEN(e.target.value)}
           />
-          <textarea
-            className="input"
+          <Textarea
             rows={3}
             lang="hi"
             aria-label={`${note.en.title}: Hindi text`}
@@ -223,22 +223,20 @@ function CoachingNoteRow({
             value={hi}
             onChange={(e) => setHI(e.target.value)}
           />
-          <span className="tile-note">
+          <span className="text-xs text-muted-foreground mt-1.5">
             Leave a language empty to keep the shipped text, shown greyed.
           </span>
           <div style={{ display: "flex", gap: 8 }}>
-            <button
+            <Button variant="outline" size="sm"
               type="button"
-              className="button button-small"
               disabled={busy}
               onClick={() => void save(en.trim(), hi.trim())}
             >
               Save
-            </button>
+            </Button>
             {state !== "default" ? (
-              <button
+              <Button variant="outline" size="sm"
                 type="button"
-                className="button button-small"
                 disabled={busy}
                 onClick={() => {
                   setEN("");
@@ -247,10 +245,10 @@ function CoachingNoteRow({
                 }}
               >
                 Use shipped wording
-              </button>
+              </Button>
             ) : null}
             {error ? (
-              <span className="tile-note" role="alert">
+              <span className="text-xs text-muted-foreground mt-1.5" role="alert">
                 {error}
               </span>
             ) : null}

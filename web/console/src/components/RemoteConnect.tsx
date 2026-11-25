@@ -8,6 +8,9 @@ import {
 } from "../lib/remote";
 import { useAsync } from "../lib/useAsync";
 import { Notice, Sheet } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 /**
  * "Remote connect" in the device panel: shown when the workspace has remote
@@ -38,7 +41,7 @@ export function RemoteConnectAction({
   if (!s || !s.enabled || retired) return null;
   const tagControl =
     s.owner && s.unattended_enabled ? (
-      <label className="tile-note" style={{ display: "block", marginTop: 8 }}>
+      <label className="text-xs text-muted-foreground mt-1.5" style={{ display: "block", marginTop: 8 }}>
         Unattended access:{" "}
         <select
           className="input"
@@ -70,9 +73,8 @@ export function RemoteConnectAction({
     <>
       {tagControl}
       <div className="approval-actions" style={{ marginTop: 8 }}>
-        <button
+        <Button variant="outline" size="sm"
           type="button"
-          className="button button-small"
           onClick={() => setOpen(true)}
           disabled={!s.available}
           title={
@@ -83,7 +85,7 @@ export function RemoteConnectAction({
         >
           <ScreenShare size={14} strokeWidth={2.25} aria-hidden="true" /> Remote
           connect
-        </button>
+        </Button>
         <Link className="linklike" to={`/remote?device=${deviceId}`}>
           Session history
         </Link>
@@ -170,14 +172,13 @@ export function RemoteConnectDialog({
       <div className="triage-aside-head">
         <div className="triage-aside-topline">
           <span>Remote connect · {hostname}</span>
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             onClick={onClose}
             disabled={busy}
           >
             Close
-          </button>
+          </Button>
         </div>
         <h2 className="card-title" style={{ margin: 0 }}>
           Ask to see this screen
@@ -192,13 +193,13 @@ export function RemoteConnectDialog({
               <Link to={`/remote/${pending}`}>the session page</Link> and
               connect.
             </Notice>
-            <button type="button" className="button" onClick={onClose}>
+            <Button variant="outline" type="button" onClick={onClose}>
               Done
-            </button>
+            </Button>
           </>
         ) : (
           <>
-            <p className="tile-note" style={{ margin: 0 }}>
+            <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
               The person at {hostname} sees your name, your organisation and the
               reason below, and chooses whether to share. No answer within a
               minute means no. You see their screen only; control is a separate
@@ -208,9 +209,8 @@ export function RemoteConnectDialog({
             {error ? <Notice>{error}</Notice> : null}
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="remote-reason">Why are you connecting?</label>
-              <textarea
+              <Textarea
                 id="remote-reason"
-                className="input"
                 rows={3}
                 maxLength={500}
                 value={reason}
@@ -220,9 +220,8 @@ export function RemoteConnectDialog({
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="remote-ticket">Ticket or incident id</label>
-              <input
+              <Input
                 id="remote-ticket"
-                className="input"
                 maxLength={100}
                 value={ticket}
                 onChange={(e) => setTicket(e.target.value)}
@@ -260,14 +259,13 @@ export function RemoteConnectDialog({
               </label>
             ) : null}
             {caps.includes("control") ? (
-              <p className="tile-note" style={{ margin: 0 }}>
+              <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
                 Asking for control needs you to confirm with your second factor.
               </p>
             ) : null}
             <div className="approval-actions">
-              <button
+              <Button variant="default"
                 type="button"
-                className="button button-primary"
                 disabled={busy || problem !== undefined}
                 title={problem}
                 onClick={start}
@@ -277,9 +275,9 @@ export function RemoteConnectDialog({
                   : unattended
                     ? "Request approval"
                     : "Ask to connect"}
-              </button>
+              </Button>
               {problem && (reason || ticket) ? (
-                <span className="tile-note">{problem}</span>
+                <span className="text-xs text-muted-foreground mt-1.5">{problem}</span>
               ) : null}
             </div>
           </>

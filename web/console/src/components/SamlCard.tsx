@@ -12,6 +12,10 @@ import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { ConfirmButton, Loading, Notice, Segmented, Switch } from "./ui";
 import { CopyButton } from "./TwoStep";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Card } from "@/components/ui/card";
 
 /** The built-in roles a new or mapped account may be given; as SSOCard. */
 const ROLES = [
@@ -39,17 +43,17 @@ export function SamlCard({
   });
   if (config.loading && !config.data) {
     return (
-      <div className="card" style={{ marginTop: 20 }}>
+      <Card className="card" style={{ marginTop: 20 }}>
         <Loading />
-      </div>
+      </Card>
     );
   }
   if (config.error && !config.data) {
     return (
-      <div className="card" style={{ marginTop: 20 }}>
+      <Card className="card" style={{ marginTop: 20 }}>
         <h2 className="card-title">SAML single sign-on</h2>
         <Notice>{config.error}</Notice>
-      </div>
+      </Card>
     );
   }
   return <SamlForm data={config.data} onSaved={config.reload} />;
@@ -177,12 +181,12 @@ function SamlForm({
     : [];
 
   return (
-    <div className="card" style={{ marginTop: 20 }}>
+    <Card className="card" style={{ marginTop: 20 }}>
       <h2 className="card-title">
         <ShieldCheck size={16} strokeWidth={2} />
         SAML single sign-on
       </h2>
-      <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6, marginBottom: 16 }}>
         For an identity provider that speaks SAML 2.0. Give it the values below,
         then give this page its metadata. Assertions must be signed: an unsigned
         response is refused.
@@ -196,13 +200,12 @@ function SamlForm({
           sign-in page for a 60-minute break-glass session. Store it with your
           other break-glass secrets; saving this form again replaces it.
           <code className="secret">{recoveryCode}</code>
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             onClick={() => setRecoveryCode(undefined)}
           >
             I have stored it
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -249,9 +252,8 @@ function SamlForm({
       {source === "url" ? (
         <div className="field" style={{ marginTop: 12 }}>
           <label htmlFor="saml-metadata-url">Metadata URL</label>
-          <input
+          <Input
             id="saml-metadata-url"
-            className="input"
             value={metadataURL}
             onChange={(e) => setMetadataURL(e.target.value)}
             placeholder="https://idp.example.com/metadata.xml"
@@ -263,14 +265,13 @@ function SamlForm({
           <label htmlFor="saml-metadata-xml">
             Metadata XML{" "}
             {data?.configured ? (
-              <span className="tile-note" style={{ display: "inline" }}>
+              <span className="text-xs text-muted-foreground mt-1.5" style={{ display: "inline" }}>
                 (leave empty to keep the current metadata)
               </span>
             ) : null}
           </label>
-          <textarea
+          <Textarea className="mono"
             id="saml-metadata-xml"
-            className="input mono"
             rows={5}
             value={metadataXML}
             onChange={(e) => setMetadataXML(e.target.value)}
@@ -290,9 +291,8 @@ function SamlForm({
       <div className="inline-form">
         <div className="field" style={{ margin: 0, flex: 1 }}>
           <label htmlFor="saml-email-attr">Email attribute</label>
-          <input
+          <Input
             id="saml-email-attr"
-            className="input"
             value={emailAttr}
             onChange={(e) => setEmailAttr(e.target.value)}
             placeholder="email (blank: the NameID)"
@@ -300,9 +300,8 @@ function SamlForm({
         </div>
         <div className="field" style={{ margin: 0, flex: 1 }}>
           <label htmlFor="saml-groups-attr">Groups attribute</label>
-          <input
+          <Input
             id="saml-groups-attr"
-            className="input"
             value={groupsAttr}
             onChange={(e) => setGroupsAttr(e.target.value)}
             placeholder="groups"
@@ -313,21 +312,20 @@ function SamlForm({
       <div className="field" style={{ marginTop: 12 }}>
         <span className="confirm-inline-label">Group to role</span>
         {rows.length === 0 ? (
-          <p className="tile-note" style={{ margin: 0 }}>
+          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
             No mappings: everyone gets the role below.
           </p>
         ) : null}
         {rows.map((r, i) => (
           <div className="identity-row" key={i}>
-            <input
-              className="input"
+            <Input
               aria-label={`Group ${i + 1}`}
               value={r.group}
               onChange={(e) => setRow(i, { group: e.target.value })}
               placeholder="DLP-Admins"
             />
             <select
-              className="select"
+            className="select"
               aria-label={`Role for group ${i + 1}`}
               value={r.role}
               onChange={(e) => setRow(i, { role: e.target.value })}
@@ -338,35 +336,32 @@ function SamlForm({
                 </option>
               ))}
             </select>
-            <button
+            <Button variant="outline" size="icon-sm"
               type="button"
-              className="button button-small button-icon"
               aria-label={`Remove group ${i + 1}`}
               onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
             >
               <Trash2 size={14} strokeWidth={2} />
-            </button>
+            </Button>
           </div>
         ))}
-        <button
+        <Button variant="outline" size="sm"
           type="button"
-          className="button button-small"
           style={{ alignSelf: "flex-start", marginTop: 6 }}
           onClick={() =>
             setRows((rs) => [...rs, { group: "", role: "analyst" }])
           }
         >
           <Plus size={14} strokeWidth={2} /> Add a group
-        </button>
+        </Button>
       </div>
 
       <div className="field">
         <label htmlFor="saml-domains">
-          Allowed email domains <span className="tile-note">(optional)</span>
+          Allowed email domains <span className="text-xs text-muted-foreground mt-1.5">(optional)</span>
         </label>
-        <input
+        <Input
           id="saml-domains"
-          className="input"
           value={domains}
           onChange={(e) => setDomains(e.target.value)}
           placeholder="alpha-bank.example, alpha-bank.co.in"
@@ -417,13 +412,12 @@ function SamlForm({
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
 
       <div className="identity-actions" style={{ marginTop: 12 }}>
-        <button
-          className="button button-primary"
+        <Button variant="default"
           onClick={() => void save()}
           disabled={saving}
         >
           {saving ? "Saving…" : "Save"}
-        </button>
+        </Button>
         {data?.configured ? (
           <ConfirmButton
             className="button"
@@ -433,6 +427,6 @@ function SamlForm({
           />
         ) : null}
       </div>
-    </div>
+    </Card>
   );
 }

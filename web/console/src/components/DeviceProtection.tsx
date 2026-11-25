@@ -12,6 +12,27 @@ import {
   type AppliedPolicy,
 } from "../lib/coverage";
 import { useAsync } from "../lib/useAsync";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+// Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
+// status badge keeps its meaning on the new primitives.
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+  switch (tone) {
+    case "good":
+    case "success":
+      return "success";
+    case "warning":
+    case "serious":
+      return "warning";
+    case "critical":
+      return "destructive";
+    case "info":
+      return "secondary";
+    default:
+      return "muted";
+  }
+}
 
 /**
  * "Protection on this device" and "What applies here", for the device drawer.
@@ -28,10 +49,10 @@ export function DeviceProtection({ deviceId }: { deviceId: string }) {
   });
 
   if (p.loading && !p.data)
-    return <p className="tile-note">Checking this device's protection…</p>;
+    return <p className="text-xs text-muted-foreground mt-1.5">Checking this device's protection…</p>;
   if (p.error && !p.data)
     return (
-      <p className="tile-note attention">
+      <p className="text-xs font-semibold text-destructive mt-1.5">
         Could not read this device's protection: {p.error}.{" "}
         <button type="button" className="linklike" onClick={p.reload}>
           Try again
@@ -52,23 +73,23 @@ export function DeviceProtection({ deviceId }: { deviceId: string }) {
       <section aria-labelledby="protection-head">
         <h3 className="card-title protection-head" id="protection-head">
           Protection on this device
-          <span className="badge" data-tone={headline.tone}>
-            <span className="badge-dot" aria-hidden="true" />
+          <Badge variant={badgeVariant(headline.tone)} className="rounded-full border-0">
+            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {headline.label}
-          </span>
+          </Badge>
         </h3>
         <ul className="protection-list">
           {items.map((item) => (
             <li key={item.key} className="protection-item">
               <div className="protection-item-head">
                 <span className="protection-item-label">{item.label}</span>
-                <span className="badge" data-tone={item.tone}>
-                  <span className="badge-dot" aria-hidden="true" />
+                <Badge variant={badgeVariant(item.tone)} className="rounded-full border-0">
+                  <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
                   {item.value}
-                </span>
+                </Badge>
               </div>
               {item.note ? (
-                <div className="tile-note" style={{ margin: 0 }}>
+                <div className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
                   {item.note}
                 </div>
               ) : null}
@@ -81,7 +102,7 @@ export function DeviceProtection({ deviceId }: { deviceId: string }) {
           ))}
         </ul>
         {!data.health.reported ? (
-          <p className="tile-note" style={{ margin: "8px 0 0" }}>
+          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "8px 0 0" }}>
             The rest — enforcement, extension, content, delivery — appears once
             the agent sends its first health report, within a minute of it
             starting. If it does not, check the agent service is running on
@@ -103,7 +124,7 @@ export function DeviceProtection({ deviceId }: { deviceId: string }) {
             </span>
           ) : null}
         </h3>
-        <p className="tile-note" style={{ margin: "0 0 8px" }}>
+        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "0 0 8px" }}>
           {appliesIntro(data)}{" "}
           {data.applies.source === "none" ||
           data.applies.policies.length === 0 ? (
@@ -178,20 +199,19 @@ export function SilentHoursSetting({
 
   if (!canEdit)
     return (
-      <p className="tile-note">
+      <p className="text-xs text-muted-foreground mt-1.5">
         A device silent for more than {current} hours has a coverage gap. An
         owner or administrator can change this here.
       </p>
     );
   return (
     <div
-      className="tile-note"
+      className="text-xs text-muted-foreground mt-1.5"
       style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
     >
       <label htmlFor="silent-hours">A device silent for more than</label>
-      <input
+      <Input
         id="silent-hours"
-        className="input"
         type="number"
         min={1}
         max={720}
@@ -201,15 +221,14 @@ export function SilentHoursSetting({
       />
       <span>hours has a coverage gap.</span>
       {draft !== undefined && draft !== String(current) ? (
-        <button
+        <Button variant="outline" size="sm"
           type="button"
-          className="button button-small"
           disabled={!valid || busy}
           onClick={() => void save()}
           title={valid ? undefined : "Between 1 and 720 hours"}
         >
           Save
-        </button>
+        </Button>
       ) : null}
       {message ? <span role="status">{message}</span> : null}
     </div>
@@ -229,7 +248,7 @@ function AppliedRow({ policy }: { policy: AppliedPolicy }) {
           ? ` · ${policy.data_types.join(", ")}`
           : ""}
       </div>
-      <div className="tile-note" style={{ margin: 0 }}>
+      <div className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
         {policy.applies === "conditional" ? "Conditionally · " : ""}
         {whyWords(policy)}
       </div>

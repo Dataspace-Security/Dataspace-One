@@ -6,6 +6,27 @@ import { absoluteTime, relativeTime } from "../lib/format";
 import { emergencyStop } from "../lib/protection";
 import { useAsync } from "../lib/useAsync";
 import { ConfirmReason, Notice } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+// Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
+// status badge keeps its meaning on the new primitives.
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+  switch (tone) {
+    case "good":
+    case "success":
+      return "success";
+    case "warning":
+    case "serious":
+      return "warning";
+    case "critical":
+      return "destructive";
+    case "info":
+      return "secondary";
+    default:
+      return "muted";
+  }
+}
 
 /**
  * The emergency stop: the tenant-wide kill switch (ADR-0004 §4), in one place.
@@ -82,8 +103,7 @@ export function EmergencyStop({
 
   if (data.disabled) {
     return (
-      <div
-        className="card card-alarm emergency"
+      <Card className="card card-alarm emergency"
         id="emergency"
         role="region"
         aria-label="Emergency stop"
@@ -99,25 +119,23 @@ export function EmergencyStop({
         {error ? <Notice>{error}</Notice> : null}
         {notice ? <Notice tone="success">{notice}</Notice> : null}
         {isAdmin ? (
-          <button
+          <Button variant="default"
             type="button"
-            className="button button-primary"
             style={{ marginTop: 12 }}
             onClick={() => set(false, "")}
             disabled={busy}
           >
             {busy ? "Releasing…" : "Release emergency stop"}
-          </button>
+          </Button>
         ) : (
-          <p className="tile-note">An owner or admin can release it here.</p>
+          <p className="text-xs text-muted-foreground mt-1.5">An owner or admin can release it here.</p>
         )}
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div
-      className="card emergency"
+    <Card className="card emergency"
       id="emergency"
       role="region"
       aria-label="Emergency stop"
@@ -127,25 +145,24 @@ export function EmergencyStop({
           <OctagonX size={16} strokeWidth={2.25} aria-hidden="true" />
           Emergency stop
         </span>
-        <span className="badge" data-tone={badge.tone} title={badge.title}>
-          <span className="badge-dot" aria-hidden="true" />
+        <Badge variant={badgeVariant(badge.tone)} className="rounded-full border-0" title={badge.title}>
+          <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
           {badge.label}
-        </span>
+        </Badge>
         <span className="muted emergency-explain">
           Engaging it stops all blocking across the fleet within one heartbeat;
           agents keep reporting.
         </span>
         {isAdmin && !confirming ? (
-          <button
+          <Button variant="destructive" size="sm"
             type="button"
-            className="button button-small button-danger"
             onClick={() => {
               setConfirming(true);
               setNotice(undefined);
             }}
           >
             Engage emergency stop…
-          </button>
+          </Button>
         ) : null}
       </div>
       {notice ? <Notice tone="success">{notice}</Notice> : null}
@@ -160,7 +177,7 @@ export function EmergencyStop({
           onCancel={() => setConfirming(false)}
         />
       ) : null}
-    </div>
+    </Card>
   );
 }
 

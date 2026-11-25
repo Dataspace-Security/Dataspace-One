@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { exceptionsApi, parseDomains } from "../lib/exceptions";
 import { useAsync } from "../lib/useAsync";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Card } from "@/components/ui/card";
 
 /**
  * The tenant's corporate email domains: what a policy's "personal or
@@ -42,9 +45,9 @@ export function CorporateDomainsCard({ canEdit }: { canEdit: boolean }) {
   };
 
   return (
-    <section className="card settings-group">
+    <Card className="card settings-group">
       <h2 className="card-title">Your organisation's email domains</h2>
-      <p className="tile-note">
+      <p className="text-xs text-muted-foreground mt-1.5">
         Rules about personal and corporate accounts compare the account signed
         in to Gmail, Google Drive, OneDrive or Outlook with these. For Microsoft
         365, add your tenant's <code>name.onmicrosoft.com</code> domain too.
@@ -53,8 +56,7 @@ export function CorporateDomainsCard({ canEdit }: { canEdit: boolean }) {
       </p>
       {settings.loading && !settings.data ? null : canEdit ? (
         <>
-          <textarea
-            className="input"
+          <Textarea
             aria-label="Corporate email domains, one per line"
             rows={4}
             style={{ width: "100%", boxSizing: "border-box" }}
@@ -63,35 +65,34 @@ export function CorporateDomainsCard({ canEdit }: { canEdit: boolean }) {
             onChange={(e) => setDraft(e.target.value)}
           />
           {parsed.invalid.length ? (
-            <p className="tile-note" role="alert">
+            <p className="text-xs text-muted-foreground mt-1.5" role="alert">
               Not a domain: {parsed.invalid.join(", ")}
             </p>
           ) : null}
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {changed ? (
-              <button
+              <Button variant="outline" size="sm"
                 type="button"
-                className="button button-small"
                 disabled={busy || parsed.invalid.length > 0}
                 onClick={() => void save()}
               >
                 Save
-              </button>
+              </Button>
             ) : null}
             {message ? (
-              <span className="tile-note" role="status">
+              <span className="text-xs text-muted-foreground mt-1.5" role="status">
                 {message}
               </span>
             ) : null}
           </div>
         </>
       ) : (
-        <p className="tile-note">
+        <p className="text-xs text-muted-foreground mt-1.5">
           {current.length
             ? current.join(", ")
             : "None listed yet. An owner or administrator can add them here."}
         </p>
       )}
-    </section>
+    </Card>
   );
 }

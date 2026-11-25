@@ -22,6 +22,7 @@ import { workspaceSummary } from "../lib/workspace";
 import { filterByQuery, switcherMeta } from "../lib/workspaces";
 import { WorkspaceMark } from "../pages/Workspaces";
 import { ThemeToggle } from "./ui";
+import { Button } from "@/components/ui/button";
 
 /**
  * The strip above every page: which workspace this is, the theme, sign out.
@@ -134,9 +135,9 @@ export function Topbar({
       <NotificationBell />
       <ThemeToggle />
       {layout !== "phone" ? (
-        <button className="button button-small" onClick={onSignOut}>
+        <Button variant="outline" size="sm" onClick={onSignOut}>
           Sign out
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -316,18 +317,20 @@ function NotificationBell() {
   const unread = feed.data?.unread ?? 0;
   const label = `Notifications, ${unread} unread`;
   return (
-    <Link
-      to="/notifications"
-      className="button button-small topbar-bell"
-      aria-label={label}
-      title={label}
-    >
+    <Button asChild variant="outline" size="sm">
+      <Link
+        to="/notifications"
+        className="topbar-bell"
+        aria-label={label}
+        title={label}
+      >
       <Bell size={14} strokeWidth={2.25} aria-hidden="true" />
       {unread > 0 ? (
         <span className="topbar-bell-badge" aria-hidden="true">
           {unread > 99 ? "99+" : unread}
         </span>
       ) : null}
-    </Link>
+      </Link>
+    </Button>
   );
 }

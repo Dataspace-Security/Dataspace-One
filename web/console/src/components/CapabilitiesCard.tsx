@@ -19,6 +19,10 @@ import {
 import { relativeTime, absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { LoadError, Loading, Switch } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Card } from "@/components/ui/card";
 
 /**
  * "Risky capabilities", on Security controls: the one place a workspace
@@ -50,9 +54,9 @@ export function CapabilitiesCard({
   if (!data) return null;
 
   return (
-    <section className="card" aria-label="Risky capabilities">
+    <Card className="card" role="region" aria-label="Risky capabilities">
       <h2 className="card-title">Risky capabilities</h2>
-      <p className="tile-note" style={{ marginTop: 0 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
         Each starts off. Only the owner can switch one on, after confirming
         it&apos;s them; each has its own permissions, and every use is recorded
         in the audit log.
@@ -80,7 +84,7 @@ export function CapabilitiesCard({
           />
         ))}
       </ul>
-    </section>
+    </Card>
   );
 }
 
@@ -143,10 +147,10 @@ function CapabilityRow({
           </button>
         ) : null}
       </div>
-      <p className="tile-note" style={{ margin: "4px 0 0" }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "4px 0 0" }}>
         {cap.description}
       </p>
-      <p className="tile-note" style={{ margin: "4px 0 0" }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "4px 0 0" }}>
         Needs{" "}
         {cap.permissions.map((p, i) => (
           <span key={p}>
@@ -193,14 +197,13 @@ function CapabilityRow({
             >
               {busy ? "Working…" : asking ? "Switch on" : "Switch off"}
             </button>
-            <button
+            <Button variant="outline" size="sm"
               type="button"
-              className="button button-small"
               disabled={busy}
               onClick={() => setAsking(undefined)}
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -238,7 +241,7 @@ function OptionsSummary({ cap }: { cap: Capability }) {
       : "Built-in watch set for each operating system.";
   }
   return text ? (
-    <p className="tile-note muted" style={{ margin: "4px 0 0" }}>
+    <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "4px 0 0" }}>
       {text}
     </p>
   ) : null;
@@ -294,8 +297,7 @@ function OptionsEditor({
           </span>
           {iso.allow.map((a, i) => (
             <div key={i} className="approval-actions">
-              <input
-                className="input"
+              <Input
                 aria-label="Address, CIDR block or host name"
                 placeholder="10.0.0.53, 10.1.0.0/16 or login.example.com"
                 value={a.host}
@@ -308,8 +310,7 @@ function OptionsEditor({
                   })
                 }
               />
-              <input
-                className="input"
+              <Input
                 aria-label="Port (blank for every port)"
                 placeholder="Port"
                 inputMode="numeric"
@@ -331,8 +332,7 @@ function OptionsEditor({
                   });
                 }}
               />
-              <input
-                className="input"
+              <Input
                 aria-label="Note"
                 placeholder="Note"
                 maxLength={100}
@@ -346,9 +346,8 @@ function OptionsEditor({
                   })
                 }
               />
-              <button
+              <Button variant="outline" size="sm"
                 type="button"
-                className="button button-small"
                 onClick={() =>
                   setIso({
                     ...iso,
@@ -357,20 +356,19 @@ function OptionsEditor({
                 }
               >
                 Remove
-              </button>
+              </Button>
             </div>
           ))}
           <div className="approval-actions">
-            <button
+            <Button variant="outline" size="sm"
               type="button"
-              className="button button-small"
               disabled={iso.allow.length >= 32}
               onClick={() =>
                 setIso({ ...iso, allow: [...iso.allow, { host: "" }] })
               }
             >
               Add an exception
-            </button>
+            </Button>
           </div>
           <Switch
             checked={iso.allow_dns}
@@ -379,8 +377,7 @@ function OptionsEditor({
           />
           <label>
             Longest isolation, in hours (1 to 168){" "}
-            <input
-              className="input"
+            <Input
               type="number"
               min={1}
               max={168}
@@ -401,8 +398,7 @@ function OptionsEditor({
           />
           <label>
             Largest file, in MB (1 to 100){" "}
-            <input
-              className="input"
+            <Input
               type="number"
               min={1}
               max={100}
@@ -415,8 +411,7 @@ function OptionsEditor({
           </label>
           <label>
             Keep copies for, in days (1 to 30){" "}
-            <input
-              className="input"
+            <Input
               type="number"
               min={1}
               max={30}
@@ -434,8 +429,7 @@ function OptionsEditor({
             Extra files or folders to watch, one per line. A folder is watched
             one level deep.
           </span>
-          <textarea
-            className="input"
+          <Textarea
             rows={4}
             value={fimText}
             onChange={(e) => setFimText(e.target.value)}
@@ -443,27 +437,25 @@ function OptionsEditor({
         </label>
       )}
       {problem ? (
-        <p className="tile-note attention" style={{ margin: 0 }}>
+        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: 0 }}>
           {problem}
         </p>
       ) : null}
       <div className="confirm-inline-row">
-        <button
+        <Button variant="default" size="sm"
           type="button"
-          className="button button-small button-primary"
           disabled={busy || !!problem}
           onClick={() => onSave(value)}
         >
           {busy ? "Saving…" : "Save settings"}
-        </button>
-        <button
+        </Button>
+        <Button variant="outline" size="sm"
           type="button"
-          className="button button-small"
           disabled={busy}
           onClick={onCancel}
         >
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );

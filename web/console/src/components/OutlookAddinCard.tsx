@@ -6,6 +6,8 @@ import {
   type IssuedMailAddinToken,
 } from "../lib/mailAddin";
 import { useAsync } from "../lib/useAsync";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 /**
  * The Outlook add-in: checks a message against the email policies as it is
@@ -69,65 +71,62 @@ export function OutlookAddinCard({ canEdit }: { canEdit: boolean }) {
   };
 
   return (
-    <section className="card settings-group">
+    <Card className="card settings-group">
       <h2 className="card-title">Outlook add-in</h2>
-      <p className="tile-note">
+      <p className="text-xs text-muted-foreground mt-1.5">
         Checks each message against your email policies as it is sent, in
         Outlook for Windows and Mac, the new Outlook and Outlook on the web:
         block, warn, or send with a business reason. Recipients are read as
         their domains only. Deploy the manifest from the Microsoft 365 admin
         centre (Settings, Integrated apps, Upload custom apps).
       </p>
-      <p className="tile-note" role="status">
+      <p className="text-xs text-muted-foreground mt-1.5" role="status">
         {addinStatus(view.data)}
       </p>
       {noOrigin ? (
-        <p className="tile-note" role="alert">
+        <p className="text-xs text-muted-foreground mt-1.5" role="alert">
           This server has no public address set (-base-url), so the add-in has
           nowhere to load from.
         </p>
       ) : null}
       {issued ? (
-        <div className="tile-note" role="status">
+        <div className="text-xs text-muted-foreground mt-1.5" role="status">
           <p>
             Token issued. It is inside this manifest and is not shown again.
           </p>
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             onClick={() => downloadManifest(issued.manifest)}
           >
             Download manifest
-          </button>
+          </Button>
         </div>
       ) : null}
       {canEdit && !noOrigin ? (
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             disabled={busy || view.loading}
             onClick={() => void issue()}
           >
             {has ? "Rotate token" : "Issue token"}
-          </button>
+          </Button>
           {has ? (
-            <button
+            <Button variant="destructive" size="sm"
               type="button"
-              className="button button-small button-danger"
               disabled={busy}
               onClick={() => void revoke()}
             >
               Revoke
-            </button>
+            </Button>
           ) : null}
           {message ? (
-            <span className="tile-note" role="status">
+            <span className="text-xs text-muted-foreground mt-1.5" role="status">
               {message}
             </span>
           ) : null}
         </div>
       ) : null}
-    </section>
+    </Card>
   );
 }

@@ -2,6 +2,25 @@ import { Link } from "react-router-dom";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { patchLiveApi, rebootLine } from "../lib/patchLive";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+// Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
+// status badge keeps its meaning on the new primitives.
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
+  switch (tone) {
+    case "good":
+    case "success":
+      return "success";
+    case "warning":
+    case "serious":
+      return "warning";
+    case "critical":
+      return "destructive";
+    case "info":
+      return "secondary";
+    default:
+      return "muted";
+  }
+}
 
 const STATE_WORDS: Record<string, [string, string]> = {
   compliant: ["Fully patched", "good"],
@@ -24,7 +43,7 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
     return st.error ? (
       <section aria-label="Patches" style={{ marginTop: 12 }}>
         <h3 className="card-title">Patches</h3>
-        <p className="tile-note">{st.error}</p>
+        <p className="text-xs text-muted-foreground mt-1.5">{st.error}</p>
       </section>
     ) : null;
   }
@@ -36,10 +55,10 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
         <div>
           <dt>Patch state</dt>
           <dd>
-            <span className="badge" data-tone={tone} title={d.reason}>
-              <span className="badge-dot" aria-hidden="true" />
+            <Badge variant={badgeVariant(tone)} className="rounded-full border-0" title={d.reason}>
+              <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
               {word}
-            </span>
+            </Badge>
           </dd>
         </div>
         <div>

@@ -16,6 +16,10 @@ import {
 import { stepUpChallenge } from "../lib/stepUp";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Card } from "@/components/ui/card";
 import {
   ConfirmButton,
   EmptyState,
@@ -50,7 +54,7 @@ export function SignInSecurityCard({
     onUnauthenticated,
   });
   return (
-    <section className="card" style={{ marginTop: 16 }}>
+    <Card className="card" style={{ marginTop: 16 }}>
       <h2 className="card-title">
         <KeyRound size={16} strokeWidth={2} />
         Sign-in security
@@ -64,7 +68,7 @@ export function SignInSecurityCard({
       )}
       <RecoveryCode onUnauthenticated={onUnauthenticated} isOwner={isOwner} />
       <MfaCoverage onUnauthenticated={onUnauthenticated} />
-    </section>
+    </Card>
   );
 }
 
@@ -144,7 +148,7 @@ function SignInSecurityForm({
 
   return (
     <>
-      <p className="tile-note" style={{ marginTop: -6 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6 }}>
         How people sign in to this console.
         {data.updated_at ? (
           <>
@@ -165,7 +169,7 @@ function SignInSecurityForm({
         onChange={setPolicy}
         options={POLICIES}
       />
-      <p className="tile-note">
+      <p className="text-xs text-muted-foreground mt-1.5">
         People without a second factor are asked to add one at their next
         sign-in. Each person manages their own under{" "}
         <Link to="/settings/sign-in">Settings → Sign-in &amp; SSO</Link>.
@@ -181,16 +185,15 @@ function SignInSecurityForm({
             : undefined
         }
       />
-      <p className="tile-note">
+      <p className="text-xs text-muted-foreground mt-1.5">
         When single sign-on reports that the person already passed MFA at the
         identity provider, do not ask again here.
       </p>
 
       <h3 className="identity-subhead">Idle timeout</h3>
       <div className="identity-row" style={{ justifyContent: "flex-start" }}>
-        <input
+        <Input
           id="idle-minutes"
-          className="input"
           type="number"
           aria-label="Idle timeout in minutes"
           min={IDLE_MIN_MINUTES}
@@ -207,14 +210,13 @@ function SignInSecurityForm({
       {idleProblem ? <span className="attention">{idleProblem}</span> : null}
 
       <h3 className="identity-subhead">IP allow-list</h3>
-      <p className="tile-note" style={{ marginTop: 0 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
         One address or CIDR range per line; empty means no restriction. It
         applies to the console and the API, never to agents. A list that
         excludes your own address is refused, and the owner recovery
         (break-glass) code below still signs an owner in from anywhere.
       </p>
-      <textarea
-        className="input mono"
+      <Textarea className="mono"
         aria-label="Allowed IP addresses and ranges"
         rows={4}
         spellCheck={false}
@@ -227,13 +229,12 @@ function SignInSecurityForm({
           Your current IP: <code>{data.your_ip || "unknown"}</code>
         </span>
         {data.your_ip && !ipInAllowlist(data.your_ip, entries) ? (
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             onClick={addMine}
           >
             Add it
-          </button>
+          </Button>
         ) : null}
       </div>
       {entryProblems.map((p) => (
@@ -250,15 +251,14 @@ function SignInSecurityForm({
 
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
 
-      <button
+      <Button variant="default"
         type="button"
-        className="button button-primary"
         style={{ marginTop: 12 }}
         disabled={busy || !!idleProblem || entryProblems.length > 0 || locksOut}
         onClick={() => void save()}
       >
         {busy ? "Saving…" : "Save sign-in security"}
-      </button>
+      </Button>
     </>
   );
 }
@@ -301,7 +301,7 @@ function RecoveryCode({
   return (
     <>
       <h3 className="identity-subhead">Owner recovery code</h3>
-      <p className="tile-note" style={{ marginTop: 0 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
         {recoveryCodeSummary(status.data)} It signs an owner in for 60 minutes
         without the identity provider and from outside the IP allow-list, and
         works once.
@@ -314,13 +314,12 @@ function RecoveryCode({
           <strong>Owner recovery code — shown once.</strong> Store it with your
           other break-glass secrets. Any earlier code no longer works.
           <code className="secret">{code}</code>
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             onClick={() => setCode(undefined)}
           >
             I have stored it
-          </button>
+          </Button>
         </div>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
@@ -334,17 +333,16 @@ function RecoveryCode({
             onConfirm={() => void mint()}
           />
         ) : (
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             disabled={busy || !status.data}
             onClick={() => void mint()}
           >
             {busy ? "Creating…" : "Create a recovery code"}
-          </button>
+          </Button>
         )
       ) : (
-        <p className="tile-note">Only an owner can create a new one.</p>
+        <p className="text-xs text-muted-foreground mt-1.5">Only an owner can create a new one.</p>
       )}
     </>
   );
@@ -402,7 +400,7 @@ function MfaCoverage({ onUnauthenticated }: { onUnauthenticated: () => void }) {
         <EmptyState>No members.</EmptyState>
       ) : (
         <>
-          <p className="tile-note" style={{ marginTop: 0 }}>
+          <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
             {covered} of {rows.length} member{rows.length === 1 ? "" : "s"}{" "}
             {covered === 1 ? "has" : "have"} one.
           </p>

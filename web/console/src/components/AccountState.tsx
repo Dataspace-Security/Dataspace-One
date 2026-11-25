@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Clock, ShieldAlert, X } from "lucide-react";
+import { Card } from "@/components/ui/card";
 import {
   ApiError,
   api,
@@ -233,8 +234,7 @@ export function AccountGate({
   if (!copy) return null;
 
   return (
-    <div
-      className="card account-gate"
+    <Card className="card account-gate"
       data-tone={copy.tone}
       role="region"
       aria-label={copy.title}
@@ -269,6 +269,6 @@ export function AccountGate({
         </button>
       </div>
       {copy.note ? <p className="account-gate-note">{copy.note}</p> : null}
-    </div>
+    </Card>
   );
 }

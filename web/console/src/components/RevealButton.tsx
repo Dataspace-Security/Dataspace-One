@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Incident } from "../lib/api";
 import { privacyApi } from "../lib/privacy";
+import { Button } from "@/components/ui/button";
 
 /**
  * "Open case to see the name", beside a pseudonym on an incident. Opening a
@@ -36,15 +37,14 @@ export function RevealButton({ incident }: { incident: Incident }) {
   return (
     <>
       {" "}
-      <button
+      <Button variant="outline" size="sm"
         type="button"
-        className="button button-small"
         disabled={busy}
         onClick={() => void reveal()}
         title="Shows who this case is about. Recorded in the audit log as a reveal."
       >
         Open case to see name
-      </button>
+      </Button>
       {error ? <span className="muted"> {error}</span> : null}
     </>
   );

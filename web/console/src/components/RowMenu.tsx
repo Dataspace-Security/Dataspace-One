@@ -8,6 +8,7 @@ import {
 } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { nextMenuIndex } from "../lib/deviceActions";
+import { Button } from "@/components/ui/button";
 
 /** One entry of a row's ⋯ menu. */
 export interface RowMenuItem<Id extends string = string> {
@@ -139,10 +140,9 @@ export function RowMenu<Id extends string>({
 
   return (
     <td className="row-actions" data-wide ref={cell}>
-      <button
+      <Button variant="outline" size="icon-sm"
         ref={trigger}
         type="button"
-        className="button button-small button-icon"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
@@ -157,7 +157,7 @@ export function RowMenu<Id extends string>({
         }}
       >
         <MoreHorizontal size={14} strokeWidth={2.25} aria-hidden="true" />
-      </button>
+      </Button>
       {open ? (
         <div
           ref={menu}

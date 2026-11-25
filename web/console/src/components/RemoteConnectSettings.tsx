@@ -5,6 +5,7 @@ import { remoteApi, type RemoteSettings } from "../lib/remote";
 import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { LoadError, Notice, Switch } from "./ui";
+import { Card } from "@/components/ui/card";
 
 /**
  * Remote connect, on Security controls. Off until the owner turns it on --
@@ -40,9 +41,9 @@ export function RemoteConnectSettings({ session }: { session: SessionInfo }) {
 
   const s = settings.data;
   return (
-    <section className="card" aria-label="Remote connect">
+    <Card className="card" role="region" aria-label="Remote connect">
       <h2 className="card-title">Remote connect</h2>
-      <p className="tile-note" style={{ marginTop: 0 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
         Lets a technician see a device's screen to help its user — only after
         that person sees who is asking and why, and says yes. No answer in a
         minute means no. Control of the mouse and keyboard is a second question
@@ -88,14 +89,14 @@ export function RemoteConnectSettings({ session }: { session: SessionInfo }) {
             label="Record sessions — not available yet"
           />
           {s.enabled && !s.turn ? (
-            <p className="tile-note">
+            <p className="text-xs text-muted-foreground mt-1.5">
               No TURN relay is configured, so only devices your browser can
               reach directly will connect. See the remote connect deployment
               guide.
             </p>
           ) : null}
           {s.updated_at ? (
-            <p className="tile-note">
+            <p className="text-xs text-muted-foreground mt-1.5">
               Last changed {absoluteTime(s.updated_at)}
               {s.updated_by_email ? ` by ${s.updated_by_email}` : ""}.{" "}
               <Link to="/remote">Session history</Link>
@@ -103,6 +104,6 @@ export function RemoteConnectSettings({ session }: { session: SessionInfo }) {
           ) : null}
         </>
       ) : null}
-    </section>
+    </Card>
   );
 }

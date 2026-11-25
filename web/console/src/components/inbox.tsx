@@ -32,6 +32,10 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { subjectLabel } from "../lib/userDisplay";
 import { EmptyState, Loading, Notice } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 
 function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -76,11 +80,13 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
           </li>
         ))}
       </ul>
-      <Link className="button button-small" to="/approvals">
-        {rows.length > shown.length
-          ? `All ${rows.length} requests`
-          : "Open requests"}
-      </Link>
+      <Button asChild variant="outline" size="sm">
+        <Link to="/approvals">
+          {rows.length > shown.length
+            ? `All ${rows.length} requests`
+            : "Open requests"}
+        </Link>
+      </Button>
     </section>
   );
 }
@@ -156,7 +162,7 @@ export function ResolveButtons({
           <label>
             <span className="muted">Detector</span>
             <select
-              className="select"
+            className="select"
               value={chosen}
               onChange={(e) => setDetector(e.target.value)}
             >
@@ -219,7 +225,7 @@ export function TagEditor({
         <span className="muted">No tags</span>
       ) : null}
       {tags.map((t) => (
-        <span key={t} className="badge" data-tone="neutral">
+        <Badge variant="muted" className="rounded-full border-0" key={t}>
           {t}
           {canTriage ? (
             <button
@@ -232,28 +238,26 @@ export function TagEditor({
               ×
             </button>
           ) : null}
-        </span>
+        </Badge>
       ))}
       {canTriage ? (
         <form onSubmit={add} className="inbox-tag-form">
-          <input
-            className="input"
+          <Input
             aria-label="Add a tag"
             placeholder="Add a tag"
             value={draft}
             maxLength={40}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <button
+          <Button variant="outline" size="sm"
             type="submit"
-            className="button button-small"
             disabled={busy || !draft.trim()}
           >
             Tag
-          </button>
+          </Button>
         </form>
       ) : null}
-      {error ? <span className="tile-note attention">{error}</span> : null}
+      {error ? <span className="text-xs font-semibold text-destructive mt-1.5">{error}</span> : null}
     </div>
   );
 }
@@ -314,35 +318,31 @@ export function EscalateControl({
               Note to {s.manager} (optional; the email leaves out the file and
               the data)
             </label>
-            <input
+            <Input
               id={`esc-${incident.id}`}
-              className="input"
               value={note}
               maxLength={500}
               onChange={(e) => setNote(e.target.value)}
               placeholder="What do you need from them?"
             />
           </div>
-          <button
+          <Button variant="default" size="sm"
             type="button"
-            className="button button-small button-primary"
             disabled={busy}
             onClick={send}
           >
             {busy ? "Sending…" : "Send"}
-          </button>
-          <button
+          </Button>
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             onClick={() => setOpen(false)}
           >
             Cancel
-          </button>
+          </Button>
         </div>
       ) : (
-        <button
+        <Button variant="outline" size="sm"
           type="button"
-          className="button button-small"
           disabled={!s?.available || busy}
           title={
             s
@@ -354,11 +354,11 @@ export function EscalateControl({
           onClick={() => setOpen(true)}
         >
           Escalate to manager
-        </button>
+        </Button>
       )}
-      {s && !s.available ? <span className="tile-note">{s.reason}</span> : null}
+      {s && !s.available ? <span className="text-xs text-muted-foreground mt-1.5">{s.reason}</span> : null}
       {escalated ? (
-        <span className="tile-note" title={absoluteTime(escalated)}>
+        <span className="text-xs text-muted-foreground mt-1.5" title={absoluteTime(escalated)}>
           Manager emailed {relativeTime(escalated)}
         </span>
       ) : null}
@@ -411,19 +411,18 @@ export function BulkBar({
   return (
     <div className="inbox-bulk" role="region" aria-label="Bulk actions">
       <strong>{n} selected</strong>
-      <button
+      <Button variant="outline" size="sm"
         type="button"
-        className="button button-small"
         disabled={busy}
         onClick={() =>
           run({ action: "assign", assigned_to: session.user_id }, "Assigned")
         }
       >
         Assign to me
-      </button>
+      </Button>
       {others.length > 0 ? (
         <select
-          className="select"
+            className="select"
           aria-label="Assign selected to"
           value=""
           disabled={busy}
@@ -445,7 +444,7 @@ export function BulkBar({
       ) : null}
       <span className="filters-divider" aria-hidden="true" />
       <select
-        className="select"
+            className="select"
         aria-label="Resolve selected as"
         value=""
         disabled={busy}
@@ -468,7 +467,7 @@ export function BulkBar({
         ))}
       </select>
       <select
-        className="select"
+            className="select"
         aria-label="If false positive, what misfired"
         title="Recorded when the selection is resolved as false positive"
         value={cause}
@@ -496,25 +495,23 @@ export function BulkBar({
           );
         }}
       >
-        <input
-          className="input"
+        <Input
           aria-label="Tag selected"
           placeholder="Tag"
           value={tag}
           maxLength={40}
           onChange={(e) => setTag(e.target.value)}
         />
-        <button
+        <Button variant="outline" size="sm"
           type="submit"
-          className="button button-small"
           disabled={busy || !tag.trim()}
         >
           Tag
-        </button>
+        </Button>
       </form>
       {tagsInSelection.length > 0 ? (
         <select
-          className="select"
+            className="select"
           aria-label="Remove a tag from selected"
           value=""
           disabled={busy}
@@ -534,7 +531,7 @@ export function BulkBar({
       <button type="button" className="link-button" onClick={onClear}>
         clear selection
       </button>
-      {error ? <span className="tile-note attention">{error}</span> : null}
+      {error ? <span className="text-xs font-semibold text-destructive mt-1.5">{error}</span> : null}
     </div>
   );
 }
@@ -588,7 +585,7 @@ export function TuningView({
       <div className="filters">
         <span className="muted">From cases closed in the last</span>
         <select
-          className="select"
+            className="select"
           aria-label="Window"
           value={days}
           onChange={(e) => setDays(Number(e.target.value))}
@@ -602,7 +599,7 @@ export function TuningView({
       </div>
       {note ? <Notice>{note}</Notice> : null}
 
-      <section className="card">
+      <Card className="card">
         <h3 className="card-title">Tuning suggestions</h3>
         {suggestions.length === 0 ? (
           <EmptyState>
@@ -626,7 +623,7 @@ export function TuningView({
                     {s.resolved})
                   </span>
                 </div>
-                <div className="tile-note">
+                <div className="text-xs text-muted-foreground mt-1.5">
                   {s.reason} Would have avoided {s.avoided}
                   {s.kind !== "move_to_simulate"
                     ? `, keeping all ${s.kept_true} confirmed`
@@ -634,30 +631,28 @@ export function TuningView({
                   .
                 </div>
                 <div className="triage-actions">
-                  <Link
-                    className="button button-small"
-                    to={policyEditorLink(s.policy_id)}
-                  >
-                    Open policy
-                  </Link>
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={policyEditorLink(s.policy_id)}>
+                      Open policy
+                    </Link>
+                  </Button>
                   {s.kind === "trust_destination" && isAdmin ? (
-                    <button
+                    <Button variant="outline" size="sm"
                       type="button"
-                      className="button button-small"
                       onClick={() => void trust(s)}
                     >
                       Trust {s.destination}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               </li>
             ))}
           </ol>
         )}
-      </section>
+      </Card>
 
       <div className="grid-2" style={{ marginTop: 14 }}>
-        <section className="card">
+        <Card className="card">
           <h3 className="card-title">Policies by false-positive rate</h3>
           {policies.length === 0 ? (
             <EmptyState>No policy has enough closed cases yet.</EmptyState>
@@ -688,8 +683,8 @@ export function TuningView({
               </tbody>
             </table>
           )}
-        </section>
-        <section className="card">
+        </Card>
+        <Card className="card">
           <h3 className="card-title">Detectors by false-positive rate</h3>
           {detectors.length === 0 ? (
             <EmptyState>No detector has enough closed cases yet.</EmptyState>
@@ -715,12 +710,12 @@ export function TuningView({
               </tbody>
             </table>
           )}
-        </section>
+        </Card>
       </div>
 
-      <section className="card" style={{ marginTop: 14 }}>
+      <Card className="card" style={{ marginTop: 14 }}>
         <h3 className="card-title">Warning responses</h3>
-        <p className="tile-note" style={{ marginTop: -6 }}>
+        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6 }}>
           For warn and justify policies: how often people went ahead or stopped,
           and the reasons they gave. Counted from events already recorded; no
           names.
@@ -772,7 +767,7 @@ export function TuningView({
             </tbody>
           </table>
         )}
-      </section>
+      </Card>
     </div>
   );
 }
@@ -844,7 +839,7 @@ export function TrustedActivityView({
 
   return (
     <div className="inbox-trusted">
-      <p className="tile-note" style={{ marginTop: 0 }}>
+      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
         Events to a trusted destination are still recorded in full (All events
         shows them) but open no incident, so they never reach the queue. A host
         pattern like <span className="mono">*.example.com</span> covers the
@@ -870,9 +865,8 @@ export function TrustedActivityView({
           {mode === "host" ? (
             <div className="field" style={{ margin: 0, flex: 1 }}>
               <label htmlFor="trust-host">Host</label>
-              <input
+              <Input
                 id="trust-host"
-                className="input"
                 placeholder="files.partner.example or *.partner.example"
                 value={destination}
                 onChange={(e) => setDestination(e.target.value)}
@@ -914,22 +908,20 @@ export function TrustedActivityView({
           </div>
           <div className="field" style={{ margin: 0, flex: 1 }}>
             <label htmlFor="trust-note">Why (optional)</label>
-            <input
+            <Input
               id="trust-note"
-              className="input"
               maxLength={500}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Contracted vendor, sanctioned drive…"
             />
           </div>
-          <button
+          <Button variant="default" size="sm"
             type="submit"
-            className="button button-primary button-small"
             disabled={busy || (mode === "host" ? !destination.trim() : !group)}
           >
             Trust
-          </button>
+          </Button>
         </form>
       ) : null}
 
@@ -966,9 +958,9 @@ export function TrustedActivityView({
                 <tr key={t.id} className={t.removed_at ? "muted" : undefined}>
                   <td data-label="Trusted">
                     <strong>{trustedScope(t)}</strong>
-                    {t.note ? <div className="tile-note">{t.note}</div> : null}
+                    {t.note ? <div className="text-xs text-muted-foreground mt-1.5">{t.note}</div> : null}
                     {t.removed_at ? (
-                      <div className="tile-note">
+                      <div className="text-xs text-muted-foreground mt-1.5">
                         Removed {relativeTime(t.removed_at)}
                         {t.removed_by_email ? ` by ${t.removed_by_email}` : ""}
                       </div>
@@ -978,7 +970,7 @@ export function TrustedActivityView({
                     {t.events_kept.toLocaleString()}
                     {t.last_kept_at ? (
                       <div
-                        className="tile-note"
+                        className="text-xs text-muted-foreground mt-1.5"
                         title={absoluteTime(t.last_kept_at)}
                       >
                         last {relativeTime(t.last_kept_at)}
@@ -994,26 +986,24 @@ export function TrustedActivityView({
                   <td data-wide>
                     {isAdmin ? (
                       t.removed_at ? (
-                        <button
+                        <Button variant="outline" size="sm"
                           type="button"
-                          className="button button-small"
                           onClick={() =>
                             void act(() => inboxApi.restoreTrust(t.id))
                           }
                         >
                           Restore
-                        </button>
+                        </Button>
                       ) : (
                         // Not a confirm-twice button: removing is undone
                         // with Restore, from this same list.
-                        <button
+                        <Button variant="outline" size="sm"
                           type="button"
-                          className="button button-small"
                           title="Its events open cases again from now on. Restore undoes it."
                           onClick={() => void act(() => inboxApi.untrust(t.id))}
                         >
                           Remove
-                        </button>
+                        </Button>
                       )
                     ) : null}
                   </td>

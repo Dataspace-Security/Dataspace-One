@@ -9,6 +9,9 @@ import { assignableMembers, memberLabel } from "../lib/assign";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 
 /**
  * Ownership, status, and the written record for one incident.
@@ -86,22 +89,20 @@ export function TriagePanel({
         </span>
 
         {canTriage && !mine ? (
-          <button
-            className="button button-small"
+          <Button variant="outline" size="sm"
             onClick={takeIt}
             disabled={busy}
           >
             {incident.assigned_email ? "Take over" : "Assign to me"}
-          </button>
+          </Button>
         ) : null}
         {canTriage && mine ? (
-          <button
-            className="button button-small"
+          <Button variant="outline" size="sm"
             onClick={release}
             disabled={busy}
           >
             Release
-          </button>
+          </Button>
         ) : null}
         {canTriage && others.length > 0 ? (
           <select
@@ -124,18 +125,17 @@ export function TriagePanel({
         ) : null}
 
         {canTriage && incident.status === "resolved" ? (
-          <button
-            className="button button-small"
+          <Button variant="outline" size="sm"
             onClick={reopen}
             disabled={busy}
           >
             Reopen
-          </button>
+          </Button>
         ) : null}
       </div>
 
       {incident.resolved_email ? (
-        <p className="tile-note" style={{ marginTop: -2 }}>
+        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -2 }}>
           Closed as {incident.resolution?.replace("_", " ")} by{" "}
           {incident.resolved_email}
           {incident.resolved_at ? (
@@ -162,7 +162,7 @@ export function TriagePanel({
           </div>
         ))}
         {(notes.data ?? []).length === 0 ? (
-          <p className="tile-note">No notes yet.</p>
+          <p className="text-xs text-muted-foreground mt-1.5">No notes yet.</p>
         ) : null}
       </div>
 
@@ -170,9 +170,8 @@ export function TriagePanel({
         <form className="inline-form" onSubmit={addNote}>
           <div className="field" style={{ margin: 0, flex: 1 }}>
             <label htmlFor={`note-${incident.id}`}>Add a note</label>
-            <input
+            <Input
               id={`note-${incident.id}`}
-              className="input"
               type="text"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
@@ -180,13 +179,12 @@ export function TriagePanel({
               maxLength={8000}
             />
           </div>
-          <button
-            className="button button-small"
+          <Button variant="outline" size="sm"
             type="submit"
             disabled={busy || !draft.trim()}
           >
             Add
-          </button>
+          </Button>
         </form>
       ) : null}
     </div>
@@ -226,11 +224,11 @@ export function EvidencePanel({
     return (
       <span className="evidence">
         {items.map((item) => (
-          <span key={item.detector} className="badge" data-tone="neutral">
-            <span className="badge-dot" aria-hidden="true" />
+          <Badge variant="muted" className="rounded-full border-0" key={item.detector}>
+            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {item.detector} {item.redacted}
             {item.count > 1 ? ` ×${item.count}` : ""}
-          </span>
+          </Badge>
         ))}
       </span>
     );
@@ -250,9 +248,9 @@ export function EvidencePanel({
 
   return (
     <>
-      <button className="button button-small" onClick={load} disabled={busy}>
+      <Button variant="outline" size="sm" onClick={load} disabled={busy}>
         {busy ? "Loading…" : "Show evidence"}
-      </button>
+      </Button>
       {error ? (
         <span className="muted" style={{ fontSize: 12.5, marginLeft: 8 }}>
           {error}
