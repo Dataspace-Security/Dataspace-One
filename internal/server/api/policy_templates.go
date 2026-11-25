@@ -415,12 +415,12 @@ var dpdpPack = []policyTemplate{
 		Sentence: "Warn before a person's contact data leaves -- a mobile " +
 			"number, a PAN or a UPI handle are the fields a customer record " +
 			"is built from, and each deserves a question before it moves.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on personal contact data",
 		Message: "This looks like a customer's personal data. Check that it is " +
 			"going somewhere approved before it moves.",
 		Document: withAction(leaf(anyOf("in_mobile", "aadhaar", "pan", "upi_vpa")),
-			actionFor(VerdictWarn)),
+			actionFor(VerdictRecord)),
 	},
 	{
 		ID: "dpdp_record_pii", Pack: PackDPDP, Country: "india",
@@ -572,14 +572,14 @@ var codePack = []policyTemplate{
 		Sentence: "Warn before a file carrying keys or tokens is zipped or " +
 			"archived: the archive is the file that gets carried out " +
 			"later.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn before archiving secrets",
 		Message: "This file carries keys or tokens. Before it is archived, " +
 			"check that the archive itself is somewhere it belongs.",
 		Document: withAction(docOf(
 			channelsDoc(policy.Archive),
 			anyOf(secretDetectors...),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "code_block_outbound", Pack: PackCode,
@@ -653,14 +653,14 @@ var cloudPack = []policyTemplate{
 		Title: "Warn on external file sharing",
 		Sentence: "Warn when a file leaves as a share to an external service: " +
 			"the work goes on, but the person is told what they are doing.",
-		Severity: "medium", Verdict: VerdictWarn,
+		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Warn on external file sharing",
 		Message: "This file goes to an external service. Confirm that is " +
 			"where it should go.",
 		Document: withAction(docOf(
 			channelsDoc(policy.CloudSync),
 			destKindsDoc("external"),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "cloud_block_personal", Pack: PackCloud,
@@ -787,14 +787,14 @@ var emailPack = []policyTemplate{
 		Title: "Warn on restricted chat",
 		Sentence: "Warn when a restricted document is pasted into a messaging " +
 			"app: the label is the mark, and the mark is the question.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on restricted data in chat",
 		Message: "This is labelled restricted. Before it goes into a chat, " +
 			"check that is where it belongs.",
 		Document: withAction(docOf(
 			appsDoc(chatApps...),
 			labelClause("RESTRICTED"),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "chat_record_pastes", Pack: PackEmail,
@@ -845,14 +845,14 @@ var removablePack = []policyTemplate{
 		Sentence: "Warn when a restricted-labeled file goes to a USB drive: " +
 			"the person is told what they are doing, and the record is " +
 			"kept.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on labeled files to USB",
 		Message: "This file is restricted. Before it goes onto a USB drive, " +
 			"check that is where it belongs.",
 		Document: withAction(docOf(
 			channelsDoc(policy.USB),
 			labelClause("RESTRICTED"),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "usb_block_writes", Pack: PackRemovable,
@@ -875,7 +875,7 @@ var removablePack = []policyTemplate{
 		Sentence: "Warn when an Aadhaar number travels with a mobile number: " +
 			"the pair is a person, and a person is the data the Act exists " +
 			"for.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on paired identifiers to USB",
 		Message: "This carries an identifier with a person's contact detail. " +
 			"Before it moves, check that is where it belongs.",
@@ -883,7 +883,7 @@ var removablePack = []policyTemplate{
 			channelsDoc(policy.USB),
 			detectorRow("aadhaar"),
 			detectorRow("in_mobile"),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "usb_record", Pack: PackRemovable,
@@ -936,14 +936,14 @@ var printPack = []policyTemplate{
 		Title: "Warn on labeled prints",
 		Sentence: "Warn before a restricted-labeled document is printed: the " +
 			"question is asked, and the record is kept.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on restricted prints",
 		Message: "This document is restricted. Before it is printed, check " +
 			"that paper is where it should go.",
 		Document: withAction(docOf(
 			channelsDoc(policy.Print),
 			labelClause("RESTRICTED"),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "print_block_external", Pack: PackPrint,
@@ -988,14 +988,14 @@ var printPack = []policyTemplate{
 		Title: "Warn on restricted screenshots",
 		Sentence: "Warn when a screenshot is taken over a restricted screen: " +
 			"the person is told, and the record is kept.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on restricted screenshots",
 		Message: "This screen is restricted. Before it is captured, check " +
 			"that is where it should go.",
 		Document: withAction(docOf(
 			channelsDoc(policy.Screenshot),
 			labelClause("RESTRICTED"),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 }
 
@@ -1022,14 +1022,14 @@ var riskyPack = []policyTemplate{
 		Title: "Warn on personal cloud clients",
 		Sentence: "Warn when a personal cloud client moves regulated data: the " +
 			"client's own sync is the channel no other policy sees.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on personal cloud clients",
 		Message: "This is moved by a personal cloud client. Before it syncs, " +
 			"check that is where it belongs.",
 		Document: withAction(docOf(
 			appsDoc("onedrive.exe", "dropbox.exe"),
 			anyOf(dpdpDetectors...),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "risky_block_p2p", Pack: PackRisky,
@@ -1053,14 +1053,14 @@ var riskyPack = []policyTemplate{
 		Sentence: "Warn when a desktop mail client carries regulated " +
 			"identifiers: the client's outbox is the channel the web mail " +
 			"rules do not see.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on desktop mail clients",
 		Message: "This mail client carries regulated data. Before it sends, " +
 			"check the recipient.",
 		Document: withAction(docOf(
 			appsDoc("outlook.exe", "thunderbird.exe"),
 			anyOf(dpdpPII...),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 	{
 		ID: "risky_record_rdp", Pack: PackRisky,
@@ -1080,7 +1080,7 @@ var riskyPack = []policyTemplate{
 		Sentence: "Warn before a browser saves a file carrying regulated " +
 			"identifiers: the Downloads folder is where the data settles, " +
 			"and it is the place it moves from next.",
-		Severity: "high", Verdict: VerdictWarn,
+		Severity: "high", Verdict: VerdictRecord,
 		Name: "Warn on browser saves of regulated data",
 		Message: "This file carries regulated data. Before it is saved, " +
 			"check where it will go next.",
@@ -1088,7 +1088,7 @@ var riskyPack = []policyTemplate{
 			appsDoc("chrome.exe", "msedge.exe", "firefox.exe"),
 			channelsDoc(policy.File),
 			anyOf(dpdpDetectors...),
-		), actionFor(VerdictWarn)),
+		), actionFor(VerdictRecord)),
 	},
 }
 

@@ -91,12 +91,13 @@ func TestApproveVerdictIsAcceptedWhenConfinedToASafeChannel(t *testing.T) {
 	}
 }
 
-// The check must be specific to approve. Every other verdict already has
-// real behaviour on every channel, and a channel-scoping requirement on
-// block or justify would take away the ordinary way to write those rules.
+// The check must be specific to approve. The verdicts with real behaviour on
+// every channel (allow, log, block, quarantine) take no channel-scoping, and
+// warn/justify now have their own narrower check: they may only reach a
+// channel where the prompt can be shown.
 func TestOtherVerdictsAreUnaffectedByTheApproveChannelCheck(t *testing.T) {
-	for _, verdict := range []string{"allow", "log", "warn", "justify", "block", "quarantine"} {
-		t.Run(verdict, func(t *testing.T) {
+	for _, verdict := range []string{"allow", "log", "block", "quarantine"} {
+		t.Run(verdict+" on usb", func(t *testing.T) {
 			f := newFixture(t)
 			match := map[string]any{"channel": []string{"usb"}}
 			rec := f.postJSON(t, "/api/v1/policies", "token-a", policyWithVerdict(match, verdict))
@@ -105,5 +106,18 @@ func TestOtherVerdictsAreUnaffectedByTheApproveChannelCheck(t *testing.T) {
 					rec.Code, verdict, rec.Body)
 			}
 		})
+	}
+	// The prompt verdicts are refused where nothing can be shown, accepted
+	// where something can.
+	for _, verdict := range []string{"warn", "justify"} {
+		f := newFixture(t)
+		match := map[string]any{"channel": []string{"usb"}}
+		if rec := f.postJSON(t, "/api/v1/policies", "token-a", policyWithVerdict(match, verdict)); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s on usb = %d, want 400 (nothing can show it)\n%s", verdict, rec.Code, rec.Body)
+		}
+		match = map[string]any{"channel": []string{"browser_upload"}}
+		if rec := f.postJSON(t, "/api/v1/policies", "token-a", policyWithVerdict(match, verdict)); rec.Code != http.StatusCreated {
+			t.Fatalf("%s confined to browser_upload = %d, want 201\n%s", verdict, rec.Code, rec.Body)
+		}
 	}
 }
