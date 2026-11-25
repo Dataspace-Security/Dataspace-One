@@ -9,6 +9,7 @@ import {
   type InstallerFile,
 } from "../lib/format";
 import { zipOneFile } from "../lib/zip";
+import { Notice } from "./ui";
 import { Button } from "@/components/ui/button";
 
 /** Saves one installer: the script, or for macOS the script zipped executable. */
@@ -37,16 +38,54 @@ export function downloadInstaller(file: InstallerFile): void {
  *
  * The code is shown once and stored only as a hash, so the files are built here,
  * in the browser, at mint time.
+ *
+ * `agentDistributionEnabled` is the deployment's own word (the console's
+ * /auth/methods): when it is false no download links or installer files are
+ * offered at all, because this server cannot serve the agent, and the one-line
+ * enrol command stays — the agent listener is a separate setting and may well
+ * be reachable even when the binaries are not.
  */
 export function AgentInstall({
   token,
   groupName,
+  agentDistributionEnabled,
 }: {
   token: CreatedToken;
   groupName?: string;
+  agentDistributionEnabled?: boolean;
 }) {
   const unavailable = enrolmentUnavailable(token);
   if (unavailable) return <div className="text-xs text-muted-foreground mt-1.5">{unavailable}</div>;
+
+  // The deployment's own word that it serves no agent (the flag the add-devices
+  // pages read from /auth/methods): a command that downloads from an origin
+  // with nothing to download is not a hint, it is a broken install on every
+  // machine it is run on, so the download links and files are replaced by the
+  // notice and the pointer to the operator. The one-line enrol command stays
+  // when the listener is reachable: it is a separate setting, and a deployment
+  // that enrolls without hosting the binaries is still one that can enroll.
+  if (agentDistributionEnabled === false) {
+    const manual = manualInstallCommand(token);
+    return (
+      <div className="agent-install">
+        <Notice tone="warning">
+          <strong>Agent downloads are not enabled on this deployment.</strong>{" "}
+          Ask the operator to start the server with the agent distribution
+          settings — the directory of agent binaries and the console's public
+          origin — so these installers have something to download.
+        </Notice>
+        {manual ? (
+          <>
+            <div className="text-xs text-muted-foreground mt-1.5">
+              Until then, put the agent on the device from your release bundle
+              and enrol it — as administrator (or with sudo):
+            </div>
+            <div className="secret command">{manual}</div>
+          </>
+        ) : null}
+      </div>
+    );
+  }
 
   const manual = manualInstallCommand(token);
   if (manual) {

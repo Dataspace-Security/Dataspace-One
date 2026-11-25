@@ -23,6 +23,11 @@ export function Enrollment({
     onUnauthenticated,
   });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  // Whether this deployment serves the agent installer at all (-agent-dist-dir):
+  // a read from the sign-in endpoint because it is a fact about the deployment,
+  // not the tenant. Absent on a server older than the flag, which then keeps
+  // the page's historical wording.
+  const methods = useAsync(() => api.authMethods(), []);
   const [created, setCreated] = useState<CreatedToken | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -110,6 +115,7 @@ export function Enrollment({
         <NewToken
           token={created}
           groupName={groupName(created.device_group_id)}
+          agentDistributionEnabled={methods.data?.agent_distribution_enabled}
         />
       ) : null}
 
@@ -346,16 +352,22 @@ export function Enrollment({
 function NewToken({
   token,
   groupName,
+  agentDistributionEnabled,
 }: {
   token: CreatedToken;
   groupName?: string;
+  agentDistributionEnabled?: boolean;
 }) {
   return (
     <Notice tone="success">
       <strong>Copy this now — it will not be shown again.</strong>
       <div className="secret">{token.token}</div>
       <div style={{ marginTop: 10 }}>
-        <AgentInstall token={token} groupName={groupName} />
+        <AgentInstall
+          token={token}
+          groupName={groupName}
+          agentDistributionEnabled={agentDistributionEnabled}
+        />
       </div>
     </Notice>
   );
