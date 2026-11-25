@@ -426,6 +426,11 @@ export interface EventRow {
   user_pseudonymous?: boolean;
   /** The employee reported this event as a false positive. */
   employee_fp_report?: EmployeeReport;
+  /** The policy that decided the event, when one matched. */
+  policy_id?: string;
+  /** The device group the event's computer is in now (not necessarily when
+   *  the event happened); absent when it is in none. */
+  device_group_id?: string;
 }
 
 /** An offline exception code just issued (POST /devices/{id}/exception-code). */
