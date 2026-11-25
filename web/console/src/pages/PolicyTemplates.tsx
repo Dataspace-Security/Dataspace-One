@@ -136,7 +136,7 @@ export function PolicyTemplates({
                   <LayoutTemplate size={16} aria-hidden="true" />
                   {pack.label}
                   {pack.country ? (
-                    <Badge className="badge" data-tone="info" title={`Written for ${pack.country}`}>
+                    <Badge className="badge" data-tone="neutral" title={`Written for ${pack.country}`}>
                       <span className="badge-dot" aria-hidden="true" />
                       {pack.country}
                     </Badge>
@@ -181,7 +181,9 @@ function TemplateCard({
   disabled: boolean;
 }) {
   const tone =
-    tpl.verdict === "block" ? "critical" : tpl.verdict === "warn" ? "warning" : "info";
+    // Block is danger, warn is warning, record is neutral (C3): recording
+    // changes nothing for the user, so it is not coloured as an action.
+    tpl.verdict === "block" ? "critical" : tpl.verdict === "warn" ? "warning" : "neutral";
   return (
     <button
       type="button"

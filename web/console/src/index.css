@@ -173,6 +173,9 @@
 
   --shadow-sm: var(--shadow-sm);
 
+  /* `font-sans` is Geist, the console's text face (styles.css --font). */
+  --font-sans: var(--font);
+
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius);
   --radius-lg: var(--radius-lg);

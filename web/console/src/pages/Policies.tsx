@@ -21,13 +21,29 @@ import { rolloutSummary, type RolloutLine } from "../lib/rolloutSummary";
 import { evidenceLine, STAGE_INFO, STAGES, stageBadge } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { MoreHorizontal } from "lucide-react";
 import {
   EmptyState,
   Loading,
   Notice,
   PageHead,
-  ConfirmButton,
   Segmented,
   SeverityBadge,
 } from "../components/ui";
@@ -543,11 +559,9 @@ export function Policies({
                             >
                               Edit
                             </button>
-                            <ConfirmButton
-                              className={buttonVariants({ variant: "outline", size: "sm" })}
-                              danger
-                              label="Delete"
-                              onConfirm={() => remove(policy)}
+                            <PolicyRowMenu
+                              name={policy.Name}
+                              onDelete={() => remove(policy)}
                             />
                           </div>
                         </td>
@@ -589,6 +603,64 @@ export function Policies({
         onRestored={onPublished}
         onUnauthenticated={onUnauthenticated}
       />
+    </>
+  );
+}
+
+/**
+ * The rarer row actions behind one ⋯ button (C5). Delete used to be an
+ * outline button whose text had 1.1:1 contrast; here it is a menu item in
+ * the danger text colour, and the filled red appears only in the confirm.
+ */
+export function PolicyRowMenu({
+  name,
+  onDelete,
+}: {
+  name: string;
+  onDelete: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label={`More actions for ${name}`}
+            title="More actions for this policy, including Delete."
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            variant="destructive"
+            title="Delete this policy. Devices keep enforcing it until the next publish."
+            onSelect={() => setConfirming(true)}
+          >
+            Delete…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The policy is removed from this list now. Devices keep enforcing
+              it until the next publish.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onDelete}>
+              Delete policy
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
