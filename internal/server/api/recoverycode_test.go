@@ -12,8 +12,8 @@ import (
 // A SAML-only workspace with an IP allow-list used to have no way back in but
 // the platform operator: the recovery code lived with OIDC. Saving SAML now
 // mints one, and it gets an owner in from outside the list. And the code is
-// the owner's: only an owner who proved the step-up gets it back, so the
-// admin's save of the same configuration hands no code over.
+// the owner's: only an owner who proved the step-up gets it back, and the
+// admin's save of the same configuration is refused outright.
 func TestASAMLOnlyWorkspaceHasARecoveryCode(t *testing.T) {
 	f, idp := samlFixture(t)
 	owner := f.owner(t)
@@ -30,16 +30,16 @@ func TestASAMLOnlyWorkspaceHasARecoveryCode(t *testing.T) {
 		t.Error("the recovery code is readable back from the SAML configuration")
 	}
 
-	// The same save by the admin, no step-up: it still completes, but it
-	// returns no recovery code, and it does not clobber the owner's.
-	adminSave := f.configureSAML(t, idp, nil)
-	if adminSave["recovery_code"] != nil {
-		t.Errorf("the admin's SAML save returned a recovery code %v; it must be minted only for the owner", adminSave["recovery_code"])
+	// The same save by the admin is refused (the save is owner-only), so it
+	// neither returns nor clobbers the owner's code.
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/auth/saml/config", "token-a",
+		map[string]any{"metadata_xml": idp.metadata()}); rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "recovery_code") {
+		t.Errorf("the admin's SAML save = %d %s, want 403 and no recovery code", rec.Code, rec.Body)
 	}
 
 	// Lock the workspace to an office range, then come in from elsewhere. The
-	// code still works after the admin's save: it is the owner's and theirs
-	// alone.
+	// code still works after the admin's attempt: it is the owner's and
+	// theirs alone.
 	cookie := f.signIn(t, "token-a")
 	if rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
 		map[string]any{"ip_allowlist": []string{"198.51.100.0/24"}}, from("198.51.100.9")); rec.Code != http.StatusOK {
@@ -124,8 +124,8 @@ func TestAnOwnerMintsARecoveryCodeDirectly(t *testing.T) {
 
 // A code minted by the OIDC save before 0116 keeps working: the OIDC save
 // path and the recovery path agree on where the code is. Only the owner's
-// step-up-proven save mints it -- an admin save of the same configuration
-// leaves the workspace with no code at all.
+// step-up-proven save mints it -- an admin's save of the same configuration
+// is refused, and leaves a workspace with no code at all.
 func TestTheOIDCSaveStillMintsTheWorkspaceCode(t *testing.T) {
 	f := newFixture(t)
 	f.configureSSO(t)
@@ -134,10 +134,12 @@ func TestTheOIDCSaveStillMintsTheWorkspaceCode(t *testing.T) {
 		t.Errorf("after an OIDC save: %s", rec.Body)
 	}
 
-	// The admin's save of the same configuration: it completes, but it mints
-	// no code -- the status endpoint still reports the owner's, and a second
-	// admin save never creates one where there was none.
-	f.ssoAdminSave(t)
+	// The admin's save of the same configuration is refused: the status
+	// endpoint still reports the owner's code, and an admin save never
+	// creates one where there was none.
+	if rec := f.ssoAdminSave(t); rec.Code != http.StatusForbidden {
+		t.Errorf("admin save = %d %s, want 403", rec.Code, rec.Body)
+	}
 	if rec := f.idReq(t, http.MethodGet, "/api/v1/security/recovery-code", f.signIn(t, "token-a"), nil, nil);
 		decode(t, rec.Body)["set"] != true {
 		t.Errorf("after an admin save: %s, want the owner's code kept", rec.Body)
@@ -145,11 +147,8 @@ func TestTheOIDCSaveStillMintsTheWorkspaceCode(t *testing.T) {
 	f2 := newFixture(t)
 	f2.addOwner(t)
 	adminOnly := f2.ssoAdminSave(t)
-	if adminOnly.Code != http.StatusOK {
-		t.Fatalf("admin save on a fresh workspace = %d %s, want 200", adminOnly.Code, adminOnly.Body)
-	}
-	if got, _ := decode(t, adminOnly.Body)["recovery_code"].(string); got != "" {
-		t.Errorf("the admin's save minted a recovery code %q; it must be minted only for the owner", got)
+	if adminOnly.Code != http.StatusForbidden || strings.Contains(adminOnly.Body.String(), "recovery_code") {
+		t.Fatalf("admin save on a fresh workspace = %d %s, want 403 and no recovery code", adminOnly.Code, adminOnly.Body)
 	}
 	if rec := f2.idReq(t, http.MethodGet, "/api/v1/security/recovery-code", f2.signIn(t, "token-a"), nil, nil);
 		decode(t, rec.Body)["set"] != false {
