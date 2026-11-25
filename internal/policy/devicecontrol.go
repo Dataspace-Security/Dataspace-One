@@ -64,8 +64,10 @@ type DeviceRule struct {
 	Message string `json:"message,omitempty"`
 	// ExpiresAt, when set, is the moment the rule stops applying. It is
 	// compiled into the rule's scope as a Condition.Before, so it is the
-	// endpoint that stops applying it, at that moment on its own clock --
-	// not the next publish -- and a later rule that it took devices away
+	// endpoint that stops applying it, at that moment on its own clock (never
+	// earlier than the control plane last told it: internal/agent/decision's
+	// clock.go) -- not the next publish, though a publish after it leaves the
+	// rule out -- and a later rule that it took devices away
 	// from gets them back at the same moment (ApplyDeviceControlOrder
 	// excludes the scope, expiry included). Nil: the rule does not expire.
 	// Only an allow may carry one (Validate says why).
