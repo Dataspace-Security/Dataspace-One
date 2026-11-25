@@ -1134,6 +1134,23 @@ export interface CustomDetector {
   label: "" | "CONFIDENTIAL" | "RESTRICTED";
   created_at: string;
   updated_at: string;
+  /**
+   * Present when live devices reported, in their last heartbeat, that they
+   * could not run this detector (usually an agent too old for it). The
+   * reason is the most recent reporter's own error.
+   */
+  rejected?: { devices: number; reason: string; reported_at: string };
+}
+
+/**
+ * Which content features this deployment ships to devices, read off the same
+ * server fields that gate publishing, uploads and the bundle builder.
+ */
+export interface ContentFeatures {
+  key_encryption_key: boolean;
+  custom_detectors: boolean;
+  datasets: boolean;
+  fingerprints: boolean;
 }
 
 export interface CustomDetectorInput {
@@ -2594,6 +2611,16 @@ export const api = {
     request<{ detectors: CustomDetector[] | null }>(
       "/api/v1/detectors/custom",
     ).then((r) => r.detectors ?? []),
+
+  /** The list plus the per-detector device rejections and content-feature state. */
+  customDetectorsWithStatus: () =>
+    request<{
+      detectors: CustomDetector[] | null;
+      content_features?: ContentFeatures;
+    }>("/api/v1/detectors/custom").then((r) => ({
+      detectors: r.detectors ?? [],
+      contentFeatures: r.content_features,
+    })),
 
   putCustomDetector: (input: CustomDetectorInput) =>
     request<CustomDetector>("/api/v1/detectors/custom", {

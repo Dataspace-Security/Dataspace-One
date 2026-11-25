@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { api, type CustomDetector, type SessionInfo } from "../lib/api";
 import {
+  contentFeaturesLine,
+  rejectionText,
   requestFor,
   slugFromName,
   tryResultText,
@@ -11,6 +13,7 @@ import { useAsync } from "../lib/useAsync";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import {
   EmptyState,
   Loading,
@@ -33,7 +36,7 @@ export function CustomDetectors({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  const list = useAsync(() => api.customDetectors(), [], {
+  const list = useAsync(() => api.customDetectorsWithStatus(), [], {
     onUnauthenticated,
   });
   const isAdmin = session.role === "owner" || session.role === "admin";
@@ -92,7 +95,7 @@ export function CustomDetectors({
     // opened with Edit may overwrite its own id.
     if (
       editingSlug !== form.slug &&
-      (list.data ?? []).some((d) => d.slug === form.slug)
+      (list.data?.detectors ?? []).some((d) => d.slug === form.slug)
     ) {
       setError(
         `A detector with the id "${form.slug}" already exists. Open it with Edit to change it, or choose another id.`,
@@ -145,7 +148,8 @@ export function CustomDetectors({
     }
   };
 
-  const rows = list.data ?? [];
+  const rows = list.data?.detectors ?? [];
+  const inactive = contentFeaturesLine(list.data?.contentFeatures);
 
   return (
     <>
@@ -154,6 +158,15 @@ export function CustomDetectors({
         subtitle="Custom detectors for what your organisation calls sensitive: deal code names, internal ID formats, document markings."
       />
 
+      {inactive ? (
+        <div style={{ marginBottom: 12 }}>
+          <Notice tone="warning">
+            <Hint text="The server reports which content it can publish to devices, and without a key encryption key it signs no policy bundles and stores no dataset or fingerprint salts, so the features listed here never reach the fleet.">
+              <span tabIndex={0}>{inactive}</span>
+            </Hint>
+          </Notice>
+        </div>
+      ) : null}
       {error ? <Notice>{error}</Notice> : null}
       {result ? <Notice tone="success">{result}</Notice> : null}
 
@@ -331,6 +344,7 @@ export function CustomDetectors({
                 <th>Id</th>
                 <th>Matches on</th>
                 <th>Label</th>
+                <th>On devices</th>
                 <th>Updated</th>
                 {isAdmin ? <th /> : null}
               </tr>
@@ -348,6 +362,21 @@ export function CustomDetectors({
                       : `${d.keywords.length} keyword${d.keywords.length === 1 ? "" : "s"}`}
                   </td>
                   <td>{d.label || "—"}</td>
+                  <td>
+                    {d.rejected ? (
+                      <Hint text="These devices said in their last heartbeat that they could not run this detector and run the rest without it; the reason is the most recent device's own error, often an agent too old for the pattern.">
+                        <span tabIndex={0} className="text-tone-danger-fg">
+                          {rejectionText(d.rejected)}
+                        </span>
+                      </Hint>
+                    ) : (
+                      <Hint text="No device's last heartbeat reported dropping this detector; agents too old to report drops are not counted.">
+                        <span tabIndex={0} className="muted">
+                          No rejections reported
+                        </span>
+                      </Hint>
+                    )}
+                  </td>
                   <td className="muted" title={absoluteTime(d.updated_at)}>
                     {relativeTime(d.updated_at)}
                   </td>
