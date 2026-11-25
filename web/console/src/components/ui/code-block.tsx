@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Check, ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/ui/hint";
 
 /** How long "Copied" stays up after a copy. */
 export const COPIED_MS = 2000;
@@ -14,11 +15,15 @@ export const COPIED_MS = 2000;
  * command contains at that moment (the Add devices rule: no code is minted
  * on page load). If it returns a string, that string is copied instead of
  * `code`.
+ *
+ * `disabledReason` turns the copy button off and says why in its tooltip,
+ * for a reader who may look but not make what the command contains.
  */
 export function CodeBlock({
   code,
   label = "Command",
   onCopy,
+  disabledReason,
   className,
   ...props
 }: Omit<React.ComponentProps<"div">, "onCopy" | "children"> & {
@@ -26,6 +31,8 @@ export function CodeBlock({
   /** What the code is, for the copy button's accessible name. */
   label?: string;
   onCopy?: () => void | string | Promise<void | string>;
+  /** Copy is refused, for this reason (shown as its tooltip). */
+  disabledReason?: string;
 }) {
   const [expanded, setExpanded] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
@@ -52,7 +59,7 @@ export function CodeBlock({
   };
 
   const iconButton =
-    "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-code-foreground/80 hover:bg-white/10 hover:text-code-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4";
+    "inline-flex size-7 shrink-0 cursor-pointer items-center disabled:cursor-not-allowed disabled:opacity-50 justify-center rounded-md text-code-foreground/80 hover:bg-white/10 hover:text-code-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4";
 
   return (
     <div
@@ -74,33 +81,52 @@ export function CodeBlock({
       >
         {code}
       </code>
-      <button
-        type="button"
-        className={iconButton}
-        aria-expanded={expanded}
-        aria-label={expanded ? `Collapse ${label}` : `Show all of ${label}`}
-        title={
+      <Hint
+        text={
           expanded
             ? "Show the command on one line again."
             : "Show the whole command, wrapped over several lines."
         }
-        onClick={() => setExpanded(!expanded)}
       >
-        {expanded ? (
-          <ChevronUp aria-hidden="true" />
-        ) : (
-          <ChevronDown aria-hidden="true" />
-        )}
-      </button>
-      <button
-        type="button"
-        className={iconButton}
-        aria-label={`Copy ${label}`}
-        title="Copy the whole command to the clipboard."
-        onClick={() => void copy()}
-      >
-        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      </button>
+        <button
+          type="button"
+          className={iconButton}
+          aria-expanded={expanded}
+          aria-label={expanded ? `Collapse ${label}` : `Show all of ${label}`}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? (
+            <ChevronUp aria-hidden="true" />
+          ) : (
+            <ChevronDown aria-hidden="true" />
+          )}
+        </button>
+      </Hint>
+      {disabledReason ? (
+        <Hint text={disabledReason}>
+          <span className="inline-flex" tabIndex={0}>
+            <button
+              type="button"
+              className={iconButton}
+              aria-label={`Copy ${label}`}
+              disabled
+            >
+              <Copy aria-hidden="true" />
+            </button>
+          </span>
+        </Hint>
+      ) : (
+        <Hint text="Copy the whole command to the clipboard.">
+          <button
+            type="button"
+            className={iconButton}
+            aria-label={`Copy ${label}`}
+            onClick={() => void copy()}
+          >
+            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          </button>
+        </Hint>
+      )}
       <span
         aria-live="polite"
         className={copied || failed ? "py-1.5" : "sr-only"}
