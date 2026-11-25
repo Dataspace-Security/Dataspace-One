@@ -21,6 +21,7 @@ import { rolloutSummary, type RolloutLine } from "../lib/rolloutSummary";
 import { evidenceLine, STAGE_INFO, STAGES, stageBadge } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -747,12 +748,17 @@ function PolicyStatusBadge({
       <span className="muted">disabled</span>
     );
   const b = policyStatus(status);
-  return (
-    <Badge className="badge" data-tone={b.tone} title={b.title}>
+  const badge = (
+    <Badge
+      className={b.title ? "badge cursor-help" : "badge"}
+      data-tone={b.tone}
+      tabIndex={b.title ? 0 : undefined}
+    >
       <span className="badge-dot" aria-hidden="true" />
       {b.label}
     </Badge>
   );
+  return b.title ? <Hint text={b.title}>{badge}</Hint> : badge;
 }
 
 /** Where the last publish is, in one line, with the way to the detail. */

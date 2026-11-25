@@ -9,6 +9,7 @@ import {
 import { MoreHorizontal } from "lucide-react";
 import { nextMenuIndex } from "../lib/deviceActions";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 
 /** One entry of a row's ⋯ menu. */
 export interface RowMenuItem<Id extends string = string> {
@@ -18,7 +19,8 @@ export interface RowMenuItem<Id extends string = string> {
   danger?: boolean;
   /** A separator rule above this item. */
   dividerBefore?: boolean;
-  /** Why it is offered or refused; shown on hover. */
+  /** What it does, or why it is refused; shown on hover, and on keyboard
+   *  focus for an item that can take focus. */
   title?: string;
   /** Offered but refused for this row; the title says why. */
   disabled?: boolean;
@@ -167,14 +169,15 @@ export function RowMenu<Id extends string>({
           style={place}
           onKeyDown={onKeyDown}
         >
-          {items.map((item) => (
-            <Fragment key={item.id}>
-              {item.dividerBefore ? <hr /> : null}
+          {items.map((item) => {
+            const button = (
               <button
                 type="button"
                 role="menuitem"
                 data-danger={item.danger ? "true" : undefined}
-                title={item.title}
+                // A disabled item takes no focus or pointer events, so its
+                // reason stays the native title; the rest get the tooltip.
+                title={item.disabled ? item.title : undefined}
                 disabled={item.disabled}
                 onClick={() => {
                   close(true);
@@ -183,8 +186,20 @@ export function RowMenu<Id extends string>({
               >
                 {item.label}
               </button>
-            </Fragment>
-          ))}
+            );
+            return (
+              <Fragment key={item.id}>
+                {item.dividerBefore ? <hr /> : null}
+                {item.title && !item.disabled ? (
+                  <Hint text={item.title} side="left">
+                    {button}
+                  </Hint>
+                ) : (
+                  button
+                )}
+              </Fragment>
+            );
+          })}
         </div>
       ) : null}
     </td>
