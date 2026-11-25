@@ -144,6 +144,22 @@ export function speedSentence(speed: PublishSpeed): string {
   }
 }
 
+/**
+ * The confirm dialog's warning when the pilot ring has no devices: a pilot
+ * ring always needs 2 reporting devices or a manual promote, so with none the
+ * publish waits there until someone promotes it. Undefined when the pilot ring
+ * has devices, is not listed, or the speed skips the wait (emergency).
+ */
+export function pilotEmptyWarning(
+  rings: readonly { ring: number; devices: number }[] | undefined,
+  speed: PublishSpeed,
+): string | undefined {
+  if (speed === "emergency") return undefined;
+  const pilot = rings?.find((r) => r.ring === 0);
+  if (!pilot || pilot.devices > 0) return undefined;
+  return "The pilot ring has 0 devices, so this publish will wait at the pilot ring until someone promotes it.";
+}
+
 /* --- Rollout state --------------------------------------------------------- */
 
 /** The one-line state of a moving rollout, for its card. */

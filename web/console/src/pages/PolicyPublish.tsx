@@ -14,7 +14,7 @@ import {
   type SimulationResult,
 } from "../lib/api";
 import { gatedReasonProblem } from "../lib/changeApprovals";
-import { SPEED_INFO, SPEEDS } from "../lib/stages";
+import { SPEED_INFO, SPEEDS, pilotEmptyWarning } from "../lib/stages";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
   KIND_LABEL,
@@ -342,6 +342,13 @@ export function ReviewPublishSheet({
     { onUnauthenticated },
   );
 
+  // The pilot ring's device count, from the same endpoint the Rollout page
+  // reads; a failed read just shows no warning.
+  const rolloutRings = useAsync(() => api.rolloutStatus(), [], {
+    onUnauthenticated,
+  });
+  const pilotWarning = pilotEmptyWarning(rolloutRings.data?.rings, speed);
+
   // The impact preview is the first thing a reviewer wants; run it on open
   // unless the bar already did.
   useEffect(() => {
@@ -540,6 +547,9 @@ export function ReviewPublishSheet({
                 speed,
               })}
             </strong>
+            {pilotWarning ? (
+              <Notice tone="warning">{pilotWarning}</Notice>
+            ) : null}
             <div className="triage-actions">
               <button
                 type="button"
