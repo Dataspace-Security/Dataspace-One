@@ -49,6 +49,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // DeviceRule is a device-control rule as an administrator writes it.
@@ -61,6 +62,13 @@ type DeviceRule struct {
 	// Message is what the person who is stopped is told. Empty uses a
 	// default that names the rule and says what to do.
 	Message string `json:"message,omitempty"`
+	// ExpiresAt, when set, is the moment the rule stops applying. It is
+	// compiled into the rule's scope as a Condition.Before, so it is the
+	// endpoint that stops applying it, at that moment on its own clock --
+	// not the next publish -- and a later rule that it took devices away
+	// from gets them back at the same moment (ApplyDeviceControlOrder
+	// excludes the scope, expiry included). Nil: the rule does not expire.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
 // DeviceMatch is which devices a rule is about. Exactly one way of naming
@@ -215,6 +223,9 @@ func (r DeviceRule) Validate() error {
 	if len(r.Message) > maxDeviceMessage {
 		return fmt.Errorf("device_control.message is longer than %d characters", maxDeviceMessage)
 	}
+	if r.ExpiresAt != nil && r.ExpiresAt.IsZero() {
+		return errors.New("device_control.expires_at is not a time; leave it out for a rule that does not expire")
+	}
 	return nil
 }
 
@@ -246,6 +257,13 @@ func (r DeviceRule) Scope() Condition {
 	}
 	if r.DeviceGroup != "" {
 		all = append(all, Condition{Device: &DeviceSel{Groups: []string{r.DeviceGroup}}})
+	}
+	if r.ExpiresAt != nil {
+		// Part of the scope, not of the action: once it passes, the rule is
+		// not about this device any more, so it neither decides for it nor
+		// keeps it from the rules after it.
+		at := r.ExpiresAt.UTC()
+		all = append(all, Condition{Before: &at})
 	}
 	return Condition{All: all}
 }

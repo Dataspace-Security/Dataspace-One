@@ -233,6 +233,19 @@ type Condition struct {
 	// reported which one happened -- see docs/features/02-data-channels.md's
 	// "Granular device-control modes" entry.
 	Operation []string `json:"operation,omitempty"`
+
+	// Before matches an operation that happened strictly before this
+	// instant, read from Input.At: the decision time on the endpoint, the
+	// event's own time in the simulator's replay. It is how a rule with an
+	// end date stops by itself, at that moment, on every device, without
+	// waiting for a publish (DeviceRule.ExpiresAt is the one writer today).
+	//
+	// An agent built before this field existed decodes the node as an empty
+	// condition, which matches nothing: a rule carrying it then never applies
+	// there, the same as if it had already expired. That is the safe side
+	// for an Allow -- it exempts nothing -- and is why the field is a match
+	// node rather than a bundle-level setting such an agent would ignore.
+	Before *time.Time `json:"before,omitempty"`
 }
 
 // DataCondition matches on what the detection engine found.

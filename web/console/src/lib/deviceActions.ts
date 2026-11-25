@@ -63,7 +63,13 @@ export function deviceActions(
   if (!admin) return items;
 
   if (retired) {
-    items.push({ id: "reinstate", label: "Reinstate", dividerBefore: true });
+    items.push({
+      id: "reinstate",
+      label: "Reinstate",
+      dividerBefore: true,
+      title:
+        "Lets this machine id enroll again; its certificates stay revoked, so the agent reports again only after it is enrolled with a new token.",
+    });
     return items;
   }
 
@@ -75,6 +81,10 @@ export function deviceActions(
       device.RolloutRing === RING_INTERNAL
         ? "Remove from pilot"
         : "Make a pilot machine",
+    title:
+      device.RolloutRing === RING_INTERNAL
+        ? "Takes this device out of the pilot ring and back to the ring worked out from its device id."
+        : "Pins this device to the pilot ring, so it gets each new policy bundle first, and the pin survives a reinstall.",
   });
   items.push({
     id: "revoke",
@@ -83,7 +93,13 @@ export function deviceActions(
     title:
       "Revoke this device's certificates without retiring it. The agent re-enrols with the same machine id and keeps its history.",
   });
-  items.push({ id: "retire", label: "Retire…", danger: true });
+  items.push({
+    id: "retire",
+    label: "Retire…",
+    danger: true,
+    title:
+      "Asks for a reason, then revokes this device's certificates at once and stops its machine id enrolling again until it is reinstated.",
+  });
   return items;
 }
 

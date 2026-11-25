@@ -6,6 +6,7 @@ import { platformApi } from "../../lib/platformApi";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import {
   buildPricing,
   effectivePerDevice,
@@ -29,6 +30,17 @@ import {
 } from "../../components/ui";
 
 const PLAN_KEYS = ["trial", "starter", "team", "enterprise", "cancelled"];
+/** The suspension's tooltips (SuspendTenant, UnsuspendTenant, SignInAllowed).
+ *  The reason is a label only: a "legal hold" suspension writes no row to
+ *  legal_holds, so the retention purges carry on; and reinstating clears
+ *  suspended_at only, not a dunning step that suspends on its own. */
+export const SUSPEND_HINT =
+  "Opens a choice of reason, then suspending stops everyone except the workspace's owners signing in until it is reinstated.";
+export const SUSPEND_REASON_HINT =
+  "This is only the reason the owners are shown: choosing Legal hold does not stop retention deleting the workspace's data, which only a legal hold set by its own owner does.";
+export const REINSTATE_HINT =
+  "Clears this suspension, but if an unpaid bill has also run its dunning clock to suspension, the workspace stays suspended until the payment recovers.";
+
 const SUSPEND_REASONS = [
   { value: "non_payment", label: "Non-payment" },
   { value: "terms", label: "Breach of terms" },
@@ -565,18 +577,22 @@ function Account({
         note={`Suspended ${t.suspended_at ? absoluteTime(t.suspended_at) : ""} for ${t.suspended_reason.replace(/_/g, " ")}. Members are shown that reason.`}
       >
         <div className="platform-actions">
-          <button
-            type="button"
-            className={buttonVariants({ variant: "default", size: "sm" })}
-            disabled={busy}
-            onClick={() =>
-              void act("Workspace reinstated.", () =>
-                platformApi.unsuspend(t.slug),
-              )
-            }
-          >
-            Reinstate workspace
-          </button>
+          <Hint text={REINSTATE_HINT}>
+            <span className="inline-flex" tabIndex={busy ? 0 : undefined}>
+              <button
+                type="button"
+                className={buttonVariants({ variant: "default", size: "sm" })}
+                disabled={busy}
+                onClick={() =>
+                  void act("Workspace reinstated.", () =>
+                    platformApi.unsuspend(t.slug),
+                  )
+                }
+              >
+                Reinstate workspace
+              </button>
+            </span>
+          </Hint>
         </div>
       </Section>
     );
@@ -590,18 +606,20 @@ function Account({
         <div className="platform-form-row">
           <div className="field">
             <label htmlFor="sus-reason">Reason shown to the owners</label>
-            <select
-              id="sus-reason"
-              className="select"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            >
-              {SUSPEND_REASONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+            <Hint text={SUSPEND_REASON_HINT}>
+              <select
+                id="sus-reason"
+                className="select"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              >
+                {SUSPEND_REASONS.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </Hint>
           </div>
           <div className="platform-actions">
             <button
@@ -627,14 +645,18 @@ function Account({
         </div>
       ) : (
         <div className="platform-actions">
-          <button
-            type="button"
-            className={buttonVariants({ variant: "destructive", size: "sm" })}
-            disabled={busy}
-            onClick={() => setConfirming(true)}
-          >
-            Suspend workspace…
-          </button>
+          <Hint text={SUSPEND_HINT}>
+            <span className="inline-flex" tabIndex={busy ? 0 : undefined}>
+              <button
+                type="button"
+                className={buttonVariants({ variant: "destructive", size: "sm" })}
+                disabled={busy}
+                onClick={() => setConfirming(true)}
+              >
+                Suspend workspace…
+              </button>
+            </span>
+          </Hint>
         </div>
       )}
     </Section>
