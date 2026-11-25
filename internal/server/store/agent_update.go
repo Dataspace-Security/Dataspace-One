@@ -10,9 +10,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// ErrNoAgentUpdate is returned for an agent update rollout that does not
-// exist, or is not in the state the caller needs.
-var ErrNoAgentUpdate = errors.New("store: no such agent update")
+var (
+	// ErrNoAgentUpdate is returned for an agent update rollout that does not
+	// exist, or is not in the state the caller needs.
+	ErrNoAgentUpdate = errors.New("store: no such agent update")
+
+	// ErrStaleAgentUpdate is the refusal of an advance whose expected ring no
+	// longer matches the row (see AdvanceAgentUpdate).
+	ErrStaleAgentUpdate = errors.New("store: the agent update moved on; its ring no longer matches the one you read")
+)
 
 // AgentUpdateRollout is one agent version's progress through the rings
 // (0096). The same ring model as a policy Rollout, but tenant-wide: there is
@@ -204,15 +210,24 @@ func (db *DB) AgentUpdateRolloutsToPromote(ctx context.Context) ([]AgentUpdateRo
 }
 
 // AdvanceAgentUpdate moves an agent update to the next ring, or completes it
-// at the last. Row-locked, like AdvanceRollout, so two promoters cannot skip
-// a ring between them.
-func (db *DB) AdvanceAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, now time.Time) (int16, error) {
+// at the last. Row-locked, like AdvanceRollout, so two promoters cannot run
+// the same advance; and guarded on expectedRing, the ring the caller read
+// when it judged the ring soaked, so a late second replica is a refusal
+// (ErrStaleAgentUpdate), not a skip of the ring now in place.
+func (db *DB) AdvanceAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, expectedRing int16, now time.Time) (int16, error) {
 	var ring int16
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var status string
 		if err := tx.QueryRow(ctx, `
-			select ring from agent_update_rollouts where id = $1 and status = 'rolling' for update`,
-			id).Scan(&ring); err != nil {
+			select ring, status from agent_update_rollouts where id = $1 for update`,
+			id).Scan(&ring, &status); err != nil {
 			return err
+		}
+		if status != "rolling" {
+			return ErrNoAgentUpdate
+		}
+		if ring != expectedRing {
+			return ErrStaleAgentUpdate
 		}
 		if ring >= MaxRing {
 			_, err := tx.Exec(ctx, `

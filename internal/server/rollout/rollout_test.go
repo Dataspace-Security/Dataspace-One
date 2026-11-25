@@ -232,7 +232,7 @@ func TestBundleReachesRingsInOrder(t *testing.T) {
 		t.Fatalf("active rollout: %v", err)
 	}
 	for target := int16(store.RingCanary); target <= store.MaxRing; target++ {
-		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, h.now); err != nil {
+		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, target-1, h.now); err != nil {
 			t.Fatalf("advance to ring %d: %v", target, err)
 		}
 		if _, err := h.db.LatestBundleForRing(ctx, h.tenant.ID, nil, target); err != nil {
@@ -257,8 +257,8 @@ func TestRolloutCompletesAtTheLastRing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("active rollout: %v", err)
 	}
-	for i := 0; i <= store.MaxRing; i++ {
-		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, h.now); err != nil {
+	for i := int16(0); i <= store.MaxRing; i++ {
+		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, i, h.now); err != nil {
 			t.Fatalf("advance %d: %v", i, err)
 		}
 	}
