@@ -148,14 +148,19 @@ func (s *Service) Expedite(ctx context.Context, tenantID uuid.UUID, approvers []
 			if err != nil {
 				return err
 			}
+			// approvals_required is NOT lowered here. An expedite speeds the
+			// delivery up; it is not a standing waiver of the tenant's
+			// two-person rule. The expedite's approvers are recorded as its
+			// approvals, and a requirement of two or more still starts only
+			// when the tally says so -- so an expedite by the creator alone
+			// cannot be the whole approval.
 			if _, err := tx.Exec(ctx, `
 				update patch_deployments set speed = 'emergency', soak_minutes = 0, min_success_pct = 0,
 					auto_advance = true, auto_ring_limit = 9, emergency = true, ignore_windows = true,
 					admin_only = false, deadline = $2, justification = $3, policy_rev = policy_rev + 1,
 					source = 'expedite', updated_at = $4,
-					approvals_required = case when state = 'pending_approval' then $5 else approvals_required end,
 					state = case when state = 'paused' then 'active' else state end
-				where deployment_id = $1`, existing, now.Format(time.RFC3339), truncate(just, 500), s.nowStr(), len(appr)); err != nil {
+				where deployment_id = $1`, existing, now.Format(time.RFC3339), truncate(just, 500), s.nowStr()); err != nil {
 				return err
 			}
 			if d.State == "pending_approval" {
@@ -185,13 +190,14 @@ func (s *Service) Expedite(ctx context.Context, tenantID uuid.UUID, approvers []
 			if _, err := tx.Exec(ctx, `update patch_deployments set source = 'expedite' where deployment_id = $1`, d.DeploymentID); err != nil {
 				return err
 			}
-			// The expedite is the approval: it starts now, whatever the
-			// deployment two-person count, which change approval covers.
-			d.ApprovalsRequired = len(appr)
-			if _, err := tx.Exec(ctx, `update patch_deployments set approvals_required = $2 where deployment_id = $1`,
-				d.DeploymentID, len(appr)); err != nil {
-				return err
-			}
+			// The expedite's approvers are recorded as its approvals, and the
+			// deployment keeps the tenant's approvals_required (d.ApprovalsRequired,
+			// not overridden here). That is what keeps a two-person requirement a
+			// two-person one: the tally (in approveAs) excludes the creator, so an
+			// expedite that names only the creator cannot be the whole approval. A
+			// tenant that wants the second person files it behind change approval
+			// (Settings > Change approvals); the executor then runs this with both
+			// people on it.
 			if _, err := s.approveAs(ctx, tx, tenantID, d, appr); err != nil {
 				return err
 			}

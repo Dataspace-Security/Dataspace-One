@@ -290,7 +290,22 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 	// A ring nobody is in cannot tell us anything, and waiting forever for a
 	// signal that will never come would stall every small tenant's rollout.
 	// Time served is the only evidence available, so take it.
+	//
+	// Except where a person already put this ring on hold: an override
+	// refresh (internal/server/bundle's RefreshOverrides) re-signs the bundle
+	// under a new version but keeps the ring clock, and health and impact are
+	// read per version -- so the refreshed row starts with OnVersion zero and
+	// this "too few to judge" branch would otherwise promote it on soak time
+	// alone, silently wiping out the hold. A held ring stays held: the only
+	// thing that widens it again is a person (AdvanceRollout), which is what
+	// "re-soak the affected scope" means here.
 	if health.OnVersion < MinReportingDevices {
+		if r.HeldAt != nil {
+			a.Hold = true
+			a.Reason = fmt.Sprintf("still held for a person: the refreshed bundle has %d device(s) on it, "+
+				"too few to re-judge, and a held ring is not widened on soak time alone", health.OnVersion)
+			return a, nil
+		}
 		a.Promote = true
 		a.Reason = fmt.Sprintf("only %d device(s) on this version — too few to judge, promoting on soak time alone",
 			health.OnVersion)
