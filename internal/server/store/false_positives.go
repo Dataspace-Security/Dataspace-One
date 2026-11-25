@@ -167,16 +167,27 @@ func (db *DB) EmployeeReportsByPolicy(ctx context.Context, tenantID uuid.UUID, s
 // PurgeEmployeeReportsBefore deletes up to limit reports made before cutoff:
 // the retention sweep's event window applies to them too, so an employee's
 // comment does not outlive the event it was about.
+//
+// The events purge's guards apply here too (retention.go, "What no purge may
+// take"): nothing while the tenant has a legal hold, and never the report on
+// an event behind an open incident -- the employee's account of that event is
+// part of the case still being worked.
 func (db *DB) PurgeEmployeeReportsBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			with doomed as (
-				select id from false_positive_reports
-				where tenant_id = $1 and reported_at < $2
-				order by reported_at
+				select f.id from false_positive_reports f
+				where f.tenant_id = $1 and f.reported_at < $2
+				  and `+tenantNotHeld+`
+				  and not exists (
+					select 1 from events e
+					join incidents i on i.tenant_id = e.tenant_id and i.id = e.incident_id
+					where e.tenant_id = f.tenant_id and e.event_id = f.event_id
+					  and e.device_id = f.device_id and i.status <> 'resolved')
+				order by f.reported_at
 				limit $3
-				for update skip locked
+				for update of f skip locked
 			)
 			delete from false_positive_reports where id in (select id from doomed)`,
 			tenantID, cutoff, limit)
