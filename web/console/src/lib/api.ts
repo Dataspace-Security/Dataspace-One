@@ -260,6 +260,9 @@ export interface Home {
     enforcing: number;
     monitoring: number;
     offline: number;
+    /** Offline devices not seen for 60 days (quarantined): a subset of
+     *  `offline`, still in the fleet. */
+    quarantined: number;
     no_policies: number;
     os_cannot_block: number;
     emergency_stop: number;

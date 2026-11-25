@@ -71,6 +71,10 @@ type Device struct {
 	HasPolicy bool
 	// Uninstalled is the uninstall tombstone: removed with the code.
 	Uninstalled bool
+	// Quarantined is set by the stale sweep (not seen for
+	// maintenance.StaleAfter, 60 days). Such a device is also offline, and
+	// stays in the fleet.
+	Quarantined bool
 }
 
 // Input is every fact the answer depends on.
@@ -99,9 +103,13 @@ type Counts struct {
 	// Enforcing: live, has a live policy and set to enforce on an OS that can
 	// actually block -- the live manifest x the device mode, minus the ones
 	// their platform cannot carry out and the ones the emergency stop froze.
-	Enforcing     int `json:"enforcing"`
-	Monitoring    int `json:"monitoring"`
-	Offline       int `json:"offline"`
+	Enforcing  int `json:"enforcing"`
+	Monitoring int `json:"monitoring"`
+	Offline    int `json:"offline"`
+	// Quarantined is the offline devices the stale sweep quarantined (not seen
+	// for 60 days). A subset of Offline, not an extra state: they stay in the
+	// fleet and in Offline.
+	Quarantined   int `json:"quarantined"`
 	NoPolicies    int `json:"no_policies"`
 	OSCantBlock   int `json:"os_cannot_block"`
 	EmergencyStop int `json:"emergency_stop"`
@@ -176,6 +184,9 @@ func Compute(in Input) Home {
 			out.Counts.Uninstalled++
 		case StateOffline:
 			out.Counts.Offline++
+			if d.Quarantined {
+				out.Counts.Quarantined++
+			}
 		}
 	}
 	return out
