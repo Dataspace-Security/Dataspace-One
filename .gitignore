@@ -6,6 +6,14 @@
 *.so
 *.dylib
 
+# Dependency and JS-tooling caches. The repo ships no node_modules; the
+# console's own live under web/console/node_modules (ignored by
+# web/console/.gitignore), but a run from the worktree root can drop a
+# stray top-level one -- Vitest's .vitest-cache did exactly that -- and it
+# must not reach a commit.
+/node_modules
+/node_modules/
+
 # `go build ./cmd/dssone-server` with no -o drops the binary here. Eighteen
 # megabytes, and git keeps it forever once it is in a commit.
 /dssone-server
