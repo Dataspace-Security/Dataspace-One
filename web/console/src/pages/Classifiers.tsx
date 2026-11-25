@@ -2,6 +2,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type ClassifierEntry } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -147,8 +150,7 @@ export function Classifiers({
             },
           ]}
         />
-        <input
-          className="input"
+        <Input
           style={{ maxWidth: 260 }}
           placeholder="Search names and policies"
           value={query}
@@ -206,14 +208,14 @@ export function Classifiers({
                       {info.label}
                     </td>
                     <td data-label="Status">
-                      <span
+                      <Badge
                         className="badge"
                         data-tone={st.tone}
                         title={st.title}
                       >
                         <span className="badge-dot" aria-hidden="true" />
                         {st.label}
-                      </span>
+                      </Badge>
                     </td>
                     <td data-label="Used by">
                       {c.used_by.length === 0 ? (
@@ -237,7 +239,7 @@ export function Classifiers({
                     </td>
                     <td>
                       {info.manage ? (
-                        <Link className="button button-small" to={info.manage}>
+                        <Link className={buttonVariants({ variant: "outline", size: "sm" })} to={info.manage}>
                           Manage
                         </Link>
                       ) : null}

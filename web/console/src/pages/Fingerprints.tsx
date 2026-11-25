@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api, type FingerprintSummary, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -122,10 +124,9 @@ export function Fingerprints({
           <form className="inline-form" onSubmit={upload}>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="fingerprint-name">Name</label>
-              <input
+              <Input
                 id="fingerprint-name"
                 name="name"
-                className="input"
                 placeholder="merger-memo"
                 pattern="[a-z0-9][a-z0-9_\-]{1,62}"
                 title="Lowercase letters, digits, hyphen or underscore"
@@ -137,17 +138,16 @@ export function Fingerprints({
                 Reference document (Word, Excel, PowerPoint, PDF, OpenDocument
                 or plain text)
               </label>
-              <input
+              <Input
                 id="fingerprint-file"
                 name="file"
-                className="input"
                 type="file"
                 accept=".txt,.md,.csv,.docx,.xlsx,.pptx,.odt,.ods,.odp,.pdf,text/plain"
                 required
               />
             </div>
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               type="submit"
               disabled={busy}
             >
@@ -200,7 +200,7 @@ export function Fingerprints({
                     {isAdmin ? (
                       <td>
                         <ConfirmButton
-                          className="button button-small button-danger"
+                          className={buttonVariants({ variant: "destructive", size: "sm" })}
                           label="Delete"
                           onConfirm={() => remove(f.name)}
                         />

@@ -22,6 +22,8 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Chip,
   Destination,
@@ -151,7 +153,7 @@ export function Events({
         title="Events"
         subtitle="Everything agents reported. File contents never leave the endpoint — only detector counts."
         actions={
-          <button className="button button-small" onClick={events.reload}>
+          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={events.reload}>
             Refresh
           </button>
         }
@@ -360,7 +362,7 @@ export function Events({
           {more ? (
             <p className="load-more">
               <button
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 onClick={loadMore}
                 disabled={loadingMore}
               >
@@ -632,8 +634,7 @@ function Filters({
 
         <label style={{ flex: 1, minWidth: 200 }}>
           <span className="tile-note">Path contains</span>
-          <input
-            className="input"
+          <Input
             type="search"
             value={pathDraft}
             placeholder="customers.csv"
@@ -643,8 +644,7 @@ function Filters({
 
         <label>
           <span className="tile-note">User</span>
-          <input
-            className="input"
+          <Input
             type="search"
             value={filters.actor ?? ""}
             placeholder="exact match"
@@ -664,7 +664,7 @@ function Filters({
             {deviceFilterLabel(filters)}
           </span>{" "}
           <button
-            className="link-button"
+            className={buttonVariants({ variant: "link" })}
             onClick={() =>
               onChange({
                 ...filters,
@@ -688,7 +688,7 @@ function Filters({
           <>
             {" · "}
             <button
-              className="link-button"
+              className={buttonVariants({ variant: "link" })}
               onClick={() => {
                 onChange({});
                 onPathChange("");
@@ -797,7 +797,7 @@ function PhoneFilters({
           <>
             {" · "}
             <button
-              className="link-button"
+              className={buttonVariants({ variant: "link" })}
               onClick={() => {
                 onChange({});
                 onPathChange("");

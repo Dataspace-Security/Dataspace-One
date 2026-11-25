@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useAsync } from "../../lib/useAsync";
 import { platformApi } from "../../lib/platformApi";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   featureLabel,
   money,
@@ -161,7 +164,7 @@ function CatalogueCard({ onSignedOut }: { onSignedOut: () => void }) {
                       <label className="sr-only" htmlFor={`cat-${key}`}>
                         Price for {featureLabel(key)} in rupees
                       </label>
-                      <input
+                      <Input
                         id={`cat-${key}`}
                         className="input platform-price-input"
                         inputMode="decimal"
@@ -174,7 +177,7 @@ function CatalogueCard({ onSignedOut }: { onSignedOut: () => void }) {
                     <td>
                       <button
                         type="button"
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         disabled={busy || typed === undefined}
                         onClick={() => void save(f)}
                       >
@@ -279,7 +282,7 @@ function KillSwitchCard({ onSignedOut }: { onSignedOut: () => void }) {
                   <td className="muted">{k.reason || "—"}</td>
                   <td>
                     <ConfirmButton
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       label="Switch back on"
                       armedLabel="Confirm: switch on"
                       disabled={busy}
@@ -304,19 +307,26 @@ function KillSwitchCard({ onSignedOut }: { onSignedOut: () => void }) {
       >
         <div className="field">
           <label htmlFor="ks-product">Product</label>
-          <select
-            id="ks-product"
-            className="select"
+          <Select
             value={product}
-            onChange={(e) => setProduct(e.target.value)}
+            onValueChange={(v) => setProduct(v)}
           >
-            <option value="dlp">DLP</option>
-            <option value="patcher">Patcher</option>
-          </select>
+            <SelectTrigger id="ks-product">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="dlp">
+                DLP
+              </SelectItem>
+              <SelectItem value="patcher">
+                Patcher
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="field">
           <label htmlFor="ks-feature">Feature</label>
-          <input
+          <Input
             id="ks-feature"
             className="input mono"
             value={feature}
@@ -326,16 +336,15 @@ function KillSwitchCard({ onSignedOut }: { onSignedOut: () => void }) {
         </div>
         <div className="field">
           <label htmlFor="ks-reason">Reason</label>
-          <input
+          <Input
             id="ks-reason"
-            className="input"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
         </div>
         <div className="platform-actions">
           <ConfirmButton
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             danger
             label="Switch off…"
             armedLabel="Confirm: switch off for everyone"

@@ -37,6 +37,9 @@ import {
   type DeviceLevel,
 } from "../lib/enforcement";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
   EmptyState,
@@ -188,7 +191,7 @@ export function DeviceControl({
         actions={
           isAdmin && editing.mode === "closed" ? (
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               onClick={() => setEditing({ mode: "new", form: emptyForm() })}
             >
               New rule
@@ -261,7 +264,7 @@ export function DeviceControl({
                         <div className="filters" style={{ marginBottom: 0 }}>
                           <button
                             type="button"
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             disabled={busy}
                             onClick={() =>
                               setEditing({
@@ -283,7 +286,7 @@ export function DeviceControl({
                           />
                           <ConfirmButton
                             label="Delete"
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             disabled={busy}
                             onConfirm={() =>
                               run(
@@ -297,14 +300,14 @@ export function DeviceControl({
                     </th>
                     <td data-label="Match">{describeMatch(r.rule)}</td>
                     <td data-label="Action">
-                      <span
+                      <Badge
                         className="badge"
                         data-tone={
                           r.rule.action === "allow" ? "good" : "warning"
                         }
                       >
                         {ACTION_LABELS[r.rule.action]}
-                      </span>
+                      </Badge>
                     </td>
                     <td data-label="Applies to" className="muted">
                       {describeScope(r.rule, groupName)}
@@ -343,12 +346,12 @@ export function DeviceControl({
                     <td data-label="Enforced on">
                       {OSES.map((os) => (
                         <div key={os}>
-                          <span
+                          <Badge
                             className="badge"
                             data-tone={outcomeTone(on[os].outcome)}
                           >
                             {on[os].text}
-                          </span>
+                          </Badge>
                         </div>
                       ))}
                     </td>
@@ -356,7 +359,7 @@ export function DeviceControl({
                       <td data-label="Order">
                         <button
                           type="button"
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           aria-label={`Move ${r.name} up`}
                           disabled={busy || i === 0}
                           onClick={() => move(r.policy_id, -1)}
@@ -365,7 +368,7 @@ export function DeviceControl({
                         </button>{" "}
                         <button
                           type="button"
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           aria-label={`Move ${r.name} down`}
                           disabled={busy || i === list.length - 1}
                           onClick={() => move(r.policy_id, 1)}
@@ -412,9 +415,9 @@ export function DeviceControl({
                   const l = deviceLevel(r[os]);
                   return (
                     <td key={os}>
-                      <span className="badge" data-tone={LEVEL[l].tone}>
+                      <Badge className="badge" data-tone={LEVEL[l].tone}>
                         {LEVEL[l].label}
-                      </span>
+                      </Badge>
                     </td>
                   );
                 })}
@@ -424,19 +427,19 @@ export function DeviceControl({
             <tr>
               <th scope="row">Encrypted-drive detection</th>
               <td>
-                <span className="badge" data-tone="warning">
+                <Badge className="badge" data-tone="warning">
                   Records only
-                </span>
+                </Badge>
               </td>
               <td>
-                <span className="badge" data-tone="neutral">
+                <Badge className="badge" data-tone="neutral">
                   Not yet
-                </span>
+                </Badge>
               </td>
               <td>
-                <span className="badge" data-tone="good">
+                <Badge className="badge" data-tone="good">
                   Can block
-                </span>
+                </Badge>
               </td>
               <td className="muted">
                 Linux reads LUKS from the kernel; Windows asks BitLocker; macOS
@@ -448,19 +451,19 @@ export function DeviceControl({
             <tr>
               <th scope="row">Print watermark (user and time)</th>
               <td>
-                <span className="badge" data-tone="neutral">
+                <Badge className="badge" data-tone="neutral">
                   Not yet
-                </span>
+                </Badge>
               </td>
               <td>
-                <span className="badge" data-tone="neutral">
+                <Badge className="badge" data-tone="neutral">
                   Not yet
-                </span>
+                </Badge>
               </td>
               <td>
-                <span className="badge" data-tone="neutral">
+                <Badge className="badge" data-tone="neutral">
                   Not yet
-                </span>
+                </Badge>
               </td>
               <td className="muted">
                 Designed, not available: stamping a page needs the Windows print
@@ -524,9 +527,8 @@ function RuleForm({
       </h2>
       <div className="field">
         <label htmlFor="dc-name">Name</label>
-        <input
+        <Input
           id="dc-name"
-          className="input"
           value={form.name}
           maxLength={200}
           onChange={(e) => set("name", e.target.value)}
@@ -578,7 +580,7 @@ function RuleForm({
           <>
             <div className="field">
               <label htmlFor="dc-vid">Vendor id</label>
-              <input
+              <Input
                 id="dc-vid"
                 className="input mono"
                 value={form.vid}
@@ -589,7 +591,7 @@ function RuleForm({
             </div>
             <div className="field">
               <label htmlFor="dc-pid">Product id (optional)</label>
-              <input
+              <Input
                 id="dc-pid"
                 className="input mono"
                 value={form.pid}
@@ -603,7 +605,7 @@ function RuleForm({
         {form.kind === "serial" ? (
           <div className="field">
             <label htmlFor="dc-serial">Serial</label>
-            <input
+            <Input
               id="dc-serial"
               className="input mono"
               value={form.serial}
@@ -668,9 +670,8 @@ function RuleForm({
       {form.action !== "allow" ? (
         <div className="field">
           <label htmlFor="dc-message">What the person is told (optional)</label>
-          <input
+          <Input
             id="dc-message"
-            className="input"
             value={form.message}
             maxLength={300}
             onChange={(e) => set("message", e.target.value)}
@@ -682,14 +683,14 @@ function RuleForm({
       <p className="tile-note">
         Enforced on:{" "}
         {OSES.map((os) => (
-          <span
+          <Badge
             key={os}
             className="badge"
             data-tone={outcomeTone(on[os].outcome)}
             style={{ marginRight: 6 }}
           >
             {on[os].text}
-          </span>
+          </Badge>
         ))}
       </p>
       {isNew ? (
@@ -699,10 +700,10 @@ function RuleForm({
         </p>
       ) : null}
       <div className="filters" style={{ marginBottom: 0 }}>
-        <button className="button button-primary" disabled={busy}>
+        <button className={buttonVariants({ variant: "default" })} disabled={busy}>
           {busy ? "Saving…" : isNew ? "Add rule" : "Save rule"}
         </button>
-        <button type="button" className="button" onClick={onCancel}>
+        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onCancel}>
           Cancel
         </button>
       </div>

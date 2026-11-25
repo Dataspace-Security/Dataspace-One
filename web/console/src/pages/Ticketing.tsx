@@ -18,6 +18,9 @@ import {
   ConfirmButton,
 } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Ticketing.
@@ -239,10 +242,9 @@ export function Ticketing({
             <div className="inline-form">
               <div className="field" style={{ margin: 0 }}>
                 <label htmlFor="ticketing-name">Name</label>
-                <input
+                <Input
                   id="ticketing-name"
                   name="name"
-                  className="input"
                   placeholder="jira"
                   pattern="[a-z0-9][a-z0-9_\-]{1,62}"
                   title="Lowercase letters, digits, hyphen or underscore"
@@ -272,10 +274,9 @@ export function Ticketing({
                       ? "Site URL"
                       : "Webhook URL"}
                 </label>
-                <input
+                <Input
                   id="ticketing-url"
                   name="url"
-                  className="input"
                   placeholder={
                     kind === "servicenow"
                       ? "https://acme.service-now.com"
@@ -309,10 +310,9 @@ export function Ticketing({
                 {snAuth === "basic" ? (
                   <div className="field" style={{ margin: 0, flex: 1 }}>
                     <label htmlFor="sn-user">Integration user</label>
-                    <input
+                    <Input
                       id="sn-user"
                       name="username"
-                      className="input"
                       placeholder="svc.dssone"
                       required
                     />
@@ -320,7 +320,7 @@ export function Ticketing({
                 ) : (
                   <div className="field" style={{ margin: 0, flex: 1 }}>
                     <label htmlFor="sn-client">Client ID</label>
-                    <input
+                    <Input
                       id="sn-client"
                       name="client_id"
                       className="input mono"
@@ -330,7 +330,7 @@ export function Ticketing({
                 )}
                 <div className="field" style={{ margin: 0, flex: 1 }}>
                   <label htmlFor="sn-group">Assignment group sys_id</label>
-                  <input
+                  <Input
                     id="sn-group"
                     name="assignment_group"
                     className="input mono"
@@ -339,10 +339,9 @@ export function Ticketing({
                 </div>
                 <div className="field" style={{ margin: 0 }}>
                   <label htmlFor="sn-category">Category</label>
-                  <input
+                  <Input
                     id="sn-category"
                     name="category"
-                    className="input"
                     placeholder="optional"
                   />
                 </div>
@@ -353,7 +352,7 @@ export function Ticketing({
               <div className="inline-form" style={{ marginTop: 12 }}>
                 <div className="field" style={{ margin: 0 }}>
                   <label htmlFor="jira-project">Project key</label>
-                  <input
+                  <Input
                     id="jira-project"
                     name="project_key"
                     className="input mono"
@@ -363,21 +362,19 @@ export function Ticketing({
                 </div>
                 <div className="field" style={{ margin: 0 }}>
                   <label htmlFor="jira-type">Issue type</label>
-                  <input
+                  <Input
                     id="jira-type"
                     name="issue_type"
-                    className="input"
                     placeholder="Task"
                   />
                 </div>
                 {kind === "jira_cloud" ? (
                   <div className="field" style={{ margin: 0, flex: 1 }}>
                     <label htmlFor="jira-email">Account email</label>
-                    <input
+                    <Input
                       id="jira-email"
                       name="email"
                       type="email"
-                      className="input"
                       placeholder="the address the API token belongs to"
                       required
                     />
@@ -391,17 +388,16 @@ export function Ticketing({
                 <label htmlFor="ticketing-secret">
                   {credentialField(kind, snAuth).label}
                 </label>
-                <input
+                <Input
                   id="ticketing-secret"
                   name="secret"
-                  className="input"
                   type="password"
                   autoComplete="new-password"
                   placeholder={credentialField(kind, snAuth).hint}
                 />
               </div>
               <button
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 type="submit"
                 disabled={busy}
               >
@@ -432,10 +428,9 @@ export function Ticketing({
                 </div>
                 <div className="field" style={{ margin: 0 }}>
                   <label htmlFor="ticketing-risk">Risk</label>
-                  <input
+                  <Input
                     id="ticketing-risk"
                     name="min_risk"
-                    className="input"
                     type="number"
                     min={0}
                     max={100}
@@ -582,7 +577,7 @@ export function Ticketing({
                         {canTestConnection(d) ? (
                           <button
                             type="button"
-                            className="button"
+                            className={buttonVariants({ variant: "outline" })}
                             style={{ marginRight: 6 }}
                             disabled={testingName !== undefined}
                             onClick={() => void testConnection(d.name)}
@@ -594,7 +589,7 @@ export function Ticketing({
                           </button>
                         ) : null}
                         <ConfirmButton
-                          className="button button-danger"
+                          className={buttonVariants({ variant: "destructive" })}
                           label="Delete"
                           onConfirm={() => remove(d.name)}
                         />
@@ -687,9 +682,8 @@ function RiskThresholdCard({
         <form onSubmit={save} className="inline-form">
           <div className="field" style={{ margin: 0 }}>
             <label htmlFor="risk-threshold-input">Threshold (0-100)</label>
-            <input
+            <Input
               id="risk-threshold-input"
-              className="input"
               type="number"
               min={0}
               max={100}
@@ -701,7 +695,7 @@ function RiskThresholdCard({
             />
           </div>
           <button
-            className="button button-primary"
+            className={buttonVariants({ variant: "default" })}
             type="submit"
             disabled={busy}
           >
@@ -709,7 +703,7 @@ function RiskThresholdCard({
           </button>
           <button
             type="button"
-            className="button"
+            className={buttonVariants({ variant: "outline" })}
             disabled={busy}
             onClick={() => setEditing(false)}
           >
@@ -720,21 +714,21 @@ function RiskThresholdCard({
         <div className="inline-form">
           <div>
             {value === null ? (
-              <span className="badge" data-tone="neutral">
+              <Badge className="badge" data-tone="neutral">
                 <span className="badge-dot" aria-hidden="true" />
                 Off
-              </span>
+              </Badge>
             ) : (
               <>
-                <span className="badge" data-tone="warning">
+                <Badge className="badge" data-tone="warning">
                   <span className="badge-dot" aria-hidden="true" />
                   Risk score ≥ {value}
-                </span>
+                </Badge>
               </>
             )}
           </div>
           {isAdmin ? (
-            <button className="button button-small" onClick={startEditing}>
+            <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={startEditing}>
               {value === null ? "Turn on" : "Change"}
             </button>
           ) : null}
@@ -840,7 +834,7 @@ function EscalationContactsCard({
                     {isAdmin ? (
                       <td>
                         <button
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           disabled={busy}
                           onClick={() => void removeContact(email)}
                         >
@@ -856,8 +850,7 @@ function EscalationContactsCard({
 
           {isAdmin ? (
             <div className="inline-form">
-              <input
-                className="input"
+              <Input
                 type="email"
                 aria-label="Email address to notify"
                 placeholder="oncall@example.com"
@@ -866,7 +859,7 @@ function EscalationContactsCard({
                 disabled={busy}
               />
               <button
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 onClick={() => void addContact()}
                 disabled={busy}
               >
@@ -910,10 +903,10 @@ function DeliveryHealth({
   if (destination.last_error) {
     return (
       <>
-        <span className="badge" data-tone="critical">
+        <Badge className="badge" data-tone="critical">
           <span className="badge-dot" aria-hidden="true" />
           Failing
-        </span>
+        </Badge>
         <div
           className="tile-note"
           style={{ margin: 0 }}
@@ -934,10 +927,10 @@ function DeliveryHealth({
   if (destination.last_ok_at) {
     return (
       <>
-        <span className="badge" data-tone="good">
+        <Badge className="badge" data-tone="good">
           <span className="badge-dot" aria-hidden="true" />
           Delivering
-        </span>
+        </Badge>
         <div
           className="tile-note"
           style={{ margin: 0 }}
@@ -950,10 +943,10 @@ function DeliveryHealth({
   }
   return (
     <>
-      <span className="badge" data-tone="neutral">
+      <Badge className="badge" data-tone="neutral">
         <span className="badge-dot" aria-hidden="true" />
         Waiting
-      </span>
+      </Badge>
       <div className="tile-note" style={{ margin: 0 }}>
         no ticket filed yet
       </div>

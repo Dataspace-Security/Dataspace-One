@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { api, type TrustAdvisory, type TrustPage } from "../lib/api";
 import { advisoryAnchor, certTone, safeLink } from "../lib/trust";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -33,10 +35,10 @@ export function Trust() {
         <span className="mono muted status-bar-note">public, no sign-in</span>
         <span className="status-bar-grow" />
         <ThemeToggle />
-        <Link className="button button-small" to="/status">
+        <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/status">
           Status
         </Link>
-        <Link className="button button-small" to="/">
+        <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/">
           Console
         </Link>
       </header>
@@ -204,10 +206,10 @@ function TrustContent({ data }: { data: TrustPage }) {
                       ) : null}
                     </td>
                     <td>
-                      <span className="badge" data-tone={certTone(c.status)}>
+                      <Badge className="badge" data-tone={certTone(c.status)}>
                         <span className="badge-dot" aria-hidden="true" />
                         {c.status_label}
-                      </span>
+                      </Badge>
                       {evidence ? (
                         <>
                           {" "}

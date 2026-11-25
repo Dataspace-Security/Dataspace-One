@@ -13,6 +13,10 @@ import {
   Segmented,
 } from "../components/ui";
 import { RowMenu } from "../components/RowMenu";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ROLE_MATRIX,
   TABS,
@@ -216,7 +220,7 @@ export function Members({
           isAdmin ? (
             <button
               type="button"
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               aria-expanded={inviting}
               onClick={() => {
                 setInviting((v) => !v);
@@ -263,7 +267,7 @@ export function Members({
                 count: counts[t.value],
               }))}
             />
-            <input
+            <Input
               className="input members-search"
               type="search"
               placeholder="Filter by name or email"
@@ -461,15 +465,15 @@ export function Members({
                   Sign-in
                 </h2>
                 {sso.data.issuer ? (
-                  <span className="badge" data-tone="good">
+                  <Badge className="badge" data-tone="good">
                     <span className="badge-dot" aria-hidden="true" />
                     SSO on
-                  </span>
+                  </Badge>
                 ) : (
-                  <span className="badge" data-tone="neutral">
+                  <Badge className="badge" data-tone="neutral">
                     <span className="badge-dot" aria-hidden="true" />
                     Email code
-                  </span>
+                  </Badge>
                 )}
               </div>
               <dl className="members-kv">
@@ -557,10 +561,10 @@ function StatusPill({ status }: { status: MemberStatus }) {
       ? "Invite expired"
       : status.charAt(0).toUpperCase() + status.slice(1);
   return (
-    <span className="badge" data-tone={tone}>
+    <Badge className="badge" data-tone={tone}>
       <span className="badge-dot" aria-hidden="true" />
       {label}
-    </span>
+    </Badge>
   );
 }
 
@@ -645,8 +649,7 @@ function InviteCard({
       >
         <label className="field">
           <span>Email addresses</span>
-          <textarea
-            className="input"
+          <Textarea
             rows={1}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -669,13 +672,13 @@ function InviteCard({
         </label>
         <button
           type="submit"
-          className="button button-primary"
+          className={buttonVariants({ variant: "default" })}
           disabled={emails.length === 0 || !allowed.ok || sending}
           title={allowed.reason}
         >
           {sending ? "Sending…" : sendLabel(emails.length)}
         </button>
-        <button type="button" className="button" onClick={onClose}>
+        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onClose}>
           Cancel
         </button>
       </form>

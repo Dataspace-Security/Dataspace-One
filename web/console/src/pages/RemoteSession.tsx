@@ -17,6 +17,8 @@ import {
 import { RemoteViewer } from "../lib/remoteViewer";
 import { absoluteTime } from "../lib/format";
 import { LoadError, Loading, Notice, PageHead } from "../components/ui";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * One remote session, from the technician's side: the wait while the person
@@ -203,14 +205,14 @@ export function RemoteSessionPage({
           live && (mine || me.role === "owner") ? (
             <button
               type="button"
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               onClick={end}
               disabled={busy}
             >
               End session
             </button>
           ) : (
-            <Link className="button" to="/remote">
+            <Link className={buttonVariants({ variant: "outline" })} to="/remote">
               All sessions
             </Link>
           )
@@ -242,7 +244,7 @@ export function RemoteSessionPage({
           <div className="approval-actions">
             <button
               type="button"
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               onClick={dispatch}
               disabled={busy}
             >
@@ -263,7 +265,7 @@ export function RemoteSessionPage({
             {mayAskControl ? (
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 onClick={() => {
                   viewer.current?.requestControl();
                   setControl("asked");
@@ -278,15 +280,15 @@ export function RemoteSessionPage({
               </span>
             ) : null}
             {controlling ? (
-              <span className="badge" data-tone="critical">
+              <Badge className="badge" data-tone="critical">
                 <span className="badge-dot" aria-hidden="true" />
                 you have control — click the screen to type
-              </span>
+              </Badge>
             ) : (
-              <span className="badge" data-tone="info">
+              <Badge className="badge" data-tone="info">
                 <span className="badge-dot" aria-hidden="true" />
                 view only
-              </span>
+              </Badge>
             )}
           </div>
           <video

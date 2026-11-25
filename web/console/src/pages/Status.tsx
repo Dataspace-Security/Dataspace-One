@@ -11,6 +11,8 @@ import {
   uptimeLabel,
 } from "../lib/status";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -46,14 +48,14 @@ export function Status() {
             than one that says so. */}
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           disabled
           title="Email subscriptions not built"
         >
           <Bell size={14} strokeWidth={2.25} aria-hidden="true" /> Subscribe
         </button>
         <ThemeToggle />
-        <Link className="button button-small" to="/">
+        <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/">
           Console
         </Link>
       </header>
@@ -166,10 +168,10 @@ function ComponentRow({ component: c }: { component: StatusComponent }) {
         ))}
       </div>
       <span className="status-row-state">
-        <span className="badge" data-tone={statusTone(c.status)}>
+        <Badge className="badge" data-tone={statusTone(c.status)}>
           <span className="badge-dot" aria-hidden="true" />
           {statusLabel(c.status)}
-        </span>
+        </Badge>
         <span className="mono muted status-uptime">
           {uptimeLabel(c.uptime_90d)} · 90 d
         </span>
@@ -183,10 +185,10 @@ function IncidentCard({ incident: inc }: { incident: StatusIncident }) {
   return (
     <details className="status-incident" open={inc.state !== "resolved"}>
       <summary>
-        <span className="badge" data-tone={incidentTone(inc.state)}>
+        <Badge className="badge" data-tone={incidentTone(inc.state)}>
           <span className="badge-dot" aria-hidden="true" />
           {capitalise(inc.state)}
-        </span>
+        </Badge>
         <span className="status-incident-title">{inc.title}</span>
         <span className="mono muted status-incident-when">
           {dayOf(inc.created_at)}
