@@ -37,6 +37,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /*
  * Publishing, on the Policies page.
@@ -130,24 +131,27 @@ export function PendingBar({
                 : "Preview effect"}
           </button>
           {/* The wrapper carries the tooltip: a disabled button takes no
-              pointer events, so its own title would never show. */}
-          <span
-            className="inline-flex"
-            title={
-              ready
+              pointer events or focus, so the wrapper is what hovers and what
+              a keyboard user tabs to while there is nothing to publish. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex" tabIndex={ready ? undefined : 0}>
+                <button
+                  type="button"
+                  className={buttonVariants({ variant: "default" })}
+                  onClick={onReview}
+                  disabled={!ready}
+                >
+                  Review &amp; publish
+                </button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {ready
                 ? "See exactly what this publish changes, then publish it."
-                : "Nothing to publish: every change is already live."
-            }
-          >
-            <button
-              type="button"
-              className={buttonVariants({ variant: "default" })}
-              onClick={onReview}
-              disabled={!ready}
-            >
-              Review &amp; publish
-            </button>
-          </span>
+                : "Nothing to publish: every change is already live."}
+            </TooltipContent>
+          </Tooltip>
         </div>
       ) : null}
     </div>
