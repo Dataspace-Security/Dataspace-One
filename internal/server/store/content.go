@@ -75,14 +75,15 @@ type CustomDetectorDrop struct {
 // CustomDetectorDrops groups health_custom_rejected (0123) by detector id
 // across the tenant's live devices: the console's "Rejected on N devices:
 // <reason>" line is this query. A device that no longer drops the detector
-// reports '{}' and stops counting, so the figure tracks the present state
-// rather than accumulating history.
+// reports {} and stops counting, so the figure tracks the present state
+// rather than accumulating history. Retired devices and devices carrying an
+// uninstall tombstone are left out: neither is running anything.
 func (db *DB) CustomDetectorDrops(ctx context.Context, tenantID uuid.UUID) ([]CustomDetectorDrop, error) {
 	var out []CustomDetectorDrop
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select detector_id,
-			       count(*)                                            as devices,
+			       count(*)::int,
 			       (array_agg(reason order by reported_at desc nulls last))[1],
 			       max(reported_at)
 			from (
@@ -90,21 +91,28 @@ func (db *DB) CustomDetectorDrops(ctx context.Context, tenantID uuid.UUID) ([]Cu
 				       j.value as reason,
 				       d.health_reported_at as reported_at
 				from devices d
-				cross join lateral jsonb_each(d.health_custom_rejected) as j(key, value)
+				cross join lateral jsonb_each_text(d.health_custom_rejected) as j(key, value)
 				where d.retired_at is null
-				  and d.health_custom_rejected is distinct from '{}'::jsonb
+				  and d.uninstalled_at is null
+				  and d.health_custom_rejected <> '{}'::jsonb
 			) named
 			group by detector_id
-			order by devices desc, detector_id`,
+			order by 2 desc, detector_id`,
 		)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var d CustomDetectorDrop
-			if err := rows.Scan(&d.DetectorID, &d.Devices, &d.Reason, &d.UpdatedAt); err != nil {
+			var (
+				d  CustomDetectorDrop
+				at *time.Time
+			)
+			if err := rows.Scan(&d.DetectorID, &d.Devices, &d.Reason, &at); err != nil {
 				return err
+			}
+			if at != nil {
+				d.UpdatedAt = *at
 			}
 			out = append(out, d)
 		}
