@@ -29,7 +29,7 @@ import { CapabilitiesCard } from "../components/CapabilitiesCard";
 import { RemoteConnectSettings } from "../components/RemoteConnectSettings";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -347,14 +347,16 @@ function RotateCard({
       {!isOwner ? (
         <p className="tile-note">Only the workspace owner can rotate.</p>
       ) : !asking ? (
-        <button
+        // Danger outline on the page; the filled red is kept for the
+        // confirm's own button below (theme §4).
+        <Button
           type="button"
-          className={buttonVariants({ variant: "destructive" })}
+          variant="destructive-outline"
           disabled={!sec.available || busy}
           onClick={() => setAsking(true)}
         >
           Rotate all agent secrets
-        </button>
+        </Button>
       ) : (
         <form
           className="notice notice-error confirm-inline"
