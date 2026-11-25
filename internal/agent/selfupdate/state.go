@@ -22,8 +22,10 @@
 //     again on this machine.
 //
 // What the agent will not do: update a per-user install, an -insecure agent,
-// or one that no service manager would restart; or take a version older than
-// its own unless the signed descriptor says it is a rollback.
+// or one that no service manager would restart; take a version older than
+// its own unless the signed descriptor says it is a rollback; or act on an
+// offer whose signed sequence number is at or below the highest it has acted
+// on (State.HighestSeq), so a replayed old start or rollback is refused.
 package selfupdate
 
 import (
@@ -75,6 +77,14 @@ type State struct {
 	// Starts counts starts of Target while pending.
 	Starts    int       `json:"starts,omitempty"`
 	SwappedAt time.Time `json:"swapped_at,omitempty"`
+	// HighestSeq is the largest update sequence number this device has
+	// swapped in an offer for, or been offered the version it already runs
+	// at. Offers at or below it are out of order for this machine and are
+	// not applied: the control plane numbers every start and rollback, so a
+	// lower number means the offer describes a step the device is already
+	// past. Zero is the value before a device has ever acted on a sequenced
+	// offer.
+	HighestSeq int64 `json:"highest_seq,omitempty"`
 	// Status is the last thing reported to the control plane.
 	Status protocol.AgentUpdateStatus `json:"status"`
 	// Abandoned lists version@sha256 that did not stay up here. Not tried
