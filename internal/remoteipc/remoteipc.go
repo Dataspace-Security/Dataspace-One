@@ -90,6 +90,13 @@ type Hello struct {
 	Version  string `json:"version"`
 	Platform string `json:"platform"` // "x11", "wayland", "windows", "darwin"
 	Display  string `json:"display,omitempty"`
+	// LocalUser is the account the helper itself runs as. Where the channel
+	// names the connecting account to the agent (SO_PEERCRED / LOCAL_PEERCRED)
+	// this is ignored -- the kernel's word wins. On Windows, where the pipe
+	// does not identify the peer yet, the agent checks it against the active
+	// desktop session user so a helper planted by another local account is
+	// refused rather than handed the grant.
+	LocalUser string `json:"local_user,omitempty"`
 	// UI is whether it can show the consent card, banner and frame. A helper
 	// that cannot is never offered a session: no banner, no session.
 	UI bool `json:"ui"`

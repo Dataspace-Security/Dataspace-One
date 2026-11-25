@@ -64,10 +64,16 @@ func NewOCR(path string) *OCR {
 func (o *OCR) Available() bool { return o != nil && o.Path != "" }
 
 // FindTesseract locates tesseract: on PATH, or where its installers put it,
-// which a service account's PATH often does not include.
+// which a service account's PATH often does not include. A found binary is
+// used only where it is trusted (TrustedTesseract): the agent execs it as
+// root, so one a local user could have replaced in a user-writable prefix
+// would be code execution for that user. An untrusted binary is as good as
+// absent -- OCR is "unavailable" rather than a hand-off to untrusted code.
 func FindTesseract() string {
 	if p, err := exec.LookPath("tesseract"); err == nil {
-		return p
+		if ok, _ := TrustedTesseract(p); ok {
+			return p
+		}
 	}
 	var candidates []string
 	switch runtime.GOOS {
@@ -84,7 +90,9 @@ func FindTesseract() string {
 	}
 	for _, c := range candidates {
 		if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
-			return c
+			if ok, _ := TrustedTesseract(c); ok {
+				return c
+			}
 		}
 	}
 	return ""

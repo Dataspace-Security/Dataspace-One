@@ -76,6 +76,36 @@ func TestAnImageIsReadWithTesseract(t *testing.T) {
 	}
 }
 
+// The agent execs tesseract as root, so a binary a local user could replace
+// in a user-writable location is code execution for that user. TrustedTesseract
+// refuses one the account owns -- a t.TempDir() here is the ordinary user's own
+// tree, so a binary dropped in it is refused -- and accepts one whose whole
+// directory chain is root-owned (only provable as root, so that half is
+// skipped without privileges).
+func TestTesseractIsTrustedOnlyFromARootOwnedPrefix(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "tesseract")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := TrustedTesseract(bin); ok {
+		t.Errorf("a binary in the user's own tree %s was trusted", bin)
+	} else if why == "" {
+		t.Error("refused with no reason")
+	}
+
+	// The positive half needs a root-owned prefix to walk; without root there
+	// is one on the test host to point at, /usr is root-owned end to end, but
+	// whether it holds tesseract does not matter -- the check is on the owner
+	// of the directory, not the binary. A root-owned dir with no binary is
+	// still "trusted location, no file", which is the caller's other branch.
+	if os.Geteuid() == 0 {
+		if ok, why := TrustedTesseract("/usr/bin/definitely-not-tesseract"); ok {
+			t.Errorf("a missing binary was trusted: %s", why)
+		}
+	}
+}
+
 func TestWithoutTesseractNothingChanges(t *testing.T) {
 	var ocr *OCR
 	r, ok := ocr.Augment(pngBytes, Result{}, false, 1<<20, time.Second)

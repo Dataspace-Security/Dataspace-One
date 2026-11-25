@@ -18,6 +18,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"os/user"
 	"syscall"
 	"time"
 
@@ -64,6 +65,16 @@ func main() {
 		log.Warn("remote connect is limited on this desktop", "why", plat.Why)
 	}
 
+	// The account this helper runs as, told to the agent in its hello: on
+	// Windows the pipe does not name its peer, so the agent checks it against
+	// the active desktop session user. Where the channel names its peer (a
+	// unix socket), the kernel's word is what the agent uses and this is
+	// ignored.
+	localUser := ""
+	if u, err := user.Current(); err == nil {
+		localUser = u.Username
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	endpoints := browser.NamedEndpoints(dataDir, remoteipc.SocketName)
@@ -79,7 +90,7 @@ func main() {
 		return nil, errors.Join(errs...)
 	}
 	if err := remotehelper.Run(ctx, remotehelper.Options{
-		Version: version, Log: log, Platform: plat, Dial: dial,
+		Version: version, Log: log, Platform: plat, Dial: dial, LocalUser: localUser,
 	}); err != nil {
 		log.Error("remote helper stopped", "err", err)
 		os.Exit(1)

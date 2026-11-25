@@ -17,6 +17,7 @@ import (
 	agentremote "github.com/dataspace-security/dssone/internal/agent/remote"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/remotehelper"
+	"github.com/dataspace-security/dssone/internal/remoteipc"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -363,5 +364,69 @@ func TestAGrantForAnotherDeviceOrKeyIsRefused(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if len(r.api.states()) != 0 {
 		t.Errorf("a refused grant reported %v", r.api.states())
+	}
+}
+
+// A helper that is not the user at the active desktop session is refused: the
+// helper channel hands a verified session grant and the WebRTC description to
+// whoever reaches it, so a helper planted by another local account must not be
+// the one asked. Where the channel names its peer (a unix socket) the kernel's
+// word is what is checked; here the peer is not identified, so the helper's own
+// claim (LocalUser in the hello) is what the agent checks against the active
+// session user.
+func TestAHelperFromAnotherLocalUserIsRefused(t *testing.T) {
+	// The active desktop session is "asha"; a helper that claims "eve" is
+	// not her and is refused, a helper that claims "asha" is the one asked.
+	mgr := agentremote.New(agentremote.Options{
+		DeviceID: "dev-1", Pinned: ed25519.PublicKey{},
+		API:      func() agentremote.API { return newFakeAPI() },
+		Log:      slog.New(slog.DiscardHandler),
+		ActiveSessionUser: func() (string, bool) { return "asha", true },
+	})
+	sock := filepath.Join(t.TempDir(), "remote.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go mgr.Serve(ctx, ln)
+
+	// A helper running as a different local account is refused.
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	c := remoteipc.NewConn(conn)
+	if err := c.Send(remoteipc.Message{Type: remoteipc.TypeHello, Hello: &remoteipc.Hello{
+		Platform: "x11", UI: true, Capture: true, Input: true, LocalUser: "eve"}}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for mgr.Helpers() > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := mgr.Helpers(); got != 0 {
+		t.Fatalf("a helper from a different local user was accepted: %d connected", got)
+	}
+
+	// A helper that is the active session user is accepted.
+	other, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	oc := remoteipc.NewConn(other)
+	if err := oc.Send(remoteipc.Message{Type: remoteipc.TypeHello, Hello: &remoteipc.Hello{
+		Platform: "x11", UI: true, Capture: true, Input: true, LocalUser: "asha"}}); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for mgr.Helpers() != 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := mgr.Helpers(); got != 1 {
+		t.Fatalf("the helper that is the active session user was refused: %d connected", got)
 	}
 }

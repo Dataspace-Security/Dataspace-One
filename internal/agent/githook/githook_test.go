@@ -368,3 +368,36 @@ func TestNothingToPushAsksNothing(t *testing.T) {
 		t.Errorf("exit %d, called %v", got, called)
 	}
 }
+
+// The hooks directory is served only from a directory nobody else controls:
+// a planted hook there would run on every git commit and push on the
+// machine, so a symlink or a directory a foreign account created first is
+// refused rather than used.
+func TestInstallRefusesAHooksDirectoryItDoesNotOwn(t *testing.T) {
+	// A symlink at the hooks path is refused, not followed.
+	link := filepath.Join(t.TempDir(), "githooks")
+	if err := os.Symlink("/etc", link); err != nil {
+		t.Skipf("cannot plant a symlink: %v", err)
+	}
+	_, err := Install(Options{Dir: link, HostPath: "/x", Git: func(...string) (string, error) { return "", ErrNoGit }})
+	if err == nil {
+		t.Error("Install accepted a symlink as the hooks directory")
+	}
+
+	// A directory another account created first is refused. Chowning to a
+	// uid that is not ours needs root; without it there is nothing to test.
+	if os.Geteuid() != 0 {
+		t.Skip("refusing a foreign-owner hooks directory is proven by chowning it, which needs root")
+	}
+	dir := filepath.Join(t.TempDir(), "githooks")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, cherr := exec.Command("chown", "4294", dir).CombinedOutput(); cherr != nil {
+		t.Skipf("cannot hand the directory to another uid: %v: %s", cherr, out)
+	}
+	_, err = Install(Options{Dir: dir, HostPath: "/x", Git: func(...string) (string, error) { return "", ErrNoGit }})
+	if err == nil {
+		t.Error("Install accepted a hooks directory owned by another account")
+	}
+}
