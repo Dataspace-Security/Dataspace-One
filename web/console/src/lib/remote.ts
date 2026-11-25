@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { ApiError, request } from "./api";
 
 /**
  * Remote connect, the technician's side (internal/server/api/remote.go,
@@ -449,4 +449,46 @@ export function endedBy(s: RemoteSession): string {
     default:
       return "";
   }
+}
+
+/* --- Two switches, one answer ------------------------------------------ */
+
+/**
+ * Remote connect works only when both switches on Security controls are on:
+ * the Remote connect capability (Risky capabilities) and this feature's own
+ * "Allow remote connect". With the card on and the capability off, a
+ * session never starts, and the console says so instead of letting it fail.
+ */
+export type RemoteConnectState = "off" | "on" | "capability_off";
+
+/** `capabilityOn` undefined means it could not be read: the card decides. */
+export function remoteConnectState(
+  cardOn: boolean,
+  capabilityOn: boolean | undefined,
+): RemoteConnectState {
+  if (!cardOn) return "off";
+  if (capabilityOn === false) return "capability_off";
+  return "on";
+}
+
+export const REMOTE_STATE_LABEL: Record<RemoteConnectState, string> = {
+  off: "Off",
+  on: "On",
+  capability_off: "Card on, capability off: sessions will not start",
+};
+
+export const REMOTE_STATE_HINT: Record<RemoteConnectState, string> = {
+  off: "Nobody can start a remote session in this workspace.",
+  on: "Both the Remote connect capability and this card are on, so a technician with the permission can ask to connect.",
+  capability_off:
+    "This card is on but the Remote connect capability above is off, so the server refuses every new session.",
+};
+
+/** The server's answer when the capability is switched off (409). */
+export function isCapabilityOff(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 409 &&
+    err.code === "capability_off"
+  );
 }

@@ -1,20 +1,61 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { SessionInfo } from "../lib/api";
-import { remoteApi, type RemoteSettings } from "../lib/remote";
+import {
+  REMOTE_STATE_HINT,
+  REMOTE_STATE_LABEL,
+  remoteApi,
+  remoteConnectState,
+  type RemoteConnectState,
+  type RemoteSettings,
+} from "../lib/remote";
+import { itOpsApi } from "../lib/itOps";
 import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { LoadError, Notice, Switch } from "./ui";
 import { Card } from "@/components/ui/card";
+import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+
+const STATE_TONE: Record<RemoteConnectState, StatusTone> = {
+  off: "neutral",
+  on: "success",
+  capability_off: "warning",
+};
+
+/** The tooltip on the switch while the capability is off. */
+export const CAPABILITY_FIRST =
+  "Turn on the Remote connect capability above first";
 
 /**
  * Remote connect, on Security controls. Off until the owner turns it on --
  * and while it is off no role can start a session, the owner's included.
  * Turning it (or unattended access) on asks for step-up; turning it off ends
  * every session in progress.
+ *
+ * It is the second of two switches: the Remote connect capability, under
+ * Risky capabilities above, has to be on as well, or the server refuses
+ * every session (409 capability_off). So while the capability is off this
+ * switch cannot be turned on, and a chip says which of the three states the
+ * workspace is in. `capsVersion` changes when the capability card saves, so
+ * the two read the same.
  */
-export function RemoteConnectSettings({ session }: { session: SessionInfo }) {
+export function RemoteConnectSettings({
+  session,
+  capsVersion = 0,
+}: {
+  session: SessionInfo;
+  capsVersion?: number;
+}) {
   const settings = useAsync(() => remoteApi.settings(), []);
+  const caps = useAsync(() => itOpsApi.capabilities(), [capsVersion]);
+  const capabilityOn = caps.data?.capabilities.find(
+    (c) => c.name === "remote_connect",
+  )?.enabled;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const owner = session.role === "owner";
@@ -40,9 +81,42 @@ export function RemoteConnectSettings({ session }: { session: SessionInfo }) {
   };
 
   const s = settings.data;
+  const state = s ? remoteConnectState(s.enabled, capabilityOn) : undefined;
+  // Off can always be turned off; on waits for the capability.
+  const needsCapability = !!s && !s.enabled && capabilityOn === false;
+  const allowSwitch = s ? (
+    <Switch
+      checked={s.enabled}
+      disabled={!owner || busy || !s.available || needsCapability}
+      title={
+        owner || needsCapability
+          ? undefined
+          : "Only the workspace owner can change this."
+      }
+      onChange={(on) => void save({ enabled: on })}
+      label="Allow remote connect in this workspace"
+    />
+  ) : null;
   return (
     <Card className="card" role="region" aria-label="Remote connect">
-      <h2 className="card-title">Remote connect</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="card-title">Remote connect</h2>
+        {state ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <StatusChip
+                tone={STATE_TONE[state]}
+                tabIndex={0}
+                data-testid="remote-connect-state"
+                className="h-auto min-h-5 py-0.5 whitespace-normal"
+              >
+                {REMOTE_STATE_LABEL[state]}
+              </StatusChip>
+            </TooltipTrigger>
+            <TooltipContent>{REMOTE_STATE_HINT[state]}</TooltipContent>
+          </Tooltip>
+        ) : null}
+      </div>
       <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
         Lets a technician see a device's screen to help its user — only after
         that person sees who is asking and why, and says yes. No answer in a
@@ -63,15 +137,25 @@ export function RemoteConnectSettings({ session }: { session: SessionInfo }) {
       ) : null}
       {s ? (
         <>
-          <Switch
-            checked={s.enabled}
-            disabled={!owner || busy || !s.available}
-            title={
-              owner ? undefined : "Only the workspace owner can change this."
-            }
-            onChange={(on) => void save({ enabled: on })}
-            label="Allow remote connect in this workspace"
-          />
+          {needsCapability ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {/* A disabled input gets no pointer events: the wrapper
+                    carries the tooltip, and takes focus so a keyboard user
+                    hears it too. */}
+                <span
+                  className="inline-flex w-fit"
+                  tabIndex={0}
+                  data-testid="remote-connect-switch-wrap"
+                >
+                  {allowSwitch}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{CAPABILITY_FIRST}</TooltipContent>
+            </Tooltip>
+          ) : (
+            allowSwitch
+          )}
           <Switch
             checked={s.unattended_enabled}
             disabled={!owner || busy || !s.enabled}
