@@ -943,6 +943,9 @@ export interface RingHealth {
    *  their enforcement hook (the kernel shim) attached. */
   enforcing?: number;
   blocking?: number;
+  /** Devices on this bundle that reported recently: the count the reporting
+   *  floor (2) is judged on. */
+  reporting_on_version?: number;
 }
 
 export interface RolloutRow {
@@ -1000,6 +1003,9 @@ export interface RolloutAssessment {
   hold?: boolean;
   /** A cautious rollout that passed every gate and waits to be widened. */
   awaiting_approval?: boolean;
+  /** Soaked, but fewer than 2 devices in the ring reported on the bundle:
+   *  it does not widen on its own, and waits for a manual promote. */
+  awaiting_devices?: boolean;
   /** Ready, but the promotion window is closed or a freeze is on. */
   outside_window?: boolean;
   frozen?: boolean;
@@ -1040,6 +1046,9 @@ export interface RolloutStatus {
   rings: RingSummary[];
   recent: RolloutRow[] | null;
   enforcement: EnforcementState;
+  /** The caller holds rollout.manage (promote and halt). Absent from a
+   *  server that predates it. */
+  can_promote?: boolean;
 }
 
 export interface InventoryRow {
