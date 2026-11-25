@@ -30,6 +30,9 @@ var tenantScopedTables = []string{
 	"tenant_signing_keys", "policy_bundles", "events", "sessions", "tenant_oidc",
 	"policy_rollouts", "incident_notes", "edm_datasets", "discovery_findings",
 	"siem_destinations", "compliance_snapshots", "retention_settings",
+	// Tenant legal holds on incident deletion (0120): the switch that keeps an
+	// open investigation (or a regulator's records) out of the retention sweep.
+	"legal_holds",
 	"device_software", "device_commands", "approval_requests", "login_otps",
 	"service_account_tokens", "ticketing_destinations", "fingerprints",
 	"tenant_labels", "invitations", "custom_detectors",

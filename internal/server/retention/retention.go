@@ -547,6 +547,13 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store
 		return report, err
 	}
 
+	// The purge query itself refuses to touch open incidents and anything a
+	// legal hold protects; this is the log line that tells the operator why
+	// a tenant's incidents kept their age, not a second guard.
+	if hold, err := s.db.GetLegalHold(ctx, tenantID); err == nil {
+		s.log.Info("incident retention paused by a legal hold", "tenant", tenantID, "held_at", hold.HeldAt, "reason", hold.Reason)
+	}
+
 	s.audit(ctx, report)
 	return report, nil
 }

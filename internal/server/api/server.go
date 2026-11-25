@@ -1018,6 +1018,12 @@ func (s *Server) routes() {
 	// Changing it destroys evidence, so the write is admin-only and audited.
 	s.mux.Handle("GET /api/v1/retention", s.authenticated(s.handleGetRetention))
 	s.mux.Handle("PUT /api/v1/retention", s.authenticated(s.handleSetRetention))
+	// Legal holds: the owner switch that freezes (and later unfreezes) the
+	// deletion of a tenant's incidents. Reading is open, like the windows;
+	// changing it is owner-only and step-up-gated, as the handler says.
+	s.mux.Handle("GET /api/v1/retention/legal-hold", s.authenticated(s.handleGetLegalHold))
+	s.mux.Handle("PUT /api/v1/retention/legal-hold", s.authenticated(s.handleSetLegalHold))
+	s.mux.Handle("DELETE /api/v1/retention/legal-hold", s.authenticated(s.handleReleaseLegalHold))
 
 	// The optional log lake (-lake-enabled). Always registered so a disabled
 	// lake answers a clear 404 from the handler rather than the mux's generic
