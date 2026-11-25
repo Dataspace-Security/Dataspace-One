@@ -369,7 +369,10 @@ function SSOTab({
       {methods.saml ? (
         <button
           className={
-            showOIDC ? "button button-sso" : "button button-primary button-sso"
+            cn(
+              buttonVariants({ variant: showOIDC ? "outline" : "default" }),
+              "button-sso",
+            )
           }
           type="button"
           style={showOIDC ? { marginTop: 8 } : undefined}

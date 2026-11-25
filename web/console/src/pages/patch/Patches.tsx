@@ -499,8 +499,8 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                               type="button"
                               className={
                                 a === "expedite"
-                                  ? "button button-small button-danger"
-                                  : "button button-small"
+                                  ? buttonVariants({ variant: "destructive-outline", size: "sm" })
+                                  : buttonVariants({ variant: "outline", size: "sm" })
                               }
                               disabled={busy}
                               onClick={() => start(a, r)}

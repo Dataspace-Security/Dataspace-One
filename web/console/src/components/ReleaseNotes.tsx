@@ -204,7 +204,7 @@ function ReleaseRow({
             <span className="release-unread" aria-label="Unread" role="img" />
           ) : null}
           {r.title}
-          <Badge variant={badgeVariant(kindTone(r.kind))} className="rounded-full border-0">
+          <Badge variant={badgeVariant(kindTone(r.kind))}>
             <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {kindLabel(r.kind)}
           </Badge>
