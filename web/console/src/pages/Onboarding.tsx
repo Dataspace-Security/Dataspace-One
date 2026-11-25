@@ -72,6 +72,10 @@ export function Onboarding({
     refreshMs,
     onUnauthenticated,
   });
+  // Whether this deployment serves the agent installer at all (-agent-dist-dir),
+  // from the sign-in endpoint because it is a fact about the deployment, not
+  // the tenant. Absent on a server older than the flag.
+  const methods = useAsync(() => api.authMethods(), []);
   const isAdmin = session.role === "owner" || session.role === "admin";
 
   // Best effort, the same as the shell: the tenant endpoint is for
@@ -196,6 +200,7 @@ export function Onboarding({
           <InstallStep
             state={state.data}
             isAdmin={isAdmin}
+            agentDistributionEnabled={methods.data?.agent_distribution_enabled}
             onMinted={() => setTokenMinted(true)}
             next={() => setPicked("publish_bundle")}
           />
@@ -253,11 +258,13 @@ function stepFromParam(v: string | null): StepID | undefined {
 function InstallStep({
   state,
   isAdmin,
+  agentDistributionEnabled,
   onMinted,
   next,
 }: {
   state: OnboardingState | undefined;
   isAdmin: boolean;
+  agentDistributionEnabled?: boolean;
   /** A token exists now, so the first heartbeat is worth waiting for. */
   onMinted: () => void;
   next: () => void;
@@ -406,7 +413,10 @@ function InstallStep({
 
                 <div>
                   <span className="eyebrow">Run on the endpoint</span>
-                  <AgentInstall token={token} />
+                  <AgentInstall
+                    token={token}
+                    agentDistributionEnabled={agentDistributionEnabled}
+                  />
                 </div>
 
                 {!done ? (
