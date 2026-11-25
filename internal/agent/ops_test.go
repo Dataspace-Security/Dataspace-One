@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/isolation"
 	"github.com/dataspace-security/dssone/internal/exceptioncode"
 	"github.com/dataspace-security/dssone/internal/protocol"
@@ -92,6 +93,11 @@ func opsAgent(t *testing.T) (*Agent, ed25519.PrivateKey, *nopBackend) {
 	b := &nopBackend{}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	a := &Agent{log: log}
+	// The identity the agent pins at enrolment: the public key every signed
+	// document (including a retrieval grant) must verify under, and the
+	// data directory the retrieval deny-list refuses to reach.
+	a.id = config.Identity{DeviceID: opsDevice, BundleSigningKey: pub}
+	a.cfg = config.Config{DataDir: t.TempDir(), ServerURL: "https://203.0.113.10"}
 	a.ops = isolation.Open(isolation.Options{
 		DeviceID: opsDevice, Pinned: pub, ServerURL: "https://203.0.113.10", Backend: b,
 		Resolvers: func() []netip.Addr { return nil }, Log: log,
@@ -160,6 +166,85 @@ func TestRetrieveRefusedWhileSwitchedOff(t *testing.T) {
 	_ = a.answerIsolation(context.Background(), signOps(t, priv, protocol.OpsSettings{IssuedAt: time.Now()}))
 	if res := a.answerRetrieveFile(context.Background(), payload); !strings.Contains(res.Error, "switched off") {
 		t.Fatalf("switch off in the document: %+v", res)
+	}
+}
+
+// The retrieval gate: a grant the agent pinned the key for verifies, and
+// everything else -- no grant, a signature from another key, a grant for
+// another device or another retrieval -- is refused before anything is read.
+// This is the round-trip of the server's attach: the server signs under the
+// tenant's active bundle signing key, the agent verifies under the one it
+// pinned at enrolment.
+func TestRetrieveFileGrantVerifies(t *testing.T) {
+	a, priv, _ := opsAgent(t)
+	// The evidence file is incident material on the device, not agent state:
+	// it must sit outside the data directory the deny-list protects.
+	evidence := t.TempDir()
+	path := filepath.Join(evidence, "customers.csv")
+	_ = os.WriteFile(path, []byte("name,pan\n"), 0o600)
+	devID := a.id.DeviceID
+
+	granted := func(retrieval string, key ed25519.PrivateKey) *protocol.SignedRetrievalGrant {
+		g, err := protocol.SignRetrievalGrant(protocol.RetrievalGrant{
+			Retrieval: retrieval, DeviceID: devID,
+			Allowed: []string{path}, IssuedAt: time.Now(),
+		}, func(b []byte) []byte { return ed25519.Sign(key, b) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &g
+	}
+
+	// No grant at all: refused, nothing read.
+	if allow, why, err := a.authorizeRetrieval(protocol.RetrieveFilePayload{
+		RetrievalID: "r1", Path: path,
+	}); err == nil || allow != nil {
+		t.Fatalf("a command without a grant was allowed: %v %v", allow, err)
+	} else if !strings.Contains(why, "no sealed grant") {
+		t.Errorf("refusal = %q", why)
+	}
+
+	// A grant signed by another key: refused under the pinned key.
+	_, otherKey, _ := ed25519.GenerateKey(rand.Reader)
+	if allow, why, err := a.authorizeRetrieval(protocol.RetrieveFilePayload{
+		RetrievalID: "r1", Path: path, Grant: granted("r1", otherKey),
+	}); err == nil || allow != nil {
+		t.Fatalf("a forged grant was allowed: %v %v", allow, err)
+	} else if !strings.Contains(why, "does not verify") {
+		t.Errorf("refusal = %q", why)
+	}
+
+	// A grant for another device, or another retrieval: refused.
+	if _, _, err := a.authorizeRetrieval(protocol.RetrieveFilePayload{
+		RetrievalID: "r2", Path: path, Grant: granted("r1", priv),
+	}); err == nil {
+		t.Error("a grant for retrieval r1 was honoured on r2")
+	}
+	otherDev := "99999999-0000-0000-0000-000000000000"
+	if _, _, err := a.authorizeRetrieval(protocol.RetrieveFilePayload{
+		RetrievalID: "r1", Path: path, Grant: func() *protocol.SignedRetrievalGrant {
+			g, err := protocol.SignRetrievalGrant(protocol.RetrievalGrant{
+				Retrieval: "r1", DeviceID: otherDev,
+				Allowed: []string{path}, IssuedAt: time.Now(),
+			}, func(b []byte) []byte { return ed25519.Sign(priv, b) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			return &g
+		}(),
+	}); err == nil {
+		t.Error("a grant naming another device was honoured")
+	}
+
+	// The real thing: the right key, the right device, the right retrieval.
+	allow, why, err := a.authorizeRetrieval(protocol.RetrieveFilePayload{
+		RetrievalID: "r1", Path: path, Grant: granted("r1", priv),
+	})
+	if err != nil || why != "" {
+		t.Fatalf("a valid grant was refused: %v %q", err, why)
+	}
+	if len(allow) != 1 || allow[0] != path {
+		t.Errorf("allow-set = %v", allow)
 	}
 }
 

@@ -196,9 +196,21 @@ func (s *Server) handleRequestRetrieval(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, err)
 		return
 	}
+	// The device refuses a retrieval whose command carries no sealed grant,
+	// so the command must: the one path it may read, signed under the
+	// tenant's active bundle signing key -- the key the device pinned at
+	// enrolment and verifies every signed document with. The 503 gate above
+	// already proved the itops service is Ready, so this fails only on a
+	// store or key error, and the whole request answers 500 like the rest.
+	grant, err := s.itops.RetrievalGrant(r.Context(), p.TenantID, file.DeviceID, ret.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	payload, err := json.Marshal(protocol.RetrieveFilePayload{
 		RetrievalID: ret.ID.String(), Path: ret.Path, MaxBytes: ret.MaxBytes,
 		NotifyUser: opts.NotifyEmployee, OrgName: tenant.Name,
+		Grant: &grant,
 	})
 	if err != nil {
 		s.fail(w, r, err)

@@ -411,6 +411,24 @@ func TestFileRetrievalIsOnlyFromAnOpenIncidentAndNeedsTheEvidenceGrantToRead(t *
 		t.Errorf("payload = %+v %v", payload, err)
 	}
 
+	// The command carries the sealed grant the device verifies: without it the
+	// agent refuses every retrieval, so the whole feature is dead if it is
+	// missing or does not open under the key the device pinned at enrolment.
+	if payload.Grant == nil {
+		t.Fatal("the retrieval command has no grant sealed in it")
+	}
+	keyRec, err := f.env.DB.ActiveSigningKey(t.Context(), f.tenantA.ID)
+	if err != nil {
+		t.Fatalf("read the active signing key: %v", err)
+	}
+	g, err := payload.Grant.Open(keyRec.PublicKey, ret.DeviceID.String(), ret.ID.String())
+	if err != nil {
+		t.Fatalf("the grant does not open under the pinned key: %v", err)
+	}
+	if len(g.Allowed) != 1 || g.Allowed[0] != ret.Path {
+		t.Errorf("grant allow-set = %v, want %q", g.Allowed, ret.Path)
+	}
+
 	// Nothing to read before the device uploads.
 	content := "/api/v1/retrievals/" + ret.ID.String() + "/content"
 	if rec := f.do(t, http.MethodGet, content, "token-a-owner"); rec.Code != http.StatusNotFound {
