@@ -197,7 +197,7 @@ function RetrievalRow({
   const [error, setError] = useState<string>();
   return (
     <li className="text-xs text-muted-foreground mt-1.5" style={{ margin: "6px 0" }}>
-      <Badge variant={badgeVariant(retrievalTone(r.status))} className="rounded-full border-0">
+      <Badge variant={badgeVariant(retrievalTone(r.status))}>
         <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
         {retrievalStatusLabel(r.status)}
       </Badge>{" "}

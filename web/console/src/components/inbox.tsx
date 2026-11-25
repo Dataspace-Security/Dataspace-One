@@ -37,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusChip } from "@/components/ui/status-chip";
+import { buttonVariants } from "@/components/ui/button";
 
 function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -132,8 +133,8 @@ export function ResolveButtons({
             type="button"
             className={
               r.value === "true_positive"
-                ? "button button-small button-primary"
-                : "button button-small"
+                ? buttonVariants({ variant: "default", size: "sm" })
+                : buttonVariants({ variant: "outline", size: "sm" })
             }
             disabled={busy}
             onClick={() =>
@@ -231,7 +232,7 @@ export function TagEditor({
         <span className="muted">No tags</span>
       ) : null}
       {tags.map((t) => (
-        <Badge variant="muted" className="rounded-full border-0" key={t}>
+        <Badge variant="muted" key={t}>
           {t}
           {canTriage ? (
             <button

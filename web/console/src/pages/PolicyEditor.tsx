@@ -17,7 +17,7 @@ import {
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { destinationsApi } from "../lib/destinations";
-import { Notice, Segmented } from "../components/ui";
+import { filterChipClass, Notice, Segmented } from "../components/ui";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
@@ -906,9 +906,7 @@ function WhereStep({
               <button
                 key={channel}
                 type="button"
-                className={
-                  state.channels.includes(channel) ? "chip chip-on" : "chip"
-                }
+                className={filterChipClass}
                 aria-pressed={state.channels.includes(channel)}
                 title={channel}
                 onClick={() => set("channels", toggle(state.channels, channel))}
@@ -928,9 +926,7 @@ function WhereStep({
           <div className="chips" role="group" aria-label="Operation preset">
             <button
               type="button"
-              className={
-                state.operations.length === 0 ? "chip chip-on" : "chip"
-              }
+              className={filterChipClass}
               aria-pressed={state.operations.length === 0}
               onClick={() => {
                 setOperations([]);
@@ -941,11 +937,7 @@ function WhereStep({
             </button>
             <button
               type="button"
-              className={
-                sameOperations(state.operations, READ_OPERATIONS)
-                  ? "chip chip-on"
-                  : "chip"
-              }
+              className={filterChipClass}
               aria-pressed={sameOperations(state.operations, READ_OPERATIONS)}
               onClick={() => {
                 setOperations([...READ_OPERATIONS]);
@@ -957,11 +949,7 @@ function WhereStep({
             </button>
             <button
               type="button"
-              className={
-                sameOperations(state.operations, WRITE_OPERATIONS)
-                  ? "chip chip-on"
-                  : "chip"
-              }
+              className={filterChipClass}
               aria-pressed={sameOperations(state.operations, WRITE_OPERATIONS)}
               onClick={() => {
                 setOperations([...WRITE_OPERATIONS]);
@@ -973,7 +961,7 @@ function WhereStep({
             </button>
             <button
               type="button"
-              className={showCustomOperations ? "chip chip-on" : "chip"}
+              className={filterChipClass}
               aria-pressed={showCustomOperations}
               onClick={() => setShowCustomOperations((v) => !v)}
             >
@@ -993,9 +981,7 @@ function WhereStep({
                 <button
                   key={op}
                   type="button"
-                  className={
-                    state.operations.includes(op) ? "chip chip-on" : "chip"
-                  }
+                  className={filterChipClass}
                   aria-pressed={state.operations.includes(op)}
                   onClick={() =>
                     set("operations", toggle(state.operations, op))
@@ -1062,11 +1048,7 @@ function WhereStep({
               <button
                 key={kind}
                 type="button"
-                className={
-                  state.destinationKinds.includes(kind)
-                    ? "chip chip-on"
-                    : "chip"
-                }
+                className={filterChipClass}
                 aria-pressed={state.destinationKinds.includes(kind)}
                 title={kind}
                 onClick={() =>
@@ -1107,11 +1089,7 @@ function WhereStep({
                 <button
                   key={l.slug}
                   type="button"
-                  className={
-                    state.destinationGroups.includes(l.slug)
-                      ? "chip chip-on"
-                      : "chip"
-                  }
+                  className={filterChipClass}
                   aria-pressed={state.destinationGroups.includes(l.slug)}
                   title={l.title}
                   onClick={() =>
@@ -1499,7 +1477,7 @@ function ReasonsPicker({
           <button
             key={r}
             type="button"
-            className={reasons.includes(r) ? "chip chip-on" : "chip"}
+            className={filterChipClass}
             aria-pressed={reasons.includes(r)}
             onClick={() => onChange(toggle(reasons, r))}
           >

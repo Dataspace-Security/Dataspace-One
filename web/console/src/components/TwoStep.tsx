@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 
 const errorText = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback;
@@ -347,7 +348,7 @@ export function TwoStepCard({
           {data.totp.enrolled ? (
             <div className="identity-row">
               <span>
-                <Badge variant="success" className="rounded-full border-0">
+                <Badge variant="success">
                   <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
                   On
                 </Badge>{" "}
@@ -361,7 +362,7 @@ export function TwoStepCard({
                 ) : null}
               </span>
               <ConfirmButton
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 label="Remove"
                 armedLabel="Confirm remove"
                 onConfirm={() =>
@@ -428,7 +429,7 @@ export function TwoStepCard({
                     </td>
                     <td>
                       <ConfirmButton
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         label="Remove"
                         armedLabel="Confirm remove"
                         onConfirm={() =>

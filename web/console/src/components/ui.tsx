@@ -547,6 +547,9 @@ export function Segmented<T extends string>({
           <button
             key={option.value}
             type="button"
+            // A segment of the control, not a free-standing button: it is
+            // styled (and audited) with the tabs and segments.
+            data-slot="toggle-group-item"
             role={kind === "tabs" ? "tab" : undefined}
             aria-selected={kind === "tabs" ? on : undefined}
             aria-pressed={kind === "group" ? on : undefined}
@@ -571,6 +574,17 @@ export function Segmented<T extends string>({
   );
 }
 
+/**
+ * A toggle filter button: the outline button at the sm height (32 px) with
+ * the theme radius -- not a pill -- and, when aria-pressed is true, the info
+ * tone with a primary border. The pressed state is the attribute, so the one
+ * class serves every filter chip.
+ */
+export const filterChipClass = cn(
+  buttonVariants({ variant: "outline", size: "sm" }),
+  "aria-pressed:border-primary aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg aria-pressed:hover:bg-tone-info-bg aria-pressed:hover:text-tone-info-fg",
+);
+
 /** A filter chip: a toggle button whose pressed state is the filter. */
 export function Chip({
   on,
@@ -589,12 +603,7 @@ export function Chip({
       aria-pressed={on}
       onClick={onClick}
       title={title}
-      className={cn(
-        "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-        on
-          ? "border-primary bg-tone-info-bg text-tone-info-fg"
-          : "border-input bg-card text-foreground hover:bg-accent",
-      )}
+      className={filterChipClass}
     >
       {children}
     </button>

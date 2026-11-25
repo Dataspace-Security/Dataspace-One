@@ -199,7 +199,7 @@ export function AgentVersionCard({
                     </span>
                   </>
                 ) : (
-                  <Badge variant="muted" className="rounded-full border-0">
+                  <Badge variant="muted">
                     <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
                     no update offered
                   </Badge>
@@ -268,7 +268,7 @@ function ActiveUpdate({
       <h3 className="card-title">
         Agent {row.version} · {row.ring_name}
         {row.speed !== "standard" ? (
-          <Badge variant={badgeVariant(row.speed === "emergency" ? "critical" : "info")} className="rounded-full border-0"
+          <Badge variant={badgeVariant(row.speed === "emergency" ? "critical" : "info")}
             title={AGENT_SPEED_INFO[row.speed].description}
             style={{ marginLeft: 8 }}
           >

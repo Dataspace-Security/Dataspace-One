@@ -362,8 +362,8 @@ function DeploymentDetail({
               type="button"
               className={
                 c.action === "cancel"
-                  ? "button button-small button-danger"
-                  : "button button-small"
+                  ? buttonVariants({ variant: "destructive-outline", size: "sm" })
+                  : buttonVariants({ variant: "outline", size: "sm" })
               }
               disabled={working}
               onClick={() =>

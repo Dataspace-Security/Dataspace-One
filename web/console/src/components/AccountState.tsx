@@ -17,6 +17,7 @@ import {
   isGated,
   type BannerCopy,
 } from "../lib/accountState";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Account states: when the account, not the fleet, is the problem.
@@ -197,7 +198,9 @@ function Action({
   label: string;
   primary?: boolean;
 }) {
-  const className = primary ? "button button-primary" : "button button-small";
+  const className = primary
+    ? buttonVariants({ variant: "default" })
+    : buttonVariants({ variant: "outline", size: "sm" });
   if (to.startsWith("http") || to.startsWith("mailto:")) {
     return (
       <a className={className} href={to} target="_blank" rel="noreferrer">

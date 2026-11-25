@@ -29,6 +29,7 @@ import {
   Segmented,
   Switch,
 } from "./ui";
+import { buttonVariants } from "@/components/ui/button";
 
 const POLICIES: { value: MfaPolicy; label: string }[] = [
   { value: "off", label: "Not required" },
@@ -326,7 +327,7 @@ function RecoveryCode({
       {isOwner ? (
         status.data?.set ? (
           <ConfirmButton
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             label={busy ? "Creating…" : "Replace the recovery code"}
             armedLabel="Confirm: the current code stops working"
             disabled={busy}
@@ -437,7 +438,7 @@ function MfaCoverage({ onUnauthenticated }: { onUnauthenticated: () => void }) {
                     <td>
                       {r.totp || r.passkeys > 0 ? (
                         <ConfirmButton
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           label={
                             busy === r.user_id
                               ? "Resetting…"

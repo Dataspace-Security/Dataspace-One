@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * "Risky capabilities", on Security controls: the one place a workspace
@@ -193,8 +194,8 @@ function CapabilityRow({
               type="button"
               className={
                 asking
-                  ? "button button-small button-primary"
-                  : "button button-small"
+                  ? buttonVariants({ variant: "default", size: "sm" })
+                  : buttonVariants({ variant: "outline", size: "sm" })
               }
               disabled={busy}
               onClick={() => void save(asking)}
