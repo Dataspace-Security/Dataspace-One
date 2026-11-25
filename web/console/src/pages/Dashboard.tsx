@@ -108,6 +108,12 @@ export function Dashboard({
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // The fleet's protection picture, computed once on the server so the posture
+  // card says "Protected" the same way the Devices page does.
+  const home = useAsync(() => api.home(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
   // Coverage gaps: a "Needs you" row, and devices with a gap do not count
   // as protected on the posture card.
   const coverage = useAsync(() => coverageApi.coverageGaps(), [], {
@@ -199,6 +205,14 @@ export function Dashboard({
     summary: s,
     devices: devices.data,
     gapped: coverage.data ? gappedIds(coverage.data) : undefined,
+    // The server's protected figure (live counts a device it has heard from
+    // in the day; an empty fleet is still a fact, so pass it through).
+    protected: home.data
+      ? {
+          protected: home.data.counts.protected,
+          live: home.data.counts.live,
+        }
+      : undefined,
     evidence: evidence.data,
     enabledPolicyIds: policies.data
       ? new Set(policies.data.filter((p) => p.Enabled).map((p) => p.ID))
