@@ -38,6 +38,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
+import { NOT_SEEN_DAYS } from "../lib/home";
 import { IconTile } from "@/components/ui/icon-tile";
 import { NoticeCard } from "@/components/ui/notice-card";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -392,7 +393,11 @@ export function Devices({
       (!uninstalledOnly || isUninstalled(d)),
   );
   const anyFilter =
-    needle.length > 0 || activeOnly || attentionOnly || gapsOnly || uninstalledOnly;
+    needle.length > 0 ||
+    activeOnly ||
+    attentionOnly ||
+    gapsOnly ||
+    uninstalledOnly;
 
   // Nominating a machine for the pilot ring is the one place a human overrides
   // the hash. Everything else about a ring is derived, so this is deliberately
@@ -473,7 +478,10 @@ export function Devices({
             >
               Refresh
             </button>
-            <Link className={buttonVariants({ variant: "default" })} to="/devices/add">
+            <Link
+              className={buttonVariants({ variant: "default" })}
+              to="/devices/add"
+            >
               Add devices
             </Link>
           </div>
@@ -487,7 +495,7 @@ export function Devices({
         <NoticeCard
           className="mb-3"
           icon={<CalendarClock />}
-          title={`${quarantinedCount} device${quarantinedCount === 1 ? " has" : "s have"} not checked in for 60 days.`}
+          title={`${quarantinedCount} device${quarantinedCount === 1 ? " has" : "s have"} not checked in for ${NOT_SEEN_DAYS} days.`}
         >
           {quarantinedCount === 1 ? "It keeps" : "They keep"} enforcing the
           policy {quarantinedCount === 1 ? "it" : "they"} last received —
@@ -691,7 +699,8 @@ export function Devices({
                           <div>
                             <Hint text="The agent reported it was removed with the uninstall code. It is out of the fleet and not counted as enrolled or reporting.">
                               <StatusChip tone="neutral" tabIndex={0}>
-                                Uninstalled · {relativeTime(device.UninstalledAt)}
+                                Uninstalled ·{" "}
+                                {relativeTime(device.UninstalledAt)}
                               </StatusChip>
                             </Hint>
                           </div>
@@ -712,9 +721,11 @@ export function Devices({
                           // 60 days is the server's quarantine sweep
                           // (maintenance.StaleAfter).
                           <div>
-                            <Hint text="Quarantined because it has not checked in for 60 days; it keeps enforcing the policy it last received.">
+                            <Hint
+                              text={`Quarantined because it has not checked in for ${NOT_SEEN_DAYS} days; it keeps enforcing the policy it last received.`}
+                            >
                               <StatusChip tone="warning" tabIndex={0}>
-                                Not seen in 60 d
+                                Not seen in {NOT_SEEN_DAYS} d
                               </StatusChip>
                             </Hint>
                           </div>
@@ -871,7 +882,10 @@ function OsCell({ device }: { device: Device }) {
   const os = osDisplay(device.OS, device.OSVersion);
   const raw = `${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`;
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap" title={raw}>
+    <span
+      className="inline-flex items-center gap-2 whitespace-nowrap"
+      title={raw}
+    >
       {os.tone ? (
         <IconTile tone={os.tone} size="sm">
           <OsMark os={os.tone} />
@@ -1158,7 +1172,11 @@ function DeviceDrawer({
               retired
             </Badge>
           ) : isUninstalled(device) ? (
-            <Badge className="badge" data-tone="neutral" title={absoluteTime(device.UninstalledAt)}>
+            <Badge
+              className="badge"
+              data-tone="neutral"
+              title={absoluteTime(device.UninstalledAt)}
+            >
               <span className="badge-dot" aria-hidden="true" />
               Uninstalled · {relativeTime(device.UninstalledAt)}
             </Badge>
