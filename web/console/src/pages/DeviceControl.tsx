@@ -11,23 +11,30 @@ import {
   ACTION_HINTS,
   ACTION_LABELS,
   CLASSES,
+  EXPIRY_CHOICES,
+  EXPIRY_HINT,
   deviceControlApi,
+  describeExpiry,
+  describeExpiryAt,
+  stageNote,
   describeMatch,
   describeScope,
   emptyForm,
   enforcedOn,
-  formFromQuery,
   formFromRule,
   insertionIndex,
   moveRule,
+  prefillFromQuery,
   shadowedBy,
   toPolicyInput,
   toRule,
   validateForm,
   type DeviceAction,
   type DeviceControlRule,
+  type AllowPrefill,
   type DeviceMatchKind,
   type DeviceRuleForm,
+  type ExpiryChoice,
 } from "../lib/deviceControl";
 import {
   OSES,
@@ -38,6 +45,7 @@ import {
 } from "../lib/enforcement";
 import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -57,7 +65,9 @@ import {
  * promises a block the endpoint cannot make.
  *
  * A rule is an ordinary policy (lib/deviceControl.ts): it is published,
- * rolled out and simulated with the rest, and starts in Simulate.
+ * rolled out and simulated with the rest. A new rule starts in the stage
+ * picked on the form: Simulate, or for "Allow this USB device" the stage of
+ * the device rule that stopped the stick.
  */
 const LEVEL: Record<DeviceLevel, { label: string; tone: string }> = {
   block: { label: "Can block", tone: "good" },
@@ -70,6 +80,9 @@ const STAGE_LABELS: Record<PolicyStage, string> = {
   notify: "Notify",
   enforce: "Enforce",
 };
+
+const STAGE_HINT =
+  "Simulate records what the rule would do and changes nothing, Notify warns the person and lets them carry on, and Enforce applies it; you can change it later from the list.";
 
 const MATCH_KINDS: { value: DeviceMatchKind; label: string }[] = [
   { value: "any_removable", label: "Any removable storage" },
@@ -87,7 +100,7 @@ const ACTIONS: DeviceAction[] = [
 
 type Editing =
   | { mode: "closed" }
-  | { mode: "new"; form: DeviceRuleForm }
+  | { mode: "new"; form: DeviceRuleForm; prefill?: AllowPrefill }
   | { mode: "edit"; rule: DeviceControlRule; form: DeviceRuleForm };
 
 export function DeviceControl({
@@ -109,19 +122,37 @@ export function DeviceControl({
   const location = useLocation();
   const navigate = useNavigate();
 
-  // "Allow this device" from an event or an incident lands here with the
-  // device in the query string: open the prefilled rule once, then drop
-  // the query so a reload does not open it again.
+  // "Allow this USB device" from an event or an incident lands here with
+  // the stick, the computer's group and the deciding policy in the query
+  // string. Once the rules and groups are in (the scope and stage are read
+  // against them), open the prefilled rule once, then drop the query so a
+  // reload does not open it again.
+  const rulesReady = rules.data !== undefined || rules.error !== undefined;
+  const groupsReady = !groups.loading;
   useEffect(() => {
-    const prefilled = formFromQuery(location.search);
+    if (!rulesReady || !groupsReady) return;
+    const prefilled = prefillFromQuery(
+      location.search,
+      rules.data ?? [],
+      (groups.data ?? []).map((g) => g.ID),
+    );
     if (!prefilled) return;
-    if (isAdmin) setEditing({ mode: "new", form: prefilled });
+    if (isAdmin)
+      setEditing({ mode: "new", form: prefilled.form, prefill: prefilled });
     else
       setError(
-        "Only an administrator can add a device rule. Ask one to allow this device.",
+        "Only an administrator can add a device rule. Ask one to allow this USB device.",
       );
     navigate("/device-control", { replace: true });
-  }, [location.search, isAdmin, navigate]);
+  }, [
+    location.search,
+    isAdmin,
+    navigate,
+    rulesReady,
+    groupsReady,
+    rules.data,
+    groups.data,
+  ]);
 
   const list = rules.data ?? [];
   const groupList: DeviceGroup[] = groups.data ?? [];
@@ -152,22 +183,28 @@ export function DeviceControl({
           toPolicyInput(form, r.eval_order, r.enabled),
         );
         setEditing({ mode: "closed" });
-      }, `Saved "${form.name.trim()}". It reaches devices at the next publish.`);
+      }, `Saved "${form.name.trim()}". Takes effect after the next publish.`);
     }
-    return run(async () => {
-      const at = insertionIndex(list, toRule(form));
-      // Created switched off, moved to Simulate, then switched on: never a
-      // moment where a publish could pick it up enforcing.
-      const created = await policyApi.create(
-        toPolicyInput(form, 1000 + list.length * 10, false),
-      );
-      await api.setPolicyStage(created.ID, "simulate", "device control");
-      await policyApi.setEnabled(created.ID, true);
-      const ids = list.map((r) => r.policy_id);
-      ids.splice(at, 0, created.ID);
-      await deviceControlApi.reorder(ids);
-      setEditing({ mode: "closed" });
-    }, `Added "${form.name.trim()}" in Simulate. Publish to send it to devices; move it to Enforce when the simulation looks right.`);
+    return run(
+      async () => {
+        const at = insertionIndex(list, toRule(form));
+        // Created switched off, moved to its stage, then switched on: never
+        // a moment where a publish could pick it up in another stage.
+        const created = await policyApi.create(
+          toPolicyInput(form, 1000 + list.length * 10, false),
+        );
+        await api.setPolicyStage(created.ID, form.stage, "device control");
+        await policyApi.setEnabled(created.ID, true);
+        const ids = list.map((r) => r.policy_id);
+        ids.splice(at, 0, created.ID);
+        await deviceControlApi.reorder(ids);
+        setEditing({ mode: "closed" });
+      },
+      `Added "${form.name.trim()}" in ${STAGE_LABELS[form.stage]}. Takes effect after the next publish.` +
+        (form.stage === "enforce"
+          ? ""
+          : " Move it to Enforce when the simulation looks right."),
+    );
   };
 
   const move = (id: string, by: -1 | 1) =>
@@ -182,6 +219,7 @@ export function DeviceControl({
     );
 
   if (rules.loading && !rules.data) return <Loading />;
+  const now = new Date();
 
   return (
     <>
@@ -208,6 +246,7 @@ export function DeviceControl({
           key={editing.mode === "edit" ? editing.rule.policy_id : "new"}
           initial={editing.form}
           isNew={editing.mode === "new"}
+          prefill={editing.mode === "new" ? editing.prefill : undefined}
           busy={busy}
           groups={groupList}
           onSave={save}
@@ -242,8 +281,9 @@ export function DeviceControl({
             </thead>
             <tbody>
               {list.map((r, i) => {
-                const shadow = shadowedBy(list, i);
+                const shadow = shadowedBy(list, i, now);
                 const on = enforcedOn(r.rule);
+                const expiry = describeExpiry(r.rule, now);
                 return (
                   <tr key={r.policy_id}>
                     <td data-label="#" className="muted">
@@ -253,6 +293,9 @@ export function DeviceControl({
                       {r.name}
                       {!r.enabled ? (
                         <div className="tile-note">switched off</div>
+                      ) : null}
+                      {expiry ? (
+                        <div className="tile-note">{expiry}</div>
                       ) : null}
                       {shadow ? (
                         <div className="tile-note attention">
@@ -264,7 +307,10 @@ export function DeviceControl({
                         <div className="filters" style={{ marginBottom: 0 }}>
                           <button
                             type="button"
-                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                            className={buttonVariants({
+                              variant: "outline",
+                              size: "sm",
+                            })}
                             disabled={busy}
                             onClick={() =>
                               setEditing({
@@ -286,7 +332,10 @@ export function DeviceControl({
                           />
                           <ConfirmButton
                             label="Delete"
-                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                            className={buttonVariants({
+                              variant: "outline",
+                              size: "sm",
+                            })}
                             disabled={busy}
                             onConfirm={() =>
                               run(
@@ -359,7 +408,10 @@ export function DeviceControl({
                       <td data-label="Order">
                         <button
                           type="button"
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                          })}
                           aria-label={`Move ${r.name} up`}
                           disabled={busy || i === 0}
                           onClick={() => move(r.policy_id, -1)}
@@ -368,7 +420,10 @@ export function DeviceControl({
                         </button>{" "}
                         <button
                           type="button"
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                          })}
                           aria-label={`Move ${r.name} down`}
                           disabled={busy || i === list.length - 1}
                           onClick={() => move(r.policy_id, 1)}
@@ -485,6 +540,7 @@ export function DeviceControl({
 function RuleForm({
   initial,
   isNew,
+  prefill,
   busy,
   groups,
   onSave,
@@ -492,6 +548,7 @@ function RuleForm({
 }: {
   initial: DeviceRuleForm;
   isNew: boolean;
+  prefill?: AllowPrefill;
   busy: boolean;
   groups: DeviceGroup[];
   onSave: (f: DeviceRuleForm) => void;
@@ -659,6 +716,13 @@ function RuleForm({
               </option>
             ))}
           </select>
+          {prefill ? (
+            <p className="tile-note">
+              {prefill.groupFromDevice
+                ? "Set to the group of the computer in the event."
+                : "All devices: the computer in the event is in no device group."}
+            </p>
+          ) : null}
           {form.group ? (
             <p className="tile-note">
               The group's members are read when the rule is published; a device
@@ -666,6 +730,56 @@ function RuleForm({
             </p>
           ) : null}
         </div>
+      </div>
+      <div className="onboarding-fields">
+        <div className="field">
+          <label htmlFor="dc-expiry">Expires</label>
+          <Hint text={EXPIRY_HINT}>
+            <select
+              id="dc-expiry"
+              className="input"
+              value={form.expiry}
+              onChange={(e) => set("expiry", e.target.value as ExpiryChoice)}
+            >
+              {form.expiresAt ? (
+                <option value="keep">
+                  {describeExpiryAt(form.expiresAt, new Date())}
+                </option>
+              ) : null}
+              {EXPIRY_CHOICES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </Hint>
+        </div>
+        {isNew ? (
+          <div className="field">
+            <label htmlFor="dc-stage">Stage</label>
+            <Hint text={STAGE_HINT}>
+              <select
+                id="dc-stage"
+                className="input"
+                value={form.stage}
+                onChange={(e) => set("stage", e.target.value as PolicyStage)}
+              >
+                {(["simulate", "notify", "enforce"] as const).map((s) => (
+                  <option key={s} value={s}>
+                    {STAGE_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </Hint>
+            {prefill ? (
+              <p className="tile-note">
+                {prefill.stageFrom
+                  ? `The stage of "${prefill.stageFrom.name}", the device rule that decided the event.`
+                  : "Simulate: no device rule decided the event."}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       {form.action !== "allow" ? (
         <div className="field">
@@ -693,17 +807,22 @@ function RuleForm({
           </Badge>
         ))}
       </p>
-      {isNew ? (
-        <p className="tile-note">
-          Starts in Simulate: it records what it would do and stops nothing
-          until it is moved to Enforce.
-        </p>
-      ) : null}
+      <p className="tile-note" role="note">
+        Takes effect after the next publish.
+        {isNew ? stageNote(form.stage) : ""}
+      </p>
       <div className="filters" style={{ marginBottom: 0 }}>
-        <button className={buttonVariants({ variant: "default" })} disabled={busy}>
+        <button
+          className={buttonVariants({ variant: "default" })}
+          disabled={busy}
+        >
           {busy ? "Saving…" : isNew ? "Add rule" : "Save rule"}
         </button>
-        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onCancel}>
+        <button
+          type="button"
+          className={buttonVariants({ variant: "outline" })}
+          onClick={onCancel}
+        >
           Cancel
         </button>
       </div>

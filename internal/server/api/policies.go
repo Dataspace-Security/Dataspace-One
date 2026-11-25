@@ -487,7 +487,13 @@ func conditionIsEmpty(c policy.Condition) bool {
 	return len(c.Channel) == 0 && len(c.Operation) == 0 &&
 		conditionDataEmpty(c.Data) && conditionSubjectEmpty(c.Subject) &&
 		conditionDeviceEmpty(c.Device) && conditionDestinationEmpty(c.Destination) &&
-		conditionApplicationEmpty(c.Application)
+		conditionApplicationEmpty(c.Application) && conditionBeforeEmpty(c.Before)
+}
+
+// conditionBeforeEmpty: a "before" with no time (the zero instant) matches
+// nothing an endpoint will ever report.
+func conditionBeforeEmpty(t *time.Time) bool {
+	return t == nil || t.IsZero()
 }
 
 // conditionDataEmpty: DataCondition.matches returns false when none of
@@ -580,6 +586,9 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 	if !conditionApplicationEmpty(c.Application) {
 		set++
 	}
+	if !conditionBeforeEmpty(c.Before) {
+		set++
+	}
 	if set > 1 {
 		var names []string
 		if len(c.All) > 0 {
@@ -611,6 +620,9 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 		}
 		if !conditionApplicationEmpty(c.Application) {
 			names = append(names, "application")
+		}
+		if !conditionBeforeEmpty(c.Before) {
+			names = append(names, "before")
 		}
 		return fmt.Errorf("match: one condition node says one thing, but this one says %s at "+
 			"the same time -- only %s would be enforced and the rest silently dropped. Say each "+
@@ -669,6 +681,10 @@ func conditionNoEmptyLeaves(c policy.Condition) error {
 	if c.Application != nil && conditionApplicationEmpty(c.Application) {
 		return fmt.Errorf("match: application names no process, so it matches nothing; name the " +
 			"executables in application.processes")
+	}
+	if c.Before != nil && conditionBeforeEmpty(c.Before) {
+		return fmt.Errorf("match: before names no time, so it matches nothing; give an " +
+			"RFC 3339 time, or leave it out")
 	}
 	if c.Data != nil && conditionDataEmpty(c.Data) {
 		return fmt.Errorf("match: data names no detector, label, dataset or fingerprint, so it " +

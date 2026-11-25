@@ -22,6 +22,7 @@ import { useModalFocus } from "../lib/useModalFocus";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import {
   SeverityChip,
   StatusChip,
@@ -533,7 +534,13 @@ export function Segmented<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  options: readonly { value: T; label: ReactNode; count?: number }[];
+  /** `hint`: a one-sentence tooltip on that segment, on hover and focus. */
+  options: readonly {
+    value: T;
+    label: ReactNode;
+    count?: number;
+    hint?: string;
+  }[];
   label: string;
   kind?: "tabs" | "group";
 }) {
@@ -545,7 +552,7 @@ export function Segmented<T extends string>({
     >
       {options.map((option) => {
         const on = option.value === value;
-        return (
+        const segment = (
           <button
             key={option.value}
             type="button"
@@ -570,6 +577,13 @@ export function Segmented<T extends string>({
               </span>
             ) : null}
           </button>
+        );
+        return option.hint ? (
+          <Hint key={option.value} text={option.hint}>
+            {segment}
+          </Hint>
+        ) : (
+          segment
         );
       })}
     </div>
