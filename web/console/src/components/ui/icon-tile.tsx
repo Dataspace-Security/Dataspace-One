@@ -14,13 +14,7 @@ import { cn } from "@/lib/utils";
  * windows / macos / linux -- OS pickers and device rows
  */
 export type IconTileTone =
-  | "indigo"
-  | "emerald"
-  | "sky"
-  | "orange"
-  | "windows"
-  | "macos"
-  | "linux";
+  "indigo" | "emerald" | "sky" | "orange" | "windows" | "macos" | "linux";
 
 export const ICON_TILE_TONES: readonly IconTileTone[] = [
   "indigo",
