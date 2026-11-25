@@ -352,7 +352,7 @@ export function ReviewPublishSheet({
   return (
     <Sheet
       label="Review and publish"
-      panelClassName="triage-aside review-sheet"
+      panelClassName="triage-aside review-sheet sm:max-w-[640px] sm:w-[640px]"
       onClose={busy ? () => {} : onClose}
     >
       <div className="triage-aside-head">

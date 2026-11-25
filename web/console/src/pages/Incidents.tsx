@@ -606,7 +606,7 @@ function IncidentPanel({
   return (
     <Sheet
       label={`Incident: ${displayUser(incident.user_ref, userContext(incident)).text} on ${channelLabel(incident.channel)}`}
-      panelClassName="triage-aside"
+      panelClassName="triage-aside sm:max-w-[640px] sm:w-[640px]"
       onClose={onClose}
     >
       <div className="triage-aside-head">

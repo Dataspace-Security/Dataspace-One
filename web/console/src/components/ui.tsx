@@ -435,24 +435,25 @@ const THEME_LABEL: Record<Theme, string> = {
 };
 
 /**
- * Cycles system -> light -> dark -> system on each click. One button, one
- * visible state, for the sidebar footer.
+ * Cycles system -> light -> dark -> system on each click. An icon button
+ * with a tooltip, in the top bar and the narrow bars (U-R2: it was a
+ * full-width block button in the top bar, stretching the bar to over 1,600
+ * px wide and pushing Sign out off-screen).
  */
 export function ThemeToggle() {
   const theme = useThemeStore((s) => s.theme);
   const cycle = useThemeStore((s) => s.cycle);
+  const title = `Theme: ${THEME_LABEL[theme]}. Click to change.`;
   return (
     <Button
       type="button"
       variant="ghost"
-      size="sm"
+      size="icon-sm"
       onClick={cycle}
-      title={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
-      aria-label={`Theme: ${THEME_LABEL[theme]}. Click to change.`}
-      className="h-auto w-full justify-start gap-2 px-2 text-left"
+      title={title}
+      aria-label={title}
     >
       {THEME_ICON[theme]}
-      <span className="text-xs">{THEME_LABEL[theme]}</span>
     </Button>
   );
 }
@@ -703,6 +704,20 @@ export function Sheet({
   closeRef.current = onClose;
   useModalFocus(panelRef);
 
+  // Move the focus into the panel on open (U-R1: it stayed on the opener).
+  // A one-tick rAF runs after the panel has painted so `focus` reliably
+  // lands; the panel's tabIndex=-1 makes it focusable without joining Tab.
+  useEffect(() => {
+    let raf = 0;
+    const t = window.setTimeout(() => {
+      raf = requestAnimationFrame(() => panelRef.current?.focus());
+    }, 0);
+    return () => {
+      window.clearTimeout(t);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
   // Lock scroll and handle Escape for the life of the sheet.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -731,7 +746,7 @@ export function Sheet({
         aria-label={label}
         tabIndex={-1}
         className={cn(
-          "fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col overflow-y-auto border-l bg-card p-4 text-card-foreground shadow-xl",
+          "fixed right-0 top-0 z-50 flex h-full w-full sm:w-[480px] sm:max-w-[92vw] flex-col overflow-y-auto border-l bg-card p-4 text-card-foreground shadow-xl",
           panelClassName,
         )}
       >

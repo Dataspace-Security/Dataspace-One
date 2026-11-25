@@ -9,11 +9,11 @@ import { App } from "./App";
 // its typeface is the wrong first impression for a DLP product.
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
-// shadcn/ui + Tailwind v4: the theme entry. Loaded before styles.css so the
-// app's existing Ink & Signal rules still override where they conflict; the
-// two variable sets coexist (shadcn names vs the legacy --accent/--page names).
+// shadcn/ui + Tailwind v4: the theme entry. index.css pulls in the legacy
+// design system as the "legacy" layer, so the two variable sets coexist
+// (shadcn names vs the legacy --accent/--page names) and every shadcn
+// utility wins over a legacy rule where they conflict.
 import "./index.css";
-import "./styles.css";
 
 const root = document.getElementById("root");
 if (!root) {

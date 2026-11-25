@@ -3,28 +3,50 @@ import { create } from "zustand";
 /**
  * Theme preference: light, dark, or the OS's own setting.
  *
- * Only three states because the CSS already only has three to offer --
- * styles.css defines light as the default `:root`, an OS-driven dark block
- * under `@media (prefers-color-scheme: dark)` guarded by `:not([data-theme=
- * "light"])`, and an explicit override under `:root[data-theme="dark"]`.
- * "system" means this store leaves `data-theme` off entirely and lets the
- * media query decide, rather than reading `matchMedia` itself and
- * duplicating a decision the CSS already makes.
+ * "system" is resolved here, not in CSS: the store reads the OS colour
+ * scheme with `matchMedia` and writes the resolved "light" or "dark" as
+ * `data-theme` on <html>. The attribute is therefore always set to a
+ * resolved value, which is what index.css's `dark:` variant keys on --
+ * Tailwind's default variant would follow the OS media query directly, so a
+ * dark-OS user running the app's light theme would get `dark:` utilities
+ * applied anyway. The legacy media-query block in the stylesheets still acts
+ * as the no-JS fallback.
  */
 export type Theme = "light" | "dark" | "system";
 
 const STORAGE_KEY = "dlp-theme";
 
-/** applyTheme sets or clears the attribute the stylesheet actually reads.
- *  Guarded rather than assumed available: this module's pure state-transition
- *  logic (cycle order, persistence) is unit-tested in a DOM-less environment,
- *  and a store that can only be imported in a browser is a store that can
- *  only be tested by rendering one. */
+/** The preference the document is currently styled with, kept at module
+ *  level so the OS-scheme listener knows when it may re-resolve. Undefined
+ *  before the first applyTheme, which happens at module load. */
+let activePreference: Theme | undefined;
+
+/** OS-scheme changes matter only while the preference is "system"; a light
+ *  or dark pin is a deliberate override. Wired up lazily so this module
+ *  stays importable in a DOM-less test environment. */
+function watchSystemScheme() {
+  if (typeof matchMedia !== "function") return;
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (activePreference === "system") applyTheme("system");
+  });
+}
+
+/** applyTheme resolves the preference and writes `data-theme` to the value
+ *  the stylesheets actually read. Guarded rather than assumed available:
+ *  this module's pure state-transition logic (cycle order, persistence) is
+ *  unit-tested in a DOM-less environment, and a store that can only be
+ *  imported in a browser is a store that can only be tested by rendering
+ *  one. */
 function applyTheme(theme: Theme) {
   if (typeof document === "undefined") return;
+  activePreference = theme;
   const root = document.documentElement;
   if (theme === "system") {
-    root.removeAttribute("data-theme");
+    const systemDark =
+      typeof matchMedia === "function" &&
+      matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = systemDark ? "dark" : "light";
+    watchSystemScheme();
   } else {
     root.dataset.theme = theme;
   }
@@ -64,7 +86,7 @@ applyTheme(initial);
  */
 export const useThemeStore = create<ThemeState>((set, get) => ({
   theme: initial,
-  setTheme: (theme) => {
+  setTheme: (theme: Theme) => {
     applyTheme(theme);
     try {
       localStorage.setItem(STORAGE_KEY, theme);

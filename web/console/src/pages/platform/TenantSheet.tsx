@@ -88,7 +88,7 @@ export function TenantSheet({
   return (
     <Sheet
       label={`Workspace ${slug}`}
-      panelClassName="triage-aside platform-sheet"
+      panelClassName="triage-aside platform-sheet sm:max-w-[820px] sm:w-[820px]"
       onClose={onClose}
     >
       <div className="triage-aside-head">

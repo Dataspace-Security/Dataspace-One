@@ -1,16 +1,45 @@
 /*
- * Tailwind v4 is imported as theme + utilities only, WITHOUT preflight.
+ * Cascade order, three layers:
  *
- * The console already has a hand-tuned design system in styles.css (the Ink &
- * Signal baseline: heading sizes, button shape, spacing, the box-sizing reset).
- * Tailwind's preflight reset would clobber all of that across the ~76 pages
- * that are not (yet) written against shadcn primitives. shadcn components
- * work either way because they carry their own explicit utility classes; only
- * the un-migrated pages need the app's original baseline to survive. So we
- * take the theme tokens and the utility layer and leave preflight out.
+ *   1. "legacy"    -- the app's hand-tuned design system (styles.css, the Ink
+ *                     & Signal baseline: heading sizes, button shape,
+ *                     spacing, the box-sizing reset). Its rules sit at the
+ *                     bottom of every conflict, so any shadcn utility or
+ *                     this file's own base rules win where they overlap.
+ *                     Without preflight, the ~70 pages not yet written
+ *                     against shadcn primitives keep that baseline.
+ *   2. "base"      -- element-level defaults this file adds (the border-style
+ *                     rule below, the minimal form-control reset, headings).
+ *   3. "utilities" -- Tailwind utilities and shadcn class strings.
+ *
+ * The two variable sets coexist: shadcn names here, legacy
+ * --accent/--surface/--page names in styles.css.
+ *
+ * Precedence is declared explicitly so it cannot drift: lowest to highest,
+ * the reset ("base"), then the legacy system, then the theme tokens, then
+ * the utilities. Putting the reset at the very bottom means legacy buttons
+ * keep their own fills (a legacy class beats the element-level reset) while
+ * a shadcn utility class still overrides the reset on migrated controls; and
+ * "legacy" below "utilities" is exactly the fix for U-R1 (the sticky sheet
+ * losing to a utility's fixed) without breaking the un-migrated pages.
  */
+@layer base, legacy, theme, properties, utilities;
+@import "./styles.css" layer(legacy);
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
+
+/*
+ * `dark:` utilities follow the app's theme switch, not the operating system.
+ * Tailwind v4's default variant is `prefers-color-scheme`, so a dark-OS user
+ * running the light theme gets `dark:` values applied anyway (U-R4:
+ * destructive buttons dropped to ~2.7:1 when the two disagreed). The store
+ * (store/theme.ts) always writes the *resolved* theme -- "light" or "dark",
+ * including for the "system" setting -- as `data-theme` on <html>, so the
+ * variant just keys on that attribute. Specificity 0-1-0, so the plain
+ * `:root` token rules still set the values; the variant only picks which
+ * side of a `dark:` pair applies.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
  * Without preflight, the browser's default `border-style` is `none`, so a
@@ -19,9 +48,7 @@
  * having set `border-style: solid`, so we add that one rule back on its own.
  * It only sets `border-style` and zeroes `border-width`; the legacy design
  * system already supplies explicit borders on its own elements, and a
- * lowest-specificity `*` rule never overrides those. No typography or form
- * resets -- those stay with styles.css so the unmigrated pages keep their
- * hand-tuned layout.
+ * lowest-specificity `*` rule never overrides those.
  */
 @layer base {
   *,
@@ -29,6 +56,32 @@
   ::after {
     border-style: solid;
     border-width: 0;
+  }
+
+  /* Minimal form-control reset: shadcn's Input, Textarea, Select, Tabs
+     (native <button> toggles) and Segmented are written on the assumption
+     that controls inherit the document font and carry no fill -- without
+     it the browser's Arial and its default grey button face leak through
+     to every migrated control. Legacy controls keep their fills: the
+     legacy layer is not reset here, and a class selector always beats an
+     element selector. */
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+  }
+
+  /* Heading margins: the legacy system styles its own blocks; a bare <h_>
+     inside a shadcn Card or Sheet otherwise carries the browser's default
+     block margins and the panel head gets taller. */
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
   }
 }
 
