@@ -675,6 +675,7 @@ export function Devices({
                   <Fragment key={device.ID}>
                     <tr
                       data-retired={!!device.RetiredAt}
+                      data-uninstalled={isUninstalled(device)}
                       aria-selected={selectedId === device.ID}
                     >
                       <td data-label="Hostname" data-wide>
@@ -718,17 +719,33 @@ export function Devices({
                       <td data-label="Mode">
                         <ModeCell device={device} />
                       </td>
+                      {/* An uninstalled agent reports nothing any more: its
+                          last "watched" or "delivered" would read as live. */}
                       <td data-label="Web channel">
-                        <WebChannelCell device={device} />
+                        {isUninstalled(device) ? (
+                          <NoLongerReporting />
+                        ) : (
+                          <WebChannelCell device={device} />
+                        )}
                       </td>
                       <td data-label="Detection" className={WIDE_ONLY}>
-                        <ContentCell
-                          device={device}
-                          distributing={content.data?.distributing.version ?? 0}
-                        />
+                        {isUninstalled(device) ? (
+                          <NoLongerReporting />
+                        ) : (
+                          <ContentCell
+                            device={device}
+                            distributing={
+                              content.data?.distributing.version ?? 0
+                            }
+                          />
+                        )}
                       </td>
                       <td data-label="Delivery">
-                        <DeliveryCell device={device} />
+                        {isUninstalled(device) ? (
+                          <NoLongerReporting />
+                        ) : (
+                          <DeliveryCell device={device} />
+                        )}
                       </td>
                       <td data-label="Bundle" className="num col-opt">
                         {device.BundleVersion > 0
@@ -851,6 +868,15 @@ function OsCell({ device }: { device: Device }) {
         </IconTile>
       ) : null}
       {os.name}
+    </span>
+  );
+}
+
+/** A status cell for an uninstalled device: there is no current state. */
+function NoLongerReporting() {
+  return (
+    <span className="muted" title="Uninstalled: this agent no longer reports.">
+      —
     </span>
   );
 }
