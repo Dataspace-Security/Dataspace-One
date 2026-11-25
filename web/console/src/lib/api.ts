@@ -481,6 +481,8 @@ export interface RiskFactor {
 export interface Device {
   ID: string;
   TenantID: string;
+  /** The group its enrolment token put it in; null for tenant-wide. */
+  DeviceGroupID?: string | null;
   MachineID: string;
   Hostname: string;
   OS: string;

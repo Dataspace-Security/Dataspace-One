@@ -65,11 +65,9 @@ func main() {
 		log.Warn("remote connect is limited on this desktop", "why", plat.Why)
 	}
 
-	// The account this helper runs as, told to the agent in its hello: on
-	// Windows the pipe does not name its peer, so the agent checks it against
-	// the active desktop session user. Where the channel names its peer (a
-	// unix socket), the kernel's word is what the agent uses and this is
-	// ignored.
+	// The account this helper runs as, told to the agent in its hello.
+	// Informational only: the agent identifies the helper by what the OS
+	// says about the connection's peer, never by this.
 	localUser := ""
 	if u, err := user.Current(); err == nil {
 		localUser = u.Username

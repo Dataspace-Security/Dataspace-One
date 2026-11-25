@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/beevik/etree"
 	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 	dsig "github.com/russellhaering/goxmldsig"
 )
@@ -109,21 +111,15 @@ func samlFixture(t *testing.T) (*fixture, *samlIdP) {
 
 func (f *fixture) configureSAML(t *testing.T, idp *samlIdP, extra map[string]any) map[string]any {
 	t.Helper()
-	body := map[string]any{"metadata_xml": idp.metadata(), "groups_attribute": "memberOf", "email_attribute": "mail"}
-	for k, v := range extra {
-		body[k] = v
-	}
-	rec := f.sendJSON(t, http.MethodPut, "/api/v1/auth/saml/config", "token-a", body)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("configure SAML = %d %s", rec.Code, rec.Body)
-	}
-	return decode(t, rec.Body)
+	// The save is owner-only, so the fixture's save is an owner save.
+	return f.samlOwnerSave(t, idp, extra)
 }
 
 // samlOwnerSave saves the SAML configuration the way the owner can: a fresh
-// second factor and a typed reason. That is the save that mints the
-// break-glass code and returns it; the admin's save of the same configuration
-// (configureSAML) completes but hands no code back.
+// second factor and a typed reason. The save is owner-only and always mints
+// the break-glass code and returns it; an admin's save of the same
+// configuration is refused outright (403), so no test can observe an
+// admin-completed save.
 func (f *fixture) samlOwnerSave(t *testing.T, idp *samlIdP, extra map[string]any) map[string]any {
 	t.Helper()
 	body := map[string]any{"metadata_xml": idp.metadata(), "groups_attribute": "memberOf", "email_attribute": "mail"}
@@ -188,6 +184,10 @@ func TestSAMLConfigurationAndMetadata(t *testing.T) {
 		map[string]any{"metadata_xml": idp.metadata()}); rec.Code != http.StatusForbidden {
 		t.Errorf("analyst configures SAML = %d", rec.Code)
 	}
+	// The save is owner-only, so an admin's attempts are refused before the
+	// body is even read: the "owner via a group" escalation (an admin maps a
+	// group to owner, then signs in through an IdP they control) dies at the
+	// gate, not the role check.
 	for name, body := range map[string]map[string]any{
 		"no metadata":           {},
 		"broken metadata":       {"metadata_xml": "<nope/>"},
@@ -196,7 +196,19 @@ func TestSAMLConfigurationAndMetadata(t *testing.T) {
 		"http metadata URL":     {"metadata_url": "http://idp.alpha.example/metadata"},
 		"loopback metadata URL": {"metadata_url": "https://127.0.0.1/metadata"},
 	} {
-		if rec := f.sendJSON(t, http.MethodPut, "/api/v1/auth/saml/config", "token-a", body); rec.Code != http.StatusBadRequest {
+		if rec := f.sendJSON(t, http.MethodPut, "/api/v1/auth/saml/config", "token-a", body); rec.Code != http.StatusForbidden {
+			t.Errorf("admin %s = %d %s, want 403", name, rec.Code, rec.Body)
+		}
+	}
+	// The owner's save is still validated: the gate does not loosen the checks.
+	for name, body := range map[string]map[string]any{
+		"no metadata":           {},
+		"broken metadata":       {"metadata_xml": "<nope/>"},
+		"unknown role":          {"metadata_xml": idp.metadata(), "default_role": "superuser"},
+		"http metadata URL":     {"metadata_url": "http://idp.alpha.example/metadata"},
+		"loopback metadata URL": {"metadata_url": "https://127.0.0.1/metadata"},
+	} {
+		if rec := f.idReq(t, http.MethodPut, "/api/v1/auth/saml/config", f.ssoSession(t), body, reason(goodReason)); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s", name, rec.Code, rec.Body)
 		}
 	}
@@ -219,8 +231,19 @@ func TestSAMLConfigurationAndMetadata(t *testing.T) {
 		t.Errorf("methods = %v", methods)
 	}
 
-	if rec := f.do(t, http.MethodDelete, "/api/v1/auth/saml/config", "token-a"); rec.Code != http.StatusOK {
-		t.Errorf("delete = %d", rec.Code)
+	// Removing SSO is owner-only, as saving it is: an admin who cannot set
+	// the IdP must not be able to take it away from everyone, owner included.
+	if rec := f.do(t, http.MethodDelete, "/api/v1/auth/saml/config", "token-a"); rec.Code != http.StatusForbidden {
+		t.Errorf("admin delete = %d, want 403", rec.Code)
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/auth/saml/"+f.tenantA.Slug+"/metadata", ""); rec.Code != http.StatusOK {
+		t.Errorf("metadata after a refused delete = %d, want the IdP still configured", rec.Code)
+	}
+	if n := len(f.auditActions(t, f.tenantA.ID, "saml.remove")); n != 0 {
+		t.Errorf("a refused delete wrote %d saml.remove rows", n)
+	}
+	if rec := f.idReq(t, http.MethodDelete, "/api/v1/auth/saml/config", f.ssoSession(t), nil, reason(goodReason)); rec.Code != http.StatusOK {
+		t.Errorf("owner delete = %d %s", rec.Code, rec.Body)
 	}
 	if rec := f.do(t, http.MethodGet, "/api/v1/auth/saml/"+f.tenantA.Slug+"/metadata", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("metadata after delete = %d", rec.Code)
@@ -332,5 +355,99 @@ func TestSAMLACSWithoutAStartedSignInIsRefused(t *testing.T) {
 	f.server.ServeHTTP(rec, post)
 	if !strings.HasPrefix(rec.Header().Get("Location"), "/?sso_error=") || sessionCookieOf(rec) != nil {
 		t.Errorf("IdP-initiated = %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// The SAML twin of TestSSOSaveStopsWhenTheStepUpIsRefused: a refused step-up
+// writes no configuration, no audit row, and only the one refusal.
+func TestSAMLSaveStopsWhenTheStepUpIsRefused(t *testing.T) {
+	f, idp := samlFixture(t)
+	owner := f.addOwner(t)
+	rec := f.idReq(t, http.MethodPut, "/api/v1/auth/saml/config", f.sessionFor(t, owner),
+		map[string]any{"metadata_xml": idp.metadata(), "email_attribute": "mail"}, reason(goodReason))
+	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "step_up_required" {
+		t.Fatalf("owner save without step-up = %d %s, want the step-up refusal", rec.Code, rec.Body)
+	}
+	oneJSONResponse(t, rec)
+	if _, err := f.env.DB.SAMLConfigByTenant(t.Context(), f.tenantA.ID); !errors.Is(err, store.ErrNoSAMLConfig) {
+		t.Errorf("a refused save wrote the configuration: %v", err)
+	}
+	if n := f.countAudit(t, "saml.configure"); n != 0 {
+		t.Errorf("a refused save was audited %d times", n)
+	}
+	if strings.Contains(rec.Body.String(), "recovery_code") {
+		t.Error("the refusal response carries a recovery code")
+	}
+}
+
+// The escalation the owner-only save closes: an administrator points sign-in
+// at an identity provider they control, keeps accept_idp_mfa on, and has it
+// assert the owner's email with MFA. Every save path refuses them, the
+// owner's configuration stays, and the swapped-in IdP gets no session.
+func TestAnAdminCannotMintAnOwnerSessionThroughAnIdPSwap(t *testing.T) {
+	f, idp := samlFixture(t)
+	owner := f.addOwner(t)
+	f.configureSAML(t, idp, nil)
+	before, err := f.env.DB.SAMLConfigByTenant(t.Context(), f.tenantA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/security/identity", "token-a",
+		map[string]any{"accept_idp_mfa": true}); rec.Code != http.StatusOK {
+		t.Fatalf("admin sets accept_idp_mfa = %d %s", rec.Code, rec.Body)
+	}
+
+	attacker := newSAMLIdP(t)
+	attacker.mfa = true
+	swap := map[string]any{
+		"metadata_xml": attacker.metadata(), "email_attribute": "mail", "groups_attribute": "memberOf",
+		"provision_users": true, "default_role": "admin",
+	}
+	oidcSwap := map[string]any{
+		"issuer": "https://attacker-idp.example", "client_id": "console", "client_secret": "s3cret",
+		"allowed_domains": []string{}, "provision_users": false, "default_role": "analyst",
+	}
+	adminCookie := f.signIn(t, "token-a")
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"SAML, admin bearer":           f.sendJSON(t, http.MethodPut, "/api/v1/auth/saml/config", "token-a", swap),
+		"SAML, admin session + reason": f.idReq(t, http.MethodPut, "/api/v1/auth/saml/config", adminCookie, swap, reason(goodReason)),
+		"OIDC, admin bearer":           f.sendJSON(t, http.MethodPut, "/api/v1/auth/oidc/config", "token-a", oidcSwap),
+		"OIDC, admin session + reason": f.idReq(t, http.MethodPut, "/api/v1/auth/oidc/config", adminCookie, oidcSwap, reason(goodReason)),
+	} {
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s = %d %s, want 403", name, rec.Code, rec.Body)
+		}
+	}
+
+	after, err := f.env.DB.SAMLConfigByTenant(t.Context(), f.tenantA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.IdPMetadata != before.IdPMetadata || after.ProvisionUsers != before.ProvisionUsers || after.DefaultRole != before.DefaultRole {
+		t.Error("an admin's refused save changed the SAML configuration")
+	}
+	if _, err := f.env.DB.OIDCConfigByTenant(t.Context(), f.tenantA.ID); !errors.Is(err, store.ErrNoOIDCConfig) {
+		t.Errorf("an admin's refused save wrote an OIDC configuration: %v", err)
+	}
+	if n := f.countAudit(t, "saml.configure"); n != 1 {
+		t.Errorf("saml.configure rows = %d, want only the owner's", n)
+	}
+	if n := f.countAudit(t, "oidc.configure"); n != 0 {
+		t.Errorf("oidc.configure rows = %d, want none", n)
+	}
+
+	// The attacker's IdP asserting the owner's email gets nothing.
+	rec := f.samlSignIn(t, attacker, owner.Email)
+	if c := sessionCookieOf(rec); c != nil || !strings.HasPrefix(rec.Header().Get("Location"), "/?sso_error=") {
+		t.Errorf("the swapped-in IdP signed in as the owner: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	// The control: the owner's own IdP does sign the owner in, so the refusal
+	// above is the swap failing, not SAML sign-in being broken.
+	idp.mfa = true
+	if c := sessionCookieOf(f.samlSignIn(t, idp, owner.Email)); c == nil {
+		t.Error("the owner's own IdP did not sign the owner in")
+	} else if s := f.sessionInfo(t, c); s["role"] != "owner" {
+		t.Errorf("owner's SAML session = %v", s)
 	}
 }

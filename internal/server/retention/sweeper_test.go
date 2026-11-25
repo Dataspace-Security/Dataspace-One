@@ -524,6 +524,9 @@ func TestAPlanCapIsAppliedByThePassAndKeepsIncidents(t *testing.T) {
 	if before == 0 {
 		t.Fatal("the fixture opened no incident")
 	}
+	// Resolved, so the event behind it is a deletion candidate at all: an
+	// event behind an OPEN incident is never purged, plan cap or not.
+	f.resolveAll(t)
 
 	f.sweeper().WithPlanCap(func(_ context.Context, id uuid.UUID) int {
 		if id == f.tenant.ID {
@@ -541,5 +544,80 @@ func TestAPlanCapIsAppliedByThePassAndKeepsIncidents(t *testing.T) {
 	}
 	if after := count(); after != before {
 		t.Errorf("incidents %d -> %d: the plan cap must not delete the incident record", before, after)
+	}
+}
+
+// resolveAll resolves every incident of the fixture's tenant.
+func (f *fixture) resolveAll(t *testing.T) {
+	t.Helper()
+	incidents, err := f.db.ListIncidents(context.Background(), f.tenant.ID, "", 100)
+	if err != nil {
+		t.Fatalf("list incidents: %v", err)
+	}
+	for _, i := range incidents {
+		if _, err := f.db.ResolveIncidentBySystem(context.Background(), f.tenant.ID, i.ID, "false_positive"); err != nil {
+			t.Fatalf("resolve incident: %v", err)
+		}
+	}
+}
+
+// A legal hold stops the whole tenant pass -- evidence, events, employee
+// reports, incidents and the log lake -- and an open incident keeps the events
+// behind it even without one. Released, the next pass deletes as before.
+func TestALegalHoldAndAnOpenCaseStopTheSweep(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.ingest(t, "open-case", 500*24*time.Hour, []byte("sealed"), true)
+	f.ingest(t, "loose", 500*24*time.Hour, []byte("sealed"), false)
+
+	// No hold: the loose event goes, the one behind the open case stays with
+	// its evidence.
+	settings := SettingsFor(nil, f.tenant.ID)
+	if _, err := f.sweeper().Tenant(ctx, f.tenant.ID, settings); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	left := f.events(t)
+	if left["loose"] {
+		t.Error("an expired event behind no incident survived")
+	}
+	if !left["open-case"] || !f.hasEvidence(t, "open-case") {
+		t.Fatal("the event behind an open incident, or its evidence, was purged")
+	}
+
+	// Resolve the case and hold the tenant: nothing goes, lake included.
+	f.resolveAll(t)
+	admin, err := f.db.CreateUser(ctx, store.User{TenantID: f.tenant.ID, Email: "owner@bank.example", Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.SetLegalHold(ctx, f.tenant.ID, admin.ID, "docket 7"); err != nil {
+		t.Fatal(err)
+	}
+	lakeCalls := 0
+	// Pass covers every tenant in the shared database; only this one counts.
+	sw := f.sweeper().WithLake(func(_ context.Context, id uuid.UUID, _ store.RetentionSettings) error {
+		if id == f.tenant.ID {
+			lakeCalls++
+		}
+		return nil
+	})
+	sw.Pass(ctx)
+	if !f.events(t)["open-case"] || !f.hasEvidence(t, "open-case") {
+		t.Fatal("a pass under a legal hold purged the held event or its evidence")
+	}
+	if lakeCalls != 0 {
+		t.Errorf("the lake sweep ran %d times for a held tenant", lakeCalls)
+	}
+
+	// Released: the pass deletes as before.
+	if _, err := f.db.ReleaseLegalHold(ctx, f.tenant.ID); err != nil {
+		t.Fatal(err)
+	}
+	sw.Pass(ctx)
+	if f.events(t)["open-case"] {
+		t.Error("after the hold was released, the expired event behind a resolved incident survived")
+	}
+	if lakeCalls == 0 {
+		t.Error("the lake sweep did not run after the hold was released")
 	}
 }
