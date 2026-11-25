@@ -356,6 +356,9 @@ func (c Condition) eval(in Input) bool {
 		return c.Destination.matchesEncrypted(in)
 	case c.Application != nil:
 		return c.Application.matches(in)
+	case c.Before != nil:
+		// An input with no time cannot be said to be before anything.
+		return !in.At.IsZero() && in.At.Before(*c.Before)
 	}
 	// An empty condition matches nothing. The alternative — matching
 	// everything — turns a malformed policy into a fleet-wide block.
