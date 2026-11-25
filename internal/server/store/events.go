@@ -393,6 +393,15 @@ type Event struct {
 	// an earlier attempt -- a different fact from Justification, decided by
 	// someone other than the person who triggered the operation.
 	Approved bool `json:"approved,omitempty"`
+
+	// PolicyID is the policy that decided the event, as the endpoint
+	// reported it; nil when none matched. DeviceGroupID is the group the
+	// event's device is in now (not when the event happened), nil when it is
+	// in none or the device row is gone. Both are filled by ListEvents only,
+	// for the console's "Allow this USB device", which starts the rule in the
+	// deciding rule's stage and scoped to the device's group.
+	PolicyID      *uuid.UUID `json:"policy_id,omitempty"`
+	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
 }
 
 // EventFilter narrows the event list.
@@ -487,7 +496,8 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			       risk_factors, coalesce(justification, ''), justification_declined,
 			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
 			       coalesce(destination_vid, ''), coalesce(destination_pid, ''), approved,
-			       user_applied, fingerprints, redacted, sanitized
+			       user_applied, fingerprints, redacted, sanitized, policy_id,
+			       (select d.device_group_id from devices d where d.id = events.device_id)
 			from events
 			where ($1::uuid is null or device_id = $1)
 			  and ($2::uuid is null or incident_id = $2)
@@ -521,7 +531,8 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 				&e.RiskScore, &e.RiskFactors, &e.Justification, &e.Declined,
 				&e.DestinationKind, &e.DestinationDetail,
 				&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
-				&e.Fingerprints, &e.Redacted, &e.Sanitized); err != nil {
+				&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
+				&e.DeviceGroupID); err != nil {
 				return err
 			}
 			out = append(out, e)

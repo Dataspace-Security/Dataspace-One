@@ -24,6 +24,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
+
+/** The update controls' tooltips (agentupdate.PromoteByHand, Rollback and
+ *  HaltAgentUpdate): a promote by hand skips the soak and an open window,
+ *  never a failed health check or a freeze without force. */
+export const PROMOTE_HINT =
+  "Offers this version to the next ring now, even before the soak ends or outside the promotion window; a failed health check or a freeze needs Promote anyway instead.";
+export const PROMOTE_ANYWAY_HINT =
+  "Widens this update to the next ring despite the failed health check or the freeze, and the audit log records the promotion as forced.";
+export const HALT_HINT =
+  "Asks what you saw, then stops this update widening to any further ring; devices that already took it keep it until you roll back.";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
 function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
@@ -346,12 +357,19 @@ function ActiveUpdate({
       {isAdmin ? (
         <div style={{ marginTop: 12 }}>
           <div className="rollout-actions">
-            <Button variant="default"
-              onClick={() => onPromote(false)}
-              disabled={busy !== undefined || needsForce}
-            >
-              {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
-            </Button>
+            <Hint text={PROMOTE_HINT}>
+              <span
+                className="inline-flex"
+                tabIndex={busy !== undefined || needsForce ? 0 : undefined}
+              >
+                <Button variant="default"
+                  onClick={() => onPromote(false)}
+                  disabled={busy !== undefined || needsForce}
+                >
+                  {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
+                </Button>
+              </span>
+            </Hint>
             {canWalkRings(row.ring, AGENT_RINGS) ? (
               <PromoteThroughRingsButton
                 hint={PROMOTE_AGENT_THROUGH_RINGS_HINT}
@@ -360,24 +378,28 @@ function ActiveUpdate({
                 onClick={onPromoteAll}
               />
             ) : null}
-            <Button variant="outline"
-              onClick={() => setHalting((open) => !open)}
-              disabled={busy !== undefined}
-            >
-              Halt this update
-            </Button>
+            <Hint text={HALT_HINT}>
+              <Button variant="outline"
+                onClick={() => setHalting((open) => !open)}
+                disabled={busy !== undefined}
+              >
+                Halt this update
+              </Button>
+            </Hint>
           </div>
           {needsForce ? (
             <p className="text-xs font-semibold text-destructive mt-1.5" style={{ marginTop: 8 }}>
               {a?.frozen
                 ? "Promotion is frozen. Promoting anyway is recorded as an override in the audit log."
                 : "This ring failed its health check. Promoting anyway is recorded as an override in the audit log."}{" "}
-              <Button variant="destructive" size="sm"
-                onClick={() => onPromote(true)}
-                disabled={busy !== undefined}
-              >
-                Promote anyway
-              </Button>
+              <Hint text={PROMOTE_ANYWAY_HINT}>
+                <Button variant="destructive" size="sm"
+                  onClick={() => onPromote(true)}
+                  disabled={busy !== undefined}
+                >
+                  Promote anyway
+                </Button>
+              </Hint>
             </p>
           ) : null}
           {halting ? (
@@ -436,12 +458,16 @@ function RollBack({
   if (!asking)
     return (
       <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
-        <Button variant="outline" size="sm"
-          onClick={() => setAsking(true)}
-          disabled={busy !== undefined}
+        <Hint
+          text={`Asks once, then offers every ring ${to} again as a signed rollback, which agents accept although it is older, and closes this update.`}
         >
-          Roll back to {to}
-        </Button>
+          <Button variant="outline" size="sm"
+            onClick={() => setAsking(true)}
+            disabled={busy !== undefined}
+          >
+            Roll back to {to}
+          </Button>
+        </Hint>
       </p>
     );
   return (

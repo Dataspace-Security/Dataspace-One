@@ -75,7 +75,12 @@ selectors above; `data` on detector, label, min count, min confidence,
 exact-match dataset, and — since `DataCondition.Fingerprint`/`.MinSimilarity`
 closed the gap this section used to name — exact-match (containment) document
 fingerprint; `subject.users`; `device.ids`; `device.os`; `application.processes`;
-and all of `destination` — kinds, domains, `usb_vids`, `usb_pids` and `serials`.
+and all of `destination` — kinds, domains, `usb_vids`, `usb_pids` and `serials`;
+and `before`, an RFC 3339 time the operation must precede, read from the
+endpoint's decision time (the event time in a replay). A device-control rule's
+`expires_at` compiles to it, so an expiring rule stops on each device at that
+moment with no publish; an agent older than the field reads the node as empty
+and never applies such a rule.
 `device.os` and the USB vendor and product only began working recently; before
 that they were part of the same silent set. A fingerprint condition fails open
 the same way a dataset condition does: a name absent from the bundle's scan

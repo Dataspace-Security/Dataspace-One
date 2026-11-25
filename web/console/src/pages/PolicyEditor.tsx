@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/ui/hint";
 import {
   APPROVE_SAFE_CHANNELS,
   CHANNEL_LABELS,
@@ -91,6 +92,27 @@ export {
 // read-only enforcement, docs/features/02-data-channels.md's own "Granular
 // device-control modes" gap -- get their own quick-pick buttons instead of
 // making every author assemble the write list by hand.
+/**
+ * The mode ladder's tooltips, one per rung, before it is picked: what the
+ * person at the keyboard meets (lib/modeLadder.ts RUNG_INFO; Simulate is the
+ * simulate stage, which policy.ApplyStage compiles to a silent log).
+ */
+export const RUNG_HINT: Record<Rung, string> = {
+  log: "Records every match on the device and shows or stops nothing.",
+  simulate:
+    "Records on every device what the verdict you pick below would have done, without showing or stopping anything.",
+  warn: "Shows the person your message where the endpoint can, and lets them carry on.",
+  justify:
+    "Makes the person give a business reason before carrying on, where the endpoint can ask, and records the reason.",
+  block:
+    "Stops the operation and shows the person your message, where the endpoint can stop it.",
+};
+
+/** The browser host shows a Warn's message only with notify_user set; a
+ *  Block's message it shows either way (agent/browser/server.go). */
+export const NOTIFY_USER_HINT =
+  "In the browser, a Warn shows the person your message only when this is ticked, while a Block there shows it either way.";
+
 const WRITE_OPERATIONS = [
   "create",
   "modify",
@@ -1238,6 +1260,7 @@ function ThenStep({
             options={LADDER.map((r) => ({
               value: r,
               label: RUNG_INFO[r].label,
+              hint: RUNG_HINT[r],
             }))}
           />
           <p className="ladder-employee">
@@ -1367,14 +1390,16 @@ function ThenStep({
         ) : null}
 
         <div className="editor-grid">
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={state.notifyUser}
-              onChange={(e) => set("notifyUser", e.target.checked)}
-            />
-            Notify the user
-          </label>
+          <Hint text={NOTIFY_USER_HINT}>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={state.notifyUser}
+                onChange={(e) => set("notifyUser", e.target.checked)}
+              />
+              Notify the user
+            </label>
+          </Hint>
           <label className="checkbox">
             <input
               type="checkbox"
