@@ -33,8 +33,8 @@
   "never_collect": [
     {
       "item": "File contents",
-      "detail": "Files are inspected on the device. What leaves it is the detector name, a count, a confidence, file hashes and file metadata (path, size, type).",
-      "source": "docs/ARCHITECTURE.md section 5; docs/AGENT_PROTOCOL.md section 3"
+      "detail": "Files are inspected on the device. What the policy engine sends is the detector name, a count, a confidence, file hashes and file metadata (path, size, type) — not the file. Two separate, opt-in features can move a file's contents — an administrator's file retrieval and a consented remote-connect session — and each is off by default and on the audit log.",
+      "source": "docs/ARCHITECTURE.md section 5; docs/AGENT_PROTOCOL.md section 3; remote/file-retrieval are separate, off-by-default features"
     },
     {
       "item": "Unmasked sensitive values",

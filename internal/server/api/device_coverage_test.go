@@ -97,8 +97,11 @@ func TestDeviceProtectionSaysWhatAppliesAndWhatToFix(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = f.protection(t, "token-a", device.ID.String())
-	if got := gapKinds(body); len(got) != 2 || got[0] != "cannot_block" || got[1] != "extension_missing" {
-		t.Errorf("gaps = %v, want cannot_block then extension_missing", got)
+	// The fixture device is a Windows machine, and Windows has no shipping
+	// enforcement hook (the minifilter is source only), so an unhealthy shim
+	// is the platform_cannot_block gap, not the Linux-only cannot_block.
+	if got := gapKinds(body); len(got) != 2 || got[0] != "platform_cannot_block" || got[1] != "extension_missing" {
+		t.Errorf("gaps = %v, want platform_cannot_block then extension_missing", got)
 	}
 	for _, g := range body["gaps"].([]any) {
 		if g.(map[string]any)["fix"] == "" {

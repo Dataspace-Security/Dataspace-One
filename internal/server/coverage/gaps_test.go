@@ -44,10 +44,13 @@ func TestEachReportedFactIsItsOwnGap(t *testing.T) {
 		"extension":      {func(d *store.DeviceCoverage) { d.ExtensionOK = false }, GapExtension},
 		"user mode":      {func(d *store.DeviceCoverage) { d.UserMode = true }, GapUserMode},
 		"insecure":       {func(d *store.DeviceCoverage) { d.InsecureTransport = true }, GapInsecure},
-		"content":        {func(d *store.DeviceCoverage) { d.ContentRejected = true }, GapContentRejected},
-		"no hook":        {func(d *store.DeviceCoverage) { d.ShimHealthy = false }, GapCannotBlock},
-		"macOS enforces": {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSMac, false }, GapPlatformCannotBlock},
-		"no OCR":         {func(d *store.DeviceCoverage) { d.OCR = "unavailable" }, GapOCRUnavailable},
+		"content":      {func(d *store.DeviceCoverage) { d.ContentRejected = true }, GapContentRejected},
+		// A hook that exists on the platform but is not attached: only Linux
+		// has a shipping hook (fanotify), so "cannot block" is a Linux fact.
+		"no hook":     {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSLinux, false }, GapCannotBlock},
+		"macOS":       {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSMac, false }, GapPlatformCannotBlock},
+		"Windows":     {func(d *store.DeviceCoverage) { d.OS, d.ShimHealthy = OSWindows, false }, GapPlatformCannotBlock},
+		"no OCR":      {func(d *store.DeviceCoverage) { d.OCR = "unavailable" }, GapOCRUnavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := healthy()
@@ -68,7 +71,10 @@ func TestGapsAreOrderedMostSeriousFirst(t *testing.T) {
 	d := healthy()
 	d.ExtensionOK, d.UserMode, d.ShimHealthy, d.InsecureTransport = false, true, false, true
 	got := kinds(d, DefaultOptions())
-	want := []string{GapCannotBlock, GapInsecure, GapExtension, GapUserMode}
+	// healthy() is a Windows device, and Windows has no shipping enforcement
+	// hook (the minifilter is source only), so an unhealthy shim is the
+	// platform_cannot_block gap, not the Linux-specific cannot_block.
+	want := []string{GapPlatformCannotBlock, GapInsecure, GapExtension, GapUserMode}
 	if !slices.Equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}
@@ -202,10 +208,6 @@ func TestCannotBlockFixDependsOnThePlatform(t *testing.T) {
 	if fix := Derive(d, now, DefaultOptions())[0].Fix; !strings.Contains(fix, "fanotify") {
 		t.Errorf("linux fix = %q", fix)
 	}
-	d.OS = OSWindows
-	if fix := Derive(d, now, DefaultOptions())[0].Fix; !strings.Contains(fix, "driver") {
-		t.Errorf("windows fix = %q", fix)
-	}
 	d.OS = OSMac
 	g := Derive(d, now, DefaultOptions())[0]
 	if g.Severity != "warning" || !strings.Contains(g.Fix, "Nothing to fix") {
@@ -214,8 +216,17 @@ func TestCannotBlockFixDependsOnThePlatform(t *testing.T) {
 	if ok, _ := CanBlockOn("darwin"); ok {
 		t.Error("macOS reported able to block")
 	}
-	if ok, why := CanBlockOn("windows"); !ok || why != "" {
-		t.Error("windows reported unable to block")
+	// The minifilter is source only: Windows records, it does not block, and
+	// the gap says so rather than pointing at a driver nobody can install.
+	if ok, why := CanBlockOn("windows"); ok || !strings.Contains(why, "minifilter") {
+		t.Errorf("windows: ok=%v why=%q, want unable with the minifilter named", ok, why)
+	}
+	// Linux can block (fanotify), so an enforce-mode Linux device without a
+	// hook gets the fixable cannot_block gap, not the platform one.
+	d.OS, d.ShimHealthy = OSLinux, false
+	g = Derive(d, now, DefaultOptions())[0]
+	if g.Kind != GapCannotBlock || !strings.Contains(g.Fix, "fanotify") {
+		t.Errorf("linux gap = %+v, want the fixable cannot_block gap", g)
 	}
 }
 

@@ -49,6 +49,11 @@ const (
 	// (macOS). Distinct from GapCannotBlock because there is nothing to fix on
 	// the machine.
 	GapPlatformCannotBlock = "platform_cannot_block"
+	// No live policy can apply to this device at all: it has a place in the
+	// fleet but nothing has been published for its scope, or every policy in
+	// its bundle is off. It is a coverage gap, not a health one -- the device
+	// is fine, the tenant has not told it what to protect.
+	GapNoPolicies = "no_policies"
 	// The agent found no tesseract on the machine, so text in scanned images
 	// and image-only PDFs is not read. Severity "info": OCR is optional, so
 	// this is shown and counted but never alerted on, and it does not make a
@@ -62,8 +67,8 @@ const SeverityInfo = "info"
 
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
-	GapSilent, GapCannotBlock, GapPlatformCannotBlock, GapInsecure,
-	GapContentRejected, GapExtension, GapUserMode, GapOCRUnavailable,
+	GapSilent, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
+	GapInsecure, GapContentRejected, GapExtension, GapUserMode, GapOCRUnavailable,
 }
 
 // Actionable is the gaps that are problems, without the informational ones.
@@ -94,6 +99,12 @@ type Gap struct {
 type Options struct {
 	// SilentAfter is how long a device may go without checking in.
 	SilentAfter time.Duration
+	// HasPolicy, when set, says whether at least one live policy applies to the
+	// device -- read from the bundles it is due, by the caller, which alone
+	// knows about the published scopes. A device with none gets the
+	// GapNoPolicies gap. Left nil (the gap tests, the sweep's old callers)
+	// the fact is not derived, so no policy-based gap is invented.
+	HasPolicy func(d store.DeviceCoverage) bool
 }
 
 // DefaultOptions is the derivation for a tenant that has not chosen.
@@ -117,15 +128,34 @@ const (
 	OSLinux   = "linux"
 )
 
-// CanBlockOn reports whether an agent on this OS has an enforcement hook it can
-// attach at all, and if not, why. See docs/ENFORCEMENT_SHIMS.md: Linux blocks
-// through fanotify in user mode; the Windows kernel driver installs where it is
-// deployed; the macOS Endpoint Security extension is not shipped.
+// CanBlockOn reports whether an agent on this OS has an enforcement hook that
+// exists to attach at all, and if not, why. See docs/ENFORCEMENT_SHIMS.md and
+// deploy/shims/README.md: the Windows minifilter and the macOS Endpoint
+// Security extension are source only -- never compiled, never signed, never
+// loaded -- so their platforms record what a policy would do but cannot stop
+// it. Linux blocks through fanotify in user mode, where no shim is needed.
 func CanBlockOn(os string) (bool, string) {
-	if strings.EqualFold(os, OSMac) {
+	switch {
+	case strings.EqualFold(os, OSMac):
 		return false, "macOS agents cannot block file or USB operations yet: the Endpoint Security extension is not shipped. They record what a policy would do."
+	case strings.EqualFold(os, OSWindows):
+		return false, "Windows agents cannot block file, USB or share operations yet: the minifilter driver is source only and is not built or signed, so the agent records what a policy would do. Browser uploads and pastes are still stopped by the extension."
+	default:
+		return true, ""
 	}
-	return true, ""
+}
+
+// noPoliciesGap is the gap a device gets when nothing published reaches it.
+// It is a fact about the tenant's bundles, not about the agent's health, so it
+// is derived even for a device that has never reported: an enrolled machine
+// with nothing published for its scope is not covered, whatever it reports.
+func noPoliciesGap() Gap {
+	return Gap{
+		Kind: GapNoPolicies, Severity: "warning",
+		Title:  "No live policies apply",
+		Detail: "Nothing published reaches this device the way it is scoped and in its mode: a policy would not fire on it.",
+		Fix:    "Switch on a policy that covers this device's channels and publish it from Policies.",
+	}
 }
 
 // Derive lists a device's coverage gaps, most serious first. A retired device
@@ -138,6 +168,12 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 	if opt.SilentAfter <= 0 {
 		opt.SilentAfter = DefaultOptions().SilentAfter
 	}
+	if opt.HasPolicy == nil {
+		// The caller did not say what is published, so no policy gap is
+		// invented: the sweep and the gap tests leave this nil.
+		opt.HasPolicy = func(store.DeviceCoverage) bool { return true }
+	}
+	hasPolicy := opt.HasPolicy(d)
 
 	last := d.LastSeenAt
 	if last == nil {
@@ -152,6 +188,10 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 		}}
 	}
 	if gap := now.Sub(*last); gap > opt.SilentAfter {
+		// A silent device's other facts are as old as its last heartbeat, so
+		// only the silence is reported, even a fact like "no policy" that
+		// does not come from the heartbeat: the machine is not in the fleet
+		// the console can act on until it checks in again.
 		return []Gap{{
 			Kind: GapSilent, Severity: "warning",
 			Title:  fmt.Sprintf("Silent for %s", ago(gap)),
@@ -159,18 +199,25 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 			Fix:    "If the machine is in use, check the agent service is running and that the machine can reach this server. If it was decommissioned, retire it.",
 		}}
 	}
+
+	var gaps []Gap
+	if !hasPolicy {
+		// The no-policy gap comes first: it outranks the health gaps, the
+		// way the silent gap does.
+		gaps = append(gaps, noPoliciesGap())
+	}
 	if d.HealthReportedAt == nil {
 		// Checked in without health (an agent too old to send it): the health
 		// columns are defaults, and reporting them as gaps would be inventing.
-		return nil
+		// The no-policy gap is not a health column; it still stands.
+		return gaps
 	}
 
-	var gaps []Gap
 	if d.Mode == "enforce" && !d.ShimHealthy {
 		if ok, why := CanBlockOn(d.OS); !ok {
 			gaps = append(gaps, Gap{
 				Kind: GapPlatformCannotBlock, Severity: "warning",
-				Title:  "Set to enforce, but macOS cannot block yet",
+				Title:  "Set to enforce, but the platform cannot block yet",
 				Detail: why + " Browser uploads and pastes can still be stopped through the extension.",
 				Fix:    "Nothing to fix on the machine. Set it to monitor so the console does not claim it blocks, or accept that it records only.",
 			})
@@ -223,6 +270,10 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 	return gaps
 }
 
+// cannotBlockFix is the fix for a device that is set to enforce where its
+// platform can block at all -- Linux, through fanotify. Platforms whose hook
+// does not exist yet take the platform_cannot_block gap instead: there is
+// nothing to fix on the machine until the shim ships.
 func cannotBlockFix(d store.DeviceCoverage) string {
 	switch strings.ToLower(d.OS) {
 	case OSLinux:
@@ -230,8 +281,6 @@ func cannotBlockFix(d store.DeviceCoverage) string {
 			return "Linux blocks through fanotify, which needs the agent running as root. Reinstall it as a system service."
 		}
 		return "Linux blocks through fanotify: check the agent runs as root and the kernel allows fanotify permission events, then restart the agent. Or set the device to monitor so the console does not claim it blocks."
-	case OSWindows:
-		return "Check the enforcement driver installed on this machine (the agent's install log says why if it did not), then restart the agent. Or set the device to monitor so the console does not claim it blocks."
 	}
 	return "Check the enforcement hook installed with the agent, then restart it. Or set the device to monitor so the console does not claim it blocks."
 }
@@ -371,10 +420,12 @@ func Label(kind string) string {
 		return "not verifying the server's certificate"
 	case GapContentRejected:
 		return "refused detection content"
+	case GapNoPolicies:
+		return "no live policies apply"
 	case GapCannotBlock:
 		return "set to enforce but cannot block"
 	case GapPlatformCannotBlock:
-		return "set to enforce on macOS, which cannot block yet"
+		return "set to enforce where the platform cannot block yet"
 	case GapOCRUnavailable:
 		return "OCR unavailable"
 	}

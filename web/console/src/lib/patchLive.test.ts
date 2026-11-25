@@ -3,6 +3,7 @@ import {
   DEFAULT_FILTER,
   complianceDetail,
   complianceHeadline,
+  complianceTone,
   coverageLine,
   filterFromQuery,
   filterToQuery,
@@ -210,6 +211,23 @@ describe("words", () => {
     expect(complianceHeadline({ ...c, percent: null, total: 0 })).toBe(
       "No devices yet",
     );
+    // An empty catalogue is not 100%: with nothing approved, "fully
+    // patched" has no denominator to be full against.
+    const emptyCat: PatchCompliance = {
+      ...c,
+      percent: 100,
+      compliant: 4,
+      total: 4,
+      missing: 0,
+      unknown: 0,
+      not_reporting: 0,
+      approved_packages: 0,
+    };
+    expect(complianceHeadline(emptyCat)).toBe("No catalogue yet");
+    expect(complianceDetail(emptyCat)).toBe(
+      "There is no approved patch to be missing yet: the catalogue is empty.",
+    );
+    expect(complianceTone(emptyCat)).toBe("info");
   });
 
   it("reads a rule back as a sentence", () => {

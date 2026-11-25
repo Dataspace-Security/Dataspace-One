@@ -151,7 +151,7 @@ export function Events({
       ) : null}
       <PageHead
         title="Events"
-        subtitle="Everything agents reported. File contents never leave the endpoint — only detector counts."
+        subtitle="Everything agents reported. In normal operation file contents stay on the endpoint — only detector counts and metadata are sent; a file retrieval or remote session, when an administrator turns one on, is a separate, logged exception."
         actions={
           <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={events.reload}>
             Refresh
