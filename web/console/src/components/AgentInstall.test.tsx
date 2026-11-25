@@ -23,9 +23,16 @@ const token: CreatedToken = {
 };
 
 function commands(container: HTMLElement): string[] {
-  return [...container.querySelectorAll(".agent-install-command .command")].map(
-    (n) => n.textContent ?? "",
-  );
+  return [
+    ...container.querySelectorAll(
+      ".agent-install-command [data-slot=code-block] code",
+    ),
+  ].map((n) => n.textContent ?? "");
+}
+
+/** The installer downloads: buttons named after a system. */
+function downloadButtons() {
+  return screen.queryAllByRole("button", { name: /^(Windows|macOS|Linux)$/ });
 }
 
 describe("AgentInstall", () => {
@@ -33,6 +40,10 @@ describe("AgentInstall", () => {
     const { container } = render(<AgentInstall token={token} />);
 
     expect(commands(container)).toHaveLength(3);
+    // Every command has its own copy button: three systems and the MSI.
+    expect(
+      screen.getAllByRole("button", { name: /^Copy .* command$/ }),
+    ).toHaveLength(4);
     for (const name of ["Windows", "macOS", "Linux"]) {
       expect(screen.getByRole("button", { name })).toBeTruthy();
     }
@@ -102,8 +113,11 @@ describe("AgentInstall", () => {
     const { container } = render(
       <AgentInstall token={{ ...token, installer_url: undefined }} />,
     );
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(downloadButtons()).toHaveLength(0);
     expect(container.textContent).toContain(`dssone-agent install ${code}`);
+    expect(
+      screen.getByRole("button", { name: "Copy Enrol command" }),
+    ).toBeTruthy();
   });
 
   it("offers no downloads and points to the operator when the deployment hosts no agent", () => {
@@ -124,7 +138,11 @@ describe("AgentInstall", () => {
     // And nothing that would download from an origin that serves no agent.
     expect(container.textContent).not.toContain("install/unix.sh");
     expect(container.textContent).not.toContain("install/windows.ps1");
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(downloadButtons()).toHaveLength(0);
+    // The quiet card with an orange tile, not a filled banner.
+    expect(
+      container.querySelector("[data-slot=notice-card] [data-tone=orange]"),
+    ).toBeTruthy();
   });
 
   it("keeps the historical wording when the flag is absent from an older server", () => {
